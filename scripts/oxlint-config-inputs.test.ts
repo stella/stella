@@ -98,7 +98,7 @@ test("every relative import in the lint module closure names its file", () => {
   ).toEqual([]);
 });
 
-type TurboTasks = Record<string, { inputs?: string[] }>;
+type TurboTasks = Record<string, { inputs?: string[]; env?: string[] }>;
 
 /** turbo.json is JSONC; its comments are whole `//` lines. */
 const turboTasks = (): TurboTasks => {
@@ -111,7 +111,7 @@ const turboTasks = (): TurboTasks => {
 };
 
 // turbo.json cannot import the planner's list, so every task that runs Oxlint
-// repeats it. A task is one that runs Oxlint when it lists the config.
+// repeats it; lintTasks below selects those tasks.
 /**
  * Relative value imports of every module the lint config and its JS plugins
  * load, transitively. Type-only imports are erased before anything runs.
@@ -210,19 +210,39 @@ test("every registered local oxlint plugin loads in plain Node", () => {
   expect(result.exitCode, error).toBe(0);
 });
 
-test("every Turbo task that runs Oxlint lists every lint cache input", () => {
-  const configInput = `${ROOT_PREFIX}${CONFIG_PATH}`;
-  const lintTasks = Object.entries(turboTasks()).filter(
-    ([name, task]) =>
-      name.includes("lint") && (task.inputs ?? []).includes(configInput),
+// Every `lint` and `lint:fix` script runs Oxlint through scripts/lint.ts. A
+// package-specific task replaces the generic definition rather than merging
+// with it, so each one must declare the inputs and env itself; selecting by
+// name keeps a task that forgot the config input from escaping the check.
+const lintTasks = () =>
+  Object.entries(turboTasks()).filter(([name]) =>
+    /^(?:[^#]+#)?lint(?::fix)?$/u.test(name),
   );
 
-  expect(lintTasks.length).toBeGreaterThan(0);
+test("the Oxlint task selection covers the generic and package lint tasks", () => {
+  const names = lintTasks().map(([name]) => name);
+  expect(names).toContain("lint");
+  expect(names).toContain("lint:fix");
+  expect(names.some((name) => name.endsWith("#lint:fix"))).toBe(true);
+});
+
+test("every Turbo task that runs Oxlint lists every lint cache input", () => {
+  expect(lintTasks().length).toBeGreaterThan(0);
   expect(
-    lintTasks.flatMap(([name, task]) =>
+    lintTasks().flatMap(([name, task]) =>
       OXLINT_CONFIGURATION_CACHE_INPUTS.filter(
         (input) => !(task.inputs ?? []).includes(input),
       ).map((input) => `${name}: ${input}`),
     ),
+  ).toEqual([]);
+});
+
+// The lint plugins load scripts/guard-rollouts.ts, which reads the variable
+// in every lint; Turbo drops a variable a task does not declare.
+test("every Turbo task that runs Oxlint receives the comparison base override", () => {
+  expect(
+    lintTasks()
+      .filter(([, task]) => !(task.env ?? []).includes("RATCHET_BASE_REF"))
+      .map(([name]) => name),
   ).toEqual([]);
 });

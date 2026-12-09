@@ -22,11 +22,6 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
-import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
   extractDecisionCitations,
@@ -47,6 +42,11 @@ import type { DecisionIdentifierBackfillProgress } from "@/api/handlers/case-law
 import { CITATION_CONTEXT_HEAP_COST } from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -1012,6 +1012,7 @@ test("citation context pages pack unique bodies and admit an oversized row alone
           batchSize: 10,
           version: DECISION_IDENTIFIER_RECONCILIATION_VERSION,
           lock: false,
+          windowEndDecisionId: null,
         }),
       ),
     ).map((row) => {
@@ -1041,4 +1042,229 @@ test("citation context pages pack unique bodies and admit an oversized row alone
   expect(await pageAfter(5)).toEqual([
     { id: fixtureId(6), context: "fulltext" },
   ]);
+});
+
+/** Runs `body` on a database of its own: a US walk's cursor spans every US decision. */
+const withOwnDatabase = async (body: () => Promise<void>) => {
+  const shared = db;
+  const fresh = await createTestPglite();
+  db = drizzle({ client: fresh });
+  try {
+    await body();
+  } finally {
+    db = shared;
+    await fresh.close();
+  }
+};
+
+/** `count` US decisions in id order, with `sections` where given. */
+const standUpUsDecisions = async (
+  count: number,
+  sections?: (
+    index: number,
+  ) => (typeof caseLawDecisions.$inferInsert)["sections"],
+) => {
+  const usSourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: usSourceId,
+    adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+    name: "US citation window fixture",
+  });
+  const decisions = Array.from({ length: count }, () =>
+    createSafeId<"caseLawDecision">(),
+  ).toSorted();
+  for (const [index, id] of decisions.entries()) {
+    await standUpDecision({
+      id,
+      sourceId: usSourceId,
+      ...US_FIXTURE_COURT,
+      country: "USA",
+      language: "en",
+      caseNumber: `16-4152${index}`,
+      decisionDate: "2020-06-08",
+      slug: `us-citation-window-${index}`,
+      languageGroupKey: `us-citation-window-${index}`,
+      ...(sections ? { sections: sections(index) } : {}),
+    });
+  }
+  return decisions;
+};
+
+type UsStepOptions = NonNullable<
+  Parameters<typeof reconcileDecisionIdentifiersStep>[1]
+>;
+
+/** The fixture at `index`, which the test stood up. */
+const nth = <T>(list: readonly T[], index: number): T =>
+  list[index] ?? panic(`Missing fixture ${index}`);
+
+const usIdentifierCheckpoint = async () =>
+  (
+    await db
+      .select({
+        phase: caseLawDecisionIdentifierBackfills.phase,
+        cursorId: caseLawDecisionIdentifierBackfills.cursorId,
+        decisionId: caseLawDecisionIdentifierBackfills.citationCursorDecisionId,
+      })
+      .from(caseLawDecisionIdentifierBackfills)
+      .where(
+        eq(
+          caseLawDecisionIdentifierBackfills.version,
+          DECISION_IDENTIFIER_BACKFILL_VERSION,
+        ),
+      )
+      .limit(1)
+  ).at(0);
+
+/**
+ * Runs the US pass's decision pages until it stands where production's pass
+ * stood: the citation phase with no cursor.
+ */
+const reachUsCitationPhase = async (options: UsStepOptions) => {
+  for (let page = 0; page < 10; page++) {
+    await reconcileDecisionIdentifiersStep(rootDb(), options);
+    if (
+      (await usIdentifierCheckpoint())?.phase ===
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS
+    ) {
+      break;
+    }
+  }
+  expect(await usIdentifierCheckpoint()).toEqual({
+    phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
+    cursorId: null,
+    decisionId: null,
+  });
+  return async () => {
+    await reconcileDecisionIdentifiersStep(rootDb(), options);
+    return await usIdentifierCheckpoint();
+  };
+};
+
+test("the US citation pass moves its cursor a bounded window per step over decisions that cite nothing", async () => {
+  await withOwnDatabase(async () => {
+    // In id order: seven decisions that cite nothing, one citing three
+    // times, one more that cites nothing.
+    const decisions = await standUpUsDecisions(9);
+    const citing = decisions[7] ?? panic("Missing citing fixture");
+    const citations = Array.from({ length: 3 }, () =>
+      createSafeId<"caseLawCitation">(),
+    ).toSorted();
+    const texts = ["347 U. S. 483", "410 U. S. 113", "No. C05-8426 (CON)"];
+    await db.insert(caseLawCitations).values(
+      citations.map((id, index) => {
+        const text = texts[index] ?? panic("Missing citation text");
+        return {
+          id,
+          citingDecisionId: citing,
+          citationText: text,
+          citationKey: citationFixtureKeyOf(text),
+          resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+          resolutionAttemptedAt: new Date("2020-06-09"),
+        };
+      }),
+    );
+
+    const options: UsStepOptions = {
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      batchSize: 2,
+      citationDecisionWindow: 3,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    };
+    const citationStep = await reachUsCitationPhase(options);
+    const within = CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
+    // Each window of three cites nothing: the cursor moves past it anyway.
+    expect(await citationStep()).toEqual({
+      phase: within,
+      cursorId: null,
+      decisionId: nth(decisions, 2),
+    });
+    expect(await citationStep()).toEqual({
+      phase: within,
+      cursorId: null,
+      decisionId: nth(decisions, 5),
+    });
+    // A full page inside the window stops at its last citation ...
+    expect(await citationStep()).toEqual({
+      phase: within,
+      cursorId: nth(citations, 1),
+      decisionId: citing,
+    });
+    // ... and the rest of the window, under a page, moves to its end.
+    expect(await citationStep()).toEqual({
+      phase: within,
+      cursorId: null,
+      decisionId: nth(decisions, 8),
+    });
+    expect(await citationStep()).toEqual({
+      phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
+      cursorId: null,
+      decisionId: null,
+    });
+
+    const typed = await db
+      .select({ type: caseLawCitations.identifierType })
+      .from(caseLawCitations)
+      .where(inArray(caseLawCitations.id, citations));
+    expect(typed.every(({ type }) => type !== null)).toBe(true);
+
+    // Verification walks the same windows to completion.
+    let status = "";
+    for (let page = 0; page < 20 && status !== "completed"; page++) {
+      ({ status } = await reconcileDecisionIdentifiersStep(rootDb(), options));
+    }
+    expect(status).toBe("completed");
+  });
+});
+
+test("a US window whose page the context budget cuts resumes at the cut, not at the window's end", async () => {
+  await withOwnDatabase(async () => {
+    // Each decision's context fills the page budget alone, so a page ships
+    // one citation although the window holds two and the batch takes three.
+    const sectionBytes =
+      LIMITS.caseLawDecisionSectionCacheMaxHeapBytes /
+      CITATION_CONTEXT_HEAP_COST.sectionWireByte;
+    const decisions = await standUpUsDecisions(2, () => [
+      {
+        index: 0,
+        type: "argumentation",
+        title: "x".repeat(sectionBytes + 1024),
+        text: "347 U. S. 483",
+      },
+    ]);
+    const citations = Array.from({ length: 2 }, () =>
+      createSafeId<"caseLawCitation">(),
+    ).toSorted();
+    await db.insert(caseLawCitations).values(
+      citations.map((id, index) => ({
+        id,
+        citingDecisionId: decisions[index] ?? panic("Missing citing fixture"),
+        citationText: "347 U. S. 483",
+      })),
+    );
+
+    const citationStep = await reachUsCitationPhase({
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      batchSize: 3,
+      citationDecisionWindow: 3,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    });
+    const within = CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
+    expect(await citationStep()).toEqual({
+      phase: within,
+      cursorId: nth(citations, 0),
+      decisionId: nth(decisions, 0),
+    });
+    expect(await citationStep()).toEqual({
+      phase: within,
+      cursorId: null,
+      decisionId: nth(decisions, 1),
+    });
+    const typed = await db
+      .select({ type: caseLawCitations.identifierType })
+      .from(caseLawCitations)
+      .where(inArray(caseLawCitations.id, citations));
+    expect(typed).toHaveLength(2);
+    expect(typed.every(({ type }) => type !== null)).toBe(true);
+  });
 });

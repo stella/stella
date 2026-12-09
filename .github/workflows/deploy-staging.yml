@@ -540,10 +540,9 @@ jobs:
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |
-          echo 'contexts<<CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
           bun .workflow-tooling/scripts/ci-service-images.ts --pull apps/api/Dockerfile
-          bun .workflow-tooling/scripts/ci-service-images.ts --build-contexts apps/api/Dockerfile >> "$GITHUB_OUTPUT"
-          echo 'CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
+          contexts="$(bun .workflow-tooling/scripts/ci-service-images.ts --build-contexts apps/api/Dockerfile)"
+          printf 'contexts<<CI_IMAGE_CONTEXTS\n%s\nCI_IMAGE_CONTEXTS\n' "$contexts" >> "$GITHUB_OUTPUT"
           rm -rf .workflow-tooling
 
       - name: Build and push image
@@ -757,7 +756,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -978,6 +977,7 @@ jobs:
             scripts/flaky-test-quarantine.ts
             scripts/api-test-shard-plan.ts
             scripts/ci-failure-digest.ts
+            packages/scripts/src/test-batch-output-markers.ts
             scripts/gh-retry.sh
           sparse-checkout-cone-mode: false
 
@@ -1015,7 +1015,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -1192,8 +1192,9 @@ jobs:
           http_status="000"
           if ! http_status="$(curl --connect-timeout 5 --max-time 30 \
             --silent --show-error --output "$RUNNER_TEMP/staging-corpus-legislation-search.json" --write-out '%{http_code}' \
+            --header 'Content-Type: application/json' \
             ${curl_edge_args[@]+"${curl_edge_args[@]}"} \
-            --get --data-urlencode 'query=zákoník práce' --data-urlencode 'country=CZ' --data-urlencode 'limit=1' \
+            --data '{"query":"zákoník práce","country":"CZ","limit":1}' \
             "${E2E_API_URL}/v1/law/statutes/search")"; then
             http_status="000"
           fi

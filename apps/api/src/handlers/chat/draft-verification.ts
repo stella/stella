@@ -4,6 +4,7 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { CREATE_DOCUMENT_TOOL_NAME } from "@stll/api-contract/chat";
+import { isEndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import {
   DRAFT_FINDING_FIXABILITY,
   type DRAFT_VERIFICATION_FAILURE_REASONS,
@@ -79,7 +80,10 @@ const draftCallOf = (part: ChatPart): DraftCall | null => {
   if (
     part.type !== "tool-call" ||
     part.name !== CREATE_DOCUMENT_TOOL_NAME ||
-    part.output?.success !== true ||
+    part.output === undefined ||
+    // A call that ended without its result holds no draft.
+    isEndedApprovedCallOutput(part.output) ||
+    !part.output.success ||
     !("destination" in part.output) ||
     part.output.destination !== "draft" ||
     !isRecord(part.input) ||

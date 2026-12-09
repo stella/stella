@@ -575,7 +575,6 @@
       "back": "Grįžti į sąrašą",
       "download": "Atsisiųsti {fileName}",
       "noFilesInside": "Viduje nėra jokių failų.",
-      "noMatches": "Užklausą „{query}“ atitinkančių failų nėra.",
       "noPreview": "Šio tipo failo peržiūra negalima. Atsisiųskite jį arba išsaugokite byloje.",
       "notConverted": "Šio failo nepavyko konvertuoti peržiūrai. Atsisiųskite jį arba išsaugokite byloje.",
       "open": "Atidaryti {fileName}",
@@ -614,7 +613,6 @@
     "lastSourceReached": "Tai paskutinis šaltinis.",
     "mailbox": {
       "messages": "Laiškai",
-      "noMatches": "Užklausą „{query}“ atitinkančių laiškų nėra.",
       "noMessages": "Šioje pašto dėžutėje nėra laiškų.",
       "search": "Ieškoti laiškų",
       "truncated": "Rodomi tik pirmieji {count, number} laiškų.",
@@ -625,7 +623,6 @@
       "description": "Pasirinkite bylas, kuriomis šis pokalbis gali remtis.",
       "empty": "Bylų nėra.",
       "noMatter": "Be bylos",
-      "noResults": "Pagal „{query}“ bylų nerasta.",
       "searchPlaceholder": "Ieškoti bylų arba klientų…",
       "title": "Bylos kontekstas"
     },

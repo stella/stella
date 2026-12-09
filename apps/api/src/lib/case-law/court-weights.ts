@@ -7,12 +7,20 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
+import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 import { Temporal } from "@stll/time";
 
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { CourtWeightRow } from "@/api/lib/case-law/case-law-config-read";
 import {
   type CourtRank,
+  courtStanding,
+  type RankField,
   UNRANKED_COURT_RANK,
   usCourtRank,
   usCourtRankByCanonicalName,
@@ -38,6 +46,12 @@ export type CourtWeightEntry = {
   /** The jurisdiction that ranks this court; part of the precedence order. */
   country: string;
   pattern: RegExp;
+  /**
+   * The decision instance the entry ranks, or null for a court at any
+   * instance, stated or not. A scoped entry never ranks a decision whose
+   * instance is unstated.
+   */
+  instance: DecisionInstance | null;
   tier: number;
   tierLabel: string;
   weight: number;
@@ -60,11 +74,33 @@ const compareCode = (a: string, b: string): number => {
   return a < b ? -1 : 1;
 };
 
+/** A single-quoted SQL literal; the registry is operator-seeded, not input. */
+const sqlLiteral = (value: string): string =>
+  `'${value.replaceAll("'", "''")}'`;
+
+/**
+ * An instance-scoped entry before the entry for any instance, so a decision
+ * that states its instance takes the scoped rank; then code-unit order.
+ */
+const compareInstance = (
+  a: DecisionInstance | null,
+  b: DecisionInstance | null,
+): number => {
+  if (a === b) {
+    return 0;
+  }
+  if (a === null || b === null) {
+    return a === null ? 1 : -1;
+  }
+  return compareCode(a, b);
+};
+
 /**
  * The order every lookup resolves in: highest rank first, then the country
- * code, then the pattern. `(country, pattern)` is unique in the table, so the
- * order is total — two registries holding the same rows resolve an overlapping
- * pattern the same way whatever order the rows arrived in.
+ * code, then the pattern, then the instance (a scoped entry before the entry
+ * for any instance). `(country, pattern, instance)` is unique in the table, so
+ * the order is total — two registries holding the same rows resolve an
+ * overlapping pattern the same way whatever order the rows arrived in.
  *
  * That totality is the point. A court name can match patterns from more than
  * one jurisdiction, so without a tie-break the tier a decision got would
@@ -78,7 +114,166 @@ export const compareCourtWeightPrecedence = (
 ): number =>
   b.tier - a.tier ||
   compareCode(a.country, b.country) ||
-  compareCode(a.pattern.source, b.pattern.source);
+  compareCode(a.pattern.source, b.pattern.source) ||
+  compareInstance(a.instance, b.instance);
+
+/**
+ * Whether an entry ranks a court at a decision instance: its pattern matches
+ * the name, and it is the entry for any instance or for exactly this one.
+ * `decisionCourtNameWeightSql` and `courtNameWeightSql` render the same test.
+ */
+export const courtWeightEntryMatches = (
+  entry: CourtWeightEntry,
+  court: string,
+  instance: DecisionInstance | null,
+): boolean =>
+  entry.pattern.test(court) &&
+  (entry.instance === null || entry.instance === instance);
+
+/**
+ * The instance a stored decision states, as SQL over its row alias: the
+ * pipeline-owned metadata projection `storedDecisionInstanceOf` reads in
+ * TypeScript. A code constant, never input.
+ */
+export const decisionInstanceSql = (decisionAlias: string): string =>
+  `${decisionAlias}.metadata->>${sqlLiteral(DECISION_INSTANCE_METADATA_KEY)}`;
+
+/** The column a relation projects a decision's stated instance as. */
+export const DECISION_INSTANCE_COLUMN = "decision_instance";
+
+/**
+ * A decision's stated instance for a relation to project as
+ * `DECISION_INSTANCE_COLUMN`, in place of its whole metadata. It is read only
+ * for a court an instance-scoped entry names and NULL for every other, so the
+ * common row reads no metadata. Every scoped entry tests its pattern before
+ * the instance, so that NULL never changes a rank. A code constant, never
+ * input.
+ */
+export const decisionInstanceProjectionSql = (
+  decisionAlias: string,
+  entries: readonly CourtWeightEntry[],
+): string =>
+  `${scopedDecisionInstanceSql(decisionAlias, entries)} AS ${DECISION_INSTANCE_COLUMN}`;
+
+/**
+ * The court patterns whose decisions read a stated instance: those of the
+ * instance-scoped entries, once each, in registry order. Whatever caches a
+ * projected instance keys on them, so a registry that scopes another court
+ * never serves an instance read under the old set.
+ */
+export const scopedDecisionInstancePatterns = (
+  entries: readonly CourtWeightEntry[],
+): readonly string[] => [
+  ...new Set(
+    entries
+      .filter((entry) => entry.instance !== null)
+      .map((entry) => entry.pattern.source),
+  ),
+];
+
+/** Every value a stated instance may take, as a SQL list. */
+const STATED_INSTANCE_VALUES_SQL = Object.values(DECISION_INSTANCE)
+  .map(sqlLiteral)
+  .join(", ");
+
+/** Whether the aliased decision's court is one the scoped patterns name. */
+const scopedCourtTestSql = (
+  decisionAlias: string,
+  scopedPatterns: readonly string[],
+): string =>
+  `(${scopedPatterns
+    .map((pattern) => `${decisionAlias}.court ~* ${sqlLiteral(pattern)}`)
+    .join(" OR ")})`;
+
+/**
+ * The value `decisionInstanceProjectionSql` projects, unnamed: a
+ * `DecisionInstance` or NULL. A stored value outside the enum states no
+ * instance, as `storedDecisionInstanceOf` reads it.
+ */
+export const scopedDecisionInstanceSql = (
+  decisionAlias: string,
+  entries: readonly CourtWeightEntry[],
+): string => {
+  const scopedPatterns = scopedDecisionInstancePatterns(entries);
+  const stated = decisionInstanceSql(decisionAlias);
+  return scopedPatterns.length === 0
+    ? `${SQL_NULL}::text`
+    : `CASE WHEN ${scopedCourtTestSql(decisionAlias, scopedPatterns)} AND ${stated} IN (${STATED_INSTANCE_VALUES_SQL}) THEN ${stated} END`;
+};
+
+/** The alias the instance lookup reads its one decision under. */
+const INSTANCE_LOOKUP_ALIAS = "stated_instance_decision";
+
+/**
+ * `scopedDecisionInstanceSql` for a read that must stay on the covering index
+ * (`case_law_decisions_search_candidate_published_idx`): the outer row is
+ * tested on its court alone, which the index holds, and only a row of a
+ * scoped court looks its stated instance up in a scalar subquery: a unique
+ * point read on id through the search-candidate index. A row of any other court costs nothing beyond the pattern test,
+ * and the outer read never names `metadata`, so it keeps its index-only scan.
+ * Same patterns, same test and same values as `scopedDecisionInstanceSql`.
+ */
+export const scopedDecisionInstanceLookupSql = (
+  decisionAlias: string,
+  entries: readonly CourtWeightEntry[],
+): SQL<DecisionInstance | null> => {
+  const scopedPatterns = scopedDecisionInstancePatterns(entries);
+  if (scopedPatterns.length === 0) {
+    return sql<null>`${sql.raw(SQL_NULL)}::text`;
+  }
+  const stated = decisionInstanceSql(INSTANCE_LOOKUP_ALIAS);
+  return sql<DecisionInstance | null>`CASE WHEN ${sql.raw(
+    scopedCourtTestSql(decisionAlias, scopedPatterns),
+  )} THEN (SELECT ${sql.raw(
+    `CASE WHEN ${stated} IN (${STATED_INSTANCE_VALUES_SQL}) THEN ${stated} END`,
+  )} FROM ${publishedCaseLawDecisions} AS ${sql.raw(INSTANCE_LOOKUP_ALIAS)} WHERE ${sql.raw(
+    `${INSTANCE_LOOKUP_ALIAS}.id = ${decisionAlias}.id`,
+  )}) END`;
+};
+
+/**
+ * The instance column for a reader that holds a court name and no decision
+ * (a facet bucket, a catalog entry): only the entries for any instance rank
+ * it, exactly as `courtWeightEntryMatches` ranks a null instance.
+ */
+export const NO_DECISION_INSTANCE_SQL = SQL_NULL;
+
+/** SQL references to the decision columns a name rank reads. */
+export type CourtNameColumns = {
+  courtColumn: string;
+  /**
+   * The decision's stated instance (`decisionInstanceSql`), or
+   * `NO_DECISION_INSTANCE_SQL` for a reader that holds no decision.
+   */
+  instanceColumn: string;
+};
+
+/**
+ * The SQL test `courtWeightEntryMatches` makes: the pattern first, so a court
+ * no scoped entry names never reads the instance.
+ */
+export const courtWeightEntryMatchSql = (
+  entry: CourtWeightEntry,
+  { courtColumn, instanceColumn }: CourtNameColumns,
+): string => {
+  const name = `${courtColumn} ~* ${sqlLiteral(entry.pattern.source)}`;
+  return entry.instance === null
+    ? name
+    : `${name} AND ${instanceColumn} = ${sqlLiteral(entry.instance)}`;
+};
+
+/**
+ * The entries a name rank can match over these columns, in the order given.
+ * Without a decision no instance-scoped entry is ever true, so its branch is
+ * left out rather than rendered as `NULL = '…'`; the ranks are unchanged.
+ */
+export const courtWeightEntriesReadableBy = (
+  entries: readonly CourtWeightEntry[],
+  { instanceColumn }: Pick<CourtNameColumns, "instanceColumn">,
+): readonly CourtWeightEntry[] =>
+  instanceColumn === NO_DECISION_INSTANCE_SQL
+    ? entries.filter((entry) => entry.instance === null)
+    : entries;
 
 // -- Cache ---------------------------------------------------------------
 
@@ -134,6 +329,7 @@ const compileCourtWeightRows = (rows: CourtWeightRows): CourtWeightMap => {
     entries.push({
       country: row.country,
       pattern: new RegExp(row.courtPattern, "iu"),
+      instance: row.instance,
       tier: row.tier,
       tierLabel: row.tierLabel,
       weight: row.weight,
@@ -260,7 +456,7 @@ type CourtRankValue = { tier: number; weight: number };
 type DirectoryCourtRank = {
   byId: (courtId: string) => CourtRankValue | null;
   byCanonicalName: (court: string) => CourtRank | null;
-  sql: (courtIdColumn: string, field: "tier" | "weight") => SQL;
+  sql: (courtIdColumn: string, field: RankField) => SQL;
 };
 
 /**
@@ -275,22 +471,33 @@ const DIRECTORY_COURT_RANK = {
   },
 } as const satisfies Record<CourtDirectoryJurisdiction, DirectoryCourtRank>;
 
+/** What a name rank reads of a decision. */
+export type CourtNameRankInput = {
+  court: string;
+  /** Omitted for a lookup across every jurisdiction's patterns. */
+  country?: string | undefined;
+  /**
+   * The instance the decision states (`storedDecisionInstanceOf`), or null
+   * when it states none or the reader holds no decision.
+   */
+  instance: DecisionInstance | null;
+};
+
 /**
- * Rank a court name: its own jurisdiction's patterns first, then every
- * jurisdiction's in precedence order, then the default for a court nobody
- * ranks. Both passes walk lists `compareCourtWeightPrecedence` ordered, so the
- * first match is a property of the registry's contents and not of the order
- * its rows arrived in.
+ * Rank a court name at a decision instance: its own jurisdiction's patterns
+ * first, then every jurisdiction's in precedence order, then the default for
+ * a court nobody ranks. Both passes walk lists `compareCourtWeightPrecedence`
+ * ordered, so the first match is a property of the registry's contents and
+ * not of the order its rows arrived in.
  */
 export const courtWeightFromMap = (
   map: CourtWeightMap,
-  court: string,
-  country?: string,
+  { court, country, instance }: CourtNameRankInput,
 ): { weight: number; tier: number } => {
   const firstMatch = (
     entries: readonly CourtWeightEntry[],
   ): CourtWeightEntry | undefined =>
-    entries.find((entry) => entry.pattern.test(court));
+    entries.find((entry) => courtWeightEntryMatches(entry, court, instance));
 
   // The cross-jurisdiction pass is flat, not country-by-country: a nested walk
   // takes whichever country the map happens to hold first, which is a row
@@ -306,11 +513,13 @@ export const courtWeightFromMap = (
     : { weight: matched.weight, tier: matched.tier };
 };
 
-type DecisionCourt = {
+export type DecisionCourt = {
   court: string;
   country: string;
   /** The directory court id, where the decision's jurisdiction stores one. */
   courtId: string | null;
+  /** The instance the decision states (`storedDecisionInstanceOf`). */
+  instance: DecisionInstance | null;
 };
 
 /**
@@ -373,13 +582,76 @@ const directoryCourtRankById = (
  */
 export const decisionCourtWeight = (
   map: CourtWeightMap,
-  { court, country, courtId }: DecisionCourt,
+  { court, country, courtId, instance }: DecisionCourt,
 ): DecisionCourtRank => {
   if (isCourtDirectoryJurisdiction(country)) {
     return directoryCourtRankById(country, courtId);
   }
-  const { tier, weight } = courtWeightFromMap(map, court, country);
+  const { tier, weight } = courtWeightFromMap(map, {
+    court,
+    country,
+    instance,
+  });
   return { type: "ranked", tier, weight };
+};
+
+/**
+ * A decision's standing in search: `courtStanding` of its court's weight at
+ * the instance it states. The TypeScript twin of `decisionCourtStandingSql`.
+ */
+export const decisionCourtStanding = (
+  map: CourtWeightMap,
+  decision: DecisionCourt,
+): number => courtStanding(decisionCourtWeight(map, decision).weight);
+
+/** Every instance a decision can state, none included. */
+const EVERY_DECISION_INSTANCE: readonly (DecisionInstance | null)[] = [
+  null,
+  ...Object.values(DECISION_INSTANCE),
+];
+
+/**
+ * The highest standing a decision of this court can hold at any instance, for
+ * a bound read before its instance is known: its actual standing is one of
+ * these, whatever the registry scopes.
+ */
+export const decisionCourtStandingAtAnyInstance = (
+  map: CourtWeightMap,
+  decision: Omit<DecisionCourt, "instance">,
+): number =>
+  Math.max(
+    ...EVERY_DECISION_INSTANCE.map((instance) =>
+      decisionCourtStanding(map, { ...decision, instance }),
+    ),
+  );
+
+/**
+ * A court's tier is the same at every instance: an instance-scoped row ranks
+ * its court at the tier of the court's row for any instance, and only the
+ * weight differs (`court-weight-seed.test.ts` holds the seed to this). So a
+ * tier read (a label, a facet, a shelf) ranks over the entries for any
+ * instance and never pays for the decision's metadata; a decision's position
+ * reads its weight at its stated instance (`decisionCourtWeight`).
+ */
+export const COURT_TIER_INSTANCE = null;
+
+/** `DecisionCourtRank` without the weight a tier read does not rank by. */
+export type DecisionCourtTier =
+  | { type: "ranked"; tier: number }
+  | { type: "invalid-directory-identity"; tier: number };
+
+/** A decision's court tier: `decisionCourtWeight` at `COURT_TIER_INSTANCE`. */
+export const decisionCourtTier = (
+  map: CourtWeightMap,
+  decision: Omit<DecisionCourt, "instance">,
+): DecisionCourtTier => {
+  const rank = decisionCourtWeight(map, {
+    ...decision,
+    instance: COURT_TIER_INSTANCE,
+  });
+  return rank.type === "ranked"
+    ? { type: rank.type, tier: rank.tier }
+    : { type: rank.type, tier: rank.tier };
 };
 
 /**
@@ -390,11 +662,11 @@ export const decisionCourtWeight = (
  */
 export const citingCourtWeight = (
   map: CourtWeightMap,
-  { court, country, courtId }: DecisionCourt,
+  { court, country, courtId, instance }: DecisionCourt,
 ): number =>
   isCourtDirectoryJurisdiction(country)
     ? directoryCourtRankById(country, courtId).weight
-    : courtWeightFromMap(map, court).weight;
+    : courtWeightFromMap(map, { court, instance }).weight;
 
 /**
  * The rank of the directory court stored under exactly this canonical name,
@@ -418,7 +690,8 @@ export const directoryCourtRankByName = (
  * The tier a court name is presented under, for a reader that holds only the
  * name. A directory jurisdiction's name resolves through the directory, and
  * one it does not carry is unranked; any other name takes the registry's
- * precedence rules, then the bucket every unranked court falls into.
+ * precedence rules over the entries for any instance, since the reader holds
+ * no decision, then the bucket every unranked court falls into.
  */
 export const courtTierLabelFromMap = (
   map: CourtWeightMap,
@@ -428,23 +701,22 @@ export const courtTierLabelFromMap = (
   courtTierLabel(
     isCourtDirectoryJurisdiction(country)
       ? (directoryCourtRankByName(country, court)?.tier ?? DEFAULT_TIER)
-      : courtWeightFromMap(map, court, country).tier,
+      : courtWeightFromMap(map, {
+          court,
+          country,
+          instance: COURT_TIER_INSTANCE,
+        }).tier,
   );
 
-/** A single-quoted SQL literal; the registry is operator-seeded, not input. */
-const sqlLiteral = (value: string): string =>
-  `'${value.replaceAll("'", "''")}'`;
-
 /** SQL references to a decision's court columns. Code constants, never input. */
-export type CourtRankColumns = {
+export type CourtRankColumns = CourtNameColumns & {
   countryColumn: string;
-  courtColumn: string;
   courtIdColumn: string;
 };
 
 type DirectoryCourtRankSqlOptions = {
-  columns: CourtRankColumns;
-  field: "tier" | "weight";
+  columns: Pick<CourtRankColumns, "countryColumn" | "courtIdColumn">;
+  field: RankField;
   /** The rank every other jurisdiction's row takes, rendered by name. */
   byName: string;
 };
@@ -469,39 +741,60 @@ export const directoryCourtRankSql = ({
     fallback: sql.raw(byName),
   });
 
-type CourtNameTierSqlOptions = {
-  courtColumn: string;
+type CourtNameWeightSqlOptions = CourtNameColumns & {
   countryColumn: string;
   map: CourtWeightMap;
+  /**
+   * What a matched weight renders as, a constant per branch: the weight
+   * itself, or its standing, so a standing needs no second pass over the
+   * weight expression.
+   */
+  valueFor?: (weight: number) => number;
 };
 
-type CourtTierSqlOptions = CourtRankColumns & { map: CourtWeightMap };
+type DecisionCourtWeightSqlOptions = CourtRankColumns & { map: CourtWeightMap };
 
 /**
- * `decisionCourtWeight`'s tier as SQL: a directory jurisdiction's row by its
- * court id, every other row by `courtNameTierSql`.
+ * `decisionCourtWeight`'s weight as SQL: a directory jurisdiction's row by its
+ * court id, every other row by `decisionCourtNameWeightSql` at the instance
+ * the decision states.
  */
-export const courtTierSqlFromMap = ({
+export const decisionCourtWeightSql = ({
   map,
   ...columns
-}: CourtTierSqlOptions): SQL =>
+}: DecisionCourtWeightSqlOptions): SQL =>
   directoryCourtRankSql({
     columns,
-    field: "tier",
-    byName: courtNameTierSql({
-      countryColumn: columns.countryColumn,
-      courtColumn: columns.courtColumn,
-      map,
-    }),
+    field: "weight",
+    byName: decisionCourtNameWeightSql({ ...columns, map }),
   });
 
 /**
- * `courtWeightFromMap`'s tier lookup rendered as SQL, branch for branch: the
- * decision's own country first, then every jurisdiction's patterns, then the
- * default tier. A CASE whose ELSE is NULL evaluates to NULL when nothing
+ * `decisionCourtStanding` as SQL: `courtStandingSql` of the decision's court
+ * weight, with the standing taken per branch (each name pattern's constant,
+ * the directory row's own weight), so the weight lookup runs once per row.
+ */
+export const decisionCourtStandingSql = ({
+  map,
+  ...columns
+}: DecisionCourtWeightSqlOptions): SQL =>
+  sql`(${directoryCourtRankSql({
+    columns,
+    field: "standing",
+    byName: decisionCourtNameWeightSql({
+      ...columns,
+      map,
+      valueFor: courtStanding,
+    }),
+  })})::float8`;
+
+/**
+ * `courtWeightFromMap`'s weight lookup rendered as SQL, branch for branch:
+ * the decision's own country first, then every jurisdiction's patterns, then
+ * the default weight. A CASE whose ELSE is NULL evaluates to NULL when nothing
  * matches, which is what makes COALESCE the fallback chain the TypeScript
  * walks with `return`. An unseeded registry renders no branches at all, and
- * both CASEs collapse to that NULL, leaving the default tier.
+ * both CASEs collapse to that NULL, leaving the default weight.
  *
  * Both CASEs are emitted from the same precedence-ordered list the TypeScript
  * walks, because a CASE takes its first true branch just as the lookup takes
@@ -510,28 +803,34 @@ export const courtTierSqlFromMap = ({
  *
  * The Postgres ranking paths score inside the statement, because the keyset
  * cursor predicate has to be the same expression as the ORDER BY. So the
- * court-tier prior exists in both runtimes, and `authority-sql.test.ts` runs
- * the two over the same fixtures and holds them equal.
+ * court-standing prior exists in both runtimes, and `authority-sql.test.ts`
+ * runs the two over the same fixtures and holds them equal.
  */
-export const courtNameTierSql = ({
+export const decisionCourtNameWeightSql = ({
   courtColumn,
   countryColumn,
+  instanceColumn,
   map,
-}: CourtNameTierSqlOptions): string => {
-  const ordered = flattenCourtWeightEntries(map);
+  valueFor = (weight) => weight,
+}: CourtNameWeightSqlOptions): string => {
+  const columns = { courtColumn, instanceColumn };
+  const ordered = courtWeightEntriesReadableBy(
+    flattenCourtWeightEntries(map),
+    columns,
+  );
   const scoped = ordered.map(
     (entry) =>
-      `WHEN ${countryColumn} = ${sqlLiteral(entry.country)} AND ${courtColumn} ~* ${sqlLiteral(entry.pattern.source)} THEN ${entry.tier}`,
+      `WHEN ${countryColumn} = ${sqlLiteral(entry.country)} AND ${courtWeightEntryMatchSql(entry, columns)} THEN ${valueFor(entry.weight)}`,
   );
   const anyCountry = ordered.map(
     (entry) =>
-      `WHEN ${courtColumn} ~* ${sqlLiteral(entry.pattern.source)} THEN ${entry.tier}`,
+      `WHEN ${courtWeightEntryMatchSql(entry, columns)} THEN ${valueFor(entry.weight)}`,
   );
 
   return `COALESCE(
       ${sqlCaseExpression({ branches: scoped, fallback: SQL_NULL })},
       ${sqlCaseExpression({ branches: anyCountry, fallback: SQL_NULL })},
-      ${DEFAULT_TIER}
+      ${valueFor(DEFAULT_WEIGHT)}
     )`;
 };
 

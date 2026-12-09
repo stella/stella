@@ -9,6 +9,7 @@ import {
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
 import { DECISION_TEXT_AVAILABILITY } from "@stll/api-contract/case-law-text-field";
+import type { DecisionInstance } from "@stll/api-contract/decision-instance";
 import {
   type DecisionQueryIntent,
   parseDecisionQuery,
@@ -55,10 +56,6 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import {
-  courtWeightSql,
-  polarityWeightSql,
-} from "@/api/handlers/case-law/citation-score";
-import {
   decisionIdentityLocatorOf,
   decisionIdsNamedBy,
   docketFamilyKeyToRead,
@@ -100,11 +97,20 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import {
+  courtWeightSql,
+  polarityWeightSql,
+} from "@/api/lib/case-law/citation-score";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import {
-  courtTierSqlFromMap,
-  decisionCourtWeight,
+  decisionCourtStanding,
+  decisionCourtStandingAtAnyInstance,
+  decisionCourtStandingSql,
+  decisionInstanceSql,
   flattenCourtWeightEntries,
+  scopedDecisionInstanceLookupSql,
+  scopedDecisionInstancePatterns,
+  scopedDecisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import {
@@ -329,7 +335,7 @@ import { readPublicLawCountry } from "@/api/lib/legal-search/public-law-country"
 import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
 import {
   blendStableCitationAuthority,
-  courtTierSignal,
+  courtStandingSignal,
   DEFAULT_AUTHORITY_WEIGHT,
   stableBlendUpperBound,
 } from "@/api/lib/legal-search/rerank";
@@ -831,10 +837,12 @@ export const caseLawSearchPlan = ({
 
   const scoreExpr = blendedRankSql({
     authority: sql`cb.authority`,
-    courtTier: courtTierSqlFromMap({
+    courtStanding: decisionCourtStandingSql({
       countryColumn: "d.country",
       courtColumn: "d.court",
       courtIdColumn: "d.court_id",
+      // Read only inside an instance-scoped branch, after its court matched.
+      instanceColumn: decisionInstanceSql("d"),
       map: courtWeights,
     }),
     lexicalRank: identityIds === undefined ? ftsSearch.rank : sql`0`,
@@ -870,6 +878,7 @@ export const caseLawSearchPlan = ({
     countryColumn: "citing_d.country",
     courtColumn: "citing_d.court",
     courtIdColumn: "citing_d.court_id",
+    instanceColumn: decisionInstanceSql("citing_d"),
     entries: flattenCourtWeightEntries(courtWeights),
   });
 
@@ -2044,6 +2053,12 @@ type DecisionRowsQueryOptions = {
   provisionProofs?: ReadonlyMap<string, ProvisionLinkReadOutcome>;
 };
 
+/** A candidate read ranks its rows, so it reads by the registry they rank by. */
+type CandidateDecisionRowsQueryOptions = DecisionRowsQueryOptions & {
+  /** Which courts read a stated instance (`scopedDecisionInstanceSql`). */
+  courtWeights: CourtWeightMap;
+};
+
 const provisionOutcomeForRow = (
   body: CaseLawSearchRowFilterBody,
   proofs: ReadonlyMap<string, ProvisionLinkReadOutcome> | undefined,
@@ -2155,10 +2170,11 @@ export const unresolvedCandidateDecisionRowsStatement = (
   {
     admission,
     body,
+    courtWeights,
     generation,
     ids,
     provisionProofs,
-  }: DecisionRowsQueryOptions,
+  }: CandidateDecisionRowsQueryOptions,
 ) => {
   const requestedIds = sql`(SELECT unnest(ARRAY[${sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -2168,9 +2184,17 @@ export const unresolvedCandidateDecisionRowsStatement = (
     .select({
       id: publishedCaseLawDecisions.id,
       citationAuthority: publishedCaseLawDecisions.citationAuthority,
-      // The court's rank is a blend signal; the country scopes the pattern
+      // The court's weight is a blend signal; the country scopes the pattern
       // match that resolves it, since court names repeat across borders.
       court: publishedCaseLawDecisions.court,
+      // The stated instance, read only for a court an instance-scoped row
+      // names; NULL, without a metadata read, for every other court.
+      instance: sql<DecisionInstance | null>`${sql.raw(
+        scopedDecisionInstanceSql(
+          "case_law_published_decisions",
+          flattenCourtWeightEntries(courtWeights),
+        ),
+      )}`.as("decision_instance"),
       country: publishedCaseLawDecisions.country,
       // A directory court is ranked by its id, not by its name.
       courtId: publishedCaseLawDecisions.courtId,
@@ -2219,7 +2243,7 @@ export const unresolvedCandidateDecisionRowsStatement = (
 
 export const candidateDecisionRowsQuery = async (
   tx: CaseLawPublicReadTransaction,
-  options: DecisionRowsQueryOptions,
+  options: CandidateDecisionRowsQueryOptions,
 ) =>
   partitionProvisionRecords(
     tx,
@@ -2233,6 +2257,8 @@ type CandidateDecisionRow = Awaited<
 
 type ServableCandidateRevisionsOptions = {
   body: CaseLawNonProvisionRowFilterBody;
+  /** Which courts read a stated instance (`scopedDecisionInstanceSql`). */
+  courtWeights: CourtWeightMap;
   generation: string;
   ids: readonly SafeId<"caseLawDecision">[];
 };
@@ -2247,11 +2273,15 @@ type ServableCandidateRevisionsOptions = {
  * Keyed and bounded: one statement per scan round for the ids that round
  * reached first, each id probing the published decision, its source and its
  * projection state by primary key. A requested id the read does not return is
- * reported excluded.
+ * reported excluded. The same read carries the decision's stated instance,
+ * which the index does not store, so an index hit ranks at the instance the
+ * Postgres path ranks it at, without a statement of its own: a scoped court's
+ * row looks it up with a unique point read on id through the search-candidate
+ * index, and every other row reads nothing more.
  */
 export const servableCandidateRevisionsStatement = (
   tx: CaseLawPublicReadTransaction,
-  { body, generation, ids }: ServableCandidateRevisionsOptions,
+  { body, courtWeights, generation, ids }: ServableCandidateRevisionsOptions,
 ) => {
   const requestedIds = sql`(SELECT unnest(ARRAY[${sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -2260,6 +2290,14 @@ export const servableCandidateRevisionsStatement = (
   const servableRows = tx
     .select({
       id: publishedCaseLawDecisions.id,
+      // Looked up, with a unique point read on id through the
+      // search-candidate index, only for a court an instance-scoped row
+      // names; NULL otherwise. The read itself never names `metadata`, so it
+      // stays on the covering index.
+      instance: scopedDecisionInstanceLookupSql(
+        "case_law_published_decisions",
+        flattenCourtWeightEntries(courtWeights),
+      ).as("decision_instance"),
       appliedRevision:
         caseLawCorpusAppliedRevision(generation).as("applied_revision"),
       appliedGeneration:
@@ -2302,6 +2340,7 @@ const servableCandidateRevisionsQuery = async (
                 id: row.id,
                 appliedRevision,
                 appliedGeneration: row.appliedGeneration,
+                instance: row.instance,
               },
       };
     }),
@@ -2335,9 +2374,16 @@ type ServableCopyScopeFilters = {
     CaseLawNonProvisionRowFilterBody[Field] | undefined;
 };
 
+/**
+ * The scope two phrasings share servable copies under: the generation, every
+ * row filter, and the courts whose instance the read projects, so a registry
+ * refresh that scopes another court starts a fresh scope instead of serving an
+ * instance read under the old set.
+ */
 const servableCopyScope = (
   body: CaseLawNonProvisionRowFilterBody,
   generation: string,
+  courtWeights: CourtWeightMap,
 ): string => {
   const filters: ServableCopyScopeFilters = {
     country: body.country,
@@ -2353,7 +2399,13 @@ const servableCopyScope = (
     sourceId: body.sourceId,
     language: body.language,
   };
-  return canonicalCorpusJson({ generation, filters });
+  return canonicalCorpusJson({
+    generation,
+    filters,
+    instanceScopedCourts: scopedDecisionInstancePatterns(
+      flattenCourtWeightEntries(courtWeights),
+    ),
+  });
 };
 
 /** The scan's accessor for the hits of the applied copies, and nothing else. */
@@ -2366,6 +2418,7 @@ type IndexedCandidateRowsOptions = {
   body: CaseLawNonProvisionRowFilterBody;
   caseLawDb: CaseLawPublicReadDb;
   candidates: readonly { id: string }[];
+  courtWeights: CourtWeightMap;
   generation: string;
   hitDispositions: CorpusHitDispositionCounter;
   hydrated: HydratedDecisionRows;
@@ -2394,6 +2447,7 @@ const readIndexedCandidateRows = async ({
   body,
   caseLawDb,
   candidates,
+  courtWeights,
   generation,
   hitDispositions,
   hydrated,
@@ -2410,7 +2464,7 @@ const readIndexedCandidateRows = async ({
     // sibling's read answered sends nothing, so it adds no read and no
     // database time here, and `candidatesShared` says which ids it took.
     const read = await readServableCopies({
-      scope: servableCopyScope(body, generation),
+      scope: servableCopyScope(body, generation, courtWeights),
       keys: unread,
       read: async (ids) => {
         const own = await timeDbRead(
@@ -2419,6 +2473,7 @@ const readIndexedCandidateRows = async ({
               async (tx) =>
                 await servableCandidateRevisionsQuery(tx, {
                   body,
+                  courtWeights,
                   generation,
                   ids: ids.map((id) => toSafeId<"caseLawDecision">(id)),
                 }),
@@ -2694,8 +2749,8 @@ type RehydrateCaseLawCandidatesOptions = CorpusCandidateRankingInput & {
  * cannot widen one without widening the other.
  */
 const caseLawBlendSignals = (
-  courtTierById: ReadonlyMap<string, number>,
-): BlendSignal[] => [courtTierSignal(courtTierById)];
+  courtStandingById: ReadonlyMap<string, number>,
+): BlendSignal[] => [courtStandingSignal(courtStandingById)];
 
 /**
  * Everything the blend can add on top of the lexical score: the citation
@@ -2734,7 +2789,8 @@ const caseLawUnseenScoreUpperBound =
 type RankCaseLawCandidatesOptions = {
   authorityById: ReadonlyMap<string, number>;
   candidates: readonly ScoredCandidate[];
-  courtTierById: ReadonlyMap<string, number>;
+  /** Each candidate's court standing (`decisionCourtStanding`). */
+  courtStandingById: ReadonlyMap<string, number>;
   sort: SearchSort;
 };
 
@@ -2748,7 +2804,7 @@ type RankCaseLawCandidatesOptions = {
 const rankCaseLawCandidates = ({
   authorityById,
   candidates,
-  courtTierById,
+  courtStandingById,
   sort,
 }: RankCaseLawCandidatesOptions): RankedHit[] => {
   switch (sort) {
@@ -2756,7 +2812,7 @@ const rankCaseLawCandidates = ({
       return blendStableCitationAuthority({
         candidates,
         authorityById,
-        signals: caseLawBlendSignals(courtTierById),
+        signals: caseLawBlendSignals(courtStandingById),
       });
     case "newest":
       return candidates.map((candidate) => ({
@@ -2798,10 +2854,12 @@ type ScannedUpperScores = (
 ) => ReadonlyMap<string, number>;
 
 /**
- * The relevance score a candidate would rank at off one scanned passage of
- * its copy: the same blend `rankCaseLawCandidates` computes, from the signals
- * stored on that passage. Null for a passage without a well-formed signal
- * set, which never ranks.
+ * The highest relevance score a candidate could rank at off one scanned
+ * passage of its copy: the same blend `rankCaseLawCandidates` computes, from
+ * the signals stored on that passage, at the court's highest standing over
+ * every instance, since the stated instance arrives with the servable copy and
+ * the index stores none. Lazy admission needs only upper >= actual. Null for a
+ * passage without a well-formed signal set, which never ranks.
  */
 const caseLawUpperScoreOf =
   (courtWeights: CourtWeightMap) =>
@@ -2814,8 +2872,8 @@ const caseLawUpperScoreOf =
     const [hit] = rankCaseLawCandidates({
       authorityById: new Map([[id, signals.citationAuthority]]),
       candidates: [{ id, score: lexicalScore }],
-      courtTierById: new Map([
-        [id, decisionCourtWeight(courtWeights, signals).tier],
+      courtStandingById: new Map([
+        [id, decisionCourtStandingAtAnyInstance(courtWeights, signals)],
       ]),
       sort: "relevance",
     });
@@ -2864,10 +2922,10 @@ const rehydrateAdmitting = async (
     // is what citation authority cannot say about a judgment nothing cites yet.
     // Resolved here rather than read from the index because the registry is a
     // per-jurisdiction pattern table an operator can revise without a rebuild.
-    const courtTierById = new Map<string, number>();
+    const courtStandingById = new Map<string, number>();
     for (const [id, row] of byId) {
       authorityById.set(id, row.citationAuthority);
-      courtTierById.set(id, decisionCourtWeight(courtWeights, row).tier);
+      courtStandingById.set(id, decisionCourtStanding(courtWeights, row));
     }
 
     // Candidates absent from eligible published rows are dropped. Every
@@ -2881,7 +2939,7 @@ const rehydrateAdmitting = async (
       candidates: appliedCandidates.filter((candidate) =>
         byId.has(candidate.id),
       ),
-      courtTierById,
+      courtStandingById,
       sort: body.sort ?? DEFAULT_SEARCH_SORT,
     });
     const { representatives, groupTokenById } = collapseByLanguageGroup(
@@ -2932,6 +2990,7 @@ const rehydrateAdmitting = async (
                   await candidateDecisionRowsQuery(tx, {
                     admission,
                     body,
+                    courtWeights,
                     generation,
                     ids,
                   }),
@@ -2954,6 +3013,7 @@ const rehydrateAdmitting = async (
         body: withoutProvision(body),
         caseLawDb,
         candidates: rowCandidates,
+        courtWeights,
         generation,
         hitDispositions,
         hydrated,

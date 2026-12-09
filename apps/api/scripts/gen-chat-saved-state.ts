@@ -4,13 +4,13 @@
 //
 //   bun run gen:chat-saved-state [name]
 //
-// Run it when `saved-state-compat.integration.test.ts` reports a stored shape
+// Run it when `saved-state-compat-census.integration.test.ts` reports a stored shape
 // no fixture has. See the README next to the fixtures.
 
 import path from "node:path";
 
 const API_ROOT = path.resolve(import.meta.dir, "..");
-const TEST = "src/handlers/chat/saved-state-compat.integration.test.ts";
+const TEST = "src/handlers/chat/saved-state-compat-census.integration.test.ts";
 const FIXTURES = path.join(
   API_ROOT,
   "src/handlers/chat/__fixtures__/saved-state",

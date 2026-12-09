@@ -14,6 +14,11 @@ export const AUDIT_ACTION = {
   SYNTHETIC_SESSION_MINTED: "synthetic.session_minted",
   LEGAL_HOLD_PLACED: "legal_hold.placed",
   LEGAL_HOLD_RELEASED: "legal_hold.released",
+  /**
+   * A chat turn on a member's computer was refused because its harness could
+   * not keep to the organization's network policy.
+   */
+  LOCAL_RUN_NETWORK_POLICY_REFUSED: "local_run.network_policy_refused",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

@@ -1,4 +1,7 @@
-import type { StatedEcliIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type {
+  DecisionLanguageIdentity,
+  StatedEcliIdentity,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -10,7 +13,10 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type {
+  ProcessResult,
+  StoredRederivation,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
@@ -216,6 +222,8 @@ export type ProcessDecisionAttemptOptions = {
   metadataUrlSchema?: unknown;
   datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
   heldDecisionPayloadWriter?: AttachToHeldDecisionOptions["rawPayloadWriter"];
@@ -252,6 +260,14 @@ export type ProcessDecisionAttemptOptions = {
    * in turn; a decision written on its own omits it.
    */
   graphTurn?: GraphTurn | undefined;
+  /**
+   * A replay's re-derivation of the row's citations and reviews from its
+   * stored document. A partial observation that finds them behind writes it
+   * with its watermark. Without one (every crawl), that observation moves
+   * only its watermark, and the row stays behind until a replay or a
+   * complete observation derives them.
+   */
+  storedRederivation?: StoredRederivation | undefined;
 };
 
 export type ProcessDecisionOptions = Omit<
@@ -265,6 +281,7 @@ export type ProcessDecisionOptions = Omit<
   | "metadataUrlSchema"
   | "datePolicy"
   | "statedEcliIdentity"
+  | "languageIdentity"
   | "heldDecisionAttachment"
   | "retention"
   | "sourceFingerprintVersion"

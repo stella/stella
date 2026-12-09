@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { sleep } from "@stll/concurrency/sleep";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { waitFor } from "@stll/test-kit";
 
 import {
@@ -12,7 +13,6 @@ import {
 } from "@/api/lib/legal-search/public-read-continuation";
 import { createContinuationStore } from "@/api/lib/legal-search/public-read-continuation-store";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { isRecord } from "@/api/lib/type-guards";
 
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
@@ -40,8 +40,8 @@ const unwrapped = <T>(result: Result<T, unknown>): T => {
 /** A second connection, so assertions read the server and not the store. */
 const withInspector = async (
   run: (inspect: {
-    pttl: (key: string) => Promise<number>;
-    get: (key: string) => Promise<unknown>;
+    pttl: (key: CoordinationKey) => Promise<number>;
+    get: (key: CoordinationKey) => Promise<unknown>;
   }) => Promise<void>,
 ) => {
   const client = createRedisClient({ storeClass: "cache" });

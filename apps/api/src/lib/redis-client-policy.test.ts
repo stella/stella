@@ -3,6 +3,8 @@ import { RedisClient } from "bun";
 import { expect, spyOn, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { valkeyChannel } from "@stll/redis-config/channels";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
 
 import { createFeedbackIntakeGuards } from "@/api/handlers/feedback/intake-guards";
@@ -13,7 +15,6 @@ import {
   createBullMqConnection,
   createRedisClient,
 } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { createMcpGatewayRateLimiter } from "@/api/mcp/gateway/rate-limit";
 
 const expectStoreRefusal = async (command: Promise<unknown>) => {
@@ -44,15 +45,18 @@ const withReportedPolicy = async (run: (sent: string[]) => Promise<void>) => {
       return command === "INFO" ? "maxmemory_policy:allkeys-lru\r\n" : "OK";
     },
   );
-  const get = spyOn(RedisClient.prototype, "get").mockResolvedValue("value");
+  // Bun's native pub/sub methods send without going through `send`.
+  const publish = spyOn(RedisClient.prototype, "publish").mockResolvedValue(1);
   try {
     await run(sent);
   } finally {
     connect.mockRestore();
     send.mockRestore();
-    get.mockRestore();
+    publish.mockRestore();
   }
 };
+
+const channel = valkeyChannel("sse-broadcast");
 
 test("durable native methods, connection startup and duplicate clients require the policy", async () => {
   await withReportedPolicy(async (sent) => {
@@ -61,7 +65,7 @@ test("durable native methods, connection startup and duplicate clients require t
     try {
       await expectStoreRefusal(client.connect());
       await expectStoreRefusal(client.send("EVAL", ["return 1", "1", key]));
-      await expectStoreRefusal(client.get(key));
+      await expectStoreRefusal(client.publish(channel, "message"));
       await expectStoreRefusal(clone.send("PING", []));
       expect(sent).toEqual(["INFO", "INFO"]);
     } finally {
@@ -76,7 +80,7 @@ test("cache native commands and duplicates remain available", async () => {
     const client = createRedisClient({ storeClass: "cache" });
     const clone = await client.duplicate();
     try {
-      expect(await client.get(key)).toBe("value");
+      expect(await client.publish(channel, "message")).toBe(1);
       expect(await clone.send("PING", [])).toBe("OK");
       expect(sent).toEqual(["PING"]);
     } finally {

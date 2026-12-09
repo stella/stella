@@ -34,12 +34,12 @@ import type { Verdict } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
 
 import { caseLawCitations } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_RESOLUTION_STATUS,
   CITATION_RULE_REQUIRES_RESOLVED,
-} from "@/api/handlers/case-law/citation-resolution-status";
-import { createSafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+} from "@/api/lib/case-law/citation-resolution-status";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { isLockWaitRefusal } from "@/api/lib/pg-error";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";

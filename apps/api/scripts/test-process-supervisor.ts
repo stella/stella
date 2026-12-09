@@ -10,6 +10,7 @@ import {
   watchTestProcessMemory,
 } from "@stll/scripts/src/process-memory";
 import { spawnTestProcess } from "@stll/scripts/src/process-spawn";
+import { TRUNCATED_BATCH_OUTPUT } from "@stll/scripts/src/test-batch-output-markers";
 import type { WindowsProcessOwnership } from "@stll/scripts/src/windows-process-ownership";
 
 // A measured CI solo batch (254 chat turn tests) took 250.9s. Ten minutes
@@ -436,7 +437,7 @@ export class TestProcessSupervisor {
         exitCode:
           this.failure === null ? childExitStatus(child) : TIMEOUT_EXIT_CODE,
         usage: child.resourceUsage(),
-        output: `${outputState.truncated ? "[API batch output truncated; see rolling raw logs]\n" : ""}${parts.join("").trimEnd()}`,
+        output: `${outputState.truncated ? `${TRUNCATED_BATCH_OUTPUT}\n` : ""}${parts.join("").trimEnd()}`,
       };
       return result;
     } catch (error) {

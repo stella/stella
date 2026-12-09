@@ -16,6 +16,7 @@ import {
   PL_KIO_RESPONSE_BYTE_CAP,
 } from "@stll/case-law-adapters/pl-kio-response-budget";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -41,6 +42,7 @@ import {
   readPlKioDetail,
   readPlKioListing,
 } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
+import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { UNPERSISTABLE_DECISION_FIELDS } from "@/api/lib/errors/tagged-errors";
 import {
@@ -491,7 +493,10 @@ describe("building a ruling from its three pages", () => {
           const decision = built(outcome);
           const refused =
             length > width ||
-            !fitsDecisionSearchCandidateRow({ ...decision, court });
+            !fitsDecisionSearchCandidateRow(
+              { ...decision, court },
+              languageIdentityForAdapter(ADAPTER_KEYS.PL_KIO),
+            );
           expect(decision.sourceDocumentId).toBe("30308");
           expect(refused ? "" : court).toBe(decision.court);
           expect(decision.isListingOnly === true).toBe(

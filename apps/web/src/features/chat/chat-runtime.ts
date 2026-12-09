@@ -15,11 +15,9 @@ import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-  CHAT_TURN_ID_HEADER,
-  CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
-import type { ChatSendRequest, ChatTurnIntent } from "@stll/api-contract";
+import type { ChatSendRequest } from "@stll/api-contract";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
   isSameLocalRunQuestionPause,
@@ -31,6 +29,7 @@ import {
   pendingLocalRunApprovalOf,
   pendingLocalRunQuestionOf,
 } from "@stll/api-contract/chat-local-run-request";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_STEER_EVENT,
@@ -51,6 +50,8 @@ import {
   chatTurnSteeringEventSchema,
 } from "@stll/api-contract/chat-send-intent";
 import { createChatTurnTimingObserver } from "@stll/api-contract/chat-turn-duration";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
@@ -92,6 +93,7 @@ import {
 } from "@/features/chat/browser-control/browser-extension-bridge";
 import { browserTurnId } from "@/features/chat/browser-control/browser-turn";
 import {
+  type ShownChatMessage,
   toPersistedChatMessages,
   withCurrentChatMessages,
 } from "@/features/chat/chat-persisted-messages";
@@ -215,7 +217,8 @@ type ChatRuntimeSnapshot = {
    */
   localRunQuestion: LocalRunQuestionPause | null;
   reconnecting: boolean;
-  messages: PersistedChatMessage[];
+  /** The transcript as the page draws it, stored or streamed alike. */
+  messages: ShownChatMessage[];
   sessionGenerating: boolean;
   status: ChatClientState;
   stop: ChatStopState;
@@ -519,10 +522,12 @@ type CreateChatRuntimeProps = {
   context: ChatThreadOptionsContext | undefined;
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
+  /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
   onFinish: () => void;
   /** Reload the thread from what the server stored: once a stop has settled,
-   *  or once the page has left a turn that was still running. */
+   *  once the page has left a turn that was still running, or once a request
+   *  failed. */
   reloadThread: () => void;
   /** When subscribers hear about messages that changed while a response
    *  streams. Defaults to `STREAM_EMIT_INTERVAL_MS` later. */
@@ -709,7 +714,16 @@ export const createChatRuntime = ({
   const sendTiming = createChatSendTiming(getAnalytics);
   const listeners = new Set<() => void>();
   let subscriberCount = 0;
-  let replayFloor = activeTurnId === null ? undefined : initialMessages;
+  // A stored transcript draws as the stream drew it: a rebuild from the
+  // thread a finished turn stored keeps each run of steps where it was.
+  const shownInitialMessages = toPersistedChatMessages(initialMessages);
+  /**
+   * The transcript the page holds for TanStack's mount read: the server's
+   * as loaded or shown (`showMessages`), else the latest drawn one the
+   * client changed to. `snapshot.messages` is always drawn.
+   */
+  let heldMessages: PersistedChatMessage[] = initialMessages;
+  let replayFloor = activeTurnId === null ? undefined : shownInitialMessages;
   let activeToolResultOperation: ActiveToolResultOperation | undefined;
   let toolResultQueue = Promise.resolve();
   let snapshot: ChatRuntimeSnapshot = {
@@ -719,7 +733,7 @@ export const createChatRuntime = ({
       initialMessages.at(-1)?.metadata,
     ),
     reconnecting: activeTurnId !== null,
-    messages: initialMessages,
+    messages: shownInitialMessages,
     sessionGenerating: false,
     status: "ready",
     stop: { status: "idle" },
@@ -857,6 +871,21 @@ export const createChatRuntime = ({
       withProviderDiagnostic(error, providerDiagnostic),
       localRunLimitResetsAt,
     );
+  /**
+   * Show `error`, then read the thread as the server stored it. The server
+   * stores a failed turn's outcome before it answers with the error, so the
+   * page shows that, as a reload does, not its own view of the failed
+   * request. A reconnect the server refused (an ended session, lost access)
+   * keeps what the page shows: reading the thread is refused for the same
+   * reason.
+   */
+  const reportError = (error: Error): void => {
+    onError(error);
+    setSnapshot({ error });
+    if (!(ChatReconnectError.is(error) && error.code === "refused")) {
+      reloadThread();
+    }
+  };
   const captureRuntimeError = (error: unknown): Error => {
     const normalized = withRunErrorDetails(toError(error));
     // Interrupt submission reports the same transport failure again after
@@ -868,8 +897,7 @@ export const createChatRuntime = ({
       return snapshot.error;
     }
     if (snapshot.error !== normalized) {
-      onError(normalized);
-      setSnapshot({ error: normalized });
+      reportError(normalized);
     }
     return normalized;
   };
@@ -979,7 +1007,7 @@ export const createChatRuntime = ({
         reloadThread();
       }
       const servedTurnId =
-        replayed?.turnId ?? response.headers.get(CHAT_TURN_ID_HEADER);
+        replayed?.turnId ?? response.headers.get(CHAT_RESPONSE_HEADER.turnId);
       if (servedTurnId !== null) {
         turnId = toSafeId<"chatTurn">(servedTurnId);
         if (stopBeforeHeaders === "requested") {
@@ -1266,7 +1294,7 @@ export const createChatRuntime = ({
         state.resume;
       mountReadFoundRun =
         resume !== undefined && (resume.pendingInterrupts?.length ?? 0) === 0;
-      return withCurrentChatMessages(state, () => snapshot.messages);
+      return withCurrentChatMessages(state, () => heldMessages);
     },
   } satisfies typeof persistence;
 
@@ -1282,13 +1310,13 @@ export const createChatRuntime = ({
       return;
     }
     mountRead = "settled";
-    const heldMessages = mountReadHeldMessages;
+    const heldBack = mountReadHeldMessages;
     mountReadHeldMessages = false;
     if (client.getIsLoading()) {
       return;
     }
-    if (heldMessages) {
-      client.setMessagesManually(snapshot.messages);
+    if (heldBack) {
+      client.setMessagesManually(heldMessages);
     }
     if (mountReadFoundRun) {
       setSnapshot({ reconnecting: false, turnAbandoned: true });
@@ -1334,8 +1362,7 @@ export const createChatRuntime = ({
       if (keepsShownChatError(snapshot.error, normalized)) {
         return;
       }
-      onError(normalized);
-      setSnapshot({ error: normalized });
+      reportError(normalized);
     },
     onErrorChange: (error) => {
       // The SDK can replay a transport failure as a generic RUN_ERROR after
@@ -1437,12 +1464,13 @@ export const createChatRuntime = ({
       const shown =
         replayFloor === undefined
           ? persisted
-          : keepShownRejoinMessages(replayFloor, persisted);
+          : keepShownRejoinMessages(replayFloor, persisted, initialMessages);
       // A local run's question waits beside its running turn; the answer's
       // own metadata says which, as the stream restates it.
       const localRunQuestion = pendingLocalRunQuestionOf(
         shown.at(-1)?.metadata,
       );
+      heldMessages = shown;
       snapshot = {
         ...snapshot,
         messages: shown,
@@ -1473,7 +1501,8 @@ export const createChatRuntime = ({
     } else {
       client.setMessagesManually(messages);
     }
-    setSnapshot({ messages });
+    heldMessages = messages;
+    setSnapshot({ messages: toPersistedChatMessages(messages) });
   };
 
   /**
@@ -2017,22 +2046,65 @@ export const createChatRuntime = ({
       return Result.ok();
     }
     return await withBody(options, async () => {
-      if (interrupt?.kind === "generic") {
-        // Stella's server tool catalog is dynamic, so the browser has no
-        // runtime tool definitions with which to specialize the binding.
-        // TanStack therefore exposes the native descriptor as a generic
-        // bound interrupt; its response schema is the strict authority.
-        await resolveNativeInterrupt(() => {
-          interrupt.resolveInterrupt({ approved: response.approved });
-        });
+      if (interrupt === undefined) {
+        // Transitional reload path for turns persisted before native AG-UI
+        // interrupt descriptors were available. New live turns always resolve
+        // through their bound interrupt below.
+        await client.addLegacyToolApprovalResponse(response);
         return Result.ok();
       }
-
-      // Transitional reload path for turns persisted before native AG-UI
-      // interrupt descriptors were available. New live turns always resolve
-      // through the bound interrupt above.
-      await client.addLegacyToolApprovalResponse(response);
-      return Result.ok();
+      switch (interrupt.kind) {
+        case "server-tool-approval": {
+          // Stella's server tool catalog is dynamic, so the browser has no
+          // runtime tool definitions. The API describes every approval its
+          // tools ask for with the payloadless approval schema, which
+          // TanStack binds as a server tool approval; the server checks the
+          // decision against its own tool definition.
+          await resolveNativeInterrupt(() => {
+            interrupt.resolveInterrupt(response.approved);
+          });
+          return Result.ok();
+        }
+        case "tool-approval": {
+          // A tool the page runs itself and that asks first (the browser
+          // control tool): the page holds its definition, so the decision
+          // resolves the client tool's own approval.
+          await resolveNativeInterrupt(() => {
+            interrupt.resolveInterrupt(response.approved);
+          });
+          return Result.ok();
+        }
+        case "generic": {
+          // TanStack keeps a server tool approval generic only when the tool
+          // asks for an approval payload (an `approvalSchema`), and this page
+          // registers no interrupt definitions of its own. No stella tool
+          // sets an approval schema, so a yes or no cannot build the payload
+          // its response schema requires: refuse rather than guess one.
+          return Result.err(
+            new ChatRequestError({
+              kind: "preparation_failed",
+              message:
+                "This approval asks for details the chat cannot provide; reload the page and try again",
+            }),
+          );
+        }
+        case "unbound": {
+          // An interrupt without a binding this client understands belongs
+          // to something other than this chat's resume path, which would
+          // send an answer no run waits for.
+          return Result.err(
+            new ChatRequestError({
+              kind: "preparation_failed",
+              message:
+                "This approval cannot be answered from the chat; reload the page and try again",
+            }),
+          );
+        }
+        default: {
+          interrupt satisfies never;
+          return panic("Unhandled chat interrupt kind");
+        }
+      }
     });
   };
 

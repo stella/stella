@@ -76,9 +76,18 @@
         "src/i18n/namespaces.json",
         "$TURBO_ROOT$/packages/scripts/src/i18n-namespaces.ts",
         "$TURBO_ROOT$/packages/scripts/src/i18n-typegen.ts",
+        "scripts/browser-gate.ts",
+        "src/lib/browser-support/browser-floor.ts",
+        "src/lib/browser-support/browser-floor.gen.json",
+        "src/lib/browser-support/browser-update.ts",
+        "src/lib/browser-support/required-browser-features.ts",
+        "src/lib/browser-support/floor-probes.gen.json",
+        "src/lib/browser-support/newer-builtins.gen.json",
+        "src/lib/platform/contact.ts",
         "package.json"
       ],
       "outputs": [
+        "src/boot/browser-gate.gen.ts",
         "src/i18n/langs/messages.gen.ts",
         "src/i18n/langs/loaders.gen.ts",
         "src/i18n/langs/ar.json",
@@ -197,6 +206,8 @@
       "outputs": []
     },
     "@stll/web#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": [
         "transit",
         "tailwind-cache",
@@ -227,6 +238,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -289,6 +302,8 @@
       ]
     },
     "@stll/web#lint:fix": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": [
         "transit",
         "generate:api-types",
@@ -316,6 +331,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -527,6 +544,8 @@
       "outputs": [".wxt/**"]
     },
     "lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       // A package type-checking @stll/api source needs its generated capability
       // runtime modules first.
       "dependsOn": [
@@ -561,6 +580,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -685,9 +706,84 @@
       "cache": false
     },
     "@stll/landing#lint:fix": {
-      "dependsOn": ["transit"]
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/cli/src/generated/tool-reference.json",
+        "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/scripts/lint.ts",
+        "$TURBO_ROOT$/scripts/lint-command.ts",
+        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/**",
+        "$TURBO_ROOT$/scripts/oxlint-presets/**",
+        "$TURBO_ROOT$/scripts/ownership.ts",
+        "$TURBO_ROOT$/scripts/ownership/*.ts",
+        "$TURBO_ROOT$/scripts/ownership-loader.ts",
+        "$TURBO_ROOT$/scripts/ownership-types.ts",
+        "$TURBO_ROOT$/scripts/provider-client-modules.ts",
+        "$TURBO_ROOT$/scripts/sha256-owners.ts",
+        "$TURBO_ROOT$/scripts/crypto-algorithm-owners.ts",
+        "$TURBO_ROOT$/scripts/status-write-shapes.ts",
+        "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/db/read-bounded.ts",
+        "$TURBO_ROOT$/scripts/result-boundary-globs.ts",
+        "$TURBO_ROOT$/scripts/sql-perf-detector.ts",
+        "$TURBO_ROOT$/apps/api/src/db/high-volume-tables.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/db/public-corpus-audit/**",
+        "$TURBO_ROOT$/apps/api/src/lib/safe-handler-factories.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/system-audit/modules.ts",
+        "$TURBO_ROOT$/scripts/sql-perf-scope.ts",
+        "$TURBO_ROOT$/scripts/public-site-link-scope.ts",
+        "$TURBO_ROOT$/scripts/design-lint-policy.ts",
+        "$TURBO_ROOT$/scripts/design-lint-baseline.json",
+        "$TURBO_ROOT$/scripts/test-ambient-time-baseline.json",
+        "$TURBO_ROOT$/scripts/test-real-timers-baseline.json",
+        "$TURBO_ROOT$/scripts/check-test-state-baseline.ts",
+        "$TURBO_ROOT$/scripts/baseline-paths.ts",
+        "$TURBO_ROOT$/scripts/ledger-membership.ts",
+        "$TURBO_ROOT$/scripts/product-frontend-files.ts",
+        "$TURBO_ROOT$/scripts/react-compiler-bailouts.json",
+        "$TURBO_ROOT$/.claude/mcp/doc-sources.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/capability-request.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/document-version-upload.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/case-law-text-field.ts",
+        "$TURBO_ROOT$/packages/auth-model/src/contract.ts",
+        "$TURBO_ROOT$/packages/errors/src/query-field-policy.ts",
+        "$TURBO_ROOT$/packages/portable-path/src/index.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts",
+        "$TURBO_ROOT$/packages/scripts/src/syntax-tree.ts",
+        "$TURBO_ROOT$/packages/sha256/src/node.ts",
+        "$TURBO_ROOT$/scripts/aggregate-lock-baseline.json",
+        "$TURBO_ROOT$/scripts/calendar-day-ledger.json",
+        "$TURBO_ROOT$/scripts/contract-domain-ledger.ts",
+        "$TURBO_ROOT$/scripts/fill-diagnostics-ledger.json",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/oxlint-config-scopes.ts",
+        "$TURBO_ROOT$/scripts/parse-memo.ts",
+        "$TURBO_ROOT$/scripts/refusal-code-ledger.json",
+        "$TURBO_ROOT$/scripts/swallowed-item-error-ledger.json",
+        "$TURBO_ROOT$/scripts/tailwind-lint-cache.ts",
+        "$TURBO_ROOT$/scripts/test-timing-ledger.json",
+        "$TURBO_ROOT$/scripts/derived-attributes.ts",
+        "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
+        "$TURBO_ROOT$/scripts/audit-mutation-ledger-scope.ts"
+      ]
     },
     "@stll/landing#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       // Astro check generates the content types consumed by type-aware Oxlint.
       // Running a second astro sync concurrently races on the same temp file.
       "dependsOn": ["typecheck", "tailwind-cache"],
@@ -715,6 +811,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -768,6 +866,8 @@
       ]
     },
     "@stll/extension#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       // Type-checking lint reads the `.wxt` declarations `wxt prepare` writes.
       "dependsOn": ["typecheck"],
       "inputs": [
@@ -793,6 +893,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -846,6 +948,8 @@
       ]
     },
     "lint:fix": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -868,6 +972,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -969,6 +1075,7 @@
         "src/capability-catalog-data.ts",
         "src/write-generated-file.ts",
         "$TURBO_ROOT$/packages/scripts/src/prepare-cli-runtime.ts",
+        "$TURBO_ROOT$/scripts/capability-catalog-freshness.ts",
         "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
         "$TURBO_ROOT$/packages/scripts/src/prepared-generated-sources.ts",
         "$TURBO_ROOT$/packages/scripts/src/generated-input-identity.ts",
@@ -1006,6 +1113,9 @@
         "$TURBO_ROOT$/apps/api/src/**",
         "$TURBO_ROOT$/apps/api/scripts/export-capability-catalog.ts",
         "$TURBO_ROOT$/apps/api/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/capability-catalog-freshness.ts",
+        "$TURBO_ROOT$/scripts/generated-files.ts",
+        "$TURBO_ROOT$/bunfig.toml",
         "$TURBO_ROOT$/packages/**",
         "!$TURBO_ROOT$/packages/**/node_modules/**",
         "!$TURBO_ROOT$/packages/**/.cache/**",
@@ -1016,7 +1126,8 @@
         "!src/generated/route-map.ts",
         "!src/generated/tool-annotations.ts"
       ],
-      "outputs": ["capabilities/**"]
+      // The stamp binds the shards to the inputs they were exported from.
+      "outputs": ["capabilities/**", ".cache/capability-catalog-input-hash"]
     },
     "@stll/cli#build": {
       "dependsOn": ["^build", "codegen:runtime"]
@@ -1040,6 +1151,8 @@
       ]
     },
     "@stll/cli#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": ["typecheck"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -1064,6 +1177,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -1117,7 +1232,79 @@
       ]
     },
     "@stll/cli#lint:fix": {
-      "dependsOn": ["transit", "codegen:runtime"]
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
+      "dependsOn": ["transit", "codegen:runtime"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/scripts/lint.ts",
+        "$TURBO_ROOT$/scripts/lint-command.ts",
+        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/**",
+        "$TURBO_ROOT$/scripts/oxlint-presets/**",
+        "$TURBO_ROOT$/scripts/ownership.ts",
+        "$TURBO_ROOT$/scripts/ownership/*.ts",
+        "$TURBO_ROOT$/scripts/ownership-loader.ts",
+        "$TURBO_ROOT$/scripts/ownership-types.ts",
+        "$TURBO_ROOT$/scripts/provider-client-modules.ts",
+        "$TURBO_ROOT$/scripts/sha256-owners.ts",
+        "$TURBO_ROOT$/scripts/crypto-algorithm-owners.ts",
+        "$TURBO_ROOT$/scripts/status-write-shapes.ts",
+        "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/db/read-bounded.ts",
+        "$TURBO_ROOT$/scripts/result-boundary-globs.ts",
+        "$TURBO_ROOT$/scripts/sql-perf-detector.ts",
+        "$TURBO_ROOT$/apps/api/src/db/high-volume-tables.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/db/public-corpus-audit/**",
+        "$TURBO_ROOT$/apps/api/src/lib/safe-handler-factories.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/system-audit/modules.ts",
+        "$TURBO_ROOT$/scripts/sql-perf-scope.ts",
+        "$TURBO_ROOT$/scripts/public-site-link-scope.ts",
+        "$TURBO_ROOT$/scripts/design-lint-policy.ts",
+        "$TURBO_ROOT$/scripts/design-lint-baseline.json",
+        "$TURBO_ROOT$/scripts/test-ambient-time-baseline.json",
+        "$TURBO_ROOT$/scripts/test-real-timers-baseline.json",
+        "$TURBO_ROOT$/scripts/check-test-state-baseline.ts",
+        "$TURBO_ROOT$/scripts/baseline-paths.ts",
+        "$TURBO_ROOT$/scripts/ledger-membership.ts",
+        "$TURBO_ROOT$/scripts/product-frontend-files.ts",
+        "$TURBO_ROOT$/scripts/react-compiler-bailouts.json",
+        "$TURBO_ROOT$/.claude/mcp/doc-sources.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/capability-request.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/document-version-upload.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/case-law-text-field.ts",
+        "$TURBO_ROOT$/packages/auth-model/src/contract.ts",
+        "$TURBO_ROOT$/packages/errors/src/query-field-policy.ts",
+        "$TURBO_ROOT$/packages/portable-path/src/index.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts",
+        "$TURBO_ROOT$/packages/scripts/src/syntax-tree.ts",
+        "$TURBO_ROOT$/packages/sha256/src/node.ts",
+        "$TURBO_ROOT$/scripts/aggregate-lock-baseline.json",
+        "$TURBO_ROOT$/scripts/calendar-day-ledger.json",
+        "$TURBO_ROOT$/scripts/contract-domain-ledger.ts",
+        "$TURBO_ROOT$/scripts/fill-diagnostics-ledger.json",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/oxlint-config-scopes.ts",
+        "$TURBO_ROOT$/scripts/parse-memo.ts",
+        "$TURBO_ROOT$/scripts/refusal-code-ledger.json",
+        "$TURBO_ROOT$/scripts/swallowed-item-error-ledger.json",
+        "$TURBO_ROOT$/scripts/tailwind-lint-cache.ts",
+        "$TURBO_ROOT$/scripts/test-timing-ledger.json",
+        "$TURBO_ROOT$/scripts/derived-attributes.ts",
+        "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
+        "$TURBO_ROOT$/scripts/audit-mutation-ledger-scope.ts"
+      ]
     },
     // A package's tests are selected, and cached, on that package's own files.
     // The entries below declare the files each suite reads from outside its
@@ -1233,6 +1420,8 @@
       "outputs": []
     },
     "@stll/mcp-apps#lint": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": ["typecheck"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -1257,6 +1446,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -1428,6 +1619,7 @@
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
+        "$TURBO_ROOT$/packages/deadlines/**",
         "$TURBO_ROOT$/packages/decision-reader/**",
         "$TURBO_ROOT$/packages/docx-authoring/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
@@ -1525,6 +1717,7 @@
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
+        "$TURBO_ROOT$/packages/deadlines/**",
         "$TURBO_ROOT$/packages/decision-reader/**",
         "$TURBO_ROOT$/packages/docx-authoring/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
@@ -1613,6 +1806,7 @@
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
+        "$TURBO_ROOT$/packages/deadlines/**",
         "$TURBO_ROOT$/packages/decision-reader/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
         "$TURBO_ROOT$/packages/docx-utils/**",
@@ -1631,6 +1825,7 @@
         "$TURBO_ROOT$/packages/portable-path/**",
         "$TURBO_ROOT$/packages/property-testing/**",
         "$TURBO_ROOT$/packages/pst-reader/**",
+        "$TURBO_ROOT$/packages/redis-config/**",
         "$TURBO_ROOT$/packages/runtime-mode/**",
         "$TURBO_ROOT$/packages/scripts/**",
         "$TURBO_ROOT$/packages/sha256/**",
@@ -1699,6 +1894,7 @@
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
+        "$TURBO_ROOT$/packages/deadlines/**",
         "$TURBO_ROOT$/packages/decision-reader/**",
         "$TURBO_ROOT$/packages/docx-authoring/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
@@ -1795,6 +1991,7 @@
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
+        "$TURBO_ROOT$/packages/deadlines/**",
         "$TURBO_ROOT$/packages/decision-reader/**",
         "$TURBO_ROOT$/packages/docx-authoring/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
@@ -1896,7 +2093,9 @@
       "outputs": []
     },
     "@stll/api#lint": {
-      "env": ["API_LINT_SHARD"],
+      // RATCHET_BASE_REF: the changed-line rollouts compare against it
+      // (scripts/guard-rollouts.ts).
+      "env": ["API_LINT_SHARD", "RATCHET_BASE_REF"],
       "dependsOn": [
         "@stll/cli#codegen:runtime",
         "generate:capability-runtime",
@@ -1925,6 +2124,8 @@
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
@@ -1978,10 +2179,82 @@
       ]
     },
     "@stll/api#lint:fix": {
+      // The changed-line rollouts compare against it (scripts/guard-rollouts.ts).
+      "env": ["RATCHET_BASE_REF"],
       "dependsOn": [
         "transit",
         "@stll/cli#codegen:runtime",
         "generate:capability-runtime"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/scripts/lint.ts",
+        "$TURBO_ROOT$/scripts/lint-command.ts",
+        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/**",
+        "$TURBO_ROOT$/scripts/oxlint-presets/**",
+        "$TURBO_ROOT$/scripts/ownership.ts",
+        "$TURBO_ROOT$/scripts/ownership/*.ts",
+        "$TURBO_ROOT$/scripts/ownership-loader.ts",
+        "$TURBO_ROOT$/scripts/ownership-types.ts",
+        "$TURBO_ROOT$/scripts/provider-client-modules.ts",
+        "$TURBO_ROOT$/scripts/sha256-owners.ts",
+        "$TURBO_ROOT$/scripts/crypto-algorithm-owners.ts",
+        "$TURBO_ROOT$/scripts/status-write-shapes.ts",
+        "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.sh",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/db/read-bounded.ts",
+        "$TURBO_ROOT$/scripts/result-boundary-globs.ts",
+        "$TURBO_ROOT$/scripts/sql-perf-detector.ts",
+        "$TURBO_ROOT$/apps/api/src/db/high-volume-tables.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/db/public-corpus-audit/**",
+        "$TURBO_ROOT$/apps/api/src/lib/safe-handler-factories.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/system-audit/modules.ts",
+        "$TURBO_ROOT$/scripts/sql-perf-scope.ts",
+        "$TURBO_ROOT$/scripts/public-site-link-scope.ts",
+        "$TURBO_ROOT$/scripts/design-lint-policy.ts",
+        "$TURBO_ROOT$/scripts/design-lint-baseline.json",
+        "$TURBO_ROOT$/scripts/test-ambient-time-baseline.json",
+        "$TURBO_ROOT$/scripts/test-real-timers-baseline.json",
+        "$TURBO_ROOT$/scripts/check-test-state-baseline.ts",
+        "$TURBO_ROOT$/scripts/baseline-paths.ts",
+        "$TURBO_ROOT$/scripts/ledger-membership.ts",
+        "$TURBO_ROOT$/scripts/product-frontend-files.ts",
+        "$TURBO_ROOT$/scripts/react-compiler-bailouts.json",
+        "$TURBO_ROOT$/.claude/mcp/doc-sources.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/capability-request.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/document-version-upload.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/case-law-text-field.ts",
+        "$TURBO_ROOT$/packages/auth-model/src/contract.ts",
+        "$TURBO_ROOT$/packages/errors/src/query-field-policy.ts",
+        "$TURBO_ROOT$/packages/portable-path/src/index.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts",
+        "$TURBO_ROOT$/packages/scripts/src/syntax-tree.ts",
+        "$TURBO_ROOT$/packages/sha256/src/node.ts",
+        "$TURBO_ROOT$/scripts/aggregate-lock-baseline.json",
+        "$TURBO_ROOT$/scripts/calendar-day-ledger.json",
+        "$TURBO_ROOT$/scripts/contract-domain-ledger.ts",
+        "$TURBO_ROOT$/scripts/fill-diagnostics-ledger.json",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/oxlint-config-scopes.ts",
+        "$TURBO_ROOT$/scripts/parse-memo.ts",
+        "$TURBO_ROOT$/scripts/refusal-code-ledger.json",
+        "$TURBO_ROOT$/scripts/swallowed-item-error-ledger.json",
+        "$TURBO_ROOT$/scripts/tailwind-lint-cache.ts",
+        "$TURBO_ROOT$/scripts/test-timing-ledger.json",
+        "$TURBO_ROOT$/scripts/derived-attributes.ts",
+        "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
+        "$TURBO_ROOT$/scripts/audit-mutation-ledger-scope.ts"
       ]
     },
     "@stll/api#test:property": {
@@ -2062,6 +2335,10 @@
         "$TURBO_ROOT$/packages/scripts/src/dev-docker.ts",
         "$TURBO_ROOT$/docker/postgres/**",
         "$TURBO_ROOT$/scripts/generate-online-migration-entries.ts",
+        "$TURBO_ROOT$/scripts/check-online-migration-legacy-revisions.ts",
+        "$TURBO_ROOT$/scripts/ledger-membership.ts",
+        "$TURBO_ROOT$/scripts/online-migration-legacy-revisions.json",
+        "$TURBO_ROOT$/scripts/online-migration-legacy-revisions.ts",
         "$TURBO_ROOT$/.github/workflows/ai-provider-canary.yml",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/apps/landing/public/schemas/**",
@@ -2075,7 +2352,9 @@
         "$TURBO_ROOT$/scripts/ledger-membership.ts",
         "$TURBO_ROOT$/scripts/migration-rehearsal-contender.ts",
         "$TURBO_ROOT$/scripts/migration-rehearsal-writer-gap.ts",
-        "$TURBO_ROOT$/scripts/check-migration-safety.ts",
+        "$TURBO_ROOT$/scripts/migration-catalog.ts",
+        "$TURBO_ROOT$/scripts/migration-commute.ts",
+        "$TURBO_ROOT$/scripts/migration-statements.ts",
         "$TURBO_ROOT$/scripts/outbound-transport-census.ts",
         "$TURBO_ROOT$/scripts/outbound-transport-ownership.ts",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -2220,6 +2499,13 @@
     "@stll/deadlines#test": {
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/generate-holidays.ts"]
+    },
+    "@stll/legal-atlas#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts"
+      ]
     },
     "@stll/catalogue#test": {
       "dependsOn": ["transit"],

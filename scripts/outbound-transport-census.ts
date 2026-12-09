@@ -1333,6 +1333,11 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Direct route boundary for template lookup previews.",
   },
   {
+    path: "apps/api/src/lib/scheduler/tasks/reference-rates-refresh.ts",
+    reason:
+      "Issues request authority for the scheduled official reference-rate refresh.",
+  },
+  {
     path: "apps/api/src/lib/scheduler/tasks/sanctions-refresh.ts",
     reason: "Issues request authority for the scheduled sanctions refresh.",
   },

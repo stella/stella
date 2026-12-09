@@ -18,13 +18,15 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   chatToolExecutor,
   CREATE_DOCUMENT_TOOL_NAME,
-  createChatPastedTextPart,
   isServerChatToolCall,
-  isUnsupportedChatPart,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
 } from "@stll/api-contract/chat";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
+import {
+  isUnsupportedChatPart,
+  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
+} from "@stll/api-contract/chat-unsupported-part";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 import { assertProperty } from "@stll/property-testing";
 

@@ -318,6 +318,7 @@ export const useDecisionProvisionAnchors = ({
         reference: row,
         sentenceText: row.sentenceText,
         spanStart: row.spanStart,
+        spanEnd: row.spanEnd,
         target: { href },
       });
       continue;
@@ -365,6 +366,7 @@ export const useDecisionProvisionAnchors = ({
       reference: row,
       sentenceText: row.sentenceText,
       spanStart: row.spanStart,
+      spanEnd: row.spanEnd,
       target: {
         document: {
           country: document.country,

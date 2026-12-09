@@ -1,9 +1,14 @@
 import { expect, test } from "bun:test";
 
-import { AI_ERROR_KINDS } from "@stll/api-contract/ai-errors";
+import { AI_ERROR_KINDS, AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 
 import { CATALOGS } from "@/i18n/catalogs";
-import { chatFailureStepsKey, storedTurnFailure } from "@/state/chat-failure";
+import {
+  CHAT_FAILURE_KEYS,
+  chatFailureStepsKey,
+  storedTurnFailure,
+  streamedTurnFailure,
+} from "@/state/chat-failure";
 
 // The phone cannot open stella desktop on the person's computer, so an
 // agent to sign in or install says where in stella desktop that is.
@@ -30,4 +35,29 @@ test("a stored turn that failed for sign-in shows the way to stella desktop's se
   expect(steps === null ? null : CATALOGS.en.chat.localRun[steps]).toBe(
     "In stella desktop on your computer, open Settings › General › AI subscriptions.",
   );
+});
+
+test("a turn whose harness names why it stopped reads its next step, stored and streamed, in every locale", () => {
+  for (const kind of [
+    "local_runner_actions_unchecked",
+    "local_runner_tools_unavailable",
+    "local_runner_network_policy_unavailable",
+  ] as const) {
+    expect(
+      storedTurnFailure({ turnOutcome: { type: "failed", error: kind } }),
+    ).toBe(kind);
+    expect(streamedTurnFailure(AI_FAILURE_CODES[kind])).toBe(kind);
+    for (const catalog of Object.values(CATALOGS)) {
+      const text = catalog.chat.failure[CHAT_FAILURE_KEYS[kind]];
+      expect(text.length).toBeGreaterThan(0);
+      expect(text).not.toBe(catalog.chat.failure.aiUnknown);
+    }
+  }
+  expect(
+    CATALOGS.en.chat.failure[CHAT_FAILURE_KEYS.local_runner_actions_unchecked],
+  ).toContain("Permissions");
+  // A turn stored before these kinds existed keeps its own text.
+  expect(
+    storedTurnFailure({ turnOutcome: { type: "failed", error: "unknown" } }),
+  ).toBe("unknown");
 });

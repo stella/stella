@@ -9,7 +9,7 @@ import {
   arrivingRowsOf,
   reopenForArrivalsSql,
   UNKEYED_CITATIONS_REMAIN_SQL,
-} from "@/api/handlers/case-law/citation-resolution";
+} from "@/api/lib/case-law/citation-resolution";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
@@ -162,6 +162,36 @@ const arriving = arrivingRowsOf(
 test("the reopen reads the stored match key and never scans the citations", async () => {
   const plan = await planOf(
     reopenForArrivalsSql({ arriving, matchUnkeyed: false, cap: 200 }),
+  );
+  expect(plan.indexes).toContain(
+    "case_law_citations_reopenable_stored_match_key_idx",
+  );
+  expect(plan.indexes).toContain("case_law_decision_identifiers_match_key_idx");
+  expect(plan.scanned).not.toContain("case_law_citations");
+  expect(plan.scanned).not.toContain("case_law_decision_identifiers");
+});
+
+test("an arrival a retype links to another type reads the same indexes", async () => {
+  const linked = arrivingRowsOf(
+    [17, 18, 400, 1999].flatMap((n) =>
+      citationArrivalsOf({
+        decisionId: brandPersistedCaseLawDecisionId(
+          `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+        ),
+        jurisdiction: "CZE",
+        decisionDate: "2015-01-01",
+        identifiers: [
+          {
+            type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+            normalizedValue: `${String(n)}cdo/${String(n)}/${String(2000 + (n % 20))}`,
+          },
+        ],
+      }),
+    ),
+  );
+  expect(new Set(linked.map(({ linked_type }) => linked_type)).size).toBe(2);
+  const plan = await planOf(
+    reopenForArrivalsSql({ arriving: linked, matchUnkeyed: false, cap: 200 }),
   );
   expect(plan.indexes).toContain(
     "case_law_citations_reopenable_stored_match_key_idx",

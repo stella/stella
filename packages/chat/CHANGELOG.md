@@ -1,5 +1,29 @@
 # @stll/chat
 
+## 0.6.36
+
+### Patch Changes
+
+- Updated dependencies [[`5d60de5`](https://github.com/stella/stella/commit/5d60de5b4b52ee7f9d5fb09f2dc349688fa3adff), [`4e48d6f`](https://github.com/stella/stella/commit/4e48d6faec24f8bcfab799ccc68095fff0161a62), [`1610020`](https://github.com/stella/stella/commit/1610020f111023d09173ee8f5e06aa3c7c928ddd)]:
+  - @stll/ui@0.109.0
+
+## 0.6.35
+
+### Patch Changes
+
+- [#10388](https://github.com/stella/stella/pull/10388) [`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.86.0`.
+  Update `tailwind-merge` to `^3.7.3`.
+  Update `tldts` to `7.6.4`.
+- Updated dependencies [[`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7)]:
+  - @stll/ui@0.108.1
+
+## 0.6.34
+
+### Patch Changes
+
+- Updated dependencies [[`db769b3`](https://github.com/stella/stella/commit/db769b37ac9970ec543433bf0113d48b0427c396), [`91892f7`](https://github.com/stella/stella/commit/91892f7dd3bd31a794f4cfb877ec4d03d72ba2da)]:
+  - @stll/ui@0.108.0
+
 ## 0.6.33
 
 ### Patch Changes

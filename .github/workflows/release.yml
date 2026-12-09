@@ -442,10 +442,9 @@ jobs:
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |
-          echo 'contexts<<CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
           bun .workflow-tooling/scripts/ci-service-images.ts --pull apps/api/Dockerfile
-          bun .workflow-tooling/scripts/ci-service-images.ts --build-contexts apps/api/Dockerfile >> "$GITHUB_OUTPUT"
-          echo 'CI_IMAGE_CONTEXTS' >> "$GITHUB_OUTPUT"
+          contexts="$(bun .workflow-tooling/scripts/ci-service-images.ts --build-contexts apps/api/Dockerfile)"
+          printf 'contexts<<CI_IMAGE_CONTEXTS\n%s\nCI_IMAGE_CONTEXTS\n' "$contexts" >> "$GITHUB_OUTPUT"
           rm -rf .workflow-tooling
 
       - name: Build and push by digest
@@ -1772,6 +1771,24 @@ jobs:
             exit 0
           fi
           bash "$GH_RETRY_SCRIPT" release edit "$RELEASE_REF" --draft=false --latest=false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      # The CLI publishes from this release commit and needs its version tag
+      # there. Written now, once production serves the release, for a
+      # release that introduces the CLI version; the step logs what it did
+      # and never holds back the release (a tag not written here is left to
+      # the publish).
+      - name: Write the CLI version tag
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
+          RELEASE_SHA: ${{ needs.resolve.outputs.release_sha }}
+        run: bun scripts/write-cli-version-tag.ts --repo "$GITHUB_REPOSITORY" --release-ref "$RELEASE_REF" --release-sha "$RELEASE_SHA"
       # Earlier RCs of this version and earlier releases whose promotion
       # failed stay drafts forever otherwise. Housekeeping only: a failed
       # deletion warns and the next stable release retries it, so it never

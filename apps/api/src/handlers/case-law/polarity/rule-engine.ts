@@ -17,19 +17,19 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawPolarityRules } from "@/api/db/schema";
 import { aggregateMentionPolarities } from "@/api/handlers/case-law/polarity/aggregate";
 import {
-  CLASSIFIABLE_POLARITIES,
-  POLARITY_PRECEDENCE,
-  REPORTED_PARTY_SUBMISSION_GROUP,
-  RULE_SOURCE,
-} from "@/api/handlers/case-law/polarity/consts";
-import type { Polarity } from "@/api/handlers/case-law/polarity/consts";
-import {
   invalidRuleKindPolarityMessage,
   isValidRuleKindPolarity,
   typedRuleKindPolarity,
 } from "@/api/handlers/case-law/polarity/rule-kind";
 import type { ValidRuleKindPolarity } from "@/api/handlers/case-law/polarity/rule-kind";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  CLASSIFIABLE_POLARITIES,
+  POLARITY_PRECEDENCE,
+  REPORTED_PARTY_SUBMISSION_GROUP,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
+import type { Polarity } from "@/api/lib/case-law/polarity/consts";
 import { TelemetryError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";

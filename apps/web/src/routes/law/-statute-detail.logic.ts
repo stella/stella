@@ -19,8 +19,11 @@ import {
 } from "@/features/statutes/queries/statutes";
 import type {
   PublicStatute,
+  PublicStatuteHeader,
   PublicStatuteVersion,
+  StatutePageSource,
 } from "@/features/statutes/queries/statutes";
+import { isStatuteWindowGap } from "@/features/statutes/statute-expression";
 import type { PublicStatuteSearch } from "@/features/statutes/statute-page-search";
 import { resolveStatuteRoute } from "@/features/statutes/statute-route-resolution";
 import { pageTitleLiteral } from "@/lib/page-title";
@@ -37,6 +40,16 @@ type PublicStatuteRouteParams = {
   version?: string;
 };
 
+// The document stays in the query cache the loader filled, which is the
+// one copy a server render dehydrates (see `StatutePageSource`).
+const statuteHeader = ({
+  documentAst: _documentAst,
+  documentWindow: _documentWindow,
+  fulltext: _fulltext,
+  sections: _sections,
+  ...header
+}: PublicStatute): PublicStatuteHeader => header;
+
 /**
  * What the reader renders. `statute` is null only when the reader asked for a
  * day no consolidation of the Work covers, which is an answer the reader
@@ -45,9 +58,15 @@ type PublicStatuteRouteParams = {
  * `versions` is loaded here rather than in the viewer: the canonical address
  * depends on it, and a component suspending on it after the route resolved
  * would show the reader a second loading pass.
+ *
+ * The statute's document is not part of it: loader data is serialized into
+ * the page beside the query cache, and the document is the one part of a
+ * statute that grows with the act. `document` names the cache entry the
+ * page reads it from; null exactly when `statute` is.
  */
 export type PublicStatuteRouteData = {
-  statute: PublicStatute | null;
+  document: StatutePageSource | null;
+  statute: PublicStatuteHeader | null;
   versions: readonly PublicStatuteVersion[];
   /**
    * The versions whose inconsistent publisher dates leave the requested day
@@ -55,7 +74,7 @@ export type PublicStatuteRouteData = {
    * null, or when it is not null at all.
    */
   windowGap: readonly LegislationInconsistentVersion[] | null;
-  work: PublicStatute;
+  work: PublicStatuteHeader;
 };
 
 type LoadPublicStatuteRouteOptions = {
@@ -94,7 +113,7 @@ const canonicalStatuteParams = ({
   statute,
   versions,
 }: {
-  statute: PublicStatute;
+  statute: PublicStatuteHeader;
   versions: readonly PublicStatuteVersion[];
 }): StatuteRouteParams => {
   const defaultVersion = versions.find((version) => version.isDefault);
@@ -203,6 +222,8 @@ const redirectToCanonicalStatutePath = ({
 };
 
 type SettleStatuteRouteOptions = LoadPublicStatuteRouteOptions & {
+  /** Where the statute's read sits; null exactly when `statute` is. */
+  document: StatutePageSource | null;
   /** Null when no consolidation of the Work covered the requested day. */
   statute: PublicStatute | null;
   /** Why nothing covered it, when the publisher's own dates are the reason. */
@@ -216,6 +237,7 @@ type SettleStatuteRouteOptions = LoadPublicStatuteRouteOptions & {
  * they are already there.
  */
 const settleStatuteRoute = async ({
+  document,
   hash,
   params,
   queryClient,
@@ -241,7 +263,13 @@ const settleStatuteRoute = async ({
       });
     }
 
-    return { statute: null, versions, windowGap, work };
+    return {
+      document: null,
+      statute: null,
+      versions,
+      windowGap,
+      work: statuteHeader(work),
+    };
   }
 
   const canonicalParams = canonicalStatuteParams({ statute, versions });
@@ -252,7 +280,14 @@ const settleStatuteRoute = async ({
     redirectToCanonicalStatutePath({ canonicalParams, hash, search });
   }
 
-  return { statute, versions, windowGap: null, work: statute };
+  const header = statuteHeader(statute);
+  return {
+    document,
+    statute: header,
+    versions,
+    windowGap: null,
+    work: header,
+  };
 };
 
 /**
@@ -271,18 +306,39 @@ export const loadPublicStatuteRoute = async ({
   queryClient,
   search,
 }: LoadPublicStatuteRouteOptions): Promise<PublicStatuteRouteData> => {
+  // Which read answered with which statute, so the page reads the document
+  // back from that cache entry rather than from the loader data.
+  const sources = new Map<PublicStatute, StatutePageSource>();
   const resolution = await resolveStatuteRoute<PublicStatute>(
     { ...params, asOf: search.asOf },
     {
-      byId: async (documentId) =>
-        await ensureRouteQueryData(
+      byId: async (documentId) => {
+        const read = await ensureRouteQueryData(
           queryClient,
           publicStatuteOptions(documentId),
-        ),
-      bySlug: async (key) =>
-        await ensureRouteQueryData(queryClient, statuteBySlugOptions(key)),
+        );
+        if (read !== null) {
+          sources.set(read, { kind: "id", documentId });
+        }
+        return read;
+      },
+      bySlug: async (key) => {
+        const read = await ensureRouteQueryData(
+          queryClient,
+          statuteBySlugOptions(key),
+        );
+        if (read !== null && !isStatuteWindowGap(read)) {
+          sources.set(read, { kind: "slug", key });
+        }
+        return read;
+      },
     },
   );
+  const documentOf = (statute: PublicStatute | null) =>
+    statute === null
+      ? null
+      : (sources.get(statute) ??
+        panic("A resolved statute came from no page read."));
 
   switch (resolution.type) {
     case "unserved":
@@ -292,6 +348,7 @@ export const loadPublicStatuteRoute = async ({
       return statuteNotFound();
     case "found":
       return await settleStatuteRoute({
+        document: documentOf(resolution.statute),
         hash,
         params,
         queryClient,
@@ -302,6 +359,7 @@ export const loadPublicStatuteRoute = async ({
       });
     case "window-gap":
       return await settleStatuteRoute({
+        document: null,
         hash,
         params,
         queryClient,

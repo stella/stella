@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { type HarnessEvent, harnessSessionId } from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
+import { signInEndingNotice } from "./errors";
 import {
   AssistantMessageSchema,
   ContentBlockSchema,
@@ -153,6 +155,7 @@ const eventsOf = async (
     detached: () => undefined,
     stellaServer: "stella",
     sandboxNetworkHosts: new Set<string>(),
+    network: "open",
     skillPluginDir,
     approvedPlanMode: null,
     background: {
@@ -500,5 +503,106 @@ describe("what a Claude Code session says about itself", () => {
       ),
     ).toEqual([]);
     expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+});
+
+describe("a Claude Code sign-in that ends soon", () => {
+  const NOW = Temporal.Instant.from("2026-12-08T09:00:00Z");
+  const hoursFrom = (instant: Temporal.Instant, hours: number) =>
+    instant.add({ hours }).toString();
+  const signInNotices = (events: readonly HarnessEvent[]) =>
+    events.flatMap((event) =>
+      event.type === "notice" && event.notice.kind === "sign_in_ending"
+        ? [event.notice]
+        : [],
+    );
+
+  test("within ten days of its end, it ends from three days before the date the CLI reports", () => {
+    expect(signInEndingNotice(hoursFrom(NOW, 120), NOW)).toEqual({
+      kind: "sign_in_ending",
+      from: hoursFrom(NOW, 48),
+      until: hoursFrom(NOW, 120),
+    });
+    expect(signInEndingNotice(hoursFrom(NOW, 240), NOW)).toEqual({
+      kind: "sign_in_ending",
+      from: hoursFrom(NOW, 168),
+      until: hoursFrom(NOW, 240),
+    });
+  });
+
+  test("one that can end any time now ends from now, never before", () => {
+    expect(signInEndingNotice(hoursFrom(NOW, 24), NOW)).toEqual({
+      kind: "sign_in_ending",
+      from: NOW.toString(),
+      until: hoursFrom(NOW, 24),
+    });
+  });
+
+  test("a date further off, already past or unreadable calls for no notice", () => {
+    for (const reported of [
+      hoursFrom(NOW, 241),
+      NOW.toString(),
+      hoursFrom(NOW, -24),
+      "next week",
+      "",
+    ]) {
+      expect(signInEndingNotice(reported, NOW)).toBeNull();
+    }
+  });
+
+  test("a turn whose results report a sign-in ending soon says so once, before the turn ends", async () => {
+    const ends = hoursFrom(Temporal.Now.instant(), 120);
+    const events = await eventsOf(
+      [
+        {
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "",
+          num_turns: 0,
+          user_message_uuids: [CONTEXT_UUID],
+          credential_expires_at: ends,
+        },
+      ],
+      {
+        ...SUCCESS,
+        user_message_uuids: [PROMPT_UUID],
+        credential_expires_at: ends,
+      },
+      { context: true },
+    );
+    const told = signInNotices(events);
+    expect(told).toHaveLength(1);
+    expect(told[0]?.until).toBe(ends);
+    const notice = events.findIndex(({ type }) => type === "notice");
+    expect(notice).toBeGreaterThanOrEqual(0);
+    expect(notice).toBeLessThan(events.length - 1);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a sign-in further off, already past, unreadable or not reported says nothing, and the turn completes", async () => {
+    const now = Temporal.Now.instant();
+    for (const reported of [
+      { credential_expires_at: hoursFrom(now, 24 * 30) },
+      { credential_expires_at: hoursFrom(now, -1) },
+      { credential_expires_at: "not a date" },
+      {},
+    ]) {
+      const events = await eventsOf([], { ...SUCCESS, ...reported });
+      expect(signInNotices(events)).toEqual([]);
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    }
+  });
+
+  test("a failed turn still says the sign-in ends soon", async () => {
+    const events = await eventsOf([], {
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["The model request failed."],
+      credential_expires_at: hoursFrom(Temporal.Now.instant(), 48),
+    });
+    expect(signInNotices(events)).toHaveLength(1);
+    expect(events.at(-1)?.type).toBe("turn.failed");
   });
 });

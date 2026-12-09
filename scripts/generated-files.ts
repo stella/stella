@@ -59,6 +59,17 @@ export type Generator = {
 /** Inputs shared by every Bun-backed generator family. */
 export const SHARED_GENERATOR_INPUTS = ["bun.lock", "package.json"] as const;
 
+/**
+ * Every file of one package (`*` for all of them) except its changelogs.
+ * Release notes feed no module, so a release or changelog edit regenerates
+ * nothing; other Markdown does (skills and template READMEs load as text),
+ * so it stays an input.
+ */
+export const packageInputs = (name: string) =>
+  `packages/${name}/**/!(CHANGELOG.md)`;
+
+const PACKAGE_INPUTS = packageInputs("*");
+
 export const effectiveGeneratorInputs = (generator: Generator) => [
   ...SHARED_GENERATOR_INPUTS,
   ...generator.inputs,
@@ -66,6 +77,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -76,7 +88,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/handlers/case-law/*",
     "apps/api/src/handlers/case-law/ingestion/replay-failure.ts",
     "packages/case-law-ingestion-core/src/judges-consts.ts",
-    "apps/api/src/handlers/case-law/polarity/consts.ts",
+    "apps/api/src/lib/case-law/polarity/consts.ts",
     "apps/api/src/handlers/chat/chat-turn-state.ts",
     "apps/api/src/lib/*",
     "apps/api/src/lib/account-export/constants.ts",
@@ -184,6 +196,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "bun-toolchain": ["packages/portable-path/src/index.ts"],
   "mobile-ui-theme": ["packages/portable-path/src/index.ts"],
+  "extension-popup-theme": ["packages/portable-path/src/index.ts"],
   "mobile-icons": ["packages/portable-path/src/index.ts"],
   "outcome-page": [
     "packages/portable-path/src/index.ts",
@@ -220,6 +233,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/auth/feature-access/route.ts",
     "apps/api/src/lib/bbox/*",
     "apps/api/src/lib/business-registries/desktop/*",
+    "apps/api/src/lib/case-law/polarity/consts.ts",
     "apps/api/src/lib/db/operator-registrations/input.ts",
     "apps/api/src/lib/dictation/*",
     "apps/api/src/lib/file-delivery/*",
@@ -238,6 +252,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/smoke-session/store.ts",
     "apps/api/src/lib/templates/lookup-formats/resolve-default.ts",
     "apps/api/src/lib/uploads/document-naming/*",
+    "apps/api/src/lib/workspaces/deadlines/*",
     "apps/api/src/lib/workspaces/status-transition.ts",
     "apps/api/src/lib/workspaces/vocabulary/*",
     "apps/api/src/tests/env-write-guard.ts",
@@ -249,6 +264,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/agent-engine/src/harness/codex/*",
     "packages/agent-engine/src/sidecar/protocol.ts",
     "packages/api-contract/assets/stella-logo-512.png",
+    "packages/deadlines/src/*",
     "packages/legal-ast/src/__fixtures__/cz-262-2006-section-51.json",
     "packages/legal-ast/src/fixtures/*",
     "packages/playwright-tools/src/marketing-case-law.cs.json",
@@ -333,6 +349,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/push/apns-config.ts",
     "apps/api/src/lib/push/push-delivery-queue.ts",
     "apps/api/src/lib/push/timer-activity-queue.ts",
+    "apps/api/src/lib/reference-rates/*",
     "apps/api/src/lib/review-organization/*",
     "apps/api/src/lib/scheduler/*",
     "apps/api/src/lib/scheduler/tasks/*",
@@ -366,6 +383,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/business-registries/src/cpf/index.ts",
     "packages/business-registries/src/cpf/validation.ts",
     "packages/db-load-gate/src/*",
+    "packages/decision-reader/src/reader-answer-paragraph-names.ts",
     "packages/decision-reader/src/reader-text-pieces.logic.ts",
     "packages/infosoud/src/*",
     "packages/template-packs/src/*",
@@ -617,7 +635,9 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/parameter-store/src/read-parameter.ts",
     "packages/permissions/src/index.ts",
     "packages/permissions/src/role-grants.ts",
+    "packages/redis-config/src/channels.ts",
     "packages/redis-config/src/connection.ts",
+    "packages/redis-config/src/keys.ts",
     "packages/redis-config/src/store-policy.ts",
     "packages/runtime-mode/src/index.ts",
     "packages/runtime-mode/src/secret-examples.generated.ts",
@@ -866,6 +886,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -876,7 +897,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/handlers/case-law/*",
     "apps/api/src/handlers/case-law/ingestion/replay-failure.ts",
     "packages/case-law-ingestion-core/src/judges-consts.ts",
-    "apps/api/src/handlers/case-law/polarity/consts.ts",
+    "apps/api/src/lib/case-law/polarity/consts.ts",
     "apps/api/src/handlers/chat/chat-turn-state.ts",
     "apps/api/src/lib/*",
     "apps/api/src/lib/account-export/constants.ts",
@@ -992,6 +1013,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "apps/api/src/lib/scheduler/parking-consts.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -1003,7 +1025,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/handlers/case-law/*",
     "apps/api/src/handlers/case-law/ingestion/replay-failure.ts",
     "packages/case-law-ingestion-core/src/judges-consts.ts",
-    "apps/api/src/handlers/case-law/polarity/consts.ts",
+    "apps/api/src/lib/case-law/polarity/consts.ts",
     "apps/api/src/handlers/chat/chat-turn-state.ts",
     "apps/api/src/lib/*",
     "apps/api/src/lib/account-export/constants.ts",
@@ -1121,6 +1143,13 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/text-normalize/src/*",
     "scripts/generated-artifacts.ts",
     "scripts/generated-source-hash.ts",
+  ],
+  "shared-subject-titles": [
+    "packages/portable-path/src/index.ts",
+    "packages/scripts/src/generated-artifact-format.ts",
+    "packages/sha256/src/node.ts",
+    "packages/text-normalize/src/*",
+    "scripts/generated-artifacts.ts",
   ],
   holidays: [
     "packages/portable-path/src/index.ts",
@@ -1371,6 +1400,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/check-migration-locks.ts",
       "scripts/check-migration-safety.ts",
       "scripts/migration-lock-census.ts",
+      "scripts/migration-statements.ts",
       "scripts/migration-lock-allowances/*.json",
       "scripts/online-ddl-lock-census.ts",
       "packages/scripts/src/syntax-tree.ts",
@@ -1465,6 +1495,45 @@ const GENERATOR_DECLARATIONS = [
     after: [],
   },
   {
+    id: "valkey-acl-manifest",
+    outputKind: "committed",
+    outputs: ["packages/redis-config/valkey-acl.gen.json"],
+    // The commands come from every module an identity's entrypoints load,
+    // and from the client libraries the lockfile pins.
+    inputs: [
+      "bun.lock",
+      "apps/api/package.json",
+      "apps/api/src/**",
+      "apps/api/scripts/**",
+      "apps/collab/package.json",
+      "apps/collab/src/**",
+      "packages/*/package.json",
+      "packages/*/src/**",
+      "scripts/api-test-impact.ts",
+      // The import graph's module loads these with it.
+      "scripts/api-test-shard-plan.ts",
+      "scripts/plan-output-codec.ts",
+      "scripts/offline-check-startup.ts",
+      "scripts/valkey-acl-manifest.ts",
+      "scripts/valkey-commands.ts",
+      "scripts/valkey-identity-entrypoints.ts",
+    ],
+    checkInputs: ["scripts/offline-network-preload.ts"],
+    write: ["bun", "scripts/valkey-acl-manifest.ts", "--write"],
+    check: [
+      "bun",
+      "--preload",
+      "./scripts/offline-network-preload.ts",
+      "scripts/valkey-acl-manifest.ts",
+      "--check",
+    ],
+    autofix: true,
+    // The import graph follows API modules into the generated capability
+    // runtime and MCP app bundles, which a clean checkout lacks until their
+    // generators write them.
+    after: ["capability-runtime", "mcp-app-bundles"],
+  },
+  {
     id: "mobile-ui-theme",
     outputKind: "committed",
     outputs: [
@@ -1489,6 +1558,32 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-mobile-ui-theme.ts", "--write"],
     check: ["bun", "scripts/generate-mobile-ui-theme.ts"],
+    autofix: true,
+    after: [],
+  },
+  {
+    id: "extension-popup-theme",
+    outputKind: "committed",
+    outputs: ["apps/extension/src/entrypoints/popup/theme.gen.css"],
+    inputs: [
+      "packages/ui/src/styles/theme.css",
+      "scripts/generate-extension-popup-theme.ts",
+      // The token resolution it shares with the mobile theme.
+      "scripts/generate-mobile-ui-theme.ts",
+      "packages/ui/src/lib/auth-sky.logic.ts",
+      "scripts/generated-artifacts.ts",
+      "packages/scripts/src/generated-artifact-format.ts",
+      // Tailwind's palette, which the web theme's colours are mixed from.
+      "package.json",
+      "bun.lock",
+    ],
+    checkInputs: [
+      "bunfig.toml",
+      ".prettierrc.yml",
+      ...TRANSITIVE_GENERATOR_INPUTS["extension-popup-theme"],
+    ],
+    write: ["bun", "scripts/generate-extension-popup-theme.ts", "--write"],
+    check: ["bun", "scripts/generate-extension-popup-theme.ts"],
     autofix: true,
     after: [],
   },
@@ -1609,7 +1704,10 @@ const GENERATOR_DECLARATIONS = [
     outputs: ["apps/api/src/db/online-migration-entries.gen.ts"],
     inputs: [
       "scripts/generate-online-migration-entries.ts",
+      "scripts/online-migration-legacy-revisions.json",
+      "scripts/online-migration-legacy-revisions.ts",
       "apps/api/src/db/online-migration-entries/*.ts",
+      "apps/api/drizzle/*/migration.sql",
     ],
     write: ["bun", "scripts/generate-online-migration-entries.ts"],
     check: ["bun", "scripts/generate-online-migration-entries.ts", "--check"],
@@ -1765,7 +1863,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "capability-catalog",
     outputKind: "derived",
-    outputs: ["packages/cli/capabilities/**"],
+    outputs: [
+      "packages/cli/capabilities/**",
+      ...CI_GENERATED_OUTPUTS.capabilityCatalog,
+    ],
     inputs: [
       "apps/api/src/**",
       "apps/api/src/handlers/**",
@@ -1774,8 +1875,9 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/export-capability-catalog.ts",
       "apps/api/scripts/lib/**",
       "packages/cli/src/**",
-      "packages/**",
+      PACKAGE_INPUTS,
       "bunfig.toml",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
     write: ["bun", "--cwd=packages/cli", "run", "generate:capabilities"],
@@ -1796,7 +1898,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/export-capability-catalog.ts",
       "apps/api/scripts/lib/**",
       "packages/cli/src/**",
-      "packages/**",
+      PACKAGE_INPUTS,
       "bunfig.toml",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["capability-catalog"]],
@@ -1906,6 +2008,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/codegen.ts",
       "packages/cli/package.json",
       "packages/cli/capabilities/**",
+      "scripts/capability-catalog-freshness.ts",
     ],
     checkInputs: [
       "apps/api/src/lib/write-contract/write-contract.ts",
@@ -1992,8 +2095,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/lib/mcp-app-inputs.ts",
       "apps/api/src/mcp/**",
       "apps/api/src/handlers/**/*-schema.ts",
-      "packages/agent-input/**",
-      "packages/legal-atlas/**",
+      packageInputs("agent-input"),
+      packageInputs("legal-atlas"),
       "scripts/generated-artifacts.ts",
       "bunfig.toml",
       "apps/api/src/mcp/app-browser-contracts.ts",
@@ -2010,8 +2113,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/lib/search/pagination-outcome-projection.ts",
       "apps/api/src/lib/json-schema/**",
       "packages/mcp-apps/src/manifest.ts",
-      "packages/api-contract/**",
-      "packages/legal-ast/**",
+      packageInputs("api-contract"),
+      packageInputs("legal-ast"),
       "bun.lock",
     ],
     checkInputs: [
@@ -2120,15 +2223,15 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/src/i18n/namespaces/**/*.json",
       "apps/web/src/i18n/namespaces.json",
       "packages/scripts/src/i18n-namespaces.ts",
-      "packages/decision-reader/**",
-      "packages/agent-input/**",
-      "packages/legal-atlas/**",
-      "packages/legal-ast/**",
+      packageInputs("decision-reader"),
+      packageInputs("agent-input"),
+      packageInputs("legal-atlas"),
+      packageInputs("legal-ast"),
       "apps/web/public/fonts/**",
-      "packages/ui/**",
-      "packages/locales/**",
-      "packages/api-contract/**",
-      "packages/fetch/**",
+      packageInputs("ui"),
+      packageInputs("locales"),
+      packageInputs("api-contract"),
+      packageInputs("fetch"),
       "bun.lock",
     ],
     checkInputs: [
@@ -2241,8 +2344,8 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/handlers/visual-sandbox/**",
       "apps/api/scripts/build-visual-sandbox.ts",
       "apps/api/scripts/visual-sandbox-build-options.ts",
-      "packages/api-contract/**",
-      "packages/errors/**",
+      packageInputs("api-contract"),
+      packageInputs("errors"),
       "bun.lock",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["visual-sandbox-bundle"]],
@@ -2261,8 +2364,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/mcp/**",
       "apps/api/src/handlers/**",
       "apps/api/scripts/mcp-surface-baseline.ts",
-      "packages/api-contract/**",
-      "packages/**",
+      PACKAGE_INPUTS,
     ],
     write: ["bun", "--cwd=apps/api", "run", "mcp:surface-baseline", "--write"],
     check: ["bun", "--cwd=apps/api", "run", "mcp:surface-baseline", "--check"],
@@ -2283,7 +2385,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/generated-artifacts.ts",
       "bunfig.toml",
       "apps/**",
-      "packages/**",
+      PACKAGE_INPUTS,
     ],
     checkInputs: [
       ".prettierrc.yml",
@@ -2613,6 +2715,54 @@ const GENERATOR_DECLARATIONS = [
     after: [],
   },
   {
+    id: "web-browser-floor",
+    outputKind: "committed",
+    outputs: ["apps/web/src/lib/browser-support/browser-floor.gen.json"],
+    inputs: [
+      "apps/web/scripts/browser-range.ts",
+      "apps/web/scripts/compat-release.ts",
+      "apps/web/src/lib/browser-support/browser-floor.ts",
+      "apps/web/src/lib/browser-support/browser-floor.gen.json",
+      "apps/web/src/lib/browser-support/required-browser-features.ts",
+      "apps/web/package.json",
+    ],
+    write: ["bun", "apps/web/scripts/browser-range.ts", "--write"],
+    check: null,
+    unchecked:
+      "The floor is pinned on purpose: its Baseline part moves with the date, so a drift is a note to review, not a failure; the supported browser API check fails a PDF floor below its required features",
+    autofix: false,
+    after: [],
+  },
+  {
+    id: "web-browser-api-probes",
+    outputKind: "committed",
+    outputs: [
+      "apps/web/src/lib/browser-support/floor-probes.gen.json",
+      "apps/web/src/lib/browser-support/newer-builtins.gen.json",
+    ],
+    inputs: [
+      "scripts/web-browser-api-check.ts",
+      "scripts/bundle-startup-sourcemap.ts",
+      "apps/web/scripts/browser-gate.ts",
+      "apps/web/scripts/browser-range.ts",
+      "apps/web/scripts/compat-release.ts",
+      "apps/web/src/lib/browser-support/browser-floor.gen.json",
+      "apps/web/src/lib/browser-support/browser-floor.ts",
+      "apps/web/src/lib/browser-support/browser-update.ts",
+      "apps/web/src/lib/browser-support/required-browser-features.ts",
+      "apps/web/src/lib/platform/contact.ts",
+      "apps/web/package.json",
+      "packages/portable-path/src/index.ts",
+      "packages/scripts/src/syntax-tree.ts",
+    ],
+    write: ["bun", "scripts/web-browser-api-check.ts", "--write"],
+    check: null,
+    checkedBy: "Supported browser API check",
+    checkedWith: ["bun", "scripts/web-browser-api-check.ts"],
+    autofix: false,
+    after: ["web-browser-floor"],
+  },
+  {
     id: "i18n-messages-web",
     outputKind: "derived",
     outputs: CI_GENERATED_OUTPUTS.webMessages,
@@ -2621,6 +2771,14 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/src/i18n/namespaces.json",
       "packages/scripts/src/i18n-namespaces.ts",
       "packages/scripts/src/i18n-typegen.ts",
+      "apps/web/scripts/browser-gate.ts",
+      "apps/web/src/lib/browser-support/browser-floor.ts",
+      "apps/web/src/lib/browser-support/browser-floor.gen.json",
+      "apps/web/src/lib/browser-support/browser-update.ts",
+      "apps/web/src/lib/browser-support/required-browser-features.ts",
+      "apps/web/src/lib/browser-support/floor-probes.gen.json",
+      "apps/web/src/lib/browser-support/newer-builtins.gen.json",
+      "apps/web/src/lib/platform/contact.ts",
       "apps/web/package.json",
     ],
     write: ["bun", "--filter", "@stll/web", "generate:messages"],
@@ -3000,6 +3158,25 @@ const GENERATOR_DECLARATIONS = [
     after: [],
   },
   {
+    id: "shared-subject-titles",
+    outputKind: "committed",
+    outputs: ["packages/legal-atlas/src/shared-subject-titles.generated.ts"],
+    inputs: [
+      "packages/legal-atlas/data/statute-titles/**",
+      "packages/legal-atlas/src/subject-title-key.ts",
+      "scripts/generate-shared-subject-titles.ts",
+    ],
+    checkInputs: [
+      "bunfig.toml",
+      ".prettierrc.yml",
+      ...TRANSITIVE_GENERATOR_INPUTS["shared-subject-titles"],
+    ],
+    write: ["bun", "scripts/generate-shared-subject-titles.ts", "--write"],
+    check: ["bun", "scripts/generate-shared-subject-titles.ts"],
+    autofix: true,
+    after: [],
+  },
+  {
     id: "harness-releases",
     outputKind: "committed",
     outputs: [
@@ -3105,7 +3282,8 @@ const GENERATOR_DECLARATIONS = [
     write: ["bun", "--cwd=apps/api", "run", "gen:chat-transcripts"],
     check: null,
     unchecked:
-      "Integration tests exercise recordings without a dedicated CI output check",
+      "The API suite replays each committed recording; a pull request asks for a rewrite through the regeneration dispatch",
+    // Requestable only: scripts/pr-regeneration.ts runs it for one pull request.
     autofix: false,
     after: [],
   },
@@ -3125,7 +3303,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/lib/case-law-fixture-reparse.ts",
       "apps/api/scripts/lib/case-law-fixture-analyses.ts",
       "apps/api/src/**",
-      "packages/**",
+      PACKAGE_INPUTS,
     ],
     write: ["bun", "apps/api/scripts/reparse-case-law-fixtures.ts", "--write"],
     check: ["bun", "apps/api/scripts/reparse-case-law-fixtures.ts", "--check"],
@@ -3225,12 +3403,31 @@ export const matchesGeneratedGlob = (glob: string, file: string): boolean => {
   return compiled.match(file);
 };
 
-const globWitness = (glob: string) =>
-  glob.replaceAll("**", "example/generated.ts").replaceAll("*", "example");
+/**
+ * A path the glob matches, for comparing globs. An excluding segment such as
+ * `!(CHANGELOG.md)` drops out: the rest of the glob then names a file it keeps.
+ */
+export const globWitness = (glob: string) =>
+  glob
+    .replaceAll(/\/!\([^)]*\)/gu, "")
+    .replaceAll("**", "example/generated.ts")
+    .replaceAll("*", "example");
 
-const outputFeedsInput = (output: string, input: string) =>
-  matchesGeneratedGlob(input, globWitness(output)) ||
-  matchesGeneratedGlob(output, globWitness(input));
+// The selection closure asks this for every generator pair on every pass.
+const feedsByGlobPair = new Map<string, boolean>();
+
+const outputFeedsInput = (output: string, input: string) => {
+  const key = `${output}\n${input}`;
+  const known = feedsByGlobPair.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const feeds =
+    matchesGeneratedGlob(input, globWitness(output)) ||
+    matchesGeneratedGlob(output, globWitness(input));
+  feedsByGlobPair.set(key, feeds);
+  return feeds;
+};
 
 export const generatorsForFiles = (files: readonly string[]) => {
   const selected = new Set<string>(

@@ -60,6 +60,7 @@ import {
   stageOwnCollectionPart,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -109,13 +110,27 @@ import {
   isIsirProceedingStruckOffTx,
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
+import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
 
+/** Complete without a write: the decision was taken down or struck off. */
+const COMPLETE_TAKEN_DOWN = {
+  status: PROCESS_DECISION_STATUS.COMPLETE,
+  inserted: false,
+  kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+  searchVectorFailed: false,
+} as const;
+
+/**
+ * Complete without a write, the decision standing: another writer settled
+ * it, or the record parked.
+ */
 const COMPLETE_WITHOUT_DECISION_WRITE = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: false,
+  kept: PROCESS_DECISION_KEPT.NOTHING,
   searchVectorFailed: false,
 } as const;
 
@@ -173,7 +188,7 @@ const settleRowWriteStatus = async ({
       };
     case DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF:
     case DECISION_ROW_WRITE_STATUS.WINNER_REDACTED:
-      return COMPLETE_WITHOUT_DECISION_WRITE;
+      return COMPLETE_TAKEN_DOWN;
     case DECISION_ROW_WRITE_STATUS.WINNER_SETTLED:
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD:
@@ -273,7 +288,11 @@ const provenanceDecisionId = (
  */
 const unresolvedFallbackIdentity = (
   observation: ObservedDecision,
-  { sourceId, inputProvenance }: ProcessDecisionAttemptOptions,
+  {
+    sourceId,
+    inputProvenance,
+    languageIdentity,
+  }: ProcessDecisionAttemptOptions,
 ): Result<ProcessResult, UnpersistableDecisionFieldError> | null => {
   if (observation.storageIdentity.type !== "unkeyable") {
     return null;
@@ -286,7 +305,7 @@ const unresolvedFallbackIdentity = (
     // An oversized field is the cause the ledger names, as the write plan
     // would have named it.
     return Result.err(
-      fitsDecisionSearchCandidateRow(observation.observed)
+      fitsDecisionSearchCandidateRow(observation.observed, languageIdentity)
         ? new UnpersistableDecisionFieldError({
             message: "Decision has no storable fallback identity",
             field: UNPERSISTABLE_DECISION_FIELDS.FALLBACK_IDENTITY,
@@ -520,7 +539,7 @@ const resolveAttemptIdentity = async (
                 decisionId: identity.decisionId,
                 ownerSourceId: identity.ownerSourceId,
               }
-            : COMPLETE_WITHOUT_DECISION_WRITE,
+            : COMPLETE_TAKEN_DOWN,
       };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;
@@ -614,6 +633,34 @@ const prepareAttemptRawOptions = (
   scopedDb,
 });
 
+/**
+ * The attempt's step when the existing row settles it before its raw
+ * payload is stored: a preserved observation's archived raw, or the
+ * existing row's policy. Null when the attempt goes on to write the row.
+ */
+const settleOnExistingDecision = async (
+  rawOptions: ReturnType<typeof prepareAttemptRawOptions>,
+  prepared: ReturnType<typeof prepareAttemptObservation>,
+  options: Pick<
+    Parameters<typeof resolveExistingDecisionPolicy>[0],
+    | "observedAt"
+    | "observationOrder"
+    | "retainedEvidenceClaim"
+    | "sourceFingerprintVersion"
+    | "sourceFingerprintFromStoredRaw"
+    | "graphTurn"
+    | "storedRederivation"
+  >,
+): Promise<AttemptStep | null> =>
+  (await archivePreservedObservationRaw(rawOptions)) ??
+  (await resolveExistingDecisionPolicy({
+    ...rawOptions,
+    ...prepared.datePolicyWrite,
+    shape: prepared.shape,
+    refresh: prepared.refreshPolicy,
+    ...options,
+  }));
+
 const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
   status === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED ||
   status === DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF;
@@ -633,6 +680,7 @@ const runDecisionAttempt = async (
     heldDecisionPayloadWriter,
     retention,
     statedEcliIdentity,
+    languageIdentity,
     inputProvenance,
     datePolicy,
     judges,
@@ -651,6 +699,7 @@ const runDecisionAttempt = async (
     s3Policy,
     rawUploadAdmission,
     retainedEvidenceClaim,
+    storedRederivation,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
@@ -672,7 +721,7 @@ const runDecisionAttempt = async (
   const { existing, decisionId, composition } = identity;
 
   if (existing?.redactedAt) {
-    return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+    return Result.ok(COMPLETE_TAKEN_DOWN);
   }
 
   const prepared = prepareAttemptObservation(
@@ -691,24 +740,17 @@ const runDecisionAttempt = async (
     rawWrites,
   );
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
-  const archiveOutcome = await archivePreservedObservationRaw(rawOptions);
-  if (archiveOutcome !== null) {
-    return Result.ok(archiveOutcome);
-  }
-
-  const existingPolicyOutcome = await resolveExistingDecisionPolicy({
-    ...rawOptions,
-    ...prepared.datePolicyWrite,
-    shape: prepared.shape,
+  const settled = await settleOnExistingDecision(rawOptions, prepared, {
     observedAt,
     observationOrder,
     retainedEvidenceClaim,
-    refresh: prepared.refreshPolicy,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
+    graphTurn,
+    storedRederivation,
   });
-  if (existingPolicyOutcome !== null) {
-    return Result.ok(existingPolicyOutcome);
+  if (settled !== null) {
+    return Result.ok(settled);
   }
   signal?.throwIfAborted();
   const sourceRawArtifact = await acquireSourceRawArtifact(rawOptions);
@@ -732,6 +774,7 @@ const runDecisionAttempt = async (
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
         adapterKey,
+        languageIdentity,
         metadataUrlSchema,
         result: prepared.result,
         existing,
@@ -945,7 +988,7 @@ const processDecisionAttempt = async (
         proceeding,
       }))
     ) {
-      return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+      return Result.ok(COMPLETE_TAKEN_DOWN);
     }
   }
   const unreadCourt = unstatedUnreadCourt(options.input);
@@ -974,6 +1017,11 @@ const processDecisionAttempt = async (
     return observed;
   }
   const observation = observed.value;
+  // A new row is keyed by what its source declares groups language versions.
+  assertDecisionLanguageIdentity({
+    languageIdentity: options.languageIdentity,
+    sourceDocumentId: observation.observed.sourceDocumentId,
+  });
   const fallbackFailure = unresolvedFallbackIdentity(observation, options);
   if (fallbackFailure !== null) {
     return fallbackFailure;
@@ -1039,6 +1087,7 @@ const processDecisionFromInput = async (
     retention,
     sourceFingerprintVersion,
     statedEcliIdentity,
+    languageIdentity,
     heldDecisionAttachment,
     datePolicy,
   } = await resolveSourceContract(options.sourceId);
@@ -1050,6 +1099,7 @@ const processDecisionFromInput = async (
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw: readStoredFingerprint,
     statedEcliIdentity,
+    languageIdentity,
     heldDecisionAttachment,
     ...(datePolicy === undefined ? {} : { datePolicy }),
     contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,

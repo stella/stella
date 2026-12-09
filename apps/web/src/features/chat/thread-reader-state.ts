@@ -8,11 +8,11 @@ import {
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { CHAT_THREAD_READ_STATE } from "@stll/api-contract/chat";
+import { CHAT_THREAD_READ_STATE } from "@stll/api-contract/chat-thread-state";
 import type {
   ChatThreadPinState,
   ChatThreadReadState,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";

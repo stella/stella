@@ -7,9 +7,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
 import { mapSsoManagementError } from "./sso-error-map";
+import { ssoDomainParam } from "./sso-params";
 
 const paramsSchema = v.strictObject({
-  domainId: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)),
+  domainId: ssoDomainParam,
 });
 
 const config = {

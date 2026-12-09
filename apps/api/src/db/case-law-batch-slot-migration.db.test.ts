@@ -102,6 +102,7 @@ const PARSED_GENERATION_COLUMNS = {
   sharedTextRuleEpoch: "proof",
   sharedTextRuleVersions: "proof",
   sharedTextRuleEvidence: "proof",
+  citationExtractionVersion: "proof",
   sourceObservedAt: "bookkeeping",
   sourceObservationOrder: "bookkeeping",
   sourceObservationHash: "bookkeeping",

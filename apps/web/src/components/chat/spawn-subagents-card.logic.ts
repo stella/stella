@@ -1,4 +1,4 @@
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 
 import type {
   ChatUITools,

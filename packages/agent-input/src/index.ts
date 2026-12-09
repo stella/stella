@@ -3,8 +3,10 @@
 export { ABSENT_PLACEHOLDERS, isAbsentPlaceholder } from "./absent";
 export { normalizeBoolean } from "./boolean";
 export {
+  COUNTRY_INPUT_MAX_BYTES,
   COUNTRY_INPUT_MAX_CHARS,
   countryCodeIn,
+  countryNameSpellings,
   normalizeCountry,
 } from "./country";
 export type {

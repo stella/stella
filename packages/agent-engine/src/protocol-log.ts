@@ -441,6 +441,7 @@ const CLAUDE_CONTROL_REQUEST_FIELDS: Readonly<
   },
   interrupt: {},
   get_usage: { skip_behaviors: BOOLEAN },
+  get_settings: {},
   mcp_set_servers: { servers: SIZE },
   set_permission_mode: {
     mode: vocabulary([
@@ -489,6 +490,11 @@ const CLAUDE_CONTROL_RESPONSE_FIELDS = {
     five_hour: CLAUDE_USAGE_WINDOW,
     seven_day: CLAUDE_USAGE_WINDOW,
   }),
+  // `get_settings`: paths and rules, so only their size.
+  effective: SIZE,
+  sources: SIZE,
+  applied: SIZE,
+  withheld: BOOLEAN,
 } as const satisfies Fields;
 
 const CLAUDE_STREAM_EVENT = object({
@@ -596,6 +602,7 @@ const CLAUDE_LINE_FIELDS: Readonly<Record<ClaudeLineType, MessageShape>> = {
     errors: SIZE,
     modelUsage: SIZE,
     permission_denials: SIZE,
+    credential_expires_at: INSTANT,
   }),
   system: shape({}, { key: "subtype", cases: casesOf(CLAUDE_SYSTEM_FIELDS) }),
   stream_event: shape({ event: CLAUDE_STREAM_EVENT }),
@@ -1178,6 +1185,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
     reasoningEffort: vocabulary(DESKTOP_RUNNER_REASONING_EFFORTS),
     policy: object({
       network: vocabulary(DESKTOP_RUNNER_NETWORK_POLICIES),
+      allowedDomains: SIZE,
       fs: vocabulary(DESKTOP_RUNNER_FS_POLICIES),
       approvals: vocabulary(DESKTOP_RUNNER_APPROVAL_MODES),
       browserSiteGrants: SIZE,
@@ -1325,6 +1333,10 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
     outcome: vocabulary(SIDECAR_RESTORE_OUTCOMES),
   },
   "background.tasks": { runId: IDENTIFIER, count: NUMBER },
+  "run.session_lost": {
+    runId: IDENTIFIER,
+    reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
+  },
   rejected: {
     reason: vocabulary(SIDECAR_REJECTIONS),
     messageType: vocabulary(Object.values(SIDECAR_HOST_MESSAGE)),

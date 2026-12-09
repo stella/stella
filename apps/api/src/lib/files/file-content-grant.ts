@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import * as v from "valibot";
 
 import {
+  FILE_PART_KINDS,
+  FILE_PART_MAX_DEPTH,
+  FILE_PART_MAX_INDEX,
   type FilePart,
   filePartId,
   parseFilePartId,
@@ -26,11 +30,6 @@ const FILE_CONTENT_GRANT_VERSION = {
   purposeKey: "fc2",
   rootSigned: "fc1",
 } as const;
-const FILE_CONTENT_GRANT_PATTERN =
-  /^(fc[12])\.([A-Za-z0-9_-]{1,1024})\.([A-Za-z0-9_-]{43})$/u;
-/** The longest grant the pattern admits: prefix, payload and signature. */
-export const FILE_CONTENT_GRANT_MAX_LENGTH =
-  FILE_CONTENT_GRANT_VERSION.purposeKey.length + 1 + 1024 + 1 + 43;
 
 export const FILE_CONTENT_GRANT_TTL_MS = 15 * 60 * 1000;
 
@@ -40,6 +39,48 @@ const FILE_CONTENT_PURPOSES = [
   "native-display",
 ] as const;
 export type FileContentPurpose = (typeof FILE_CONTENT_PURPOSES)[number];
+
+const longest = <T extends string>(values: readonly T[]): T =>
+  values.toSorted((a, b) => b.length - a.length).at(0) ??
+  panic("A longest value needs at least one value");
+
+/** A part `depth` containers deep, at the longest kind and position. */
+const longestFilePart = (depth: number): FilePart => ({
+  kind: longest(Object.values(FILE_PART_KINDS)),
+  index: FILE_PART_MAX_INDEX,
+  ...(depth > 1 ? { within: longestFilePart(depth - 1) } : {}),
+});
+
+/** Characters of a UUID in its canonical form (fields and workspaces). */
+const UUID_CHARS = 36;
+/** Characters of the longest id `AUTH_PROVIDER_ID_PATTERN` admits (users, organizations). */
+const AUTH_PROVIDER_ID_MAX_CHARS = 128;
+
+/** The longest base64url payload a grant carries: its JSON at every field's widest. */
+const FILE_CONTENT_GRANT_PAYLOAD_MAX_LENGTH = Math.ceil(
+  (Buffer.byteLength(
+    JSON.stringify({
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      fieldId: "0".repeat(UUID_CHARS),
+      organizationId: "0".repeat(AUTH_PROVIDER_ID_MAX_CHARS),
+      part: filePartId(longestFilePart(FILE_PART_MAX_DEPTH)),
+      purpose: longest(FILE_CONTENT_PURPOSES),
+      userId: "0".repeat(AUTH_PROVIDER_ID_MAX_CHARS),
+      workspaceId: "0".repeat(UUID_CHARS),
+    }),
+  ) *
+    4) /
+    3,
+);
+const FILE_CONTENT_GRANT_PATTERN = new RegExp(
+  `^(fc[12])\\.([A-Za-z0-9_-]{1,${String(FILE_CONTENT_GRANT_PAYLOAD_MAX_LENGTH)}})\\.([A-Za-z0-9_-]{43})$`,
+  "u",
+);
+/** The route parameter that names a grant: the grant format above. */
+export const fileContentGrantParam = v.pipe(
+  v.string(),
+  v.regex(FILE_CONTENT_GRANT_PATTERN),
+);
 
 const isFileContentPurpose = (value: unknown): value is FileContentPurpose =>
   FILE_CONTENT_PURPOSES.some((purpose) => purpose === value);
@@ -109,6 +150,9 @@ export const createFileContentGrant = ({
       workspaceId,
     }),
   ).toString("base64url");
+  if (payload.length > FILE_CONTENT_GRANT_PAYLOAD_MAX_LENGTH) {
+    return panic("File content grant payload exceeds its maximum length");
+  }
   return signedGrant({
     key,
     payload,

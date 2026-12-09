@@ -9,7 +9,6 @@ import { panic } from "better-result";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import type { ChatThreadPinState } from "@stll/api-contract/chat";
 import {
   DOCX_SUGGESTION_SURFACE,
   type DocxSuggestionSurface,
@@ -25,6 +24,8 @@ import {
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
+import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 
 import type { ChatContextUsage } from "@/components/chat/chat-context-meter";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -363,7 +364,7 @@ const fetchGroupedChatThreads = async ({
       limit: CHAT_THREADS_PAGE_SIZE,
       ...(cursor !== undefined && { cursor }),
       ...(pinState !== undefined && { pinState }),
-      ...(search !== undefined && { search }),
+      ...(search !== undefined && { search: clampSearchQueryParam(search) }),
       ...(workspaceId !== undefined && {
         workspaceId: toSafeId<"workspace">(workspaceId),
       }),
@@ -1289,7 +1290,7 @@ export const groupedChatThreadsOptions = ({
   userId,
   workspaceId,
 }: GroupedChatThreadsKey) => {
-  const normalizedSearch = search?.trim() || undefined;
+  const normalizedSearch = search || undefined;
   return infiniteQueryOptions({
     queryKey: chatKeys.groupedThreads({
       activeOrganizationId,

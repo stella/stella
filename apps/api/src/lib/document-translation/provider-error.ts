@@ -60,6 +60,9 @@ export const documentTranslationProviderErrorCode = (
     case "local_runner_reasoning_effort_unavailable":
     case "local_runner_approvals_unavailable":
     case "local_runner_folder_not_approved":
+    case "local_runner_tools_unavailable":
+    case "local_runner_actions_unchecked":
+    case "local_runner_network_policy_unavailable":
     case "unknown":
       return "translation_failed";
     default: {

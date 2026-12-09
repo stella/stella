@@ -22,6 +22,8 @@ import {
 import { SearchField } from "@stll/ui/search-field";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
+import { CollectionMissNote } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { CopyControl } from "@/components/copy-control";
 import {
   SSO_GENERIC_PROVIDERS,
@@ -227,9 +229,13 @@ export const SsoProviderPicker = ({
           </ListGroup>
         )}
         {genericView.noMatch && (
-          <p className="text-muted-foreground text-sm">
-            {t("settings.organization.sso.picker.noMatch")}
-          </p>
+          // Every generic provider stays listed below as the way on.
+          <CollectionMissNote
+            line={(missed) =>
+              t("settings.organization.sso.picker.noMatch", { query: missed })
+            }
+            query={toSearchQuery(query)}
+          />
         )}
       </div>
       <ListGroup>

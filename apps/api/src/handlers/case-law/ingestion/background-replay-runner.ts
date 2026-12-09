@@ -36,6 +36,7 @@ import { caseLawCorpusDependencies } from "./pipeline/dependencies";
 import { DECISION_REFRESH } from "./pipeline/types";
 import {
   parsedReplayInputPredicate,
+  previewAdmitsWrite,
   REPLAY_NOT_COMPARED,
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
@@ -43,6 +44,7 @@ import {
   type ReplayCaseLawSourceOptions,
   type ReplayRowReport,
   replaySingleRowReport,
+  storedCitationsCurrent,
 } from "./replay";
 import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 
@@ -59,6 +61,28 @@ type BackgroundReplayRunnerOptions = {
   recordFailure?: ReturnType<
     typeof createBackgroundReplayStore
   >["recordFailure"];
+};
+
+/**
+ * One row's pass reads each stored object once: its preview and the write
+ * the preview admits parse the object at the same key (a raw payload key
+ * names its content, `rawSourcePayloadKey`), and the write still checks the
+ * row names that key. The write parses exactly the bytes its preview read.
+ * Made per `replay` call, which reaches one decision (its scope and bound
+ * below), so it holds one row's objects, each within the read's byte cap,
+ * until `release` at the call's end, however the call ends.
+ */
+const readEachObjectOnce = (read: StoredRawReader) => {
+  const seen = new Map<string, Uint8Array | null>();
+  const readOnce: StoredRawReader = async (key) => {
+    if (seen.has(key)) {
+      return seen.get(key) ?? null;
+    }
+    const bytes = await read(key);
+    seen.set(key, bytes);
+    return bytes;
+  };
+  return { read: readOnce, release: () => seen.clear() };
 };
 
 const readBackgroundStoredRaw = async (
@@ -99,6 +123,9 @@ const readReservedReplayInput = async (
             redactedAt: caseLawDecisions.redactedAt,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
+            country: caseLawDecisions.country,
+            citationExtractionVersion:
+              caseLawDecisions.citationExtractionVersion,
             parsedInputCurrent: parsedReplayInputPredicate(
               batch.targetParserVersion,
             ),
@@ -338,129 +365,140 @@ export const createBackgroundReplayRunner = ({
   ) => `${batch.id}:${batch.claimReadmission}`;
   const runner = {
     replay: async (batch, { apply }) => {
-      signal?.throwIfAborted();
-      reports.delete(reportKey(batch));
-      const expectedRawS3Key = batch.sourceRawS3Key;
-      if (expectedRawS3Key === null) {
-        const report: ReplayRowReport = {
-          id: batch.decisionId,
-          caseNumber: "",
-          language: "",
-          outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
-          detail: "The legacy reservation has no captured raw input",
-        };
-        reports.set(reportKey(batch), report);
-        return replaySingleRowReport(report);
-      }
-      const row = await readReservedReplayInput(rootDb, batch);
-      const recovered =
-        row?.redactedAt === null &&
-        row.rawKey === expectedRawS3Key &&
-        row.parsedInputCurrent &&
-        row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
-      if (!row || row.redactedAt !== null || row.rawKey === null || recovered) {
-        const report: ReplayRowReport = {
-          id: batch.decisionId,
-          caseNumber: "",
-          language: "",
-          outcome: recovered
-            ? REPLAY_ROW_OUTCOME.APPLIED
-            : REPLAY_ROW_OUTCOME.UNCHANGED,
-          ...(recovered ? { replayedSourceRawS3Key: expectedRawS3Key } : {}),
-        };
-        if (!recovered && row?.redactedAt === null && row.rawKey === null) {
-          report.outcome = REPLAY_ROW_OUTCOME.MISSING_PAYLOAD;
+      const objects = readEachObjectOnce(readRaw);
+      try {
+        signal?.throwIfAborted();
+        reports.delete(reportKey(batch));
+        const expectedRawS3Key = batch.sourceRawS3Key;
+        if (expectedRawS3Key === null) {
+          const report: ReplayRowReport = {
+            id: batch.decisionId,
+            caseNumber: "",
+            language: "",
+            outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
+            detail: "The legacy reservation has no captured raw input",
+          };
+          reports.set(reportKey(batch), report);
+          return replaySingleRowReport(report);
         }
-        reports.set(reportKey(batch), report);
-        return replaySingleRowReport(report);
-      }
-      if (supersededReplayInput(row, batch)) {
-        const report: ReplayRowReport = {
-          id: batch.decisionId,
-          caseNumber: "",
-          language: "",
-          outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
-          detail: "The reserved raw input or parser was superseded",
-        };
-        reports.set(reportKey(batch), report);
-        return replaySingleRowReport(report);
-      }
-      const adapter = adapterFor(batch.source.adapterKey);
-      if (!adapter) {
-        return panic("Enrolled replay adapter is missing");
-      }
-      const options = {
-        adapter,
-        scopedDb: ingestionDb,
-        sourceId: batch.source.id,
-        ...(signal === undefined
-          ? {}
-          : { signal, s3Policy: { mode: "replay-strict" as const, signal } }),
-        scope: { type: "decision", decisionId: batch.decisionId } as const,
-        bound: { type: "at-most", limit: 1 } as const,
-        pageSize: 1,
-        readStoredRaw: readRaw,
-        expectedRawS3Key,
-        rejectionPolicy: REPLAY_REJECTION_POLICY.REPORT,
-        // Only a source in dry-run reads the preview's parts back: the
-        // inspection before an enrolled write, and the write, read whether
-        // the row would change and stop at the first reason.
-        fieldPreview: !apply,
-        onRow: ({ report: rowReport }) => {
-          reports.set(reportKey(batch), rowReport);
-        },
-      } satisfies Omit<ReplayCaseLawSourceOptions, "sourceLease">;
-      // Every apply is preceded by a preview; rejection never reaches the writer.
-      const preview = await replayCaseLawSource({
-        ...options,
-        sourceLease: null,
-      });
-      if (preview.type !== "ran") {
-        return panic("Reserved replay decision could not be inspected");
-      }
-      if (preview.report.haltReason !== null) {
-        return preview.report;
-      }
-      if (
-        !apply ||
-        (preview.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY] !== 1 &&
-          preview.report.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED] !== 1)
-      ) {
-        log({
-          event: "case_law.replay.preview",
+        const row = await readReservedReplayInput(rootDb, batch);
+        // Recorded without a parse only when the row proves the whole write,
+        // its citations included; any other row replays as usual.
+        const recovered =
+          row?.redactedAt === null &&
+          row.rawKey === expectedRawS3Key &&
+          row.parsedInputCurrent &&
+          storedCitationsCurrent(row) &&
+          row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
+        if (
+          !row ||
+          row.redactedAt !== null ||
+          row.rawKey === null ||
+          recovered
+        ) {
+          const report: ReplayRowReport = {
+            id: batch.decisionId,
+            caseNumber: "",
+            language: "",
+            outcome: recovered
+              ? REPLAY_ROW_OUTCOME.APPLIED
+              : REPLAY_ROW_OUTCOME.UNCHANGED,
+            ...(recovered ? { replayedSourceRawS3Key: expectedRawS3Key } : {}),
+          };
+          if (!recovered && row?.redactedAt === null && row.rawKey === null) {
+            report.outcome = REPLAY_ROW_OUTCOME.MISSING_PAYLOAD;
+          }
+          reports.set(reportKey(batch), report);
+          return replaySingleRowReport(report);
+        }
+        if (supersededReplayInput(row, batch)) {
+          const report: ReplayRowReport = {
+            id: batch.decisionId,
+            caseNumber: "",
+            language: "",
+            outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
+            detail: "The reserved raw input or parser was superseded",
+          };
+          reports.set(reportKey(batch), report);
+          return replaySingleRowReport(report);
+        }
+        const adapter = adapterFor(batch.source.adapterKey);
+        if (!adapter) {
+          return panic("Enrolled replay adapter is missing");
+        }
+        const options = {
+          adapter,
+          scopedDb: ingestionDb,
           sourceId: batch.source.id,
-          decisionId: batch.decisionId,
-          targetParserVersion: batch.targetParserVersion,
-          outcomes: preview.report.outcomes,
-          rejections: preview.report.rejections,
-          // What the write would change: flags and lengths, never text.
-          fieldPreview: fieldPreviewOf(reports.get(reportKey(batch))),
-          // What the outcome does not cover, on every row.
-          notCompared: REPLAY_NOT_COMPARED,
+          ...(signal === undefined
+            ? {}
+            : { signal, s3Policy: { mode: "replay-strict" as const, signal } }),
+          scope: { type: "decision", decisionId: batch.decisionId } as const,
+          bound: { type: "at-most", limit: 1 } as const,
+          pageSize: 1,
+          readStoredRaw: objects.read,
+          expectedRawS3Key,
+          rejectionPolicy: REPLAY_REJECTION_POLICY.REPORT,
+          // Only a source in dry-run reads the preview's parts back: the
+          // inspection before an enrolled write, and the write, read whether
+          // the row would change and stop at the first reason.
+          fieldPreview: !apply,
+          onRow: ({ report: rowReport }) => {
+            reports.set(reportKey(batch), rowReport);
+          },
+        } satisfies Omit<ReplayCaseLawSourceOptions, "sourceLease">;
+        // Every apply is preceded by a preview; rejection never reaches the writer.
+        const preview = await replayCaseLawSource({
+          ...options,
+          sourceLease: null,
         });
-        return preview.report;
+        if (preview.type !== "ran") {
+          return panic("Reserved replay decision could not be inspected");
+        }
+        if (preview.report.haltReason !== null) {
+          return preview.report;
+        }
+        if (!apply || !previewAdmitsWrite(preview.report.outcomes)) {
+          log({
+            event: "case_law.replay.preview",
+            sourceId: batch.source.id,
+            decisionId: batch.decisionId,
+            targetParserVersion: batch.targetParserVersion,
+            outcomes: preview.report.outcomes,
+            keptObservation: preview.report.keptObservation,
+            rejections: preview.report.rejections,
+            // What the write would change: flags and lengths, never text.
+            fieldPreview: fieldPreviewOf(reports.get(reportKey(batch))),
+            // What the outcome does not cover, on every row.
+            notCompared: REPLAY_NOT_COMPARED,
+          });
+          return preview.report;
+        }
+        if (getLease() === null) {
+          return panic("Background replay apply has no ingestion lease");
+        }
+        const claimed = getLease();
+        if (claimed === null) {
+          return panic("Replay apply lost its source lease");
+        }
+        // A failed dedicated lock session must stop work before any new remote or DB effect.
+        const guardedLease = guardReplaySourceLease({
+          signal,
+          assertSlot,
+          claimed,
+        });
+        const replayed = await replayCaseLawSource({
+          ...options,
+          sourceLease: guardedLease,
+        });
+        if (replayed.type !== "ran") {
+          return panic("Reserved replay decision could not be applied");
+        }
+        return replayed.report;
+      } finally {
+        // Thrown, aborted or returned: the row's bytes go with its call.
+        objects.release();
       }
-      if (getLease() === null) {
-        return panic("Background replay apply has no ingestion lease");
-      }
-      const claimed = getLease();
-      if (claimed === null) {
-        return panic("Replay apply lost its source lease");
-      }
-      // A failed dedicated lock session must stop work before any new remote or DB effect.
-      const guardedLease = guardReplaySourceLease({
-        signal,
-        assertSlot,
-        claimed,
-      });
-      const replayed = await replayCaseLawSource({
-        ...options,
-        sourceLease: guardedLease,
-      });
-      if (replayed.type !== "ran") {
-        return panic("Reserved replay decision could not be applied");
-      }
-      return replayed.report;
     },
     replayFailureEvidence: createRetainedEvidenceReplay({
       ingestionDb,

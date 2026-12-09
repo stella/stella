@@ -6,4 +6,7 @@ auto = "disable"
 preload = [
   "./src/tests/statement-ceiling-hooks.ts",
   "./src/tests/hermetic-file-deletion-preload.ts",
+  # Marks every bun test process of this package as a test run, whichever
+  # command started it.
+  "./src/tests/publisher-gate-preload.ts",
 ]

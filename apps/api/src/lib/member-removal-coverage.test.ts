@@ -281,6 +281,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "oauth_resource.custom_claims",
   "oauth_resource.metadata",
   "agent_trusted_issuer.attestation_policy",
+  // Dates the deadline engine skipped and why; no member identifiers.
+  "matter_deadlines.shifts",
 ] as const;
 
 /** Member references both removal paths keep, and why. */
@@ -401,6 +403,10 @@ const RETAINED_MEMBER_COLUMNS = {
   "dictation_vocabulary_terms.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
   "legislation_matter_links.linked_by":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "matter_deadlines.proposed_by_user_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "matter_deadlines.decided_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_research_columns.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
@@ -550,6 +556,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "saved_time_narratives.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "sharepoint_file_links.created_by":
+    "Retained attribution or request history; this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":

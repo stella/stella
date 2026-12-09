@@ -8,11 +8,12 @@ import {
   type VersionSummaryCompletionDeps,
 } from "@/api/lib/ai-change-summary";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { aiHandlerError } from "@/api/lib/ai-error";
 import { ranOnOf } from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { buildLineDiffSegments, diffSegmentsToText } from "@/api/lib/text-diff";
 
@@ -89,10 +90,9 @@ export const summarizeVersionChange = async ({
       })),
     catch: (cause) => {
       aiAnalytics.captureError(cause);
-      return new HandlerError({
+      return aiHandlerError(cause, {
         status: 500,
         message: "Failed to summarize version changes",
-        cause,
       });
     },
   });

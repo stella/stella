@@ -81,6 +81,10 @@ export const ENUM_COLUMN_ROLES = {
     doctrinal_treatment: ATTRIBUTE,
     origin: ATTRIBUTE,
   },
+  case_law_citation_host_reopens: {
+    last_failure: ATTRIBUTE,
+    reason: ATTRIBUTE,
+  },
   case_law_citation_resolution_census: {
     kind: ATTRIBUTE,
   },
@@ -621,6 +625,12 @@ export const ENUM_COLUMN_ROLES = {
   library_usage_items: {
     item_kind: ATTRIBUTE,
   },
+  matter_deadlines: {
+    holiday_coverage: ATTRIBUTE,
+    jurisdiction: ATTRIBUTE,
+    period_unit: ATTRIBUTE,
+    source_type: ATTRIBUTE,
+  },
   mcp_connectors: {
     auth_type: ATTRIBUTE,
   },
@@ -670,6 +680,7 @@ export const ENUM_COLUMN_ROLES = {
     document_processing_mode: ATTRIBUTE,
     invoice_language: ATTRIBUTE,
     local_run_max_approval_mode: ATTRIBUTE,
+    local_run_network_mode: ATTRIBUTE,
     managed_ai_residency: ATTRIBUTE,
     personal_api_key_policy: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
@@ -694,6 +705,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   recording_transcription_runs: {
     entity_feature_gate: ATTRIBUTE,
+  },
+  reference_rate_series: {
+    last_failure_code: ATTRIBUTE,
   },
   registration_daily_budget: {
     kind: ATTRIBUTE,
@@ -742,6 +756,9 @@ export const ENUM_COLUMN_ROLES = {
   session_sign_ins: {
     location_kind: ATTRIBUTE,
     review: LIFECYCLE,
+  },
+  sharepoint_file_links: {
+    entity_feature_gate: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

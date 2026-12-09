@@ -153,6 +153,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   correspondenceFiler: { type: "non_resource", reason: "association" },
   correspondenceAttachment: { type: "non_resource", reason: "association" },
   matterInboundAddress: { type: "non_resource", reason: "credential" },
+  // A deadline lives on its matter; it has no portable ResourceRef kind.
+  matterDeadline: { type: "non_resource", reason: "subresource" },
   correspondenceAllowedSender: { type: "non_resource", reason: "policy" },
   correspondenceAllowedSenderMatter: {
     type: "non_resource",
@@ -346,6 +348,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   softLawIngestionLease: { type: "non_resource", reason: "job" },
   softLawIngestionAttempt: { type: "non_resource", reason: "job" },
   sharepointConnection: { type: "non_resource", reason: "credential" },
+  sharepointFileLink: { type: "non_resource", reason: "association" },
   sharepointOAuthState: { type: "non_resource", reason: "credential" },
   styleSet: { type: "resource", resourceType: RESOURCE_TYPE.STYLE_SET },
   taskAssignee: { type: "non_resource", reason: "association" },

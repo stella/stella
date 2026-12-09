@@ -56,6 +56,11 @@
           "space": "type"
         },
         {
+          "name": "COUNTRY_INPUT_MAX_BYTES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "COUNTRY_INPUT_MAX_CHARS",
           "kind": "variable",
           "space": "value"
@@ -211,6 +216,11 @@
           "space": "value"
         },
         {
+          "name": "countryNameSpellings",
+          "kind": "function",
+          "space": "value"
+        },
+        {
           "name": "isAbsentPlaceholder",
           "kind": "variable",
           "space": "value"
@@ -322,6 +332,11 @@
       "file": "./src/country.d.ts",
       "exports": [
         {
+          "name": "COUNTRY_INPUT_MAX_BYTES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "COUNTRY_INPUT_MAX_CHARS",
           "kind": "variable",
           "space": "value"
@@ -353,6 +368,11 @@
         },
         {
           "name": "countryCodeIn",
+          "kind": "function",
+          "space": "value"
+        },
+        {
+          "name": "countryNameSpellings",
           "kind": "function",
           "space": "value"
         },
@@ -461,14 +481,14 @@
   "declarations": {
     "./src/absent.d.ts": "export declare const ABSENT_PLACEHOLDERS: readonly [\n    \"-\",\n    \"--\",\n    \"–\",\n    \"—\",\n    \"*\",\n    \"all\",\n    \"any\",\n    \"none\",\n    \"null\",\n    \"nil\",\n    \"undefined\",\n    \"n/a\",\n    \"(none)\",\n    \"<none>\",\n    \"(any)\",\n    \"(all)\"\n];\nexport declare const isAbsentPlaceholder: (input: unknown) => boolean;\n",
     "./src/boolean.d.ts": "import type { Normalized } from \"./normalized\";\nexport declare const normalizeBoolean: (input: unknown) => Normalized<boolean>;\n",
-    "./src/country.d.ts": "import type { CountryAlpha3Code, CountryCode } from \"@stll/country-codes\";\nimport type { Normalized } from \"./normalized\";\ndeclare const SUPRANATIONAL_REGION = \"EU\";\ndeclare const COUNCIL_OF_EUROPE_CODE = \"COE\";\nexport type CountryAlpha3 = CountryAlpha3Code | typeof COUNCIL_OF_EUROPE_CODE | typeof SUPRANATIONAL_REGION;\nexport type CountryAlpha2 = CountryCode | typeof SUPRANATIONAL_REGION;\nexport type CountryValue = {\n    readonly alpha2: CountryAlpha2 | null;\n    readonly alpha3: CountryAlpha3;\n};\nexport declare const COUNTRY_INPUT_MAX_CHARS = 64;\nexport type CountrySpelling = \"alpha-2\" | \"alpha-3\";\nexport type CountryOptions = {\n    admitted?: readonly string[] | undefined;\n    parameter?: string | undefined;\n    spelling?: CountrySpelling | undefined;\n    tool?: string | undefined;\n};\nexport declare function countryCodeIn(value: CountryValue, spelling?: \"alpha-3\"): string;\nexport declare function countryCodeIn(value: CountryValue, spelling: CountrySpelling | undefined): null | string;\nexport declare const normalizeCountry: (input: unknown, options?: CountryOptions) => Normalized<CountryValue>;\nexport {};\n",
+    "./src/country.d.ts": "import type { CountryAlpha3Code, CountryCode } from \"@stll/country-codes\";\nimport type { Normalized } from \"./normalized\";\ndeclare const SUPRANATIONAL_REGION = \"EU\";\ndeclare const COUNCIL_OF_EUROPE_CODE = \"COE\";\nexport type CountryAlpha3 = CountryAlpha3Code | typeof COUNCIL_OF_EUROPE_CODE | typeof SUPRANATIONAL_REGION;\nexport type CountryAlpha2 = CountryCode | typeof SUPRANATIONAL_REGION;\nexport type CountryValue = {\n    readonly alpha2: CountryAlpha2 | null;\n    readonly alpha3: CountryAlpha3;\n};\nexport declare function countryNameSpellings(): Generator<readonly [\n    name: string,\n    region: string\n]>;\nexport declare const COUNTRY_INPUT_MAX_CHARS = 64;\nexport declare const COUNTRY_INPUT_MAX_BYTES = 64;\nexport type CountrySpelling = \"alpha-2\" | \"alpha-3\";\nexport type CountryOptions = {\n    admitted?: readonly string[] | undefined;\n    parameter?: string | undefined;\n    spelling?: CountrySpelling | undefined;\n    tool?: string | undefined;\n};\nexport declare function countryCodeIn(value: CountryValue, spelling?: \"alpha-3\"): string;\nexport declare function countryCodeIn(value: CountryValue, spelling: CountrySpelling | undefined): null | string;\nexport declare const normalizeCountry: (input: unknown, options?: CountryOptions) => Normalized<CountryValue>;\nexport {};\n",
     "./src/data-box-id.d.ts": "import type { Normalized } from \"./normalized\";\nexport declare const DATA_BOX_ID_PATTERN: RegExp;\nexport declare const normalizeDataBoxId: (input: unknown) => Normalized<string>;\n",
     "./src/date-format-spec.d.ts": "import type { DateFormatStyle } from \"@stll/template-conditions\";\nimport type { Normalized } from \"./normalized\";\nexport type DateFormatSpec = {\n    locale: string;\n    style: DateFormatStyle;\n};\nexport declare const DATE_FORMAT_SPEC_HINT: string;\nexport declare const normalizeDateFormatSpec: (input: unknown) => Normalized<DateFormatSpec>;\n",
     "./src/date-value.d.ts": "import type { Normalized, NormalizedOptional } from \"./normalized\";\nexport declare const DATE_VALUE_HINT: string;\nexport type DateValueOptions = {\n    bound?: DateBound | undefined;\n    locales?: readonly string[] | undefined;\n};\nexport type DateBound = \"end\" | \"start\";\nexport declare const normalizeDateValue: (input: unknown, options?: DateValueOptions) => Normalized<string>;\nexport type DateBoundOptions = {\n    bound: DateBound;\n    locales?: readonly string[] | undefined;\n};\nexport declare const normalizeDateBound: (input: unknown, options: DateBoundOptions) => NormalizedOptional<string>;\n",
     "./src/eli.d.ts": "import type { Normalized } from \"./normalized\";\nexport type EliOptions = {\n    hint?: string | undefined;\n    hosts: Readonly<Record<string, string>>;\n    readCitation?: ((text: string) => string | undefined) | undefined;\n    urnPrefixes?: readonly string[] | undefined;\n};\nexport declare const normalizeEli: (input: unknown, options: EliOptions) => Normalized<string>;\n",
     "./src/email-address.d.ts": "import type { Normalized } from \"./normalized\";\nexport declare const EMAIL_ADDRESS_PATTERN: RegExp;\nexport declare const normalizeEmailAddress: (input: unknown) => Normalized<string>;\n",
     "./src/enum-value.d.ts": "import type { Normalized } from \"./normalized\";\nexport type EnumValueOptions = {\n    expected?: string;\n    label?: string;\n};\nexport declare const normalizeEnumValue: <TValue extends string>(input: unknown, allowed: readonly TValue[], options?: EnumValueOptions) => Normalized<TValue>;\n",
-    "./src/index.d.ts": "export { ABSENT_PLACEHOLDERS, isAbsentPlaceholder } from \"./absent\";\nexport { normalizeBoolean } from \"./boolean\";\nexport { COUNTRY_INPUT_MAX_CHARS, countryCodeIn, normalizeCountry, } from \"./country\";\nexport type { CountryAlpha2, CountryAlpha3, CountryOptions, CountrySpelling, CountryValue, } from \"./country\";\nexport { DATE_FORMAT_SPEC_HINT, normalizeDateFormatSpec, } from \"./date-format-spec\";\nexport { DATE_VALUE_HINT, normalizeDateBound, normalizeDateValue, } from \"./date-value\";\nexport type { DateBound, DateBoundOptions, DateValueOptions, } from \"./date-value\";\nexport { normalizeEli } from \"./eli\";\nexport type { EliOptions } from \"./eli\";\nexport { normalizeEnumValue } from \"./enum-value\";\nexport { isPlausibleLocale, normalizeLocale } from \"./locale\";\nexport type { Normalized, NormalizedAbsent, NormalizedAsk, NormalizedOptional, } from \"./normalized\";\nexport { askForFix, askSentence, readAsAbsent } from \"./normalized\";\nexport { normalizeNumber, normalizeNumberInRange } from \"./number\";\nexport type { NumberInRangeOptions, NumberOptions } from \"./number\";\nexport { normalizeStringList } from \"./string-list\";\nexport type { StringListOptions } from \"./string-list\";\nexport { isSentinelUuid, normalizeUuid, SENTINEL_UUIDS } from \"./uuid\";\nexport type { UuidOptions } from \"./uuid\";\nexport { normalizeVocabularyValue } from \"./vocabulary\";\nexport type { VocabularyEntry, VocabularyOptions } from \"./vocabulary\";\nexport { AGENT_INPUT_NORMALIZATION_KEY, AGENT_INPUT_NORMALIZATION_KIND, agentInputNormalization, agentInputNormalizationGuidance, agentInputNormalizationMetadata, normalizeAgentInput, } from \"./schema\";\nexport type { AgentInputPlaceholderPolicy, AgentInputReaders, AgentInputCountryAnnotation, AgentInputNormalizationAnnotation, AgentInputNormalizationIssue, AgentInputNormalizationKind, AgentInputNormalizationResult, } from \"./schema\";\nexport { withNullOptionalsOmitted, withModelPlaceholdersOmitted, withOptionalsNullable, } from \"./null-optionals\";\nexport { EMAIL_ADDRESS_PATTERN } from \"./email-address\";\nexport { DATA_BOX_ID_PATTERN } from \"./data-box-id\";\n",
+    "./src/index.d.ts": "export { ABSENT_PLACEHOLDERS, isAbsentPlaceholder } from \"./absent\";\nexport { normalizeBoolean } from \"./boolean\";\nexport { COUNTRY_INPUT_MAX_BYTES, COUNTRY_INPUT_MAX_CHARS, countryCodeIn, countryNameSpellings, normalizeCountry, } from \"./country\";\nexport type { CountryAlpha2, CountryAlpha3, CountryOptions, CountrySpelling, CountryValue, } from \"./country\";\nexport { DATE_FORMAT_SPEC_HINT, normalizeDateFormatSpec, } from \"./date-format-spec\";\nexport { DATE_VALUE_HINT, normalizeDateBound, normalizeDateValue, } from \"./date-value\";\nexport type { DateBound, DateBoundOptions, DateValueOptions, } from \"./date-value\";\nexport { normalizeEli } from \"./eli\";\nexport type { EliOptions } from \"./eli\";\nexport { normalizeEnumValue } from \"./enum-value\";\nexport { isPlausibleLocale, normalizeLocale } from \"./locale\";\nexport type { Normalized, NormalizedAbsent, NormalizedAsk, NormalizedOptional, } from \"./normalized\";\nexport { askForFix, askSentence, readAsAbsent } from \"./normalized\";\nexport { normalizeNumber, normalizeNumberInRange } from \"./number\";\nexport type { NumberInRangeOptions, NumberOptions } from \"./number\";\nexport { normalizeStringList } from \"./string-list\";\nexport type { StringListOptions } from \"./string-list\";\nexport { isSentinelUuid, normalizeUuid, SENTINEL_UUIDS } from \"./uuid\";\nexport type { UuidOptions } from \"./uuid\";\nexport { normalizeVocabularyValue } from \"./vocabulary\";\nexport type { VocabularyEntry, VocabularyOptions } from \"./vocabulary\";\nexport { AGENT_INPUT_NORMALIZATION_KEY, AGENT_INPUT_NORMALIZATION_KIND, agentInputNormalization, agentInputNormalizationGuidance, agentInputNormalizationMetadata, normalizeAgentInput, } from \"./schema\";\nexport type { AgentInputPlaceholderPolicy, AgentInputReaders, AgentInputCountryAnnotation, AgentInputNormalizationAnnotation, AgentInputNormalizationIssue, AgentInputNormalizationKind, AgentInputNormalizationResult, } from \"./schema\";\nexport { withNullOptionalsOmitted, withModelPlaceholdersOmitted, withOptionalsNullable, } from \"./null-optionals\";\nexport { EMAIL_ADDRESS_PATTERN } from \"./email-address\";\nexport { DATA_BOX_ID_PATTERN } from \"./data-box-id\";\n",
     "./src/locale.d.ts": "import type { Normalized } from \"./normalized\";\nexport declare const isPlausibleLocale: (value: string) => boolean;\nexport declare const normalizeLocale: (input: unknown) => Normalized<string>;\n",
     "./src/normalized.d.ts": "export type NormalizedAsk = {\n    expected: string;\n    hint: string;\n    ok: false;\n    received: string;\n};\nexport type Normalized<TValue> = NormalizedAsk | {\n    note?: string;\n    ok: true;\n    value: TValue;\n};\nexport declare const readValue: <TValue>(value: TValue) => Normalized<TValue>;\nexport declare const readValueAs: <TValue>(input: unknown, value: TValue, canonical?: string) => Normalized<TValue>;\nexport declare const askForFix: ({ input, expected, hint, }: {\n    expected: string;\n    hint: string;\n    input: unknown;\n}) => NormalizedAsk;\nexport declare const askSentence: (ask: NormalizedAsk) => string;\nexport type NormalizedAbsent = {\n    note: string;\n    ok: \"absent\";\n    received: string;\n};\nexport type NormalizedOptional<TValue> = Normalized<TValue> | NormalizedAbsent;\nexport declare const readAsAbsent: (input: unknown, reason?: string) => NormalizedAbsent;\n",
     "./src/null-optionals.d.ts": "export declare const withNullOptionalsOmitted: (schema: unknown, value: unknown) => unknown;\nexport declare const withModelPlaceholdersOmitted: (schema: unknown, value: unknown) => unknown;\nexport declare const withOptionalsNullable: (schema: unknown) => unknown;\n",

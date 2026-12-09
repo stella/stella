@@ -852,6 +852,170 @@ export const validateInventory = (images: readonly MirrorImage[]) =>
     images,
   );
 
+/** The inventory file, relative to the repository root. */
+export const INVENTORY_FILE = "scripts/ci-service-images.json";
+
+// A tag with its numbers folded: two pins of one repository (`26.14.0-slim`,
+// `26.13.1-bookworm-slim`) keep their own variant across a version bump.
+const tagShape = (source: string) => {
+  const tagged = source.slice(0, source.indexOf("@"));
+  return tagged.slice(tagged.lastIndexOf(":") + 1).replaceAll(/\d+/gu, "0");
+};
+
+type SourceChange = { name: string; from: string; to: string };
+
+/**
+ * Moves inventory entries to the pins the reachable references now use, as a
+ * Dependabot Docker or Compose bump leaves them. An entry takes a new pin of
+ * its own repository only when no reachable reference still uses its current
+ * pin, so no used entry is dropped. A reference with no unused entry of its
+ * repository (a new image family, or a second pin of one repository) gets no
+ * invented entry: it is a problem, left to a reviewed edit. Each change
+ * replaces one source string, so the file keeps its formatting.
+ */
+export const syncInventorySources = (
+  text: string,
+  references: readonly string[],
+): { text: string; changes: SourceChange[]; problems: string[] } => {
+  const refuse = (problem: string) => ({
+    text,
+    changes: [],
+    problems: [problem],
+  });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return refuse(`${INVENTORY_FILE} is not valid JSON`);
+  }
+  const items: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const entries = items.filter(isMirrorImage);
+  if (!Array.isArray(parsed) || entries.length !== items.length) {
+    return refuse(`${INVENTORY_FILE} must list source and name strings`);
+  }
+  const images = entries.map(({ source, name }) => ({ source, name }));
+  const invalid = validateInventory(images);
+  if (invalid.length > 0) {
+    return { text, changes: [], problems: invalid };
+  }
+  const used = new Set(
+    images
+      .filter(
+        (image) =>
+          references.includes(image.source) ||
+          references.includes(mirrorImageReference(image)),
+      )
+      .map(({ name }) => name),
+  );
+  const listed = new Set(
+    images.flatMap((image) => [image.source, mirrorImageReference(image)]),
+  );
+  const problems: string[] = [];
+  const bumps = new Map<string, string[]>();
+  for (const reference of references.filter(
+    (candidate) => !listed.has(canonicalImage(candidate)),
+  )) {
+    const source = canonicalImage(reference);
+    const identity = repositoryIdentity(source);
+    if (identity === undefined) {
+      problems.push(
+        `${reference} is not pinned to a tag and digest; pin it before syncing ${INVENTORY_FILE}`,
+      );
+      continue;
+    }
+    bumps.set(identity, [...(bumps.get(identity) ?? []), source]);
+  }
+  const changes: SourceChange[] = [];
+  for (const [identity, sources] of bumps) {
+    const family = images.filter(
+      ({ source }) => repositoryIdentity(source) === identity,
+    );
+    if (family.length === 0) {
+      problems.push(
+        `No ${INVENTORY_FILE} entry copies ${identity} (${sources.join(", ")}); a new image family is added by hand and reviewed before it is mirrored`,
+      );
+      continue;
+    }
+    const unused = family.filter(({ name }) => !used.has(name));
+    for (const source of sources) {
+      // A repository with one entry has one pin, whatever its tag says. With
+      // more entries, each keeps its tag variant: an unused entry of another
+      // variant (a stale one, which the static check does not report) is
+      // never re-pinned to it.
+      const candidates =
+        family.length === 1
+          ? unused
+          : unused.filter(
+              (image) => tagShape(image.source) === tagShape(source),
+            );
+      const entry = candidates.length === 1 ? candidates.at(0) : undefined;
+      if (entry === undefined) {
+        const names = (group: readonly MirrorImage[]) =>
+          group.map(({ name }) => name).join(", ");
+        if (unused.length === 0) {
+          problems.push(
+            `${source}: every ${INVENTORY_FILE} entry of ${identity} (${names(family)}) is still referenced; a second pin of one repository needs its own entry, added by hand`,
+          );
+        } else if (candidates.length === 0) {
+          problems.push(
+            `${source}: no unused ${INVENTORY_FILE} entry of ${identity} has its tag variant (unused: ${names(unused)}); edit the inventory by hand`,
+          );
+        } else {
+          problems.push(
+            `${source}: cannot tell which unused ${INVENTORY_FILE} entry of ${identity} it replaces (${names(candidates)}); edit the inventory by hand`,
+          );
+        }
+        continue;
+      }
+      unused.splice(unused.indexOf(entry), 1);
+      changes.push({ name: entry.name, from: entry.source, to: source });
+    }
+  }
+  if (problems.length > 0) {
+    return { text, changes: [], problems };
+  }
+  let next = text;
+  for (const { from, to } of changes) {
+    const quoted = JSON.stringify(from);
+    assert.equal(
+      next.split(quoted).length,
+      2,
+      `${from} must appear once in ${INVENTORY_FILE}`,
+    );
+    next = next.replace(quoted, () => JSON.stringify(to));
+  }
+  const synced = images.map(({ source, name }) => ({
+    source: changes.find((change) => change.name === name)?.to ?? source,
+    name,
+  }));
+  // Only the replaced sources differ from the file as it was read.
+  assert.deepEqual(
+    JSON.parse(next),
+    entries.map((entry, index) => ({ ...entry, ...synced[index] })),
+  );
+  // The synced list must pass the static check and keep main's name and
+  // repository mapping, so the mirror run admits each new pin (branchPins).
+  const remaining = [
+    ...validateInventory(synced),
+    ...mappingProblems(synced, images),
+    ...compareCiMirrorReferences(references, synced),
+  ];
+  return remaining.length > 0
+    ? { text, changes: [], problems: remaining }
+    : { text: next, changes, problems: [] };
+};
+
+/** Syncs the inventory file under root with the references reachable there. */
+export const syncInventoryFile = async (root: string) => {
+  const file = path.join(root, INVENTORY_FILE);
+  const text = await Bun.file(file).text();
+  const result = syncInventorySources(text, await collectImageReferences(root));
+  if (result.problems.length === 0 && result.text !== text) {
+    await Bun.write(file, result.text);
+  }
+  return result;
+};
+
 export const planComposeImages = async ({
   text,
   resolve,
@@ -1172,6 +1336,25 @@ if (import.meta.main) {
       }
       process.exit(childExitStatus(child));
     }
+  } else if (mode === "--sync-sources") {
+    // Dependabot Docker and Compose updates: the autofix job commits the
+    // result. The optional argument is another repository root.
+    const { changes, problems } = await syncInventoryFile(
+      path.resolve(args.at(1) ?? root),
+    );
+    if (problems.length > 0) {
+      process.stderr.write(
+        `${problems.map((problem) => `::error title=ci-image-sync::${annotation(problem)}`).join("\n")}\n`,
+      );
+      process.exit(1);
+    }
+    process.stdout.write(
+      changes.length === 0
+        ? `${INVENTORY_FILE} already lists every reachable pin\n`
+        : changes
+            .map(({ name, from, to }) => `${name}: ${from} -> ${to}\n`)
+            .join(""),
+    );
   } else if (mode === "--list" && args.at(1) !== undefined) {
     // An unreviewed pin list: main's list is the allowlist and the limits
     // bound one run. Only the digests main does not have are listed.

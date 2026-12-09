@@ -30,6 +30,7 @@
 // parser-output-unchanged: [pl-kis] adding the Commission identifier variant does not change this adapter’s emitted identifiers.
 // parser-output-unchanged: [pl-uodo] adding the Commission identifier variant does not change this adapter’s emitted identifiers.
 // parser-output-unchanged: the authority decision number type adds a union member; parsers that never emit it produce identical output.
+// parser-output-unchanged: the authority reference number type adds a union member; parsers that never emit it produce identical output.
 import { panic } from "better-result";
 import * as v from "valibot";
 
@@ -37,8 +38,15 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import { stripDangerousChars } from "./text-sanitize.js";
 
+/**
+ * `AUTHORITY_DECISION_NUMBER` is an authority's file number: it names a
+ * proceeding, and every document of that proceeding shares it.
+ * `AUTHORITY_REFERENCE_NUMBER` is the number an authority gives one document
+ * it issues (the Czech "číslo jednací"), printed on that document alone.
+ */
 export const DECISION_IDENTIFIER_TYPES = {
   AUTHORITY_DECISION_NUMBER: "authority-decision-number",
+  AUTHORITY_REFERENCE_NUMBER: "authority-reference-number",
   CASE_NUMBER: "case-number",
   COMMISSION_CASE_NUMBER: "commission-case-number",
   ECLI: "ecli",
@@ -62,8 +70,33 @@ export const DECISION_PRIMARY_REFERENCE_TYPES = [
 export type DecisionPrimaryReferenceType =
   (typeof DECISION_PRIMARY_REFERENCE_TYPES)[number];
 
+/**
+ * The kinds of identifier that number one issued document, never a case or
+ * a file: whoever holds one is that document, whatever its date. A citation
+ * by one of these names its document even when the document is dated after
+ * the citing text, as a legal-force stamp added later names the appeal
+ * decision. Case and file numbers are shared by every decision of the file
+ * and never belong here.
+ */
+export const DECISION_DOCUMENT_NUMBER_TYPES = [
+  DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+] as const satisfies readonly DecisionIdentifierType[];
+
+export type DecisionDocumentNumberType =
+  (typeof DECISION_DOCUMENT_NUMBER_TYPES)[number];
+
+export const isDecisionDocumentNumberType = (
+  type: DecisionIdentifierType,
+): type is DecisionDocumentNumberType =>
+  DECISION_DOCUMENT_NUMBER_TYPES.some((documentType) => documentType === type);
+
 export type AuthorityDecisionNumberIdentifier = {
   type: typeof DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
+  value: string;
+};
+
+export type AuthorityReferenceNumberIdentifier = {
+  type: typeof DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
   value: string;
 };
 
@@ -94,6 +127,7 @@ export type ReporterCitationIdentifier = {
 
 export type DecisionIdentifier =
   | AuthorityDecisionNumberIdentifier
+  | AuthorityReferenceNumberIdentifier
   | CaseNumberIdentifier
   | CommissionCaseNumberIdentifier
   | EcliIdentifier
@@ -132,6 +166,8 @@ const decisionIdentifierOmissionCountSchema = v.pipe(
 const decisionIdentifierOmissionCountEntries = {
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]:
     decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
   [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
     decisionIdentifierOmissionCountSchema,
   [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]:
@@ -164,6 +200,7 @@ const PRESENTATION_ORDER = {
   [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]: 0,
   [DECISION_IDENTIFIER_TYPES.ECLI]: 1,
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]: 2,
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]: 2,
   [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]: 2,
   [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 3,
 } as const satisfies Record<DecisionIdentifierType, number>;
@@ -267,6 +304,10 @@ export const decisionIdentifierSchema: v.GenericSchema<DecisionIdentifier> =
       value: identifierValueSchema,
     }),
     v.strictObject({
+      type: v.literal(DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER),
+      value: identifierValueSchema,
+    }),
+    v.strictObject({
       type: v.literal(DECISION_IDENTIFIER_TYPES.CASE_NUMBER),
       value: identifierValueSchema,
     }),
@@ -300,7 +341,9 @@ export const isDecisionIdentifier = (
 export const normalizeStructuredDecisionIdentifier = (
   identifier: Exclude<
     DecisionIdentifier,
-    AuthorityDecisionNumberIdentifier | CaseNumberIdentifier
+    | AuthorityDecisionNumberIdentifier
+    | AuthorityReferenceNumberIdentifier
+    | CaseNumberIdentifier
   >,
 ): string => {
   switch (identifier.type) {

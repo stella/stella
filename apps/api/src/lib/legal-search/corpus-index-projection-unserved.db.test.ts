@@ -217,6 +217,11 @@ const applyOperation = async (
     `SELECT set_config('${TEST_NOW_SETTING}', ${at(model.tick)}::text, false)`,
   );
   const where = `family = '${TARGET.family}' AND generation = '${TARGET.generation}' AND entity_id = '${entity.entityId}'`;
+  // A changed desired state restarts its work, as the desired writer does and
+  // the database guard requires.
+  const freshWork = `work_status = 'eligible', retry_not_before = NULL,
+            failure_attempts = 0, last_failure_kind = NULL,
+            last_failure_message = NULL`;
   switch (operation) {
     case "desire_upsert": {
       const epoch = entity.desired.epoch + 1;
@@ -224,7 +229,8 @@ const applyOperation = async (
         UPDATE corpus_index_projection_states
         SET desired_action = 'upsert', desired_epoch = ${epoch},
             desired_fingerprint = ${fingerprint(epoch)},
-            desired_index_id = '${INDEX_ID}', desired_at = pg_temp.unserved_test_now(), updated_at = pg_temp.unserved_test_now()
+            desired_index_id = '${INDEX_ID}', ${freshWork},
+            desired_at = pg_temp.unserved_test_now(), updated_at = pg_temp.unserved_test_now()
         WHERE ${where}
       `);
       entity.desired = { action: "upsert", epoch };
@@ -235,7 +241,7 @@ const applyOperation = async (
       await run(`
         UPDATE corpus_index_projection_states
         SET desired_action = 'erase', desired_epoch = ${epoch},
-            desired_fingerprint = NULL, desired_index_id = NULL,
+            desired_fingerprint = NULL, desired_index_id = NULL, ${freshWork},
             desired_at = pg_temp.unserved_test_now(), updated_at = pg_temp.unserved_test_now()
         WHERE ${where}
       `);

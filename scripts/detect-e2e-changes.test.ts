@@ -954,7 +954,7 @@ describe("detect-e2e-changes", () => {
   test("revalidates release invariants on the merge queue tree", () => {
     for (const stepName of [
       "Release changelog guard",
-      "Release CLI coupling guard",
+      "Release CLI coupling guard per queue entry",
       "Release marketing provenance warning",
     ]) {
       expectPullRequestAndMergeGroup(

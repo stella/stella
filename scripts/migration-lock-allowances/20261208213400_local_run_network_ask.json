@@ -1,0 +1,4 @@
+{
+  "drop-constraint": "Each organization_settings check is dropped by name and re-added, widened, in the same statement, so the column is never unconstrained.",
+  "add-constraint": "The widened organization_settings checks accept every stored row; the table holds one row per organization, so validation reads them within the 5s statement_timeout. ACCESS EXCLUSIVE acquisition is bounded by the 1s lock_timeout."
+}

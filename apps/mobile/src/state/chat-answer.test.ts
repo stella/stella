@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
 import fixtures from "@stll/api-contract/chat-local-run-steps.fixtures";
 import {
@@ -225,6 +227,60 @@ describe("a coding agent's steps in an answer on the phone", () => {
     expect(
       statusOf([subagent("agent", { state: "error", output: undefined })]),
     ).toEqual(["interrupted"]);
+  });
+
+  test("an approved call stored as never run reads as not run, and as stopped inside a subagent", () => {
+    const toolStatuses = (parts: Parameters<typeof answerBlocks>[0]) =>
+      answerBlocks(parts).flatMap((block) =>
+        block.type === "steps"
+          ? block.steps.flatMap((step) =>
+              step.type === "reasoning" ? [] : [step.status],
+            )
+          : [],
+      );
+    const save = (ended: ApprovedCallStart) =>
+      call({
+        id: "save",
+        input: { name: "NDA" },
+        name: "save_document",
+        output: endedApprovedCallOutput(ended),
+        state: "error",
+      });
+    expect(toolStatuses([save("not-started")])).toEqual(["notStarted"]);
+    expect(toolStatuses([save("may-have-started")])).toEqual(["failed"]);
+    expect(
+      answerBlocks([
+        subagent("agent", {
+          output: endedApprovedCallOutput("not-started"),
+          state: "error",
+        }),
+      ]).flatMap((block) => (block.type === "subagent" ? [block.status] : [])),
+    ).toEqual(["interrupted"]);
+  });
+
+  test("a coding agent's step that never ran opens onto no stored content", () => {
+    const steps = answerBlocks([
+      call({
+        id: "image",
+        name: "harness_native_tool",
+        input: {
+          tool: "Read",
+          detail: { kind: "image", path: "exhibits/scan-12.png" },
+        },
+        output: endedApprovedCallOutput("not-started"),
+        state: "error",
+      }),
+    ]).flatMap((block) => (block.type === "steps" ? block.steps : []));
+    expect(steps).toEqual([
+      {
+        type: "local",
+        label: "unknown",
+        titleKind: "image",
+        subtitle: { type: "text", text: "exhibits/scan-12.png" },
+        status: "notStarted",
+        contentCallId: null,
+      },
+    ]);
   });
 
   test("an image step names its file, and a read or a search what it was about", () => {

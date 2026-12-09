@@ -5,6 +5,7 @@ import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
 } from "@stll/api-contract/public-country-capability";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
 import {
   admitLawRead,
@@ -76,6 +77,7 @@ const documentFor = (
     documentUrl: null,
     documentAst: null,
     fulltext: null,
+    documentWindow: WHOLE_DOCUMENT_WINDOW,
     citationCaseCount: 0,
     allowsDerivedAi: true,
     createdAt: new Date(0),
@@ -158,6 +160,61 @@ describe("law citation resolution", () => {
       status: "resolved",
       document: { versionStatus: "outdated" },
     });
+  });
+
+  test("labels a version that opens after today as not yet in force", async () => {
+    const statusOn = async ({
+      validFrom,
+      validTo,
+      today,
+    }: {
+      validFrom: string;
+      validTo: string | null;
+      today: string;
+    }) => {
+      const result = await resolveCzechLaw(
+        {
+          collection: "sb",
+          year: "2024",
+          number: "1",
+          section: "12 a",
+          asOf: "2027-01-02",
+        },
+        { ...dependencies("par_12a", validFrom, validTo), today: () => today },
+      );
+      return result.status === "resolved" &&
+        result.document.kind === "provision"
+        ? result.document.versionStatus
+        : result.status;
+    };
+    expect(
+      await statusOn({
+        validFrom: "2027-01-01",
+        validTo: null,
+        today: "2026-12-07",
+      }),
+    ).toBe("not_yet_in_force");
+    expect(
+      await statusOn({
+        validFrom: "2027-01-01",
+        validTo: "2028-01-01",
+        today: "2026-12-31",
+      }),
+    ).toBe("not_yet_in_force");
+    expect(
+      await statusOn({
+        validFrom: "2027-01-01",
+        validTo: null,
+        today: "2027-01-01",
+      }),
+    ).toBe("current");
+    expect(
+      await statusOn({
+        validFrom: "2027-01-01",
+        validTo: "2028-01-01",
+        today: "2028-01-01",
+      }),
+    ).toBe("outdated");
   });
 
   test("returns the provision reader URL", async () => {

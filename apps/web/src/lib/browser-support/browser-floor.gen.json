@@ -1,0 +1,16 @@
+{
+  "app": {
+    "chrome": "126",
+    "edge": "126",
+    "firefox": "131",
+    "safari": "18.4",
+    "safari_ios": "18.4"
+  },
+  "pdf": {
+    "chrome": "147",
+    "edge": "147",
+    "firefox": "144",
+    "safari": "26.2",
+    "safari_ios": "26.2"
+  }
+}

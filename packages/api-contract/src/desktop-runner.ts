@@ -41,6 +41,11 @@ import type {
   DesktopRunnerReasoningEffort,
   DesktopRunnerSessionLossReason,
 } from "./desktop-runner-stored";
+import {
+  listsLocalRunNetworkHosts,
+  LOCAL_RUN_NETWORK_MODES,
+  localRunNetworkHostListSchema,
+} from "./local-run-network";
 
 /**
  * Wire contract for the outbound WebSocket a desktop runner holds to the API.
@@ -60,14 +65,23 @@ import type {
  * closed value plus rejected ones; the desktop's serde types round-trip the
  * same file, so either side drifting fails its tests.
  */
-export const DESKTOP_RUNNER_PROTOCOL = { current: 4, minimum: 3 } as const;
+export const DESKTOP_RUNNER_PROTOCOL = { current: 6, minimum: 5 } as const;
 
 /**
- * The first protocol with completion runs (`run.start` of kind
- * `completion`). A desktop on an older one is never sent one; a newer one is
- * sent one only for a harness that reports `completion`.
+ * The first protocol whose chat runs carry the organization's network policy
+ * (`policy.network` other than `open`). A desktop on an older one would run
+ * such a turn without it, so it is never sent one; a newer one is sent one
+ * only for a harness that reports `network_policy`.
  */
-export const DESKTOP_RUNNER_COMPLETION_PROTOCOL = 4;
+export const DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL = 5;
+
+/**
+ * The first protocol whose chat runs may ask before reaching a host
+ * (`policy.network` `ask`). An older desktop cannot read such a run, so it is
+ * never sent one; a newer one is sent one only for a harness that reports
+ * `network_ask`.
+ */
+export const DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL = 6;
 
 /**
  * How many checkpoints a computer keeps per folder, newest first: the API
@@ -218,6 +232,7 @@ export const DESKTOP_RUNNER_DESKTOP_MESSAGE = {
   folderRestored: "folder.restored",
   linkedFoldersStatus: "linked_folders.status",
   runBackground: "run.background",
+  runSessionLost: "run.session_lost",
 } as const;
 
 /** Most background tasks one `run.background` reports. */
@@ -265,6 +280,13 @@ export const DESKTOP_RUNNER_HARNESS_UNAVAILABLE_REASONS = [
  * `completion_attachments`: a completion run may carry images and PDFs,
  * which the harness hands its model as input
  * (`DESKTOP_RUNNER_MODEL_INPUT_LIMITS`).
+ * `network_policy`: a chat run's network may be limited (`closed`,
+ * `allowlist`): the harness keeps every command and tool of the turn to it,
+ * and the turn checks it is in effect before its prompt is sent.
+ * `network_ask`: a chat run's network may be `ask`: every command and tool of
+ * the turn reaches a host the organization does not list only once the
+ * member allows it through an approval request, which the turn checks is in
+ * effect before its prompt is sent.
  */
 export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "approvals",
@@ -275,6 +297,8 @@ export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "fork",
   "completion",
   "completion_attachments",
+  "network_policy",
+  "network_ask",
 ] as const;
 export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
@@ -286,6 +310,9 @@ export type DesktopRunnerHarnessCapability =
  * `folder_*` reasons refuse a run in a linked folder: the link is gone from
  * the computer, its volume is not mounted, the folder moved, it holds what
  * runs rely on (stella's data or a skill folder), or it cannot be read.
+ * `network_policy_unsupported`: the run's network is limited and the
+ * harness does not report `network_policy` (or, for an `ask` network,
+ * `network_ask`).
  */
 export const DESKTOP_RUNNER_REJECT_REASONS = [
   "harness_not_installed",
@@ -296,6 +323,7 @@ export const DESKTOP_RUNNER_REJECT_REASONS = [
   "harness_version_unavailable",
   "model_unavailable",
   "policy_unsupported",
+  "network_policy_unsupported",
   "at_capacity",
   "run_too_large",
   "unknown_run",
@@ -370,25 +398,124 @@ const DESKTOP_RUNNER_UNCOMPLETED_RUN_OUTCOMES =
   );
 
 /**
- * A local run's sandbox. A chat run's network is `open` and its file writes
- * stay inside the run workspace (`workspace`); workspace data is reachable
- * only through the run's MCP token. A completion run reaches nothing beyond
- * its model (`closed`) and no files at all (`none`).
+ * A local run's sandbox. A chat run's file writes stay inside the run
+ * workspace (`workspace`) and workspace data is reachable only through the
+ * run's MCP token; its network is the organization's policy
+ * (`LOCAL_RUN_NETWORK_MODES`): `open`, `closed` (nothing beyond its model and
+ * stella), `allowlist` (those and the listed hosts) or `ask` (those, the
+ * listed hosts and each host the member allows when asked). A completion run
+ * reaches nothing beyond its model (`closed`) and no files at all (`none`).
  */
-export const DESKTOP_RUNNER_NETWORK_POLICIES = ["open", "closed"] as const;
+export const DESKTOP_RUNNER_NETWORK_POLICIES = LOCAL_RUN_NETWORK_MODES;
 export const DESKTOP_RUNNER_FS_POLICIES = ["workspace", "none"] as const;
-type DesktopRunnerNetworkPolicy =
+export type DesktopRunnerNetworkPolicy =
   (typeof DESKTOP_RUNNER_NETWORK_POLICIES)[number];
 type DesktopRunnerFsPolicy = (typeof DESKTOP_RUNNER_FS_POLICIES)[number];
 
-/** The sandbox of each run kind; a run of one kind never gets another's. */
-export const DESKTOP_RUNNER_RUN_SANDBOX = {
-  chat: { network: "open", fs: "workspace" },
-  completion: { network: "closed", fs: "none" },
+/**
+ * What a chat run's network needs: the oldest protocol that carries it and
+ * the capabilities its harness reports. `open` needs nothing.
+ */
+export const DESKTOP_RUNNER_NETWORK_REQUIREMENTS = {
+  open: null,
+  closed: {
+    protocol: DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
+    capabilities: ["network_policy"],
+  },
+  allowlist: {
+    protocol: DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL,
+    capabilities: ["network_policy"],
+  },
+  ask: {
+    protocol: DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL,
+    capabilities: ["network_policy", "network_ask"],
+  },
 } as const satisfies Record<
-  "chat" | "completion",
-  { network: DesktopRunnerNetworkPolicy; fs: DesktopRunnerFsPolicy }
+  DesktopRunnerNetworkPolicy,
+  {
+    protocol: number;
+    capabilities: readonly DesktopRunnerHarnessCapability[];
+  } | null
 >;
+
+/** Whether a harness that reports `capabilities` keeps a run on `network`. */
+export const harnessKeepsNetwork = (
+  network: DesktopRunnerNetworkPolicy,
+  capabilities: readonly DesktopRunnerHarnessCapability[],
+) =>
+  (DESKTOP_RUNNER_NETWORK_REQUIREMENTS[network]?.capabilities ?? []).every(
+    (needed) => capabilities.includes(needed),
+  );
+
+/**
+ * Whether a desktop on `protocol` whose harness reports `capabilities` can
+ * take a run on `network`.
+ */
+export const takesDesktopRunnerNetwork = (
+  network: DesktopRunnerNetworkPolicy,
+  protocol: number,
+  capabilities: readonly DesktopRunnerHarnessCapability[],
+) =>
+  protocol >= (DESKTOP_RUNNER_NETWORK_REQUIREMENTS[network]?.protocol ?? 0) &&
+  harnessKeepsNetwork(network, capabilities);
+
+/**
+ * Approval levels an `ask` network never runs at: at `auto`, the harness's
+ * own review may approve a command together with the hosts it names, so a
+ * host could be reached without the member being asked.
+ */
+const DESKTOP_RUNNER_NETWORK_ASK_REFUSED_APPROVALS: ReadonlySet<DesktopRunnerApprovalMode> =
+  new Set(["auto"]);
+
+/** Whether a chat run on `network` may run at `approvals`. */
+export const networkAllowsApprovals = (
+  network: DesktopRunnerNetworkPolicy,
+  approvals: DesktopRunnerApprovalMode,
+) =>
+  network !== "ask" ||
+  !DESKTOP_RUNNER_NETWORK_ASK_REFUSED_APPROVALS.has(approvals);
+
+/**
+ * The fixed part of each run kind's sandbox; a run of one kind never gets
+ * another's. A chat run's network is not fixed: its `run.start` names it.
+ */
+export const DESKTOP_RUNNER_RUN_SANDBOX = {
+  chat: { fs: "workspace" },
+  completion: { network: "closed", fs: "none" },
+} as const satisfies {
+  chat: { fs: DesktopRunnerFsPolicy };
+  completion: {
+    network: DesktopRunnerNetworkPolicy;
+    fs: DesktopRunnerFsPolicy;
+  };
+};
+
+/** A chat run's network fields, in its policy beside the rest. */
+export const desktopRunnerChatNetworkEntries = {
+  network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
+  /**
+   * The hosts an `allowlist` network reaches (at least one) and an `ask`
+   * network reaches without asking (maybe none); absent with any other.
+   */
+  allowedDomains: v.optional(localRunNetworkHostListSchema),
+};
+
+/**
+ * `allowedDomains` comes with an `allowlist` or `ask` network and only with
+ * them, and an allowlist lists at least one host.
+ */
+export const desktopRunnerChatNetworkCheck = <
+  T extends {
+    network: DesktopRunnerNetworkPolicy;
+    allowedDomains?: readonly string[] | undefined;
+  },
+>() =>
+  v.check<T, string>(
+    ({ network, allowedDomains }) =>
+      listsLocalRunNetworkHosts(network) === (allowedDomains !== undefined) &&
+      (network !== "allowlist" || (allowedDomains?.length ?? 0) > 0),
+    "allowedDomains comes with an allowlist (at least one host) or ask network and only with them.",
+  );
 
 /**
  * What a run is. `chat`: a chat turn, with its tools, its folder and the
@@ -942,6 +1069,18 @@ export const desktopRunnerDesktopMessageSchema = v.variant("type", [
       v.maxValue(DESKTOP_RUNNER_MAX_BACKGROUND_TASKS),
     ),
   }),
+  /**
+   * The harness process a finished run's completed turn kept could not save
+   * the run's session, as it said only when it exited, after the run's
+   * `run.finished`: the run's session is lost, as if its finish had said
+   * so. Not sequenced: the desktop sends it again after each `welcome`, and
+   * the API applies it once the run has finished.
+   */
+  v.object({
+    type: v.literal(DESKTOP_RUNNER_DESKTOP_MESSAGE.runSessionLost),
+    runId: runIdSchema,
+    reason: v.picklist(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
+  }),
 ]);
 export type DesktopRunnerDesktopMessage = v.InferOutput<
   typeof desktopRunnerDesktopMessageSchema
@@ -1044,18 +1183,29 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
         v.array(desktopRunnerAttachmentSchema),
         v.maxLength(MAX_RUN_ATTACHMENTS),
       ),
-      policy: v.object({
-        network: v.literal("open"),
-        fs: v.literal("workspace"),
-        approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
-        /**
-         * The websites the member always allows browser steps on, as stored
-         * when the run started: a step the level would ask about runs there
-         * without asking (`decideBrowserStep`). Absent means none, as in a
-         * command queued before the field existed.
-         */
-        browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
-      }),
+      policy: v.pipe(
+        v.object({
+          /**
+           * The organization's network policy as stored when the turn
+           * started; anything but `open` is sent only on
+           * `DESKTOP_RUNNER_NETWORK_POLICY_PROTOCOL` and only to a harness
+           * that reports `network_policy`; `ask` only from
+           * `DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL` to one that also reports
+           * `network_ask`.
+           */
+          ...desktopRunnerChatNetworkEntries,
+          fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),
+          approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+          /**
+           * The websites the member always allows browser steps on, as
+           * stored when the run started: a step the level would ask about
+           * runs there without asking (`decideBrowserStep`). Absent means
+           * none, as in a command queued before the field existed.
+           */
+          browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+        }),
+        desktopRunnerChatNetworkCheck(),
+      ),
       mcp: v.object({
         serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
         url: v.pipe(v.string(), v.maxLength(2048), v.url()),
@@ -1064,8 +1214,8 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       }),
     }),
     /**
-     * A completion run, sent only on `DESKTOP_RUNNER_COMPLETION_PROTOCOL` and
-     * only for a harness that reports `completion`: one turn over `messages`,
+     * A completion run, sent only for a harness that reports `completion`:
+     * one turn over `messages`,
      * with no session, folder, files, MCP token or approvals. Its final
      * message is the answer: JSON matching `outputSchema` when one is given.
      */

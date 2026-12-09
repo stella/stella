@@ -1,4 +1,10 @@
 import type { SignInCodeFailureReason } from "@stll/api-contract/email-delivery";
+import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
+import {
+  type CoordinationKey,
+  coordinationKey,
+  coordinationSetArguments,
+} from "@stll/redis-config/keys";
 
 import { EMAIL_OTP_LIFETIME_SECONDS } from "@/api/lib/auth/email-otp-reset-confirmation";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
@@ -6,11 +12,6 @@ import {
   createLazyRedisClient,
   createRedisClient,
 } from "@/api/lib/redis-client";
-import {
-  type CoordinationKey,
-  coordinationKey,
-  coordinationSetArguments,
-} from "@/api/lib/redis-keys";
 
 /**
  * Which sign-in attempt sent a code mail, and whether that mail bounced, for
@@ -49,7 +50,7 @@ export type SignInCodeDeliveryStore = {
 };
 
 type RedisSender = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 const messageKey = (providerMessageId: string): CoordinationKey =>
@@ -96,11 +97,9 @@ export const createSignInCodeDeliveryStore = ({
       return async () => await lazy.ready();
     })();
 
-  const send = async (command: string, args: string[]) =>
+  const send = async (...call: ValkeySendCall) =>
     await withCommandTimeout({
-      command: connection().then(
-        async (client) => await client.send(command, args),
-      ),
+      command: connection().then(async (client) => await client.send(...call)),
       commandTimeoutMs,
       label: "sign-in-code-delivery-store",
     });

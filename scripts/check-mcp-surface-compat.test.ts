@@ -88,9 +88,11 @@ test("a legacy release reports additions separately while enforcing removals and
     "law search_case_law /inputSchema/properties/query input-required-property-added (enabled features: none)",
     "law search_case_law /outputSchema/properties/title output-property-removed (enabled features: none)",
   ]);
+  const note =
+    " — transition: breaks sessions listed from the released surface; clears when a release with open output schemas ships";
   expect(transitions).toEqual([
-    "law search_case_law /outputSchema/properties/state/examples/1 output-enum-expanded (enabled features: none)",
-    "law search_case_law /outputSchema/properties/terms output-closed-object-property-added (enabled features: none)",
+    `law search_case_law /outputSchema/properties/state/examples/1 output-enum-expanded (enabled features: none)${note}`,
+    `law search_case_law /outputSchema/properties/terms output-closed-object-property-added (enabled features: none)${note}`,
   ]);
 });
 
@@ -129,6 +131,72 @@ test("an open release permits additions and prohibits reintroducing closed outpu
   ).toEqual({
     failures: [
       "law new_tool /outputSchema/additionalProperties output-object-closed (enabled features: none)",
+    ],
+    transitions: [],
+  });
+});
+
+const cursorTool = (cursor: object) => ({
+  ...search,
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: { cursor },
+  },
+});
+
+test("a shortened bound on a marked opaque cursor is a transition, not a failure", () => {
+  const previous = surface([
+    cursorTool({ type: "string", minLength: 1, maxLength: 4154 }),
+  ]);
+  const next = surface([
+    cursorTool({
+      type: "string",
+      minLength: 1,
+      maxLength: 512,
+      "x-stella-opaque-cursor": true,
+    }),
+  ]);
+  expect(compareReleasedSurface(previous, next)).toEqual({
+    failures: [],
+    transitions: [
+      "law search_case_law /inputSchema/properties/cursor/maxLength input-opaque-cursor-shortened (enabled features: none) — transition: a cursor issued before this change is refused, with the instruction to start from the first page; clears when a release with this bound ships",
+    ],
+  });
+});
+
+test("an unmarked string's shortened bound, and a marked cursor's other tightening, still fail", () => {
+  const previous = surface([
+    cursorTool({ type: "string", minLength: 1, maxLength: 4154 }),
+  ]);
+  expect(
+    compareReleasedSurface(
+      previous,
+      surface([cursorTool({ type: "string", minLength: 1, maxLength: 512 })]),
+    ),
+  ).toEqual({
+    failures: [
+      "law search_case_law /inputSchema/properties/cursor/maxLength input-constraint-tightened (enabled features: none)",
+    ],
+    transitions: [],
+  });
+  expect(
+    compareReleasedSurface(
+      previous,
+      surface([
+        cursorTool({
+          type: "string",
+          minLength: 2,
+          maxLength: 4154,
+          pattern: "^[A-Za-z0-9_-]*$",
+          "x-stella-opaque-cursor": true,
+        }),
+      ]),
+    ),
+  ).toEqual({
+    failures: [
+      "law search_case_law /inputSchema/properties/cursor/minLength input-constraint-tightened (enabled features: none)",
+      "law search_case_law /inputSchema/properties/cursor/pattern input-constraint-tightened (enabled features: none)",
     ],
     transitions: [],
   });

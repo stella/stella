@@ -403,14 +403,14 @@
       "p99Seconds": 0,
       "peakRssMiB": 48
     },
-    "Release queue history guard": {
+    "Release queue history guard per queue entry": {
       "minutes": 5,
       "samples": 10,
       "p95Seconds": 0,
       "p99Seconds": 0,
       "peakRssMiB": 48
     },
-    "Release CLI coupling guard": {
+    "Release CLI coupling guard per queue entry": {
       "minutes": 10,
       "samples": 10,
       "p95Seconds": 0,
@@ -682,6 +682,11 @@
       "p99Seconds": 1,
       "fullRangeSeconds": 2,
       "peakRssMiB": 108
+    },
+    "Valkey ACL manifest": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
     },
     "Suppression waiver ledger": {
       "minutes": 5,

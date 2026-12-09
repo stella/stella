@@ -50,32 +50,67 @@ describe("extractCitations", () => {
       ),
     ).toBe(normalizeDecisionIdentifierValue(emitted[0].type, emitted[0].value));
   });
+  const FILE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
+  const REFERENCE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
   test.each([
-    ["ÚOHS ÚOHS-S123/2024/VZ", "ÚOHS-S123/2024/VZ"],
-    ["OHS ÚOHS-R456/2025/VZ", "ÚOHS-R456/2025/VZ"],
+    ["ÚOHS ÚOHS-S123/2024/VZ", "ÚOHS-S123/2024/VZ", FILE_NUMBER],
+    ["OHS ÚOHS-R456/2025/VZ", "ÚOHS-R456/2025/VZ", FILE_NUMBER],
     [
       "Úřad pro ochranu hospodářské soutěže ÚOHS-12345/2024/500",
       "ÚOHS-12345/2024/500",
+      REFERENCE_NUMBER,
     ],
-    ["rozhodnutí předsedy ÚOHS-54321/2025/500/ABC", "ÚOHS-54321/2025/500/ABC"],
+    [
+      "rozhodnutí předsedy ÚOHS-54321/2025/500/ABC",
+      "ÚOHS-54321/2025/500/ABC",
+      REFERENCE_NUMBER,
+    ],
+    // The reference number printed after its file number is still one
+    // document's reference number, never the proceeding's file number.
     [
       "ÚOHS ÚOHS-S123/2024/VZ-12345/2024/500/JNe",
       "ÚOHS-S123/2024/VZ-12345/2024/500/JNe",
+      REFERENCE_NUMBER,
     ],
     [
       "ÚOHS ÚOHS-R456/2025/VZ-54321/2025/310",
       "ÚOHS-R456/2025/VZ-54321/2025/310",
+      REFERENCE_NUMBER,
     ],
-    ["ÚOOÚ UOOU-12345/17-12", "UOOU-12345/17-12"],
-    ["Úřad pro ochranu osobních údajů UOOU-123417-12", "UOOU-123417-12"],
-  ])("extracts Czech authority decision shape %s", (text, number) => {
+    ["ÚOOÚ UOOU-12345/17-12", "UOOU-12345/17-12", REFERENCE_NUMBER],
+    [
+      "Úřad pro ochranu osobních údajů UOOU-123417-12",
+      "UOOU-123417-12",
+      REFERENCE_NUMBER,
+    ],
+  ])("extracts Czech authority shape %s", (text, number, identifierType) => {
     const citations = extractCitations([{ index: 0, text }]);
-    expect(citations).toContainEqual(
-      expect.objectContaining({
-        citationText: number,
-        identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-      }),
+    expect(citations).toEqual([
+      expect.objectContaining({ citationText: number, identifierType }),
+    ]);
+  });
+
+  test("an ÚOHS reference number is typed as the adapter stores it", () => {
+    const [, reference] = czUohsDecisionIdentifiers({
+      spisová_značka: "R0901/2026/VZ",
+      číslo_jednací: "R0901/2026/VZ-90001/2026/163",
+    });
+    const [citation] = extractCitations([
+      {
+        index: 0,
+        text: "rozhodnutím předsedy ÚOHS-R0901/2026/VZ-90001/2026/163",
+      },
+    ]);
+    expect(reference?.type).toBe(
+      DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
     );
+    expect(citation?.identifierType).toBe(reference?.type);
+    expect(
+      normalizeDecisionIdentifierValue(
+        citation!.identifierType,
+        citation!.citationText,
+      ),
+    ).toBe(normalizeDecisionIdentifierValue(reference!.type, reference!.value));
   });
 
   test.each(["ÚOHS ÚOHS-S123/2024/VZ-abc", "ÚOHS ÚOHS-S123/2024/VZ-12345"])(
@@ -868,6 +903,60 @@ describe("extractCitations", () => {
         }
       },
     );
+  });
+
+  describe("a docket printed with the words saying where it was published", () => {
+    test.each([
+      "uveřejněný pod",
+      "uveřejněné pod",
+      "publikovaný pod",
+      "který byl uveřejněn pod",
+    ])("%s: one citation, keyed by the collection entry", (published) => {
+      const text =
+        "srov. rozsudek Nejvyššího soudu ze dne 26. 6. 2013, " +
+        `sp. zn. 31 Cdo 3511/2010, ${published} č. 4/2014 Sb. rozh. obč., ` +
+        "a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "sp. zn. 31 Cdo 3511/2010",
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: "č. 4/2014 Sb. rozh. obč.",
+      });
+    });
+
+    test("a sheet-numbered docket keeps its own identity", () => {
+      const text =
+        "rozsudek ze dne 6. 1. 2010, č. j. 3 Ads 110/2009-49, " +
+        "publikovaný pod č. 2018/2010 Sb. NSS, a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "č. j. 3 Ads 110/2009",
+        citedSheetNumber: "49",
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      });
+    });
+
+    test("a collection number elsewhere in the sentence stays its own citation", () => {
+      const text =
+        "sp. zn. 31 Cdo 3511/2010, na který navazuje rozhodnutí " +
+        "uveřejněné pod č. 4/2014 Sb. rozh. obč.";
+
+      expect(extractCitations([{ index: 0, text }])).toHaveLength(2);
+    });
+  });
+
+  test("keeps the civil part of a Supreme Court collection number whole", () => {
+    const citations = extractCitations([
+      { index: 0, text: "viz rozhodnutí č. 4/2014 Sb. rozh. obč. a dále" },
+    ]);
+
+    expect(citations.map((citation) => citation.identifierValue)).toEqual([
+      "č. 4/2014 Sb. rozh. obč.",
+    ]);
   });
 
   test("extracts a bare Cpjn plenary-opinion citation without sp. zn.", () => {

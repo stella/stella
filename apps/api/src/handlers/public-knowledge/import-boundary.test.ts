@@ -97,6 +97,8 @@ const allowedExternal = new Set([
   "@stll/folio-core/server",
   "@stll/template-conditions",
   "@stll/template-packs",
+  // The pack manifest schema: valibot only, pinned below.
+  "@stll/template-packs/schema",
   "@stll/text-normalize",
   "better-result",
   "node:async_hooks",
@@ -270,6 +272,7 @@ test("public Knowledge runtime graph is limited to static readers and parsers", 
     "@stll/sha256/bun",
   ]);
   expect(importsOf(path.join(packageRoot, "packs.gen.ts"))).toEqual([]);
+  expect(importsOf(path.join(packageRoot, "schema.ts"))).toEqual(["valibot"]);
 });
 
 test("constant leaves contain only exported literal data", () => {

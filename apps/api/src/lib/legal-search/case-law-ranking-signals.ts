@@ -12,9 +12,10 @@
  *   decay moves its value by a sliver. Bucket 0 is exactly "uncited", which
  *   most decisions are, so their blend is exact.
  * - the deciding court's name, its directory id and the jurisdiction: the
- *   court tier is still resolved app-side from the operator-revisable
- *   registry (`decisionCourtWeight`); the index carries the inputs, never a
- *   tier, so revising the registry needs no rebuild.
+ *   court's standing is resolved app-side from the operator-revisable
+ *   registry (`decisionCourtStanding`), at the instance the servable copy
+ *   reads; the index carries the inputs, never a weight or a tier, so
+ *   revising the registry needs no rebuild.
  * - the language group key, which folds the language versions of a judgment
  *   into one result.
  * - whether a result can recur beyond the window that showed it: the passage

@@ -43,7 +43,7 @@ export const desktopTimeEntriesRoute = mount(
     routes({
       "/calendar-events": { GET: calendarEvents },
       "/matter-candidates": { GET: candidates },
-      "/matter-candidates/resolve": { GET: resolveMatters },
+      "/matter-candidates/resolve": { POST: resolveMatters },
       "/day-entries": { GET: dayEntries },
       "/time-entries/batch": { PUT: batch },
       "/time-entries/batch/status": { PUT: batchStatus },

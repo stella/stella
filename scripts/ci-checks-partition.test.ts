@@ -501,10 +501,17 @@ const withoutActionRef = (step: Step): Step => {
     : { ...step, uses: uses.replace(PINNED_REF, "@<pinned>") };
 };
 const CONTINUATION_PREFIXES = {
+  // Before `install`, which it extends: a check pool step runs install-free
+  // checks, and package checks only on restored generated sources.
+  installOrGenerated: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (steps.install.outcome != 'success' || steps.generated_sources.outcome == 'success')`,
   checkout: `\${{ !cancelled() && steps.checkout.outcome == 'success'`,
   install: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure'`,
   installPackages: `\${{ !cancelled() && steps.install.outcome == 'success'`,
   checkoutInstallPackages: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome == 'success'`,
+  // Steps that read generated sources also require their restore
+  // (scripts/workflow-test-inputs.ts).
+  installGenerated: `\${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success'`,
+  checkoutInstallGenerated: `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success'`,
 } as const;
 const outcomeDependencies: Record<string, string> = {
   "Changeset present for published package changes": "policy",
@@ -1513,17 +1520,18 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
       after:
         "bun test scripts/oxlint-plugin-test-coverage.test.ts\nbun scripts/run-custom-lint-tests.ts\n",
     },
+    // The test that seeds the API test environment runs in its own process.
     "Test aggregate inventories": {
       before:
-        "bun test scripts/check-aggregate-locks.test.ts scripts/check-aggregate-mutations.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts",
-      after:
         "bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-locks.test.ts scripts/check-aggregate-mutations.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts",
+      after:
+        "bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-mutations.test.ts && bun scripts/run-custom-lint-tests.ts scripts/check-aggregate-locks.test.ts .oxlint-plugins/__tests__/aggregate-lock-sites.test.ts .oxlint-plugins/__tests__/confine-aggregate-lock.test.ts",
     },
     "Test write contract inventories": {
       before:
-        "bun test scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
-      after:
         "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
+      after:
+        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
     },
     "Knip production dependency checks": {
       before: [
@@ -2888,6 +2896,8 @@ const conditionEvaluator = ({
   const context = createContext({
     cancelled: () => cancelled,
     github: { event_name: event },
+    // A pull request or merge group run carries no workflow inputs.
+    inputs: {},
     steps: outcomes,
     // This oracle proves continuation under full selection; root selection has
     // its own package enumeration and workflow gate census.

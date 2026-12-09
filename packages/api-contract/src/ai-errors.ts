@@ -30,6 +30,11 @@ export const AI_ERROR_KINDS = [
   "local_runner_reasoning_effort_unavailable",
   "local_runner_approvals_unavailable",
   "local_runner_folder_not_approved",
+  "local_runner_tools_unavailable",
+  "local_runner_actions_unchecked",
+  // The organization limits what a run on a computer may reach, and the
+  // computer or its coding agent cannot keep the turn to that limit.
+  "local_runner_network_policy_unavailable",
   "unknown",
 ] as const;
 
@@ -46,6 +51,26 @@ const AI_ERROR_KINDS_FIXED_IN_DESKTOP_SETTINGS = [
 
 export const isFixedInDesktopSettings = (kind: AIErrorKind) =>
   AI_ERROR_KINDS_FIXED_IN_DESKTOP_SETTINGS.some((fixed) => fixed === kind);
+
+/**
+ * The kinds a turn run by a harness on the member's computer ends with when
+ * the harness names why (`@stll/agent-engine` stream chunks map every
+ * harness failure to one). The API reads each from its code, so every one
+ * reaches the chat with a next step, never as `unknown`.
+ */
+export const HARNESS_FAILURE_KINDS = [
+  "local_runner_needs_login",
+  "local_runner_limit_reached",
+  "local_runner_failed",
+  "local_runner_approvals_unavailable",
+  "local_runner_tools_unavailable",
+  "local_runner_actions_unchecked",
+  "local_runner_network_policy_unavailable",
+  "provider_unavailable",
+  "deadline_exceeded",
+] as const satisfies readonly Exclude<AIErrorKind, "unknown">[];
+
+export type HarnessFailureKind = (typeof HARNESS_FAILURE_KINDS)[number];
 
 /** Stable REST error codes for failures at an AI boundary. */
 export const AI_FAILURE_CODES = {
@@ -79,6 +104,10 @@ export const AI_FAILURE_CODES = {
     "ai_local_runner_reasoning_effort_unavailable",
   local_runner_approvals_unavailable: "ai_local_runner_approvals_unavailable",
   local_runner_folder_not_approved: "ai_local_runner_folder_not_approved",
+  local_runner_tools_unavailable: "ai_local_runner_tools_unavailable",
+  local_runner_actions_unchecked: "ai_local_runner_actions_unchecked",
+  local_runner_network_policy_unavailable:
+    "ai_local_runner_network_policy_unavailable",
   unknown: "ai_unknown",
   role_not_configured: "ai_role_not_configured",
   own_key_required: "ai_own_key_required",

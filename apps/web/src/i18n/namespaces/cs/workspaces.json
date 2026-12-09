@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplikovat s obsahem",
     "duplicatingRow": "Vytváří se kopie řádku…",
     "duplicatingWorkspace": "Duplikování spisu",
+    "emptyArchivedMatters": "Žádné archivované spisy",
     "emptyDocuments": {
       "description": "Nahrajte dokumenty a získejte extrakci tabulek, organizaci dokumentů, úpravy přímo v prohlížeči a vyhledávání napříč tímto spisem.",
       "title": "Nahrajte první dokumenty"
@@ -919,6 +920,7 @@
     },
     "newFolder": "Nová složka",
     "noDocuments": "Zatím žádné dokumenty",
+    "noDocxOrPdfFiles": "Ve spisu nejsou žádné soubory DOCX ani PDF",
     "noGrouping": "Neseskupovat",
     "noItems": "Zatím žádné položky",
     "overview": {
@@ -1390,7 +1392,6 @@
       "newView": "{layoutType, select, table {Nová {layout}} timeline {Nová {layout}} other {Nový {layout}}}",
       "noFilterResults": "Žádné položky těmto filtrům neodpovídají",
       "noFilterResultsHint": "Po odstranění některých filtrů by se zde zobrazily.",
-      "noFindResults": "Výrazu „{term}“ nic neodpovídá",
       "noFindResultsHint": "Zkuste kratší výraz nebo hledejte ve více sloupcích.",
       "removeAdvancedFilter": "Odebrat rozšířený filtr",
       "reportExport": {

@@ -30,6 +30,7 @@ import {
   saveChatSecretForFuture,
   storeChatSecret,
 } from "@/api/handlers/chat/chat-secrets";
+import { toolCallIdParam } from "@/api/handlers/chat/tool-call-id-param";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -71,7 +72,7 @@ const config = {
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: v.object({
     threadId: resourceIdSchema("chatThread"),
-    toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+    toolCallId: toolCallIdParam,
   }),
   // Validate inside the handler so framework validation errors never contain private input.
   body: v.unknown(),

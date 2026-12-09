@@ -11,6 +11,7 @@ import {
   planDecisionReviews,
   writeDecisionReviews,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -217,7 +218,9 @@ test("the public NSS/KS pair converges under replay and links a later target arr
         [REVIEWING],
       )
     ).rows,
-  ).toEqual([{ review_extraction_version: 1 }]);
+  ).toEqual([
+    { review_extraction_version: CASE_LAW_REVIEW_EXTRACTION_VERSION },
+  ]);
 });
 
 test("same dockets at another court, date or sheet cannot receive a review edge", async () => {

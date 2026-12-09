@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26936,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -519,7 +519,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8,
-          "description": "A language code such as cs or en. A result whose decision has a version in this language is returned as that version, its snippet still in the language that matched; otherwise it stays as matched. Ignored together with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -4463,7 +4463,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -4835,7 +4835,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -9419,7 +9419,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4154,
+          "maxLength": 512,
           "description": "Opaque cursor from the previous page"
         },
         "limit": {

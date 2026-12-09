@@ -175,6 +175,10 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "sanctions_editions",
   "sanctions_entry_payloads",
   "sanctions_edition_entries",
+  // Official interest-rate histories: calculations read them; only the
+  // scheduled refresh adds a change.
+  "reference_rate_series",
+  "reference_rate_changes",
 ]);
 
 // Request transactions append history and read it on later requests.
@@ -309,6 +313,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // drain consumes them, both on the ingestion role; request code never
   // reads them.
   "case_law_citation_arrivals",
+  // Hosts whose reopened citations the drain still decides: written by the
+  // ingestion role; readers ask the owner's definer whether one host is
+  // queued, and request code never reads it.
+  "case_law_citation_host_reopens",
   // The settlement queue: owner-run triggers enqueue delete tasks, the
   // ingestion role's settlement leases and drops them; request code never
   // reads them.

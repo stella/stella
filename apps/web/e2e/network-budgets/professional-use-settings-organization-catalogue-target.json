@@ -1,6 +1,6 @@
 {
   "route": "/settings/organization/catalogue target",
-  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares.",
+  "reason": "Load professional-use acceptance before protected route data is requested. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. Skill availability is read with its workspace selection in the request body.",
   "budget": {
     "depth": 7,
     "requests": [
@@ -11,7 +11,6 @@
       "GET /health",
       "GET /v1/catalogue",
       "GET /v1/chat/runs/active",
-      "GET /v1/chat/skill-availability",
       "GET /v1/chat/threads",
       "GET /v1/me/professional-use",
       "GET /v1/notifications",
@@ -22,7 +21,8 @@
       "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
       "GET /v1/time-timers",
-      "GET /v1/workspaces/navigation"
+      "GET /v1/workspaces/navigation",
+      "POST /v1/chat/skill-availability"
     ],
     "requestCounts": {
       "GET /api/auth/get-session": 1,
@@ -32,7 +32,6 @@
       "GET /health": 1,
       "GET /v1/catalogue": 1,
       "GET /v1/chat/runs/active": 1,
-      "GET /v1/chat/skill-availability": 1,
       "GET /v1/chat/threads": 1,
       "GET /v1/me/professional-use": 1,
       "GET /v1/notifications": 1,
@@ -43,7 +42,8 @@
       "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
       "GET /v1/time-timers": 1,
-      "GET /v1/workspaces/navigation": 1
+      "GET /v1/workspaces/navigation": 1,
+      "POST /v1/chat/skill-availability": 1
     },
     "dbQueries": {
       "GET /api/auth/get-session": 4,
@@ -52,7 +52,6 @@
       "GET /api/auth/session-sign-ins": 4,
       "GET /health": 1,
       "GET /v1/catalogue": 8,
-      "GET /v1/chat/skill-availability": 13,
       "GET /v1/chat/threads": 6,
       "GET /v1/me/professional-use": 2,
       "GET /v1/notifications": 7,
@@ -63,7 +62,8 @@
       "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 10,
       "GET /v1/time-timers": 7,
-      "GET /v1/workspaces/navigation": 7
+      "GET /v1/workspaces/navigation": 7,
+      "POST /v1/chat/skill-availability": 13
     },
     "responseSizes": {
       "GET /api/auth/get-session": 1024,
@@ -72,7 +72,6 @@
       "GET /api/auth/session-sign-ins": 3072,
       "GET /health": 1024,
       "GET /v1/catalogue": 77824,
-      "GET /v1/chat/skill-availability": 1024,
       "GET /v1/chat/threads": 4096,
       "GET /v1/me/professional-use": 1024,
       "GET /v1/notifications": 4096,
@@ -82,7 +81,8 @@
       "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,
       "GET /v1/time-timers": 1024,
-      "GET /v1/workspaces/navigation": 20480
+      "GET /v1/workspaces/navigation": 20480,
+      "POST /v1/chat/skill-availability": 1024
     }
   }
 }

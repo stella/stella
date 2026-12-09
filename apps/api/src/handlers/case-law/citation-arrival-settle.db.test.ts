@@ -12,14 +12,14 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
-import { settleReopenedCitations } from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_RESOLUTION_RULE,
-  CITATION_RESOLUTION_STATUS,
-} from "@/api/handlers/case-law/citation-resolution-status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/lib/case-law/citation-resolution-status";
 import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -154,7 +154,11 @@ test("a citation is linked by the write that stores the decision it names", asyn
     decisionDate: "2017-08-17",
   });
 
-  expect(reopened).toEqual({ reopened: 1, citationIds: [citation.id] });
+  expect(reopened).toEqual({
+    reopened: 1,
+    citationIds: [citation.id],
+    queuedHosts: 0,
+  });
   expect(settled).toMatchObject({ scanned: 1, resolved: 1 });
   expect(await rowOf(citation.id)).toEqual({
     cited: target,

@@ -214,6 +214,8 @@ export const expectedSearchCensus = (
   courtWeight: {
     country: COUNTRY,
     courtPattern: COURT_PATTERN,
+    // The census row names a court, not an authority's instance.
+    instance: null,
     tier: 3,
     tierLabel: "supreme",
     weight: 8,

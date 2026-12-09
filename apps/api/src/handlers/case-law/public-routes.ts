@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { caseLawDecisionSlugSchema } from "@stll/api-contract/case-law-decision-route";
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 
 import readDecisionAnchorRedirectsRoute from "@/api/handlers/case-law/decisions/anchor-redirects";
@@ -71,8 +72,8 @@ import {
   statuteCitationCountsQuerySchema,
 } from "@/api/handlers/case-law/provisions/citation-counts";
 import {
+  listCitingDecisionsBodySchema,
   listCitingDecisionsHandler,
-  listCitingDecisionsQuerySchema,
 } from "@/api/handlers/case-law/provisions/citing-decisions";
 import {
   listDecisionProvisionsHandler,
@@ -315,9 +316,7 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
     },
     mcp: { type: "covered", by: "read_case_law_decision" },
     cache: { kind: "none" },
-    params: v.object({
-      slug: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
-    }),
+    params: v.object({ slug: caseLawDecisionSlugSchema }),
     response: withPublicCountryUnavailable(readDecisionResponseSchema),
     query: v.object({
       ...readDecisionQuerySchema.entries,
@@ -425,13 +424,18 @@ const listCitingDecisions = createSafeBoundedPublicHandler(
         citingDecisionsSuccessResponseSchema,
       ),
     ),
-    query: listCitingDecisionsQuerySchema,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Reads the public corpus's decisions citing one provision; writes nothing.",
+    },
+    body: listCitingDecisionsBodySchema,
   },
-  async function* ({ query }) {
+  async function* ({ body }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await listCitingDecisionsHandler(query, {
+          await listCitingDecisionsHandler(body, {
             caseLawDb: caseLawPublicReadDb,
             courtRegistry: await readCourtRegistry(loadPublicCourtWeights),
           }),
@@ -643,7 +647,7 @@ export const publicCaseLawRoute = routes(
     "/decisions/by-slug/:slug": { GET: readDecisionBySlug },
     "/decisions/:decisionId": { GET: readDecision },
     "/decisions/:decisionId/anchor-redirects": {
-      GET: readDecisionAnchorRedirectsRoute,
+      POST: readDecisionAnchorRedirectsRoute,
     },
     "/decisions/:decisionId/citations": { GET: listDecisionCitations },
     "/decisions/:decisionId/citations/summary": {
@@ -653,7 +657,7 @@ export const publicCaseLawRoute = routes(
     "/decisions/:decisionId/provisions": { GET: listDecisionProvisions },
     "/decisions/:decisionId/summary": { GET: readDecisionSummaryRoute },
     "/judges/:judgeId/portrait": { GET: readJudgePortrait },
-    "/provisions/citing-decisions": { GET: listCitingDecisions },
+    "/provisions/citing-decisions": { POST: listCitingDecisions },
     "/provisions/citation-counts": { GET: readStatuteCitationCounts },
     "/decisions/search": { POST: searchDecisions },
     "/decisions/quotes/verify": { POST: verifyQuotation },

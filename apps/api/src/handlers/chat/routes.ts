@@ -81,7 +81,7 @@ import { routes } from "@/api/http/route";
 
 export const chatRoute = routes(
   {
-    "/link-icons/exact": { GET: getExactIcon },
+    "/link-icons/exact": { POST: getExactIcon },
     "/link-icons/:hostname": { GET: getLinkIcon },
     "/": { POST: sendMessage },
     "/threads/:threadId/secrets/:toolCallId": { POST: submitSecret },
@@ -112,7 +112,7 @@ export const chatRoute = routes(
     "/local-runners/:desktopId/folders/:linkId/approval": {
       PUT: approveLocalFolder,
     },
-    "/skill-availability": { GET: listUnavailableChatSkills },
+    "/skill-availability": { POST: listUnavailableChatSkills },
     "/table-chart": { POST: tableChart },
     "/improve-prompt": { POST: improvePrompt },
     "/threads/:threadId": { DELETE: deleteThread, PATCH: updateThread },

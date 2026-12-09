@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -22,6 +22,8 @@ import { cn } from "@stll/ui/utils";
 
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import {
   FilePartViewer,
@@ -165,7 +167,9 @@ export const MailboxViewer = ({
     message.part === null ? [] : [{ ...message.part, detail: message.folder }],
   );
   const { open, openPart, close } = useOpenFilePart(parts);
-  const [query, setQuery] = useState("");
+  const [typed, setTyped] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
+  const query = toSearchQuery(typed);
   const shown = data.messages.flatMap((message, position) =>
     listRowMatches(
       [message.subject, message.from, message.folder, message.fileName],
@@ -219,11 +223,12 @@ export const MailboxViewer = ({
               </h2>
               {data.messages.length >= LIST_SEARCH_MIN_ROWS ? (
                 <SearchField
+                  ref={searchFieldRef}
                   aria-label={t("inspector.mailbox.search")}
                   clearLabel={t("common.clearSearch")}
-                  onValueChange={setQuery}
+                  onValueChange={setTyped}
                   placeholder={t("inspector.mailbox.search")}
-                  value={query}
+                  value={typed}
                 />
               ) : null}
               {data.truncated ? (
@@ -234,9 +239,17 @@ export const MailboxViewer = ({
                 </p>
               ) : null}
               {shown.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  {t("inspector.mailbox.noMatches", { query: query.trim() })}
-                </p>
+                // A non-empty mailbox: only a search can empty this list.
+                <CollectionEmpty
+                  filters={null}
+                  layout="inline"
+                  noRecords={t("inspector.mailbox.noMessages")}
+                  search={{
+                    query,
+                    onClear: () => setTyped(""),
+                    field: searchFieldRef,
+                  }}
+                />
               ) : (
                 <ul className="divide-y rounded-lg border">
                   {shown.map(({ message, position }) => (

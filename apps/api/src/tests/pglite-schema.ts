@@ -13,7 +13,7 @@ import { chatMessages, chatThreads, fileChatThreads } from "@/api/db/schema";
 import { FLOW_TRANSITION_SPECS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import { transitionTriggerSql } from "@/api/lib/db/transition-sql";
 
-import { parseMigrationStatements } from "../../../../scripts/check-migration-safety";
+import { parseMigrationStatements } from "../../../../scripts/migration-statements";
 import { readDecisionDocketFilingYearMigration } from "./decision-docket-filing-year-migration";
 import {
   findingDecisionHistoryMigrationPath,
@@ -442,6 +442,15 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     );
   }
+  // The public citation reads ask this definer whether a host is queued; its
+  // body reads the queue the push creates afterwards.
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION public.case_law_citation_host_queued(",
+      ),
+    ),
+  );
   await db.execute(sql.raw("RESET check_function_bodies"));
   // Drizzle emits policies that reference this view before its backing tables
   // exist. Install a harmless shape-compatible stub for schema creation; the
@@ -1506,6 +1515,40 @@ export const installPgliteCorpusProjectionRevisionFence = async (
   }
 };
 
+const CORPUS_PROJECTION_WORK_SCHEDULE_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20260826003700_corpus_projection_work_schedule",
+  "migration.sql",
+);
+
+/**
+ * Install the guard that refuses a projection state whose desired state
+ * changes while its work is not reset, omitted by declarative schema push.
+ */
+export const installPgliteCorpusProjectionWorkGuard = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CORPUS_PROJECTION_WORK_SCHEDULE_MIGRATION_PATH,
+  ).filter((statement) => {
+    const executable = executableSql(statement);
+    return (
+      executable.startsWith(
+        'CREATE FUNCTION "guard_corpus_index_projection_work_state"',
+      ) ||
+      executable.startsWith(
+        'CREATE TRIGGER "corpus_index_projection_states_work_guard"',
+      )
+    );
+  });
+  if (statements.length !== 2) {
+    panic("The projection work schedule migration no longer holds its guard");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const SERVICE_OAUTH_CLIENTS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261009190500_service_oauth_clients",
@@ -2254,26 +2297,33 @@ export const installPgliteDecisionAliases = async (
   }
 };
 
-/** Use the committed SQL for the projection that schema push cannot install. */
+/**
+ * Use the committed SQL for the projection that schema push cannot install:
+ * the migration that created it, then each one that replaced its functions or
+ * triggers, in order.
+ */
 export const installPgliteDecisionCitationStats = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  for (const statement of readMigrationStatements(
-    nodePath.join(
-      DRIZZLE_DIR,
-      "20261005120200_decision_citation_stats",
-      "migration.sql",
-    ),
-  ).filter((candidate) => {
-    const text = executableSql(candidate);
-    return (
-      text.startsWith("CREATE FUNCTION") ||
-      text.startsWith("CREATE TRIGGER") ||
-      text.startsWith("REVOKE ALL ON FUNCTION") ||
-      text.startsWith("GRANT EXECUTE ON FUNCTION")
-    );
-  })) {
-    await db.execute(sql.raw(statement));
+  for (const migration of [
+    "20261005120200_decision_citation_stats",
+    "20261207230000_decision_citation_stats_published",
+  ]) {
+    for (const statement of readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((candidate) => {
+      const text = executableSql(candidate);
+      return (
+        text.startsWith("CREATE FUNCTION") ||
+        text.startsWith("CREATE OR REPLACE FUNCTION") ||
+        text.startsWith("CREATE TRIGGER") ||
+        text.startsWith("CREATE OR REPLACE TRIGGER") ||
+        text.startsWith("REVOKE ALL ON FUNCTION") ||
+        text.startsWith("GRANT EXECUTE ON FUNCTION")
+      );
+    })) {
+      await db.execute(sql.raw(statement));
+    }
   }
 };
 

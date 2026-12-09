@@ -1,3 +1,4 @@
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type * as v from "valibot";
@@ -30,6 +31,10 @@ import { nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
+
+/** The payloadless approval the API describes each approval its tools ask
+ *  for with, which the page binds as a server tool approval. */
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 
 const previousFetch = globalThis.fetch;
 beforeEach(() => {
@@ -122,8 +127,8 @@ const approvalInterrupt = (toolName: string): Interrupt => ({
       toolCallId: TOOL_CALL_ID,
       originalArgs: {},
       inputSchemaHash: "server-owned",
-      approvalSchemaHash: "server-owned",
-      responseSchemaHash: "server-owned",
+      approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+      responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
     },
   },
 });
@@ -408,7 +413,7 @@ describe("the runtime a surface shows now", () => {
     expect(acquireFor(queryClient, older)).toBe(shown);
     expect(acquireFor(queryClient, older)).toBe(shown);
     expect(currentChatRuntime(shown)).toBe(shown);
-    expect(shown.getSnapshot().messages).toEqual(saved);
+    expect<PersistedChatMessage[]>(shown.getSnapshot().messages).toEqual(saved);
 
     // A read that set out after the write rebuilds it as stored.
     const later = buildThreadData({
@@ -419,7 +424,9 @@ describe("the runtime a surface shows now", () => {
     const rebuilt = acquireFor(queryClient, later);
     expect(rebuilt).not.toBe(shown);
     expect(currentChatRuntime(shown)).toBe(rebuilt);
-    expect(rebuilt.getSnapshot().messages).toEqual(saved);
+    expect<PersistedChatMessage[]>(rebuilt.getSnapshot().messages).toEqual(
+      saved,
+    );
   });
 
   const editedAnswer = {
@@ -439,7 +446,9 @@ describe("the runtime a surface shows now", () => {
     showReadChatMessages(shown, [editedAnswer], nextChatThreadTick());
 
     expect(acquireFor(queryClient, older)).toBe(shown);
-    expect(shown.getSnapshot().messages).toEqual([editedAnswer]);
+    expect<PersistedChatMessage[]>(shown.getSnapshot().messages).toEqual([
+      editedAnswer,
+    ]);
 
     const later = buildThreadData({
       lastActivityAt: "2026-07-08T10:00:06.000Z",

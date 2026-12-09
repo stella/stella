@@ -385,7 +385,7 @@ Project: desktop-tauri
 - phf_generator 0.14.0 — MIT
 - phf_macros 0.14.0 — MIT
 - phf_shared 0.14.0 — MIT
-- pin-project-lite 0.2.18 — Apache-2.0 OR MIT
+- pin-project-lite 0.2.19 — Apache-2.0 OR MIT
 - piper 0.2.5 — Apache-2.0 OR MIT
 - pkg-config 0.3.34 — Apache-2.0 OR MIT
 - plist 1.10.5 — MIT
@@ -430,7 +430,7 @@ Project: desktop-tauri
 - rustc-hash 2.1.3 — Apache-2.0 OR MIT
 - rustc_version 0.4.1 — Apache-2.0 OR MIT
 - rustix 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-- rustls 0.23.46 — Apache-2.0 OR ISC OR MIT
+- rustls 0.23.47 — Apache-2.0 OR ISC OR MIT
 - rustls-native-certs 0.8.5 — Apache-2.0 OR ISC OR MIT
 - rustls-pki-types 1.16.0 — Apache-2.0 OR MIT
 - rustls-platform-verifier 0.7.1 — Apache-2.0 OR MIT
@@ -456,7 +456,7 @@ Project: desktop-tauri
 - serde_core 1.0.229 — Apache-2.0 OR MIT
 - serde_derive 1.0.229 — Apache-2.0 OR MIT
 - serde_derive_internals 0.29.1 — Apache-2.0 OR MIT
-- serde_json 1.0.154 — Apache-2.0 OR MIT
+- serde_json 1.0.157 — Apache-2.0 OR MIT
 - serde_path_to_error 0.1.20 — Apache-2.0 OR MIT
 - serde_repr 0.1.21 — Apache-2.0 OR MIT
 - serde_spanned 1.1.3 — Apache-2.0 OR MIT
@@ -467,7 +467,7 @@ Project: desktop-tauri
 - serialize-to-javascript-impl 0.1.2 — Apache-2.0 OR MIT
 - servo_arc 0.5.0 — Apache-2.0 OR MIT
 - sha1 0.11.0 — Apache-2.0 OR MIT
-- sha2 0.11.1 — Apache-2.0 OR MIT
+- sha2 0.11.3 — Apache-2.0 OR MIT
 - sharded-slab 0.1.7 — MIT
 - shlex 2.0.1 — Apache-2.0 OR MIT
 - signal-hook-registry 1.4.8 — Apache-2.0 OR MIT
@@ -634,29 +634,36 @@ Project: desktop-tauri
 - winapi-util 0.1.11 — MIT OR Unlicense
 - winapi-x86_64-pc-windows-gnu 0.4.0 — MIT/Apache-2.0
 - window-vibrancy 0.8.1 — Apache-2.0 OR MIT
+- windows 0.101.0 — Apache-2.0 OR MIT
 - windows 0.59.0 — Apache-2.0 OR MIT
 - windows 0.62.2 — Apache-2.0 OR MIT
+- windows-collections 0.101.0 — Apache-2.0 OR MIT
 - windows-collections 0.3.2 — Apache-2.0 OR MIT
+- windows-core 0.101.0 — Apache-2.0 OR MIT
 - windows-core 0.59.0 — Apache-2.0 OR MIT
 - windows-core 0.62.2 — Apache-2.0 OR MIT
+- windows-future 0.101.0 — Apache-2.0 OR MIT
 - windows-future 0.3.2 — Apache-2.0 OR MIT
 - windows-icons 0.4.0 — MIT
 - windows-implement 0.59.0 — Apache-2.0 OR MIT
 - windows-implement 0.60.2 — Apache-2.0 OR MIT
 - windows-interface 0.59.3 — Apache-2.0 OR MIT
 - windows-link 0.1.3 — Apache-2.0 OR MIT
-- windows-link 0.100.0 — Apache-2.0 OR MIT
+- windows-link 0.101.0 — Apache-2.0 OR MIT
 - windows-link 0.2.1 — Apache-2.0 OR MIT
 - windows-native-keyring-store 1.1.0 — Apache-2.0 OR MIT
+- windows-numerics 0.101.0 — Apache-2.0 OR MIT
 - windows-numerics 0.3.1 — Apache-2.0 OR MIT
-- windows-registry 0.100.0 — Apache-2.0 OR MIT
+- windows-reference 0.101.0 — Apache-2.0 OR MIT
+- windows-registry 0.101.0 — Apache-2.0 OR MIT
 - windows-registry 0.6.1 — Apache-2.0 OR MIT
-- windows-result 0.100.0 — Apache-2.0 OR MIT
+- windows-result 0.101.0 — Apache-2.0 OR MIT
 - windows-result 0.3.4 — Apache-2.0 OR MIT
 - windows-result 0.4.1 — Apache-2.0 OR MIT
-- windows-strings 0.100.0 — Apache-2.0 OR MIT
+- windows-strings 0.101.0 — Apache-2.0 OR MIT
 - windows-strings 0.3.1 — Apache-2.0 OR MIT
 - windows-strings 0.5.1 — Apache-2.0 OR MIT
+- windows-sys 0.101.0 — Apache-2.0 OR MIT
 - windows-sys 0.45.0 — Apache-2.0 OR MIT
 - windows-sys 0.52.0 — Apache-2.0 OR MIT
 - windows-sys 0.59.0 — Apache-2.0 OR MIT
@@ -664,7 +671,9 @@ Project: desktop-tauri
 - windows-targets 0.42.2 — Apache-2.0 OR MIT
 - windows-targets 0.52.6 — Apache-2.0 OR MIT
 - windows-targets 0.53.5 — Apache-2.0 OR MIT
+- windows-threading 0.101.0 — Apache-2.0 OR MIT
 - windows-threading 0.2.1 — Apache-2.0 OR MIT
+- windows-time 0.101.0 — Apache-2.0 OR MIT
 - windows-version 0.1.7 — Apache-2.0 OR MIT
 - windows-win 3.0.0 — BSL-1.0
 - windows_aarch64_gnullvm 0.42.2 — Apache-2.0 OR MIT

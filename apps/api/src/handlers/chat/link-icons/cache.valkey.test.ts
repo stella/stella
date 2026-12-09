@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { toRegistrableIconSite } from "@/api/handlers/chat/link-icons/origin";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 
 import { createLinkIconCache } from "./cache";
 

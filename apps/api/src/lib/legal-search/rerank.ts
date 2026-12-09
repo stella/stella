@@ -66,40 +66,23 @@ export const saturateAuthority = (authority: number): number => {
 
 /**
  * The court tiers the weight registry assigns: 1 for a court no pattern
- * matches, up to 4 for a constitutional court. `court-weight-seed.test.ts`
- * holds the seeded registry to this range, so the two cannot drift apart.
+ * matches, up to 4 for a constitutional court. A tier labels, facets and
+ * shelves a court; the blend ranks by its tier, and by its weight within the
+ * tier (`courtStanding`).
+ * `court-weight-seed.test.ts` holds the seeded registry to this range, so the
+ * two cannot drift apart.
  */
 export const LOWEST_COURT_TIER = 1;
 export const HIGHEST_COURT_TIER = 4;
 
 /**
- * Map a court tier onto [0, 1]:
- *
- *   courtTierValue(t) = (t - 1) / 3
- *
- * The tier every unmatched court falls back to contributes nothing, an apex
- * court contributes the whole weight, and the ranks between are evenly
- * spaced. Clamping keeps a registry row outside the seeded range from
- * breaking the bound the pagination early-stop reads.
- */
-export const courtTierValue = (tier: number): number => {
-  const bounded = Math.min(
-    Math.max(tier, LOWEST_COURT_TIER),
-    HIGHEST_COURT_TIER,
-  );
-  return (
-    (bounded - LOWEST_COURT_TIER) / (HIGHEST_COURT_TIER - LOWEST_COURT_TIER)
-  );
-};
-
-/**
- * Default weight on the court-tier term: how far up the ranking an apex
- * court can carry a decision the lexical side placed lower.
+ * Default weight on the court-standing term: how far up the ranking the
+ * highest court can carry a decision the lexical side placed lower.
  *
  * A tuning constant, like `AUTHORITY_PIVOT`. Relevance measurements move it,
  * and those are kept outside this repository.
  */
-export const DEFAULT_COURT_TIER_WEIGHT = 0.2;
+export const DEFAULT_COURT_STANDING_WEIGHT = 0.2;
 
 /**
  * One additive term of the blend: a weight, and the candidate's value on that
@@ -127,17 +110,18 @@ const citationAuthoritySignal = (
 });
 
 /**
- * How high the deciding court sits in its jurisdiction. Unlike citation
+ * How much the deciding court's decision weighs: its standing
+ * (`courtStanding` in `court-ranks.ts`), already on [0, 1]. Unlike citation
  * authority this is known the day a decision is published, so it is what
- * carries a fresh apex judgment nothing has cited yet.
+ * carries a fresh apex judgment nothing has cited yet. An id the caller
+ * knows nothing about stands at 0, as an unranked court does.
  */
-export const courtTierSignal = (
-  tierById: ReadonlyMap<string, number>,
+export const courtStandingSignal = (
+  standingById: ReadonlyMap<string, number>,
 ): BlendSignal => ({
-  name: "court-tier",
-  weight: DEFAULT_COURT_TIER_WEIGHT,
-  valueFor: (candidateId) =>
-    courtTierValue(tierById.get(candidateId) ?? LOWEST_COURT_TIER),
+  name: "court-standing",
+  weight: DEFAULT_COURT_STANDING_WEIGHT,
+  valueFor: (candidateId) => standingById.get(candidateId) ?? 0,
 });
 
 /**
