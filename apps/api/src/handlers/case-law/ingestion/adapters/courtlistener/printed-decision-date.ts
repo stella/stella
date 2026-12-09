@@ -79,15 +79,20 @@ const LABELLED =
   /^[(\s]*(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\b/iu;
 /** A line set in parentheses, which close it (a period may follow them). */
 const PARENTHESISED = /^\((?<inner>[^()]*)\)\.?$/u;
+const SPACES = /\s+/gu;
 /**
  * A labelled line that is only its label and one written-out or numeric
- * date, outside any parentheses.
+ * date, outside any parentheses. It reads the line with its spaces
+ * collapsed to single ones.
  */
 const CLEAN =
-  /^(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\s*:?\s*(?:(?<month>[a-z]+)\.?\s+(?<day>\d{1,2}),\s*(?<year>\d{4})|(?<mm>\d{1,2})\/(?<dd>\d{1,2})\/(?<yyyy>\d{4}))\s*\.?$/iu;
+  /^(?:decided(?: and filed)?|(?:opinion |date )?filed) ?:? ?(?:(?<month>[a-z]+)\.? (?<day>\d{1,2}), ?(?<year>\d{4})|(?<mm>\d{1,2})\/(?<dd>\d{1,2})\/(?<yyyy>\d{4})) ?\.?$/iu;
 
-/** A month written out, cut to its first three letters, or as "Sept". */
-const monthOf = (written: string): number | undefined => {
+/**
+ * A month written out, cut to its first three letters, or as "Sept", as
+ * its two-digit number.
+ */
+const monthOf = (written: string): string | undefined => {
   const name = written.toLowerCase();
   const index = MONTH_NAMES.findIndex(
     (month) =>
@@ -95,7 +100,7 @@ const monthOf = (written: string): number | undefined => {
       month.slice(0, 3) === name ||
       (month === "september" && name === "sept"),
   );
-  return index === -1 ? undefined : index + 1;
+  return index === -1 ? undefined : String(index + 1).padStart(2, "0");
 };
 
 /**
@@ -104,26 +109,22 @@ const monthOf = (written: string): number | undefined => {
  */
 const printedDayOf = (line: string): string | null => {
   const inner = PARENTHESISED.exec(line)?.groups?.["inner"] ?? line;
-  const groups = CLEAN.exec(inner.trim())?.groups;
+  const groups = CLEAN.exec(inner.replace(SPACES, " ").trim())?.groups;
   if (groups === undefined) {
     return null;
   }
   const month =
     groups["month"] === undefined
-      ? Number(groups["mm"])
+      ? groups["mm"]?.padStart(2, "0")
       : monthOf(groups["month"]);
-  if (month === undefined) {
+  const year = groups["year"] ?? groups["yyyy"];
+  const dayOfMonth = (groups["day"] ?? groups["dd"])?.padStart(2, "0");
+  if (month === undefined || year === undefined || dayOfMonth === undefined) {
     return null;
   }
+  // An ISO day that is not on the calendar (30 February, month 13) throws.
   const day = Result.try(() =>
-    Temporal.PlainDate.from(
-      {
-        year: Number(groups["year"] ?? groups["yyyy"]),
-        month,
-        day: Number(groups["day"] ?? groups["dd"]),
-      },
-      { overflow: "reject" },
-    ),
+    Temporal.PlainDate.from(`${year}-${month}-${dayOfMonth}`),
   );
   // A day before the jurisdiction's floor is no decision date the corpus
   // stores, so the line cannot be read as one.
