@@ -2873,6 +2873,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.playbook_definitions",
   // No grant is left owed the session its refresh tokens name.
   "SELECT 1 FROM public.oauth_consent",
+  // No library item is left with uses its all-time count has not taken.
+  "SELECT 1 FROM public.library_usage_items",
 ] as const;
 
 const createHarness = ({

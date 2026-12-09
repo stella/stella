@@ -464,6 +464,8 @@ const NOT_DESCRIBED_COLUMNS = {
   parsedSourceHashVersion: true,
   parsedSourceRawS3Key: true,
   parsedInputState: true,
+  // Derived from the metadata by its trigger, covered by the metadata flag.
+  listingOnly: true,
   sharedTextRuleEpoch: true,
   sharedTextRuleVersions: true,
   sharedTextRuleEvidence: true,

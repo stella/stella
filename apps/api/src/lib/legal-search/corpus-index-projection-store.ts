@@ -4260,6 +4260,11 @@ export const CORPUS_PROJECTION_RETRY_MIN_MS = 1000;
 export const CORPUS_PROJECTION_RETRY_MAX_MS = 7 * 24 * 60 * 60_000;
 export const CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MIN = 1;
 export const CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MAX = 100;
+/**
+ * The longest a doubling retry waits (`classifyCorpusProjectionReservationFailureTx`).
+ * A policy delay above it is kept as it is.
+ */
+export const CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS = 6 * 60 * 60_000;
 
 export type CorpusProjectionReservationFailureResult =
   "retry_scheduled" | "blocked" | "stale_cancelled" | "lease_lost";
@@ -4416,13 +4421,23 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     WHEN ${retryExhausted} THEN 'blocked'
     ELSE 'retry_scheduled'
   END`;
+  // The delay doubles with each failure of the same desired state, from the
+  // policy's delay up to `CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS`: an entity
+  // that keeps failing costs a revision per doubling, not one per pass. A
+  // desired-state change resets the attempts, and with them the delay.
   const retryAt =
     failure.status === "retry_scheduled"
-      ? new Date(transitionAt.getTime() + failure.retryDelayMs)
-      : null;
+      ? sql<Date>`${transitionAt}::timestamptz + least(
+          ${Math.max(failure.retryDelayMs, CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS)}::float8,
+          ${failure.retryDelayMs}::float8 * power(
+            2::float8,
+            least(${corpusIndexProjectionStates.failureAttempts}, 62)
+          )
+        ) * INTERVAL '1 millisecond'`
+      : sql<Date | null>`NULL::timestamptz`;
   const retryNotBefore = sql<Date | null>`CASE
     WHEN ${retryExhausted} THEN NULL::timestamptz
-    ELSE ${retryAt}::timestamptz
+    ELSE ${retryAt}
   END`;
   const updatedStates = await tx
     .update(corpusIndexProjectionStates)

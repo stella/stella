@@ -1405,6 +1405,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/migration-statements.ts",
       "scripts/migration-lock-allowances/*.json",
       "scripts/online-ddl-lock-census.ts",
+      "scripts/trigger-advisory-locks.ts",
       "packages/scripts/src/syntax-tree.ts",
       "apps/api/src/db/online-ddl.ts",
       "apps/api/src/lib/db/pending-contract-migrations/registry.ts",

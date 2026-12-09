@@ -880,7 +880,10 @@
       "newLabel": "عنصر جديد",
       "searchPlaceholder": "ابحث في المكتبة",
       "usage": "{uses, plural, zero {لا استخدامات} one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}} من قِبل {people, plural, zero {لا أحد} one {شخص واحد} two {شخصين} few {# أشخاص} many {# شخصًا} other {# شخص}} خلال آخر 90 يومًا",
+      "usageAllTime": "{uses, plural, zero {لا استخدامات} one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}} إجمالًا",
+      "usageAllTimeLast": "{uses, plural, zero {لا استخدامات} one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}} إجمالًا، آخرها في {date}",
       "usageNone": "لم يُستخدم خلال آخر 90 يومًا",
+      "usageWithAllTime": "{recent}؛ {total}",
       "viewAll": "عرض الكل ({count})"
     },
     "mcp": {

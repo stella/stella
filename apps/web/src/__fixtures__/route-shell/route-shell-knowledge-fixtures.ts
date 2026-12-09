@@ -138,6 +138,7 @@ export const knowledgeFixtureResponse = (
         uses: 0,
         people: 0,
         weekly: Array.from({ length: 13 }, () => 0),
+        allTime: { uses: 0, lastUsedAt: null },
       },
     } satisfies NonNullable<
       Awaited<ReturnType<(typeof api)["style-sets"]["get"]>>["data"]
