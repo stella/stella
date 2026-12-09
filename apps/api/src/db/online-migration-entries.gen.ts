@@ -286,6 +286,7 @@ export { default as repairs_local_run_network_policy_constraint_validations } fr
 export { default as repairs_matter_time_expense_retention_validations } from "./online-migration-entries/repairs-matter-time-expense-retention-validations";
 export { default as repairs_matter_visibility_constraint_validation } from "./online-migration-entries/repairs-matter-visibility-constraint-validation";
 export { default as repairs_notification_task_assigned_constraint_validations } from "./online-migration-entries/repairs-notification-task-assigned-constraint-validations";
+export { default as repairs_oauth_granting_session_backfill } from "./online-migration-entries/repairs-oauth-granting-session-backfill";
 export { default as repairs_organization_access_state_constraint_validations } from "./online-migration-entries/repairs-organization-access-state-constraint-validations";
 export { default as repairs_organization_ai_instructions_constraint_validations } from "./online-migration-entries/repairs-organization-ai-instructions-constraint-validations";
 export { default as repairs_rate_card_owner_constraint_validations } from "./online-migration-entries/repairs-rate-card-owner-constraint-validations";

@@ -1798,9 +1798,9 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "7df306809a7a175c21518c91d74c93d9b682c9ae94811599316e7aee7be41e22",
+    "fingerprint": "b6ca9a8494d5d100c563e7fd9d1417b94c1b0a3070c479146fda1f8c65bd47ed",
     "count": 1,
-    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence; it takes no new lock and the single in-transaction create is unchanged."
+    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence, and fills the grant's session when it has none; it takes no new lock and the single in-transaction create is unchanged."
   },
   {
     "file": "apps/api/src/lib/auth.ts",

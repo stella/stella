@@ -29,7 +29,7 @@ import {
   twoFactor,
 } from "better-auth/plugins";
 import { panic, Result } from "better-result";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "@stll/api-contract/billing-money";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
@@ -60,6 +60,7 @@ import { isUuid } from "@stll/uuid-codec";
 
 import {
   member,
+  oauthConsent,
   session as authSession,
   user as authUser,
 } from "@/api/db/auth-schema";
@@ -419,6 +420,7 @@ import {
   mapMembershipInvariantError,
   ownerRequiredError,
 } from "@/api/lib/membership-role-invariants";
+import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -1891,12 +1893,14 @@ export const createAuth = (
     if (model !== "oauthAccessToken" && model !== "oauthRefreshToken") {
       return undefined;
     }
-    const { userId, sessionId, authorizationCodeId, referenceId } = data;
+    const { userId, sessionId, authorizationCodeId, referenceId, clientId } =
+      data;
     if (typeof userId !== "string") {
       return undefined;
     }
     return {
       userId: brandPersistedUserId(userId),
+      clientId: typeof clientId === "string" ? clientId : null,
       sessionId: typeof sessionId === "string" ? sessionId : null,
       grantId:
         typeof authorizationCodeId === "string" ? authorizationCodeId : null,
@@ -1981,6 +1985,26 @@ export const createAuth = (
               userId: grant.userId,
               sessionId: grant.sessionId,
             });
+          }
+          // A grant that predates its recorded session takes the one its own
+          // token names; a recorded one is never replaced by a refresh.
+          if (
+            grant !== undefined &&
+            grant.organizationId !== null &&
+            grant.sessionId !== null &&
+            grant.clientId !== null
+          ) {
+            await tx
+              .update(oauthConsent)
+              .set({ grantingSessionId: grant.sessionId })
+              .where(
+                and(
+                  eq(oauthConsent.clientId, grant.clientId),
+                  eq(oauthConsent.userId, grant.userId),
+                  eq(oauthConsent.referenceId, grant.organizationId),
+                  isNull(oauthConsent.grantingSessionId),
+                ),
+              );
           }
           if (clientId) {
             const clients = await tx.execute(
@@ -3070,6 +3094,14 @@ export const createAuth = (
                       grantLookup,
                       tryGetCurrentAuthEndpointContext()?.request ?? null,
                     );
+                    if (input.sessionId !== undefined) {
+                      await recordOAuthGrantingSession({
+                        clientId: input.client.clientId,
+                        userId: input.user.id,
+                        referenceId: input.referenceId,
+                        sessionId: input.sessionId,
+                      });
+                    }
                   }
                   const claims = await getServiceOAuthClaims(input);
                   if (Result.isError(claims)) {
@@ -3970,7 +4002,11 @@ export const resolveCredentialMemberAdmission = async ({
       authentication:
         appGrant === undefined
           ? { kind: "credential" }
-          : { kind: "app_grant", sessionId: appGrant.sessionId },
+          : {
+              kind: "app_grant",
+              sessionId: appGrant.sessionId,
+              grantId: appGrant.grantId,
+            },
     },
     rootDb,
   );
@@ -4514,6 +4550,7 @@ const resolveAccessTokenIdentity = async ({
   // Single sign-on covers the token only through the session that granted it.
   const appGrant = {
     sessionId: tokenSession.credential.grantSessionId ?? null,
+    grantId: tokenSession.credential.grantId ?? null,
   };
   // The two-factor refusal is answered by resolveValidateAuth, with its body.
   const authorizationResult = await Result.tryPromise(

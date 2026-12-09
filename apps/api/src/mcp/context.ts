@@ -693,7 +693,12 @@ const admitMcpMember = async ({
     // An app's token is covered by single sign-on only through the session
     // that granted it; a key, which has none, through the owner's identity.
     ...(session.credential?.type === "oauth_client"
-      ? { appGrant: { sessionId: session.credential.grantSessionId ?? null } }
+      ? {
+          appGrant: {
+            sessionId: session.credential.grantSessionId ?? null,
+            grantId: session.credential.grantId ?? null,
+          },
+        }
       : {}),
   });
   if (!authorization || authorization.userDeleted) {

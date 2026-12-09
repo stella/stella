@@ -1,7 +1,7 @@
 import { symmetricEncrypt } from "better-auth/crypto";
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import { AUDIT_ACTION } from "@stll/api-contract/audit-log";
 import {
@@ -16,7 +16,13 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
-import { member, twoFactor, user } from "@/api/db/auth-schema";
+import {
+  member,
+  oauthConsent,
+  session,
+  twoFactor,
+  user,
+} from "@/api/db/auth-schema";
 import {
   readOrgTwoFactorSettings,
   resetOrgMemberTwoFactor,
@@ -46,6 +52,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
@@ -54,6 +61,7 @@ import {
   signInHuman,
   signInHumanWithSecondFactor,
 } from "@/api/tests/helpers/human-session";
+import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -470,9 +478,7 @@ describe("an organization's two-factor requirement", () => {
             ),
           catch: (cause) => cause,
         });
-      const refusedAppToken = (
-        outcome: Awaited<ReturnType<typeof appTokenContext>>,
-      ) =>
+      const refusedAppToken = (outcome: Result<unknown, unknown>) =>
         Result.isError(outcome) &&
         outcome.error instanceof McpOrganizationAccessError &&
         outcome.error.message === TWO_FACTOR_SETUP_REQUIRED_MESSAGE;
@@ -596,6 +602,71 @@ describe("an organization's two-factor requirement", () => {
       expect(await surfaces(ssoPerson)).toEqual(
         admitted(TWO_FACTOR_ACCESS_STATUS.notRequired),
       );
+
+      // An app's token refreshed after the browser session that granted it
+      // expired names no session. Its grant still records that session, so
+      // the organization's single sign-on keeps covering the token, decided
+      // from the token itself at the MCP boundary.
+      expect(
+        Result.isOk(await requireAs(organization.id, owner, "required")),
+      ).toBe(true);
+      const ssoGrant =
+        grants.get(ssoPerson) ??
+        panic("the fixture has no grant for this person");
+      const grantingSessionId =
+        (await sessionIdOf(ssoPerson)) ?? panic("the person's session ended");
+      await testDb
+        .update(session)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(session.id, grantingSessionId));
+      const afterExpiry = await refreshOAuthGrant(ssoGrant);
+      expect(afterExpiry.status).toBe(200);
+      const refreshedBody: unknown = await afterExpiry.json();
+      const accessToken =
+        typeof refreshedBody === "object" &&
+        refreshedBody !== null &&
+        "access_token" in refreshedBody &&
+        typeof refreshedBody.access_token === "string"
+          ? refreshedBody.access_token
+          : panic("the refresh returned no access token");
+      const tokenClaims: unknown = JSON.parse(
+        Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString(),
+      );
+      expect(tokenClaims).not.toHaveProperty("sid");
+      const tokenAtMcp = async () => {
+        const authenticated = await authenticateMcpRequest(accessToken, {
+          verifyToken: await verifyWithLocalJwks(),
+          resolveApiKeySession: async () =>
+            panic("an app's token is not an API key"),
+        });
+        if (Result.isError(authenticated)) {
+          return authenticated;
+        }
+        return await Result.tryPromise({
+          try: async () =>
+            await resolveMcpSessionContext(authenticated.value, {
+              request: new Request("https://example.test/mcp"),
+            }),
+          catch: (cause) => cause,
+        });
+      };
+      expect(Result.isOk(await tokenAtMcp())).toBe(true);
+      // A grant whose recorded session is not the organization's single
+      // sign-on, or that records none, is not covered by it.
+      const grantRow = and(
+        eq(oauthConsent.clientId, ssoGrant.client.clientId),
+        eq(oauthConsent.userId, ssoPerson.userId),
+      );
+      await testDb
+        .update(oauthConsent)
+        .set({ grantingSessionId: await sessionIdOf(ssoEmailSession) })
+        .where(grantRow);
+      expect(refusedAppToken(await tokenAtMcp())).toBe(true);
+      await testDb
+        .update(oauthConsent)
+        .set({ grantingSessionId: null })
+        .where(grantRow);
+      expect(refusedAppToken(await tokenAtMcp())).toBe(true);
     } finally {
       await server.stop();
     }

@@ -1083,6 +1083,13 @@ export const oauthConsent = pgTable(
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
     scopes: text("scopes").array().notNull(),
+    /**
+     * The session of the grant's latest authorization, which an app token
+     * refreshed after that session expired no longer names. No foreign key:
+     * a removed session leaves an id no session can take again, so it covers
+     * nothing, and the hot session table takes no lock for it.
+     */
+    grantingSessionId: text("granting_session_id"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
