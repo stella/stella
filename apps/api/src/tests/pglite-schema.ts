@@ -2635,7 +2635,21 @@ const installPgliteCaseLawCalendarCounts = async (
       source.startsWith("CREATE VIEW public.case_law_calendar_counts_live")
     );
   });
-  for (const statement of statements) {
+  // The reader's EXECUTE grants; its policies come from the schema and its
+  // column grants from the public-law map.
+  const readerGrants = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055549_case_law_calendar_reader_grant",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    executableSql(statement).startsWith("GRANT EXECUTE ON FUNCTION"),
+  );
+  if (readerGrants.length !== 2) {
+    panic("Expected the calendar reader's two EXECUTE grants");
+  }
+  for (const statement of [...statements, ...readerGrants]) {
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);

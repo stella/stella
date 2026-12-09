@@ -416,8 +416,8 @@ export const readBrowseCalendarHandler = async (
   return calendarOf(
     level,
     readPeriods(
-      // The reader is granted the calendar counts only in a later release,
-      // so a request walks the decisions until then.
+      // A request walks the decisions until the counts are compared with
+      // the walk in production.
       await caseLawDb(
         async (tx) => await tx.execute(levelStatement(country, level, "walk")),
       ),

@@ -53,11 +53,15 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const READER_ROLE = stellaPublicLawReader.name;
-const INGESTION_STATUS_RELATIONS = new Set<string>([
+/** Permitted relations a migration already grants in full. */
+const GRANTED_PERMITTED_RELATIONS = new Set<string>([
   "case_law_reconciliation_items",
   "case_law_ingestion_failures",
   "case_law_ingestion_failure_evidence",
   "eu_completion_receipts",
+  "case_law_calendar_counts",
+  "case_law_calendar_deltas",
+  "case_law_calendar_counts_live",
 ]);
 
 const errorAndCauseMessages = (error: unknown): string => {
@@ -204,7 +208,7 @@ if (!databaseUrl || !runPostgresTests) {
         pairs
           .filter(
             ({ grant, relation }) =>
-              grant === "required" || INGESTION_STATUS_RELATIONS.has(relation),
+              grant === "required" || GRANTED_PERMITTED_RELATIONS.has(relation),
           )
           .map(({ relation, column }) => `${relation}.${column}`)
           .filter((column) => !granted.has(column)),
