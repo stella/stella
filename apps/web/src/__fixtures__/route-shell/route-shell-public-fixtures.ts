@@ -10,6 +10,7 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 import type { PublicStatute } from "@/features/statutes/queries/statutes";
 import type { api } from "@/lib/api";
 import { toSafeId } from "@/lib/safe-id";
+import type { Route as DecisionRoute } from "@/routes/law/$country/cases/$court/$slug";
 import type { Route as CourtBrowseRoute } from "@/routes/law/$country/courts/$";
 import type { Route as JurisdictionHubRoute } from "@/routes/law/$country/index";
 import type { Route as StatuteRoute } from "@/routes/law/$country/statutes/$slug/index";
@@ -52,6 +53,7 @@ const decision = {
   decisionType: null,
   documentAst: null,
   documentAstSource: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   projectionDigest: null,
   hasDocument: true,
   documentPending: false,
@@ -95,6 +97,21 @@ const decision = {
   },
   updatedAt: "2026-01-01T00:00:00.000Z",
 } satisfies PublicCaseLawDecision;
+
+/** A whole public decision with no document of its own. */
+export const publicDecisionFixture: PublicCaseLawDecision = decision;
+
+const {
+  documentAst: _decisionAst,
+  documentWindow: _decisionWindow,
+  fulltext: _decisionText,
+  ...decisionHeader
+} = decision;
+
+const decisionData = {
+  decision: decisionHeader,
+  document: { kind: "id", decisionId: decision.id },
+} satisfies typeof DecisionRoute.types.loaderData;
 
 const statute = {
   pendingChanges: null,
@@ -174,7 +191,7 @@ export const publicFixtureLoaderData = (routeId: string) => {
   switch (routeId) {
     case "/law/$country/cases/$court/$slug":
     case "/law/$country/cases/$court/$language/$slug":
-      return decision;
+      return decisionData;
     case "/law/$country/statutes/$slug/":
     case "/law/$country/statutes/$slug/v/$version":
       return statuteData;
@@ -408,7 +425,7 @@ export const publicFixtureReadyText = (routeId: string) => {
   if ("page" in data) {
     return data.court;
   }
-  return data.fulltext;
+  return decision.fulltext;
 };
 
 export const publicFixtureReadySelector = (

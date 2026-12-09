@@ -83,6 +83,10 @@ const commitFeature = (root: string) => {
 
 /** A clock before every base migration, so stamps follow the base alone. */
 const BEHIND_BASE = new Date("2026-01-01T00:00:00Z");
+/** The clock at the newest base stamp `advanceBase` adds. */
+const AT_BASE = new Date("2026-01-01T02:00:00Z");
+/** A clock after every fixture stamp, so only the order is checked. */
+const AFTER_FIXTURES = new Date("2026-02-01T00:00:00Z");
 
 const hash = (file: string) =>
   createSha256().update(readFileSync(file)).digest("hex");
@@ -114,7 +118,9 @@ test("reports and re-stamps a stale migration without changing SQL", () => {
         newestBaseDirectory: "apps/api/drizzle/20260101020000_base_newer",
       },
     ]);
-    expect(() => checkMigrationStamps({ baseRef: "base", cwd: root })).toThrow(
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now: AFTER_FIXTURES }),
+    ).toThrow(
       "stale migration stamp: apps/api/drizzle/20260101010000_feature must follow apps/api/drizzle/20260101020000_base_newer",
     );
     expect(
@@ -142,7 +148,7 @@ test("reports and re-stamps a stale migration without changing SQL", () => {
       }),
     ).toEqual([]);
     expect(() =>
-      checkMigrationStamps({ baseRef: "base", cwd: root }),
+      checkMigrationStamps({ baseRef: "base", cwd: root, now: AFTER_FIXTURES }),
     ).not.toThrow();
     expect(findMigrationIdentityViolation(after.changes)).toBeNull();
   } finally {
@@ -460,11 +466,11 @@ test("keeps an added migration that already follows the moved ones", () => {
   const root = fixture();
   try {
     migration(root, "20260101010000_first");
-    migration(root, "20260101030000_later");
+    migration(root, "20260101021000_later");
     commitFeature(root);
     advanceBase(root);
     expect(
-      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
+      restampMigrations({ baseRef: "base", cwd: root, now: AT_BASE }),
     ).toEqual([
       { oldName: "20260101010000_first", newName: "20260101020001_first" },
     ]);
@@ -476,12 +482,12 @@ test("keeps an added migration that already follows the moved ones", () => {
 test("never touches a base migration and leaves newer branches unchanged", () => {
   const root = fixture();
   try {
-    migration(root, "20260101030000_already_newer");
+    migration(root, "20260101021000_already_newer");
     commitFeature(root);
     advanceBase(root);
     const baseTree = git(root, "rev-parse", "base^{tree}");
     expect(
-      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
+      restampMigrations({ baseRef: "base", cwd: root, now: AT_BASE }),
     ).toEqual([]);
     expect(git(root, "rev-parse", "base^{tree}")).toBe(baseTree);
     expect(git(root, "status", "--short")).toBe("");
@@ -564,7 +570,7 @@ test("re-stamps a migration with its lock allowance and test references", () => 
       readRepoFile(root, "apps/api/src/db/feature-migration.db.test.ts"),
     ).toBe('const file = "drizzle/20260101020001_feature/migration.sql";\n');
     expect(() =>
-      checkMigrationStamps({ baseRef: "base", cwd: root }),
+      checkMigrationStamps({ baseRef: "base", cwd: root, now: AFTER_FIXTURES }),
     ).not.toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -661,7 +667,7 @@ test("--update-references moves the lock allowance, source, test and named files
     ).toBe(1);
     expect(fixtureLockErrors(root)).toEqual([]);
     expect(() =>
-      checkMigrationStamps({ baseRef: "base", cwd: root }),
+      checkMigrationStamps({ baseRef: "base", cwd: root, now: AFTER_FIXTURES }),
     ).not.toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -712,84 +718,161 @@ test("the lock check fails on an allowance left behind by a hand re-stamp", () =
   }
 });
 
-test("--forward stamps added migrations the given hours ahead of now", () => {
+test("pulls a stamp past the tolerance back to the clock, which the check then accepts", () => {
   const root = fixture();
   try {
-    migration(root, "20260101010000_first");
-    migration(root, "20260101010100_second");
+    migration(root, "20260101090000_feature");
     commitFeature(root);
     advanceBase(root);
-    expect(
-      restampMigrations({
-        baseRef: "base",
-        cwd: root,
-        forwardHours: 6,
-        now: new Date("2026-01-01T03:04:59.900Z"),
-      }),
-    ).toEqual([
-      { oldName: "20260101010000_first", newName: "20260101090459_first" },
-      { oldName: "20260101010100_second", newName: "20260101090500_second" },
+    const now = new Date("2026-01-01T03:04:59.900Z");
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now }),
+    ).toThrow(
+      "future migration stamp: apps/api/drizzle/20260101090000_feature",
+    );
+    expect(restampMigrations({ baseRef: "base", cwd: root, now })).toEqual([
+      { oldName: "20260101090000_feature", newName: "20260101030459_feature" },
     ]);
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now }),
+    ).not.toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("--forward moves a migration that is not stale yet", () => {
+test("keeps a stamp within the tolerance ahead of the clock", () => {
   const root = fixture();
   try {
-    migration(root, "20260101030000_feature");
+    migration(root, "20260101031500_feature");
     commitFeature(root);
     advanceBase(root);
     expect(
       restampMigrations({
         baseRef: "base",
         cwd: root,
-        forwardHours: 2,
-        now: new Date("2026-01-01T02:30:00Z"),
-      }),
-    ).toEqual([
-      { oldName: "20260101030000_feature", newName: "20260101043000_feature" },
-    ]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("--forward keeps a stamp already past the target and follows a newer base", () => {
-  const root = fixture();
-  try {
-    migration(root, "20260105000000_far");
-    commitFeature(root);
-    advanceBase(root);
-    expect(
-      restampMigrations({
-        baseRef: "base",
-        cwd: root,
-        forwardHours: 1,
-        now: new Date("2026-01-01T00:00:00Z"),
+        now: new Date("2026-01-01T03:00:00Z"),
       }),
     ).toEqual([]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-  const behind = fixture();
+});
+
+test("pulls the whole set back when one stamp is too far ahead, so a kept stamp near the bound cannot push the next past it", () => {
+  const root = fixture();
   try {
-    migration(behind, "20260101010000_feature");
-    commitFeature(behind);
-    advanceBase(behind, "20260101120000_base_ahead");
+    migration(root, "20260101031500_kept_at_bound");
+    migration(root, "20260101090000_far");
+    commitFeature(root);
+    advanceBase(root);
+    const now = new Date("2026-01-01T03:00:00Z");
+    expect(restampMigrations({ baseRef: "base", cwd: root, now })).toEqual([
+      {
+        oldName: "20260101031500_kept_at_bound",
+        newName: "20260101030000_kept_at_bound",
+      },
+      { oldName: "20260101090000_far", newName: "20260101030001_far" },
+    ]);
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now }),
+    ).not.toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("moves the whole set together when a stale stamp's move would push a kept one past the bound, before renaming anything", () => {
+  const root = fixture();
+  try {
+    migration(root, "20260101010000_stale");
+    migration(root, "20260101031500_kept_b");
+    migration(root, "20260101031500_kept_c");
+    commitFeature(root);
+    advanceBase(root);
+    const now = new Date("2026-01-01T03:00:00Z");
+    expect(restampMigrations({ baseRef: "base", cwd: root, now })).toEqual([
+      { oldName: "20260101010000_stale", newName: "20260101030000_stale" },
+      { oldName: "20260101031500_kept_b", newName: "20260101030001_kept_b" },
+      { oldName: "20260101031500_kept_c", newName: "20260101030002_kept_c" },
+    ]);
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now }),
+    ).not.toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses before moving anything when a parking path from an interrupted run exists", () => {
+  const root = fixture();
+  try {
+    migration(root, "20260101090000_far");
+    commitFeature(root);
+    advanceBase(root);
+    mkdirSync(
+      path.join(root, "apps/api/drizzle/.restamping-20260101090000_far"),
+    );
+    expect(() =>
+      restampMigrations({
+        baseRef: "base",
+        cwd: root,
+        now: new Date("2026-01-01T03:00:00Z"),
+      }),
+    ).toThrow(MigrationRestampScopeError);
+    expect(
+      existsSync(path.join(root, "apps/api/drizzle/20260101090000_far")),
+    ).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("moves a migration onto the name another one is leaving, keeping each one's SQL", () => {
+  const root = fixture();
+  try {
+    migration(root, "20260101030001_same", "select 'first';\n");
+    migration(root, "20260101090000_same", "select 'second';\n");
+    commitFeature(root);
+    advanceBase(root);
     expect(
       restampMigrations({
         baseRef: "base",
-        cwd: behind,
-        forwardHours: 1,
-        now: new Date("2026-01-01T00:00:00Z"),
+        cwd: root,
+        now: new Date("2026-01-01T03:00:00Z"),
       }),
     ).toEqual([
-      { oldName: "20260101010000_feature", newName: "20260101120001_feature" },
+      { oldName: "20260101030001_same", newName: "20260101030000_same" },
+      { oldName: "20260101090000_same", newName: "20260101030001_same" },
+    ]);
+    const sqlOf = (name: string) =>
+      readFileSync(
+        path.join(root, "apps/api/drizzle", name, "migration.sql"),
+        "utf-8",
+      );
+    expect(sqlOf("20260101030000_same")).toBe("select 'first';\n");
+    expect(sqlOf("20260101030001_same")).toBe("select 'second';\n");
+    expect(
+      existsSync(path.join(root, "apps/api/drizzle/20260101090000_same")),
+    ).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a far stamp behind a newer base lands just after the base", () => {
+  const root = fixture();
+  try {
+    migration(root, "20260105000000_far");
+    commitFeature(root);
+    advanceBase(root, "20260101120000_base_ahead");
+    expect(
+      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
+    ).toEqual([
+      { oldName: "20260105000000_far", newName: "20260101120001_far" },
     ]);
   } finally {
-    rmSync(behind, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -826,7 +909,7 @@ test.each([
       { oldName: "20260101010000_feature", newName: `${stamp}_feature` },
     ]);
     expect(() =>
-      checkMigrationStamps({ baseRef: "base", cwd: root }),
+      checkMigrationStamps({ baseRef: "base", cwd: root, now: AFTER_FIXTURES }),
     ).not.toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -878,7 +961,9 @@ test("refuses while a merge is uncommitted and leaves the base migrations in pla
     expect(() =>
       restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
     ).toThrow(MigrationOperationInProgressError);
-    expect(() => checkMigrationStamps({ baseRef: "base", cwd: root })).toThrow(
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now: AFTER_FIXTURES }),
+    ).toThrow(
       "Commit it (git commit) or abort it (git merge --abort), then re-run.",
     );
     expect(existsSync(baseMigration)).toBe(true);
@@ -894,51 +979,31 @@ test("refuses while a merge is uncommitted and leaves the base migrations in pla
   }
 });
 
-test("rejects a forward offset that is not a positive whole number of hours", () => {
-  for (const forwardHours of [0, -1, 1.5, Number.NaN]) {
-    expect(() =>
-      restampMigrations({
-        baseRef: "base",
-        cwd: tmpdir(),
-        forwardHours,
-        now: BEHIND_BASE,
-      }),
-    ).toThrow(MigrationRestampUsageError);
-  }
-});
-
 test("parses re-stamp arguments", () => {
   expect(parseRestampArguments(["--write", "--base", "origin/main"])).toEqual({
     mode: "--write",
     baseRef: "origin/main",
     updateReferences: false,
-    forwardHours: undefined,
   });
   expect(
     parseRestampArguments([
       "--write",
       "--base",
       "origin/main",
-      "--forward",
-      "12",
       "--update-references",
     ]),
   ).toEqual({
     mode: "--write",
     baseRef: "origin/main",
     updateReferences: true,
-    forwardHours: 12,
   });
   for (const arguments_ of [
     [],
     ["--write"],
     ["--write", "--base"],
-    ["--write", "--base", "--forward"],
-    ["--write", "--base", "origin/main", "--forward"],
-    ["--write", "--base", "origin/main", "--forward", "0"],
-    ["--write", "--base", "origin/main", "--forward", "1.5"],
-    ["--write", "--base", "origin/main", "--forward", "-2"],
-    ["--write", "--base", "origin/main", "--forward", "2", "--forward", "3"],
+    ["--write", "--base", "--update-references"],
+    // Stamping ahead of the clock is refused by the migration order check.
+    ["--write", "--base", "origin/main", "--forward", "1"],
     [
       "--write",
       "--base",
@@ -948,7 +1013,6 @@ test("parses re-stamp arguments", () => {
     ],
     ["--write", "--base", "origin/main", "--unknown"],
     ["--check", "--base", "origin/main", "--update-references"],
-    ["--check", "--base", "origin/main", "--forward", "2"],
   ]) {
     expect(() => parseRestampArguments(arguments_)).toThrow(
       MigrationRestampUsageError,

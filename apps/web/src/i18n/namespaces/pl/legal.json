@@ -313,6 +313,8 @@
       "savedQuestions": "Zapisane pytania",
       "title": "Tabele badawcze"
     },
+    "restFailed": "Nie udało się wczytać pozostałej części orzeczenia.",
+    "restLoading": "Wczytywanie pozostałej części orzeczenia…",
     "results": {
       "excerpt": {
         "label": "Fragment",

@@ -15,6 +15,7 @@ import {
   type ChatStepRef,
   readChatStepRefTargets,
 } from "@stll/api-contract/chat-step-ledger";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { createTestState } from "@stll/test-state";
 
@@ -542,6 +543,7 @@ const DECISION = {
   updatedAt: "2026-04-15T00:00:00.000Z",
   documentAst: null,
   documentAstSource: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   projectionDigest: null,
   hasDocument: false,
   documentPending: false,

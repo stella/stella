@@ -362,7 +362,13 @@ const prepareCourtListenerInput = (
   if (plan.isErr()) {
     return held("malformed-input");
   }
-  return prepareRetainedDecision(plan.value, sourceDocumentId, maxDecodedBytes);
+  // A record that failed its import has no mapped text to read a printed
+  // date from, so its row hint is the cluster's date_filed.
+  return prepareRetainedDecision(
+    { ...plan.value, decisionDate: plan.value.dateFiled },
+    sourceDocumentId,
+    maxDecodedBytes,
+  );
 };
 
 /** Verify the stored observation before making any bytes available to replay. */

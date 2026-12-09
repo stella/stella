@@ -2,6 +2,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 import { sha256Hex } from "@stll/sha256/bun";
 
 export const canonicalOracleJson = (value: unknown): string =>
@@ -55,11 +56,33 @@ const oracleComparableHtml = (html: string): string =>
 
 const surfaceWithWebViews = v.looseObject({
   web: v.array(v.looseObject({ html: v.string() })),
+  wireResponse: v.optional(v.unknown()),
+});
+
+const wholeReadResponse = v.looseObject({
+  documentWindow: v.strictObject({
+    kind: v.literal(DOCUMENT_WINDOW_KIND.whole),
+  }),
 });
 
 /**
+ * The API response without the window of a whole read. The window says how
+ * much of the document a read carries, not what the reader shows, and every
+ * recorded read is whole; a head read keeps its window and differs.
+ */
+const oracleComparableResponse = (response: unknown): unknown => {
+  const parsed = v.safeParse(wholeReadResponse, response);
+  if (!parsed.success) {
+    return response;
+  }
+  const { documentWindow: _whole, ...rest } = parsed.output;
+  return rest;
+};
+
+/**
  * A captured surface output with every web view passed through
- * `oracleComparableHtml`. Outputs without web views (a missing decision)
+ * `oracleComparableHtml` and the API response through
+ * `oracleComparableResponse`. Outputs without web views (a missing decision)
  * carry no markup and compare as they are.
  */
 export const oracleComparableSurface = (value: unknown): unknown => {
@@ -69,6 +92,9 @@ export const oracleComparableSurface = (value: unknown): unknown => {
   }
   return {
     ...parsed.output,
+    ...(parsed.output.wireResponse === undefined
+      ? {}
+      : { wireResponse: oracleComparableResponse(parsed.output.wireResponse) }),
     web: parsed.output.web.map((view) => ({
       ...view,
       html: oracleComparableHtml(view.html),

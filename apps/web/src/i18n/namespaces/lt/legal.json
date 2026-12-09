@@ -313,6 +313,8 @@
       "savedQuestions": "Išsaugoti klausimai",
       "title": "Tyrimo lentelės"
     },
+    "restFailed": "Nepavyko įkelti likusios sprendimo dalies.",
+    "restLoading": "Įkeliama likusi sprendimo dalis…",
     "results": {
       "excerpt": {
         "label": "Ištrauka",

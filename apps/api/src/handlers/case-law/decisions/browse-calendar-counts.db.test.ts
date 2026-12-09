@@ -35,7 +35,6 @@ import { logger } from "@/api/lib/observability/logger";
 import { createCaseLawCalendarSeedTask } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { isRecord } from "@/api/lib/type-guards";
-import { grantCalendarToReader } from "@/api/tests/helpers/calendar-reader-grants";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -264,9 +263,6 @@ beforeAll(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client });
-    // The reader's access to the counts ships in a later release; the
-    // counts are read here as that release will serve them.
-    await grantCalendarToReader(db);
     // SAFETY: brand-only wrapper; the read never inspects the marker.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     caseLawDb = readerDb as unknown as CaseLawPublicReadDb;

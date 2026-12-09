@@ -313,6 +313,8 @@
       "savedQuestions": "Saved questions",
       "title": "Research tables"
     },
+    "restFailed": "The rest of the decision did not load.",
+    "restLoading": "Loading the rest of the decision…",
     "results": {
       "excerpt": {
         "label": "Excerpt",
