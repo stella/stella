@@ -13,7 +13,7 @@
  *   most decisions are, so their blend is exact.
  * - the deciding court's name, its directory id and the jurisdiction: the
  *   court tier is still resolved app-side from the operator-revisable
- *   registry (`decisionCourtWeight`); the index carries the inputs, never a
+ *   registry (`decisionCourtTier`); the index carries the inputs, never a
  *   tier, so revising the registry needs no rebuild.
  * - the language group key, which folds the language versions of a judgment
  *   into one result.
