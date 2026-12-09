@@ -6,21 +6,60 @@ import {
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSearchDocuments,
+  corpusIndexGenerations,
   schedulerJobs,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import type { CORPUS_INDEX_ACTIVE_GENERATION_STATUSES } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexIdFromManifest,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
   REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
+import { withoutTriggers } from "./corpus-seed";
+
 export type RedactionTombstoneScenario = {
   type: "redaction-tombstones";
   rows: number;
   cohort: "repair" | "inline-raw" | "settled";
 };
+
+/** A case-law generation that takes every canonical change, and its status. */
+type ActiveCaseLawGeneration = {
+  generation: Extract<
+    keyof typeof CORPUS_INDEX_MANIFESTS,
+    `case_law_${string}`
+  >;
+  status: (typeof CORPUS_INDEX_ACTIVE_GENERATION_STATUSES)[number];
+};
+
+/**
+ * The registry the redaction measurement runs against: the serving
+ * generation and the one building beside it. Each takes the tombstone's
+ * erasure in the repair's own transaction, so the measured page includes it.
+ */
+export const REDACTION_ACTIVE_GENERATIONS = [
+  { generation: "case_law_v11", status: "serving" },
+  { generation: "case_law_v7", status: "building" },
+] as const satisfies readonly ActiveCaseLawGeneration[];
+
+type RedactionSeedOptions = {
+  /**
+   * Generations to register, each holding an applied copy of every live
+   * decision of the population. None leaves the registry as the clone has it.
+   */
+  generations?: readonly ActiveCaseLawGeneration[];
+};
+
+/** The decisions' jurisdiction, which routes their copies. */
+const JURISDICTION = "CZE";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "01890000-00d3-7000-8000-000000000000",
@@ -76,13 +115,81 @@ const seedStep = async <T>(step: string, operation: () => Promise<T>) => {
   }
 };
 
+/** One hex digit per generation keeps each generation's copy ids apart. */
+const COPY_ID_DIGITS = "abcdef";
+
+/**
+ * Registers the generations and gives each live decision of the source an
+ * applied copy in every one of them, as the projector leaves a settled
+ * decision: an applied revision, and a state whose desired and applied
+ * upsert agree. A tombstoned decision has nothing left to erase, so it gets
+ * none. Rows are written in their final state with the guard triggers off.
+ */
+const seedActiveGenerationCopies = async (
+  database: GatedTestDb,
+  generations: readonly ActiveCaseLawGeneration[],
+) => {
+  if (generations.length > COPY_ID_DIGITS.length) {
+    return panic("Redaction measurement registers at most six generations");
+  }
+  await withoutTriggers(database, async (tx) => {
+    await tx
+      .insert(corpusIndexGenerations)
+      .values(
+        generations.map(({ generation, status }) => ({
+          family: "case_law" as const,
+          generation,
+          cluster: CORPUS_INDEX_MANIFESTS[generation].cluster,
+          manifestDigest: corpusIndexManifestDigest(
+            CORPUS_INDEX_MANIFESTS[generation],
+          ),
+          status,
+        })),
+      )
+      // Every population in a clone shares the registry.
+      .onConflictDoNothing();
+    for (const [position, { generation }] of generations.entries()) {
+      const digit = COPY_ID_DIGITS.charAt(position);
+      const indexId = corpusIndexIdFromManifest(
+        CORPUS_INDEX_MANIFESTS[generation],
+        JURISDICTION,
+      );
+      const copyId = sql`('01890000-0' || ${digit}::text || substr(decision.id::text, 12))::uuid`;
+      const fingerprint = sql`md5(${generation}::text || ':' || decision.id::text) || md5(decision.id::text || ':' || ${generation}::text)`;
+      const live = sql`decision.source_id = ${SOURCE_ID} AND decision.redacted_at IS NULL`;
+      // db-await-in-loop: at most six generations, each one revision per live decision.
+      await tx.execute(sql`INSERT INTO corpus_index_projection_intents
+        (id, family, generation, entity_id, epoch, fingerprint, index_id, status,
+         expected_document_count, append_started_at, append_committed_at,
+         applied_at, created_at, updated_at)
+        SELECT ${copyId}, 'case_law', ${generation}, decision.id, 1, ${fingerprint},
+          ${indexId}, 'applied', 3, '2026-01-01'::timestamptz, '2026-01-01'::timestamptz,
+          '2026-01-01'::timestamptz, '2026-01-01'::timestamptz, '2026-01-01'::timestamptz
+        FROM case_law_decisions decision WHERE ${live}`);
+      // db-await-in-loop: the states name the revisions written just above.
+      await tx.execute(sql`INSERT INTO corpus_index_projection_states
+        (family, generation, entity_id, desired_action, desired_epoch,
+         desired_fingerprint, desired_index_id, work_status, applied_action,
+         applied_epoch, applied_revision, applied_fingerprint, applied_index_id,
+         applied_at, created_at, updated_at)
+        SELECT 'case_law', ${generation}, decision.id, 'upsert', 1, ${fingerprint},
+          ${indexId}, 'eligible', 'upsert', 1, ${copyId}, ${fingerprint}, ${indexId},
+          '2026-01-01'::timestamptz, '2026-01-01'::timestamptz, '2026-01-01'::timestamptz
+        FROM case_law_decisions decision WHERE ${live}`);
+    }
+  });
+};
+
 /** Restore historical rows only in the disposable measurement database. */
 export const seedRedactionTombstoneScenario = async (
   database: GatedTestDb,
   scenario: RedactionTombstoneScenario,
+  { generations = [] }: RedactionSeedOptions = {},
 ) => {
   const { rows, cohort } = scenario;
   const { decisionPrefix, controlId, pageEnd } = populationIds(scenario);
+  // A decision's epoch is never below a desired state's, and states start at 1.
+  const projectionEpoch = generations.length > 0 ? 1 : 0;
   await seedStep(
     "delete scheduler rows",
     async () =>
@@ -174,7 +281,7 @@ export const seedRedactionTombstoneScenario = async (
           async () =>
             await tx.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, case_number, docket_family_key, country, court, language, fulltext, source_raw,
-       text_s3_key, normalized_s3_key, ast_s3_key, redacted_at)
+       text_s3_key, normalized_s3_key, ast_s3_key, redacted_at, projection_epoch)
       SELECT (${decisionPrefix} || lpad(n::text, 12, '0'))::uuid,
         ${SOURCE_ID}::uuid, 'Measurement ' || n, NULL, 'CZE', 'Measurement court', 'cs',
         CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'Rozhodnutí o náhradě nákladů.' ELSE NULL END,
@@ -184,15 +291,16 @@ export const seedRedactionTombstoneScenario = async (
         CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'fixture/text/' || n ELSE NULL END,
         CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'fixture/sections/' || n ELSE NULL END,
         CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'fixture/ast/' || n ELSE NULL END,
-        CASE WHEN ${cohort} = 'repair' THEN NULL ELSE '2026-01-01'::timestamptz END
+        CASE WHEN ${cohort} = 'repair' THEN NULL ELSE '2026-01-01'::timestamptz END,
+        ${projectionEpoch}
       FROM generate_series(1, ${rows}::integer) n`),
         );
         await seedStep(
           "insert control decision",
           async () =>
             await tx.execute(sql`INSERT INTO case_law_decisions
-      (id, source_id, case_number, docket_family_key, country, court, language, fulltext, source_raw)
-      VALUES (${controlId}, ${SOURCE_ID}, ${CONTROL_CASE_NUMBER}, NULL, 'CZE', 'Measurement court', 'cs', 'Live text', 'Live publisher payload')`),
+      (id, source_id, case_number, docket_family_key, country, court, language, fulltext, source_raw, projection_epoch)
+      VALUES (${controlId}, ${SOURCE_ID}, ${CONTROL_CASE_NUMBER}, NULL, 'CZE', 'Measurement court', 'cs', 'Live text', 'Live publisher payload', ${projectionEpoch})`),
         );
         await seedStep(
           "insert case_law_search_documents",
@@ -314,12 +422,25 @@ export const seedRedactionTombstoneScenario = async (
       `Redaction measurement seed kept ${String(leftovers.states)} projection states and ${String(leftovers.signals)} signal changes`,
     );
   }
+  if (generations.length > 0) {
+    await seedStep(
+      "insert active generation copies",
+      async () => await seedActiveGenerationCopies(database, generations),
+    );
+  }
   for (const table of [
     "case_law_decisions",
     "case_law_index_jobs",
     "case_law_search_documents",
     "case_law_corpus_upload_intents",
     "scheduler_jobs",
+    ...(generations.length > 0
+      ? [
+          "corpus_index_generations",
+          "corpus_index_projection_intents",
+          "corpus_index_projection_states",
+        ]
+      : []),
   ]) {
     // db-await-in-loop: fixed fixture tables need fresh statistics at each population size.
     await seedStep(
@@ -339,6 +460,21 @@ export const seedRedactionTombstoneScenario = async (
       await database.execute(sql`ANALYZE case_law_provision_citations`),
   );
 };
+
+/** Desired erasures the run left for the decisions it tombstoned, per generation. */
+export const redactionPageErasures = async (database: GatedTestDb) =>
+  v.parse(
+    v.array(v.object({ generation: v.string(), erasures: v.number() })),
+    executedRows(
+      await database.execute(sql`SELECT state.generation, count(*)::int AS erasures
+        FROM corpus_index_projection_states state
+        JOIN case_law_decisions decision ON decision.id = state.entity_id
+        WHERE state.family = 'case_law' AND state.desired_action = 'erase'
+          AND decision.source_id = ${SOURCE_ID}
+          AND decision.redacted_at = '2026-01-02'::timestamptz
+        GROUP BY state.generation ORDER BY state.generation LIMIT 16`),
+    ),
+  );
 
 /** A full page, the inline cleanup and the non-audited control must all be exercised. */
 export const redactionTombstonePageCompleted = async (
