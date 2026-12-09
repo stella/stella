@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   extraVariableViolations,
+  fetchWithRetry,
   serviceDeployViolations,
   serviceNetworkingViolations,
   serviceSourceViolations,
+  serviceVolumeMountViolations,
   templateLookup,
+  unexpectedEntryViolations,
 } from "./check-railway-template-draft";
 
 const REPOSITORY = "https://github.com/stella/stella";
@@ -168,6 +173,37 @@ describe("serviceDeployViolations", () => {
     ).toEqual([]);
   });
 
+  test("draining and restart settings follow the config file", () => {
+    expect(
+      serviceDeployViolations({
+        draftService: {
+          deploy: {
+            drainingSeconds: 60,
+            restartPolicyType: "ON_FAILURE",
+            restartPolicyMaxRetries: 10,
+          },
+        },
+        serviceName: "file-derivative-worker",
+        configFile: "/railway/file-derivative-worker.railway.json",
+        configDeploy: {
+          drainingSeconds: 60,
+          restartPolicyType: "ON_FAILURE",
+          restartPolicyMaxRetries: 10,
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      serviceDeployViolations({
+        draftService: { deploy: { restartPolicyType: "ON_FAILURE" } },
+        serviceName: "file-derivative-worker",
+        configFile: "/railway/file-derivative-worker.railway.json",
+        configDeploy: { drainingSeconds: 60, restartPolicyType: "ON_FAILURE" },
+      }),
+    ).toEqual([
+      "file-derivative-worker.deploy.drainingSeconds is null in the template draft; /railway/file-derivative-worker.railway.json sets 60",
+    ]);
+  });
+
   test("a start command the config file does not set must be absent", () => {
     expect(
       serviceDeployViolations({
@@ -213,5 +249,109 @@ describe("serviceSourceViolations", () => {
     ).toEqual([
       `api builds from https://github.com/someone/fork in the template draft; expected ${REPOSITORY}`,
     ]);
+  });
+});
+
+describe("serviceVolumeMountViolations", () => {
+  test("the declared mount path must be one of the service's mounts", () => {
+    const declared = {
+      serviceName: "Postgres",
+      volumeMountPath: "/var/lib/postgresql",
+    };
+    expect(
+      serviceVolumeMountViolations({
+        ...declared,
+        draftService: {
+          volumeMounts: { "volume-id": { mountPath: "/var/lib/postgresql" } },
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      serviceVolumeMountViolations({
+        ...declared,
+        draftService: {
+          volumeMounts: {
+            "volume-id": { mountPath: "/var/lib/postgresql/data" },
+          },
+        },
+      }),
+    ).toEqual([
+      "Postgres must mount a persistent volume at /var/lib/postgresql in the template draft",
+    ]);
+    expect(
+      serviceVolumeMountViolations({ ...declared, draftService: {} }),
+    ).toHaveLength(1);
+  });
+});
+
+describe("unexpectedEntryViolations", () => {
+  test("names every service and bucket the manifest does not list", () => {
+    expect(
+      unexpectedEntryViolations({
+        serializedConfig: {
+          services: {
+            "id-1": { name: "api" },
+            "id-2": { name: "adminer" },
+          },
+          buckets: { "id-3": { name: "stella-files" }, "id-4": { name: "x" } },
+        },
+        services: ["api"],
+        buckets: ["stella-files"],
+      }),
+    ).toEqual([
+      "Template has service adminer, which railway/template-manifest.json does not list",
+      "Template has bucket x, which railway/template-manifest.json does not list",
+    ]);
+  });
+
+  test("a template holding exactly the manifest's entries passes", () => {
+    expect(
+      unexpectedEntryViolations({
+        serializedConfig: {
+          services: { "id-1": { name: "api" } },
+          buckets: null,
+        },
+        services: ["api", "web"],
+        buckets: ["stella-files"],
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("fetchWithRetry", () => {
+  const noWait = async () => undefined;
+
+  test("a server error or rate limit is retried, then the read succeeds", async () => {
+    const statuses = [503, 429, 200];
+    let calls = 0;
+    const response = await fetchWithRetry(async () => {
+      const status = statuses[calls] ?? 200;
+      calls += 1;
+      return new Response("{}", { status });
+    }, noWait);
+    expect(response.status).toBe(200);
+    expect(calls).toBe(3);
+  });
+
+  test("a client error fails at once as a read failure", async () => {
+    let calls = 0;
+    const read = fetchWithRetry(async () => {
+      calls += 1;
+      return new Response("{}", { status: 400, statusText: "Bad Request" });
+    }, noWait);
+    expect(String(await rejectionOf(read))).toContain(
+      "Could not read the template from the Railway GraphQL API (status 400: Bad Request)",
+    );
+    expect(calls).toBe(1);
+  });
+
+  test("a network error is retried a bounded number of times", async () => {
+    let calls = 0;
+    const read = fetchWithRetry(async () => {
+      calls += 1;
+      throw new Error("connection reset");
+    }, noWait);
+    expect(String(await rejectionOf(read))).toContain("connection reset");
+    expect(calls).toBe(3);
   });
 });

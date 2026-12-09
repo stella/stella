@@ -227,15 +227,52 @@ const readRailwayToken = () => {
   return readRailwayTokenFromConfig(config);
 };
 
+const RAILWAY_GRAPHQL_ATTEMPTS = 3;
+const RAILWAY_GRAPHQL_RETRY_BASE_MS = 2000;
+
+/** A rate limit or a server error is worth another try; a client error is not. */
+export const isRetryableStatus = (status: number) =>
+  status === 429 || status >= 500;
+
+/**
+ * Reads Railway with a short bounded retry, so a passing network or server
+ * error does not read as template drift. Every read failure says so.
+ */
+export const fetchWithRetry = async (
+  request: () => Promise<Response>,
+  sleep: (ms: number) => Promise<unknown> = Bun.sleep,
+) => {
+  let lastError = "";
+  for (let attempt = 1; attempt <= RAILWAY_GRAPHQL_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await request();
+      if (response.ok) {
+        return response;
+      }
+      lastError = `status ${response.status}: ${response.statusText}`;
+      if (!isRetryableStatus(response.status)) {
+        break;
+      }
+    } catch (error) {
+      lastError = describeError(error);
+    }
+    if (attempt < RAILWAY_GRAPHQL_ATTEMPTS) {
+      await sleep(RAILWAY_GRAPHQL_RETRY_BASE_MS * attempt);
+    }
+  }
+  throw new RailwayTemplateDraftError(
+    `Could not read the template from the Railway GraphQL API (${lastError})`,
+  );
+};
+
 /** A published template is public: reading it by code needs no token. */
 const graphql = async (
   token: string | undefined,
   query: string,
   variables: Record<string, unknown>,
 ) => {
-  let response: Response;
-  try {
-    response = await fetch(RAILWAY_GRAPHQL_URL, {
+  const response = await fetchWithRetry(() =>
+    fetch(RAILWAY_GRAPHQL_URL, {
       method: "POST",
       headers: {
         ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
@@ -243,18 +280,8 @@ const graphql = async (
       },
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(RAILWAY_GRAPHQL_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new RailwayTemplateDraftError(
-      `Failed to connect to Railway GraphQL API: ${describeError(error)}`,
-    );
-  }
-
-  if (!response.ok) {
-    throw new RailwayTemplateDraftError(
-      `Railway GraphQL request failed with status ${response.status}: ${response.statusText}`,
-    );
-  }
+    }),
+  );
 
   let payload: unknown;
   try {
@@ -496,8 +523,11 @@ export const serviceNetworkingViolations = ({
 };
 
 const DEPLOY_PARITY_KEYS = [
+  "drainingSeconds",
   "healthcheckPath",
   "preDeployCommand",
+  "restartPolicyMaxRetries",
+  "restartPolicyType",
   "startCommand",
 ] as const;
 
@@ -563,6 +593,44 @@ export const serviceSourceViolations = ({
   const actual = source["repo"] ?? source["image"] ?? "no source";
   return [
     `${serviceName} builds from ${String(actual)} in the template draft; expected ${repository}`,
+  ];
+};
+
+/** The manifest lists every service and bucket; the template adds none. */
+export const unexpectedEntryViolations = ({
+  serializedConfig,
+  services,
+  buckets,
+}: {
+  serializedConfig: Record<string, unknown>;
+  services: readonly string[];
+  buckets: readonly string[];
+}) => {
+  const names = (value: unknown) =>
+    isRecord(value)
+      ? Object.values(value).map((entry) =>
+          isRecord(entry) && typeof entry["name"] === "string"
+            ? entry["name"]
+            : "(unnamed)",
+        )
+      : [];
+  return [
+    ...sorted(
+      names(serializedConfig["services"]).filter(
+        (name) => !services.includes(name),
+      ),
+    ).map(
+      (name) =>
+        `Template has service ${name}, which ${MANIFEST_PATH} does not list`,
+    ),
+    ...sorted(
+      names(serializedConfig["buckets"]).filter(
+        (name) => !buckets.includes(name),
+      ),
+    ).map(
+      (name) =>
+        `Template has bucket ${name}, which ${MANIFEST_PATH} does not list`,
+    ),
   ];
 };
 
@@ -735,6 +803,13 @@ const main = async () => {
   }
 
   validateBuckets(serializedConfig, manifest.buckets);
+  failures.push(
+    ...unexpectedEntryViolations({
+      serializedConfig,
+      services: Object.keys(manifest.services),
+      buckets: manifest.buckets,
+    }),
+  );
 
   if (failures.length > 0) {
     for (const failure of failures) {

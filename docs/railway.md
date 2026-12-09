@@ -25,13 +25,14 @@ Each repository-built service's build and deploy settings live in a file under
 `railway/`: `railway/api.railway.json` for `api`, `railway/web.railway.json`
 for `web`, `railway/file-derivative-worker.railway.json` for
 `file-derivative-worker`, and `railway/postgres.railway.json` for `Postgres`.
-All four services use the repository root as Docker build context. Railway no
-longer lets a service select a custom config file, so set those values on each
-service in its settings instead: the Dockerfile path, start command, pre-deploy
-command, healthcheck path, draining seconds, restart policy and volume mount.
-Services that already point at a config file keep it. The files stay the
-source of truth: `check:railway-template-draft` compares the template's
-healthcheck path, pre-deploy command and start command with them.
+All four services use the repository root as Docker build context. Where a
+service cannot select a custom config file, set those values on the service in
+its settings instead: the Dockerfile path, start command, pre-deploy command,
+healthcheck path, draining seconds, restart policy and volume mount. Services
+that already point at a config file keep it. The files stay the source of
+truth: `check:railway-template-draft` compares the template's healthcheck
+path, pre-deploy and start commands, draining seconds and restart policy with
+them.
 
 The repository root must not contain a `railway.json` or `railway.toml` file.
 Railway auto-discovers a config file at the repository root and applies it to
@@ -269,10 +270,11 @@ bun run check:railway-template-draft -- --template <template-id>
 ```
 
 The check compares the template with the manifest and the files under
-`railway/`: prompts and variable defaults, no variables beyond the manifest's,
-builds and repository sources, the healthcheck path and pre-deploy and start
-commands, volumes, buckets, public
-domains only on `api` and `web`, and no TCP proxy. A published template is
+`railway/`: prompts and variable defaults, no variables, services or buckets
+beyond the manifest's, builds and repository sources, the deploy settings
+named above, the Postgres volume mount, and public domains only on `api` and
+`web` with no TCP proxy. A failure to read the template is retried briefly and
+reported as a read failure, not as drift. A published template is
 public, so `--code <template-code>` reads it without a Railway token;
 `.github/workflows/railway-template-source.yml` runs it against the published
 `stella` template on its schedule.
