@@ -335,11 +335,13 @@ const aliasedPublication = async () => {
     order: 1,
   });
   const hostRow = await onlyRow(host.id);
-  const publicationRow = await onlyRow(republisher.id);
-  await linkRepublished(publicationRow.id, hostRow.id);
+  await linkRepublished((await onlyRow(republisher.id)).id, hostRow.id);
   expect(await identityOwner(republisher.id, PUBLICATION_ID)).toEqual([
     hostRow.id,
   ]);
+  // The link retires the republished row; later writes must leave it so.
+  const publicationRow = await onlyRow(republisher.id);
+  expect(publicationRow.retiredAt).not.toBeNull();
   return { host, republisher, hostRow, publicationRow };
 };
 
@@ -1147,8 +1149,9 @@ describe("a record that declares a held-decision attachment", () => {
       order: 1,
       declaration,
     });
+    await linkRepublished((await onlyRow(collection.id)).id, hostRow.id);
     const ownRow = await onlyRow(collection.id);
-    await linkRepublished(ownRow.id, hostRow.id);
+    expect(ownRow.retiredAt).not.toBeNull();
 
     const outcome = await store({
       sourceId: collection.id,
