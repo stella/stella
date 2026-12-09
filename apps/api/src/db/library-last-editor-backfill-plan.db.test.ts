@@ -87,7 +87,12 @@ const probeStatement = async () => {
     release: () => undefined,
   };
   await (templates ?? panic("no templates backfill")).readCompletion(recording);
-  return statements.at(0) ?? panic("the probe ran no statement");
+  // The watermark is read first; the probe is the read of the table itself.
+  return (
+    statements.find((statement) =>
+      statement.startsWith("SELECT 1 FROM public.templates"),
+    ) ?? panic("the probe ran no statement")
+  );
 };
 
 /** How each read of `audit_logs` in the probe's plan reaches its rows. */

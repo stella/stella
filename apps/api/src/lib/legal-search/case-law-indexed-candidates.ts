@@ -12,6 +12,8 @@
  * The page a request returns is still read from PostgreSQL, which re-proves
  * for those rows alone everything that can change between the two reads.
  */
+import type { DecisionInstance } from "@stll/api-contract/decision-instance";
+
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   CASE_LAW_RANKING_SIGNAL_FIELDS,
@@ -39,6 +41,12 @@ export type ServableCaseLawCopy = {
   id: SafeId<"caseLawDecision">;
   appliedRevision: CorpusProjectionRevision;
   appliedGeneration: string;
+  /**
+   * The instance the decision states, read with the copy for a court an
+   * instance-scoped registry row names (`scopedDecisionInstanceSql`); null
+   * for every other court. The index stores none.
+   */
+  instance: DecisionInstance | null;
 };
 
 /** The candidate row, in the shape the database read returns it. */
@@ -48,6 +56,7 @@ export type IndexedCaseLawCandidateRow = {
   court: string;
   country: string;
   courtId: string | null;
+  instance: DecisionInstance | null;
   languageGroupKey: string | null;
   appliedRevision: CorpusProjectionRevision;
   appliedGeneration: string;
@@ -73,10 +82,13 @@ const boundedInteger = (
     ? value
     : null;
 
-/** The ranking signals a passage carries, without the copy they rank. */
+/**
+ * The ranking signals a passage carries, without the copy they rank. The
+ * stated instance is not one of them: it comes with the servable copy.
+ */
 export type CaseLawRankingSignals = Omit<
   IndexedCaseLawCandidateRow,
-  "id" | "appliedRevision" | "appliedGeneration"
+  "id" | "appliedRevision" | "appliedGeneration" | "instance"
 >;
 
 /**
@@ -144,6 +156,7 @@ export const indexedCaseLawCandidateRow = (
     : {
         id: copy.id,
         ...signals,
+        instance: copy.instance,
         appliedRevision: copy.appliedRevision,
         appliedGeneration: copy.appliedGeneration,
       };

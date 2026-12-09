@@ -120,6 +120,8 @@ describe("insertAutomatedFlowRunWithinCap", () => {
     });
     const result = await insertAutomatedFlowRunWithinCap({
       definitionId,
+      organizationId,
+      admitActor: async () => await Promise.resolve(true),
       rows,
       database: capDatabase,
       ...(reservePeriod && { reservePeriod }),
@@ -307,6 +309,8 @@ test("pending automated evidence retains the prepared execution rows", async () 
   });
   const result = insertAutomatedFlowRunWithinCap({
     definitionId,
+    organizationId: mintAuthProviderId<"organization">(),
+    admitActor: async () => await Promise.resolve(true),
     rows,
     database,
   });

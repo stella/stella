@@ -227,6 +227,7 @@ export { default as repairs_case_law_sitemap_range_enrollment } from "./online-m
 export { default as repairs_case_law_source_config_object_repair } from "./online-migration-entries/repairs-case-law-source-config-object-repair";
 export { default as repairs_case_law_sources_reported_total_unreadable_pair_validation } from "./online-migration-entries/repairs-case-law-sources-reported-total-unreadable-pair-validation";
 export { default as repairs_case_law_sources_stored_total_last_outcome_validation } from "./online-migration-entries/repairs-case-law-sources-stored-total-last-outcome-validation";
+export { default as repairs_case_law_uohs_instance_backfill } from "./online-migration-entries/repairs-case-law-uohs-instance-backfill";
 export { default as repairs_certified_email_constraint_validation } from "./online-migration-entries/repairs-certified-email-constraint-validation";
 export { default as repairs_chat_content_v3_repair } from "./online-migration-entries/repairs-chat-content-v3-repair";
 export { default as repairs_chat_limit_reminder_on_reset_constraint_validations } from "./online-migration-entries/repairs-chat-limit-reminder-on-reset-constraint-validations";
@@ -288,6 +289,7 @@ export { default as repairs_local_run_network_policy_constraint_validations } fr
 export { default as repairs_matter_time_expense_retention_validations } from "./online-migration-entries/repairs-matter-time-expense-retention-validations";
 export { default as repairs_matter_visibility_constraint_validation } from "./online-migration-entries/repairs-matter-visibility-constraint-validation";
 export { default as repairs_notification_task_assigned_constraint_validations } from "./online-migration-entries/repairs-notification-task-assigned-constraint-validations";
+export { default as repairs_oauth_granting_session_backfill } from "./online-migration-entries/repairs-oauth-granting-session-backfill";
 export { default as repairs_organization_access_state_constraint_validations } from "./online-migration-entries/repairs-organization-access-state-constraint-validations";
 export { default as repairs_organization_ai_instructions_constraint_validations } from "./online-migration-entries/repairs-organization-ai-instructions-constraint-validations";
 export { default as repairs_rate_card_owner_constraint_validations } from "./online-migration-entries/repairs-rate-card-owner-constraint-validations";

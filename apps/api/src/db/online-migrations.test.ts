@@ -2862,6 +2862,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.
   "SELECT 1 FROM public.case_law_citations",
+  // No listing-only ÚOHS decision is left owed its stated instance.
+  "SELECT 1 FROM public.case_law_decisions",
   // No library item is left whose last editor history can still name.
   "SELECT 1 FROM public.templates",
   "SELECT 1 FROM public.clauses",
@@ -3265,9 +3267,12 @@ const createHarness = ({
           if (query.includes("legal_list_item_source_decisions event")) {
             return [];
           }
+          // The OAuth repairs' probes, among them the granting-session
+          // backfill's: no grant is left to fill.
           if (
             query.includes("oauth_resource") ||
-            query.includes("oauth_client")
+            query.includes("oauth_client") ||
+            query.includes("oauth_consent")
           ) {
             return [];
           }

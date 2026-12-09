@@ -945,6 +945,291 @@ if (!databaseUrl || !enabled) {
       }
     });
 
+    // Each receipt the sweep reads again, left by today's one charged row.
+    const markerVersions = {
+      [RTF_RESIDUE_RULE_ID]:
+        sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null) + 1,
+    };
+    const rereadCases = [
+      {
+        name: "applied, then written again by an older parser",
+        reread: async (
+          store: ReturnType<typeof createBackgroundReplayStore>,
+          batch: BackgroundReplayBatch,
+        ) => {
+          await persistParsedFixture(batch);
+          expect(await store.completeBatch(batch, applied(batch))).toBe(
+            "applied",
+          );
+          await db
+            .update(caseLawDecisions)
+            .set({ parserVersion: 1 })
+            .where(eq(caseLawDecisions.id, batch.decisionId));
+        },
+      },
+      {
+        name: "superseded before it ran, its input since restored",
+        reread: async (
+          store: ReturnType<typeof createBackgroundReplayStore>,
+          batch: BackgroundReplayBatch,
+        ) => {
+          await db
+            .update(caseLawDecisions)
+            .set({
+              sourceRawS3Key: rawSourcePayloadKey({
+                owner: {
+                  family: RAW_SOURCE_FAMILY.CASE_LAW,
+                  sourceId: batch.source.id,
+                  documentId: batch.decisionId,
+                },
+                data: "<html>replacement decision</html>",
+              }),
+              sourceObservationOrder: sql`coalesce(${caseLawDecisions.sourceObservationOrder}, 0) + 1`,
+            })
+            .where(eq(caseLawDecisions.id, batch.decisionId));
+          expect(await store.pendingBatch(batch.source, "2026-10-01")).toEqual({
+            type: "empty",
+          });
+          await db
+            .update(caseLawDecisions)
+            .set({
+              sourceRawS3Key: batch.sourceRawS3Key,
+              sourceObservationOrder: sql`coalesce(${caseLawDecisions.sourceObservationOrder}, 0) + 1`,
+            })
+            .where(eq(caseLawDecisions.id, batch.decisionId));
+        },
+      },
+      {
+        name: "rejected under an older shared rule",
+        versions: markerVersions,
+        reread: async (
+          store: ReturnType<typeof createBackgroundReplayStore>,
+          batch: BackgroundReplayBatch,
+        ) => {
+          expect(
+            await store.completeBatch(batch, {
+              ...applied(batch),
+              report: {
+                ...applied(batch).report,
+                outcome: REPLAY_ROW_OUTCOME.REJECTED,
+                rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+                detail: "fixture identity changed",
+              },
+            }),
+          ).toBe("blocked");
+          // A current native parse whose retained marker the newer rule reads.
+          await persistParsedFixture(batch);
+          await db
+            .update(caseLawDecisions)
+            .set({ sourceRaw: "Retained {marker}" })
+            .where(eq(caseLawDecisions.id, batch.decisionId));
+        },
+      },
+      {
+        name: "held once",
+        reread: async (
+          store: ReturnType<typeof createBackgroundReplayStore>,
+          batch: BackgroundReplayBatch,
+        ) => {
+          expect(
+            await store.completeBatch(batch, {
+              ...applied(batch),
+              report: {
+                ...applied(batch).report,
+                outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+              },
+            }),
+          ).toBe("blocked");
+        },
+      },
+    ] as const;
+
+    // Reserves the first row on a one-row day and leaves its receipt as
+    // `reread` does, with the sweep's cursor on it.
+    const spendDayOn = async (
+      reread: (typeof rereadCases)[number],
+      laterRowsLag: boolean,
+    ) => {
+      const fixed = await fixture(1);
+      const source = {
+        ...fixed.source,
+        currentParserVersion: PARSER_VERSIONS[fixed.source.adapterKey],
+      };
+      if (!laterRowsLag) {
+        await db
+          .update(caseLawDecisions)
+          .set({ parserVersion: source.currentParserVersion + 1 })
+          .where(inArray(caseLawDecisions.id, fixed.ids.slice(1)));
+      }
+      const store = createBackgroundReplayStore({
+        db,
+        now: () => Date.UTC(2026, 9, 1),
+        targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
+      });
+      const reserved = await store.reserveBatch(
+        source,
+        "2026-10-01",
+        verdict(),
+      );
+      if (reserved.type !== "reserved") {
+        throw new TypeError("Expected the day's one charged row");
+      }
+      expect(reserved.batch.decisionId).toBe(fixed.ids[0]);
+      await reread.reread(store, reserved.batch);
+      // The sweep has moved past the row, as a completion moves it.
+      await db
+        .update(databaseBackfillStates)
+        .set({ cursor: reserved.batch.decisionId })
+        .where(
+          eq(
+            databaseBackfillStates.name,
+            `case-law-replay:${source.id}:${source.currentParserVersion}`,
+          ),
+        );
+      return { source, batch: reserved.batch };
+    };
+
+    // Asks the scheduler's allowance probe, then the reservation it answers
+    // for, on the same spent day.
+    const probeAndReserve = async (
+      source: BackgroundReplaySource,
+      versions: SharedTextRuleVersionVector | undefined,
+    ) => {
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: source.adapterKey })
+        .where(eq(caseLawSources.id, source.id));
+      try {
+        const exhausted: string[] = [];
+        const scheduler = createBackgroundReplayStore({
+          db,
+          now: () => Date.UTC(2026, 9, 1),
+          targetSharedTextRuleVersions:
+            versions ?? SHARED_TEXT_RULE_BASELINE_VERSIONS,
+          enrolment: {
+            ...OFF_REPLAY_ENROLMENT_FIXTURE,
+            [source.adapterKey]: {
+              mode: "enrolled",
+              dailyBudget: 1,
+              reviewedDryRun: "fixture",
+            },
+          },
+          onBudgetExhausted: (candidate) => {
+            exhausted.push(candidate.id);
+          },
+        });
+        const chosen = (await scheduler.chooseSource())?.id ?? null;
+        return {
+          chosen,
+          exhausted,
+          reserved: await scheduler.reserveBatch(
+            source,
+            "2026-10-01",
+            verdict(),
+          ),
+        };
+      } finally {
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: `store-${source.id}` })
+          .where(eq(caseLawSources.id, source.id));
+      }
+    };
+
+    for (const reread of rereadCases) {
+      test(`a spent daily budget is not reopened by a row the sweep has passed today: ${reread.name}`, async () => {
+        const { source } = await spendDayOn(reread, true);
+        // Two rows lag past the re-read one, so the sweep's next row needs
+        // a budget the day no longer has.
+        expect(
+          await probeAndReserve(
+            source,
+            "versions" in reread ? reread.versions : undefined,
+          ),
+        ).toEqual({
+          chosen: null,
+          exhausted: [source.id],
+          reserved: { type: "budget-exhausted" },
+        });
+      });
+    }
+
+    for (const reread of [rereadCases[0], rereadCases[3]]) {
+      test(`a spent daily budget admits the row the sweep wraps back to, already charged today: ${reread.name}`, async () => {
+        // No later row lags, so the sweep's next row is the re-read one.
+        const { source, batch } = await spendDayOn(reread, false);
+        const { chosen, exhausted, reserved } = await probeAndReserve(
+          source,
+          undefined,
+        );
+        expect({ chosen, exhausted }).toEqual({
+          chosen: source.id,
+          exhausted: [],
+        });
+        expect(reserved).toMatchObject({
+          type: "reserved",
+          batch: { id: batch.id, claimReadmission: 1 },
+        });
+        expect(
+          await db
+            .select()
+            .from(caseLawReplayDailyRows)
+            .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+        ).toHaveLength(1);
+      });
+    }
+
+    test("a spent daily budget is not reopened behind an earlier day's due reservation the reservation takes first", async () => {
+      const fixed = await fixture(1);
+      const { ids } = fixed;
+      const source = {
+        ...fixed.source,
+        currentParserVersion: PARSER_VERSIONS[fixed.source.adapterKey],
+      };
+      await db
+        .update(caseLawDecisions)
+        .set({ parserVersion: source.currentParserVersion + 1 })
+        .where(eq(caseLawDecisions.id, ids[2]));
+      const store = createBackgroundReplayStore({
+        db,
+        now: () => Date.UTC(2026, 9, 1),
+        targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
+      });
+      const earlier = await store.reserveBatch(source, "2026-09-30", verdict());
+      if (earlier.type !== "reserved") {
+        throw new TypeError("Expected the earlier day's charged row");
+      }
+      expect(earlier.batch.decisionId).toBe(ids[0]);
+      // Backed off past today's first reservation, then due again.
+      const backOff = async (retryAt: Date | null) =>
+        await db
+          .update(caseLawReplayBatches)
+          .set({ retryAt })
+          .where(eq(caseLawReplayBatches.id, earlier.batch.id));
+      await backOff(new Date(Date.UTC(2026, 9, 2)));
+      const today = await store.reserveBatch(source, "2026-10-01", verdict());
+      if (today.type !== "reserved") {
+        throw new TypeError("Expected today's one charged row");
+      }
+      expect(today.batch.decisionId).toBe(ids[1]);
+      await persistParsedFixture(today.batch);
+      expect(await store.completeBatch(today.batch, applied(today.batch))).toBe(
+        "applied",
+      );
+      // Written again by an older parser: the sweep's next row, readmitted
+      // free today were the earlier reservation not due first.
+      await db
+        .update(caseLawDecisions)
+        .set({ parserVersion: 1 })
+        .where(eq(caseLawDecisions.id, today.batch.decisionId));
+      await backOff(null);
+      expect(await probeAndReserve(source, undefined)).toEqual({
+        chosen: null,
+        exhausted: [source.id],
+        reserved: { type: "budget-exhausted" },
+      });
+    });
+
     test("replay progress counts a kept observation on its own, never as a refusal", async () => {
       const { source, ids } = await fixture(1);
       const targetParserVersion = PARSER_VERSIONS[source.adapterKey];

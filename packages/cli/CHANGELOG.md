@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.17.3
+
+### Patch Changes
+
+- Organizations can require two-factor authentication of their members, and an administrator can reset a member's two-factor authentication.
+
 ## 8.17.2
 
 ### Patch Changes

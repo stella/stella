@@ -3,6 +3,7 @@ import {
   PROFESSIONAL_USE_STATUS,
   PROFESSIONAL_USE_TERMS_VERSION,
 } from "@stll/api-contract/professional-use";
+import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import { SSO_ACCESS_STATUS } from "@/api/lib/db/sso-access";
@@ -32,4 +33,5 @@ export const PLAIN_MEMBER_FACTS = {
     acceptedAt: new Date(0),
   },
   ssoAccess: { status: SSO_ACCESS_STATUS.notRequired },
+  twoFactorAccess: { status: TWO_FACTOR_ACCESS_STATUS.notRequired },
 } as const;
