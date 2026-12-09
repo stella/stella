@@ -20,6 +20,11 @@ export default {
           "Full-schema policy introspection: renders the entity feature policies the online cutover installs; reads no rows.",
       },
       {
+        path: "apps/api/src/lib/db/aggregate-lock.ts",
+        reason:
+          "Types the staged claim's row lock, which lives with every other lock owner; the reservations owner passes the table in.",
+      },
+      {
         path: "apps/api/src/handlers/case-law/publisher-removal.ts",
         reason:
           "Reads whether any reservation of a removed decision remains; writes none.",
@@ -31,6 +36,21 @@ export default {
       {
         path: "apps/api/src/handlers/case-law/ingestion/pipeline-canonical.test.ts",
         reason: "Labels reservation writes in a recorded statement sequence.",
+      },
+      {
+        path: "apps/api/src/handlers/case-law/ingestion/batch-concurrency.postgres.test.ts",
+        reason:
+          "Reads which reservations concurrent batches left, to prove none outlives its rows.",
+      },
+      {
+        path: "apps/api/src/handlers/case-law/ingestion/corpus-stage-fences.postgres.test.ts",
+        reason:
+          "Seeds and reads staged reservations to race them against inserts, retries and cleanup, and ages their leases as the test's clock.",
+      },
+      {
+        path: "apps/api/src/handlers/case-law/ingestion/insert-settled-budget.db.test.ts",
+        reason:
+          "Asserts no reservation outlives a settled insert, and lapses the stage's reservations as cleanup would.",
       },
       {
         path: "apps/api/src/handlers/case-law/ingestion/corpus-upload-owner.postgres.test.ts",

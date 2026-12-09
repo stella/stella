@@ -28,8 +28,6 @@ import type { SchedulerTask } from "@/api/lib/scheduler/types";
 export const BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK =
   "caseLaw.backfillRedactionTombstones" as const;
 
-export const REDACTION_TOMBSTONE_BACKFILL_JOB_ID =
-  "caseLaw.backfillRedactionTombstones.v3";
 export const REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS = 30_000;
 // Fifty decisions keep one page, its projection batches included, under the
 // scheduler's default statement ceiling.

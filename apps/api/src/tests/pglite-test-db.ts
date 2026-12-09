@@ -791,6 +791,12 @@ export const ROLE_GRANT_STATEMENTS = [
     GRANT UPDATE (generation, from_generation, flipped_at)
       ON TABLE "corpus_index_jurisdiction_serving" TO stella_ingestion
   `,
+  // Route modes: the operator command writes one once (erase-only is
+  // final); a row is deleted only with its generation.
+  `
+    GRANT SELECT, INSERT ON TABLE "corpus_index_generation_route_modes"
+    TO stella_ingestion
+  `,
   // The withdrawal trail is append-only: ingestion records, the app reads.
   `
     GRANT SELECT, INSERT ON TABLE "corpus_index_group_withdrawals"

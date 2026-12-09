@@ -84,6 +84,7 @@
       },
       "publicNetworking": false,
       "variables": {
+        "CONTENT_ENCRYPTION_KEY": "${{api.CONTENT_ENCRYPTION_KEY}}",
         "DATABASE_URL": "${{Postgres.DATABASE_URL}}",
         "DB_LOAD_GATE_EBS_SIGNAL": "disabled",
         "GOTENBERG_PASSWORD": "${{gotenberg.GOTENBERG_API_BASIC_AUTH_PASSWORD}}",
@@ -106,7 +107,9 @@
       "publicNetworking": true,
       "variables": {
         "PUBLIC_API_URL": "https://${{api.RAILWAY_PUBLIC_DOMAIN}}",
-        "PUBLIC_APP_URL": "https://${{web.RAILWAY_PUBLIC_DOMAIN}}"
+        "PUBLIC_APP_URL": "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+        "S3_BUCKET": "${{stella-files.BUCKET}}",
+        "S3_ENDPOINT": "${{stella-files.ENDPOINT}}"
       }
     },
     "gotenberg": {

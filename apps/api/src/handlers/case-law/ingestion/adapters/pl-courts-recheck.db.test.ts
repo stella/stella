@@ -28,8 +28,6 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCoverageSlices,
   caseLawDecisions,
@@ -56,6 +54,7 @@ import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -93,10 +92,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 let fake: FakeS3;
 
-const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the pipeline expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+const scopedDb = autocommitScopedDb(() => db);
 
 const originalFetch = globalThis.fetch;
 

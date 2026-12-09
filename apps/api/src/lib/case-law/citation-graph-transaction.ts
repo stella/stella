@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] walks queue for the graph and exclusive writers are typed; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] graph admission may take earlier-ranked locks before the gate; extracted citations are unchanged.
 import { panic } from "better-result";
 import type { SQL } from "drizzle-orm";
 
@@ -146,6 +146,27 @@ export const runExclusiveCitationGraphTransaction = async <
 ): Promise<T> =>
   await transact(async (tx) => {
     refuseUpgrade(tx);
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    return await run(brand(tx, "exclusive"));
+  });
+
+/**
+ * `runExclusiveCitationGraphTransaction` for work that first takes locks
+ * ranked before the graph (`CASE_LAW_CORPUS_LOCK_ORDER`): `before` runs in
+ * the same transaction ahead of the gate and may take only those, so the
+ * transaction does not hold the graph while it waits for them.
+ */
+export const runExclusiveCitationGraphTransactionAfter = async <
+  TTx extends CitationGraphExecutor,
+  T,
+>(
+  transact: GraphTransactionRunner<TTx>,
+  before: (tx: TTx) => Promise<void>,
+  run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
+): Promise<T> =>
+  await transact(async (tx) => {
+    refuseUpgrade(tx);
+    await before(tx);
     await lockCitationGraphGate({ tx, mode: "exclusive" });
     return await run(brand(tx, "exclusive"));
   });

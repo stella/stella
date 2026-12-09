@@ -14,7 +14,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisionJudges,
   caseLawDecisions,
@@ -29,6 +28,7 @@ import type { RelinkUnmatchedDecisionJudgesPage } from "@/api/handlers/case-law/
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { autocommitTransaction } from "@/api/tests/helpers/autocommit-scoped-db";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -51,10 +51,7 @@ const LATE_ARRIVAL = "Radomír Čapek";
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 
-// The pglite handle stands in for a transaction, matching the pattern the
-// other case-law database tests use for their fakes.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
-const asTx = () => db as unknown as Transaction;
+const asTx = () => autocommitTransaction(db);
 
 const insertJudge = async (
   fullName: string,

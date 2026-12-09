@@ -9,13 +9,19 @@ import {
   test,
 } from "bun:test";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { registerSandboxTestHygiene } from "@/api/handlers/chat/tools/execute/sandbox/sandbox-test-hygiene";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
-import { createFeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
 import {
@@ -35,6 +41,8 @@ import {
   chatScriptCallCatalog,
   chatScriptReadToolNames,
   createChatCodeModeSurface,
+  refuseSecretScriptParameter,
+  scriptEligibleReadToolNames,
 } from "./chat-code-mode";
 import { CHAT_READ_SCRIPT_POLICY } from "./chat-read-script-policy";
 import { classifyScriptName } from "./script-call-guide";
@@ -632,4 +640,86 @@ describe("the chat read script policy", () => {
       }
     },
   );
+});
+
+describe("secret-shaped script read parameters", () => {
+  test("a search's continuation cursor passes and a credential-shaped input stops the build", () => {
+    expect(() =>
+      refuseSecretScriptParameter({
+        toolName: "search_case_law",
+        paramName: "continuation_token",
+        paramPath: ["continuation_token"],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      refuseSecretScriptParameter({
+        toolName: "search_case_law",
+        paramName: "api_key",
+        paramPath: ["filters", "api_key"],
+      }),
+    ).toThrow("filters.api_key");
+  });
+
+  test("no read an enrolled organization can reach takes a credential-shaped input", () => {
+    const organizationId = toSafeId<"organization">(
+      "11111111-1111-4111-8111-111111111111",
+    );
+    const userId = toSafeId<"user">("22222222-2222-4222-8222-222222222222");
+    const featureAccessContext = {
+      organizationId,
+      userId,
+      featureAccessSnapshot: createFeatureAccessSnapshot({
+        organizationId,
+        userId,
+        decisions: new Map(
+          Object.keys(FEATURE_REGISTRY).map((featureId) => [
+            featureId,
+            decideFeatureAccess({
+              registry: FEATURE_REGISTRY,
+              featureId,
+              organizationId,
+              userId,
+              membership: true,
+              deploymentEnabled: true,
+              user: { email: "member@example.test", emailVerified: true },
+              enrolments: Object.keys(FEATURE_REGISTRY).map((id) => ({
+                featureId: id,
+                organizationId,
+                userId,
+              })),
+              grants: Object.fromEntries(
+                Object.keys(FEATURE_REGISTRY).map((id) => [
+                  id,
+                  [{ type: "organization" as const, organizationId }],
+                ]),
+              ),
+            }),
+          ]),
+        ),
+      }),
+    };
+    // Every feature on reaches every script read, gated ones included.
+    expect(
+      chatScriptReadToolNames(featureAccessContext).toSorted(compareCodeUnit),
+    ).toEqual(scriptEligibleReadToolNames().toSorted(compareCodeUnit));
+    // The scan runs while the surface builds; a refused input panics here.
+    const surface = createChatCodeModeSurface({
+      featureAccessContext,
+      concurrencyKey: "secret-parameter-scan",
+      documentedReads: [],
+      runReadTool: async () => Result.ok({}),
+    });
+    expect(surface.tool.name).toBe("execute_typescript");
+  });
+
+  test("building the read catalog logs no secret-parameter warning", () => {
+    const warnings = spyOn(console, "warn");
+    try {
+      const codeMode = buildChatCodeMode(buildProps(selectScopedDb([])));
+      expect(codeMode.tool.name).toBe("execute_typescript");
+      expect(warnings).not.toHaveBeenCalled();
+    } finally {
+      warnings.mockRestore();
+    }
+  });
 });

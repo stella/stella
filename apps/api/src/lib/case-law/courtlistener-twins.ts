@@ -7,11 +7,16 @@
  * share all three on order-list and table pages, and one case can carry
  * several orders under one name and citation. A merge of long opinions
  * therefore rests on the text: the shorter copy's 5-word shingles must be
- * contained in the longer one, judged on a lower confidence bound of the
- * MinHash estimate. Orders too short to shingle carry no textual evidence, so
+ * contained in the longer one. The MinHash estimate only screens pairs; the
+ * verdict counts the shingles themselves, which the caller supplies for the
+ * screened pairs as `TwinShingles` built here from each cluster's text, so
+ * sampling noise neither refuses a copy nor admits a distinct opinion.
+ * Orders too short to shingle carry no textual evidence, so
  * they match only on equal text, equal date, both caption sides and two
- * different publishers. Every refusal is typed so an audit can count each
- * class.
+ * different publishers. Either way each text must name a distinctive party
+ * of its own caption: a text naming none (an order formula, an order list)
+ * is shared by every case on its page and cannot prove which case it is.
+ * Every refusal is typed so an audit can count each class.
  *
  * Only this module creates a `ProvenTwinGroup`; code that retires decisions
  * takes that type, so a merge can never come from an unproven pairing.
@@ -20,6 +25,7 @@
 import { panic } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
+import { sha256Hex } from "@stll/sha256/bun";
 import { foldSearchMatchText } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
 
@@ -27,11 +33,12 @@ import {
   estimateSimilarity,
   minHashSeeds,
   minHashSketch,
+  shingleTexts,
   SIGNATURE_LENGTH,
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 1;
+export const TWIN_DETECTOR_VERSION = 2;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -42,11 +49,18 @@ export const TWIN_THRESHOLDS = {
   /** Same publisher: only near-identical text can be a second cluster. */
   sameSourceContainment: 0.95,
   /**
-   * Containment is judged on the Wilson lower bound of the MinHash Jaccard
-   * estimate at this many standard errors, so sampling noise in 128 slots
-   * cannot lift a pair of distinct opinions over the threshold.
+   * The reported lower bound of the MinHash containment estimate, at this
+   * many standard errors. It no longer decides: 128 slots put copies with a
+   * true containment of 0.92 to 0.95 under 0.9 and could lift a distinct
+   * opinion over it, so the verdict counts shingles instead.
    */
   containmentConfidenceZ: 2,
+  /**
+   * The MinHash point estimate a pair needs before its shingles are counted.
+   * Below it the copies are far from the threshold, so the pair is refused
+   * without reading the text.
+   */
+  exactScreen: 0.8,
   /** Shorter over longer shingle count; below it the copies are not one text. */
   lengthRatio: 0.5,
   /** Per caption side: shared tokens over the smaller side's tokens. */
@@ -62,9 +76,88 @@ export const TWIN_THRESHOLDS = {
 } as const;
 
 export type TwinTextFingerprint =
-  | { kind: "long"; signature: Uint32Array; shingleCount: number }
+  | {
+      kind: "long";
+      signature: Uint32Array;
+      shingleCount: number;
+      /** SHA-256 of the folded word sequence: names exactly one text. */
+      textDigest: string;
+    }
   /** Below the shingle minimum (orders): compared as folded text. */
   | { kind: "short"; folded: string };
+
+/**
+ * The exact 5-word shingles of one cluster's text, built only by
+ * `twinShingles` with the fingerprint's own tokenization. The class is not
+ * exported as a value, so a caller supplies text, never a containment.
+ */
+class TwinShingles {
+  /** The shingles themselves, not hashes: a hash collision would count as shared text. */
+  readonly #shingles: ReadonlySet<string>;
+  /** Digest of the same text, so a pair can prove it is that cluster's. */
+  readonly #textDigest: string;
+  /** The text's words in caption-token form, to see whether it names its case. */
+  readonly #words: ReadonlySet<string>;
+
+  constructor(
+    shingles: ReadonlySet<string>,
+    textDigest: string,
+    words: ReadonlySet<string>,
+  ) {
+    this.#shingles = shingles;
+    this.#textDigest = textDigest;
+    this.#words = words;
+    Object.freeze(this);
+  }
+
+  /** True only for a real instance: a look-alike object has no private state. */
+  static isGenuine(value: unknown): value is TwinShingles {
+    return typeof value === "object" && value !== null && #shingles in value;
+  }
+
+  get size(): number {
+    return this.#shingles.size;
+  }
+
+  /** True only for the very text `fingerprint` was built from. */
+  belongsTo(fingerprint: LongText): boolean {
+    return this.#textDigest === fingerprint.textDigest;
+  }
+
+  /** True when the text names a distinctive party of `caption`. */
+  namesPartyOf(caption: Caption | null): boolean {
+    return namesItsCase(caption, this.#words);
+  }
+
+  /** Share of this set's shingles found in `other`. */
+  containedIn(other: TwinShingles): number {
+    let shared = 0;
+    for (const shingle of this.#shingles) {
+      if (other.#shingles.has(shingle)) {
+        shared += 1;
+      }
+    }
+    return this.#shingles.size === 0 ? 0 : shared / this.#shingles.size;
+  }
+}
+
+export type { TwinShingles };
+
+/** The shingles of `text`, or null when it is too short to shingle. */
+export const twinShingles = (text: string): TwinShingles | null => {
+  const shingles = shingleTexts(text);
+  if (shingles === null) {
+    return null;
+  }
+  const words = foldedWords(text);
+  return new TwinShingles(shingles, textDigestOf(words), nameForms(words));
+};
+
+/**
+ * The caller's source of exact shingles: the same text the cluster's
+ * fingerprint was built from, or null when that text is unavailable.
+ */
+export type TwinShinglesOf = (cluster: TwinClusterInput) => TwinShingles | null;
 
 export type TwinClusterInput = {
   clusterId: string;
@@ -93,6 +186,12 @@ const TWIN_REFUSALS = [
   "short-text-differs",
   "lopsided-length",
   "distinct-text",
+  /** The caller had no text for a screened pair: nothing proves the merge. */
+  "text-unavailable",
+  /** The shingles supplied are not those of the fingerprinted text. */
+  "text-mismatch",
+  /** A text that names no party of its caption cannot prove its case. */
+  "text-names-no-party",
 ] as const;
 
 type TwinRefusal = (typeof TWIN_REFUSALS)[number];
@@ -100,8 +199,10 @@ type TwinRefusal = (typeof TWIN_REFUSALS)[number];
 type TwinEvidence = {
   /** MinHash point estimate of the shorter copy's containment. */
   readonly containment: number | null;
-  /** The bound the verdict used (see `containmentConfidenceZ`). */
+  /** The estimate's lower bound (see `containmentConfidenceZ`), reported only. */
   readonly containmentLowerBound: number | null;
+  /** The counted containment the verdict used, for pairs past `exactScreen`. */
+  readonly containmentExact: number | null;
   readonly dateGapDays: number | null;
   readonly lengthRatio: number | null;
   readonly nameOverlap: number | null;
@@ -211,11 +312,17 @@ const WORD_RE = /[\p{L}\p{N}]+/gu;
 const foldedWords = (text: string): string[] =>
   Array.from(foldSearchMatchText(text).matchAll(WORD_RE), ([word]) => word);
 
+const textDigestOf = (words: readonly string[]): string =>
+  sha256Hex(words.join(" "));
+
+const TEXT_DIGEST = /^[\da-f]{64}$/u;
+
 export const twinTextFingerprint = (text: string): TwinTextFingerprint => {
   const sketch = minHashSketch(text, SEEDS);
+  const words = foldedWords(text);
   return sketch === null
-    ? { kind: "short", folded: foldedWords(text).join(" ") }
-    : { kind: "long", ...sketch };
+    ? { kind: "short", folded: words.join(" ") }
+    : { kind: "long", ...sketch, textDigest: textDigestOf(words) };
 };
 
 /** Words that differ between publishers' captions of one case. */
@@ -293,6 +400,84 @@ const captionTokens = (words: readonly string[]): Set<string> =>
       .map((word) => NAME_ABBREVIATIONS.get(word) ?? word)
       .filter((word) => !NAME_NOISE.has(word) && !CAPTION_SIDES.has(word)),
   );
+
+/** Parties so common that a text naming them does not name its case. */
+const GENERIC_PARTIES = new Set([
+  "adoption",
+  "america",
+  "appeal",
+  "appeals",
+  "application",
+  "child",
+  "children",
+  "circuit",
+  "city",
+  "court",
+  "courts",
+  "custody",
+  "guardianship",
+  "interest",
+  "juvenile",
+  "marriage",
+  "minor",
+  "minors",
+  "motion",
+  "petition",
+  "petitions",
+  "relator",
+  "republic",
+  "superior",
+  "supreme",
+  "territory",
+  "welfare",
+  "cnty",
+  "commn",
+  "commonwealth",
+  "commr",
+  "corp",
+  "county",
+  "dept",
+  "dist",
+  "doe",
+  "estate",
+  "govt",
+  "inc",
+  "ins",
+  "llc",
+  "llp",
+  "ltd",
+  "matter",
+  "parte",
+  "people",
+  "state",
+  "states",
+  "town",
+  "township",
+  "united",
+  "unknown",
+  "village",
+]);
+
+/** Caption words that can tell one case from the others on its page. */
+const distinctiveWords = (caption: Caption): string[] =>
+  [...caption.tokens].filter(
+    (word) => word.length >= 3 && !GENERIC_PARTIES.has(word),
+  );
+
+/** Text words in the caption tokens' own form. */
+const nameForms = (words: Iterable<string>): Set<string> =>
+  new Set(Array.from(words, (word) => NAME_ABBREVIATIONS.get(word) ?? word));
+
+/**
+ * Whether a text names a party of its caption. An order formula or an
+ * order list names none, so it is shared by every case on its page and
+ * cannot prove which case a copy is.
+ */
+const namesItsCase = (
+  caption: Caption | null,
+  words: ReadonlySet<string>,
+): boolean =>
+  caption !== null && distinctiveWords(caption).some((word) => words.has(word));
 
 const captionOf = (name: string | null): Caption | null => {
   if (name === null) {
@@ -448,7 +633,8 @@ const prepare = (input: TwinClusterInput): Prepared => {
     text.kind === "long" &&
     (text.signature.length !== SIGNATURE_LENGTH ||
       !Number.isSafeInteger(text.shingleCount) ||
-      text.shingleCount < 1)
+      text.shingleCount < 1 ||
+      !TEXT_DIGEST.test(text.textDigest))
   ) {
     panic(
       `Cluster ${input.clusterId} has a malformed text fingerprint; rebuild it with twinTextFingerprint`,
@@ -461,13 +647,18 @@ const prepare = (input: TwinClusterInput): Prepared => {
   };
 };
 
-const comparePrepared = (left: Prepared, right: Prepared): TwinPairVerdict => {
+const comparePrepared = (
+  left: Prepared,
+  right: Prepared,
+  shinglesOf: TwinShinglesOf,
+): TwinPairVerdict => {
   const sameSource = sharesPublisher(
     left.input.publisherSource,
     right.input.publisherSource,
   );
   const base: TwinEvidence = {
     containment: null,
+    containmentExact: null,
     containmentLowerBound: null,
     dateGapDays:
       left.day === null || right.day === null
@@ -516,13 +707,39 @@ const comparePrepared = (left: Prepared, right: Prepared): TwinPairVerdict => {
     }
     const equal =
       a.folded.length > 0 && a.folded === b.folded && base.dateGapDays === 0;
-    return equal
+    if (!equal) {
+      return refuse("short-text-differs");
+    }
+    const named = (side: Prepared, folded: string): boolean =>
+      namesItsCase(side.caption, nameForms(folded.split(" ")));
+    return named(left, a.folded) && named(right, b.folded)
       ? { evidence: base, kind: "twin" }
-      : refuse("short-text-differs");
+      : refuse("text-names-no-party");
   }
   if (a.kind !== "long" || b.kind !== "long") {
     return refuse("mixed-length-class");
   }
+  return longTextVerdict(
+    { prepared: left, text: a },
+    { prepared: right, text: b },
+    base,
+    shinglesOf,
+  );
+};
+
+/** Two long copies past every metadata rule: screened by MinHash, decided on counted shingles. */
+const longTextVerdict = (
+  left: { prepared: Prepared; text: LongText },
+  right: { prepared: Prepared; text: LongText },
+  base: TwinEvidence,
+  shinglesOf: TwinShinglesOf,
+): TwinPairVerdict => {
+  const a = left.text;
+  const b = right.text;
+  const refuse = (
+    reason: TwinRefusal,
+    evidence: TwinEvidence,
+  ): TwinPairVerdict => ({ evidence, kind: "refused", reason });
   const jaccard = estimateSimilarity(a.signature, b.signature);
   const measured: TwinEvidence = {
     ...base,
@@ -543,20 +760,57 @@ const comparePrepared = (left: Prepared, right: Prepared): TwinPairVerdict => {
   if (!((measured.lengthRatio ?? 0) >= TWIN_THRESHOLDS.lengthRatio)) {
     return refuse("lopsided-length", measured);
   }
-  const required = sameSource
-    ? TWIN_THRESHOLDS.sameSourceContainment
-    : TWIN_THRESHOLDS.containment;
-  if (!((measured.containmentLowerBound ?? 0) >= required)) {
+  if (!((measured.containment ?? 0) >= TWIN_THRESHOLDS.exactScreen)) {
     return refuse("distinct-text", measured);
   }
-  return { evidence: measured, kind: "twin" };
+  const leftShingles = shinglesOf(left.prepared.input);
+  const rightShingles = shinglesOf(right.prepared.input);
+  if (leftShingles === null || rightShingles === null) {
+    return refuse("text-unavailable", measured);
+  }
+  if (
+    !TwinShingles.isGenuine(leftShingles) ||
+    !TwinShingles.isGenuine(rightShingles) ||
+    !leftShingles.belongsTo(a) ||
+    !rightShingles.belongsTo(b)
+  ) {
+    return refuse("text-mismatch", measured);
+  }
+  const [smaller, larger] =
+    leftShingles.size <= rightShingles.size
+      ? [leftShingles, rightShingles]
+      : [rightShingles, leftShingles];
+  // The verdict reads only the counted sets, never the fingerprint's own counts.
+  const counted: TwinEvidence = {
+    ...measured,
+    containmentExact: smaller.containedIn(larger),
+    lengthRatio: larger.size === 0 ? 0 : smaller.size / larger.size,
+  };
+  if (!((counted.lengthRatio ?? 0) >= TWIN_THRESHOLDS.lengthRatio)) {
+    return refuse("lopsided-length", counted);
+  }
+  const required = base.sameSource
+    ? TWIN_THRESHOLDS.sameSourceContainment
+    : TWIN_THRESHOLDS.containment;
+  if (!((counted.containmentExact ?? 0) >= required)) {
+    return refuse("distinct-text", counted);
+  }
+  if (
+    !leftShingles.namesPartyOf(left.prepared.caption) ||
+    !rightShingles.namesPartyOf(right.prepared.caption)
+  ) {
+    return refuse("text-names-no-party", counted);
+  }
+  return { evidence: counted, kind: "twin" };
 };
 
 /** The verdict for one candidate pair (the order of the two is irrelevant). */
 export const compareTwinCandidates = (
   left: TwinClusterInput,
   right: TwinClusterInput,
-): TwinPairVerdict => comparePrepared(prepare(left), prepare(right));
+  shinglesOf: TwinShinglesOf,
+): TwinPairVerdict =>
+  comparePrepared(prepare(left), prepare(right), shinglesOf);
 
 const compareClusterIds = (left: string, right: string): number =>
   left.length - right.length || compareCodeUnit(left, right);
@@ -592,6 +846,23 @@ const pairKey = (left: string, right: string): string =>
   orderedPair(left, right).join("\u0000");
 
 /**
+ * Shingle sets kept for one block (at most `maxBlockSize` clusters) or one
+ * group: each cluster's text is shingled once per scope, and the memory goes
+ * with the scope.
+ */
+const scopedShingles = (source: TwinShinglesOf): TwinShinglesOf => {
+  const built = new Map<string, TwinShingles | null>();
+  return (cluster) => {
+    if (built.has(cluster.clusterId)) {
+      return built.get(cluster.clusterId) ?? null;
+    }
+    const shingles = source(cluster);
+    built.set(cluster.clusterId, shingles);
+    return shingles;
+  };
+};
+
+/**
  * Twin groups of one edition. Candidates are clusters of one court family
  * sharing a citation; a group is accepted only when every pair in it is a
  * twin, so A~B and B~C never merge an unrelated A and C. The result depends
@@ -599,6 +870,7 @@ const pairKey = (left: string, right: string): string =>
  */
 export const detectCourtListenerTwins = (
   clusters: readonly TwinClusterInput[],
+  source: TwinShinglesOf,
 ): TwinDetection => {
   const byId = new Map<string, Prepared>();
   for (const cluster of clusters) {
@@ -644,6 +916,7 @@ export const detectCourtListenerTwins = (
       refusedBlocks.push({ citationKey, courtFamily, size: members.length });
       continue;
     }
+    const shinglesOf = scopedShingles(source);
     for (let leftIndex = 0; leftIndex < members.length; leftIndex++) {
       for (
         let rightIndex = leftIndex + 1;
@@ -661,6 +934,7 @@ export const detectCourtListenerTwins = (
         const verdict = comparePrepared(
           preparedOf(leftId),
           preparedOf(rightId),
+          shinglesOf,
         );
         verdicts.set(key, verdict);
         if (verdict.kind === "refused") {
@@ -704,6 +978,7 @@ export const detectCourtListenerTwins = (
       continue;
     }
     const pairs: TwinPair[] = [];
+    const shinglesOf = scopedShingles(source);
     for (let leftIndex = 0; leftIndex < ids.length; leftIndex++) {
       for (
         let rightIndex = leftIndex + 1;
@@ -716,7 +991,7 @@ export const detectCourtListenerTwins = (
         // their pair was never a candidate: compare it now.
         const verdict =
           verdicts.get(pairKey(left, right)) ??
-          comparePrepared(preparedOf(left), preparedOf(right));
+          comparePrepared(preparedOf(left), preparedOf(right), shinglesOf);
         if (verdict.kind === "twin") {
           pairs.push({ evidence: verdict.evidence, left, right });
         }

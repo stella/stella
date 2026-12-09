@@ -38,6 +38,7 @@ import type {
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
 import type {
+  caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawFailureEvidenceRetryRecords,
   caseLawHeldDecisionAttachments,
@@ -49,6 +50,7 @@ import type {
 import {
   billingArrangements,
   billingCodes,
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawDecisionIdentifiers,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
@@ -323,23 +325,60 @@ export const pendingRowPickSql = ({
  * the mark.
  * With `skipLocked`, a row a writer holds is passed over and the repair
  * comes back for it; without it, the pick waits for that row.
+ *
+ * The page is chosen first, without a lock (`aliasedDecisionRetirementPageSql`):
+ * each alias's decision is read in a limited subquery of its own, which is
+ * never merged into the join, so a decision is only ever reached by primary
+ * key from its alias, never walked in key order. Only the chosen rows are
+ * then locked (`aliasedDecisionRetirementLockSql`), after their sort, so no
+ * more than `$1` decisions are held and they are taken in key order.
  */
-export const aliasedDecisionRetirementPickSql = ({
-  after,
-  skipLocked,
-}: {
+export const aliasedDecisionRetirementPickSql = (form: {
   after: boolean;
   skipLocked: boolean;
 }): string =>
+  `WITH chosen AS MATERIALIZED (
+       ${aliasedDecisionRetirementPageSql(form)}
+     )
+     ${aliasedDecisionRetirementLockSql(form)}`;
+
+/**
+ * The pick's page, unlocked: up to `$1` owed decisions in the alias key order
+ * after `$2`, whether or not a writer holds them, so a caller can walk past a
+ * page whose rows are all held.
+ */
+export const aliasedDecisionRetirementPageSql = ({
+  after,
+}: {
+  after: boolean;
+}): string =>
+  `SELECT alias.retired_decision_id AS id
+         FROM public.case_law_decision_aliases AS alias
+        CROSS JOIN LATERAL (
+          SELECT 1
+            FROM public.case_law_decisions AS owed
+           WHERE owed.id = alias.retired_decision_id
+             AND owed.retired_at IS NULL
+           LIMIT 1
+        ) AS owed_row${after ? "\n        WHERE alias.retired_decision_id > $2::uuid" : ""}
+        ORDER BY alias.retired_decision_id
+        LIMIT $1`;
+
+/** The pick's locks, over the page a `chosen` relation holds. */
+export const aliasedDecisionRetirementLockSql = ({
+  skipLocked,
+}: {
+  skipLocked: boolean;
+}): string =>
   `SELECT decision.id, alias.created_at
-      FROM public.case_law_decisions AS decision
-      JOIN public.case_law_decision_aliases AS alias
-        ON alias.retired_decision_id = decision.id
-     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
-     ORDER BY alias.retired_decision_id
-     LIMIT $1
-       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
-       FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
+       FROM public.case_law_decisions AS decision
+       JOIN public.case_law_decision_aliases AS alias
+         ON alias.retired_decision_id = decision.id
+      WHERE decision.id = ANY (ARRAY(SELECT chosen.id FROM chosen))
+        AND decision.retired_at IS NULL
+      ORDER BY alias.retired_decision_id
+        FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
+        FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
 
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
@@ -3104,6 +3143,109 @@ export const lockCaseLawCitationHostReopen = async ({
     `),
   ).at(0);
 
+/**
+ * The case-law corpus write locks, in the one order every transaction takes
+ * them: the object-store addresses of a staged upload (`corpusAddress` keys),
+ * the citation graph gate, decision rows, then upload reservations.
+ *
+ * A stage reserves under its addresses before the graph, so it never holds
+ * the graph while it waits for a cleanup deleting those addresses, and under
+ * the graph before it reads which decisions have rows, so a row insert in
+ * flight (every one runs admitted to the graph) is committed before it looks.
+ * Cleanup takes the addresses before the decision rows it checks.
+ *
+ * The owners of the first three record them per transaction and refuse to
+ * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
+ * the gate in a mode it is already held in, or taking a lock without
+ * waiting, is no wait. A savepoint is its own transaction object here, so a
+ * lock its parent holds is not seen from it.
+ *
+ * Reservations are written only by their owner module, each after its
+ * decision rows, with one exception: a new row's insert takes its
+ * decision's staged reservations first (its claim, which never waits, then
+ * a release of any other still active), so no row commits beside an active
+ * staged reservation. Both match only a decision with no committed row,
+ * which no holder of decision rows can be waiting to change.
+ */
+const CASE_LAW_CORPUS_LOCK_ORDER = [
+  "corpusAddress",
+  "citationGraph",
+  "decisionRows",
+  "uploadIntents",
+] as const;
+
+type CaseLawCorpusLockStep = (typeof CASE_LAW_CORPUS_LOCK_ORDER)[number];
+
+type CaseLawCorpusLockState = {
+  steps: Set<CaseLawCorpusLockStep>;
+  /** The strongest mode the gate is held in, if it is. */
+  graphMode: "shared" | "exclusive" | null;
+};
+
+const caseLawCorpusLockStates = new WeakMap<object, CaseLawCorpusLockState>();
+
+type CaseLawCorpusLockRequest =
+  | { step: Exclude<CaseLawCorpusLockStep, "citationGraph"> }
+  | { step: "citationGraph"; mode: "shared" | "exclusive" };
+
+const caseLawCorpusLockState = (tx: object): CaseLawCorpusLockState => {
+  const state = caseLawCorpusLockStates.get(tx) ?? {
+    steps: new Set(),
+    graphMode: null,
+  };
+  caseLawCorpusLockStates.set(tx, state);
+  return state;
+};
+
+/** Refuse a request that would wait for a step ranked before a held one. */
+const checkCaseLawCorpusLockStep = (
+  tx: object,
+  request: CaseLawCorpusLockRequest,
+): void => {
+  const state = caseLawCorpusLockState(tx);
+  const { step } = request;
+  // The gate is one lock: asking again in a mode it is held in is no wait,
+  // but upgrading shared to exclusive waits for every other holder. The
+  // other steps lock sets of keys or rows, so another call may wait.
+  const reentry =
+    request.step === "citationGraph" &&
+    (state.graphMode === "exclusive" ||
+      (state.graphMode === "shared" && request.mode === "shared"));
+  if (reentry) {
+    return;
+  }
+  const rank = CASE_LAW_CORPUS_LOCK_ORDER.indexOf(step);
+  const later = CASE_LAW_CORPUS_LOCK_ORDER.find(
+    (heldStep, heldRank) => heldRank > rank && state.steps.has(heldStep),
+  );
+  if (later !== undefined) {
+    panic(`Take the ${step} lock before the ${later} lock`);
+  }
+};
+
+/** Record a step as held, for the requests after it. */
+const recordCaseLawCorpusLockStep = (
+  tx: object,
+  request: CaseLawCorpusLockRequest,
+): void => {
+  const state = caseLawCorpusLockState(tx);
+  state.steps.add(request.step);
+  if (request.step === "citationGraph" && state.graphMode !== "exclusive") {
+    state.graphMode = request.mode;
+  }
+};
+
+const enterCaseLawCorpusLockStep = (
+  tx: object,
+  request: CaseLawCorpusLockRequest,
+  wait: "block" | "nowait",
+): void => {
+  if (wait === "block") {
+    checkCaseLawCorpusLockStep(tx, request);
+  }
+  recordCaseLawCorpusLockStep(tx, request);
+};
+
 /** Lock decision rows in stable order before reading mutation preconditions. */
 export const lockCaseLawDecisionRows = async ({
   tx,
@@ -3115,6 +3257,7 @@ export const lockCaseLawDecisionRows = async ({
   if (decisionIds.length === 0) {
     return;
   }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   await tx.execute(sql`
     SELECT id FROM case_law_decisions
     WHERE id IN (${sql.join(
@@ -3127,6 +3270,46 @@ export const lockCaseLawDecisionRows = async ({
   // A removal source asked for after this would invert the source order.
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
+
+/**
+ * Lock a staged upload reservation for the insert that claims it, while it is
+ * still active and names exactly these addresses. The cleanup worker claims
+ * with `SKIP LOCKED`, so it cannot reclaim the pack before that insert
+ * commits; false when the reservation already lapsed to cleanup, or when
+ * cleanup holds it to lapse it now. Never waits: this is the reservation
+ * lock taken before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
+ */
+export const lockActiveCaseLawCorpusUploadIntent = async ({
+  tx,
+  intents,
+  intentId,
+  decisionId,
+  keys,
+}: {
+  tx: Pick<Transaction, "select">;
+  /** The reservation table, passed in like the other case-law tables locked here. */
+  intents: typeof caseLawCorpusUploadIntents;
+  intentId: SafeId<"caseLawCorpusUploadIntent">;
+  decisionId: SafeId<"caseLawDecision">;
+  keys: { textKey: string; sectionsKey: string; astKey: string };
+}): Promise<boolean> =>
+  (
+    await tx
+      .select({ id: intents.id })
+      .from(intents)
+      .where(
+        and(
+          eq(intents.id, intentId),
+          eq(intents.decisionId, decisionId),
+          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+          eq(intents.textS3Key, keys.textKey),
+          eq(intents.normalizedS3Key, keys.sectionsKey),
+          eq(intents.astS3Key, keys.astKey),
+        ),
+      )
+      .for("update", { skipLocked: true })
+      .limit(1)
+  ).length > 0;
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a
@@ -3529,6 +3712,9 @@ export const lockUnredactedCitingDecisions = async ({
   if (decisionIds.length === 0) {
     return new Set();
   }
+  if (lock) {
+    enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
+  }
   const rows = executedRows(
     await tx.execute(sql`
       SELECT id::text AS id FROM case_law_decisions
@@ -3550,6 +3736,7 @@ export const withDecisionCitationStatsLocks = async ({
   tx,
   decisionIds,
 }: DecisionCitationStatsLocksOptions) => {
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   await tx.execute(sql`
     SELECT id FROM case_law_decisions
     WHERE id IN (${sql.join(
@@ -4817,6 +5004,11 @@ export const CASE_LAW_LOCK_NAMESPACE = {
   citationAuthority: 4,
   /** The deferred document fetch of one decision. */
   documentFetch: 5,
+  /**
+   * One object-store address of a staged corpus upload: its pack, or each of
+   * its standalone objects. First in `CASE_LAW_CORPUS_LOCK_ORDER`.
+   */
+  corpusAddress: 6,
 } as const;
 
 type CaseLawLockNamespace = keyof typeof CASE_LAW_LOCK_NAMESPACE;
@@ -4841,6 +5033,7 @@ export const lockCitationGraphGate = async ({
   tx: ExecuteTransaction;
   mode: "shared" | "exclusive";
 }): Promise<void> => {
+  enterCaseLawCorpusLockStep(tx, { step: "citationGraph", mode }, "block");
   await tx.execute(
     mode === "shared"
       ? sql`SELECT pg_advisory_xact_lock_shared(${CITATION_GRAPH_GATE})`
@@ -4857,7 +5050,15 @@ export const tryLockCitationGraphGate = async (
       sql`SELECT pg_try_advisory_xact_lock(${CITATION_GRAPH_GATE}) AS locked`,
     ),
   ).at(0);
-  return isRecord(row) && row["locked"] === true;
+  const locked = isRecord(row) && row["locked"] === true;
+  if (locked) {
+    enterCaseLawCorpusLockStep(
+      tx,
+      { step: "citationGraph", mode: "exclusive" },
+      "nowait",
+    );
+  }
+  return locked;
 };
 
 /**
@@ -4875,6 +5076,10 @@ export const lockCitationGraphGateWithin = async ({
   tx: { execute: (statement: SQL) => Promise<unknown> };
   waitMs: number;
 }): Promise<boolean> => {
+  // It waits, if only for `waitMs`: ordered like the blocking gate, and held
+  // only once admitted, since a declined wait leaves the transaction usable.
+  const request = { step: "citationGraph", mode: "exclusive" } as const;
+  checkCaseLawCorpusLockStep(tx, request);
   const admitted = await withExecutorSavepoint(tx, async () => {
     await setSharedLockTimeout(tx, waitMs);
     const locked = await Result.tryPromise({
@@ -4895,6 +5100,9 @@ export const lockCitationGraphGateWithin = async ({
     // The database's own error, so a caller's retry rules read its code.
     return abortTransaction(admitted.error.cause);
   }
+  if (admitted.value) {
+    recordCaseLawCorpusLockStep(tx, request);
+  }
   return admitted.value;
 };
 
@@ -4914,6 +5122,9 @@ export const lockCaseLawKeys = async ({
 }): Promise<void> => {
   if (keys.length === 0) {
     return;
+  }
+  if (namespace === "corpusAddress") {
+    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "block");
   }
   // The volatile lock call runs after the sort: Postgres evaluates volatile
   // output expressions above ORDER BY.
@@ -4946,7 +5157,11 @@ export const tryLockCaseLawKey = async ({
       sql`SELECT pg_try_advisory_xact_lock(${caseLawLockKey(namespace, sql`${key}`)}) AS locked`,
     ),
   ).at(0);
-  return isRecord(row) && row["locked"] === true;
+  const locked = isRecord(row) && row["locked"] === true;
+  if (locked && namespace === "corpusAddress") {
+    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "nowait");
+  }
+  return locked;
 };
 
 /**
@@ -5435,10 +5650,36 @@ export const lockCaseLawProjectionSubjectSource = async (
   return source;
 };
 
+type CaseLawWalkCountry = (typeof caseLawDecisions.$inferSelect)["country"];
+
+/**
+ * The countries a bootstrap walk visits: `countries` null reads every
+ * country but the `excludedCountries`. Both the candidate read and the row
+ * lock apply it, so a decision whose country changed between the two is
+ * not seeded under the old one.
+ */
+export const caseLawWalkCountryCondition = (
+  country: typeof caseLawDecisions.country,
+  {
+    countries,
+    excludedCountries,
+  }: {
+    countries: readonly CaseLawWalkCountry[] | null;
+    excludedCountries: readonly CaseLawWalkCountry[];
+  },
+): SQL | undefined =>
+  and(
+    countries === null ? undefined : inArray(country, [...countries]),
+    excludedCountries.length === 0
+      ? undefined
+      : notInArray(country, [...excludedCountries]),
+  );
+
 /**
  * One bootstrap page of case-law decisions in id order, each source held
  * FOR KEY SHARE until the page commits: its key cannot change under the
- * seeds, and no plain update of the source waits on the page.
+ * seeds, and no plain update of the source waits on the page. `countries`
+ * null reads every country but the `excludedCountries`.
  */
 export const lockCaseLawBootstrapCandidateSources = async (
   tx: Transaction,
@@ -5446,12 +5687,14 @@ export const lockCaseLawBootstrapCandidateSources = async (
     decisions,
     afterId,
     countries,
+    excludedCountries,
     limit,
   }: {
     decisions: typeof caseLawDecisions;
     afterId: SafeId<"caseLawDecision"> | undefined;
     countries:
       readonly (typeof caseLawDecisions.$inferSelect)["country"][] | null;
+    excludedCountries: readonly (typeof caseLawDecisions.$inferSelect)["country"][];
     limit: number;
   },
 ) => {
@@ -5466,9 +5709,10 @@ export const lockCaseLawBootstrapCandidateSources = async (
     .where(
       and(
         afterId === undefined ? undefined : gt(decisions.id, afterId),
-        countries === null
-          ? undefined
-          : inArray(decisions.country, [...countries]),
+        caseLawWalkCountryCondition(decisions.country, {
+          countries,
+          excludedCountries,
+        }),
       ),
     )
     .orderBy(asc(decisions.id))

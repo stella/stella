@@ -369,19 +369,69 @@ const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
   },
 );
 
+/**
+ * A condition's conjuncts, read alike however a plan or the catalog prints
+ * them: without table qualifiers, parentheses or spacing, in sorted order.
+ */
+const conjunctsOf = (condition: string): string[] =>
+  condition
+    .replaceAll(/\b[a-z_][a-z0-9_]*\.(?=[a-z_"])/gu, "")
+    .split(/\s+AND\s+/u)
+    .map((conjunct) => conjunct.replaceAll(/[()\s]/gu, ""))
+    .toSorted(compareCodeUnit);
+
+const compareConjuncts = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean =>
+  left.length === right.length &&
+  left.every((conjunct, index) => conjunct === right[index]);
+
+/** A partial index's predicate, as the catalog prints it; null for a full index. */
+const partialIndexPredicate = async (index: string): Promise<string | null> => {
+  const row = executedRows(
+    await db.execute(sql`
+      SELECT pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+        FROM pg_index
+        JOIN pg_class ON pg_class.oid = pg_index.indexrelid
+       WHERE pg_class.relname = ${index}
+         AND pg_class.relnamespace = 'public'::regnamespace
+    `),
+  ).at(0);
+  if (!isRecord(row)) {
+    return panic(`No index ${index}`);
+  }
+  const predicate = row["predicate"];
+  return typeof predicate === "string" ? predicate : null;
+};
+
 for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
   test(`${name} reads through its walk's page index, never the whole key`, async () => {
     const scans = await explainPhysical("root", () => sql.raw(statement));
     const onTable = scans.filter(({ relation }) => relation === tableName);
     expect(onTable.length).toBeGreaterThan(0);
+    // A scan of the page index with no index condition walks it whole
+    // unless the index itself holds only the owed rows: a partial index
+    // whose every entry the scan takes. A locking read keeps the predicate
+    // as its filter for the recheck; any other filter passes rows over.
+    const predicate = await partialIndexPredicate(pageIndex);
+    const takesEveryEntry = (filter: string | null) =>
+      predicate !== null &&
+      (filter === null ||
+        compareConjuncts(conjunctsOf(filter), conjunctsOf(predicate)));
     assertPlan(
-      onTable.flatMap(({ nodeType, index }) =>
-        index === pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
-          ? []
-          : [
-              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
-            ],
-      ),
+      onTable.flatMap(({ nodeType, index, indexCond, filter }) => {
+        if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
+          return [
+            `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
+          ];
+        }
+        return indexCond === null && !takesEveryEntry(filter)
+          ? [
+              `${name} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
+            ]
+          : [];
+      }),
       scans,
     );
   });

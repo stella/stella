@@ -552,16 +552,229 @@ describe("test input coverage", () => {
         }),
       ),
     ).toEqual([]);
-    // What the root module reaches justifies an input but does not yet
-    // require one; the test's own import still does.
+    // What the root module imports and reads needs an input like the test's
+    // own import.
     const errors = checkTestInputCoverage(
       createRoot({
         files,
         tasks: { "@stll/alpha#test": { inputs: ["$TURBO_DEFAULT$"] } },
       }),
     );
+    expect(errors).toHaveLength(3);
+    expect(errors.join("\n")).toContain("(scripts/scopes.ts)");
+    expect(errors.join("\n")).toContain(
+      "apps/alpha/src/guard.test.ts runs scripts/scopes.ts reads ./scope-policy.ts (scripts/scope-policy.ts)",
+    );
+    expect(errors.join("\n")).toContain("(scripts/scope-files)");
+  });
+
+  const rootModuleErrors = (
+    module: string,
+    extra: Record<string, string> = {},
+    undeclared: Record<string, string> = {},
+  ) =>
+    checkTestInputCoverage(
+      createRoot({
+        files: {
+          "apps/alpha/src/guard.test.ts":
+            'import { scopes } from "../../../scripts/scopes.ts";\nexpect(scopes).toBeDefined();\n',
+          "scripts/scopes.ts": module,
+          "scripts/scope-files/one.json": "{}\n",
+          "scripts/scope-files/two.json": "{}\n",
+          "scripts/scope-files/schema.sql": "select 1;\n",
+          ...extra,
+          ...undeclared,
+        },
+        tasks: {
+          "@stll/alpha#test": {
+            inputs: [
+              "$TURBO_DEFAULT$",
+              ...["scripts/scopes.ts", ...Object.keys(extra)].map(
+                (file) => `$TURBO_ROOT$/${file}`,
+              ),
+            ],
+          },
+        },
+      }),
+    );
+
+  test("a path a root module only holds as data is no read", () => {
+    expect(
+      rootModuleErrors(
+        'export const scopes = { files: ["scripts/scope-files/one.json"] };\nexport const config = defineConfig({ overrides: [{ files: ["scripts/scope-files"] }] });\n',
+      ),
+    ).toEqual([]);
+    // A count keeps nothing of the array or the string it is read from.
+    expect(
+      rootModuleErrors(
+        'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = load(files.length, "scripts/scope-files/two.json".length);\n',
+      ),
+    ).toEqual([]);
+    // The same path handed to a call is a read the test needs declared.
+    expect(
+      rootModuleErrors(
+        'export const scopes = defineConfig("scripts/scope-files/one.json");\n',
+      ).join("\n"),
+    ).toContain("(scripts/scope-files/one.json)");
+  });
+
+  test("a path a root module passes to a call of its own stays a read", () => {
+    for (const module of [
+      'import { load } from "./loader.ts";\nexport const scopes = load("scripts/scope-files/one.json");\n',
+      'import { load } from "./loader.ts";\nconst file = "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
+      'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = files.map(load);\n',
+      'import { load } from "./loader.ts";\nexport const scopes = [];\nfor (const file of ["scripts/scope-files/one.json"]) scopes.push(load(file));\n',
+      'import { load } from "./loader.ts";\nexport const scopes = (file = "scripts/scope-files/one.json") => load(file);\n',
+      'import { load } from "./loader.ts";\nexport const scopes = load(process.argv[2] ?? "scripts/scope-files/one.json");\n',
+      'import { load } from "./loader.ts";\nexport const scopes = load(...["scripts/scope-files/one.json"]);\n',
+      'import { load } from "./loader.ts";\nconst files = { one: "scripts/scope-files/one.json" };\nexport const scopes = load(files.one);\n',
+      'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = load(files[0]);\n',
+      'import { load } from "./loader.ts";\nconst files = { all: ["scripts/scope-files/one.json"] };\nexport const scopes = [];\nfor (const file of files.all) scopes.push(load(file));\n',
+      'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = files.toSorted().map(load);\n',
+      'import { load } from "./loader.ts";\nconst [file] = ["scripts/scope-files/one.json"];\nexport const scopes = load(file);\n',
+      `import { load } from "./loader.ts";\nconst dir = "scripts/scope-files";\nexport const scopes = load(\`\${dir}/one.json\`);\n`,
+      'import { load } from "./loader.ts";\nexport const scopes = load(["scripts/scope-files", "one.json"].join("/"));\n',
+      'import { load } from "./loader.ts";\nconst list = () => ["scripts/scope-files/one.json"];\nexport const scopes = list().map(load);\n',
+      'import { load } from "./loader.ts";\nlet file;\nfile = "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
+      'import { load } from "./loader.ts";\nlet file;\nfile ??= "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
+      'import { load } from "./loader.ts";\nexport const scopes = "scripts/scope-files/one.json".split("|").map(load);\n',
+      'import { load } from "./loader.ts";\nconst config = { includes: "scripts/scope-files/one.json" };\nexport const scopes = load(config.includes);\n',
+      'import { load } from "./loader.ts";\nconst config = { size: "scripts/scope-files/one.json" };\nexport const scopes = load(config.size);\n',
+      'import { load } from "./loader.ts";\nclass Scopes { static file = "scripts/scope-files/one.json"; }\nexport const scopes = load(Scopes.file);\n',
+    ]) {
+      // The directory a joined or embedded path starts from is the read.
+      expect(rootModuleErrors(module).join("\n"), module).toMatch(
+        /reads \S+ \(scripts\/scope-files(?:\/one\.json)?\)/u,
+      );
+    }
+  });
+
+  test("a root module that opens files reads every path it names", () => {
+    for (const opener of [
+      'import { existsSync } from "node:fs";\n',
+      'import { execFileSync } from "node:child_process";\n',
+      'import fs = require("node:fs");\n',
+      "const opened = Bun.file;\n",
+      "const { file } = Bun;\n",
+      "const opened = globalThis.Bun.file;\n",
+      "const load = createRequire(import.meta.url);\n",
+      'export { readFileSync } from "node:fs";\n',
+    ]) {
+      expect(
+        rootModuleErrors(
+          `${opener}export const scopes = ["scripts/scope-files/one.json"];\n`,
+        ).join("\n"),
+        opener,
+      ).toContain("(scripts/scope-files/one.json)");
+    }
+  });
+
+  test("a path a module that reads files takes from a root module and passes to a call stays a read", () => {
+    const paths =
+      'export const FILES = ["scripts/scope-files/one.json"];\nexport const LABELS = ["scripts/scope-files/two.json"];\n';
+    const named = rootModuleErrors(
+      'import { readFileSync } from "node:fs";\nimport { FILES, LABELS } from "./paths.ts";\nexport const scopes = { files: FILES.map((file) => readFileSync(file)), LABELS };\n',
+      { "scripts/paths.ts": paths },
+    ).join("\n");
+    expect(named).toContain("(scripts/scope-files/one.json)");
+    // A name the reader only holds as a value stays data.
+    expect(named).not.toContain("(scripts/scope-files/two.json)");
+    // A module that cannot open files may still hand the path to a function
+    // that does, and a path held in an exported object is passed on with it.
+    expect(
+      rootModuleErrors(
+        'import { load } from "./loader.ts";\nimport { CONFIG } from "./paths.ts";\nexport const scopes = load(CONFIG.files[0]);\n',
+        {
+          "scripts/paths.ts":
+            'export const CONFIG = { files: ["scripts/scope-files/one.json"] };\n',
+        },
+      ).join("\n"),
+    ).toContain("(scripts/scope-files/one.json)");
+    // A name passed straight to a call, or assigned on into a field, is
+    // passed on too.
+    for (const reader of [
+      'import { readFileSync } from "node:fs";\nimport { FILES } from "./paths.ts";\nexport const scopes = readFileSync(FILES);\n',
+      'import { load } from "./loader.ts";\nimport { FILES } from "./paths.ts";\nconst config = {};\nconfig.files = FILES;\nexport const scopes = load(config.files);\n',
+    ]) {
+      expect(
+        rootModuleErrors(reader, { "scripts/paths.ts": paths }).join("\n"),
+        reader,
+      ).toContain("(scripts/scope-files/one.json)");
+    }
+    // A whole-module import may pass on any value.
+    expect(
+      rootModuleErrors(
+        'import { readFileSync } from "node:fs";\nimport * as paths from "./paths.ts";\nexport const scopes = readFileSync(paths.FILES[0]);\n',
+        { "scripts/paths.ts": paths },
+      ).join("\n"),
+    ).toContain("(scripts/scope-files/two.json)");
+  });
+
+  test("a module a root module loads stays a read", () => {
+    expect(
+      rootModuleErrors(
+        'import schema from "./scope-files/schema.sql" with { type: "text" };\nexport const scopes = schema;\n',
+      ).join("\n"),
+    ).toContain("(scripts/scope-files/schema.sql)");
+    // An index import by its directory is followed as an import of the
+    // index, not read as the whole directory.
+    const directoryImports =
+      'import { here } from ".";\nimport { up } from "..";\nimport { again } from "./";\nexport const scopes = [here, up, again];\n';
+    const indexes = {
+      "index.ts": "export const up = 1;\n",
+      "scripts/index.ts": "export const here = 1;\nexport const again = 2;\n",
+    };
+    expect(rootModuleErrors(directoryImports, indexes)).toEqual([]);
+    const undeclared = rootModuleErrors(directoryImports, {}, indexes).join(
+      "\n",
+    );
+    expect(undeclared).toContain("(index.ts)");
+    expect(undeclared).toContain("(scripts/index.ts)");
+    expect(undeclared).not.toContain("(scripts)");
+  });
+
+  test("every module that reads a target is named in its diagnostic", () => {
+    const errors = rootModuleErrors(
+      'import { readFileSync } from "node:fs";\nimport { other } from "./other.ts";\nexport const scopes = [other, readFileSync("scripts/scope-files/one.json")];\n',
+      {
+        "scripts/other.ts":
+          'import { readFileSync } from "node:fs";\nexport const other = readFileSync("scripts/scope-files/one.json");\n',
+      },
+    );
     expect(errors).toHaveLength(1);
-    expect(errors.at(0)).toContain("(scripts/scopes.ts)");
+    expect(errors[0]).toContain(
+      "scripts/scopes.ts reads scripts/scope-files/one.json",
+    );
+    expect(errors[0]).toContain(
+      "scripts/other.ts reads scripts/scope-files/one.json",
+    );
+  });
+
+  test("a root module's text operands and bare dots name no directory", () => {
+    expect(
+      rootModuleErrors(
+        'import { readdirSync } from "node:fs";\nexport const scopes = readdirSync(process.cwd()).filter((name) => !name.startsWith("scripts/scope-files") && name !== "." && name !== "..").join(".");\n',
+      ),
+    ).toEqual([]);
+    // A replacement becomes part of the path the module opens.
+    expect(
+      rootModuleErrors(
+        'import { readFileSync } from "node:fs";\nexport const scopes = readFileSync("%s".replace("%s", "scripts/scope-files/one.json"));\n',
+      ).join("\n"),
+    ).toContain("(scripts/scope-files/one.json)");
+    // The path module's join builds a path, under any name it is bound to.
+    for (const module of [
+      'import { readdirSync } from "node:fs";\nimport path from "node:path";\nexport const scopes = readdirSync(path.join(process.cwd(), "scripts/scope-files"));\n',
+      'import { readdirSync } from "node:fs";\nimport nodePath from "node:path";\nexport const scopes = readdirSync(nodePath.posix.join(process.cwd(), "scripts/scope-files"));\n',
+      'import { readdirSync } from "node:fs";\nimport { posix as paths } from "node:path";\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
+      'import { readdirSync } from "node:fs";\nconst { posix: paths } = require("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
+      'import { readdirSync } from "node:fs";\nimport paths = require("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
+      'import { readdirSync } from "node:fs";\nconst paths = await import("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
+    ]) {
+      expect(rootModuleErrors(module).join("\n"), module).toContain(
+        "(scripts/scope-files)",
+      );
+    }
   });
 });
 
