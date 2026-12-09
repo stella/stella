@@ -248,8 +248,9 @@ import {
   reconcileReportExports,
 } from "@/api/lib/scheduler/tasks/report-export-reconcile";
 import {
+  createSweepRequestReceiptsTask,
+  type RequestReceiptRetentionDependencies,
   SWEEP_REQUEST_RECEIPTS_TASK,
-  sweepRequestReceipts,
 } from "@/api/lib/scheduler/tasks/request-receipt-retention";
 import {
   RESET_REVIEW_ORGANIZATION_TASK,
@@ -326,7 +327,6 @@ const SCHEDULER_TASKS = {
   [ERASE_HOSTED_CUSTOMERS_TASK]: eraseHostedCustomers,
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
-  [SWEEP_REQUEST_RECEIPTS_TASK]: sweepRequestReceipts,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,
@@ -428,6 +428,7 @@ type SchedulerTaskRegistryOptions = {
   >[1];
   resetReviewOrganization?: SchedulerTask;
   dataExportMaintenance?: DataExportMaintenanceDependencies;
+  requestReceiptRetention?: RequestReceiptRetentionDependencies;
 };
 
 /*
@@ -444,6 +445,9 @@ const schedulerTasks = (
   ...SCHEDULER_TASKS,
   [MAINTAIN_DATA_EXPORTS_TASK]: createMaintainDataExportsTask(
     options.dataExportMaintenance,
+  ),
+  [SWEEP_REQUEST_RECEIPTS_TASK]: createSweepRequestReceiptsTask(
+    options.requestReceiptRetention,
   ),
   [REAP_OWNERLESS_CHAT_TURNS_TASK]: reapOwnerlessChatTurns,
   [REFRESH_CASE_LAW_COVERAGE_TASK]: refreshCaseLawCoverage,

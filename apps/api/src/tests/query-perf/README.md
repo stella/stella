@@ -122,9 +122,9 @@ seed runs in `beforeAll` under its own 400-second hang guard, so no corpus
 test's deadline pays for it. These deadlines are hang guards: a scheduled job
 is judged by its pages, written rows and statements per run, and a run may
 not issue more statements at twice the corpus size. Phase logs identify
-pending work, seed step logs (`query_perf_seed_step`) show where seeding time
-goes; failures dump bounded activity and lock diagnostics through a separate
-connection.
+pending work; seed step logs (`query_perf_seed_step`) show where the shared
+seed and each coverage scenario's reseed spend their time. Failures dump
+bounded activity and lock diagnostics through a separate connection.
 
 Declarations are checked without a database by
 `apps/api/src/lib/db/read-budgets.test.ts`: every scheduled job states its reads,

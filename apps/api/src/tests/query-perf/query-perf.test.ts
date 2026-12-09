@@ -311,7 +311,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
       process.env["DATABASE_URL"] ??
         panic("DATABASE_URL required for query perf"),
     );
-  }, CORPUS_SEED_HANG_GUARD_MS + 35_000); // timeout: the seed's own hang guard, then the fixture teardown's 35-second limit.
+  }, CORPUS_SEED_HANG_GUARD_MS + 45_000); // timeout: the seed's own hang guard, then its 5-second diagnostics, the failed seed's 35-second drop and that drop's 5-second diagnostics.
 
   afterAll(async () => {
     await dropSeededCorpus();

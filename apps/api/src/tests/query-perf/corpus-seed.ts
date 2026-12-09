@@ -746,6 +746,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       },
     ]);
     const rebuildIndexes = await deferSecondaryIndexes(database);
+    lap("generation rows and secondary index drop");
     for (const { generation, kind, rows } of SCENARIO_GENERATIONS) {
       for (const chunk of chunks(rows)) {
         // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
@@ -1186,7 +1187,7 @@ const seedCoverageDecisions = async ({
         AND (${COVERAGE_DECISION_ID_PREFIX} || lpad(to_hex(${last}::integer), 12, '0'))::uuid
       ON CONFLICT (decision_id) DO NOTHING`);
   }
-  lap("decisions and search documents at the scenario's size");
+  lap("other sizes' decisions removed, decisions and search documents written");
   await database.execute(sql`VACUUM (ANALYZE) case_law_decisions`);
   await database.execute(sql`VACUUM (ANALYZE) case_law_search_documents`);
   lap("VACUUM (ANALYZE) of decisions and search documents");
