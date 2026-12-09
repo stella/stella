@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] walks queue for the graph and exclusive writers are typed; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] graph admission may take earlier-ranked locks before the gate; extracted citations are unchanged.
 import { panic } from "better-result";
 import type { SQL } from "drizzle-orm";
 
