@@ -1235,6 +1235,18 @@ const SEEDS = {
       },
     },
   ),
+  case_law_replay_blocked_reason_check: noRowSeed(
+    "case_law_replay_blocked",
+    "case_law_replay_blocked_reason_check",
+    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'kept-observation', 'kept observation')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
+  ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",

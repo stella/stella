@@ -47,6 +47,10 @@ export const CORPUS_ENGINE_TEST_SUITES = [
   // First: each waits for a delete to settle against the engine, the
   // longest wait of any suite, so they start before the short ones.
   {
+    file: "src/lib/legal-search/corpus-index-replacement-gap.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
+  {
     file: "src/lib/legal-search/corpus-index-projection-late-publication-ranked.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
   },

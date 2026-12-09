@@ -17,13 +17,16 @@ import {
   OBSERVATION_DETAIL,
   PARTIAL_OBSERVATION_KEY,
 } from "@stll/case-law-ingestion-core/partial-observation";
+import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { CITATION_SCOPE_METADATA_KEY } from "@stll/case-law-parsers/citation-scopes";
 import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawCitations,
   caseLawDecisionReviews,
   caseLawDecisions,
@@ -32,9 +35,9 @@ import {
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
+import { STORED_DERIVATION_REFUSAL } from "@/api/handlers/case-law/ingestion/pipeline/decision-stored-derivations";
 import {
   CASE_LAW_REPLAY_SCOPE,
-  HELD_UNTIL_COMPLETE_DETAIL,
   REPLAY_ROW_OUTCOME,
   REPLAY_UNWRITTEN,
   replayCaseLawSource,
@@ -596,8 +599,11 @@ test("a row proved under an older citation derivation is written again, and a cu
     }),
   );
   expect(uncompared.outcomes[REPLAY_ROW_OUTCOME.WOULD_REDERIVE]).toBe(1);
+  // A complete write: no observation kept over the decision.
+  expect(uncompared.keptObservation).toBe(0);
   const rederived = await replay(fixture, { adapter: parser, apply: true });
   expect(rederived.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(rederived.report.keptObservation).toBe(0);
   expect(await storedCitationKeys(fixture.id)).toHaveLength(2);
   expect((await storedDecision(fixture.id))?.citationExtractionVersion).toBe(
     CASE_LAW_CITATION_EXTRACTION_VERSION,
@@ -918,20 +924,7 @@ const placeholderReading = (
   },
 });
 
-const expectHeldUntilComplete = ({ report, row }: ReplayRun) => {
-  expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE);
-  // No row failure: background replay ends the row blocked, never retried.
-  expect(row.failure).toBeUndefined();
-  expect(report.rowFailure).toBeUndefined();
-  // The operator reads what clears it.
-  expect(row.detail).toBe(HELD_UNTIL_COMPLETE_DETAIL);
-  expect(report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(1);
-  expect(report.writeOutcomes.rewritten).toBe(0);
-  // Work left, so the operator run exits non-zero.
-  expect(replayLeftWork(report)).toBe(true);
-};
-
-test("a stale row its write finds more detailed than the walk did is held until a complete observation", async () => {
+test("a stale row its write finds more detailed than the walk did is retried, then derived again from its stored document", async () => {
   const fixture = await storeDecision(CZECH_DECISION);
   const complete = czechAppealParser(5);
   expect(
@@ -985,24 +978,32 @@ test("a stale row its write finds more detailed than the walk did is held until 
     { adapter: placeholder, apply: true },
   );
   // The write moved only the watermark and read the reviews it was to
-  // derive still stale: held, which is work the run left.
-  expectHeldUntilComplete(raced);
+  // derive still stale. The stored document can derive them, so the row is
+  // not held: it was written since the walk read it, and is read again.
+  expect(raced.row.outcome).toBe(REPLAY_ROW_OUTCOME.RETRYABLE);
+  expect(raced.row.detail).toContain("written since the walk read it");
+  expect(replayLeftWork(raced.report)).toBe(true);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
     null,
   );
 
-  // Every later pass, dry or written, reads the row held, not unchanged.
-  expectHeldUntilComplete(
-    await replay(fixture, { adapter: placeholder, apply: false }),
-  );
-  for (const _pass of [1, 2]) {
-    expectHeldUntilComplete(
-      await replay(fixture, { adapter: placeholder, apply: true }),
-    );
-  }
+  // The next pass reads the row held and derives the reviews again from
+  // the document the row stores; the pass after it finds nothing to do.
+  expect(
+    (await replay(fixture, { adapter: placeholder, apply: false })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  const rederived = await replay(fixture, {
+    adapter: placeholder,
+    apply: true,
+  });
+  expect(rederived.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(replayLeftWork(rederived.report)).toBe(false);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
-    null,
+    CASE_LAW_REVIEW_EXTRACTION_VERSION,
   );
+  expect(
+    (await replay(fixture, { adapter: placeholder, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
 });
 
 test("a complete write that brings a held row's derivations current before the replay's write leaves it unchanged, not held", async () => {
@@ -1016,10 +1017,11 @@ test("a complete write that brings a held row's derivations current before the r
     .set({ reviewExtractionVersion: null })
     .where(eq(caseLawDecisions.id, fixture.id));
   const placeholder = placeholderReading(complete);
-  // Read while the reviews are behind: held.
-  expectHeldUntilComplete(
-    await replay(fixture, { adapter: placeholder, apply: false }),
-  );
+  // Read while the reviews are behind: derived again from the stored
+  // document, should the run write.
+  expect(
+    (await replay(fixture, { adapter: placeholder, apply: false })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
   // After the walk read the row, and as the write starts, a complete write
   // derives the reviews again and stamps their version.
   let marks = 0;
@@ -1050,27 +1052,357 @@ test("a complete write that brings a held row's derivations current before the r
   expect(replayLeftWork(raced.report)).toBe(false);
 });
 
-test("a row whose reviews are behind is held when its reading states no sections, from its fulltext segmented", async () => {
+test("a row whose reviews are behind is derived again from its stored sections when its reading states none", async () => {
   const fixture = await storeDecision(CZECH_DECISION);
   const complete = czechAppealParser(5);
   expect(
     (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
   ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  const reviews = await storedReviewedCaseNumbers(fixture.id);
+  expect(reviews).toHaveLength(1);
+  // An older derivation, which recorded no version and no reviews.
+  await db
+    .delete(caseLawDecisionReviews)
+    .where(eq(caseLawDecisionReviews.reviewingDecisionId, fixture.id));
   await db
     .update(caseLawDecisions)
     .set({ reviewExtractionVersion: null })
     .where(eq(caseLawDecisions.id, fixture.id));
-  // The writer reads reviews from the segmented fulltext too, so the hold
-  // reads the same sections.
+  // The re-parse states no sections; the derivation reads the stored ones,
+  // which a complete write of the document read its reviews from.
   const unsegmented = placeholderReading(complete, { unsegmented: true });
-  for (const apply of [false, true]) {
-    expectHeldUntilComplete(
-      await replay(fixture, { adapter: unsegmented, apply }),
-    );
-  }
+  expect(
+    (await replay(fixture, { adapter: unsegmented, apply: false })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  const run = await replay(fixture, { adapter: unsegmented, apply: true });
+  expect(run.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(run.report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(0);
+  expect(await storedReviewedCaseNumbers(fixture.id)).toEqual(reviews);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
-    null,
+    CASE_LAW_REVIEW_EXTRACTION_VERSION,
   );
+});
+
+/** The citation rows a decision stores, as the writer derived them. */
+const storedCitationRows = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({
+        citationText: caseLawCitations.citationText,
+        citationKey: caseLawCitations.citationKey,
+        identifierType: caseLawCitations.identifierType,
+        normalizedIdentifierValue: caseLawCitations.normalizedIdentifierValue,
+        kind: caseLawCitations.kind,
+        sectionIndex: caseLawCitations.sectionIndex,
+        polarity: caseLawCitations.polarity,
+        doctrinalTreatment: caseLawCitations.doctrinalTreatment,
+        citedDecisionId: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.citingDecisionId, id))
+  ).toSorted((left, right) =>
+    compareCodeUnit(left.citationText, right.citationText),
+  );
+
+/** A lease whose remote effects are counted, with the object reads in them. */
+const countingLease = (lease: CaseLawSourceIngestionLease) => {
+  const counts = { effects: 0, getsInside: 0 };
+  return {
+    counts,
+    lease: {
+      ...lease,
+      beforeRemoteEffect: async <T>(effect: () => Promise<T>) =>
+        await lease.beforeRemoteEffect(async () => {
+          counts.effects += 1;
+          const before = objectGets();
+          try {
+            return await effect();
+          } finally {
+            counts.getsInside += objectGets() - before;
+          }
+        }),
+    } satisfies CaseLawSourceIngestionLease,
+  };
+};
+
+const objectGets = () =>
+  fake.requests.filter(({ method }) => method === "GET").length;
+
+/** Make the row's stored citations an older derivation's: none, unversioned. */
+const ageStoredCitations = async (id: SafeId<"caseLawDecision">) => {
+  await db
+    .delete(caseLawCitations)
+    .where(eq(caseLawCitations.citingDecisionId, id));
+  await db
+    .update(caseLawDecisions)
+    .set({ citationExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, id));
+};
+
+test("a held row's citations are derived again from its stored document, equal to a complete write's", async () => {
+  const fixture = await storeDecision();
+  const complete = parserReading(BOTH_REFERENCES, 5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  // What a complete write derives from the document it stores.
+  const derived = await storedCitationRows(fixture.id);
+  expect(derived).toHaveLength(2);
+  await ageStoredCitations(fixture.id);
+
+  // A placeholder reading moves only the watermark: the citations are read
+  // out of the stored sections instead, with no object read for a row that
+  // keeps its document in its own columns.
+  const placeholder = placeholderReading(complete);
+  const gets = objectGets();
+  const preview = await replay(fixture, { adapter: placeholder, apply: false });
+  expect(preview.row.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  // Counted within its outcome and on its own, never as a rejection.
+  expect(preview.report.keptObservation).toBe(1);
+  expect(await storedCitationRows(fixture.id)).toEqual([]);
+  const { counts, lease } = countingLease(fixture.sourceLease);
+  const run = await replay(
+    { ...fixture, sourceLease: lease },
+    { adapter: placeholder, apply: true },
+  );
+  expect(run.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(run.report.keptObservation).toBe(1);
+  expect(run.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
+  expect(replayLeftWork(run.report)).toBe(false);
+  expect(await storedCitationRows(fixture.id)).toEqual(derived);
+  expect((await storedDecision(fixture.id))?.citationExtractionVersion).toBe(
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  );
+  expect(objectGets()).toBe(gets);
+  expect(counts.getsInside).toBe(0);
+});
+
+test("a row derived again from its stored document does not cite itself by the stored identity its reading lacks", async () => {
+  const fixture = await storeDecision();
+  const ecli = "ECLI:EU:C:2026:9";
+  const reading = (
+    parserVersion: number,
+    stated: string | undefined,
+  ): SourceAdapter => {
+    const adapter = parserReading(
+      `The court follows C-283/81 and recalls ${ecli}.`,
+      parserVersion,
+    );
+    return {
+      ...adapter,
+      reparseStoredRaw: async (stored) => {
+        const outcome = await adapter.reparseStoredRaw?.(stored);
+        if (outcome?.type !== "parsed") {
+          throw new TypeError("Expected the stub to parse");
+        }
+        if (stated !== undefined) {
+          outcome.result.ecli = toPlainText(stated).unwrap();
+        }
+        return outcome;
+      },
+    };
+  };
+  // Stated as the decision's own, the ECLI is no citation.
+  expect(
+    (await replay(fixture, { adapter: reading(5, ecli), apply: true })).row
+      .outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  const derived = await storedCitationRows(fixture.id);
+  expect(derived).toHaveLength(1);
+  await ageStoredCitations(fixture.id);
+
+  // An observation-only reading that states no ECLI derives the stored
+  // document again: the row's stored ECLI still names the decision itself.
+  const partial = placeholderReading(reading(5, undefined));
+  const run = await replay(fixture, { adapter: partial, apply: true });
+  expect(run.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(await storedCitationRows(fixture.id)).toEqual(derived);
+
+  // Only the stored ECLI keeps it out: a row that stores none cites it.
+  await db
+    .update(caseLawDecisions)
+    .set({ ecli: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  await ageStoredCitations(fixture.id);
+  expect(
+    (await replay(fixture, { adapter: partial, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(await storedCitationRows(fixture.id)).toHaveLength(2);
+});
+
+test("a held row whose stored sections object is gone stops typed, naming the row, and derives nothing from the re-parse", async () => {
+  const fixture = await storeDecision();
+  const complete = parserReading(BOTH_REFERENCES, 5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await ageStoredCitations(fixture.id);
+  // The row keeps its sections in object storage, under a key the store no
+  // longer holds.
+  await db
+    .update(caseLawDecisions)
+    .set({ normalizedS3Key: "case-law/corpus/gone/sections.json.zst" })
+    .where(eq(caseLawDecisions.id, fixture.id));
+
+  const { counts, lease } = countingLease(fixture.sourceLease);
+  const run = await replay(
+    { ...fixture, sourceLease: lease },
+    { adapter: placeholderReading(complete), apply: true },
+  );
+  expect(run.row.id).toBe(fixture.id);
+  expect(run.row.outcome).toBe(REPLAY_ROW_OUTCOME.MISSING_PAYLOAD);
+  expect(run.row.detail).toContain("sections");
+  // The object read ran under the run's brake.
+  expect(counts.getsInside).toBeGreaterThan(0);
+  // Nothing was derived from the re-parse in its place.
+  expect(await storedCitationRows(fixture.id)).toEqual([]);
+  expect(
+    (await storedDecision(fixture.id))?.citationExtractionVersion,
+  ).toBeNull();
+});
+
+test("a held row whose stored citation scopes do not validate is refused, typed, and stays held", async () => {
+  const fixture = await storeDecision();
+  const complete = parserReading(BOTH_REFERENCES, 5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await ageStoredCitations(fixture.id);
+  await db
+    .update(caseLawDecisions)
+    .set({
+      metadata: sql`coalesce(${caseLawDecisions.metadata}, '{}'::jsonb) || ${JSON.stringify(
+        { [CITATION_SCOPE_METADATA_KEY]: { version: -1 } },
+      )}::text::jsonb`,
+    })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  for (const apply of [false, true]) {
+    const { report, row } = await replay(fixture, {
+      adapter: placeholderReading(complete),
+      apply,
+    });
+    expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE);
+    expect(row.detail).toContain(STORED_DERIVATION_REFUSAL.CITATION_SCOPES);
+    expect(replayLeftWork(report)).toBe(true);
+  }
+  expect(await storedCitationRows(fixture.id)).toEqual([]);
+});
+
+test.each([
+  ["never written from a document", { fulltext: null, sections: null }],
+  ["fetched with nothing in it", { fulltext: "", sections: null }],
+  ["stored with no sections", { fulltext: null, sections: [] }],
+] as const)(
+  "a stale row that stores no document (%s) is refused, typed, and its version stays unrecorded",
+  async (_shape, empty) => {
+    const fixture = await storeDecision();
+    await db
+      .update(caseLawDecisions)
+      .set({
+        fulltext: empty.fulltext,
+        sections: empty.sections === null ? null : [],
+      })
+      .where(eq(caseLawDecisions.id, fixture.id));
+    for (const apply of [false, true]) {
+      const { report, row } = await replay(fixture, {
+        adapter: placeholderReading(parserReading(BOTH_REFERENCES, 5)),
+        apply,
+      });
+      expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE);
+      expect(row.detail).toContain(STORED_DERIVATION_REFUSAL.NO_DOCUMENT);
+      expect(replayLeftWork(report)).toBe(true);
+    }
+    expect(
+      (await storedDecision(fixture.id))?.citationExtractionVersion,
+    ).toBeNull();
+  },
+);
+
+test("a stored re-derivation that would drop a stored reference is held unless the run accepts the loss", async () => {
+  const fixture = await storeDecision();
+  const complete = parserReading(BOTH_REFERENCES, 5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(2);
+  // An older derivation stored both references; the document the row
+  // stores now cites one of them.
+  await db
+    .update(caseLawDecisions)
+    .set({
+      citationExtractionVersion: null,
+      fulltext: ONE_REFERENCE,
+      sections: null,
+    })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  const lost = {
+    type: "compared",
+    before: 2,
+    after: 1,
+    lost: 1,
+    gained: 0,
+    keyless: { before: 0, after: 0 },
+  } as const;
+  const placeholder = placeholderReading(complete);
+
+  const preview = await replay(fixture, { adapter: placeholder, apply: false });
+  expect(preview.row.outcome).toBe(REPLAY_ROW_OUTCOME.WOULD_REDERIVE);
+  expect(preview.row.citations).toEqual(lost);
+
+  const held = await replay(fixture, { adapter: placeholder, apply: true });
+  expect(held.row).toMatchObject({
+    outcome: REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS,
+    citations: lost,
+  });
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(2);
+  expect(
+    (await storedDecision(fixture.id))?.citationExtractionVersion,
+  ).toBeNull();
+
+  const accepted = await replay(fixture, {
+    adapter: placeholder,
+    apply: true,
+    citationLossPolicy: REPLAY_CITATION_LOSS_POLICY.ACCEPT,
+  });
+  expect(accepted.row).toMatchObject({
+    outcome: REPLAY_ROW_OUTCOME.REDERIVED,
+    citations: lost,
+    citationLossAccepted: true,
+  });
+  expect(await storedCitationKeys(fixture.id)).toHaveLength(1);
+  expect((await storedDecision(fixture.id))?.citationExtractionVersion).toBe(
+    CASE_LAW_CITATION_EXTRACTION_VERSION,
+  );
+});
+
+test("a stale row whose stored document derives fewer reviews than its reading names is refused alike by a dry run and a write", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  // Stored from a reading whose header names no reviewed judgment.
+  expect(
+    (
+      await replay(fixture, {
+        adapter: czechAppealParser(5, { header: false }),
+        apply: true,
+      })
+    ).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  expect(
+    (await storedDecision(fixture.id))?.reviewExtractionVersion,
+  ).toBeNull();
+  // An observation-only reading whose header names one: its complete write
+  // would restate a review the stored document cannot derive.
+  for (const apply of [false, true]) {
+    const { report, row } = await replay(fixture, {
+      adapter: placeholderReading(czechAppealParser(5)),
+      apply,
+    });
+    expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE);
+    expect(row.detail).toContain(STORED_DERIVATION_REFUSAL.INCOMPLETE);
+    expect(replayLeftWork(report)).toBe(true);
+  }
+  expect(
+    (await storedDecision(fixture.id))?.reviewExtractionVersion,
+  ).toBeNull();
 });
 
 test("a current row its observation-only write reaches stays unchanged, held by nothing", async () => {
@@ -1093,11 +1425,32 @@ test("a current row its observation-only write reaches stays unchanged, held by 
     });
     expect(row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
     expect(report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(0);
+    // A dry run counts the kept observation as the write does.
+    expect(report.keptObservation).toBe(1);
     expect(replayLeftWork(report)).toBe(false);
   }
   const after = await storedDecision(fixture.id);
   expect(after?.reviewExtractionVersion).toBe(stamped?.reviewExtractionVersion);
   expect(after?.parserVersion).toBe(stamped?.parserVersion);
+});
+
+test("a less detailed observation of a pending mirror settles it in full, counted by neither run as a kept observation", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const complete = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await db
+    .update(caseLawDecisions)
+    .set({ corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING })
+    .where(eq(caseLawDecisions.id, fixture.id));
+  // The write settles a pending mirror instead of moving only its watermark,
+  // so a dry run says what the write does.
+  const placeholder = placeholderReading(complete);
+  for (const apply of [false, true]) {
+    const { report } = await replay(fixture, { adapter: placeholder, apply });
+    expect(report.keptObservation).toBe(0);
+  }
 });
 
 test("a named decision the run cannot visit is reported with why", async () => {
