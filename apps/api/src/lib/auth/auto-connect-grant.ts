@@ -204,7 +204,8 @@ const resourceKey = (value: string): string | undefined => {
     return undefined;
   }
   const { protocol, host, pathname, search } = parsed.value;
-  return `${protocol}//${host}${pathname.replace(/\/+$/u, "")}${search}`;
+  const path = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return `${protocol}//${host}${path}${search}`;
 };
 
 /** The served MCP resource `value` names, spelled as the server spells it. */

@@ -208,7 +208,7 @@ const organizationTrustingIssuer = async (): Promise<Organization> => {
   const adminEmail = `marketa.dvorakova@${domain}`;
   const admin = await signInHuman(adminEmail);
   const created = await createOrganization(admin, `harbrook-${unique()}`);
-  const organizationId = created?.id ?? panic("organization not created");
+  const organizationId = created.id;
   const adminUserId = await userIdOf(adminEmail);
   await rootDb.insert(organizationSsoDomain).values({
     id: Bun.randomUUIDv7(),
@@ -1017,18 +1017,18 @@ describe("the organization's SSO and two-factor rules", () => {
     expect(claims[AUTO_CONNECT_ISSUER_CLAIM]).toBe(trustedIssuerId);
 
     // Each request with the token is decided against the issuer's trust.
-    const tokenSession = extractMcpSession(claims);
-    if (tokenSession.isErr()) {
-      return panic(tokenSession.error.message);
-    }
-    const credential = tokenSession.value.credential;
-    if (credential?.type !== "oauth_client") {
-      return panic("an app token");
-    }
+    const extracted = extractMcpSession(claims);
+    const tokenSession = extracted.isOk()
+      ? extracted.value
+      : panic(extracted.error.message);
+    const credential =
+      tokenSession.credential?.type === "oauth_client"
+        ? tokenSession.credential
+        : panic("an app token");
     const admission = async () =>
       (
         await resolveCredentialMemberAdmission({
-          userId: toSafeId<"user">(tokenSession.value.userId),
+          userId: toSafeId<"user">(tokenSession.userId),
           organizationId: toSafeId<"organization">(strict.organizationId),
           appGrant: {
             sessionId: credential.grantSessionId ?? null,

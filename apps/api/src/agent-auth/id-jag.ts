@@ -175,6 +175,44 @@ const ISSUER_DOCUMENT_MAX_BYTES = 64 * 1024;
 /** What jose reads as a failed key set fetch, without a fetch behind it. */
 const unavailableKeySet = () => new Response(null, { status: 503 });
 
+const keysUnavailable = () =>
+  refuse("keys_unavailable", "Issuer keys are unavailable.");
+
+/**
+ * One bounded read of a trusted issuer's document, its key set or its
+ * discovery document: no redirects, a timeout and a size cap. Refused as
+ * unavailable when it cannot be fetched, is not a 200, or exceeds the cap.
+ * Callers pass only HTTPS URLs of an issuer an organization trusts.
+ */
+const fetchIssuerDocument = async (
+  url: string | URL,
+  init: Omit<Parameters<typeof fetchWithTimeout>[1], "redirect" | "timeoutMs">,
+): Promise<Result<Uint8Array, IdJagValidationError>> => {
+  const response = await Result.tryPromise(
+    async () =>
+      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- key set or discovery document of an issuer an organization trusts (exact-match trust decision above), required to be HTTPS
+      await fetchWithTimeout(url, {
+        ...init,
+        redirect: "error",
+        timeoutMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
+      }),
+  );
+  if (
+    Result.isError(response) ||
+    response.value.status !== 200 ||
+    response.value.body === null
+  ) {
+    return keysUnavailable();
+  }
+  const body = response.value.body;
+  const bytes = await Result.tryPromise(
+    async () => await readCappedBytes(body, ISSUER_DOCUMENT_MAX_BYTES),
+  );
+  return Result.isError(bytes) || bytes.value === null
+    ? keysUnavailable()
+    : Result.ok(bytes.value);
+};
+
 /**
  * Fetch the JWKS over HTTPS only, its body bounded like the discovery
  * document's, and not again for a while after it fails. jose passes its own
@@ -189,32 +227,10 @@ const httpsOnlyFetch: FetchImplementation = async (url, options) => {
   if ((jwksFetchFailedUntil.get(url) ?? 0) > nowMs()) {
     return unavailableKeySet();
   }
-  const failed = () => {
+  const bytes = await fetchIssuerDocument(url, options);
+  if (Result.isError(bytes)) {
     jwksFetchFailedUntil.set(url, nowMs() + ISSUER_FETCH_FAILURE_BACKOFF_MS);
     return unavailableKeySet();
-  };
-  const response = await Result.tryPromise(
-    async () =>
-      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- JWKS URL of a trusted issuer (exact-match trust decision above), required to be HTTPS
-      await fetchWithTimeout(url, {
-        ...options,
-        redirect: "error",
-        timeoutMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
-      }),
-  );
-  if (
-    Result.isError(response) ||
-    response.value.status !== 200 ||
-    response.value.body === null
-  ) {
-    return failed();
-  }
-  const body = response.value.body;
-  const bytes = await Result.tryPromise(
-    async () => await readCappedBytes(body, ISSUER_DOCUMENT_MAX_BYTES),
-  );
-  if (Result.isError(bytes) || bytes.value === null) {
-    return failed();
   }
   jwksFetchFailedUntil.delete(url);
   return new Response(bytes.value, {
@@ -253,9 +269,6 @@ const discoveryDocumentSchema = v.looseObject({
   jwks_uri: v.pipe(v.string(), v.maxLength(2048)),
 });
 
-const keysUnavailable = () =>
-  refuse("keys_unavailable", "Issuer keys are unavailable.");
-
 /**
  * The issuer's discovery document as parsed JSON; refused as unavailable
  * when it cannot be fetched, is not a success, exceeds the size bound or is
@@ -264,32 +277,16 @@ const keysUnavailable = () =>
 const fetchDiscoveryDocument = async (
   url: URL,
 ): Promise<Result<unknown, IdJagValidationError>> => {
-  const response = await Result.tryPromise(
-    async () =>
-      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- discovery document of an issuer an organization trusts (exact-match trust decision above), required to be HTTPS
-      await fetchWithTimeout(url, {
-        headers: { accept: "application/json" },
-        redirect: "error",
-        timeoutMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
-      }),
-  );
-  if (
-    Result.isError(response) ||
-    !response.value.ok ||
-    response.value.body === null
-  ) {
-    return keysUnavailable();
+  const bytes = await fetchIssuerDocument(url, {
+    headers: { accept: "application/json" },
+  });
+  if (Result.isError(bytes)) {
+    return bytes;
   }
-  const body = response.value.body;
-  const bytes = await Result.tryPromise(
-    async () => await readCappedBytes(body, ISSUER_DOCUMENT_MAX_BYTES),
-  );
-  if (Result.isError(bytes) || bytes.value === null) {
-    return keysUnavailable();
-  }
-  const decoded = bytes.value;
+  const document = bytes.value;
+  // JSON is UTF-8 (RFC 8259); a document that is not is refused, not repaired.
   const parsed = Result.try((): unknown =>
-    JSON.parse(new TextDecoder().decode(decoded)),
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(document)),
   );
   return Result.isOk(parsed) ? Result.ok(parsed.value) : keysUnavailable();
 };

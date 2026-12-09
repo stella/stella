@@ -25,7 +25,7 @@ export type MemberAuthentication =
   | { kind: "credential" };
 
 /** What an app's token names about the grant behind it. */
-export type AppGrantAuthentication = {
+type AppGrantAuthentication = {
   readonly sessionId: string | null;
   readonly grantId: string | null;
   readonly autoConnectIssuerId: string | null;

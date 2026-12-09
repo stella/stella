@@ -48,9 +48,7 @@ import {
 import { CopyValueField } from "./sso-shared";
 
 /** The query the auto-connect section reads and its mutations refresh. */
-export const AUTO_CONNECT_SETTINGS_QUERY_KEY = [
-  "org-auto-connect-settings",
-] as const;
+const AUTO_CONNECT_SETTINGS_QUERY_KEY = ["org-auto-connect-settings"] as const;
 
 const ISSUER_PLACEHOLDER = `${AUTO_CONNECT_ISSUER_ORIGINS[0]}/issuers/…`;
 
@@ -147,6 +145,12 @@ const TrustedIssuers = ({
     },
   });
 
+  const confirmRemove = async () => {
+    if (pendingRemove !== null) {
+      await removeMutation.mutateAsync(pendingRemove.id);
+    }
+  };
+
   if (issuers.length === 0) {
     return null;
   }
@@ -196,11 +200,7 @@ const TrustedIssuers = ({
         description={t("settings.organization.autoConnect.removeDescription")}
         inputLabel={t("admin.deleteTypeToConfirm", { name: pendingIssuer })}
         loading={removeMutation.isPending}
-        onConfirm={async () => {
-          if (pendingRemove !== null) {
-            await removeMutation.mutateAsync(pendingRemove.id);
-          }
-        }}
+        onConfirm={confirmRemove}
         onOpenChange={(open) => {
           if (!open && !removeMutation.isPending) {
             setPendingRemove(null);

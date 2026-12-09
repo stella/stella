@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -23,7 +24,8 @@ import userEmailLower from "../../db/online-migration-entries/indexes-user-email
  */
 
 const ROWS = 20_000;
-const [INDEX] = userEmailLower.values;
+const INDEX =
+  userEmailLower.values.at(0) ?? panic("the entry builds one index");
 
 let client: PGlite;
 const dialect = new PgDialect();

@@ -96,8 +96,7 @@ export const organizationGrantRules = ({
     return ENFORCED;
   }
   const admission = autoConnectAdmissions.get(endpoint);
-  return admission !== undefined &&
-    admission.organizationId === organizationId &&
+  return admission?.organizationId === organizationId &&
     admission.userId === userId
     ? {
         kind: "auto_connect_exempt",
