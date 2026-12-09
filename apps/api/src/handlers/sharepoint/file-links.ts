@@ -240,7 +240,8 @@ export const recordUnchangedLinkedCopy = async (
     .set({
       webUrl: source.webUrl,
       remoteEtag: source.eTag,
-      remoteCtag,
+      // Graph may omit the cTag; the one recorded for these bytes still holds.
+      remoteCtag: sql`coalesce(${remoteCtag}::text, ${sharepointFileLinks.remoteCtag})`,
       generation: sql`${sharepointFileLinks.generation} + 1`,
       updatedAt: sql`now()`,
     })
@@ -253,7 +254,8 @@ export const recordUnchangedLinkedCopy = async (
         // An import of newer bytes since this one read the item keeps its tags.
         eq(sharepointFileLinks.remoteContentHash, source.contentHash),
         sql`(${sharepointFileLinks.remoteEtag} is distinct from ${source.eTag}
-          or ${sharepointFileLinks.remoteCtag} is distinct from ${remoteCtag}
+          or (${remoteCtag}::text is not null
+            and ${sharepointFileLinks.remoteCtag} is distinct from ${remoteCtag})
           or ${sharepointFileLinks.webUrl} is distinct from ${source.webUrl}
           or ${sharepointFileLinks.status} <> ${SHAREPOINT_FILE_LINK_STATUS.inSync})`,
       ),

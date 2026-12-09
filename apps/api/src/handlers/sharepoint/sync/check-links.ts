@@ -336,9 +336,14 @@ export const checkMemberLinks = async ({
     });
     return { tally, results, end: DONE };
   }
-  // A claimed link the read no longer finds moved on since the claim: it is
-  // a snapshot now, or another member checks it.
-  tally.superseded += linkIds.length - read.links.length;
+  // A claimed link the read no longer finds moved on since the claim (a
+  // snapshot now, or another member checks it), or the member's matter access
+  // hides it. Scheduling it as held off backs the hidden one off; the one that
+  // moved on is no longer this check's to schedule.
+  const readable = new Set(read.links.map(({ id }) => id));
+  const unread = linkIds.filter((id) => !readable.has(id));
+  tally.superseded += unread.length;
+  results.paused.push(...unread);
   if (read.links.length === 0) {
     return { tally, results, end: DONE };
   }

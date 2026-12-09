@@ -4,7 +4,7 @@
  * own connection; the check records what it found on the link and changes no
  * document. Off unless `FEATURE_SHAREPOINT_SYNC` is set.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   and,
   eq,
@@ -34,6 +34,8 @@ import type { AuditExecutionContext } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import {
   brandPersistedOrganizationId,
@@ -301,6 +303,12 @@ type PollCounts = LinkCheckTally & {
   throttledOrganizations: number;
 };
 
+/** A member's check that stopped on an unexpected error; its links back off. */
+const groupCheckFailed = failureSink({
+  event: "sharepoint.link_check_group_failed",
+  expected: [],
+});
+
 type CheckGroupOptions = {
   db: SchedulerDb;
   database: RlsDatabase<Transaction> | undefined;
@@ -342,14 +350,42 @@ const checkGroup = async ({
     },
     runId,
   };
-  const { tally, results, end } = await checkMemberLinks({
-    actor,
-    linkIds: group.linkIds,
-    now,
-    execution,
-    logger,
-    signal,
-  });
+  const checked = await Result.tryPromise(
+    async () =>
+      await checkMemberLinks({
+        actor,
+        linkIds: group.linkIds,
+        now,
+        execution,
+        logger,
+        signal,
+      }),
+  );
+  if (Result.isError(checked)) {
+    // One member's failing check backs off their links and leaves the
+    // other members' checks to run.
+    observeFailure(checked.error, {
+      sink: groupCheckFailed,
+      ctx: { organizationId: group.organizationId },
+    });
+    await scheduleNextChecks({
+      db,
+      userId: group.userId,
+      results: { checked: [], failed: [...group.linkIds], paused: [] },
+      now,
+    });
+    return {
+      tally: {
+        unchanged: 0,
+        written: 0,
+        superseded: 0,
+        failed: group.linkIds.length,
+        paused: 0,
+      },
+      end: LINK_CHECK_END.done,
+    };
+  }
+  const { tally, results, end } = checked.value;
   await scheduleNextChecks({ db, userId: group.userId, results, now });
   switch (end.type) {
     case LINK_CHECK_END.done:

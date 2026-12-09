@@ -391,10 +391,13 @@ export const createSharepointOAuthCallback = (
                     updatedAt: new Date(),
                   },
                 });
-              await resumeMemberLinkChecks(innerTx, {
-                organizationId: row.organizationId,
-                userId: rowUserId,
-              });
+              // Only a grant that reads files lets the check read the links.
+              if (granted.includes("files.read")) {
+                await resumeMemberLinkChecks(innerTx, {
+                  organizationId: row.organizationId,
+                  userId: rowUserId,
+                });
+              }
               await recordAuditEvent(innerTx, {
                 action: AUDIT_ACTION.UPDATE,
                 resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,

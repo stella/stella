@@ -414,16 +414,11 @@ test("fresh consent restores a reconnect-required connection", async () => {
     .update(sharepointConnections)
     .set({ status: "reconnect_required" })
     .where(eq(sharepointConnections.id, previous.id));
-  // Checks that found the grant refused backed the member's link off; a
-  // colleague's backed-off link is not theirs to resume.
+  // A calendar grant cannot read files, so it leaves the member's
+  // backed-off link checks where they are.
   const backedOffUntil = new Date(systemClock.now() + 60 * 60_000);
   const backedOff = await seedBackedOffLink({
     syncUserId: ids.userA1,
-    checkFailures: 4,
-    nextCheckAt: backedOffUntil,
-  });
-  const colleagues = await seedBackedOffLink({
-    syncUserId: ids.userA2,
     checkFailures: 4,
     nextCheckAt: backedOffUntil,
   });
@@ -480,6 +475,85 @@ test("fresh consent restores a reconnect-required connection", async () => {
   expect(stored?.accessTokenEncrypted).not.toEqual(
     previous.accessTokenEncrypted,
   );
+  expect(await readSchedule(backedOff)).toEqual({
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+});
+
+test("a file grant given again resumes the member's backed-off link checks", async () => {
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointConnectionEnabled: true })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await testDb
+    .update(sharepointConnections)
+    .set({ status: "reconnect_required" })
+    .where(
+      and(
+        eq(sharepointConnections.organizationId, ids.orgA),
+        eq(sharepointConnections.userId, ids.userA1),
+      ),
+    );
+  // Checks that found the grant refused backed the member's link off; a
+  // colleague's backed-off link is not theirs to resume.
+  const backedOffUntil = new Date(systemClock.now() + 60 * 60_000);
+  const backedOff = await seedBackedOffLink({
+    syncUserId: ids.userA1,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+  const colleagues = await seedBackedOffLink({
+    syncUserId: ids.userA2,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+  const state = `restore-file-consent-${createSafeId<"sharepointConnection">()}`;
+  await testDb.insert(sharepointOAuthState).values({
+    state,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    codeVerifier: "verifier",
+    redirectUri: "https://api.example.test/v1/sharepoint/oauth/callback",
+    requestedScope: "User.Read Files.Read.All Sites.Read.All",
+  });
+  const callback = createSharepointOAuthCallback({
+    deploymentEnabled: () => true,
+    getSharepointOAuthConfig: () =>
+      Result.ok({
+        clientId: "client",
+        clientSecret: "secret",
+        tenantId: "tenant",
+      }),
+    exchangeAuthorizationCode: async () =>
+      Result.ok({
+        access_token: "restored-file-access",
+        refresh_token: "restored-file-refresh",
+        scope: "User.Read Files.Read.All Sites.Read.All",
+        expires_in: 3600,
+      }),
+    fetchAccountLabel: async () => Result.ok(null),
+  });
+  const response = await callback.handler(
+    asTestRaw<Parameters<typeof callback.handler>[0]>({
+      route: "/v1/sharepoint/oauth/callback" satisfies ApiRoutePath,
+      query: { code: "restore-file-code", state },
+      request: new Request(
+        "https://api.example.test/v1/sharepoint/oauth/callback",
+      ),
+      safeDb: safeDbForOwner({ organizationId: ids.orgA, userId: ids.userA1 }),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      memberRole: sessionMemberRole("owner"),
+      recordAuditEvent: async () => {},
+    }),
+  );
+  if (!(response instanceof Response)) {
+    panic("Expected reconnect callback redirect");
+  }
+  expect(
+    new URL(response.headers.get("Location") ?? "").searchParams.get("status"),
+  ).toBe("connected");
   // The member's link is due at once and its missed checks are forgiven.
   const resumed = await readSchedule(backedOff);
   expect(resumed.checkFailures).toBe(0);
