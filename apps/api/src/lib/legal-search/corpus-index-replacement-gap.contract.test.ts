@@ -18,7 +18,7 @@ import {
   type CorpusProjectionCleanupSettlementLease,
   CorpusProjectionCleanupSettlementProof,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
-import { corpusProjectionRevisionsQuery } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   type CorpusProjectionRevision,
   corpusRevisionClause,
@@ -71,8 +71,9 @@ const TEST_TIMEOUT_MS = 900_000;
 const ENGINE_DELETE_APPLY_ALLOWANCE_MS = 150_000;
 
 const GAP_BOUND_MS = corpusIndexReplacementGapBoundMs({
-  // Counted from the delete request, so after any read grace.
+  // Counted from the delete request, so after any read grace and coalescing.
   readGraceMs: 0,
+  deleteCoalesceWindowMs: 0,
   maturationMs: MATURATION_MS,
   deleteApplyAllowanceMs: ENGINE_DELETE_APPLY_ALLOWANCE_MS,
   publishDelayMs: PUBLISH_DELAY_MS,
@@ -177,8 +178,7 @@ const replace = async (sample: number): Promise<number> => {
   const fresh = revisionOf(sample, "new");
   const requestedAt = clock.nowMs();
   const task = await client.deleteByQuery(
-    INDEX_ID,
-    corpusProjectionRevisionsQuery([old]),
+    coalescedCorpusProjectionDeleteBatch(INDEX_ID, [old]),
     "unobserved",
   );
   if (task.isErr()) {

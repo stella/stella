@@ -288,7 +288,14 @@ test("retire moves a building generation to retired with its receipt, and from t
         .where(eq(systemAuditRuns.actor, "system:corpus-generation-retire"))
     ).map(({ counts }) => counts),
   ).toEqual([
-    { retired: 1, deletedIndexes: 0, deletedStates: 0, deletedIntents: 0 },
+    {
+      retired: 1,
+      deletedIndexes: 0,
+      deletedStates: 0,
+      deletedIntents: 0,
+      deletedDeleteTasks: 0,
+      deletedRevisions: 0,
+    },
   ]);
 
   // Every decision changes again: the generations still owed keep up with

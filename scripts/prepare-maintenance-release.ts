@@ -670,7 +670,8 @@ export type RefreshedMaintenanceRelease = {
  * entries are versioned as the cut versioned its own, and their bullets join
  * this release's note. Without it a `@stll/cli` entry that lands after the cut
  * stays pending, and the tag refuses the release. Returns null when nothing is
- * pending beyond the cut's own marker entry.
+ * pending beyond the cut's own marker entry; otherwise the marker is written,
+ * also for a release that had none.
  */
 export const refreshMaintenanceReleaseFiles = ({
   rootDir,
@@ -684,13 +685,11 @@ export const refreshMaintenanceReleaseFiles = ({
   const version = parseStableVersion(
     readFileSync(nodePath.join(rootDir, "VERSION"), "utf-8").trim(),
   ).value;
+  // A cut with nothing pending, or a hand-prepared release, has no marker
+  // yet; the refresh writes it. Which branch may be refreshed is the
+  // caller's check (`assertRefreshableRelease`).
   const markerFile = `release-v${version}.md`;
   const markerPath = nodePath.join(rootDir, CHANGESET_DIRECTORY, markerFile);
-  if (!existsSync(markerPath)) {
-    throw new MaintenanceReleaseError(
-      `No cut release v${version} to refresh: ${CHANGESET_DIRECTORY}/${markerFile} is missing`,
-    );
-  }
   const changelogPath = `docs/changelog/v${version}.md`;
   const absoluteChangelogPath = nodePath.join(rootDir, changelogPath);
   if (!existsSync(absoluteChangelogPath)) {
@@ -1903,8 +1902,120 @@ const productionCutEffects = (rootDir: string): MaintenanceCutEffects => ({
   },
 });
 
+const REFRESH_FLAG = "--refresh";
+
+/**
+ * Whether the arguments ask for a refresh of a cut release instead of a cut.
+ * A refresh takes no other argument.
+ */
+export const isRefreshRequest = (args: readonly string[]): boolean => {
+  if (!args.includes(REFRESH_FLAG)) {
+    return false;
+  }
+  if (args.length !== 1) {
+    throw new MaintenanceReleaseError(
+      `${REFRESH_FLAG} takes no other argument`,
+    );
+  }
+  return true;
+};
+
+/**
+ * A refresh writes only on the open release's own branch: on main, VERSION
+ * names the last shipped release, so a refresh there would fold main's
+ * pending entries into a release that already went out.
+ */
+export const assertRefreshableRelease = ({
+  branch,
+  releaseBranch,
+  version,
+  finalTagged,
+}: {
+  branch: string | null;
+  /** The release's branch, as `scripts/release-branch.sh` names it. */
+  releaseBranch: string;
+  version: string;
+  finalTagged: boolean;
+}): void => {
+  if (branch !== releaseBranch) {
+    throw new MaintenanceReleaseError(
+      `${REFRESH_FLAG} runs on ${releaseBranch}, not ${branch ?? "a detached HEAD"}`,
+    );
+  }
+  if (finalTagged) {
+    throw new MaintenanceReleaseError(
+      `v${version} is already tagged; a released version is not refreshed`,
+    );
+  }
+};
+
+/**
+ * `release:maintenance --refresh`, on a release branch after main was merged
+ * into it: versions the changesets main brought, keeps or writes the marker, adds
+ * their notes to this release's changelog, then runs the release's own
+ * checks. The operator reviews and commits the files; the release pull
+ * request's next head becomes the next candidate.
+ */
+const refreshCutRelease = (rootDir: string) => {
+  assertCleanWorktree(rootDir);
+  const version = readFileSync(
+    nodePath.join(rootDir, "VERSION"),
+    "utf-8",
+  ).trim();
+  const git = (args: readonly string[]) => {
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd: rootDir,
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    return result.success ? result.stdout.toString().trim() : null;
+  };
+  // The remote's tags, not a possibly stale local list.
+  const remoteTag = git([
+    "ls-remote",
+    "--tags",
+    "origin",
+    `refs/tags/v${version}`,
+  ]);
+  if (remoteTag === null) {
+    throw new MaintenanceReleaseError(
+      `Cannot read origin's tags to check that v${version} is unreleased`,
+    );
+  }
+  // scripts/release-branch.sh owns the name the release source check accepts.
+  const releaseBranch = spawnOutput([
+    "bash",
+    "scripts/release-branch.sh",
+    version,
+  ])?.trim();
+  if (releaseBranch === undefined || releaseBranch === "") {
+    throw new MaintenanceReleaseError(
+      `Could not name the release branch for v${version}`,
+    );
+  }
+  assertRefreshableRelease({
+    branch: git(["symbolic-ref", "--quiet", "--short", "HEAD"]),
+    releaseBranch,
+    version,
+    finalTagged: remoteTag !== "",
+  });
+  const refreshed = refreshMaintenanceReleaseFiles({ rootDir });
+  if (refreshed === null) {
+    console.log("maintenance-release: nothing to refresh");
+  } else {
+    console.log(JSON.stringify(refreshed));
+  }
+  run(["bash", "scripts/check-release-changelog.sh", "--version", version]);
+  run(["bun", "run", "marketing:provenance", "--strict"]);
+  run(["bun", "scripts/check-cli-release-coupling.ts", "--version", version]);
+};
+
 const main = async () => {
   const args = process.argv.slice(2);
+  if (isRefreshRequest(args)) {
+    refreshCutRelease(ROOT_DIR);
+    return;
+  }
   await cutMaintenanceRelease(args, productionCutEffects(ROOT_DIR));
 };
 

@@ -1740,9 +1740,13 @@ export const installPgliteCaseLawParsedSourceInvalidation = async (
   if (replacements.length !== 1) {
     panic("Expected the latest parsed-source invalidation function");
   }
+  const storageMove = payloadStorageMoveStatements(
+    "CREATE OR REPLACE FUNCTION invalidate_case_law_parsed_source",
+  );
   for (const statement of [
     ...statements,
     ...replacements,
+    ...storageMove,
     // The parsed-input state is derived from the row the invalidation leaves.
     ...caseLawParsedInputStateStatements(),
   ]) {
@@ -1806,9 +1810,43 @@ export const installPgliteCaseLawContentChangedAt = async (
   if (statements.length !== 2) {
     panic("Expected the content-change stamp function and trigger");
   }
-  for (const statement of statements) {
+  for (const statement of [
+    ...statements,
+    ...payloadStorageMoveStatements(
+      "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+    ),
+  ]) {
     await db.execute(sql.raw(statement));
   }
+};
+
+/**
+ * The payload storage-move predicate and one trigger function's replacement
+ * that calls it, read from the production migration. Either installer may run
+ * first or alone, so each takes the predicate, which replaces itself.
+ */
+const payloadStorageMoveStatements = (replacement: string): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209050402_case_law_payload_storage_move",
+      "migration.sql",
+    ),
+  );
+  const predicate = statements.filter((statement) =>
+    executableSql(statement).startsWith(
+      "CREATE OR REPLACE FUNCTION case_law_payload_storage_move",
+    ),
+  );
+  const replaced = statements.filter((statement) =>
+    executableSql(statement).startsWith(replacement),
+  );
+  if (predicate.length !== 1 || replaced.length !== 1) {
+    panic("Expected the storage-move predicate and its caller", {
+      replacement,
+    });
+  }
+  return [...predicate, ...replaced];
 };
 
 /** Install the trigger that stores every citation's identifier match key. */
@@ -2661,6 +2699,12 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209055510_corpus_index_retire_cleanup",
+  "migration.sql",
+);
+
 /**
  * Apply what schema push omits from the retire migration: the guard that
  * refuses every projection write to a retired generation and the page
@@ -2685,7 +2729,20 @@ export const installPgliteCorpusIndexGenerationRetire = async (
       `Corpus index generation retire migration statements changed: ${statements.length}`,
     );
   }
-  for (const statement of statements) {
+  // The bookkeeping page that finishes the history, and records it cleared.
+  const bookkeeping = readMigrationStatements(
+    CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH,
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "purge_retired_corpus_index_generation_bookkeeping_page",
+    ),
+  );
+  if (bookkeeping.length !== 3) {
+    panic(
+      `Corpus index retire cleanup migration statements changed: ${bookkeeping.length}`,
+    );
+  }
+  for (const statement of [...statements, ...bookkeeping]) {
     await db.execute(sql.raw(statement));
   }
 };
