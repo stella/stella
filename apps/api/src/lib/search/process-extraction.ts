@@ -1233,7 +1233,7 @@ export const processExtraction = async (
   // rollback can reconstruct the promoted version without racing a worker.
   // Unlike the insert, an update locks its own run row before the gate
   // trigger share-locks the entity, so it never holds the entity while it
-  // waits on a deletion and needs no parent locks.
+  // waits on a run an organization deletion has already removed.
   const requeued = await database
     .update(documentProcessingRuns)
     .set({
