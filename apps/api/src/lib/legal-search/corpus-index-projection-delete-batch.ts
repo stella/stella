@@ -6,40 +6,55 @@ import {
   corpusIndexRevisionRetrieval,
   type CorpusRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { corpusProjectionDeleteTaskQuery } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import {
+  CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+  CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+  corpusProjectionDeleteTaskQuery,
+} from "@/api/lib/legal-search/corpus-index-projection-engine";
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
 
 /**
- * How long a due cleanup of one index may wait for more revisions to join
- * its delete task, by how the generation's readers tell copies apart.
+ * How an index's due cleanups gather into delete tasks, by how the
+ * generation's readers tell copies apart: how long one may wait for more to
+ * join it (`windowMs`), and how many revisions one task names
+ * (`taskRevisions`).
  *
  * - `stored`: hits carry their revision and readers take only the copy
- *   PostgreSQL names as applied, so a queued delete hides nothing. The
- *   revisions of an hour go out together.
+ *   PostgreSQL names as applied, so a queued delete hides nothing. An hour's
+ *   revisions go out together, in tasks as large as the engine takes.
  * - `query_only`: readers cannot tell copies apart, so a replacement is
  *   appended only once the copy it replaces has settled, and the entity is
- *   found by no reader in between. The wait is short and counts toward the
+ *   found by no reader in between. The wait is short and a task is one
+ *   settlement chunk, so it settles in one turn; both stay inside the
  *   declared replacement gap (`corpusProjectionReplacementGapBoundMs`).
  *
- * A full task (`CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS`) goes out at
- * once in either kind, and so does any due revision of an entity whose
- * state desires an erasure.
+ * A whole task goes out at once in either kind, and so does any due revision
+ * of an entity whose state desires an erasure.
  */
 export const CORPUS_PROJECTION_DELETE_COALESCING = {
-  stored: { windowMs: 60 * 60 * 1000 },
-  query_only: { windowMs: 5 * 60 * 1000 },
+  stored: {
+    windowMs: 60 * 60 * 1000,
+    taskRevisions: CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+  },
+  query_only: {
+    windowMs: 5 * 60 * 1000,
+    taskRevisions: CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+  },
 } as const satisfies Record<
   CorpusRevisionRetrieval["type"],
-  { windowMs: number }
+  { windowMs: number; taskRevisions: number }
 >;
 
-export const corpusProjectionDeleteCoalesceWindowMs = (
+export type CorpusProjectionDeleteCoalescing =
+  (typeof CORPUS_PROJECTION_DELETE_COALESCING)[CorpusRevisionRetrieval["type"]];
+
+export const corpusProjectionDeleteCoalescing = (
   manifest: CorpusIndexManifest,
-): number =>
+): CorpusProjectionDeleteCoalescing =>
   CORPUS_PROJECTION_DELETE_COALESCING[
     corpusIndexRevisionRetrieval(manifest).type
-  ].windowMs;
+  ];
 
 /**
  * What the claim reads of one index's due cleanups, each answer one indexed

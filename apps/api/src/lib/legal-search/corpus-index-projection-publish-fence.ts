@@ -11,7 +11,7 @@ import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { corpusProjectionDeleteCoalesceWindowMs } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
+import { corpusProjectionDeleteCoalescing } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
@@ -338,8 +338,8 @@ export const corpusProjectionReplacedCopyCleanupNotBefore = (
  *   the state is runnable at once and the entity is served again as soon as
  *   its new revision applies.
  * - `query_only` retrieval: the revision's cleanup fence plus the
- *   generation's split maturation period, the time a delete commonly takes to
- *   settle. The walk takes no entity with an outstanding revision, so before
+ *   generation's delete coalescing window and split maturation period, the
+ *   time a delete commonly takes to go out and settle. The walk takes no entity with an outstanding revision, so before
  *   this instant it could only read such a state and refuse it. Settling the
  *   revision moves the state to the present at once
  *   (`wakeStatesAwaitingSettlementTx`), so this bounds the wait only when no
@@ -359,10 +359,13 @@ export const corpusProjectionRetiredRevisionRunnableAt = (
     SELECT retired.cleanup_not_before
     FROM ${corpusIndexProjectionIntents} retired
     WHERE retired.id = ${retiredRevision}
-  ) + ${corpusIndexMaturationPeriodMs(
-    manifest.engine.indexConfig.indexing_settings.merge_policy
-      .maturation_period,
-  )}::double precision * interval '1 millisecond')`;
+  ) + ${
+    corpusProjectionDeleteCoalescing(manifest).windowMs +
+    corpusIndexMaturationPeriodMs(
+      manifest.engine.indexConfig.indexing_settings.merge_policy
+        .maturation_period,
+    )
+  }::double precision * interval '1 millisecond')`;
     default:
       retrieval satisfies never;
       return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
@@ -381,7 +384,7 @@ export const corpusProjectionReplacementGapBoundMs = (
     // The retirement holds the copy's delete for this grace
     // (`retireReplacedQueryOnlyCopiesTx`).
     readGraceMs: CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS,
-    deleteCoalesceWindowMs: corpusProjectionDeleteCoalesceWindowMs(manifest),
+    deleteCoalesceWindowMs: corpusProjectionDeleteCoalescing(manifest).windowMs,
     maturationMs: corpusIndexMaturationPeriodMs(
       manifest.engine.indexConfig.indexing_settings.merge_policy
         .maturation_period,

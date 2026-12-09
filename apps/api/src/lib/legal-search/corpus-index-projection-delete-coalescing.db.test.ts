@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
+import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -12,6 +13,7 @@ import {
 import {
   claimCoalescedCorpusProjectionCleanupTx,
   type CoalescedCorpusProjectionCleanupClaim,
+  recoverExpiredCorpusProjectionIntentsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { CORPUS_PROJECTION_DELETE_COALESCING } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -77,7 +79,7 @@ const queueCleanups = async (
   target: Target,
   count: number,
   dueAtMs: number,
-): Promise<string[]> => {
+): Promise<SafeId<"corpusIndexProjectionIntent">[]> => {
   const first = nextRevision;
   nextRevision += count;
   const due = new Date(dueAtMs).toISOString();
@@ -99,7 +101,7 @@ const queueCleanups = async (
     `),
   );
   return Array.from({ length: count }, (_, index) =>
-    uuidOf("e000", first + index),
+    toSafeId<"corpusIndexProjectionIntent">(uuidOf("e000", first + index)),
   );
 };
 
@@ -185,7 +187,7 @@ test("a burst of cleanups goes out as whole tasks, one per window for the rest",
 }, 600_000);
 
 // timeout: seeds and claims rows in PGlite, with no signal to await.
-test("a due erasure goes out on its first turn with everything due beside it", async () => {
+test("a due erasure goes out on its first turn, ahead of any backlog", async () => {
   const waiting = await queueCleanups(STORED, 20, START);
   const quiet = await turn(STORED, START + MINUTE_MS);
   expect(quiet.dispatch).toEqual({
@@ -202,11 +204,76 @@ test("a due erasure goes out on its first turn with everything due beside it", a
   expect(prompt.dispatch).toEqual({ type: "dispatch", reason: "erasure" });
   const request = requestOf(prompt);
   expect(request.kind).toBe("erasure");
-  expect(request.revisions.toSorted()).toEqual([...waiting, erased].toSorted());
+  // The erasure's task names its entity alone; the backlog keeps its window.
+  expect(request.revisions).toEqual([erased]);
+  expect((await turn(STORED, START + 3 * MINUTE_MS)).request).toBeNull();
+  expect(
+    requestOf(
+      await turn(STORED, START + STORED_WINDOW_MS),
+    ).revisions.toSorted(),
+  ).toEqual(waiting.toSorted());
+}, 600_000);
+
+// timeout: seeds and claims rows in PGlite, with no signal to await.
+test("an erasure behind more than a whole task is not held back by it", async () => {
+  const { taskRevisions } = CORPUS_PROJECTION_DELETE_COALESCING.query_only;
+  await queueCleanups(QUERY_ONLY, taskRevisions + 72, START);
+  const erased =
+    (await queueCleanups(QUERY_ONLY, 1, START + MINUTE_MS)).at(0) ??
+    panic("Expected one revision");
+  await desireErasure(QUERY_ONLY, erased);
+
+  const prompt = await turn(QUERY_ONLY, START + MINUTE_MS);
+  expect(prompt.dispatch).toEqual({ type: "dispatch", reason: "erasure" });
+  expect(requestOf(prompt).revisions).toEqual([erased]);
+  // A query_only task is one settlement chunk.
+  const full = await turn(QUERY_ONLY, START + MINUTE_MS);
+  expect(full.dispatch).toEqual({ type: "dispatch", reason: "full" });
+  expect(requestOf(full).revisions).toHaveLength(taskRevisions);
+}, 600_000);
+
+// timeout: seeds, claims and recovers rows in PGlite, with no signal to await.
+test("an expired task comes back a page at a time and goes out again as one", async () => {
+  const queued = await queueCleanups(STORED, 300, START);
+  const first = await turn(STORED, START + STORED_WINDOW_MS);
+  expect(requestOf(first).revisions).toHaveLength(300);
+  // Its lease (60 s from the claim's clock) is long past by the database's.
+  const recoverAt = START + STORED_WINDOW_MS + 2 * MINUTE_MS;
+  let recovered = 0;
+  for (let page = 0; recovered < 300; page += 1) {
+    recovered += (
+      await db.transaction(
+        async (tx) =>
+          await recoverExpiredCorpusProjectionIntentsTx(
+            asTestRaw<Transaction>(tx),
+            {
+              family: STORED.family,
+              generation: STORED.generation,
+              limit: 128,
+              testNow: new Date(recoverAt + page * MINUTE_MS),
+            },
+          ),
+      )
+    ).length;
+    // Between recovery pages the returned revisions wait their new window.
+    expect(
+      (await turn(STORED, recoverAt + page * MINUTE_MS)).request,
+    ).toBeNull();
+  }
+  const again = await turn(
+    STORED,
+    recoverAt + STORED_WINDOW_MS + 2 * MINUTE_MS,
+  );
+  expect(again.dispatch).toEqual({ type: "dispatch", reason: "aged" });
+  expect(requestOf(again).revisions.toSorted()).toEqual(queued.toSorted());
 }, 600_000);
 
 // timeout: seeds and claims rows in PGlite, with no signal to await.
 test("a query_only generation waits its short window, a stored one its long one", async () => {
+  // Nothing queued, or nothing due yet by the database clock: no task.
+  expect((await turn(QUERY_ONLY, START)).dispatch).toEqual({ type: "idle" });
+  await queueCleanups(QUERY_ONLY, 10, Date.parse("2099-01-01T00:00:00Z"));
+  expect((await turn(QUERY_ONLY, START)).dispatch).toEqual({ type: "idle" });
   await queueCleanups(QUERY_ONLY, 10, START);
   await queueCleanups(STORED, 10, START);
   const justBefore = START + QUERY_ONLY_WINDOW_MS - 1;

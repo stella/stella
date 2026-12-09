@@ -499,7 +499,11 @@ test("each cleanup turn's coalescing reads cost the same, however long the queue
   const erasure = (tx: Transaction) =>
     corpusProjectionDueErasureCleanupQuery(tx, dueOptions).getSQL();
   const full = (tx: Transaction) =>
-    corpusProjectionFullDeleteTaskQuery(tx, dueOptions).getSQL();
+    corpusProjectionFullDeleteTaskQuery(
+      tx,
+      dueOptions,
+      CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+    ).getSQL();
   const measure = async () => ({
     oldest: await explain(oldest),
     erasure: await explain(erasure),
