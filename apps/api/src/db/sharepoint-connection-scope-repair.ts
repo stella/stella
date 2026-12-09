@@ -22,6 +22,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
  * scope, so a completed pass leaves nothing for validation to find.
  * Completion is the catalog fact `pg_constraint.convalidated`.
  */
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
 
@@ -52,10 +53,11 @@ export const SHAREPOINT_CONNECTION_SCOPE_CONSTRAINTS = [
 ] as const satisfies readonly OnlineConstraintValidation[];
 
 /**
- * Connections per transaction; the runtime sizes later batches and applies
- * its own lock and statement budgets to each one.
+ * Connections per transaction. Each move is fenced on its own row's token
+ * and the transition owner takes one fence per statement, so a unit moves one
+ * connection, and the backfill pass is the loop between units.
  */
-const BATCH = 500;
+const BATCH = 1;
 
 const MOVABLE = "status = 'connected' AND scope IS NULL";
 
@@ -74,10 +76,15 @@ export const bindBytesAsHex = (
   text: string,
   params: readonly unknown[],
 ): { text: string; params: unknown[] } => {
-  const decoded = text.replaceAll(/\$(\d+)(?!\d)/gu, (placeholder, at) =>
-    params[Number(at) - 1] instanceof Uint8Array
-      ? `decode(${placeholder}, 'hex')`
-      : placeholder,
+  const decoded = text.replaceAll(
+    /\$(\d+)(?!\d)/gu,
+    (placeholder, at: string) =>
+      params[
+        (parseIntegerToken(at, { sign: "unsigned" }).unwrapOr(undefined) ??
+          panic("A query placeholder names its parameter's position")) - 1
+      ] instanceof Uint8Array
+        ? `decode(${placeholder}, 'hex')`
+        : placeholder,
   );
   return {
     text: decoded,
@@ -120,18 +127,18 @@ const decodeId: DriverValueDecoder<
 > = sharepointConnections.id;
 
 /**
- * Moves up to `size` connections, each through the connection lifecycle's
- * owner, and returns the ids that moved. Each transition is fenced on the
- * token its row was read with: a reconnect stores a new token together with
- * its granted scope, so a connection that reconnects meanwhile is left as it
- * is. `selected` counts the rows read: a batch whose rows all went stale
- * still selected some, and the pass ends only when nothing is selected.
+ * Moves the next connection through the connection lifecycle's owner and
+ * returns its id if it moved. The transition is fenced on the token its row
+ * was read with: a reconnect stores a new token together with its granted
+ * scope, so a connection that reconnects meanwhile is left as it is.
+ * `selected` counts the rows read: a unit whose row went stale still
+ * selected one, and the pass ends only when nothing is selected.
  */
 const moveBatch = async (
   tx: Query,
   size: number,
 ): Promise<{ selected: number; moved: string[] }> => {
-  const candidates = (
+  const [candidate, ...rest] = (
     await tx.query(
       `SELECT id, access_token_encrypted AS fence
          FROM public."${TABLE_NAME}"
@@ -148,29 +155,31 @@ const moveBatch = async (
         }
       : panic("SharePoint connection repair read an invalid row"),
   );
-  const bound = bindTo(tx);
-  const moved: string[] = [];
-  for (const candidate of candidates) {
-    const result = await transition({
-      tx: bound,
-      spec: TRANSITIONS.sharepointConnections,
-      id: candidate.id,
-      options: {
-        from: ["connected"],
-        to: "reconnect_required",
-        fence: candidate.fence,
-        set: { updatedAt: new Date() },
-      },
-      // The repair's log is this transition's record: each moved id is
-      // reported once its batch commits.
-      recordTransitionAuditEvent: async () => await Promise.resolve(),
-    });
-    // Stale: the connection reconnected (a new token) after it was read.
-    if (result.type === "transitioned") {
-      moved.push(result.row.id);
-    }
+  if (rest.length > 0) {
+    return panic("SharePoint connection repair read more than one row");
   }
-  return { selected: candidates.length, moved };
+  if (candidate === undefined) {
+    return { selected: 0, moved: [] };
+  }
+  const result = await transition({
+    tx: bindTo(tx),
+    spec: TRANSITIONS.sharepointConnections,
+    id: candidate.id,
+    options: {
+      from: ["connected"],
+      to: "reconnect_required",
+      fence: candidate.fence,
+      set: { updatedAt: new Date() },
+    },
+    // The repair's log is this transition's record: each moved id is
+    // reported once its batch commits.
+    recordTransitionAuditEvent: async () => await Promise.resolve(),
+  });
+  // Stale: the connection reconnected (a new token) after it was read.
+  return {
+    selected: 1,
+    moved: result.type === "transitioned" ? [result.row.id] : [],
+  };
 };
 
 const hasMovable = async (connection: Query): Promise<boolean> =>
@@ -201,7 +210,7 @@ const moveUntilEmpty = async (
     name: REPAIR_NAME,
     tableName: TABLE_NAME,
     initialSize: BATCH,
-    config: loadGateHealthConfig(),
+    config: { ...loadGateHealthConfig(), minSize: BATCH, maxSize: BATCH },
     connection,
     readVerdict,
     clock,
