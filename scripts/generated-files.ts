@@ -2004,6 +2004,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/api-contract/src/statute-version.ts",
       "packages/api-contract/src/mcp-tool-name.ts",
       "packages/api-contract/src/mcp-capability-executors.ts",
+      "packages/api-contract/src/mcp-capability-catalog.ts",
       "bunfig.toml",
       "packages/cli/src/**",
       "packages/cli/scripts/codegen.ts",

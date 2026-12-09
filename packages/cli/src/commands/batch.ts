@@ -25,6 +25,10 @@ import {
   MAX_BATCH_CONCURRENCY,
   runBatch,
 } from "../batch/runner.js";
+import {
+  boundCapabilityCatalog,
+  capabilityCatalogMissingMessage,
+} from "../capability-catalog-session.js";
 import { CliCommandError } from "../cli-exit-code.js";
 import type { Context } from "../context.js";
 import { MCP_CAPABILITY_EXECUTORS } from "../generated/mcp-contract.js";
@@ -271,6 +275,15 @@ const checkExecution = ({
   return undefined;
 };
 
+/** A capability operation without a catalog is missing for that reason, not unknown. */
+const capabilityCommandUnavailable = (command: string): string | undefined => {
+  const catalog = boundCapabilityCatalog();
+  return catalog.status === "unavailable" &&
+    command.trim().split(/\s+/u)[0] === "capability"
+    ? capabilityCatalogMissingMessage(catalog.reason)
+    : undefined;
+};
+
 export const resolveBatchCommand = ({
   tree,
   command,
@@ -463,6 +476,7 @@ export const buildBatchCommand = (tree: RouteNode): Command<Context> =>
           resume: resume.value,
           concurrency: parsedConcurrency.value,
           dryRun: flags.dryRun === true,
+          unavailable: capabilityCommandUnavailable,
           resolve: (command) =>
             resolveBatchCommand({
               tree,

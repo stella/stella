@@ -1,5 +1,14 @@
 import { Result } from "better-result";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 // The per-origin XDG registry cache (spec 051 S5.3). One file per server origin
 // under `$XDG_CACHE_HOME/stella/registry/<origin-hash>.json` (`~/.cache/...`
 // fallback). Only deployment omissions and version-nudge metadata persist.
@@ -7,7 +16,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 //
 // This module is I/O-bounded (reads/writes the cache file); pure helpers
 // (`computeDelta`, `isCacheStale`, `isDeltaEmpty`) are exported for the runtime
-// path and its tests. It stores no secrets: only deployment and version metadata.
+// path and its tests. It stores no secrets: deployment and version metadata,
+// and capability catalogs named by the digest of their content.
 import path from "node:path";
 import { Temporal } from "temporal-polyfill/full";
 
@@ -313,4 +323,62 @@ export const writeCacheFile = async (
     ...(file.cliLatest === undefined ? {} : { cliLatest: file.cliLatest }),
   };
   await writeFile(filePath, `${JSON.stringify(metadata, null, 2)}\n`);
+};
+
+/** Catalog files kept beside the registry cache; older ones are removed. */
+const KEPT_CAPABILITY_CATALOGS = 8;
+const CAPABILITY_CATALOG_FILE = /^[0-9a-f]{64}\.json$/u;
+
+/** The capability catalog cache directory, beside the per-origin files. */
+export const capabilityCatalogDir = (env: CacheEnv): string =>
+  path.join(cacheDir(env), "capability-catalog");
+
+/**
+ * The cached catalog text with this digest, or `undefined`. A file is named
+ * by the digest of its content, so one whose bytes do not hash to its name is
+ * corrupt and is not read.
+ */
+export const readCapabilityCatalogFile = async (
+  digest: string,
+  env: CacheEnv,
+): Promise<string | undefined> => {
+  const text = await Result.tryPromise(
+    async () =>
+      await readFile(
+        path.join(capabilityCatalogDir(env), `${digest}.json`),
+        "utf-8",
+      ),
+  );
+  return Result.isOk(text) && hashSha256Hex(text.value) === digest
+    ? text.value
+    : undefined;
+};
+
+/**
+ * Cache catalog text under the digest of its content, written whole or not at
+ * all, then keep only the most recently written catalogs.
+ */
+export const writeCapabilityCatalogFile = async (
+  text: string,
+  env: CacheEnv,
+): Promise<void> => {
+  const directory = capabilityCatalogDir(env);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const target = path.join(directory, `${hashSha256Hex(text)}.json`);
+  const temp = `${target}.${randomUUID()}.tmp`;
+  await writeFile(temp, text, { mode: 0o600, flag: "wx" });
+  await rename(temp, target);
+  const files = await Promise.all(
+    (await readdir(directory))
+      .filter((name) => CAPABILITY_CATALOG_FILE.test(name))
+      .map(async (name) => {
+        const filePath = path.join(directory, name);
+        return { filePath, written: (await stat(filePath)).mtimeMs };
+      }),
+  );
+  for (const { filePath } of files
+    .toSorted((left, right) => right.written - left.written)
+    .slice(KEPT_CAPABILITY_CATALOGS)) {
+    await rm(filePath, { force: true });
+  }
 };

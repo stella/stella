@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import type { PgTable, SelectedFields } from "drizzle-orm/pg-core";
+import * as v from "valibot";
 
 import { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract";
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
@@ -43,6 +47,10 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
+import {
+  LOCAL_CLIENT_IDENTITY_HEADER,
+  LOCAL_CLIENT_SUPPORT,
+} from "@/api/lib/mcp-connectors/local-client-support";
 import { runWithRequestId } from "@/api/lib/observability/request-context";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import {
@@ -51,6 +59,7 @@ import {
 } from "@/api/lib/rate-limit/action-kinds";
 import { isRecord } from "@/api/lib/type-guards";
 import type { AdvertisedSchemas } from "@/api/mcp/advertised-schema";
+import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import { MCP_OAUTH_SCOPES } from "@/api/mcp/constants";
 import { MCP_ERROR_CODES, projectMcpRefusal } from "@/api/mcp/error-codes";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
@@ -112,7 +121,8 @@ const { listStaticMcpToolDefinitions } =
   await import("@/api/mcp/static-tool-definitions");
 const { listMcpResources, readMcpResource } =
   await import("@/api/mcp/resources");
-const { parseCatalog } = await import("@/api/mcp/capability-tools");
+const { parseCatalog, callerCapabilityCatalogDigest } =
+  await import("@/api/mcp/capability-tools");
 const capabilityCatalog = parseCatalog(repositoryCapabilityCatalog);
 
 const requiresVerificationGrant = (entry: (typeof capabilityCatalog)[number]) =>
@@ -1944,6 +1954,198 @@ describe("describe_capability", () => {
     const error = errorEnvelope(result);
     expect(error.code).toBe("not_found");
     expect(error.hint).toContain("time-entries.create");
+  });
+});
+
+// --- caller capability catalog -------------------------------------------------
+
+describe("caller capability catalog", () => {
+  const cliRequest = (digest?: string) =>
+    new Request("http://localhost/mcp", {
+      headers: {
+        [LOCAL_CLIENT_IDENTITY_HEADER]: "cli/99.0.0",
+        ...(digest === undefined
+          ? {}
+          : { [MCP_CAPABILITY_CATALOG.digestHeader]: digest }),
+      },
+    });
+  const contextWith = ({
+    request = new Request("http://localhost/mcp"),
+    loader,
+  }: {
+    request?: Request;
+    loader?: LoadCapabilityEndpoint;
+  }): AuthorizedMcpRequestContext => {
+    const base = createContext();
+    return {
+      ...base,
+      request,
+      ...(loader === undefined
+        ? {}
+        : {
+            testDependencies: {
+              ...base.testDependencies,
+              loadCapabilityEndpoint: loader,
+            },
+          }),
+    };
+  };
+  /** The real endpoints, with one body field removed from `contacts.create`. */
+  const withoutContactField =
+    (field: string): LoadCapabilityEndpoint =>
+    async (id) => {
+      const endpoint = await loadCapabilityEndpoint(id);
+      if (id !== "contacts.create" || endpoint === null) {
+        return endpoint;
+      }
+      const body = asTestRaw<{ entries: Record<string, v.GenericSchema> }>(
+        endpoint.config.body,
+      );
+      const { [field]: removed, ...entries } = body.entries;
+      if (removed === undefined) {
+        return panic(`contacts.create has no ${field} field`);
+      }
+      return {
+        ...endpoint,
+        config: { ...endpoint.config, body: v.strictObject(entries) },
+      };
+    };
+  const readCatalogText = async (context: AuthorizedMcpRequestContext) => {
+    const read = await readMcpResource(
+      MCP_CAPABILITY_CATALOG.resourceUri,
+      "advanced",
+      context,
+    );
+    const content = read.contents.at(0);
+    if (content === undefined || !("text" in content)) {
+      return panic("Expected the catalog text");
+    }
+    return { text: content.text, meta: content._meta };
+  };
+  const validateOnly = async (context: AuthorizedMcpRequestContext) =>
+    await handleCapabilityCall({
+      context,
+      args: {
+        capability: "clauses.categories.create",
+        validate_only: true,
+        input: { body: { name: "Draft category" } },
+      },
+    });
+
+  test("one read serves what describe_capability returns, under the sha256 of its text", async () => {
+    const context = contextWith({});
+    const { text, meta } = await readCatalogText(context);
+    const digest = sha256Hex(text);
+    expect(meta).toEqual({ digest });
+    expect(await callerCapabilityCatalogDigest(context)).toBe(digest);
+    const entries = asTestRaw<{ id: string; inputSchema: unknown }[]>(
+      JSON.parse(text),
+    );
+    expect(entries.length).toBeGreaterThan(200);
+    const drift: string[] = [];
+    for (const entry of entries) {
+      const described = asTestRaw<{ inputSchema?: unknown }>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            mode: "advanced",
+            toolName: "describe_capability",
+            args: { capability: entry.id },
+            context,
+          }),
+        ),
+      );
+      if (!Bun.deepEquals(described.inputSchema, entry.inputSchema)) {
+        drift.push(entry.id);
+      }
+    }
+    expect(drift).toEqual([]);
+    // The CLI builds its commands from this text with its own parser.
+    const { parseLiveCapabilityCatalog } =
+      await import("../../../../packages/cli/src/live-capability-catalog.ts");
+    const parsed = parseLiveCapabilityCatalog(text, { full: true });
+    expect(parsed.isOk() ? parsed.value.digest : parsed.error).toBe(digest);
+  });
+
+  test("removing an input field changes the served catalog and its digest", async () => {
+    const current = await readCatalogText(contextWith({}));
+    const changedContext = contextWith({
+      loader: withoutContactField("notes"),
+    });
+    const changed = await readCatalogText(changedContext);
+    expect(sha256Hex(changed.text)).not.toBe(sha256Hex(current.text));
+    expect(await callerCapabilityCatalogDigest(changedContext)).toBe(
+      sha256Hex(changed.text),
+    );
+    const contact = (text: string) =>
+      asTestRaw<
+        {
+          id: string;
+          inputSchema: { body: { properties: Record<string, unknown> } };
+        }[]
+      >(JSON.parse(text)).find(({ id }) => id === "contacts.create");
+    expect(contact(current.text)?.inputSchema.body.properties).toHaveProperty(
+      "notes",
+    );
+    expect(
+      contact(changed.text)?.inputSchema.body.properties,
+    ).not.toHaveProperty("notes");
+  });
+
+  test("a call built from another catalog is refused before any dispatch", async () => {
+    const current = await callerCapabilityCatalogDigest(contextWith({}));
+    const stale = await callerCapabilityCatalogDigest(
+      contextWith({ loader: withoutContactField("notes") }),
+    );
+    expect(stale).not.toBe(current);
+    const refused = await validateOnly(
+      contextWith({ request: cliRequest(stale) }),
+    );
+    expect(errorEnvelope(refused)).toMatchObject({
+      code: "capability_catalog_stale",
+      retryable: true,
+    });
+    expect(consumeRateLimitMock).not.toHaveBeenCalled();
+    expect(loadOrgSettingsMock).not.toHaveBeenCalled();
+    const admitted = await validateOnly(
+      contextWith({ request: cliRequest(current) }),
+    );
+    expect(admitted.isError).not.toBe(true);
+    expect(parseToolPayload(admitted)).toEqual({
+      valid: true,
+      capability: "clauses.categories.create",
+    });
+  });
+
+  test("the command-line client must send a digest; other clients need not", async () => {
+    const hashless = await validateOnly(contextWith({ request: cliRequest() }));
+    expect(errorEnvelope(hashless)).toMatchObject({ code: "client_too_old" });
+    expect(errorEnvelope(hashless).hint).toContain(
+      LOCAL_CLIENT_SUPPORT.cli.update.command,
+    );
+    expect(consumeRateLimitMock).not.toHaveBeenCalled();
+    const host = await validateOnly(contextWith({}));
+    expect(host.isError).not.toBe(true);
+  });
+
+  test("the catalog is read only where describe_capability is, and never listed", async () => {
+    const context = contextWith({});
+    const listed = await listMcpResources("advanced", { context });
+    expect(listed.map(({ uri }) => uri)).not.toContain(
+      MCP_CAPABILITY_CATALOG.resourceUri,
+    );
+    for (const refused of [
+      { mode: "default" as const, context },
+      { mode: "advanced" as const, context: undefined },
+    ]) {
+      const refusal = await rejectionOf(
+        readMcpResource(
+          MCP_CAPABILITY_CATALOG.resourceUri,
+          refused.mode,
+          refused.context,
+        ),
+      );
+      expect(String(refusal)).toContain("Unknown resource");
+    }
   });
 });
 

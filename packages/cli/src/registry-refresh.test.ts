@@ -15,7 +15,9 @@ import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import { projectDeploymentCommands } from "./deployment-command-projection.js";
 import { projectFeatureCommands } from "./feature-command-projection.js";
+import { insertCapabilities } from "./generate-capability-tree.js";
 import { CLI_VERSION } from "./generated/cli-version.js";
+import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { generatedRouteMap } from "./generated/route-map.js";
 import { generatedToolAnnotations } from "./generated/tool-annotations.js";
 import { McpClientError } from "./mcp-client.js";
@@ -33,6 +35,7 @@ import {
   writeProjectionCache,
 } from "./registry-projection-cache.js";
 import {
+  type CapabilityCatalogState,
   type CurrentRegistry,
   refreshRegistryCache,
   resolveCommandTree,
@@ -42,6 +45,7 @@ import {
   validateFetchedToolsList,
 } from "./registry-trust.js";
 import type { RegistryToolListing, RouteNode } from "./route-types.js";
+import { sha256Hex } from "./sha256.js";
 
 const repositoryCapabilityCatalog = readCapabilityCatalog();
 
@@ -49,6 +53,20 @@ const capabilityCatalog = parseCapabilityCatalog(repositoryCapabilityCatalog);
 if (capabilityCatalog === null) {
   panic("Invalid committed refresh-test capability catalog");
 }
+const catalogText = JSON.stringify(repositoryCapabilityCatalog);
+const loadedCatalog = {
+  status: "loaded",
+  catalog: { digest: sha256Hex(catalogText), entries: capabilityCatalog },
+} as const satisfies CapabilityCatalogState;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+/** A `batch` reaches every capability, so it builds every capability command. */
+const EVERY_CAPABILITY = ["batch"] as const;
+/** The curated tree plus every capability command, as the runtime builds it. */
+const fullTree = insertCapabilities({
+  tree: structuredClone(generatedRouteMap),
+  entries: capabilityCatalog,
+}).tree;
 const gatedCapabilityIds = new Set(
   capabilityCatalog
     .filter((entry) => entry.featureAccess === "required")
@@ -158,6 +176,17 @@ const okFetch =
   ) =>
   async () =>
     await Promise.resolve(Result.ok({ rawBody: raw, ...headers }));
+/** A `resources/read` of the catalog that answers with `text`, counting reads. */
+const serveCatalog = (text: string, reads?: { count: number }) => async () => {
+  if (reads !== undefined) {
+    reads.count += 1;
+  }
+  return await Promise.resolve(
+    Result.ok({
+      contents: [{ uri: MCP_CAPABILITY_CATALOG.resourceUri, text }],
+    }),
+  );
+};
 const errFetch = () => async () =>
   await Promise.resolve(
     Result.err(new McpClientError({ kind: "transport", message: "offline" })),
@@ -178,6 +207,7 @@ const writeCache = async (
     delta: { added: [], removed: [], changed: [] },
     featureOmittedTools: [],
     featureOmittedCapabilities: [],
+    capabilityCatalog: loadedCatalog,
     ...over,
   };
   await writeCacheFile(filePath, file);
@@ -209,7 +239,7 @@ describe("resolveCommandTree (S5.3)", () => {
       admittedFeatures,
     ]) {
       const resolved = await resolveCommandTree({
-        loadCatalog: () => capabilityCatalog,
+        argv: EVERY_CAPABILITY,
         serverOrigin: ORIGIN,
         env,
         registry,
@@ -252,18 +282,23 @@ describe("resolveCommandTree (S5.3)", () => {
                 ...(featureId === undefined ? {} : { _meta: { featureId } }),
               };
             }),
-            _meta: { featureAccess: admittedFeatures },
+            _meta: {
+              featureAccess: admittedFeatures,
+              capabilityCatalog: { digest: loadedCatalog.catalog.digest },
+            },
           },
         }),
         { featureOmittedTools: [], featureOmittedCapabilities: [] },
       ),
+      loadCapabilityCatalog: true,
+      readCatalog: serveCatalog(catalogText),
     });
     if (outcome.status !== "refreshed") {
       panic("Expected authenticated refresh fixture");
     }
     expect(outcome.featureAccess).toEqual(admittedFeatures);
     const resolved = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry: outcome.registry,
@@ -272,15 +307,16 @@ describe("resolveCommandTree (S5.3)", () => {
         : { featureAccess: outcome.featureAccess }),
     });
     expect(capabilityLeafIds(resolved.tree).toSorted()).toEqual(
-      capabilityLeafIds(generatedRouteMap).toSorted(),
+      capabilityLeafIds(fullTree).toSorted(),
     );
+    expect(capabilityLeafIds(resolved.tree).length).toBeGreaterThan(200);
     expect(resolved.drift).toBeUndefined();
   });
 
   test("no cache hides deployment and caller feature commands without drift", async () => {
     const env = await makeCacheEnv();
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
     });
@@ -304,7 +340,7 @@ describe("resolveCommandTree (S5.3)", () => {
       featureOmittedCapabilities: ["usage.entitlement.get"],
     });
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -312,7 +348,7 @@ describe("resolveCommandTree (S5.3)", () => {
     expect(tree).toEqual(
       projectDeploymentCommands({
         tree: projectFeatureCommands({
-          tree: generatedRouteMap,
+          tree: fullTree,
           featureAccess: undefined,
         }),
         featureOmittedTools: registry.featureOmittedTools,
@@ -329,14 +365,14 @@ describe("resolveCommandTree (S5.3)", () => {
       delta: { added: [], removed: [], changed: [] },
     });
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
     });
     expect(tree).toEqual(
       projectFeatureCommands({
-        tree: generatedRouteMap,
+        tree: fullTree,
         featureAccess: undefined,
       }),
     );
@@ -350,7 +386,7 @@ describe("resolveCommandTree (S5.3)", () => {
       delta: { added: ["list_widgets"], removed: [], changed: [] },
     });
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -372,7 +408,7 @@ describe("resolveCommandTree (S5.3)", () => {
       delta: { added: ["list_widgets"], removed: [], changed: [] },
     });
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -384,9 +420,8 @@ describe("resolveCommandTree (S5.3)", () => {
     // commands require this invocation's authenticated projection.
     const capabilityLeaves = countLeavesOfKind(tree, "capability-leaf");
     expect(capabilityLeaves).toBe(
-      capabilityLeafIds(generatedRouteMap).filter(
-        (id) => !gatedCapabilityIds.has(id),
-      ).length,
+      capabilityLeafIds(fullTree).filter((id) => !gatedCapabilityIds.has(id))
+        .length,
     );
     expect(capabilityLeaves).toBeGreaterThan(200);
   });
@@ -406,7 +441,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -436,7 +471,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -457,7 +492,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -465,7 +500,7 @@ describe("resolveCommandTree (S5.3)", () => {
 
     expect(tree).toEqual(
       projectFeatureCommands({
-        tree: generatedRouteMap,
+        tree: fullTree,
         featureAccess: undefined,
       }),
     );
@@ -481,7 +516,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -503,7 +538,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -524,7 +559,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -546,7 +581,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
 
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -565,7 +600,7 @@ describe("resolveCommandTree (S5.3)", () => {
     });
     // The cache path is keyed by ORIGIN's hash, so plant the mismatched file there.
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry,
@@ -705,7 +740,7 @@ describe("refreshRegistryCache (S5.3/S5.5)", () => {
       "time-entries.csv.export",
     ]);
     const { tree, drift } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
     });
@@ -804,7 +839,7 @@ describe("refreshRegistryCache (S5.3/S5.5)", () => {
       throw new Error("Expected fresh registry");
     }
     const { tree } = await resolveCommandTree({
-      loadCatalog: () => capabilityCatalog,
+      argv: EVERY_CAPABILITY,
       serverOrigin: ORIGIN,
       env,
       registry: outcome.registry,
@@ -1053,4 +1088,214 @@ test("cached incompatible API protocol fails closed without fetching another reg
     },
   });
   expect(fetches).toBe(0);
+});
+
+describe("the caller's capability catalog", () => {
+  const CONTACTS_CREATE = ["capability", "contacts", "create"] as const;
+
+  /** The catalog text with one body field removed from `contacts.create`. */
+  const withoutContactField = (field: string): string =>
+    JSON.stringify(
+      repositoryCapabilityCatalog.map((entry) => {
+        const copy: unknown = structuredClone(entry);
+        const inputSchema = isRecord(copy) ? copy["inputSchema"] : undefined;
+        const body = isRecord(inputSchema) ? inputSchema["body"] : undefined;
+        const properties = isRecord(body) ? body["properties"] : undefined;
+        if (
+          isRecord(copy) &&
+          copy["id"] === "contacts.create" &&
+          isRecord(body) &&
+          isRecord(properties)
+        ) {
+          body["properties"] = Object.fromEntries(
+            Object.entries(properties).filter(([name]) => name !== field),
+          );
+        }
+        return copy;
+      }),
+    );
+
+  const catalogFile = (env: { XDG_CACHE_HOME: string }, text: string) =>
+    path.join(
+      env.XDG_CACHE_HOME,
+      "stella",
+      "registry",
+      "capability-catalog",
+      `${sha256Hex(text)}.json`,
+    );
+
+  const advertising = (digest: string) =>
+    okFetch(
+      JSON.stringify({
+        result: {
+          tools: [
+            {
+              name: "list_matters",
+              description: "d",
+              inputSchema: { type: "object", properties: {} },
+            },
+          ],
+          _meta: { capabilityCatalog: { digest } },
+        },
+      }),
+    );
+
+  /** One invocation of `capability contacts create`: refresh, then resolve. */
+  const invoke = async ({
+    env,
+    text,
+    reads,
+  }: {
+    env: { XDG_CACHE_HOME: string };
+    text: string;
+    reads: { count: number };
+  }) => {
+    const outcome = await refreshRegistryCache({
+      serverOrigin: ORIGIN,
+      token: "t",
+      env,
+      force: true,
+      fetchRaw: advertising(sha256Hex(text)),
+      bakedListings: [listing("list_matters")],
+      loadCapabilityCatalog: true,
+      readCatalog: serveCatalog(text, reads),
+    });
+    if (outcome.status !== "refreshed") {
+      return panic("Expected a refreshed registry");
+    }
+    const { tree } = await resolveCommandTree({
+      argv: CONTACTS_CREATE,
+      serverOrigin: ORIGIN,
+      env,
+      registry: outcome.registry,
+    });
+    return { registry: outcome.registry, tree };
+  };
+
+  const contactsCreateFlags = (tree: RouteNode): readonly string[] => {
+    let node: RouteNode | undefined = tree;
+    for (const segment of CONTACTS_CREATE) {
+      node = node?.kind === "route" ? node.children[segment] : undefined;
+    }
+    return node?.kind === "capability-leaf"
+      ? node.spec.flags.map(({ flag }) => flag)
+      : panic("Expected the contacts create command");
+  };
+
+  test("a removed input field changes the digest, the CLI reads the new catalog and the flag is gone", async () => {
+    const env = await makeCacheEnv();
+    const reads = { count: 0 };
+    const before = await invoke({ env, text: catalogText, reads });
+    expect(contactsCreateFlags(before.tree)).toContain("--notes");
+    expect(reads.count).toBe(1);
+
+    const changed = withoutContactField("notes");
+    expect(sha256Hex(changed)).not.toBe(sha256Hex(catalogText));
+    const after = await invoke({ env, text: changed, reads });
+    expect(reads.count).toBe(2);
+    expect(contactsCreateFlags(after.tree)).not.toContain("--notes");
+    expect(contactsCreateFlags(after.tree)).toContain("--display-name");
+    expect(after.registry.capabilityCatalog).toMatchObject({
+      status: "loaded",
+      catalog: { digest: sha256Hex(changed) },
+    });
+  });
+
+  test("an unchanged digest builds from the persisted catalog without reading it again", async () => {
+    const env = await makeCacheEnv();
+    const reads = { count: 0 };
+    const first = await invoke({ env, text: catalogText, reads });
+    const second = await invoke({ env, text: catalogText, reads });
+    expect(reads.count).toBe(1);
+    expect(contactsCreateFlags(second.tree)).toEqual(
+      contactsCreateFlags(first.tree),
+    );
+    const file = catalogFile(env, catalogText);
+    expect(await readFile(file, "utf-8")).toBe(catalogText);
+    expect(((await stat(file)).mode % 0o1000).toString(8)).toBe("600");
+  });
+
+  test("a cached catalog whose bytes no longer match its digest is read again", async () => {
+    const env = await makeCacheEnv();
+    const reads = { count: 0 };
+    await invoke({ env, text: catalogText, reads });
+    const file = catalogFile(env, catalogText);
+    await truncate(file, 100);
+    const again = await invoke({ env, text: catalogText, reads });
+    expect(reads.count).toBe(2);
+    expect(contactsCreateFlags(again.tree)).toContain("--notes");
+    expect(await readFile(file, "utf-8")).toBe(catalogText);
+  });
+
+  test("a catalog with an unexpected entry shape builds no capability commands", async () => {
+    const env = await makeCacheEnv();
+    const text = JSON.stringify([{ id: "contacts.create" }]);
+    const outcome = await refreshRegistryCache({
+      serverOrigin: ORIGIN,
+      token: "t",
+      env,
+      force: true,
+      fetchRaw: advertising(sha256Hex(text)),
+      bakedListings: [listing("list_matters")],
+      loadCapabilityCatalog: true,
+      readCatalog: serveCatalog(text),
+    });
+    if (outcome.status !== "refreshed") {
+      return panic("Expected a refreshed registry");
+    }
+    expect(outcome.registry.capabilityCatalog).toEqual({
+      status: "unavailable",
+      reason: "capability catalog entries have an unexpected shape",
+    });
+    const { tree } = await resolveCommandTree({
+      argv: CONTACTS_CREATE,
+      serverOrigin: ORIGIN,
+      env,
+      registry: outcome.registry,
+    });
+    expect(capabilityLeafIds(tree)).toEqual([]);
+  });
+
+  test("a command that builds no capability commands only carries the digest", async () => {
+    const env = await makeCacheEnv();
+    const reads = { count: 0 };
+    const outcome = await refreshRegistryCache({
+      serverOrigin: ORIGIN,
+      token: "t",
+      env,
+      force: true,
+      fetchRaw: advertising(sha256Hex(catalogText)),
+      bakedListings: [listing("list_matters")],
+      readCatalog: serveCatalog(catalogText, reads),
+    });
+    expect(reads.count).toBe(0);
+    expect(outcome).toMatchObject({
+      status: "refreshed",
+      registry: {
+        capabilityCatalog: {
+          status: "advertised",
+          digest: sha256Hex(catalogText),
+        },
+      },
+    });
+  });
+
+  test("a server that advertises no catalog leaves capability commands unavailable", async () => {
+    const env = await makeCacheEnv();
+    const outcome = await refreshRegistryCache({
+      serverOrigin: ORIGIN,
+      token: "t",
+      env,
+      force: true,
+      fetchRaw: okFetch(toolsBody(["list_matters"])),
+      bakedListings: [listing("list_matters")],
+      loadCapabilityCatalog: true,
+      readCatalog: () =>
+        panic("a catalog that was not advertised is never read"),
+    });
+    expect(outcome).toMatchObject({
+      status: "refreshed",
+      registry: { capabilityCatalog: { status: "unavailable" } },
+    });
+  });
 });

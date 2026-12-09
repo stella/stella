@@ -6,10 +6,12 @@ import {
   isActionAdmissionCode,
 } from "@stll/api-contract/action-admission";
 import { toWireInput } from "@stll/api-contract/http-input";
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import {
   MCP_CAPABILITY_EXECUTORS,
   type McpCapabilityExecutor,
 } from "@stll/api-contract/mcp-capability-executors";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { RouteAccess } from "@/api/http/route";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -35,6 +37,10 @@ import {
   type JsonSchema,
 } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
+import {
+  LOCAL_CLIENT_IDENTITY_HEADER,
+  LOCAL_CLIENT_SUPPORT,
+} from "@/api/lib/mcp-connectors/local-client-support";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import {
@@ -58,6 +64,7 @@ import { capabilityHandlerContext } from "@/api/mcp/capability-context";
 import type {
   EndpointConfig,
   EndpointDefinition,
+  LoadCapabilityEndpoint,
 } from "@/api/mcp/capability-endpoint-types";
 import { isCapabilityFeatureEnabled } from "@/api/mcp/capability-feature";
 import { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
@@ -161,6 +168,8 @@ type CatalogEntry = {
   scope: string;
   accountScope?: string;
   additionalScopes?: readonly string[];
+  /** API-owned finite transport deadline a client applies to this capability's call. */
+  requestTimeoutMs?: number;
   /**
    * When true, this capability's REST route admits archived matters
    * (`workspaceStatus: "active-or-archived"`, e.g. `matters.unarchive`), so
@@ -291,7 +300,11 @@ const hasValidInvocationPolicy = (value: Record<string, unknown>) =>
   (value["idempotency"] === undefined ||
     isReplayPolicy(value["idempotency"])) &&
   (value["accountScope"] === undefined ||
-    typeof value["accountScope"] === "string");
+    typeof value["accountScope"] === "string") &&
+  (value["requestTimeoutMs"] === undefined ||
+    (typeof value["requestTimeoutMs"] === "number" &&
+      Number.isInteger(value["requestTimeoutMs"]) &&
+      value["requestTimeoutMs"] > 0));
 
 const isCatalogEntry = (value: unknown): value is CatalogEntry =>
   isRecord(value) &&
@@ -1344,6 +1357,313 @@ const loadEndpointGuarded = async ({
   return { ok: true, endpoint };
 };
 
+/** Static tools this caller may not see, whose names descriptor prose drops. */
+const callerHiddenDescriptorIds = async (
+  context: McpRequestContext,
+): Promise<ReadonlySet<string>> => {
+  const { DEFAULT_MCP_TOOL_DEFINITIONS } =
+    await import("@/api/mcp/static-tool-definitions");
+  return hiddenMcpDescriptorIds(context, DEFAULT_MCP_TOOL_DEFINITIONS);
+};
+
+/** Whether this caller sees a conditional capability's reduced input schema. */
+const projectsConditionalInput = ({
+  id,
+  featureId,
+  context,
+}: {
+  id: string;
+  featureId: string;
+  context: McpRequestContext;
+}): boolean =>
+  !isMcpDescriptorFeatureEnabled({
+    context,
+    kind: "capabilities",
+    id,
+    featureId,
+  });
+
+/**
+ * One capability's input parts as this caller sees them: what
+ * `describe_capability` returns and the capability catalog read serves.
+ *
+ * The advertised schemas are plain JSON Schema rendered from the route's
+ * valibot schemas, so they go on the payload as-is. They use the live config,
+ * never the snapshot, so a snapshot-truncated capability still describes
+ * fully, and the same `advertisedSchemas` projection the capability executors
+ * validate against, so an advertised bound is always an enforced bound.
+ */
+const callerInputSchema = ({
+  id,
+  config,
+  context,
+  hiddenIds,
+}: {
+  id: string;
+  config: EndpointConfig;
+  context: McpRequestContext;
+  hiddenIds: ReadonlySet<string>;
+}): Record<string, unknown> => {
+  const schema = advertisedSchemas(config);
+  const requirement = config.featureAccess;
+  const callerSchema =
+    requirement?.type === "conditional" &&
+    projectsConditionalInput({
+      id,
+      featureId: requirement.featureId,
+      context,
+    })
+      ? requirement.projectInputSchema(schema)
+      : schema;
+  // The executors read `matterId` and refuse the internal spelling, so the
+  // description names the field the same way the catalog does.
+  const inputSchema = {
+    body: withPublicFieldNames(callerSchema.body),
+    params: withPublicFieldNames(callerSchema.params),
+    query: withPublicFieldNames(callerSchema.query),
+  };
+  return hiddenIds.size === 0
+    ? inputSchema
+    : scopeSchemaAnnotations(inputSchema, hiddenIds);
+};
+
+// --- Capability catalog read --------------------------------------------------
+
+/**
+ * Whether the caller can describe and run a capability: the admission
+ * `describe_capability` applies, limited to the handler kinds the executors run.
+ */
+const callerAdmitsCapability = (
+  entry: CatalogEntry,
+  context: McpRequestContext,
+): boolean =>
+  entry.handlerKind !== "token" &&
+  entry.handlerKind !== "public" &&
+  capabilityFeatureEnabled(entry, context) &&
+  contextFeatureEnabled(entry.feature, context);
+
+/** The transport fields a client needs to build a command: never prose. */
+const catalogTransport = (transport: CapabilityTransport) => {
+  switch (transport.type) {
+    case "json":
+    case "file-response":
+      return { type: transport.type };
+    case "file-input":
+    case "file-both":
+      return {
+        type: transport.type,
+        input: {
+          field: transport.input.field,
+          required: transport.input.required,
+        },
+      };
+    default:
+      transport satisfies never;
+      return panic("Unhandled capability transport");
+  }
+};
+
+/**
+ * Everything the caller's catalog depends on besides the deployed code: which
+ * capabilities the caller is admitted to, which conditional ones it sees
+ * reduced, and which tool names its prose drops. Equal keys within one
+ * process serve byte-identical catalogs.
+ */
+const callerCatalogKey = async (
+  context: McpRequestContext,
+): Promise<string> => {
+  const admitted = (await getCatalog())
+    .filter((entry) => callerAdmitsCapability(entry, context))
+    .map((entry) =>
+      entry.featureAccess === "conditional" &&
+      entry.featureId !== undefined &&
+      projectsConditionalInput({
+        id: entry.id,
+        featureId: entry.featureId,
+        context,
+      })
+        ? `${entry.id}~`
+        : entry.id,
+    );
+  const hidden = [...(await callerHiddenDescriptorIds(context))].toSorted();
+  return JSON.stringify([admitted, hidden]);
+};
+
+/** The caller's capability catalog: its canonical JSON text and that text's digest. */
+export type CallerCapabilityCatalog = {
+  readonly digest: string;
+  readonly text: string;
+};
+
+const buildCallerCapabilityCatalog = async ({
+  context,
+  loadEndpoint,
+}: {
+  context: McpRequestContext;
+  loadEndpoint: LoadCapabilityEndpoint;
+}): Promise<CallerCapabilityCatalog> => {
+  const hiddenIds = await callerHiddenDescriptorIds(context);
+  const admitted = (await getCatalog())
+    .filter((entry) => callerAdmitsCapability(entry, context))
+    .toSorted(byCapabilityId);
+  const entries: Record<string, unknown>[] = [];
+  for (const entry of admitted) {
+    const loaded = await loadEndpointGuarded({
+      id: entry.id,
+      toolName: "describe_capability",
+      loadEndpoint,
+    });
+    // An endpoint that does not load is reported where it failed; the
+    // catalog omits it, as describe and the executors refuse it.
+    if (!loaded.ok) {
+      continue;
+    }
+    const additionalScopes = additionalScopesOf(entry);
+    entries.push({
+      id: entry.id,
+      ...(entry.description === undefined
+        ? {}
+        : {
+            description: scopeMcpDescriptorProse(entry.description, hiddenIds),
+          }),
+      handlerKind: entry.handlerKind,
+      access: entry.access,
+      destructive: entry.destructive,
+      ...(entry.confirmation === undefined
+        ? {}
+        : { confirmation: entry.confirmation }),
+      ...(entry.idempotency === undefined
+        ? {}
+        : { idempotency: entry.idempotency }),
+      scope: entry.scope,
+      ...(entry.accountScope === undefined
+        ? {}
+        : { accountScope: entry.accountScope }),
+      ...(additionalScopes.length === 0 ? {} : { additionalScopes }),
+      ...(entry.requestTimeoutMs === undefined
+        ? {}
+        : { requestTimeoutMs: entry.requestTimeoutMs }),
+      transport: catalogTransport(entry.transport),
+      ...(entry.feature === undefined ? {} : { feature: entry.feature }),
+      ...(entry.featureId === undefined || entry.featureAccess === undefined
+        ? {}
+        : { featureId: entry.featureId, featureAccess: entry.featureAccess }),
+      inputSchema: callerInputSchema({
+        id: entry.id,
+        config: loaded.endpoint.config,
+        context,
+        hiddenIds,
+      }),
+    });
+  }
+  const text = JSON.stringify(entries);
+  return { digest: sha256Hex(text), text };
+};
+
+/**
+ * Digests by caller key, per endpoint loader, so a call's digest check costs
+ * the key and one lookup. Bounded: callers outside the most recent keys
+ * rebuild their catalog once.
+ */
+const CATALOG_DIGEST_MEMO_LIMIT = 128;
+const catalogDigestMemo = new WeakMap<
+  LoadCapabilityEndpoint,
+  Map<string, string>
+>();
+
+const rememberCatalogDigest = ({
+  loadEndpoint,
+  key,
+  digest,
+}: {
+  loadEndpoint: LoadCapabilityEndpoint;
+  key: string;
+  digest: string;
+}): void => {
+  const memo = catalogDigestMemo.get(loadEndpoint) ?? new Map<string, string>();
+  catalogDigestMemo.set(loadEndpoint, memo);
+  memo.delete(key);
+  memo.set(key, digest);
+  for (const oldest of memo.keys()) {
+    if (memo.size <= CATALOG_DIGEST_MEMO_LIMIT) {
+      break;
+    }
+    memo.delete(oldest);
+  }
+};
+
+/** The caller's capability catalog, served whole by one read. */
+export const readCallerCapabilityCatalog = async (
+  context: McpRequestContext,
+): Promise<CallerCapabilityCatalog> => {
+  const loadEndpoint =
+    context.testDependencies?.loadCapabilityEndpoint ?? loadCapabilityEndpoint;
+  const [key, served] = await Promise.all([
+    callerCatalogKey(context),
+    buildCallerCapabilityCatalog({ context, loadEndpoint }),
+  ]);
+  rememberCatalogDigest({ loadEndpoint, key, digest: served.digest });
+  return served;
+};
+
+/** The digest of the caller's current capability catalog. */
+export const callerCapabilityCatalogDigest = async (
+  context: McpRequestContext,
+): Promise<string> => {
+  const loadEndpoint =
+    context.testDependencies?.loadCapabilityEndpoint ?? loadCapabilityEndpoint;
+  const key = await callerCatalogKey(context);
+  const remembered = catalogDigestMemo.get(loadEndpoint)?.get(key);
+  if (remembered !== undefined) {
+    return remembered;
+  }
+  const { digest } = await buildCallerCapabilityCatalog({
+    context,
+    loadEndpoint,
+  });
+  rememberCatalogDigest({ loadEndpoint, key, digest });
+  return digest;
+};
+
+/** Whether the request comes from the stella command-line client. */
+export const isLocalCliRequest = (request: Request | undefined): boolean =>
+  request?.headers.get(LOCAL_CLIENT_IDENTITY_HEADER)?.startsWith("cli/") ===
+  true;
+
+/**
+ * Refuse a capability call built from a catalog this caller no longer has.
+ * A client that sends a digest is held to it; the command-line client always
+ * sends one, so a call from it without one comes from a release that built its
+ * commands from a catalog it carried.
+ */
+const capabilityCatalogRefusal = async (
+  context: McpRequestContext,
+): Promise<InternalToolErrorResult | null> => {
+  const sent = context.request?.headers.get(
+    MCP_CAPABILITY_CATALOG.digestHeader,
+  );
+  if (sent === null || sent === undefined) {
+    return isLocalCliRequest(context.request)
+      ? structuredErrorResult({
+          code: "client_too_old",
+          message:
+            "This version of the stella CLI builds capability commands from a list it carries. The server now serves that list, and the CLI must read it first.",
+          hint: `Update the CLI with ${LOCAL_CLIENT_SUPPORT.cli.update.command}, then run the command again.`,
+        })
+      : null;
+  }
+  if (sent === (await callerCapabilityCatalogDigest(context))) {
+    return null;
+  }
+  return structuredErrorResult({
+    code: "capability_catalog_stale",
+    message:
+      "The capability list changed after this command was built from it, so it did not run.",
+    hint: "Run the command again: the CLI reads the current list first. Check its --help, since its flags may have changed.",
+    retryable: true,
+  });
+};
+
 const describeCapabilityHandler: McpToolHandler<
   v.InferInput<typeof DESCRIBE_CAPABILITY_OUTPUT_SCHEMA>
 > = async ({
@@ -1381,37 +1701,7 @@ const describeCapabilityHandler: McpToolHandler<
   }
   const endpoint = loaded.endpoint;
 
-  // The advertised schemas are plain JSON Schema rendered from the route's
-  // valibot schemas, so they can go on the payload as-is. Uses the live
-  // config, never the snapshot,
-  // so a snapshot-truncated capability still describes fully, and the same
-  // `advertisedSchemas` projection the capability executors validate against, so an
-  // advertised bound is always an enforced bound.
-  const { DEFAULT_MCP_TOOL_DEFINITIONS } =
-    await import("@/api/mcp/static-tool-definitions");
-  const hiddenIds = hiddenMcpDescriptorIds(
-    context,
-    DEFAULT_MCP_TOOL_DEFINITIONS,
-  );
-  const schema = advertisedSchemas(endpoint.config);
-  const requirement = endpoint.config.featureAccess;
-  const callerSchema =
-    requirement?.type === "conditional" &&
-    !isMcpDescriptorFeatureEnabled({
-      context,
-      kind: "capabilities",
-      id,
-      featureId: requirement.featureId,
-    })
-      ? requirement.projectInputSchema(schema)
-      : schema;
-  // The executors read `matterId` and refuse the internal spelling, so the
-  // description names the field the same way the catalog does.
-  const inputSchema = {
-    body: withPublicFieldNames(callerSchema.body),
-    params: withPublicFieldNames(callerSchema.params),
-    query: withPublicFieldNames(callerSchema.query),
-  };
+  const hiddenIds = await callerHiddenDescriptorIds(context);
 
   return structuredEgressPlan({
     payload: projectionPayload(DESCRIBE_CAPABILITY_OUTPUT_SCHEMA, {
@@ -1439,10 +1729,12 @@ const describeCapabilityHandler: McpToolHandler<
       feature: entry.feature ?? null,
       permissions: entry.permissions ?? null,
       disposition: entry.mcp,
-      inputSchema:
-        hiddenIds.size === 0
-          ? inputSchema
-          : scopeSchemaAnnotations(inputSchema, hiddenIds),
+      inputSchema: callerInputSchema({
+        id,
+        config: endpoint.config,
+        context,
+        hiddenIds,
+      }),
     }),
     textFields: [],
   });
@@ -1937,6 +2229,13 @@ const invokeCapabilityHandler = async ({
     validate_only: validateOnlyFlag,
   } = parsed.output;
   const confirm = "confirm" in parsed.output && parsed.output.confirm === true;
+
+  // 0b. A call built from a catalog the caller no longer has runs nothing,
+  // not even a dry run: its flags may name fields the server no longer reads.
+  const catalogRefusal = await capabilityCatalogRefusal(context);
+  if (catalogRefusal !== null) {
+    return catalogRefusal;
+  }
 
   const entry = (await getCatalogById()).get(id);
 
