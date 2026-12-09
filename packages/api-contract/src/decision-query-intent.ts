@@ -17,6 +17,7 @@ import {
   decisionDocketLeavesCourtOpen,
   equivalentDecisionDocketFamilies,
   foldDecisionIdentifierInput,
+  isPlUokikDecisionNumber,
 } from "./decision-docket-grammar";
 import type {
   DecisionDocketGrammar,
@@ -95,10 +96,11 @@ export type DecisionIdentifierKind =
  * An entry read as a decision's own stored reference, exactly as a result
  * displays it, for the references no grammar claims: an authority's decision
  * number (`ÚOHS-S0236/2016/KD`), a docket in a form no court grammar reads.
- * `parseDecisionQuery` never produces it, since a free-text box must keep
- * words as words; a caller that is handed an identifier by contract (resolve)
- * reads an unclaimed one this way, so every reference a result shows names
- * its decision back.
+ * A free-text box must keep words as words, so `parseDecisionQuery` produces
+ * it only for a whole entry of a number's own shape (the Polish competition
+ * authority's decision number); a caller that is handed an identifier by
+ * contract (resolve) reads any unclaimed one this way, so every reference a
+ * result shows names its decision back.
  */
 export const storedDecisionReferenceIntent = (
   value: string,
@@ -449,6 +451,14 @@ export const parseDecisionQuery = (
       }
     }
     return { ...embedded, embeddedIn: text };
+  }
+  // A whole entry that is a competition authority's decision number, which
+  // no docket grammar reads, names that decision.
+  if (
+    (grammar === undefined || grammar?.jurisdiction === "POL") &&
+    isPlUokikDecisionNumber(text)
+  ) {
+    return storedDecisionReferenceIntent(text);
   }
   return { type: "text", text };
 };
