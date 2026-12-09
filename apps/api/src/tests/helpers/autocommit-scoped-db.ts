@@ -7,9 +7,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
  * what one call records about its transaction (the locks it holds, its graph
  * admission) ends with that call instead of leaking into the next.
  */
-export const autocommitTransaction = <Database extends object>(
-  database: Database,
-): Transaction =>
+export const autocommitTransaction = (database: object): Transaction =>
   // SAFETY: the test's database handle stands in for the transaction the
   // code under test expects; a handle per call keeps per-transaction state apart.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the autocommit handle is the test's transaction
@@ -20,6 +18,6 @@ export const autocommitTransaction = <Database extends object>(
  * call. Takes a getter, since tests open their handle in `beforeAll`.
  */
 export const autocommitScopedDb =
-  <Database extends object>(database: () => Database): ScopedDb =>
+  (database: () => object): ScopedDb =>
   async (callback) =>
     await callback(autocommitTransaction(database()));
