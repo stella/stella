@@ -70,7 +70,6 @@ import {
   reconcileQueuedRuns,
 } from "@/api/lib/queue-reconcile-scan";
 import type { ReconcileScanResult } from "@/api/lib/queue-reconcile-scan";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -264,6 +263,7 @@ export const initBilingualRunWorker = ({ db }: BullMqWorkerContext) => {
       });
     },
     {
+      errorLog: { event: "bilingual_run.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -307,11 +307,6 @@ export const initBilingualRunWorker = ({ db }: BullMqWorkerContext) => {
       workspaceId,
     });
   });
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("bilingual_run.worker_error"),
-  );
 
   const closeReconcile = startNonOverlappingInterval({
     intervalMs: ORPHAN_RECONCILE_INTERVAL_MS,

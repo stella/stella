@@ -71,7 +71,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasCurrentMemberPermission } from "@/api/lib/permission-authorization";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -178,7 +177,11 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
           await processReportExport(actor, { ...job.data, admission, signal }),
       });
     },
-    { connection: workerConnection, concurrency: WORKER_CONCURRENCY },
+    {
+      errorLog: { event: "report_export.worker_error" },
+      connection: workerConnection,
+      concurrency: WORKER_CONCURRENCY,
+    },
   );
 
   worker.on("failed", (job, error) => {
@@ -217,11 +220,6 @@ export const initReportExportWorker = ({ db }: BullMqWorkerContext) => {
       workspaceId: job?.data.workspaceId ?? "",
     });
   });
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("report_export.worker_error"),
-  );
 
   const runNotificationReconcile = async (): Promise<void> => {
     const { actors, suppressed } =

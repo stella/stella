@@ -80,7 +80,11 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
               }
               completed.resolve(undefined);
             },
-            { connection: workerConnection, prefix },
+            {
+              errorLog: { event: "test.worker_error" },
+              connection: workerConnection,
+              prefix,
+            },
           );
           worker.on("failed", () => failed.resolve(undefined));
           return {
@@ -149,7 +153,11 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
               }
               throw selected.error;
             },
-            { connection: workerConnection, prefix },
+            {
+              errorLog: { event: "test.worker_error" },
+              connection: workerConnection,
+              prefix,
+            },
           );
           const workerErrors: Error[] = [];
           worker.on("error", (error) => {
@@ -265,7 +273,11 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
         delayed.resolve(undefined);
         throw new DelayedError();
       },
-      { connection: workerConnection, prefix },
+      {
+        errorLog: { event: "test.worker_error" },
+        connection: workerConnection,
+        prefix,
+      },
     );
     const errors: Error[] = [];
     worker.on("error", (error) => {

@@ -6,6 +6,8 @@ import {
   REDIS_REPLY_BACKOFF_INITIAL_MS,
   REDIS_REPLY_BACKOFF_MAX_MS,
 } from "@/api/lib/bullmq-queue";
+import type { BullMqWorkerErrorLog } from "@/api/lib/bullmq-queue";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const START_MS = Date.parse("2026-12-07T12:38:00.000Z");
 
@@ -125,11 +127,19 @@ const advance = async (milliseconds: number): Promise<void> => {
   await settle();
 };
 
-const startWorker = async (backend: FakeBackend) => {
+const DEFAULT_ERROR_LOG: BullMqWorkerErrorLog = {
+  event: "reply_backoff.worker_error",
+};
+
+const startWorker = async (
+  backend: FakeBackend,
+  errorLog = DEFAULT_ERROR_LOG,
+) => {
   const worker = new BullMqWorker(
     "reply-backoff",
     async () => undefined,
     {
+      errorLog,
       connection: {},
       autorun: false,
       skipStalledCheck: true,
@@ -245,5 +255,61 @@ describe("BullMqWorker reply backoff", () => {
     await running;
 
     expect(backend.fetches - fetchesBeforeClose).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("BullMqWorker error log", () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: START_MS });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("every worker logs its errors through the tallying logger", async () => {
+    const logs = installRecordingLogger();
+    try {
+      const backend = fakeBackend();
+      const { worker, running } = await startWorker(backend);
+      await expectCallsAfter(() => backend.fetches, LADDER.slice(0, 4));
+
+      // Five refusals inside one interval: the leading line only, under the
+      // event the worker was built with, graded as a refused ACL user.
+      expect(
+        logs.records.map((record) => [record.severityText, record.message]),
+      ).toEqual([["ERROR", "reply_backoff.worker_error"]]);
+      expect(logs.records.at(0)?.attributes).toMatchObject({
+        "failure.shadow_reason": "redis_access_denied",
+      });
+
+      await worker.close();
+      await running;
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("an error the worker claims stays out of the shared logger", async () => {
+    const logs = installRecordingLogger();
+    try {
+      const claimed: Error[] = [];
+      const backend = fakeBackend();
+      const { worker, running } = await startWorker(backend, {
+        event: "reply_backoff.worker_error",
+        claim: (error) => {
+          claimed.push(error);
+          return true;
+        },
+      });
+
+      expect(claimed).toHaveLength(1);
+      expect(logs.records).toEqual([]);
+
+      await worker.close();
+      await running;
+    } finally {
+      logs.restore();
+    }
   });
 });

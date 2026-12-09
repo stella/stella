@@ -23,7 +23,6 @@ import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { deleteS3Keys } from "@/api/lib/files/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -278,6 +277,7 @@ export const initEntityDeletionCleanupWorker = ({
       );
     },
     {
+      errorLog: { event: "entity_deletion_cleanup.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -297,10 +297,6 @@ export const initEntityDeletionCleanupWorker = ({
       requestId: job?.data.requestId ?? "",
     });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("entity_deletion_cleanup.worker_error"),
-  );
 
   const reconcile = createEntityDeletionCleanupReconciler({
     run: async () => {

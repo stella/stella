@@ -1,6 +1,20 @@
 import { Result, TaggedError } from "better-result";
-import { Job, Queue, UnrecoverableError, Worker } from "bullmq";
-import type { JobProgress, QueueOptions, WorkerListener } from "bullmq";
+import {
+  getDefaultBackendFactory,
+  Job,
+  Queue,
+  UnrecoverableError,
+  Worker,
+} from "bullmq";
+import type {
+  BackendFactory,
+  JobProgress,
+  Processor,
+  QueueOptions,
+  RedisQueueBackend,
+  WorkerListener,
+  WorkerOptions,
+} from "bullmq";
 
 import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
@@ -15,6 +29,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
+import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   createBullMqConnection,
   type RedisClientOverrides,
@@ -90,6 +105,22 @@ const replyBackoffMs = (consecutiveReplies: number): number =>
       2 ** Math.min(Math.max(consecutiveReplies - 1, 0), 30),
   );
 
+/** How a worker's `error` events are logged. */
+export type BullMqWorkerErrorLog = {
+  /** The record every error is logged under, e.g. `flow.worker_error`. */
+  readonly event: string;
+  readonly fields?: Record<string, string>;
+  /**
+   * Errors the worker logs under an event of its own: returning true keeps
+   * the error out of the shared logger.
+   */
+  readonly claim?: (error: Error) => boolean;
+};
+
+export type BullMqWorkerOptions = WorkerOptions & {
+  readonly errorLog: BullMqWorkerErrorLog;
+};
+
 /**
  * Job failure records carry a fixed message and no stack. Worker events retain
  * the original error, so failure observation and finalization keep their evidence.
@@ -101,6 +132,9 @@ const replyBackoffMs = (consecutiveReplies: number): number =>
  * loop of commands and `error` events on every worker. This class owns the
  * wait for every worker: an error reply defers the next fetch by an
  * exponential backoff, and a fetch that succeeds clears it.
+ *
+ * It also attaches every worker's `error` logger, so no worker exists without
+ * the per-interval tally of `createQueueWorkerErrorLogger`.
  */
 export class BullMqWorker<
   DataType = unknown,
@@ -112,6 +146,26 @@ export class BullMqWorker<
   // Ends a backoff wait as soon as the worker starts closing, so shutdown
   // never waits out a window.
   readonly #closing = new AbortController();
+
+  constructor(
+    name: string,
+    processor: Processor<DataType, ResultType, NameType>,
+    { errorLog, ...options }: BullMqWorkerOptions,
+    backendFactory: BackendFactory<RedisQueueBackend> = getDefaultBackendFactory<RedisQueueBackend>(),
+  ) {
+    super(name, processor, options, backendFactory);
+    const logError = createQueueWorkerErrorLogger(
+      errorLog.event,
+      errorLog.fields,
+    );
+    const { claim } = errorLog;
+    this.on("error", (error) => {
+      if (claim?.(error) === true) {
+        return;
+      }
+      logError(error);
+    });
+  }
 
   #noteError(error: unknown): void {
     if (!isRedisServerReplyError(error)) {
