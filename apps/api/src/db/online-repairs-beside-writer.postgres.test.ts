@@ -1548,6 +1548,27 @@ const SEEDS = {
       );
     },
   },
+  // A redacted decision whose payload is erased: no redaction job is left
+  // for the tombstone backfill, so the check validates.
+  "case-law-redacted-payload-erased": {
+    kind: "no-row-work",
+    tables: ["case_law_decisions"],
+    snapshot: async (client) =>
+      await snapshotRows(client, ["case_law_decisions"]),
+    seed: async (client) => {
+      await client.unsafe(FIXTURE_CASE_LAW_SOURCE);
+      await invalidateConstraint(
+        client,
+        "case_law_decisions",
+        "case_law_decisions_redacted_payload_erased",
+        async () => {
+          await client.unsafe(
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, redacted_at) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs', now())`,
+          );
+        },
+      );
+    },
+  },
   agent_skills_single_binding_check: skillBindingNoRowSeed(
     "agent_skills_single_binding_check",
   ),
