@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
@@ -7,12 +8,14 @@ import {
   automatedFlowRunDependencies,
   startAutomatedFlowRun,
 } from "@/api/lib/flows/start-automated-flow-run";
+import type { AutomatedFlowRunStart } from "@/api/lib/flows/start-automated-flow-run";
 import {
   brandPersistedFlowDefinitionId,
   brandPersistedOrganizationId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { removeOrphanedFlowSchedule } from "@/api/lib/scheduler/flow-schedule-transaction";
+import { SchedulerTaskDeclined } from "@/api/lib/scheduler/types";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 
 /**
@@ -31,7 +34,7 @@ const flowRunPayloadSchema = v.strictObject({
 type StartScheduledFlowRun = (
   input: Parameters<typeof startAutomatedFlowRun>[0],
   db: SchedulerDb,
-) => Promise<unknown>;
+) => Promise<AutomatedFlowRunStart>;
 
 const startScheduledFlowRun: StartScheduledFlowRun = async (input, db) =>
   await startAutomatedFlowRun(input, automatedFlowRunDependencies(db));
@@ -48,7 +51,7 @@ export const createScheduledFlowTask =
       logger.error("flow.schedule_invalid_payload", {
         issues: parsed.issues.length,
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const definitionId = brandPersistedFlowDefinitionId(
@@ -70,7 +73,7 @@ export const createScheduledFlowTask =
       // the orphaned scheduler row so it stops firing.
       await removeOrphanedFlowSchedule({ database: db, definitionId });
       logger.info("flow.schedule_definition_missing", { definitionId });
-      return;
+      return Result.ok(undefined);
     }
 
     if (!definition.enabled || definition.trigger.type !== "schedule") {
@@ -81,7 +84,7 @@ export const createScheduledFlowTask =
         enabled: definition.enabled,
         triggerType: definition.trigger.type,
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const trigger = definition.trigger;
@@ -90,7 +93,7 @@ export const createScheduledFlowTask =
         definitionId,
         frequency: trigger.schedule.frequency,
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const organizationId = brandPersistedOrganizationId(
@@ -111,10 +114,10 @@ export const createScheduledFlowTask =
         workspaceId,
         workspaceStatus: workspace?.status ?? "missing",
       });
-      return;
+      return Result.ok(undefined);
     }
 
-    await start(
+    const started = await start(
       {
         definitionId,
         organizationId,
@@ -126,6 +129,16 @@ export const createScheduledFlowTask =
       },
       db,
     );
+    // A tick the author's missing two-factor blocked is not a success: the
+    // job shows why, and the next tick runs once they have set it up.
+    return started === "actor_two_factor_setup_required"
+      ? Result.err(
+          new SchedulerTaskDeclined({
+            message: "The flow's author must set up two-factor authentication",
+            reason: "ActorTwoFactorSetupRequired",
+          }),
+        )
+      : Result.ok(undefined);
   };
 
 export const runScheduledFlow: SchedulerTask = createScheduledFlowTask(

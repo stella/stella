@@ -51,6 +51,7 @@ const connectClient = async ({
   resolveContext.mockResolvedValue(context);
   const dependencies = {
     actionSizePolicy: () => Result.ok(undefined),
+    admitStreamMember: async () => await Promise.resolve(true),
     authenticateMcpRequest: async () =>
       Result.ok({
         organizationId: "org_freshness",

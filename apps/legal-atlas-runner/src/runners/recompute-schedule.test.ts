@@ -6,8 +6,9 @@ import {
   type RecomputeOutcome,
 } from "./recompute-schedule";
 
-const OUTCOMES = Object.values(
-  RECOMPUTE_OUTCOME,
+/** Every outcome but a hold, whose wait the load governor sets. */
+const OUTCOMES = Object.values(RECOMPUTE_OUTCOME).filter(
+  (outcome) => outcome !== RECOMPUTE_OUTCOME.HELD,
 ) satisfies readonly RecomputeOutcome[];
 
 const BATCH_DELAY_MS = 2000;
@@ -21,6 +22,7 @@ const delayAfterFailures = (consecutiveFailures: number): number =>
     outcome: RECOMPUTE_OUTCOME.FAILED,
     consecutiveFailures,
     batchDelayMs: BATCH_DELAY_MS,
+    failureBaseMs: BATCH_DELAY_MS,
     idleDelayMs: IDLE_DELAY_MS,
   });
 
@@ -34,6 +36,7 @@ describe("nextRecomputeDelayMs", () => {
           consecutiveFailures:
             outcome === RECOMPUTE_OUTCOME.FAILED ? consecutiveFailures : 0,
           batchDelayMs: BATCH_DELAY_MS,
+          failureBaseMs: BATCH_DELAY_MS,
           idleDelayMs: IDLE_DELAY_MS,
         }),
       })),
@@ -61,6 +64,7 @@ describe("nextRecomputeDelayMs", () => {
         outcome: RECOMPUTE_OUTCOME.ADVANCED,
         consecutiveFailures: 0,
         batchDelayMs: BATCH_DELAY_MS,
+        failureBaseMs: BATCH_DELAY_MS,
         idleDelayMs: IDLE_DELAY_MS,
       }),
     ).toBe(BATCH_DELAY_MS);
@@ -77,10 +81,55 @@ describe("nextRecomputeDelayMs", () => {
         outcome: RECOMPUTE_OUTCOME.SKIPPED,
         consecutiveFailures,
         batchDelayMs: BATCH_DELAY_MS,
+        failureBaseMs: BATCH_DELAY_MS,
         idleDelayMs: IDLE_DELAY_MS,
       }),
     );
     expect(delays.filter((delay) => delay !== BATCH_DELAY_MS)).toEqual([]);
+  });
+
+  test("failures back off from their own base however short the governor's gap is", () => {
+    // The governor narrows its gap to a tenth of a second on a healthy
+    // database; a failing batch must not retry at that pace.
+    const delays = FAILURE_RUN.map((consecutiveFailures) =>
+      nextRecomputeDelayMs({
+        outcome: RECOMPUTE_OUTCOME.FAILED,
+        consecutiveFailures,
+        batchDelayMs: 100,
+        failureBaseMs: BATCH_DELAY_MS,
+        idleDelayMs: IDLE_DELAY_MS,
+      }),
+    );
+    expect(delays.at(0)).toBe(BATCH_DELAY_MS);
+    expect(delays.at(1)).toBe(BATCH_DELAY_MS * 2);
+    expect(delays.filter((delay) => delay < BATCH_DELAY_MS)).toEqual([]);
+  });
+
+  test("a hold waits exactly the load governor's hold, past the idle poll too", () => {
+    // The governor, not the sweep, decides when the database has room: a
+    // hold is neither cut to the idle poll nor stretched by earlier failures.
+    const holds = [1000, IDLE_DELAY_MS, IDLE_DELAY_MS * 3].map((holdDelayMs) =>
+      nextRecomputeDelayMs({
+        outcome: RECOMPUTE_OUTCOME.HELD,
+        holdDelayMs,
+        consecutiveFailures: 5,
+        batchDelayMs: BATCH_DELAY_MS,
+        failureBaseMs: BATCH_DELAY_MS,
+        idleDelayMs: IDLE_DELAY_MS,
+      }),
+    );
+    expect(holds).toEqual([1000, IDLE_DELAY_MS, IDLE_DELAY_MS * 3]);
+    // A hold that ended while the turn ran asks again at once.
+    expect(
+      nextRecomputeDelayMs({
+        outcome: RECOMPUTE_OUTCOME.HELD,
+        holdDelayMs: -50,
+        consecutiveFailures: 0,
+        batchDelayMs: BATCH_DELAY_MS,
+        failureBaseMs: BATCH_DELAY_MS,
+        idleDelayMs: IDLE_DELAY_MS,
+      }),
+    ).toBe(0);
   });
 
   test("a current corpus and an unrankable one both wait the idle poll", () => {
@@ -93,6 +142,7 @@ describe("nextRecomputeDelayMs", () => {
           outcome,
           consecutiveFailures: 0,
           batchDelayMs: BATCH_DELAY_MS,
+          failureBaseMs: BATCH_DELAY_MS,
           idleDelayMs: IDLE_DELAY_MS,
         }),
       ).toBe(IDLE_DELAY_MS);

@@ -678,6 +678,10 @@ export const ENUM_COLUMN_ROLES = {
   organization_sso_pending_member: {
     reason: ATTRIBUTE,
   },
+  // Either requirement may follow the other at any time.
+  organization_two_factor_policy: {
+    requirement: ATTRIBUTE,
+  },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,
     desktop_ai_actions: ATTRIBUTE,

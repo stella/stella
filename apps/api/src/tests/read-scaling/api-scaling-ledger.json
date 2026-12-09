@@ -3878,6 +3878,13 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/two-factor/members/:memberId/reset",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New member two-factor reset route; one member's rows by key, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/verification-decision-model",
       "reason": {
         "type": "awaits-write-harness"
@@ -4893,6 +4900,13 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "New SSO policy update route; pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/two-factor/policy",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New two-factor policy update route; one policy row by key, pending write scaling harness coverage."
       }
     },
     {

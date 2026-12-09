@@ -22,7 +22,7 @@ import {
 } from "@stll/invoicing";
 import { formatMoneyCents } from "@stll/money";
 
-import { SELLER_LOGO_PRINT } from "../../seller-logo/print-size";
+import { sellerLogoPrintSize } from "../../seller-logo/print-size";
 import { groupInvoiceLinesByMatter } from "../matter-groups";
 import {
   buildInvoicePaymentPayload,
@@ -109,15 +109,15 @@ type InvoiceTemplateData = {
     kind: string | null;
   };
   /**
-   * The seller's logo, read from the input file at `path` and printed at most
-   * `heightMm` tall and `maxWidthMm` wide; the name heads the document
-   * without one.
+   * The seller's logo, read from the input file at `path` and printed at the
+   * size its proportions give (`sellerLogoPrintSize`); the name heads the
+   * document without one.
    */
   logo: {
     path: string;
     format: TypstImageFormat;
+    widthMm: number;
     heightMm: number;
-    maxWidthMm: number;
   } | null;
   sellerName: string | null;
   seller: Party | null;
@@ -815,8 +815,7 @@ export const buildInvoiceTemplateData = (options: RenderInvoicePdfOptions) => {
         : {
             path: TYPST_INPUT_FILE_PATHS.sellerLogo,
             format: TYPST_IMAGE_FORMAT[options.sellerLogo.format],
-            heightMm: SELLER_LOGO_PRINT.heightMm,
-            maxWidthMm: SELLER_LOGO_PRINT.maxWidthMm,
+            ...sellerLogoPrintSize(options.sellerLogo),
           },
     sellerName: seller?.legalName ?? null,
     dates: templateDates({

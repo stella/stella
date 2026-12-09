@@ -380,8 +380,10 @@ export const nextBatch = ({
       ? state.stableBatches + 1
       : 0;
   // Batch sizing after GitLab Batch::Optimizer (MIT); AIMD bounds apply to the combined step.
+  // Only a new measurement resizes by duration: an admission with nothing
+  // measured since the last one keeps the size its last batch earned.
   const durationRatio =
-    smoothedDurationMs === null
+    !hasDuration || smoothedDurationMs === null
       ? 1
       : clamp(config.targetDurationMs / smoothedDurationMs, 0.5, 1.2);
   let ratio =

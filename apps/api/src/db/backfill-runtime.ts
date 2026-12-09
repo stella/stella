@@ -162,6 +162,23 @@ export const backfillSeedParams = ({
   JSON.stringify({ ...initialBatchState(config), size: initialSize }),
 ];
 
+/**
+ * Write the checkpoint row the first step would write, leaving an existing
+ * row as it is, under the batch timeouts. A task that pages only once it
+ * claims work seeds each run, so its checkpoint exists, and the heartbeat
+ * reports it, while there is no work.
+ */
+const seedCheckpoint = async (
+  q: Query,
+  seed: Parameters<typeof backfillSeedParams>[0],
+) => {
+  await setSharedQueryTimeouts(q, {
+    statementTimeoutMs: seed.config.batchStatementTimeoutMs,
+    lockTimeoutMs: seed.config.batchLockTimeoutMs,
+  });
+  await q(BACKFILL_SEED_SQL, backfillSeedParams(seed));
+};
+
 export const decodeCheckpoint = (row: unknown) => {
   if (!isRecord(row) || !isRecord(row["batch"])) {
     return panic("Invalid backfill checkpoint");
@@ -535,16 +552,10 @@ const createRuntime = <BatchTransaction>({
     name,
     clock,
   });
+  const seedOptions = { name, initialCursor, config, initialSize };
   const readCheckpoint = async (tx: BatchTransaction) => {
     const q = transactionQuery(tx);
-    await setSharedQueryTimeouts(q, {
-      statementTimeoutMs: config.batchStatementTimeoutMs,
-      lockTimeoutMs: config.batchLockTimeoutMs,
-    });
-    await q(
-      BACKFILL_SEED_SQL,
-      backfillSeedParams({ name, initialCursor, config, initialSize }),
-    );
+    await seedCheckpoint(q, seedOptions);
     const checkpoint = decodeCheckpoint(
       (
         await q(
@@ -691,6 +702,12 @@ const createRuntime = <BatchTransaction>({
   };
   return {
     step,
+    /** Seed the checkpoint without a page; see seedCheckpoint. */
+    seed: async () => {
+      await runInTransaction(async (tx) => {
+        await seedCheckpoint(transactionQuery(tx), seedOptions);
+      });
+    },
     recordCompletion,
     close: async () => {
       try {
