@@ -167,7 +167,7 @@ const refusesGrant = ({
   const answer = v.safeParse(
     oauthErrorResponseSchema,
     Result.try((): unknown =>
-      JSON.parse(new TextDecoder().decode(body)),
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)),
     ).unwrapOr(null),
   );
   return (
@@ -245,7 +245,9 @@ const requestToken = async ({
           );
         }
         const json = Result.try((): unknown =>
-          JSON.parse(new TextDecoder().decode(response.body)),
+          JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(response.body),
+          ),
         );
         const parsed = Result.isError(json)
           ? null

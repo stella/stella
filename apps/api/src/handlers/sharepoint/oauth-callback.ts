@@ -207,6 +207,34 @@ const prepareSharepointGrant = async ({
   } as const;
 };
 
+/**
+ * What the member's consent grants: every capability they asked for must be
+ * enabled by the organization's policy and granted by Microsoft.
+ */
+const decideGrant = ({
+  providerScope,
+  requestedScope,
+  policy,
+}: Parameters<typeof consentedScopes>[0]) => {
+  const requestedCapabilities = grantedCapabilities(requestedScope);
+  if (
+    requestedCapabilities.length === 0 ||
+    requestedCapabilities.some(
+      (capability) => !capabilityEnabled(policy, capability),
+    )
+  ) {
+    return { status: "not-enabled" } as const;
+  }
+  const scope = consentedScopes({ providerScope, requestedScope, policy });
+  const granted = grantedCapabilities(scope);
+  if (
+    requestedCapabilities.some((capability) => !granted.includes(capability))
+  ) {
+    return { status: "capability-not-granted" } as const;
+  }
+  return { status: "granted", scope, granted } as const;
+};
+
 export const createSharepointOAuthCallback = (
   dependencies: SharepointOAuthCallbackDependencies = defaultSharepointOAuthCallbackDependencies,
 ) =>
@@ -339,28 +367,15 @@ export const createSharepointOAuthCallback = (
                 return { status: "state-consumed" as const };
               }
 
-              const requestedCapabilities = grantedCapabilities(requestedScope);
-              if (
-                requestedCapabilities.length === 0 ||
-                requestedCapabilities.some(
-                  (capability) => !capabilityEnabled(policy, capability),
-                )
-              ) {
-                return { status: "not-enabled" as const };
-              }
-              const scope = consentedScopes({
+              const decision = decideGrant({
                 providerScope: token.value.scope,
                 requestedScope,
                 policy,
               });
-              const granted = grantedCapabilities(scope);
-              if (
-                requestedCapabilities.some(
-                  (capability) => !granted.includes(capability),
-                )
-              ) {
-                return { status: "capability-not-granted" as const };
+              if (decision.status !== "granted") {
+                return decision;
               }
+              const { scope, granted } = decision;
 
               const connectionGrant = {
                 accessTokenEncrypted: encryptedAccess.ciphertext,
