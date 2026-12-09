@@ -27,13 +27,13 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import {
   canTriageSignals,
@@ -245,7 +245,7 @@ export const createAcceptSignal = (
               return outcome.value;
             }),
           );
-          flushSearchAfterCommit(() => {
+          afterCommit(() => {
             detached(
               async () =>
                 dependencies

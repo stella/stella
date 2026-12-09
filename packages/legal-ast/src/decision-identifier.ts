@@ -1,4 +1,6 @@
 // parser-output-unchanged: moving the existing docket-list parser leaves these identifier schemas and normalizers unchanged.
+// parser-output-unchanged: a reference number may be a primary reference only where an adapter emits one as its primary (pl-uokik, bumped); other adapters' primaries and identifiers are unchanged.
+// parser-output-unchanged: [case-law-reviews] adds a printed primary reference type and a POL decision number test; reviews read only CZE dockets.
 // parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
 // parser-output-unchanged: Identifier checks are named for schema publication; accepted values are identical.
 // parser-output-unchanged: [cz-ns] adding the Commission identifier variant does not change this adapter’s emitted identifiers.
@@ -59,16 +61,30 @@ export type DecisionIdentifierType =
 
 /**
  * The kinds of reference a decision's primary one can be. An ECLI is never
- * the primary: decisions carry it in a field of its own.
+ * the primary: decisions carry it in a field of its own. An authority that
+ * numbers its decisions and gives them no file number of their own is
+ * primarily known by the decision's reference number.
  */
 export const DECISION_PRIMARY_REFERENCE_TYPES = [
   DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
   DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
   DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
 ] as const;
 
 export type DecisionPrimaryReferenceType =
   (typeof DECISION_PRIMARY_REFERENCE_TYPES)[number];
+
+/**
+ * Whether a decision prints this primary reference on its own number line: a
+ * docket, or the reference number an authority prints on its decision. A
+ * reporter or neutral citation is given to the decision from outside it.
+ */
+export const isPrintedPrimaryReference = (
+  type: DecisionPrimaryReferenceType,
+): boolean =>
+  type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER ||
+  type === DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
 
 /**
  * The kinds of identifier that number one issued document, never a case or

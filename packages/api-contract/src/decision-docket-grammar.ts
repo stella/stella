@@ -1,4 +1,6 @@
 // parser-output-unchanged: [hu-bhgy] Docket readings (same-case spellings, court readings) are read by lookups only; the HUN grammar declares none, and its acceptance and keys are unchanged.
+// parser-output-unchanged: [hu-bhgy] Competition authority decision numbers leave the POL grammar only; the HUN grammar this adapter reads is unchanged.
+// parser-output-unchanged: [case-law-reviews] Competition authority decision numbers leave the POL grammar only; reviews read the CZE grammar.
 // parser-output-unchanged: [pl-uokik] Docket readings (same-case spellings, court readings) are read by lookups only; the POL grammar declares none, and its acceptance and keys are unchanged.
 // parser-output-unchanged: COE declares no docket grammar and leaves all existing scoped and unscoped patterns unchanged.
 // parser-output-unchanged: [pl-uokik] Optional zero senate spellings and their lookup policy affect only CZE; POL acceptance and parsed values are unchanged.
@@ -485,6 +487,8 @@ const PL_AUTHORITY_FILE_NUMBER_RE = new RegExp(
  * "DNR-1-20/2026"). Spaces around a hyphen fold away, since a decision's
  * own header often prints "DKK - 212/2026". Capitals only and a four-digit
  * year, so a common court's docket ("II K 12/20") never reads as one.
+ *
+ * It numbers one decision, never a case file, so no docket grammar reads it.
  */
 export const PL_UOKIK_DECISION_NUMBER_SOURCE = String.raw`\p{Lu}{3,5}(?: ?- ?(?:[IVX]{1,4}|\d{1,2}))? ?- ?\d{1,4}\/(?:19|20)\d{2}`;
 
@@ -492,6 +496,10 @@ const PL_UOKIK_DECISION_NUMBER_RE = new RegExp(
   `^${PL_UOKIK_DECISION_NUMBER_SOURCE}$`,
   "u",
 );
+
+/** Whether `value` is a whole decision number as the register prints it. */
+export const isPlUokikDecisionNumber = (value: string): boolean =>
+  PL_UOKIK_DECISION_NUMBER_RE.test(foldDecisionIdentifierInput(value));
 
 /**
  * The same number as prose cites it: the register's hyphens, or a space where
@@ -715,8 +723,12 @@ const POL_TAX_SIGNATURE_PATTERNS = [
   // `IPPB3/423-1234/08-2/JG`, `IP-PB3-423-655/08-3/MB`,
   // `ITPB1/423-39/a/07/AW`, `DD4/033/0892/KOI/07/PK-331`. An office code, then
   // segments joined by slashes and hyphens, at least one of each and one
-  // number of three digits or more among them.
-  /^(?=[^/]*\/)(?=[^-]*-)(?=.*\d{3})(?:\p{L}-)?\p{L}{2,6}(?:-\p{L}{1,4})?\d{0,2}(?:[/-][\p{L}\d]{1,10}){3,8}$/iu,
+  // number of three digits or more among them. A competition authority's
+  // decision number (`DNR-1-34/2026`) has that shape too and is none.
+  new RegExp(
+    String.raw`^(?!${PL_UOKIK_DECISION_NUMBER_SOURCE}$)(?=[^/]*\/)(?=[^-]*-)(?=.*\d{3})(?:\p{L}-)?\p{L}{2,6}(?:-\p{L}{1,4})?\d{0,2}(?:[/-][\p{L}\d]{1,10}){3,8}$`,
+    "iu",
+  ),
 ] as const;
 const POL_DOCKET_PATTERNS = [
   POL_DOCKET_RE,
@@ -727,7 +739,6 @@ const POL_DOCKET_PATTERNS = [
   PL_TK_DOCKET_RE,
   PL_AUTHORITY_FILE_NUMBER_RE,
   ...POL_TAX_SIGNATURE_PATTERNS,
-  PL_UOKIK_DECISION_NUMBER_RE,
 ] as const;
 const EU_DOCKET_PATTERNS = [
   /^(?:(?:case|vec|věc|sprawa|affaire|rechtssache|causa|asunto) )?[ctf]-\d{1,4}\/\d{2}(?: ?p(?:\([ir]\))?)?$/iu,

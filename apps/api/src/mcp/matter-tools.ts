@@ -117,7 +117,6 @@ import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
-import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -2391,21 +2390,16 @@ const handleSaveTaskTool: TypedMcpToolHandler<
 
   const saved =
     hasTaskUpdate && assigneeUserId !== null
-      ? await withDeferredCommitEffects(
-          async () =>
-            await abortableTx(context.safeDb, async (tx) => {
-              const result = await Result.gen(() =>
-                saveTaskAndAssignee(
-                  safeDbFromScoped(async (run) => await run(tx)),
-                ),
-              );
-              if (result.isErr()) {
-                abortTransaction(result.error);
-              }
-              return result.value;
-            }),
-          (result) => result.isOk(),
-        )
+      ? // The combined write's effects wait for its one COMMIT.
+        await abortableTx(context.safeDb, async (tx) => {
+          const result = await Result.gen(() =>
+            saveTaskAndAssignee(safeDbFromScoped(async (run) => await run(tx))),
+          );
+          if (result.isErr()) {
+            abortTransaction(result.error);
+          }
+          return result.value;
+        })
       : await Result.gen(() => saveTaskAndAssignee(context.safeDb));
   if (saved.isErr()) {
     return internalFailureResult(

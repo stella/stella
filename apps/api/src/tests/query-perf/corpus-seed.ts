@@ -56,7 +56,7 @@ import type {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { coverageIndexBuildSql } from "./coverage-indexes";
-import { withSeededTableMaintenance } from "./seeded-tables";
+import { seedStepClock, withSeededTableMaintenance } from "./seeded-tables";
 
 /**
  * The corpus profile: public corpus tables seeded in the shape production
@@ -724,6 +724,7 @@ const removeCourtCatalogPopulation = async (database: GatedTestDb) => {
 
 export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
   await withSeededTableMaintenance(database, async () => {
+    const lap = seedStepClock("corpus");
     await database.insert(corpusIndexGenerations).values([
       ...SCENARIO_GENERATIONS.map(({ generation }) => ({
         family: "case_law" as const,
@@ -745,6 +746,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       },
     ]);
     const rebuildIndexes = await deferSecondaryIndexes(database);
+    lap("generation rows and secondary index drop");
     for (const { generation, kind, rows } of SCENARIO_GENERATIONS) {
       for (const chunk of chunks(rows)) {
         // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
@@ -755,6 +757,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
         });
       }
     }
+    lap("scenario generations");
     await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
     VALUES (${COMPLETION_SOURCE_ID}, ${ADAPTER_KEYS.EU_ECJ}, 'Completion query fixture', false)`);
     for (const chunk of chunks(COMPLETION_ROWS)) {
@@ -766,6 +769,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
         FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
       });
     }
+    lap("completion decisions");
     await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
       VALUES (${REPLAY_SOURCE_ID}, ${REPLAY_FIXTURE_ADAPTER_KEY}, 'Replay probe fixture', false)`);
     for (const chunk of chunks(REPLAY_ROWS)) {
@@ -785,6 +789,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
           FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
       });
     }
+    lap("replay decisions");
     // Keep evidence spread across sources to model a correlated read. These
     // sources hold private evidence and have no public catalog entries.
     await database.execute(sql`WITH other_sources AS (
@@ -830,6 +835,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
         "The replay fixture's decisions must stay out of the published views",
       );
     }
+    lap("replay evidence");
     await database.execute(sql`INSERT INTO eu_completion_receipts
     (id, source_id, decision_id, mode, parser_version, status, completion_source_hash, completed_at)
     SELECT 'finished-' || id::text, source_id, id, 'dry-run', 2, 'dry-run', source_hash, now()
@@ -837,6 +843,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
     await database.execute(sql`INSERT INTO case_law_index_jobs (id, decision_id, operation, status)
     SELECT md5('withdrawal-' || id::text)::uuid, id, 'withdraw', 'succeeded'
     FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
+    lap("completion receipts and withdrawals");
     await database.execute(sql`INSERT INTO legislation_sources (id, adapter_key, name)
     VALUES (${LEGISLATION_SOURCE_ID}, 'read-budget-fixture', 'Read budget fixture')`);
     for (const chunk of chunks(
@@ -847,10 +854,14 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
         await seedLegislationChunk(tx, chunk);
       });
     }
+    lap("legislation documents");
 
     await rebuildIndexes();
+    lap("secondary index rebuild");
     await seedBrowseFacetCounts(database);
+    lap("browse facet counts");
     await seedCourtCatalogPopulation(database);
+    lap("court catalog population");
     const works = Array.from(
       { length: LEGISLATION_CANDIDATE_COUNT },
       // Spread over the works, as hits for a common term are.
@@ -918,6 +929,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       caseNumber: "1 Test 1/2026",
       fulltext: "Stored decision text.",
     });
+    lap("search and quote candidates");
     return {
       candidateIds,
       caseLawSearchCandidateIds,
@@ -1128,6 +1140,7 @@ const seedCoverageDecisions = async ({
   const { rows } =
     SCENARIO_GENERATIONS.find(({ generation }) => generation === serving) ??
     panic(`Unknown coverage scenario ${serving}`);
+  const lap = seedStepClock(`coverage ${serving}`);
   for (const build of coverageIndexBuildSql("public")) {
     // db-await-in-loop: four fixed index builds, one statement each.
     await database.execute(sql.raw(build));
@@ -1143,6 +1156,7 @@ const seedCoverageDecisions = async ({
     ),
     sql`, `,
   );
+  lap("coverage index builds");
   await database.execute(sql`DELETE FROM case_law_decisions
     WHERE source_id IN (${sources})
       AND id > (${COVERAGE_DECISION_ID_PREFIX} || lpad(to_hex(${rows}::integer), 12, '0'))::uuid`);
@@ -1173,12 +1187,16 @@ const seedCoverageDecisions = async ({
         AND (${COVERAGE_DECISION_ID_PREFIX} || lpad(to_hex(${last}::integer), 12, '0'))::uuid
       ON CONFLICT (decision_id) DO NOTHING`);
   }
+  lap("other sizes' decisions removed, decisions and search documents written");
   await database.execute(sql`VACUUM (ANALYZE) case_law_decisions`);
   await database.execute(sql`VACUUM (ANALYZE) case_law_search_documents`);
+  lap("VACUUM (ANALYZE) of decisions and search documents");
   await foldFixturePopulation(database);
+  lap("population fold");
   await database.execute(sql`VACUUM (ANALYZE) case_law_population_counts`);
   await database.execute(sql`VACUUM (ANALYZE) case_law_population_deltas`);
   await database.execute(sql`VACUUM (ANALYZE) case_law_population_projections`);
+  lap("VACUUM (ANALYZE) of the population tables");
 };
 
 /**

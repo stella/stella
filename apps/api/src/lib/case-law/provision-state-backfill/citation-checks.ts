@@ -30,7 +30,8 @@ import type {
 const REPAIR_NAME = "case-law-provision-citation-checks";
 const TABLE_NAME = "case_law_provision_citations";
 
-const getConstraintNames = () =>
+/** The CHECKs this step validates: every one the table declares. */
+export const provisionCitationCheckNames = (): string[] =>
   getTableConfig(caseLawProvisionCitations).checks.map(({ name }) => name);
 
 // A short wait for the lock: vacuum or DDL holding the table means trying
@@ -59,7 +60,7 @@ const READ_COMPLETION_SQL = `
 const readPendingConstraint = async (
   connection: ProvisionBackfillSession,
 ): Promise<string | undefined> => {
-  const constraintNames = getConstraintNames();
+  const constraintNames = provisionCitationCheckNames();
   if (constraintNames.length === 0) {
     return panic(`Backfill step ${REPAIR_NAME}: no owned CHECK constraints`);
   }

@@ -19,10 +19,10 @@ import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { validateParentId } from "@/api/lib/entities/validate-parent-id";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
 const createEntityBodySchema = v.object({
@@ -155,7 +155,7 @@ export const createEntitiesHandler = async function* ({
     );
   }
 
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         flushEntitySearchRepairs([txResult.entityId]).catch(

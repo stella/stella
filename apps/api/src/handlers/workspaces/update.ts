@@ -40,6 +40,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { resolveWorkspaceMemberAuthority } from "@/api/lib/db/member-authority";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -52,7 +53,6 @@ import { PG_ERROR } from "@/api/lib/pg-error";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 import { matterVisibilitySchema } from "@/api/lib/workspaces/matter-visibility";
@@ -356,7 +356,7 @@ export type UpdateWorkspaceHandlerProps = {
 
 /** Repairs the matter's search projection after the response, off the request. */
 const flushUpdatedWorkspaceSearch = (workspaceId: SafeId<"workspace">) => {
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         flushWorkspaceSearchRepairs([workspaceId]).catch(

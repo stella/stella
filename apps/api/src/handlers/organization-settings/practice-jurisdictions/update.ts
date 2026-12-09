@@ -10,6 +10,7 @@ import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
@@ -91,13 +92,15 @@ const updatePracticeJurisdictions = createSafeRootHandler(
       session.activeOrganizationId,
       practiceJurisdictions,
     );
-    detached(
-      async () =>
-        await publishMcpToolProjectionChange({
-          organizationId: session.activeOrganizationId,
-        }),
-      "mcp.practice-jurisdiction-tool-projection",
-    );
+    afterCommit(() => {
+      detached(
+        async () =>
+          await publishMcpToolProjectionChange({
+            organizationId: session.activeOrganizationId,
+          }),
+        "mcp.practice-jurisdiction-tool-projection",
+      );
+    });
 
     return Result.ok({ practiceJurisdictions });
   },

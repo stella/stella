@@ -10,6 +10,7 @@ import {
   reopenForArrivalsSql,
   UNKEYED_CITATIONS_REMAIN_SQL,
 } from "@/api/lib/case-law/citation-resolution";
+import { retypeLinkedTypesHeldIn } from "@/api/lib/case-law/identifier-retypes";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
@@ -189,7 +190,19 @@ test("an arrival a retype links to another type reads the same indexes", async (
       }),
     ),
   );
-  expect(new Set(linked.map(({ linked_type }) => linked_type)).size).toBe(2);
+  // Its own type and the type a retype of a source held in its jurisdiction
+  // moved reference numbers from.
+  expect(new Set(linked.map(({ linked_type }) => linked_type))).toEqual(
+    new Set(
+      retypeLinkedTypesHeldIn(
+        DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+        "CZE",
+      ),
+    ),
+  );
+  expect(
+    new Set(linked.map(({ linked_type }) => linked_type)).size,
+  ).toBeGreaterThan(1);
   const plan = await planOf(
     reopenForArrivalsSql({ arriving: linked, matchUnkeyed: false, cap: 200 }),
   );

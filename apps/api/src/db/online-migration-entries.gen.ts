@@ -31,6 +31,7 @@ export { default as constraints_desktop_runner_question_answers_constraints } fr
 export { default as constraints_document_derivative_run_ownership_constraints } from "./online-migration-entries/constraints-document-derivative-run-ownership-constraints";
 export { default as constraints_document_processing_structure_kind_constraints } from "./online-migration-entries/constraints-document-processing-structure-kind-constraints";
 export { default as constraints_document_review_run_error_code_constraints } from "./online-migration-entries/constraints-document-review-run-error-code-constraints";
+export { default as constraints_earlier_not_valid_constraints } from "./online-migration-entries/constraints-earlier-not-valid-constraints";
 export { default as constraints_email_undeliverable_constraints } from "./online-migration-entries/constraints-email-undeliverable-constraints";
 export { default as constraints_feature_enrolment_local_agents_constraints } from "./online-migration-entries/constraints-feature-enrolment-local-agents-constraints";
 export { default as constraints_fields_owner_constraints } from "./online-migration-entries/constraints-fields-owner-constraints";
@@ -198,6 +199,7 @@ export { default as indexes_search_history_entries_owner_read_identity_idx } fro
 export { default as indexes_session_originconsentid_idx } from "./online-migration-entries/indexes-session-originconsentid-idx";
 export { default as indexes_session_prior_token_hash_idx } from "./online-migration-entries/indexes-session-prior-token-hash-idx";
 export { default as indexes_sharepoint_file_link_sync_idx } from "./online-migration-entries/indexes-sharepoint-file-link-sync-idx";
+export { default as indexes_sharepoint_file_link_sync_member_due_idx } from "./online-migration-entries/indexes-sharepoint-file-link-sync-member-due-idx";
 export { default as indexes_soft_law_search } from "./online-migration-entries/indexes-soft-law-search";
 export { default as indexes_style_sets_deletion_cleanup_idx } from "./online-migration-entries/indexes-style-sets-deletion-cleanup-idx";
 export { default as indexes_templates_org_pack_template_uidx } from "./online-migration-entries/indexes-templates-org-pack-template-uidx";
@@ -262,6 +264,7 @@ export { default as repairs_document_derivative_run_ownership_repairs } from "./
 export { default as repairs_document_processing_structure_kind_constraint_validations } from "./online-migration-entries/repairs-document-processing-structure-kind-constraint-validations";
 export { default as repairs_document_review_finding_decision_backfill } from "./online-migration-entries/repairs-document-review-finding-decision-backfill";
 export { default as repairs_document_review_run_error_code_constraint_validations } from "./online-migration-entries/repairs-document-review-run-error-code-constraint-validations";
+export { default as repairs_earlier_not_valid_constraint_validations } from "./online-migration-entries/repairs-earlier-not-valid-constraint-validations";
 export { default as repairs_email_undeliverable_constraint_validation } from "./online-migration-entries/repairs-email-undeliverable-constraint-validation";
 export { default as repairs_entity_feature_gate_repair } from "./online-migration-entries/repairs-entity-feature-gate-repair";
 export { default as repairs_feature_enrolment_local_agents_constraint_validations } from "./online-migration-entries/repairs-feature-enrolment-local-agents-constraint-validations";
@@ -332,3 +335,4 @@ export { default as replacements_legislation_documents_eli_version_lang_idx } fr
 export { default as replacements_organization_file_objects_org_pending_reconcile_idx } from "./online-migration-entries/replacements-organization-file-objects-org-pending-reconcile-idx";
 export { default as replacements_organization_file_objects_pending_reconcile_idx } from "./online-migration-entries/replacements-organization-file-objects-pending-reconcile-idx";
 export { default as replacements_previous_fallback_decision_index } from "./online-migration-entries/replacements-previous-fallback-decision-index";
+export { default as replacements_sharepoint_file_link_sync_due_idx } from "./online-migration-entries/replacements-sharepoint-file-link-sync-due-idx";

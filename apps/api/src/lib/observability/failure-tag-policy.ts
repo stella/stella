@@ -616,6 +616,7 @@ export const TAGGED_FAILURE_REASON = {
   ToolOutputContractDegradedError: "tagged_failure",
   TranscriptInputError: "tagged_failure",
   TypstRendererExitError: "tagged_failure",
+  UncommittedSideEffectError: "tagged_failure",
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",

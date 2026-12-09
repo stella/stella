@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { meterSqlClient } from "@/api/lib/db/meter-client";
+import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 
 const wrappedBegin = new WeakMap<SQL, unknown>();
 
@@ -19,6 +20,10 @@ const wrappedBegin = new WeakMap<SQL, unknown>();
  * waited on. Capturing the caller's context when `begin` is called and
  * restoring it around the callback keeps each statement with the request that
  * issued it. Savepoints run inside the callback, so they follow.
+ *
+ * Each transaction also opens its commit-effect scope here, so an effect
+ * requested anywhere inside it, in whatever module the transaction handle
+ * reached, waits for the COMMIT, and a rollback drops it.
  */
 export const runTransactionsInCallerContext = (client: SQL): SQL => {
   if (wrappedBegin.get(client) === client.begin) {
@@ -30,20 +35,32 @@ export const runTransactionsInCallerContext = (client: SQL): SQL => {
     callback?: SQL.TransactionContextCallback<T>,
   ): Promise<SQL.ContextCallbackResult<T>> => {
     const runInCaller = AsyncLocalStorage.snapshot();
-    if (typeof optionsOrCallback !== "string") {
-      return await begin(
-        async (transaction) =>
-          await runInCaller(optionsOrCallback, meterSqlClient(transaction)),
-      );
+    const effects = openTransactionCommitEffects({ independent: true });
+    const runTransaction =
+      (work: SQL.TransactionContextCallback<T>) =>
+      async (transaction: Parameters<SQL.TransactionContextCallback<T>>[0]) =>
+        await runInCaller(
+          async () =>
+            await effects.run(
+              async () => await work(meterSqlClient(transaction)),
+            ),
+        );
+    let committed = false;
+    try {
+      if (typeof optionsOrCallback !== "string") {
+        const result = await begin(runTransaction(optionsOrCallback));
+        committed = true;
+        return result;
+      }
+      if (callback === undefined) {
+        panic("begin(options) needs a transaction callback");
+      }
+      const result = await begin(optionsOrCallback, runTransaction(callback));
+      committed = true;
+      return result;
+    } finally {
+      effects.settle(committed);
     }
-    if (callback === undefined) {
-      panic("begin(options) needs a transaction callback");
-    }
-    return await begin(
-      optionsOrCallback,
-      async (transaction) =>
-        await runInCaller(callback, meterSqlClient(transaction)),
-    );
   };
   Object.defineProperty(client, "begin", {
     configurable: true,
