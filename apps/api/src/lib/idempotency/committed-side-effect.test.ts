@@ -46,7 +46,7 @@ describe("committed side effects", () => {
       cause: expect.any(UncommittedSideEffectError),
     });
     expect(rejection).toMatchObject({
-      cause: { sideEffect: "bullmq.fixture.add" },
+      message: expect.stringContaining("bullmq.fixture.add started before"),
     });
     expect(added).toEqual([]);
   });

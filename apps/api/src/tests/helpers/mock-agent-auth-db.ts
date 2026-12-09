@@ -91,7 +91,7 @@ const installDatabaseBoundary = (database: TestDatabase) => {
         const outer = openTransaction.getStore();
         // The production pools open a commit-effect scope per transaction;
         // this boundary does the same, so effects wait for this COMMIT here too.
-        const effects = openTransactionCommitEffects();
+        const effects = openTransactionCommitEffects({ independent: true });
         let committed = false;
         try {
           const result = await effects.run(async () =>

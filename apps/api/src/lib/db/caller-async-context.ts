@@ -35,7 +35,7 @@ export const runTransactionsInCallerContext = (client: SQL): SQL => {
     callback?: SQL.TransactionContextCallback<T>,
   ): Promise<SQL.ContextCallbackResult<T>> => {
     const runInCaller = AsyncLocalStorage.snapshot();
-    const effects = openTransactionCommitEffects();
+    const effects = openTransactionCommitEffects({ independent: true });
     const runTransaction =
       (work: SQL.TransactionContextCallback<T>) =>
       async (transaction: Parameters<SQL.TransactionContextCallback<T>>[0]) =>

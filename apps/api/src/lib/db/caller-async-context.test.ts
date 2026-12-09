@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createDatabase } from "@/api/db/sql-client";
+import { detached } from "@/api/lib/analytics/capture";
 import {
   instrumentSqlTransactionCounts,
   queryCountLogger,
@@ -165,9 +166,32 @@ describe("transaction commit effects", () => {
           });
           expect(ran).toEqual([]);
         },
-        () => false,
+        () => true,
       );
-      expect(ran).toEqual([]);
+      expect(ran).toEqual(["announce"]);
+    });
+  });
+
+  test("detached work requested in a transaction starts once it ends", async () => {
+    await withTransactionClient(async (client) => {
+      const started: string[] = [];
+      await client.begin(async () => {
+        detached(() => {
+          started.push("work");
+        }, "test.detached-in-transaction");
+        await Promise.resolve();
+        expect(started).toEqual([]);
+      });
+      expect(started).toEqual(["work"]);
+      await rejectionOf(
+        client.begin(async () => {
+          detached(() => {
+            started.push("after rollback");
+          }, "test.detached-in-rolled-back-transaction");
+          panic("transaction rejected");
+        }),
+      );
+      expect(started).toEqual(["work", "after rollback"]);
     });
   });
 });
