@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { entityFeatureGateMetadata } from "@/api/db/entity-feature-gate-metadata";
 import { entityFeaturePolicyDefinitions } from "@/api/db/entity-feature-policies";
 import * as schema from "@/api/db/schema";
-import { blockStatementsOf } from "@/api/tests/helpers/lock-taking-sql";
+import {
+  blockStatementsOf,
+  lockTakingSqlOf,
+} from "@/api/tests/helpers/lock-taking-sql";
 
 import { createEntityFeatureGateRepair } from "./entity-feature-gate-repair";
 import type { OnlineTableGate, PolicyDefinition } from "./online-ddl";
@@ -23,11 +26,15 @@ const policyOf = (tableName: string): PolicyDefinition => ({
 });
 
 /**
- * A database whose relations are all backfilled and validated, with the
- * relations in `cutOver` already on their row-local policy. A replaced policy
- * counts as cut over from then on.
+ * A database whose relations are all backfilled, with the relations in
+ * `cutOver` already on their row-local policy and every gate check validated
+ * but those named `table.constraint` in `notValid`. A replaced policy counts
+ * as cut over from then on.
  */
-const fixture = (cutOver: ReadonlySet<string>) => {
+const fixture = (
+  cutOver: ReadonlySet<string>,
+  notValid: ReadonlySet<string> = new Set(),
+) => {
   const policies = new Set(cutOver);
   const connection: OnlineMigrationConnection = {
     execute: async () => undefined,
@@ -45,7 +52,9 @@ const fixture = (cutOver: ReadonlySet<string>) => {
         ];
       }
       if (query.includes("pg_constraint")) {
-        return [{ isValidated: true }];
+        return [
+          { isValidated: !notValid.has(`${params.at(1)}.${params.at(2)}`) },
+        ];
       }
       throw new TypeError(`Unexpected query: ${query}`);
     },
@@ -74,9 +83,9 @@ const recordingGate = (
         run: async (statement) => {
           const statements = target.name.endsWith(".workspace_entity_feature")
             ? await blockStatementsOf(statement)
-            : [];
+            : [await lockTakingSqlOf(statement)];
           ran.push({ step: target.name, statements });
-          if (statements.length > 0) {
+          if (target.name.endsWith(".workspace_entity_feature")) {
             policies.add(target.tableName);
           }
         },
@@ -92,7 +101,7 @@ const repair = createEntityFeatureGateRepair({
 });
 
 const cutOverSteps = (ran: { step: string; statements: string[] }[]) =>
-  ran.filter(({ statements }) => statements.length > 0);
+  ran.filter(({ step }) => step.endsWith(".workspace_entity_feature"));
 
 describe("entity feature gate cutover", () => {
   test("replaces each relation's policy on its own, after every backfill", async () => {
@@ -151,6 +160,28 @@ describe("entity feature gate cutover", () => {
     expect(ran.every(({ step }) => step.endsWith(".entity_feature_gate"))).toBe(
       true,
     );
+  });
+
+  test("validates only the gate checks a relation still holds NOT VALID", async () => {
+    const { connection, policies } = fixture(
+      new Set(RELATIONS),
+      new Set(["beta.entity_feature_gate_ready_check"]),
+    );
+    const { ran, tables } = recordingGate(policies);
+    expect(await repair.repair(connection, tables)).toEqual({
+      type: "complete",
+    });
+    const validations = ran.flatMap(({ step, statements }) =>
+      statements
+        .filter((statement) => statement.includes("VALIDATE CONSTRAINT"))
+        .map(() => step),
+    );
+    expect(validations).toEqual(["beta.entity_feature_gate"]);
+    expect(
+      ran
+        .flatMap(({ statements }) => statements)
+        .find((statement) => statement.includes("VALIDATE CONSTRAINT")),
+    ).toContain('VALIDATE CONSTRAINT "entity_feature_gate_ready_check"');
   });
 
   test("the schema defines the policy of every gate relation", () => {
