@@ -20,6 +20,7 @@ import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pi
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { composeDecisionWithSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   corpusContentHash,
@@ -45,11 +46,14 @@ export type PlannedBulkDecision =
       type: "admitted";
       record: Omit<BulkDecisionRecord, "raw" | "payload"> & {
         raw: PlannedRaw;
-        payload: {
-          contentHash: string;
-          fulltextBytes: number | null;
-          members: PlannedMember<PackMemberKind>[];
-        } | null;
+        payload:
+          | Extract<BulkDecisionRecord["payload"], { type: "inline" }>
+          | {
+              type: "corpus";
+              contentHash: string;
+              fulltextBytes: number | null;
+              members: PlannedMember<PackMemberKind>[];
+            };
       };
     }
   | {
@@ -101,7 +105,18 @@ export const planBulkDecision = async ({
   result,
 }: PlanBulkDecisionOptions): Promise<PlannedBulkDecision> => {
   const contract = sourceContractForAdapter(adapterKey);
-  const raw = plannedRaw(result);
+  // Both depend on what the store holds (a stored date, a held decision to
+  // attach to); a source that declares either is not planned offline.
+  if (
+    contract.datePolicy !== undefined ||
+    contract.heldDecisionAttachment !== null
+  ) {
+    return panic(
+      `${adapterKey} declares a date policy or held-decision attachment, which a bulk plan cannot apply`,
+    );
+  }
+  // Until the observation is read, a refusal keeps the envelope as received.
+  let raw = plannedRaw(result);
   const quarantine = (
     stage: BulkQuarantineRecord["stage"],
     error: { _tag: string; message: string },
@@ -142,11 +157,27 @@ export const planBulkDecision = async ({
       message: `Storage identity ${storageIdentity.type} needs the store`,
     });
   }
+  // A new decision takes in no supplements; composed as online all the same,
+  // so the result every later step reads is the one the online write reads.
+  const composed = composeDecisionWithSupplements({
+    judgment: observed,
+    supplements: [],
+    metadataUrlSchema: contract.metadataUrlSchema,
+  });
+  // The online raw write stores the composed observation's envelope.
+  raw = plannedRaw(composed);
+  if (raw === null) {
+    return quarantine("observe", {
+      _tag: "BulkDecisionWithoutRawEnvelope",
+      message: "The observation carries no raw envelope to store",
+    });
+  }
+  const storedRaw = raw;
 
   const projected = planDecisionProjection({
     languageIdentity: contract.languageIdentity,
     metadataUrlSchema: contract.metadataUrlSchema,
-    result: observed,
+    result: composed,
     sourceId,
   });
   if (projected.isErr()) {
@@ -185,10 +216,35 @@ export const planBulkDecision = async ({
     preserveStoredDocument: false,
     pendingMirrorPayload: null,
   });
-  const shape = classifyObservation({ result: observed, existing: undefined });
-  const frames = payloadCarriesDocument(payload)
-    ? await corpusPayloadFrames(payload)
-    : null;
+  const shape = classifyObservation({ result: composed, existing: undefined });
+  const fulltextBytes = fulltextBytesOf(payload.text);
+  let plannedPayload: Extract<
+    PlannedBulkDecision,
+    { type: "admitted" }
+  >["record"]["payload"];
+  if (payloadCarriesDocument(payload)) {
+    const frames = await corpusPayloadFrames(payload);
+    plannedPayload = {
+      type: "corpus",
+      contentHash: corpusContentHash(payload),
+      fulltextBytes,
+      members: [
+        { kind: "text", bytes: frames.text },
+        { kind: "sections", bytes: frames.sections },
+        { kind: "ast", bytes: frames.ast },
+      ],
+    };
+  } else {
+    // A payload with no document settles in the row's own columns, with
+    // no corpus pointers (`planCorpusPayload`'s postgres-only plan).
+    plannedPayload = {
+      type: "inline",
+      text: payload.text,
+      sections: payload.sections,
+      ast: payload.ast,
+      fulltextBytes,
+    };
+  }
 
   return {
     type: "admitted",
@@ -197,9 +253,9 @@ export const planBulkDecision = async ({
       sourceKey: adapterKey,
       sourceDocumentId: observed.sourceDocumentId,
       row: newDecisionRowColumns({
-        result: observed,
+        result: composed,
         persistedSourceDocumentId: persistedSourceDocumentIdOf({
-          observed,
+          observed: composed,
           existing: undefined,
           adoptedByEcli: false,
         }).persistedSourceDocumentId,
@@ -209,33 +265,25 @@ export const planBulkDecision = async ({
         shape,
         plan: { docketColumns, languageGroupKey, preparedMetadata },
         rawArtifact: {
-          sourceRawContentType: raw.contentType,
-          partPresence: storedArtifactPartPresence(observed, raw.contentType),
+          sourceRawContentType: storedRaw.contentType,
+          partPresence: storedArtifactPartPresence(
+            composed,
+            storedRaw.contentType,
+          ),
         },
       }),
-      raw,
-      payload:
-        frames === null
-          ? null
-          : {
-              contentHash: corpusContentHash(payload),
-              fulltextBytes: fulltextBytesOf(payload.text),
-              members: [
-                { kind: "text", bytes: frames.text },
-                { kind: "sections", bytes: frames.sections },
-                { kind: "ast", bytes: frames.ast },
-              ],
-            },
+      raw: storedRaw,
+      payload: plannedPayload,
       ...(warnings === undefined ? {} : { extractionWarnings: warnings }),
       identifierRows,
       citations,
-      ...(observed.judges === undefined
+      ...(composed.judges === undefined
         ? {}
-        : { judges: [...observed.judges] }),
+        : { judges: [...composed.judges] }),
       parseProof: {
-        ...(observed.sharedTextRuleEvidence === undefined
+        ...(composed.sharedTextRuleEvidence === undefined
           ? {}
-          : { sharedTextRuleEvidence: observed.sharedTextRuleEvidence }),
+          : { sharedTextRuleEvidence: composed.sharedTextRuleEvidence }),
       },
     },
   };

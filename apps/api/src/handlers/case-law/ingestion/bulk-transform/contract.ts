@@ -1,9 +1,11 @@
 import * as v from "valibot";
 
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
+import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 
 import type { NewDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
+import { persistedCorpusAstSchema } from "@/api/lib/legal-search/corpus-ast";
 import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
 
 /**
@@ -47,6 +49,12 @@ export const BULK_SHARD_FILES = {
 } as const;
 
 const SHA256 = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u));
+
+/** A run or shard name: one path segment of a directory or an object key. */
+export const BULK_NAME = v.pipe(
+  v.string(),
+  v.regex(/^[a-z0-9][a-z0-9-]{0,63}$/u, "A bulk name is one lowercase segment"),
+);
 const COUNT = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 /** A byte range of the shard's member file and the digest of those bytes. */
@@ -71,7 +79,7 @@ export type BulkPackMember = v.InferOutput<typeof BULK_PACK_MEMBER>;
 export const BULK_RAW_MEMBER = v.strictObject({
   kind: v.literal("raw"),
   encoding: v.literal("zstd"),
-  decodedBytes: v.pipe(COUNT, v.minValue(1)),
+  decodedBytes: COUNT,
   ...MEMBER_RANGE,
 });
 export type BulkRawMember = v.InferOutput<typeof BULK_RAW_MEMBER>;
@@ -139,11 +147,13 @@ export const BULK_DECISION_RECORD = v.strictObject({
   /** The raw envelope the row's raw pointer stores, as the online raw write stores it. */
   raw: v.strictObject({ contentType: v.string(), member: BULK_RAW_MEMBER }),
   /**
-   * The canonical payload, or null when the observation carries no document
-   * (the row settles with no corpus pointers, as online).
+   * The canonical payload: a document's goes to the corpus as pack members;
+   * one with no document settles in the row's own columns with no corpus
+   * pointers, as online (`planCorpusPayload`'s postgres-only plan).
    */
-  payload: v.nullable(
+  payload: v.variant("type", [
     v.strictObject({
+      type: v.literal("corpus"),
       contentHash: SHA256,
       fulltextBytes: v.nullable(COUNT),
       /** text, sections and ast, in that order: the members a pack takes. */
@@ -157,7 +167,14 @@ export const BULK_DECISION_RECORD = v.strictObject({
         ),
       ),
     }),
-  ),
+    v.strictObject({
+      type: v.literal("inline"),
+      text: v.nullable(v.string()),
+      sections: persistedDecisionSectionsSchema,
+      ast: persistedCorpusAstSchema,
+      fulltextBytes: v.nullable(COUNT),
+    }),
+  ]),
   /** Recorded among the payload columns, as online. */
   extractionWarnings: v.optional(v.array(v.unknown())),
   identifierRows: v.array(
@@ -198,8 +215,8 @@ const SHARD_FILE = v.strictObject({ sha256: SHA256, bytes: COUNT });
 /** A complete shard's manifest; its presence is what makes the shard complete. */
 export const BULK_SHARD_MANIFEST = v.strictObject({
   contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
-  runId: v.string(),
-  shardId: v.string(),
+  runId: BULK_NAME,
+  shardId: BULK_NAME,
   sourceKey: v.string(),
   parserVersion: COUNT,
   sourceFingerprintVersion: COUNT,

@@ -90,12 +90,27 @@ export const readBulkShard = async (
   ) {
     return panic(`Bulk shard ${manifest.shardId} counts differ from its lines`);
   }
-  return {
-    manifest,
-    decisions,
-    quarantined,
-    members: await read(BULK_SHARD_FILES.MEMBERS),
-  };
+  const members = await read(BULK_SHARD_FILES.MEMBERS);
+  // Every member is checked now, so a shard is accepted whole or not at
+  // all, and the member file holds nothing the lines do not name.
+  const ranges = [
+    ...decisions.flatMap(({ raw, payload }) => [
+      raw.member,
+      ...(payload.type === "corpus" ? payload.members : []),
+    ]),
+    ...quarantined.flatMap(({ raw }) => (raw === null ? [] : [raw.member])),
+  ];
+  let named = 0;
+  for (const range of ranges) {
+    memberRange(members, range);
+    named += range.length;
+  }
+  if (named !== members.byteLength) {
+    return panic(
+      `Bulk shard ${manifest.shardId} member file holds bytes no line names`,
+    );
+  }
+  return { manifest, decisions, quarantined, members };
 };
 
 /** A member's range of the member file, checked against its digest. */

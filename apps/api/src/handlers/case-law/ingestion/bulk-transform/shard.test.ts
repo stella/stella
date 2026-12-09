@@ -81,7 +81,12 @@ test("a shard of recorded clusters reads back as the bytes the online writers st
     expect(new TextDecoder().decode(raw)).toBe(
       encodeCourtListenerRaw(record ?? expect.unreachable()),
     );
-    if (decision.payload === null) {
+    if (decision.payload.type === "inline") {
+      expect(decision.payload.fulltextBytes).toBe(
+        decision.payload.text === null
+          ? null
+          : Buffer.byteLength(decision.payload.text, "utf-8"),
+      );
       continue;
     }
     // The members decode to the payload the content hash names.

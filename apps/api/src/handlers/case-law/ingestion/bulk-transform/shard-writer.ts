@@ -14,6 +14,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
   BULK_DECISION_RECORD,
+  BULK_NAME,
   BULK_QUARANTINE_RECORD,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
@@ -41,6 +42,9 @@ type ShardIdentity = Omit<
  * written: the loader reads exactly what the schema admits.
  */
 export const openBulkShard = (identity: ShardIdentity) => {
+  // Checked before anything is collected: the names become paths.
+  v.parse(BULK_NAME, identity.runId);
+  v.parse(BULK_NAME, identity.shardId);
   const members: Uint8Array[] = [];
   let memberBytes = 0;
   const decisions: string[] = [];
@@ -87,9 +91,10 @@ export const openBulkShard = (identity: ShardIdentity) => {
           ...rest,
           raw: await placeRaw(raw),
           payload:
-            payload === null
-              ? null
+            payload.type === "inline"
+              ? payload
               : {
+                  type: "corpus",
                   contentHash: payload.contentHash,
                   fulltextBytes: payload.fulltextBytes,
                   members: payload.members.map(placePack),
@@ -123,6 +128,18 @@ export const openBulkShard = (identity: ShardIdentity) => {
     );
     await rm(temporary, { recursive: true, force: true });
     await mkdir(temporary, { recursive: true });
+    try {
+      return await writeInto(temporary, final);
+    } finally {
+      // Renamed away on success; on failure nothing half-built stays behind.
+      await rm(temporary, { recursive: true, force: true });
+    }
+  };
+
+  const writeInto = async (
+    temporary: string,
+    final: string,
+  ): Promise<BulkShardManifest> => {
     const jsonl = (lines: readonly string[]) =>
       zstdCompressAsync(lines.length === 0 ? "" : `${lines.join("\n")}\n`);
     const files = {
