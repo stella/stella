@@ -56,7 +56,6 @@ import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-t
 import { identifierRetypeReadsSql } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
-import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -299,6 +298,7 @@ const enqueueStateArrivals = async (
   tx: CitationGraphTransaction,
   decisionId: SafeId<"caseLawDecision"> | null,
   state: DecisionResolutionState,
+  reportUndeclared: ReportUndeclaredJurisdiction,
 ): Promise<void> => {
   if (!state.present) {
     return;
@@ -307,9 +307,7 @@ const enqueueStateArrivals = async (
     // A stored country nobody declares a resolution policy for. Loud rather
     // than defaulted: guessing a reach would write cross-border edges on an
     // assumption, and the fix is a declaration, not a fallback.
-    logger.error("case_law.citation_resolution.undeclared_jurisdiction", {
-      jurisdiction: state.country,
-    });
+    await reportUndeclared(state.country);
     return;
   }
   await enqueueCitationArrivals(tx, {
@@ -317,6 +315,22 @@ const enqueueStateArrivals = async (
     jurisdiction: state.country,
     decisionDate: state.decisionDate,
     identifiers: state.identifiers,
+  });
+};
+
+/** Reports a stored country with no resolution policy; its arrivals stay unqueued. */
+export type ReportUndeclaredJurisdiction = (
+  country: string,
+) => void | Promise<void>;
+
+const reportUndeclaredToLogger: ReportUndeclaredJurisdiction = async (
+  country,
+) => {
+  // Loaded only to report: the logger reads the runtime environment, and
+  // migrations, which run without it, load this module.
+  const { logger } = await import("@/api/lib/observability/logger");
+  logger.error("case_law.citation_resolution.undeclared_jurisdiction", {
+    jurisdiction: country,
   });
 };
 
@@ -335,6 +349,19 @@ const NOTHING_REOPENED: ReopenedCitations = {
  */
 export type HolderReopen = "settle" | "keep-links";
 
+/** `keep-links`: requeue, and record the count as `settle` does, once per write. */
+const requeueRecorded = async <TTx extends CitationGraphTransaction>(
+  tx: TTx,
+  holders: readonly SafeId<"caseLawDecision">[],
+  recordReopened: (tx: TTx, count: number) => void | Promise<void>,
+): Promise<ReopenedCitations> => {
+  const requeued = await requeueCitationsResolvedTo(tx, holders);
+  if (requeued > 0) {
+    await recordReopened(tx, requeued);
+  }
+  return { ...NOTHING_REOPENED, reopened: requeued };
+};
+
 const invalidate = async <TTx extends CitationGraphTransaction>(
   tx: TTx,
   states: readonly {
@@ -346,10 +373,12 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
     recordReopened,
     holderReopen,
     reopenReason,
+    reportUndeclared,
   }: {
     recordReopened: (tx: TTx, count: number) => void | Promise<void>;
     holderReopen: HolderReopen;
     reopenReason: CitationHostReopenReason;
+    reportUndeclared: ReportUndeclaredJurisdiction;
   },
 ): Promise<ReopenedCitations> => {
   const movedHolders = states.filter(({ before, after }) =>
@@ -369,10 +398,7 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
             reason: reopenReason,
             recordReopened,
           })
-        : {
-            ...NOTHING_REOPENED,
-            reopened: await requeueCitationsResolvedTo(tx, stillPresent),
-          };
+        : await requeueRecorded(tx, stillPresent, recordReopened);
     const keyed = await reopenCitationsForKeys(tx, [
       ...new Set(
         movedHolders.flatMap(({ before, after }) =>
@@ -385,8 +411,13 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
       ),
     ]);
     for (const { id, before, after } of movedHolders) {
-      await enqueueStateArrivals(tx, after.present ? id : null, before);
-      await enqueueStateArrivals(tx, id, after);
+      await enqueueStateArrivals(
+        tx,
+        after.present ? id : null,
+        before,
+        reportUndeclared,
+      );
+      await enqueueStateArrivals(tx, id, after, reportUndeclared);
     }
     await settleReopenedCitations(tx, [incoming, keyed]);
     reopened = {
@@ -421,6 +452,12 @@ type WriteDecisionResolutionOptions<TTx> = {
   holderReopen?: HolderReopen;
   /** Why the holders' citations are decided again; `identity-moved` by default. */
   reopenReason?: CitationHostReopenReason;
+  /**
+   * Reports a written decision whose country declares no resolution policy;
+   * the app logger by default. A caller that reports such rows itself, as the
+   * migrate task must without the app environment, passes its own.
+   */
+  reportUndeclaredJurisdiction?: ReportUndeclaredJurisdiction;
 };
 
 /**
@@ -441,6 +478,7 @@ export const writeDecisionResolution = async <
     recordReopened = recordCitationReopenRun,
     holderReopen = "settle",
     reopenReason = "identity-moved",
+    reportUndeclaredJurisdiction = reportUndeclaredToLogger,
   }: WriteDecisionResolutionOptions<TTx> = {},
 ): Promise<DecisionResolutionWritten<T>> => {
   if (Reflect.get(tx, RESOLUTION_WRITE) === true) {
@@ -467,7 +505,12 @@ export const writeDecisionResolution = async <
         before: before.get(id) ?? panic(`No snapshot for decision ${id}`),
         after: after.get(id) ?? panic(`No snapshot for decision ${id}`),
       })),
-      { recordReopened, holderReopen, reopenReason },
+      {
+        recordReopened,
+        holderReopen,
+        reopenReason,
+        reportUndeclared: reportUndeclaredJurisdiction,
+      },
     );
   // The arrival and host queues admit only the ingestion role. A writer on
   // the owner's connection (a maintenance script) takes it for the

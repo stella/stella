@@ -33,7 +33,6 @@ import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawCitationArrivals } from "@/api/db/schema";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -51,7 +50,6 @@ import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-t
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -213,6 +211,12 @@ export const drainCitationArrivalsAfterWrite = async <
   if (Result.isOk(drained)) {
     return;
   }
+  // Loaded only to report: both read the runtime environment, and migrations,
+  // which run without it, load this module through the resolution write owner.
+  const [{ logger }, { captureError }] = await Promise.all([
+    import("@/api/lib/observability/logger"),
+    import("@/api/lib/analytics/capture"),
+  ]);
   logger.error(
     "case_law.citation_arrivals.drain_failed",
     sanitizeErrorAttributesForOutput({

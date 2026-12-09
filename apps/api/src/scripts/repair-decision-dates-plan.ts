@@ -347,7 +347,13 @@ export const writeDecisionDateRepairsTx = async (
             written: writtenDecisions(ids.map((id) => ({ id }))),
           };
         },
-        { holderReopen: "keep-links", reopenReason: "date-repaired" },
+        {
+          holderReopen: "keep-links",
+          reopenReason: "date-repaired",
+          // The batch reports these rows itself (`unannounced`), to stderr in
+          // the migrate task, which has no app logger.
+          reportUndeclaredJurisdiction: () => undefined,
+        },
       ),
   );
   return new Set(value);
@@ -375,7 +381,7 @@ export type DecisionDateRepairCollaborators = {
  * The caller reports it rather than defaulting it.
  */
 const announcedToGraph = (row: CorruptDecisionDateRow): boolean =>
-  row.citationKey === null || isCaseLawJurisdiction(row.country);
+  isCaseLawJurisdiction(row.country);
 
 export type DecisionDateRepairBatch = {
   cleared: number;
@@ -384,7 +390,8 @@ export type DecisionDateRepairBatch = {
   skipped: number;
   /**
    * Written rows whose stored country declares no resolution policy. Their
-   * date is repaired; their key was not re-announced to the graph.
+   * date is repaired; their key and identifiers were not re-announced to the
+   * graph.
    */
   unannounced: CorruptDecisionDateRow[];
   /**

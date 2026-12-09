@@ -88,7 +88,7 @@ const bindTo = (connection: Pick<OnlineMigrationConnection, "query">) => ({
 const reportUnannounced = (rows: readonly CorruptDecisionDateRow[]): void => {
   for (const row of rows) {
     process.stderr.write(
-      `[migrate] ${REPAIR_NAME}: ${row.id} stores country ${row.country}, which declares no resolution policy; its citation key was not re-announced\n`,
+      `[migrate] ${REPAIR_NAME}: ${row.id} stores country ${row.country}, which declares no resolution policy; its key and identifiers were not re-announced\n`,
     );
   }
 };

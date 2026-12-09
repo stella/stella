@@ -345,17 +345,19 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
       citationText: "c outgoing",
       resolutionStatus: "pending",
     },
+    // Reopened under the shared key and decided again in the repair's own
+    // transaction: the cleared decision, undated now, competes with its twin.
     {
       citingDecisionId: citingId,
       citedDecisionId: null,
       citationText: "d unmatched key",
-      resolutionStatus: "pending",
+      resolutionStatus: "ambiguous",
     },
     {
       citingDecisionId: citingId,
       citedDecisionId: null,
       citationText: "e contested twin",
-      resolutionStatus: "pending",
+      resolutionStatus: "ambiguous",
     },
     {
       citingDecisionId: citingId,
@@ -365,8 +367,8 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
     },
   ]);
 
-  // Each reopen is recorded through the audit owner on the migrate
-  // connection: the two decisions with a resolved incoming citation.
+  // The batch's reopens are recorded once through the audit owner on the
+  // migrate connection: the two decisions with a resolved incoming citation.
   const reopenRuns = async () =>
     (
       await db
@@ -374,16 +376,13 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
         .from(systemAuditRuns)
         .where(eq(systemAuditRuns.actor, "system:case-law-citation-reopen"))
     ).map(({ counts }) => counts);
-  expect(await reopenRuns()).toEqual([
-    { reopenedCitations: 1 },
-    { reopenedCitations: 1 },
-  ]);
+  expect(await reopenRuns()).toEqual([{ reopenedCitations: 2 }]);
 
   // Fixed point: another run finds nothing and validates a validated CHECK.
   expect(await repairOn(connection)).toEqual({ type: "complete" });
   expect(await snapshot(db)).toEqual(repaired);
   expect((await constraintState(db))?.isValidated).toBe(true);
-  expect(await reopenRuns()).toHaveLength(2);
+  expect(await reopenRuns()).toHaveLength(1);
 
   // The migration is re-runnable as a pair, and the repair validates again.
   await applyMigration(db);

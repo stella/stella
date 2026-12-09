@@ -202,7 +202,7 @@ await runScriptWithErrorOutput(async () => {
         });
         for (const row of batch.unannounced) {
           console.error(
-            `${row.id}: country ${row.country} declares no resolution policy; key not re-announced`,
+            `${row.id}: country ${row.country} declares no resolution policy; key and identifiers not re-announced`,
           );
         }
         return batch;
