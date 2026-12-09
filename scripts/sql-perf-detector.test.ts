@@ -1123,6 +1123,10 @@ test.each([
     "sql`UPDATE case_law_decisions d SET court = (SELECT c.name FROM courts c WHERE c.id = d.court_id), metadata = jsonb_set(d.metadata, '{k}', ${value}) WHERE d.id = ${id}`",
   ],
   [
+    "an assignment after a guarded CASE in SET",
+    "sql`UPDATE case_law_decisions SET title = CASE WHEN title IS DISTINCT FROM ${title} THEN ${title} ELSE title END, metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id}`",
+  ],
+  [
     "a plain-string UPDATE",
     "db.execute(`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', '1') WHERE id = $1`)",
   ],

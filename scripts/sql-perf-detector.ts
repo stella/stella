@@ -1584,7 +1584,11 @@ const setClause = (statement: string): string | undefined => {
       depth -= 1;
     } else if (depth === 0) {
       SET_END.lastIndex = index;
-      if (SET_END.test(statement)) {
+      // `IS [NOT] DISTINCT FROM` inside an assignment does not end the clause.
+      if (
+        SET_END.test(statement) &&
+        !/\bDISTINCT\s*$/iu.test(statement.slice(start.index, index))
+      ) {
         return statement.slice(start.index + 3, index);
       }
     }
