@@ -164,6 +164,21 @@ const startWorker = async (
   return { worker, errors, running };
 };
 
+// After a failed marker wait BullMQ pauses this long before waiting again, on
+// a timer nothing can end early. A close that lands in it returns after it.
+const MARKER_RETRY_PAUSE_MS = 100;
+
+/** Close the worker, stepping the clock past BullMQ's own retry pause. */
+const closeWorker = async (
+  worker: { close: () => Promise<void> },
+  running: Promise<void>,
+): Promise<void> => {
+  const closed = worker.close();
+  await advance(MARKER_RETRY_PAUSE_MS);
+  await closed;
+  await running;
+};
+
 /**
  * Step the fake clock through `waits`, checking that the counted call happens
  * exactly when each wait ends and not a millisecond before.
@@ -218,7 +233,7 @@ describe("BullMqWorker reply backoff", () => {
     expect(backend.markerWaits).toBe(1);
 
     // The grant goes again, and a job's marker wakes the worker: its fetch is
-    // refused, and so is the marker wait it goes back to at once.
+    // refused, and the marker wait it goes back to waits out the window.
     backend.fetch = "refuse";
     backend.markerWait = "refuse";
     backend.releaseMarkerWait();
@@ -226,14 +241,13 @@ describe("BullMqWorker reply backoff", () => {
     expect({
       fetches: backend.fetches,
       markerWaits: backend.markerWaits,
-    }).toEqual({ fetches: 7, markerWaits: 2 });
+    }).toEqual({ fetches: 7, markerWaits: 1 });
 
-    // Two refusals since the successful fetch: the wait is the second step,
-    // not the step after the 16 s the earlier run had reached.
-    await expectCallsAfter(() => backend.markerWaits, [2000, 4000]);
+    // The ladder restarts from the first step, not from the step after the
+    // 16 s the earlier run had reached.
+    await expectCallsAfter(() => backend.markerWaits, [1000, 2000, 4000]);
 
-    await worker.close();
-    await running;
+    await closeWorker(worker, running);
   });
 
   test("a refused blocking marker wait is held to the same backoff", async () => {
@@ -247,8 +261,7 @@ describe("BullMqWorker reply backoff", () => {
     expect(backend.markerWaits).toBe(1);
     await expectCallsAfter(() => backend.markerWaits, LADDER.slice(0, 5));
 
-    await worker.close();
-    await running;
+    await closeWorker(worker, running);
   });
 
   test("closing ends a pending backoff at once", async () => {
@@ -276,6 +289,27 @@ describe("BullMqWorker reply backoff", () => {
     await worker.pause();
     await advance(2 * REDIS_REPLY_BACKOFF_MAX_MS);
     expect(backend.fetches - fetchesBeforePause).toBe(0);
+
+    await worker.close();
+    await running;
+  });
+
+  test("a pause outside the fetch path keeps its own length during a backoff", async () => {
+    const backend = fakeBackend();
+    const { worker, running } = await startWorker(backend);
+    await expectCallsAfter(() => backend.fetches, LADDER);
+
+    // BullMQ pauses like this before retrying job completion after a
+    // connection error. The open 60 s fetch window must not stretch it.
+    let paused = false;
+    const pauseThenMark = async (): Promise<void> => {
+      await worker.delay(500);
+      paused = true;
+    };
+    const pausing = pauseThenMark();
+    await advance(500);
+    expect(paused).toBe(true);
+    await pausing;
 
     await worker.close();
     await running;
@@ -313,17 +347,16 @@ describe("BullMqWorker reply backoff", () => {
     );
     await advance(2 * REDIS_REPLY_BACKOFF_MAX_MS);
 
-    // A job's marker wakes the worker into a refused fetch and a refused
-    // marker wait. Without the decay these would be the second and third
-    // refusals of one run.
+    // A job's marker wakes the worker into a refused fetch, then refused
+    // marker waits. Without the decay the fetch would be the second refusal
+    // of one run, and the first wait after it 2 s.
     backend.fetch = "refuse";
     backend.markerWait = "refuse";
     backend.releaseMarkerWait();
     await settle();
-    await expectCallsAfter(() => backend.markerWaits, [2000, 4000]);
+    await expectCallsAfter(() => backend.markerWaits, [1000, 2000, 4000]);
 
-    await worker.close();
-    await running;
+    await closeWorker(worker, running);
   });
 });
 

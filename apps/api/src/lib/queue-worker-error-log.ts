@@ -4,9 +4,9 @@ import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import {
   isRecoverableRedisPollError,
-  isRedisAccessDeniedError,
   isTransientRedisConnectionError,
-  isTransientRedisReplyError,
+  isTransientRedisReplyReason,
+  redisReplyReasonOf,
 } from "@/api/lib/redis-error-classification";
 import { REDIS_REPLY_BACKOFF_MAX_MS } from "@/api/lib/redis-reply-backoff";
 
@@ -39,17 +39,22 @@ const TRANSIENT_LOG_INTERVAL_MS = 60 * 1000;
 const TRANSIENT_GRACE_MS = 180 * 1000;
 
 /**
- * The longest quiet spell that still belongs to the same episode. A worker
- * whose fetches keep failing retries once per backoff window, so at the cap
- * consecutive failures are a full window apart plus the command's latency.
- * Twice the cap keeps such a run one episode, so it crosses the grace.
+ * The longest quiet spell that still belongs to the same episode of connection
+ * failures or poll blips: those fail every poll while they last, so a worker
+ * that stopped reporting for a whole interval was polling successfully again.
  */
-const EPISODE_GAP_MS = 2 * REDIS_REPLY_BACKOFF_MAX_MS;
+const CONNECTION_EPISODE_GAP_MS = TRANSIENT_LOG_INTERVAL_MS;
 
-const isTransientRedisError = (error: unknown): boolean =>
-  isTransientRedisConnectionError(error) ||
-  isRecoverableRedisPollError(error) ||
-  isTransientRedisReplyError(error);
+/**
+ * The same for error replies. A worker whose fetches keep meeting one retries
+ * once per backoff window, so at the cap consecutive replies are a full window
+ * apart plus the command's latency. Twice the cap keeps such a run one
+ * episode, so it crosses the grace.
+ */
+const REPLY_EPISODE_GAP_MS = 2 * REDIS_REPLY_BACKOFF_MAX_MS;
+
+const isTransientRedisConnectionFailure = (error: unknown): boolean =>
+  isTransientRedisConnectionError(error) || isRecoverableRedisPollError(error);
 
 type TallySeverity = (episodeAgeMs: number) => "warn" | "error";
 
@@ -69,6 +74,7 @@ const createEpisodeTally = (
   event: string,
   fields: Record<string, string>,
   severityFor: TallySeverity,
+  episodeGapMs: number,
 ): ((error: unknown) => void) => {
   let suppressedSinceLastLog = 0;
   let lastLoggedAtMs = 0;
@@ -108,11 +114,11 @@ const createEpisodeTally = (
     lastSuppressedError = error;
     const nowMs = Temporal.Now.instant().epochMilliseconds;
     // There is no "recovered" event, so an episode is a run of transients with
-    // no gap longer than `EPISODE_GAP_MS`: a worker that stopped reporting for
+    // no gap longer than `episodeGapMs`: a worker that stopped reporting for
     // that long was polling successfully again, and the next failure is a new
     // disruption entitled to its own grace. The first ever call starts an
     // episode for free, because `lastSuppressedAtMs` starts at 0.
-    if (nowMs - lastSuppressedAtMs > EPISODE_GAP_MS) {
+    if (nowMs - lastSuppressedAtMs > episodeGapMs) {
       episodeStartedAtMs = nowMs;
     }
     lastSuppressedAtMs = nowMs;
@@ -152,21 +158,44 @@ const createEpisodeTally = (
  *
  * Each worker gets its own counters: they describe that worker's connection,
  * and sharing them across queues would let a busy worker's interval silence a
- * quiet one's first report. Transients and access refusals keep separate
- * tallies, so one kind's interval never swallows the other's first line.
+ * quiet one's first report. Connection transients, transient replies and
+ * access refusals keep separate tallies, so one kind's interval never
+ * swallows another's first line.
  */
 export const createQueueWorkerErrorLogger = (
   event: string,
   fields: Record<string, string> = {},
 ): ((error: unknown) => void) => {
-  const transients = createEpisodeTally(event, fields, transientSeverity);
-  const accessDenials = createEpisodeTally(event, fields, accessDeniedSeverity);
+  const connectionTransients = createEpisodeTally(
+    event,
+    fields,
+    transientSeverity,
+    CONNECTION_EPISODE_GAP_MS,
+  );
+  const replyTransients = createEpisodeTally(
+    event,
+    fields,
+    transientSeverity,
+    REPLY_EPISODE_GAP_MS,
+  );
+  const accessDenials = createEpisodeTally(
+    event,
+    fields,
+    accessDeniedSeverity,
+    REPLY_EPISODE_GAP_MS,
+  );
   return (error: unknown): void => {
-    if (isTransientRedisError(error)) {
-      transients(error);
+    if (isTransientRedisConnectionFailure(error)) {
+      connectionTransients(error);
       return;
     }
-    if (isRedisAccessDeniedError(error)) {
+    // Resolved once per error: a worker can see one per fetch.
+    const replyReason = redisReplyReasonOf(error);
+    if (isTransientRedisReplyReason(replyReason)) {
+      replyTransients(error);
+      return;
+    }
+    if (replyReason === "redis_access_denied") {
       accessDenials(error);
       return;
     }

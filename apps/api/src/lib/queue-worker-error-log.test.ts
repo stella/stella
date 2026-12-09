@@ -246,6 +246,21 @@ describe("createQueueWorkerErrorLogger", () => {
     expect(last?.attributes?.["episodeAgeMs"]).toBe("0");
   });
 
+  test("starts a new episode for connection failures a little over an interval apart", () => {
+    const log = createQueueWorkerErrorLogger("file_derivative.worker_error");
+
+    // Separate blips, each followed by successful polls: none of them is part
+    // of an outage, however long the worker keeps running.
+    streamTransients(log, { everyMs: 90_000, fromMs: 0, toMs: 450_000 });
+
+    expect(
+      logs.records.map((record) => [
+        record.severityText,
+        record.attributes?.["episodeAgeMs"],
+      ]),
+    ).toEqual(Array.from({ length: 6 }, () => ["WARN", "0"]));
+  });
+
   test("keeps the connection fields on a suppressed report", () => {
     const log = createQueueWorkerErrorLogger(
       "document_review_run.worker_error",
@@ -345,12 +360,10 @@ describe("createQueueWorkerErrorLogger", () => {
       "list_fact_extraction_run.worker_error",
     );
 
-    // Every fetch refused for the same missing grant. One error object stands
-    // for them all: the tally is under test here, and grading a fresh error
-    // 50,000 times would only time the grader.
-    const refused = reply(NOPERM);
+    // Every fetch refused for the same missing grant, each refusal its own
+    // error as the client raises it.
     for (let i = 0; i < 50_000; i += 1) {
-      log(refused);
+      log(reply(NOPERM));
     }
     at(60_000);
     log(reply(NOPERM));

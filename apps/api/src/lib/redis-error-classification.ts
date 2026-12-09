@@ -1,15 +1,15 @@
 import { failureGradeOf } from "@stll/errors";
 import type { FailureReason } from "@stll/errors";
 
-import { safeErrorCode } from "@/api/lib/errors/utils";
+import { safeErrorCode, safeErrorMessage } from "@/api/lib/errors/utils";
 import {
   REDIS_CONNECTION_ERROR_CODES,
   REDIS_POLL_BLIP_ERROR_CODE,
   REDIS_REPLY_CODE_REASON,
 } from "@/api/lib/observability/failure";
 import {
-  readEvidence,
   REDIS_SERVER_ERROR_CODE,
+  redisReplyFrom,
 } from "@/api/lib/observability/failure-evidence";
 
 /**
@@ -74,10 +74,24 @@ const REDIS_REPLY_REASONS: ReadonlyMap<string, FailureReason> = new Map(
   Object.entries(REDIS_REPLY_CODE_REASON),
 );
 
-// Read through the grader's own evidence, so a reply these predicates name is
-// one every failure sink grades the same way.
-const redisReplyReason = (error: unknown): FailureReason | undefined => {
-  const reply = readEvidence(error).nodes.at(0)?.redisReply;
+/**
+ * The failure reason of a Valkey error reply, or undefined for any other
+ * error. It reads the error as raised, with the grader's own reply parser and
+ * reason table, so a reply named here is one every failure sink grades the
+ * same way. A worker can see one per fetch, so it reads two properties rather
+ * than walking the whole error.
+ */
+export const redisReplyReasonOf = (
+  error: unknown,
+): FailureReason | undefined => {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  const code = safeErrorCode(error);
+  if (code !== REDIS_SERVER_ERROR_CODE) {
+    return undefined;
+  }
+  const reply = redisReplyFrom(code, safeErrorMessage(error));
   return reply === undefined ? undefined : REDIS_REPLY_REASONS.get(reply);
 };
 
@@ -85,10 +99,12 @@ const redisReplyReason = (error: unknown): FailureReason | undefined => {
  * A reply the grader grades transient (LOADING): the server refuses commands
  * for a bounded while and then serves them again on its own.
  */
-export const isTransientRedisReplyError = (error: unknown): boolean => {
-  const reason = redisReplyReason(error);
-  return reason !== undefined && failureGradeOf(reason) === "transient";
-};
+export const isTransientRedisReplyReason = (
+  reason: FailureReason | undefined,
+): boolean => reason !== undefined && failureGradeOf(reason) === "transient";
+
+export const isTransientRedisReplyError = (error: unknown): boolean =>
+  isTransientRedisReplyReason(redisReplyReasonOf(error));
 
 /**
  * NOPERM, NOAUTH, WRONGPASS: the connection's ACL user is refused. It lasts
@@ -96,4 +112,4 @@ export const isTransientRedisReplyError = (error: unknown): boolean => {
  * same way.
  */
 export const isRedisAccessDeniedError = (error: unknown): boolean =>
-  redisReplyReason(error) === "redis_access_denied";
+  redisReplyReasonOf(error) === "redis_access_denied";

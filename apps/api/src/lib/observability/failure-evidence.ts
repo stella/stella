@@ -79,7 +79,7 @@ const PG_PROTOCOL_ERROR_NAME = "error";
 export const REDIS_SERVER_ERROR_CODE = "ERR_REDIS_SERVER_ERROR";
 const REDIS_REPLY_CODE_PATTERN = /^([A-Z][A-Z0-9_]{1,31})(?: |$)/u;
 
-const redisReplyFrom = (
+export const redisReplyFrom = (
   code: string | undefined,
   message: unknown,
 ): string | undefined =>

@@ -94,9 +94,6 @@ class QueueFailureJob<
 
 const nowMs = (): number => Temporal.Now.instant().epochMilliseconds;
 
-// BullMQ's `delay` pauses this long when called without a duration.
-const BULLMQ_DEFAULT_DELAY_MS = 100;
-
 /** How a worker's `error` events are logged. */
 export type BullMqWorkerErrorLog = {
   /** The record every error is logged under, e.g. `flow.worker_error`. */
@@ -123,8 +120,9 @@ export type BullMqWorkerOptions = WorkerOptions & {
  * error and fetches again at once. This class paces those retries for every
  * worker: an error reply to a fetch or to the blocking wait for new jobs
  * defers the next fetch by an exponential backoff (`redis-reply-backoff.ts`),
- * and a fetch that succeeds clears it. Only the fetch path counts; errors from
- * lock renewal, the stalled check or job completion never defer a fetch.
+ * and a fetch that succeeds clears it. Only the fetch path counts and only
+ * the fetch path waits: errors from lock renewal, the stalled check or job
+ * completion never defer a fetch, and their own retries keep BullMQ's timing.
  *
  * A job handed over when another job completes or fails proves the fetch
  * path answers again, so it clears the backoff and ends a pending wait: the
@@ -169,11 +167,18 @@ export class BullMqWorker<
       logError(error);
     });
     // BullMQ catches a failed wait for new jobs inside a private method and
-    // only emits it, among errors from every other path. The backend call is
-    // the one place that error is still tied to the fetch path.
+    // only emits it, among errors from every other path, then waits again
+    // after a fixed pause. The backend call is the one place that error is
+    // still tied to the fetch path, and the one place to pace the next wait.
     const { backend } = this;
     const waitForJob = backend.waitForJob.bind(backend);
     backend.waitForJob = async (blockTimeout) => {
+      await this.#waitOutBackoff();
+      if (this.#stopping()) {
+        // No marker: the fetch loop goes on to fetch, which a stopping worker
+        // answers with no job.
+        return null;
+      }
       try {
         return await waitForJob(blockTimeout);
       } catch (error) {
@@ -213,12 +218,12 @@ export class BullMqWorker<
     }
   }
 
-  #backoffRemainingMs(): number {
-    return this.#stopping() ? 0 : Math.max(this.#nextFetchAtMs - nowMs(), 0);
-  }
-
   /** Wait out the pending backoff unless a handover, pause or close ends it. */
-  async #waitOutBackoff(remainingMs: number): Promise<void> {
+  async #waitOutBackoff(): Promise<void> {
+    const remainingMs = this.#nextFetchAtMs - nowMs();
+    if (remainingMs <= 0 || this.#stopping()) {
+      return;
+    }
     const wait = new AbortController();
     this.#waits.add(wait);
     try {
@@ -238,15 +243,12 @@ export class BullMqWorker<
     token: string,
     name?: string,
   ): Promise<Job<DataType, ResultType, NameType>> {
-    const remainingMs = this.#backoffRemainingMs();
-    if (remainingMs > 0) {
-      await this.#waitOutBackoff(remainingMs);
-      if (this.#stopping()) {
-        // SAFETY: BullMQ types a fetch as always returning a job, but an empty
-        // queue returns undefined too and its fetch loop reads that as "no job".
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
-        return undefined as unknown as Job<DataType, ResultType, NameType>;
-      }
+    await this.#waitOutBackoff();
+    if (this.#stopping()) {
+      // SAFETY: BullMQ types a fetch as always returning a job, but an empty
+      // queue returns undefined too and its fetch loop reads that as "no job".
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
+      return undefined as unknown as Job<DataType, ResultType, NameType>;
     }
     try {
       const job = await super.moveToActive(token, name);
@@ -270,29 +272,6 @@ export class BullMqWorker<
       this.#endWaits();
     }
     return super.nextJobFromJobData(jobData, jobId, token);
-  }
-
-  // A failed wait for new jobs emits, reconnects and pauses here before
-  // waiting again. A pending backoff stretches that pause, so a refused wait
-  // is held to the same window.
-  override async delay(
-    milliseconds?: number,
-    abortController?: Parameters<Worker["delay"]>[1],
-  ): Promise<void> {
-    const remainingMs = this.#backoffRemainingMs();
-    const requestedMs =
-      milliseconds === undefined || milliseconds === 0
-        ? BULLMQ_DEFAULT_DELAY_MS
-        : milliseconds;
-    if (remainingMs <= requestedMs) {
-      await super.delay(milliseconds, abortController);
-      return;
-    }
-    if (abortController === undefined) {
-      await this.#waitOutBackoff(remainingMs);
-      return;
-    }
-    await super.delay(remainingMs, abortController);
   }
 
   override async pause(doNotWaitActive?: boolean): Promise<void> {

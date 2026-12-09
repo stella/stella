@@ -28,6 +28,10 @@ class QueueProbeError extends TaggedError("QueueProbeError")<{
 
 const enabled = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const SETTLE_TIMEOUT_MS = 5000;
+// Three refused fetches in a row open a 4 s window; a handed-over job must
+// start well inside it.
+const REFUSED_FETCHES = 3;
+const HANDOVER_DEADLINE_MS = 2000;
 const ATTEMPTS = 3;
 
 const failureCases = (marker: string) => {
@@ -317,6 +321,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
     }
   });
 
+  // timeout: the 1 s and 2 s backoff windows run in real time before the handover.
   test("a job handed over on completion starts without waiting out a fetch backoff", async () => {
     const prefix = `queue-handover-probe-${Bun.randomUUIDv7()}`;
     const queueConnection = createBullMqConnection({
@@ -329,10 +334,11 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
       connection: queueConnection,
       prefix,
     });
-    // The fetch for the free slot, sent while the first job is active, gets
-    // the error reply Bun's Valkey client raises for a refused grant. Every
-    // other command reaches Valkey.
+    // The fetches for the free slot, sent while the first job is active, get
+    // the error reply Bun's Valkey client raises for a refused grant until
+    // the window is 4 s long. Every other command reaches Valkey.
     const refused = Promise.withResolvers<undefined>();
+    const lastRefusedFetch = 1 + REFUSED_FETCHES;
     let fetches = 0;
     const defaultFactory = getDefaultBackendFactory<RedisQueueBackend>();
     const refusingFactory: BackendFactory<RedisQueueBackend> = (
@@ -347,8 +353,10 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
         jobName?: string,
       ): Promise<unknown[]> => {
         fetches += 1;
-        if (fetches === 2) {
-          refused.resolve(undefined);
+        if (fetches > 1 && fetches <= lastRefusedFetch) {
+          if (fetches === lastRefusedFetch) {
+            refused.resolve(undefined);
+          }
           throw Object.assign(
             new Error("NOPERM No permissions to access a key"),
             { code: "ERR_REDIS_SERVER_ERROR" },
@@ -385,20 +393,24 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
       errors.push(error);
     });
     try {
+      // The refusals come after the 1 s and 2 s windows of the ones before.
       await withTimeout(async () => await refused.promise, {
-        label: "refused fetch",
-        timeoutMs: SETTLE_TIMEOUT_MS,
+        label: "refused fetches",
+        timeoutMs: 3 * REDIS_REPLY_BACKOFF_INITIAL_MS + SETTLE_TIMEOUT_MS,
       });
       // Completing the first job hands the second over. It starts at once,
-      // well inside the window the refusal opened, rather than when that
-      // window ends.
+      // well inside the 4 s window the last refusal opened, rather than when
+      // that window ends.
       await withTimeout(async () => await secondStarted.promise, {
         label: "handed-over job",
-        timeoutMs: REDIS_REPLY_BACKOFF_INITIAL_MS / 2,
+        timeoutMs: HANDOVER_DEADLINE_MS,
       });
-      expect(errors.map((error) => error.message)).toEqual([
-        "NOPERM No permissions to access a key",
-      ]);
+      expect(errors.map((error) => error.message)).toEqual(
+        Array.from(
+          { length: REFUSED_FETCHES },
+          () => "NOPERM No permissions to access a key",
+        ),
+      );
     } finally {
       await worker.close();
       await queue.obliterate({ force: true });
@@ -406,5 +418,5 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
       queueConnection.disconnect();
       workerConnection.disconnect();
     }
-  });
+  }, 30_000);
 });
