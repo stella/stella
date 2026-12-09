@@ -898,6 +898,49 @@ test("a stale row taken down as its write starts reads not written, not rederive
   );
 });
 
+test("a stale row withdrawn as its write starts is not derived again from its stored document", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const parser = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: parser, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+
+  // The mark lands after the walk planned the re-derivation, with the row's
+  // update time kept, so the plan's own version check does not refuse it.
+  let marks = 0;
+  const withdrawn = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                textWithdrawnAt: new Date("2026-01-01T00:00:00Z"),
+                updatedAt: sql`${caseLawDecisions.updatedAt}`,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: parser, apply: true },
+  );
+  expect(marks).toBeGreaterThan(0);
+  expect(withdrawn.row.outcome).not.toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
+    null,
+  );
+});
+
 /**
  * The same reading of the stored raw, with only a placeholder case number;
  * `unsegmented` also drops its sections, leaving the fulltext to segment.

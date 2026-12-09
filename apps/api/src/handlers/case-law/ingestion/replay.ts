@@ -2865,10 +2865,12 @@ const readStoredRederivation = async ({
     type: "planned",
     citations: storedPlanCitations(plan),
     rederivation: {
-      asPlanned: sql<boolean>`${timestampMatchesCasToken(
+      // Derived again only from a document still shown: a withdrawal marked
+      // since the plan read it leaves the row's derivations as they are.
+      asPlanned: sql<boolean>`(${timestampMatchesCasToken(
         caseLawDecisions.updatedAt,
         row.updateToken,
-      )}`,
+      )} AND ${decisionTextShownSql(caseLawDecisions)})`,
       behind: (versions) => derivationsBehind(versions, completeDerives),
       write: async (tx, { observedAt }) =>
         await writeStoredDerivationsTx(tx, plan, { observedAt }),
