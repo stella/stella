@@ -276,10 +276,6 @@ const AWAITING_VALIDATION: ReadonlyMap<string, string> = new Map([
     "case_law_decisions.case_law_decisions_redacted_payload_erased",
     "rows redacted before the check are cleared by the redaction tombstone backfill, which does not yet read its own completion",
   ],
-  [
-    "sharepoint_connections.sharepoint_connections_state_fields_check",
-    "connections stored before the rule carry no scope and are not yet moved to reconnect-required",
-  ],
 ]);
 
 // timeout: deriving the gate graph from the whole schema and reading every migration is synchronous work of a few seconds on a cold runner.
