@@ -361,6 +361,43 @@ test("an inline row declined on a unique key leaves another writer's staged rese
   ]);
 });
 
+test("an inline row for a decision that already has a row leaves that row's reservation active", async () => {
+  const [existingId, insertedId] = [decisionAt(0), decisionAt(1)];
+  // The decision's row is in and its new payload is still transferring.
+  await stage([existingId]);
+  await db.insert(caseLawDecisions).values({
+    id: existingId,
+    sourceId: SOURCE_ID,
+    caseNumber: "9 As 9/2009",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    slug: "rozsudek-stored",
+  });
+
+  const result = await write(
+    [
+      settledRow(existingId, 0, { type: "inline" }),
+      settledRow(insertedId, 1, { type: "inline" }),
+    ],
+    "canonical",
+  );
+
+  expect(result).toEqual({
+    inserted: [insertedId],
+    declined: [{ decisionId: existingId, reason: "conflict" }],
+  });
+  expect(await storedRows([existingId])).toMatchObject([
+    { id: existingId, slug: "rozsudek-stored" },
+  ]);
+  expect(await intentsOf([existingId])).toMatchObject([
+    {
+      decisionId: existingId,
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+    },
+  ]);
+});
+
 test("a staged write naming other addresses than its reservation is refused", async () => {
   const ids = DECISION_IDS.slice(0, 2);
   const staged = await stage(ids);

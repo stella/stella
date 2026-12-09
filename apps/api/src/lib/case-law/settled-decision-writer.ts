@@ -196,15 +196,21 @@ const settledRowValues = (
  * the caller drains their projection after the commit, so it may only write
  * decisions no serving or rollback generation projects yet. Identifiers and
  * aliases are not written here.
+ *
+ * A declined row's claimed reservation is left to the lease-end cleanup,
+ * which deletes its addresses, as the one-row insert leaves it. `signal`
+ * ends the chunk's write extensions, as it ends the one-row insert's.
  */
 export const writeSettledDecisions = async ({
   tx,
   rows,
   mode,
+  signal,
 }: {
   tx: CitationGraphTransaction<Transaction, "exclusive">;
   rows: readonly SettledDecisionRow[];
   mode: CorpusStorageMode;
+  signal?: AbortSignal;
 }): Promise<WriteSettledDecisionsResult> => {
   if (new Set(rows.map(({ row }) => row.id)).size !== rows.length) {
     panic("A settled decision chunk names a decision twice");
@@ -262,6 +268,7 @@ export const writeSettledDecisions = async ({
     if (inserted.has(settled.row.id)) {
       await runDecisionWriteExtension(tx, settled.row.id, {
         payload: extensionPayload(settled),
+        ...(signal === undefined ? {} : { signal }),
       });
     }
   }
