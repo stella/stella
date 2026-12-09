@@ -40,7 +40,10 @@ import { OpenOriginalButton } from "@/components/legal-reader/open-original-butt
 import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
 import { DecisionAppealReviewsHeaderButton } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
 import { buildDecisionFacts } from "@/features/case-law/components/case-viewer/decision-facts.logic";
-import { fragmentBlockAnchor } from "@/features/case-law/components/case-viewer/decision-paragraph-landing.logic";
+import {
+  fragmentBlockAnchor,
+  fragmentLandsInHead,
+} from "@/features/case-law/components/case-viewer/decision-paragraph-landing.logic";
 import { DecisionWorkspace } from "@/features/case-law/components/case-viewer/decision-workspace";
 import { decisionCaseListLink } from "@/features/case-law/decision-case-list-link";
 import {
@@ -183,13 +186,10 @@ export function PublicDecisionViewer({
   );
   // While only the head of a long decision is on screen, a fragment it does
   // not hold lands once the whole decision is, rather than reading as gone.
-  const landsNow = (fragment: string | undefined) => {
-    if (fragment === undefined || rest.type === "complete") {
-      return true;
-    }
-    const block = fragmentBlockAnchor(fragment);
-    return block !== undefined && shownAnchors.has(block);
-  };
+  const landsNow = (fragment: string | undefined) =>
+    fragment === undefined ||
+    rest.type === "complete" ||
+    fragmentLandsInHead(shownAst, fragment);
   const heldRouteAnchor = landsNow(routeAnchorId)
     ? routeBlockAnchor
     : undefined;

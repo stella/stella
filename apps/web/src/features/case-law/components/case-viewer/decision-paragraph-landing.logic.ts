@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { DECISION_ANCHOR_RESOLUTION } from "@stll/api-contract/case-law-anchor-redirects";
 import { parseDecisionParagraphFragment } from "@stll/api-contract/decision-paragraph-range";
+import { courtParagraphNumber } from "@stll/legal-ast/court-paragraph-number";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 
@@ -21,6 +22,43 @@ export const fragmentBlockAnchor = (fragment: string | undefined) =>
   fragment === undefined || isCourtParagraphFragment(fragment)
     ? undefined
     : fragment;
+
+/**
+ * Whether a fragment lands on the blocks shown now, while only a decision's
+ * head is on screen (the rest loading, or its read failed). A block anchor
+ * lands when the head shows it. A `#par=` range lands when the head holds all
+ * of it: every paragraph it names, and a later court paragraph after the last,
+ * so no part of the range is still to come. Anything else waits for the whole
+ * decision rather than reading as missing.
+ */
+export const fragmentLandsInHead = (
+  ast: DocumentAst | null,
+  fragment: string,
+): boolean => {
+  if (!isCourtParagraphFragment(fragment)) {
+    return ast !== null && ast.blocks.some((b) => b.anchorId === fragment);
+  }
+  const range = parseDecisionParagraphFragment(fragment);
+  // A malformed range is malformed against any text.
+  if (range === null) {
+    return true;
+  }
+  if (ast === null) {
+    return false;
+  }
+  const resolution = resolveDecisionParagraphRange(ast, range);
+  if (resolution.type === "not-found") {
+    return false;
+  }
+  const lastAnchorId = resolution.anchorIds.at(-1);
+  const lastIndex = ast.blocks.findIndex(
+    ({ anchorId }) => anchorId === lastAnchorId,
+  );
+  return ast.blocks.slice(lastIndex + 1).some((block) => {
+    const number = courtParagraphNumber(block);
+    return number !== null && (number < range.from || number > range.to);
+  });
+};
 
 export const decisionParagraphLanding = (
   ast: DocumentAst | null,

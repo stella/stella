@@ -93,22 +93,42 @@ export const useDecisionDocument = (
     return { decision, rest: DOCUMENT_REST_COMPLETE };
   }
   // A decision read is never empty: it answers the decision or fails.
-  const view = queryView(whole, { isEmpty: () => false });
+  return headDecisionDocument(
+    decision,
+    queryView(whole, { isEmpty: () => false }),
+  );
+};
+
+/** The whole read's state, as `queryView` projects it. */
+type WholeReadView =
+  | { type: "pending" }
+  | { type: "empty" }
+  | { type: "error"; retry: () => Promise<unknown> }
+  | {
+      type: "items";
+      items: PublicCaseLawDecision;
+      retry: () => Promise<unknown>;
+    };
+
+/**
+ * What a page that read the head shows for the whole read's state. The whole
+ * read can answer and still carry no text, when storage refused it; the head
+ * already on screen stays, and the rest reads as failed with a retry of that
+ * read. Only a whole read with its text replaces the head.
+ */
+export const headDecisionDocument = (
+  decision: PublicCaseLawDecision,
+  view: WholeReadView,
+): DecisionDocument => {
   switch (view.type) {
     case "items":
-      return { decision: view.items, rest: DOCUMENT_REST_COMPLETE };
+      return view.items.documentReadFailed
+        ? { decision: decisionHead(decision), rest: restFailed(view.retry) }
+        : { decision: view.items, rest: DOCUMENT_REST_COMPLETE };
     case "pending":
       return { decision: decisionHead(decision), rest: { type: "loading" } };
     case "error":
-      return {
-        decision: decisionHead(decision),
-        rest: {
-          type: "failed",
-          retry: () => {
-            detached(view.retry(), "case-law.reader-rest-retry");
-          },
-        },
-      };
+      return { decision: decisionHead(decision), rest: restFailed(view.retry) };
     case "empty":
       return panic("A whole decision read answered empty");
     default:
@@ -116,6 +136,13 @@ export const useDecisionDocument = (
       return panic("Unhandled whole decision read state");
   }
 };
+
+const restFailed = (retry: () => Promise<unknown>): DocumentRest => ({
+  type: "failed",
+  retry: () => {
+    detached(retry(), "case-law.reader-rest-retry");
+  },
+});
 
 /** The case-file page a page read was made for, which the whole read keeps. */
 export const pageSourceCaseFileCursor = (

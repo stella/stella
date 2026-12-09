@@ -12,6 +12,7 @@ import {
 import {
   decisionParagraphLanding,
   fragmentBlockAnchor,
+  fragmentLandsInHead,
 } from "./decision-paragraph-landing.logic";
 
 const heldAsCurrent = (anchor: string): HeldDecisionAnchor => ({
@@ -138,6 +139,21 @@ describe("block anchor landings across a reparse", () => {
         type: HELD_ANCHOR_STATE.UNAVAILABLE,
       })),
     ).toEqual({ type: "anchor", anchorId: "p-7" });
+  });
+  test("a head lands what it holds whole and defers the rest", () => {
+    // Paragraph 49 is the head's last numbered one, so it may go on past
+    // the cut; 48 is followed by 49, so all of it is shown.
+    expect(fragmentLandsInHead(ast, "par=48")).toBeTrue();
+    expect(fragmentLandsInHead(ast, "#par=48")).toBeTrue();
+    expect(fragmentLandsInHead(ast, "par=48-49")).toBeFalse();
+    expect(fragmentLandsInHead(ast, "par=49")).toBeFalse();
+    expect(fragmentLandsInHead(ast, "par=50")).toBeFalse();
+    expect(fragmentLandsInHead(null, "par=48")).toBeFalse();
+    // A malformed range reads the same against any text.
+    expect(fragmentLandsInHead(ast, "par=abc")).toBeTrue();
+    expect(fragmentLandsInHead(ast, "p-13")).toBeTrue();
+    expect(fragmentLandsInHead(ast, "p-99")).toBeFalse();
+    expect(fragmentLandsInHead(null, "p-13")).toBeFalse();
   });
   test("court paragraph fragments never ask for a redirect", () => {
     expect(fragmentBlockAnchor("par=48")).toBeUndefined();
