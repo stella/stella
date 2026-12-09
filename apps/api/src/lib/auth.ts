@@ -399,6 +399,7 @@ import {
   sendOrganizationInvitation,
   sendOTPEmail,
 } from "@/api/lib/email/email";
+import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import {
   securityEmailKindForAlert,
   securityEmailOutcomeFromSend,
@@ -3140,7 +3141,11 @@ export const createAuth = (
             // Claude auto-connect: a Claude organization's identity
             // assertion for a member, at the token endpoint.
             createAutoConnectGrantExtension({
-              createAccount: async (email) =>
+              // Annotated: its body reads the auth instance this
+              // configuration builds, so its type cannot be inferred.
+              createAccount: async (
+                email: NormalizedEmail,
+              ): Promise<SafeId<"user">> =>
                 brandPersistedUserId(
                   (
                     await getAuth().api.createAutoConnectUser({

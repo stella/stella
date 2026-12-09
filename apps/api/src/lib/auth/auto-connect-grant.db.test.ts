@@ -317,7 +317,9 @@ const auditActions = async (organizationId: string) =>
     await rootDb
       .select({ action: auditLogs.action })
       .from(auditLogs)
-      .where(eq(auditLogs.organizationId, organizationId))
+      .where(
+        eq(auditLogs.organizationId, toSafeId<"organization">(organizationId)),
+      )
   ).map((row) => row.action);
 
 let org: Organization;
