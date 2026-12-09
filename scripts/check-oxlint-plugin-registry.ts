@@ -33,6 +33,7 @@ export const NON_PLUGIN_MODULES: ReadonlySet<string> = new Set([
   "physical-properties.ts",
   "public-law-decision-surface-modules.ts",
   "public-read-io-provenance.ts",
+  "raw-hash-from-source-fingerprint-scope.ts",
   "regex-sources.ts",
   "restricted-import.ts",
   "utils.ts",
