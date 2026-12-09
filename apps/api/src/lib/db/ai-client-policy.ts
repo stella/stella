@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 // The constants come from the contract: the owner connection's import graph,
@@ -20,6 +20,7 @@ import { declareFingerprintFields } from "@stll/errors";
 import { isOrganizationManagementRole } from "@stll/permissions";
 
 import {
+  apikey,
   member,
   oauthAccessToken,
   oauthConsent,
@@ -43,6 +44,7 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { lockPermittedActorRole } from "@/api/lib/db/two-factor-policy";
 import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
 import { LIMITS } from "@/api/lib/limits";
+import { machineApiKeyOrganizationScope } from "@/api/lib/machine-api-key-scope";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { typedPgArray } from "@/api/lib/search/sql";
 import { isRecord } from "@/api/lib/type-guards";
@@ -138,6 +140,11 @@ export const readOrganizationAiClientSettings = async (
             where ${oauthRefreshToken.referenceId} = ${organizationId}
               and ${oauthRefreshToken.userId} = ${member.userId}
               and not (${oauthRefreshToken.clientId} = any(${spared}))
+          ) or exists (
+            select 1 from ${apikey}
+            where ${apikey.referenceId} = ${member.userId}
+              and ${apiKeysOf(organizationId)}
+              and ${apikey.enabled}
           ))`,
         ),
       );
@@ -154,7 +161,48 @@ export type RevokedAiClientConnections = {
   connections: number;
   /** Refresh tokens that can no longer renew a connection. */
   refreshTokens: number;
+  /**
+   * The members' API keys for this organization's MCP server, disabled like
+   * a removed member's: allowing the member again does not revive them.
+   */
+  apiKeys: number;
 };
+
+const NOTHING_REVOKED: RevokedAiClientConnections = {
+  connections: 0,
+  refreshTokens: 0,
+  apiKeys: 0,
+};
+
+const revokedAny = ({
+  connections,
+  refreshTokens,
+  apiKeys,
+}: RevokedAiClientConnections): boolean =>
+  connections + refreshTokens + apiKeys > 0;
+
+/**
+ * What an admin is told was disconnected: each app connection and each API
+ * key, the two ways an assistant reaches the organization.
+ */
+export const disconnectedCount = ({
+  connections,
+  apiKeys,
+}: RevokedAiClientConnections): number => connections + apiKeys;
+
+/** The counts every audit entry of an ending records. */
+const endedCounts = (revoked: RevokedAiClientConnections) => ({
+  endedConnections: revoked.connections,
+  endedRefreshTokens: revoked.refreshTokens,
+  endedApiKeys: revoked.apiKeys,
+});
+
+/**
+ * The organization's MCP API keys (personal and machine), the configuration's
+ * own tenant scope. stella's desktop keys are another configuration and stay.
+ */
+const apiKeysOf = (organizationId: SafeId<"organization">): SQL =>
+  machineApiKeyOrganizationScope(organizationId) ?? sql`false`;
 
 /**
  * Ends every connection a third-party app holds for the selected members in
@@ -206,6 +254,7 @@ const revokeMembersAiClients = async (
         and not (${oauthAccessToken.clientId} = any(${spared}))
       returning 1
     ),
+
     revoked as (
       insert into ${oauthGrantRevocations}
         (organization_id, user_id, oauth_client_id, grant_id, revoked_at)
@@ -225,9 +274,36 @@ const revokeMembersAiClients = async (
     const value = isRecord(row) ? row[column] : undefined;
     return typeof value === "number" ? value : 0;
   };
+  // Disabled, not deleted, as for a removed member: the row keeps the prefix
+  // an operator matches an exposed key by, and a disabled key stays disabled
+  // when the member is allowed again.
+  const disable = replayWrite(
+    apikey,
+    { enabled: false },
+    { modifiedAt: { column: apikey.updatedAt, value: sql`now()` } },
+  );
+  // audit: skip — the policy or member change that ends these keys records them, with their counts, in this transaction
+  const endedKeys = await tx
+    .update(apikey)
+    .set(disable.set)
+    .where(
+      and(
+        disable.setWhere,
+        apiKeysOf(organizationId),
+        inArray(
+          apikey.referenceId,
+          tx
+            .select({ userId: member.userId })
+            .from(member)
+            .where(and(eq(member.organizationId, organizationId), members)),
+        ),
+      ),
+    )
+    .returning({ id: apikey.id });
   return {
     connections: count("connections"),
     refreshTokens: count("refresh_tokens"),
+    apiKeys: endedKeys.length,
   };
 };
 
@@ -347,8 +423,8 @@ export const updateOrganizationAiClientMode = async (
             members: memberRefusedAiClients(organizationId),
             exemptClientIds,
           })
-        : { connections: 0, refreshTokens: 0 };
-    if (previousMode !== mode || revoked.connections + revoked.refreshTokens) {
+        : NOTHING_REVOKED;
+    if (previousMode !== mode || revokedAny(revoked)) {
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.AI_CLIENT_POLICY_CHANGED,
         resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -358,8 +434,7 @@ export const updateOrganizationAiClientMode = async (
           setting: "ai_client_policy",
           mode,
           previousMode,
-          endedConnections: revoked.connections,
-          endedRefreshTokens: revoked.refreshTokens,
+          ...endedCounts(revoked),
         },
       });
     }
@@ -435,11 +510,8 @@ export const setMemberAiClientAccess = async (
             members: sql`${member.id} = ${target.id} and ${memberRefusedAiClients(organizationId)}`,
             exemptClientIds,
           })
-        : { connections: 0, refreshTokens: 0 };
-    if (
-      target.aiClientAccess !== allowed ||
-      revoked.connections + revoked.refreshTokens > 0
-    ) {
+        : NOTHING_REVOKED;
+    if (target.aiClientAccess !== allowed || revokedAny(revoked)) {
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED,
         resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -450,8 +522,7 @@ export const setMemberAiClientAccess = async (
         metadata: {
           setting: "ai_client_member_access",
           memberId: target.id,
-          endedConnections: revoked.connections,
-          endedRefreshTokens: revoked.refreshTokens,
+          ...endedCounts(revoked),
         },
       });
     }
@@ -503,14 +574,14 @@ export const endAiClientsAfterRoleChange = async (
         .limit(1)
     ).at(0);
     if (target === undefined || isOrganizationManagementRole(target.role)) {
-      return { connections: 0, refreshTokens: 0 };
+      return NOTHING_REVOKED;
     }
     const revoked = await revokeMembersAiClients(tx, {
       organizationId,
       members: sql`${member.id} = ${target.id} and ${memberRefusedAiClients(organizationId)}`,
       exemptClientIds,
     });
-    if (revoked.connections + revoked.refreshTokens > 0) {
+    if (revokedAny(revoked)) {
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED,
         resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -520,8 +591,7 @@ export const endAiClientsAfterRoleChange = async (
           setting: "ai_client_member_access",
           cause: "role_changed",
           memberId: target.id,
-          endedConnections: revoked.connections,
-          endedRefreshTokens: revoked.refreshTokens,
+          ...endedCounts(revoked),
         },
       });
     }

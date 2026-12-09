@@ -12,7 +12,12 @@ import { AUDIT_ACTION } from "@stll/api-contract/audit-log";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
-import { member, oauthConsent, oauthRefreshToken } from "@/api/db/auth-schema";
+import {
+  apikey,
+  member,
+  oauthConsent,
+  oauthRefreshToken,
+} from "@/api/db/auth-schema";
 import {
   readOrgAiClientSettings,
   setOrgMemberAiClientAccess,
@@ -31,7 +36,9 @@ import {
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DESKTOP_REGISTRY_KEY_CONFIG } from "@/api/lib/business-registries/desktop/config";
 import { defineEndpoint } from "@/api/lib/endpoints";
+import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -267,6 +274,46 @@ const grantsOf = async (organizationId: string, userId: string) => ({
   ).length,
 });
 
+/**
+ * A stored API key: an MCP key (personal or machine) is the machine-key
+ * configuration naming its organization; a desktop key is stella's own app.
+ */
+const insertApiKey = async ({
+  organizationId,
+  userId,
+  config,
+}: {
+  organizationId: string;
+  userId: string;
+  config: "personal" | "machine" | "desktop";
+}) => {
+  const id = `key_${unique()}`;
+  await testDb.insert(apikey).values({
+    id,
+    configId:
+      config === "desktop"
+        ? DESKTOP_REGISTRY_KEY_CONFIG
+        : MACHINE_API_KEY_CONFIG_ID,
+    name: "harbrook key",
+    key: `digest_${unique()}`,
+    referenceId: userId,
+    metadata: JSON.stringify(
+      config === "desktop"
+        ? { organizationId, purpose: DESKTOP_REGISTRY_KEY_CONFIG }
+        : { organizationId, kind: config },
+    ),
+  });
+  return id;
+};
+
+const keyEnabled = async (id: string) =>
+  (
+    await testDb
+      .select({ enabled: apikey.enabled })
+      .from(apikey)
+      .where(eq(apikey.id, id))
+  ).at(0)?.enabled ?? panic("the fixture key is missing");
+
 const policyAudits = async (organizationId: string) =>
   (
     await testDb
@@ -419,7 +466,7 @@ describe("an organization's AI assistant policy", () => {
           mode: "allowed_members",
           previousMode: "all_members",
           // The grant and the token its refresh rotated in.
-          revoked: { connections: 1, refreshTokens: 2 },
+          revoked: { connections: 1, refreshTokens: 2, apiKeys: 0 },
         },
       });
       expect(await grantsOf(organizationId, associate.userId)).toEqual({
@@ -571,7 +618,7 @@ describe("an organization's AI assistant policy", () => {
         value: {
           allowed: false,
           // The grant and the token its refresh rotated in.
-          revoked: { connections: 1, refreshTokens: 2 },
+          revoked: { connections: 1, refreshTokens: 2, apiKeys: 0 },
         },
       });
       const refused = await refreshOAuthGrant({
@@ -669,6 +716,7 @@ describe("an organization's AI assistant policy", () => {
           memberId: (await memberRowOf(organizationId, admin.userId)).id,
           endedConnections: 1,
           endedRefreshTokens: 3,
+          endedApiKeys: 0,
         },
       });
 
@@ -679,7 +727,7 @@ describe("an organization's AI assistant policy", () => {
         value: {
           mode: "all_members",
           previousMode: "allowed_members",
-          revoked: { connections: 0, refreshTokens: 0 },
+          revoked: { connections: 0, refreshTokens: 0, apiKeys: 0 },
         },
       });
       // The refused grant stays ended; a new one renews as before.
@@ -796,5 +844,116 @@ describe("an organization's AI assistant policy", () => {
           .where(eq(member.id, outsiderMemberId))
       ).at(0)?.allowed,
     ).toBe(false);
+  });
+
+  test("disables the MCP API keys of members it refuses, and counts members who hold only keys", async () => {
+    const owner = await signInHuman(`ai-owner-${unique()}@harbrook.example`);
+    const organization = await createOrganization(owner, "harbrook");
+    const organizationId = organization.id;
+    const elsewhere = await createOrganization(owner, "elsewhere");
+    const associate = await signInHuman(
+      `ai-associate-${unique()}@harbrook.example`,
+    );
+    const partner = await signInHuman(
+      `ai-partner-${unique()}@harbrook.example`,
+    );
+    const admin = await signInHuman(`ai-admin-${unique()}@harbrook.example`);
+    for (const person of [associate, partner, admin]) {
+      await addMember(testDb, organizationId, person.userId);
+    }
+    await addMember(testDb, elsewhere.id, associate.userId);
+    await testDb
+      .update(member)
+      .set({ role: "admin" })
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.userId, admin.userId),
+        ),
+      );
+    // The associate holds only API keys: a personal MCP key, a desktop key
+    // (stella's own app) and an MCP key for another organization.
+    const associateKey = await insertApiKey({
+      organizationId,
+      userId: associate.userId,
+      config: "personal",
+    });
+    const desktopKey = await insertApiKey({
+      organizationId,
+      userId: associate.userId,
+      config: "desktop",
+    });
+    const elsewhereKey = await insertApiKey({
+      organizationId: elsewhere.id,
+      userId: associate.userId,
+      config: "personal",
+    });
+    const partnerKey = await insertApiKey({
+      organizationId,
+      userId: partner.userId,
+      config: "personal",
+    });
+    const adminKey = await insertApiKey({
+      organizationId,
+      userId: admin.userId,
+      config: "machine",
+    });
+    const settings = async () =>
+      await readOrgAiClientSettings({
+        organizationId: toSafeId<"organization">(organizationId),
+        exemptClientIds: getAiClientPolicyExemptClientIds(),
+      });
+
+    // Limiting access would disconnect the associate and the partner, who
+    // hold only keys; the admin is always allowed.
+    expect((await settings()).membersToDisconnect).toBe(2);
+    expect(
+      Result.isOk(await allowAs(organizationId, owner, partner, true)),
+    ).toBe(true);
+    expect((await settings()).membersToDisconnect).toBe(1);
+
+    // Switching mode disables the associate's key for this organization
+    // only, and says so.
+    const limited = await setModeAs(organizationId, owner, "allowed_members");
+    expect(Result.isOk(limited) && limited.value.revoked).toEqual({
+      connections: 0,
+      refreshTokens: 0,
+      apiKeys: 1,
+    });
+    expect(await keyEnabled(associateKey)).toBe(false);
+    expect(await keyEnabled(desktopKey)).toBe(true);
+    expect(await keyEnabled(elsewhereKey)).toBe(true);
+    expect(await keyEnabled(partnerKey)).toBe(true);
+    expect((await policyAudits(organizationId)).at(-1)?.metadata).toMatchObject(
+      { endedApiKeys: 1 },
+    );
+    expect((await settings()).membersToDisconnect).toBe(0);
+
+    // Allowing the associate again does not revive the disabled key.
+    expect(
+      Result.isOk(await allowAs(organizationId, owner, associate, true)),
+    ).toBe(true);
+    expect(await keyEnabled(associateKey)).toBe(false);
+
+    // Disallowing one member disables theirs.
+    const disallowed = await allowAs(organizationId, owner, partner, false);
+    expect(Result.isOk(disallowed) && disallowed.value.revoked.apiKeys).toBe(1);
+    expect(await keyEnabled(partnerKey)).toBe(false);
+
+    // So does a demotion that leaves a member not allowed.
+    const demotion = await getAuth().api.updateMemberRole({
+      body: {
+        organizationId,
+        memberId: (await memberRowOf(organizationId, admin.userId)).id,
+        role: "member",
+      },
+      headers: owner.headers(),
+      asResponse: true,
+    });
+    expect(demotion.status).toBe(200);
+    expect(await keyEnabled(adminKey)).toBe(false);
+    expect((await policyAudits(organizationId)).at(-1)?.metadata).toMatchObject(
+      { cause: "role_changed", endedApiKeys: 1 },
+    );
   });
 });

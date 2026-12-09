@@ -11,6 +11,7 @@ import { mapAiClientPolicyError } from "@/api/handlers/organization-settings/ai-
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
+import { disconnectedCount } from "@/api/lib/db/ai-client-policy";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
@@ -55,7 +56,7 @@ const updateMemberAiClientAccessHandler = createSafeRootHandler(
     return Result.ok({
       memberId: updated.memberId,
       allowed: updated.allowed,
-      disconnectedConnections: updated.revoked.connections,
+      disconnectedConnections: disconnectedCount(updated.revoked),
     });
   },
 );

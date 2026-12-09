@@ -7,6 +7,7 @@ import { updateOrgAiClientMode } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
+import { disconnectedCount } from "@/api/lib/db/ai-client-policy";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { mapAiClientPolicyError } from "./error-map";
@@ -43,7 +44,7 @@ const updateOrganizationAiClientPolicyHandler = createSafeRootHandler(
     );
     return Result.ok({
       mode: updated.mode,
-      disconnectedConnections: updated.revoked.connections,
+      disconnectedConnections: disconnectedCount(updated.revoked),
     });
   },
 );
