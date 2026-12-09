@@ -1211,6 +1211,7 @@ test("an unflip returns readers to the old generation, and the restore walk brin
     inspected: 1,
     synchronized: 1,
     held: 0,
+    skipped: 0,
     nextAfterEntityId: null,
   });
   // The undone erasure takes a newer canonical epoch, and every generation

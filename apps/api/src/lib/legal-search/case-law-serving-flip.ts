@@ -760,6 +760,8 @@ export type RestoreUnflippedJurisdictionBatch = {
    * requeue of that cleanup derives them again.
    */
   held: number;
+  /** Decisions deleted since the page was read; a deleted decision owes no copy. */
+  skipped: number;
   /** Where the next batch resumes; null when the jurisdiction is exhausted. */
   nextAfterEntityId: SafeId<"caseLawDecision"> | null;
 };
@@ -847,6 +849,7 @@ export const restoreUnflippedJurisdictionBatch = async (
   });
   let synchronized = 0;
   let held = 0;
+  let skipped = 0;
   for (const { id } of decisions) {
     const subject = { family: "case_law", entityId: id } as const;
     const attempted = await Result.tryPromise({
@@ -866,13 +869,12 @@ export const restoreUnflippedJurisdictionBatch = async (
     });
     if (attempted.isErr()) {
       // Deleted since the page was read: a deleted decision owes no copy.
-      if (CorpusIndexProjectionSubjectMissingError.is(attempted.error)) {
-        continue;
+      if (!CorpusIndexProjectionSubjectMissingError.is(attempted.error)) {
+        return await Promise.reject(attempted.error);
       }
-      return await Promise.reject(attempted.error);
-    }
-    // Null: no generation accepts content, so nothing projects.
-    if (attempted.value !== null) {
+      skipped += 1;
+    } else if (attempted.value !== null) {
+      // Null: no generation accepts content, so nothing projects.
       synchronized += 1;
       held += attempted.value.held;
     }
@@ -887,6 +889,7 @@ export const restoreUnflippedJurisdictionBatch = async (
     inspected: decisions.length,
     synchronized,
     held,
+    skipped,
     nextAfterEntityId:
       decisions.length < limit ? null : (decisions.at(-1)?.id ?? null),
   };
