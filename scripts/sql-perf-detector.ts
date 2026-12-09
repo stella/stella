@@ -77,7 +77,8 @@ export type SqlPerfHit = {
     | "group-by-expression"
     | "or-subquery"
     | "optional-keyset"
-    | "per-source-full-count";
+    | "per-source-full-count"
+    | "json-self-rewrite";
   line: number;
   column: number;
   /**
@@ -103,6 +104,13 @@ const SQL_PREDICATE_TOKEN = /__SQL_EXPR_\d+__|[a-z_][\w."]*|[(),=]/giu;
 const S3_KEY = /(?:\b[a-z][\w]*_s3_key\b|\b[a-z][\w]*S3Key\b)/iu;
 const REASON =
   /^(?:small table\s+[a-z][\w.]*\b|index\s+[a-z][\w.]*\b|bounded by\s+\S[\s\S]*)/iu;
+// A json-self-rewrite is answered only by when its rebuilt value is always a
+// real change, and that answer bounds no scan.
+const CHANGE_REASON = /^changes\s+\S[\s\S]*/iu;
+const reasonAnswers = (kind: SqlPerfHit["kind"], reason: string): boolean =>
+  kind === "json-self-rewrite"
+    ? CHANGE_REASON.test(reason)
+    : REASON.test(reason);
 // The reason is trimmed where it is read.
 const COMMENT = /\/\/\s*sql-perf-allow:(.*)$/iu;
 const COMMENT_START = /\/\/\s*sql-perf-allow\b/iu;
@@ -1546,6 +1554,178 @@ const expandedSql = ({
       : marker;
   });
 
+const HIGH_VOLUME = new Set<string>(HIGH_VOLUME_TABLES);
+const JSON_SET_OF = String.raw`\bjsonb_(?:set|set_lax|insert)\s*\(\s*(?:coalesce\s*\(\s*)?`;
+// A right operand of `||` that is jsonb by construction: a jsonb function
+// call (`jsonb_build_object(`, `to_jsonb(`) or a `::jsonb` cast of a literal
+// or placeholder. String literals are blanked before matching, so a literal
+// is only spaces before its cast, and a removed key's literal only spaces
+// before its `::text` cast. No two unbounded whitespace runs may meet: a long
+// blanked literal would make the match backtrack polynomially.
+const PLACEHOLDER = String.raw`(?:__SQL_EXPR_\d+__|\$\d+)`;
+const JSONB_OPERAND = String.raw`(?:\(\s*)?(?:(?:to_)?jsonb(?:_[a-z_]+)?\s*\(|(?:${PLACEHOLDER}\s*)?(?:::\s*text\s*)?::\s*jsonb\b)`;
+const JSON_EDIT_OF = String.raw`\s*(?:#-|\|\|\s*${JSONB_OPERAND}|-\s*(?:${PLACEHOLDER}\s*)?::\s*text\b)`;
+const UPDATE_TARGET =
+  /\bUPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:__SQL_EXPR_(\d+)__|"([a-z_]\w*)"|([a-z_]\w*)\b)/giu;
+const SET_END = /\b(?:WHERE|RETURNING|FROM)\b/iuy;
+
+/**
+ * Whether the `FROM` at `index` is the end of `IS [NOT] DISTINCT FROM`. Only
+ * the whitespace run before it is walked, so a statement is read in linear
+ * time however many comparisons it holds.
+ */
+const afterDistinct = (statement: string, index: number): boolean => {
+  if (!/^FROM\b/iu.test(statement.slice(index, index + 5))) {
+    return false;
+  }
+  let end = index;
+  while (end > 0 && /\s/u.test(statement[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return (
+    end !== index &&
+    statement.slice(Math.max(0, end - 8), end).toUpperCase() === "DISTINCT" &&
+    !/[\w.]/u.test(statement[end - 9] ?? "")
+  );
+};
+
+/** The SET clause of one UPDATE: up to its own WHERE, RETURNING or FROM. */
+const setClause = (statement: string): string | undefined => {
+  const start = /\bSET\b/iu.exec(statement);
+  if (start === null) {
+    return undefined;
+  }
+  let depth = 0;
+  for (let index = start.index + 3; index < statement.length; index += 1) {
+    const character = statement[index];
+    if (character === "(") {
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+    } else if (depth === 0) {
+      SET_END.lastIndex = index;
+      // `IS [NOT] DISTINCT FROM` inside an assignment does not end the clause.
+      if (SET_END.test(statement) && !afterDistinct(statement, index)) {
+        return statement.slice(start.index + 3, index);
+      }
+    }
+  }
+  return statement.slice(start.index + 3);
+};
+const escapeRegExp = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
+
+/** The high-volume table a marker interpolates (`${caseLawDecisions}`). */
+const interpolatedTable = (
+  expression: Expression | undefined,
+): string | undefined =>
+  expression?.type === "Identifier" &&
+  HIGH_VOLUME.has(sqlTableName(expression.name))
+    ? sqlTableName(expression.name)
+    : undefined;
+
+/**
+ * Where a template rebuilds a jsonb column of a high-volume table from its
+ * own value (`jsonb_set(col …)`, `col || <jsonb>`, `coalesce(col, …) ||
+ * <jsonb>`, `col - 'key'::text`, `col #- …`) without keeping the stored value
+ * when nothing changes. Postgres compares the stored bytes to decide whether
+ * an update may stay heap-only (HOT); a rebuilt copy of a TOASTed value
+ * differs from them even when its content does not, so every index reading
+ * the column is rewritten.
+ *
+ * The column is an interpolated `table.column` of a high-volume table (every
+ * interpolation of the same column counts as one), or a bare column a SET
+ * clause of an `UPDATE` of a high-volume table assigns. It is guarded when
+ * the same template keeps it (`THEN col`, `ELSE col END`) or compares it
+ * (`col … IS [NOT] DISTINCT FROM`). A rewrite inside a read-only projection
+ * is reported too: the rule cannot tell it from a SET value built elsewhere.
+ */
+const jsonSelfRewriteOffsets = (
+  text: string,
+  expressions: readonly Expression[],
+  file: SourceFile,
+): number[] => {
+  const sql = sqlWithoutLiterals(text);
+  const interpolated = new Map<string, string[]>();
+  for (const [index, expression] of expressions.entries()) {
+    if (
+      isMember(expression) &&
+      expression.object.type === "Identifier" &&
+      HIGH_VOLUME.has(sqlTableName(expression.object.name))
+    ) {
+      const key = textOf(expression, file);
+      interpolated.set(key, [
+        ...(interpolated.get(key) ?? []),
+        `__SQL_EXPR_${String(index)}__`,
+      ]);
+    }
+  }
+  const columns = [...interpolated.values()].map(
+    (markers) => `(?:${markers.join("|")})`,
+  );
+  const updates = [...sql.matchAll(UPDATE_TARGET)];
+  for (const [position, update] of updates.entries()) {
+    const table =
+      update[2] ??
+      update[3] ??
+      interpolatedTable(expressions[Number(update[1] ?? Number.NaN)]);
+    // The statement runs to the next UPDATE, or to the end of the SQL.
+    const set = setClause(
+      sql.slice(
+        update.index + update[0].length,
+        updates[position + 1]?.index ?? sql.length,
+      ),
+    );
+    if (
+      table === undefined ||
+      !HIGH_VOLUME.has(table.toLowerCase()) ||
+      set === undefined
+    ) {
+      continue;
+    }
+    for (const match of set.matchAll(
+      /(?<![\w."])"?([a-z_]\w*)"?\s*=(?!=)/giu,
+    )) {
+      const name = match[1];
+      if (name !== undefined) {
+        columns.push(String.raw`(?:[a-z_]\w*\.)?"?${escapeRegExp(name)}"?`);
+      }
+    }
+  }
+  const found = new Set<number>();
+  for (const column of new Set(columns)) {
+    const end = String.raw`(?![\w"])`;
+    const guarded = [
+      new RegExp(
+        String.raw`\b(?:THEN|ELSE)\s+${column}${end}\s*(?:WHEN|ELSE|END)\b`,
+        "iu",
+      ),
+      // The column itself, or one key of it, compared: `col IS DISTINCT
+      // FROM`, `col -> 'k' IS NOT DISTINCT FROM`, with an optional cast.
+      new RegExp(
+        String.raw`(?<![\w."])${column}${end}(?:\s*->>?(?:\s*${PLACEHOLDER})?)?(?:\s*::\s*\w+)?\s*IS\s+(?:NOT\s+)?DISTINCT\s+FROM\b`,
+        "iu",
+      ),
+    ].some((pattern) => pattern.test(sql));
+    if (guarded) {
+      continue;
+    }
+    for (const pattern of [
+      new RegExp(`${JSON_SET_OF}${column}${end}`, "giu"),
+      new RegExp(`(?<![\\w."])${column}${end}${JSON_EDIT_OF}`, "giu"),
+      new RegExp(
+        String.raw`\bcoalesce\s*\(\s*${column}${end}\s*,[^()]*\)\s*\|\|\s*${JSONB_OPERAND}`,
+        "giu",
+      ),
+    ]) {
+      for (const match of sql.matchAll(pattern)) {
+        found.add(match.index);
+      }
+    }
+  }
+  return [...found].toSorted((left, right) => left - right);
+};
+
 export const analyzeSqlPerf = (source: string, filename: string) => {
   const file = parseFile(filename, source);
   const bindings = constBindings(file);
@@ -1581,6 +1761,9 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
     }
     for (const index of optionalKeysetOffsets(sql, expressions, file)) {
       add("optional-keyset", offsets[index] ?? node.start, node);
+    }
+    for (const index of jsonSelfRewriteOffsets(sql, expressions, file)) {
+      add("json-self-rewrite", offsets[index] ?? node.start, node);
     }
     for (const index of sqlOrSubqueryOffsets(
       sqlWithoutLiterals(sql),
@@ -1662,6 +1845,9 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
       for (const index of optionalKeysetOffsets(plain.sql, [], file)) {
         add("optional-keyset", plain.offsetAt(index), node);
       }
+      for (const index of jsonSelfRewriteOffsets(sql, expressions, file)) {
+        add("json-self-rewrite", plain.offsetAt(index), node);
+      }
     }
     if (node.type === "CallExpression") {
       if (drizzleSourceCount(node, subqueryOperandContext)) {
@@ -1710,7 +1896,7 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
       (entry) =>
         hit.anchorLines.some(
           (line) => entry.line === line || entry.line === line - 1,
-        ) && REASON.test(entry.reason),
+        ) && reasonAnswers(hit.kind, entry.reason),
     );
     if (comment === undefined) {
       return true;
@@ -1719,12 +1905,12 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
     return false;
   });
   const commentErrors: SqlPerfCommentError[] = comments.flatMap((comment) => {
-    if (!REASON.test(comment.reason)) {
+    if (!REASON.test(comment.reason) && !CHANGE_REASON.test(comment.reason)) {
       return [
         {
           line: comment.line,
           message:
-            "sql-perf-allow requires small table <name>, index <name>, or bounded by <description>.",
+            "sql-perf-allow requires small table <name>, index <name>, bounded by <description>, or changes <when>.",
         },
       ];
     }
