@@ -5,7 +5,10 @@ import {
   CASE_LAW_RESEARCH_QUESTION_MAX_LENGTH,
   CASE_LAW_RESEARCH_SUGGEST_SAMPLES_MAX,
 } from "@stll/api-contract";
-import type { CaseLawResearchAnswerType } from "@stll/api-contract";
+import type {
+  CaseLawResearchAnswerFailureReason,
+  CaseLawResearchAnswerType,
+} from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 
 import type { caseLawResearchAnswers } from "@/api/db/schema";
@@ -136,6 +139,8 @@ export const toResearchAnswerResponse = (
   row: typeof caseLawResearchAnswers.$inferSelect,
   now: Date,
   marker: string | null,
+  /** Set when the decision's text no longer stands behind the stored answer. */
+  textFailure: CaseLawResearchAnswerFailureReason | null,
 ) => {
   const identity = {
     columnId: row.columnId,
@@ -150,6 +155,17 @@ export const toResearchAnswerResponse = (
       answer: null,
       run: null,
       failureReason: null,
+      stale: false,
+    };
+  }
+  if (textFailure !== null) {
+    return {
+      ...identity,
+      state: "failed" as const,
+      withdrawnMarker: null,
+      answer: null,
+      run: null,
+      failureReason: textFailure,
       stale: false,
     };
   }

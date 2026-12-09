@@ -58,6 +58,7 @@ const SHARED = { kind: "shared" } as const;
  */
 export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   claimedErasures: SHARED,
+  absorptionHolds: SHARED,
   coverage: SHARED,
   populationCounts: SHARED,
   sourceRedistribution: SHARED,

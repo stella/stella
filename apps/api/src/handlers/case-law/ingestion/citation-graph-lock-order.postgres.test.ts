@@ -15,6 +15,7 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   runCitationGraphTransaction,
@@ -540,8 +541,15 @@ if (!databaseUrl || !enabled) {
                             sourceDocumentId: "standalone",
                             judgmentId: fixture.judgmentId(),
                             observationOrder: 3n,
-                            withdraw: async () =>
-                              Result.ok({ type: "withdrawn" }),
+                            withdraw: async (input) =>
+                              await withdrawCaseLawDecisionDocument({
+                                ...input,
+                                deleteCorpus: async () =>
+                                  await Promise.resolve({
+                                    type: "deleted" as const,
+                                    keys: [],
+                                  }),
+                              }),
                             eraseRaw: async () => Result.ok(undefined),
                           });
                           if (absorbed.isErr()) {

@@ -194,6 +194,7 @@ const selectFoldPage = async ({
           inArray(caseLawDecisions.decisionType, [...decisionTypes]),
           isNotNull(caseLawDecisions.sourceRawS3Key),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           isNull(decisionAbsorptionSql(caseLawDecisions.metadata)),
           after === null ? undefined : gt(caseLawDecisions.id, after),
         ),

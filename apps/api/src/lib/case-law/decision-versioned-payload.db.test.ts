@@ -24,6 +24,8 @@ test("stored decision versions retain microseconds across payload reads and same
       publishedCaseLawDecisions.contentHash,
       publishedCaseLawDecisions.astS3Key,
       publishedCaseLawDecisions.fulltext,
+      publishedCaseLawDecisions.redactedAt,
+      publishedCaseLawDecisions.textWithdrawnAt,
     ];
     const definition = sql.join(
       columns.map(
