@@ -4608,8 +4608,9 @@ jobs:
       )
     runs-on: ubuntu-24.04
     # The rehearsal step's budget plus the setup before it (checkout, install,
-    # image pulls); scripts/rehearse-migration-upgrade.test.ts derives both.
-    timeout-minutes: 54
+    # and each setup step's own deadline, image pulls included);
+    # scripts/rehearse-migration-upgrade.test.ts derives both.
+    timeout-minutes: 70
     permissions:
       contents: read
       packages: read # pull the promoted release's API image
