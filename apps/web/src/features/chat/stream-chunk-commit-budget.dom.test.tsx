@@ -80,8 +80,8 @@ const { ComposerPlusMenu } =
   await import("@/components/chat/composer-plus-menu");
 const { ChatPromptImproveButton } =
   await import("@/components/chat/chat-prompt-improve-button");
-const { ChatComposerDictateButton } =
-  await import("@/components/chat/chat-composer-dictate-button");
+const { ChatComposerDictation } =
+  await import("@/components/chat/chat-composer-dictation");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -89,7 +89,7 @@ const { toSafeId } = await import("@/lib/safe-id");
 const UNTOUCHED_COMPONENTS = {
   ComposerPlusMenu,
   ChatPromptImproveButton,
-  ChatComposerDictateButton,
+  ChatComposerDictation,
 } satisfies Parameters<
   (typeof STREAM_CHUNK_COMMIT_BUDGET)[StreamChunkKind]["untouched"]
 >[0];

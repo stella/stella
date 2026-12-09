@@ -1,10 +1,9 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
-import type { InferOk } from "better-result";
+import type { InferErr, InferOk } from "better-result";
 import { eq } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -46,6 +45,10 @@ import type {
   DecisionCitationRejection,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/handlers/case-law/ingestion/citation-mode";
+import {
   publisherCitationGap,
   publisherListRecall,
 } from "@/api/handlers/case-law/ingestion/citation-recall";
@@ -54,6 +57,7 @@ import {
   planDecisionCitations,
   withoutSelfCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
+import type { CitationPlan } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   caseLawCanonicalPayload,
   decisionSections,
@@ -931,9 +935,17 @@ export const planDecisionDerivations = async ({
   result: Pick<IngestionResult, "country" | "language" | "metadata">;
   sections: ReturnType<typeof decisionSections>;
 }) => {
-  const plannedCitations = readsUsReporterCitations(result.country)
-    ? Result.ok(annotationOnlyCitationPlan())
-    : await planDecisionCitations({
+  let plannedCitations: Result<
+    CitationPlan,
+    InferErr<Awaited<ReturnType<typeof planDecisionCitations>>>
+  >;
+  const citationMode = citationModeOf(result.country);
+  switch (citationMode) {
+    case CITATION_MODE.ANNOTATION_ONLY:
+      plannedCitations = Result.ok(annotationOnlyCitationPlan());
+      break;
+    case CITATION_MODE.GRAPH:
+      plannedCitations = await planDecisionCitations({
         citations,
         citingDecisionId,
         citingJurisdiction: result.country,
@@ -943,6 +955,11 @@ export const planDecisionDerivations = async ({
         scopedDb,
         sections,
       });
+      break;
+    default:
+      citationMode satisfies never;
+      return panic("Unhandled citation mode");
+  }
   if (plannedCitations.isErr()) {
     return Result.err(plannedCitations.error);
   }

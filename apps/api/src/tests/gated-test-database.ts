@@ -241,6 +241,7 @@ export const copyIngestionTablePrivileges = async ({
     tablePrivileges.add(`${table}.${privilege}`);
     // db-await-in-loop: reproduce the finite migrated privilege catalog in the isolated fixture.
     await targetDb.execute(
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- copies a grant read from the migrated catalog above
       sql`GRANT ${sql.raw(privilege)} ON ${sql.identifier(targetSchema)}.${sql.identifier(table)} TO stella_ingestion`,
     );
   }
@@ -276,6 +277,7 @@ export const copyIngestionTablePrivileges = async ({
   for (const { table, privilege, columns } of groups.values()) {
     // db-await-in-loop: reproduce each fixed column-level grant from the migrated catalog.
     await targetDb.execute(
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- copies a grant read from the migrated catalog above
       sql`GRANT ${sql.raw(privilege)} (${sql.join(
         columns.map((column) => sql.identifier(column)),
         sql`, `,

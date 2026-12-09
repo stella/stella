@@ -103,15 +103,19 @@ export function InvoicesPage() {
             </Button>
           )}
           {canCreateInvoice && (
-            <Link
-              params={{ workspaceId }}
-              to="/workspaces/$workspaceId/invoices/new"
+            <Button
+              render={
+                <Link
+                  params={{ workspaceId }}
+                  to="/workspaces/$workspaceId/invoices/new"
+                />
+              }
+              size="sm"
+              variant="outline"
             >
-              <Button size="sm" variant="outline">
-                <PlusIcon className="size-4" />
-                {t("billing.invoices.createInvoice")}
-              </Button>
-            </Link>
+              <PlusIcon className="size-4" />
+              {t("billing.invoices.createInvoice")}
+            </Button>
           )}
         </>
       }

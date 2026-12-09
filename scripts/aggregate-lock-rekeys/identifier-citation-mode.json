@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "from": "5bc0e56c0dffd77ee9e6a7149d83364572a39615d2c12acc6626dac730d4d495",
+    "to": "f11e017619969093d7f10004656a63675d51196a51f36fdf6bb374f429084fce",
+    "reason": "The verification transaction passes only the batch size to its citation page now that the decision window is gone; the transaction boundary, row lock and lock order are unchanged."
+  }
+]

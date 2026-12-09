@@ -691,6 +691,147 @@ describe("evidence collection", () => {
     ).toHaveLength(1);
   });
 
+  test("a week of digests downloads eight at a time and keeps the listing's order", async () => {
+    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+    roots.push(workdir);
+    const runIds = Array.from({ length: 20 }, (_, index) => index + 1);
+    let inFlight = 0;
+    let mostInFlight = 0;
+    let started = 0;
+    // Downloads wait until the pool is full (or the last one started), then
+    // finish newest first, so an order taken from completion would show.
+    const held: (() => void)[] = [];
+    const gh: Gh = async (args) => {
+      const [command, ...rest] = args;
+      if (command === "run") {
+        inFlight += 1;
+        started += 1;
+        mostInFlight = Math.max(mostInFlight, inFlight);
+        const runId = Number(rest.at(1));
+        const gate = Promise.withResolvers<undefined>();
+        held.push(() => {
+          gate.resolve(undefined);
+        });
+        if (held.length === 8 || started === runIds.length) {
+          for (const release of held.splice(0).toReversed()) {
+            release();
+          }
+        }
+        await gate.promise;
+        const dir = rest.at(rest.indexOf("--dir") + 1) ?? "";
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          path.join(dir, "ci-failures.json"),
+          JSON.stringify(digestFile([], { GITHUB_RUN_ID: String(runId) })),
+        );
+        inFlight -= 1;
+        return Result.ok("");
+      }
+      const url = rest.at(-1) ?? "";
+      if (
+        url.includes("/workflows/ci.yml/runs") &&
+        url.includes("created=2026-10-15")
+      ) {
+        return Result.ok(
+          JSON.stringify([
+            {
+              total_count: runIds.length,
+              workflow_runs: runIds.map((id) => ({
+                id,
+                head_sha: sha(id),
+                head_branch: `feature-${id}`,
+                conclusion: "failure",
+                run_started_at: at(1),
+              })),
+            },
+          ]),
+        );
+      }
+      if (url.includes("/workflows/")) {
+        return Result.ok(
+          JSON.stringify([{ total_count: 0, workflow_runs: [] }]),
+        );
+      }
+      return Result.ok(
+        url.includes("name=ci-failures") ? artifacts(runIds) : artifacts([]),
+      );
+    };
+
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir,
+    });
+
+    expect(collected.isOk()).toBe(true);
+    expect(mostInFlight).toBe(8);
+    expect(
+      collected.isOk()
+        ? collected.value.evidence.digests.map(({ runId }) => runId)
+        : [],
+    ).toEqual(runIds);
+    expect(collected.isOk() ? collected.value.skipped : -1).toBe(0);
+  });
+
+  test("a download that fails starts no further downloads", async () => {
+    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+    roots.push(workdir);
+    const runIds = Array.from({ length: 20 }, (_, index) => index + 1);
+    const downloaded: number[] = [];
+    const gh: Gh = async (args) => {
+      const [command, ...rest] = args;
+      if (command === "run") {
+        const runId = Number(rest.at(1));
+        downloaded.push(runId);
+        return runId === 1
+          ? Result.err(new GhCommandError({ message: "artifact gone" }))
+          : Result.ok("");
+      }
+      const url = rest.at(-1) ?? "";
+      if (
+        url.includes("/workflows/ci.yml/runs") &&
+        url.includes("created=2026-10-15")
+      ) {
+        return Result.ok(
+          JSON.stringify([
+            {
+              total_count: runIds.length,
+              workflow_runs: runIds.map((id) => ({
+                id,
+                head_sha: sha(id),
+                head_branch: `feature-${id}`,
+                conclusion: "failure",
+                run_started_at: at(1),
+              })),
+            },
+          ]),
+        );
+      }
+      if (url.includes("/workflows/")) {
+        return Result.ok(
+          JSON.stringify([{ total_count: 0, workflow_runs: [] }]),
+        );
+      }
+      return Result.ok(
+        url.includes("name=ci-failures") ? artifacts(runIds) : artifacts([]),
+      );
+    };
+
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir,
+    });
+
+    expect(collected.isErr() ? collected.error.message : "").toBe(
+      "artifact gone",
+    );
+    // Only the downloads already in flight when the first one failed.
+    expect(downloaded).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
   test("quarantine reports are listed for every ci-tests matrix job", async () => {
     const listed: string[] = [];
     const gh: Gh = async (args) => {

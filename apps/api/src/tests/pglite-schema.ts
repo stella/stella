@@ -566,6 +566,7 @@ const restoreSchemaPolicies = async (
       await db.execute(
         sql.raw(
           [
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the schema's own policies, which role-policy-schema.test.ts holds equal to the migrated census
             `CREATE POLICY "${policy.name}" ON "${tableName}"`,
             `AS ${(policy.as ?? "permissive").toUpperCase()}`,
             `FOR ${(policy.for ?? "all").toUpperCase()}`,
@@ -1749,6 +1750,7 @@ export const installPgliteCaseLawParsedSourceInvalidation = async (
     ...storageMove,
     // The parsed-input state is derived from the row the invalidation leaves.
     ...caseLawParsedInputStateStatements(),
+    ...caseLawListingOnlyStatements(),
   ]) {
     await db.execute(sql.raw(statement));
   }
@@ -1781,6 +1783,34 @@ export const caseLawParsedInputStateStatements = (): string[] => {
   });
   if (statements.length !== 3) {
     panic("Expected the parsed-input state functions and trigger");
+  }
+  return statements;
+};
+
+/**
+ * The listing-only column's derivation function, trigger function and
+ * trigger, read from the production migration; the column itself comes from
+ * the schema push.
+ */
+const caseLawListingOnlyStatements = (): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209090911_case_law_listing_only",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION case_law_listing_only") ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION derive_case_law_listing_only",
+      ) ||
+      source.startsWith("CREATE TRIGGER case_law_decisions_zz_listing_only")
+    );
+  });
+  if (statements.length !== 3) {
+    panic("Expected the listing-only functions and trigger");
   }
   return statements;
 };
@@ -2342,6 +2372,7 @@ export const installPgliteDecisionAliases = async (
   const statements = [
     "20261003123000_case_law_decision_aliases",
     "20261020130000_cross_source_decision_aliases",
+    "20261209080142_case_law_decision_uuid_guard_shared",
   ]
     .flatMap((migration) =>
       readMigrationStatements(

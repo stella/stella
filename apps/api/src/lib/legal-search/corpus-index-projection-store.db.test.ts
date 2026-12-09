@@ -54,6 +54,7 @@ import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/cor
 import {
   abandonCorpusProjectionAppendTx,
   classifyCorpusProjectionReservationFailureTx,
+  CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS,
   proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
@@ -998,6 +999,91 @@ test("retry classification defers poison work, then blocks the exhausted desired
   ).toEqual([
     { workStatus: "blocked", retryNotBefore: null, failureAttempts: 2 },
   ]);
+});
+
+/** Reserve the entity's next revision at `at` and fail it with `delayMs`. */
+const failNextRevision = async (at: Date, delayMs: number) => {
+  const leases = await db.transaction(
+    async (tx) =>
+      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        leaseMs: LEASE_MS,
+        testNow: at,
+      }),
+  );
+  const lease = leases.at(0) ?? panic("Expected the retried revision");
+  expect(
+    await db.transaction(
+      async (tx) =>
+        await classifyCorpusProjectionReservationFailureTx(
+          asTestRaw<Transaction>(tx),
+          {
+            intentId: lease.intentId,
+            leaseToken: lease.leaseToken,
+            failure: {
+              status: "retry_scheduled",
+              kind: "payload_unavailable",
+              retryDelayMs: delayMs,
+              maxAttempts: 10,
+              message: "canonical payload is temporarily unavailable",
+            },
+            testNow: at,
+          },
+        ),
+    ),
+  ).toBe("retry_scheduled");
+  const [state] = await db
+    .select({ retryNotBefore: corpusIndexProjectionStates.retryNotBefore })
+    .from(corpusIndexProjectionStates)
+    .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
+  return state?.retryNotBefore ?? panic("Expected a scheduled retry");
+};
+
+test("each retry of the same desired state waits twice as long as the last", async () => {
+  let at = new Date("2026-08-25T12:00:00.000Z");
+  const waits: number[] = [];
+  for (let failure = 0; failure < 4; failure += 1) {
+    // db-await-in-loop: each failure reserves the retry the previous one scheduled
+    const retryAt = await failNextRevision(at, 60_000);
+    waits.push(retryAt.getTime() - at.getTime());
+    at = retryAt;
+  }
+  expect(waits).toEqual([60_000, 120_000, 240_000, 480_000]);
+  // Each wait issued one revision, not one per pass over the queue.
+  expect(
+    await db
+      .select({ id: corpusIndexProjectionIntents.id })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.entityId, DECISION_ID)),
+  ).toHaveLength(4);
+});
+
+test("a doubling retry waits at most the backoff cap", async () => {
+  let at = new Date("2026-08-25T12:00:00.000Z");
+  const waits: number[] = [];
+  for (let failure = 0; failure < 5; failure += 1) {
+    // db-await-in-loop: each failure reserves the retry the previous one scheduled
+    const retryAt = await failNextRevision(at, 3_600_000);
+    waits.push(retryAt.getTime() - at.getTime());
+    at = retryAt;
+  }
+  const cap = CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS;
+  expect(waits).toEqual([3_600_000, 7_200_000, 14_400_000, cap, cap]);
+});
+
+test("a policy delay above the backoff cap is kept and not doubled", async () => {
+  const delay = CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS + 3_600_000;
+  let at = new Date("2026-08-25T12:00:00.000Z");
+  const waits: number[] = [];
+  for (let failure = 0; failure < 2; failure += 1) {
+    // db-await-in-loop: each failure reserves the retry the previous one scheduled
+    const retryAt = await failNextRevision(at, delay);
+    waits.push(retryAt.getTime() - at.getTime());
+    at = retryAt;
+  }
+  expect(waits).toEqual([delay, delay]);
 });
 
 test("failure classification locks projection state before its intent", async () => {

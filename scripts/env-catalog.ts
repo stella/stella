@@ -1951,6 +1951,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "PR_TITLE",
   // ci-plan: the pull request is armed (auto-merge or the merge-armed label).
   "ARMED",
+  // ci-plan: the event's record that the pull request's head lives in a fork.
+  "HEAD_REPO_FORK",
   "TESTED_TREE",
   "WORKFLOW_TREE",
   "PRODUCT_MEDIA_S3_BUCKET",

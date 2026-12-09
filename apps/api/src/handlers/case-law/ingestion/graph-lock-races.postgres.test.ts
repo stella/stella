@@ -282,7 +282,9 @@ if (!databaseUrl || !enabled) {
     });
 
     const createSource = async (label: string) => {
-      const adapterKey = `graph-lock-${label}-${Bun.randomUUIDv7()}`;
+      // The key column holds 64 characters: the prefix, the separator and
+      // the 36-character id leave 16 for the label.
+      const adapterKey = `graph-lock-${label.slice(0, 16)}-${Bun.randomUUIDv7()}`;
       const [source] = await db
         .insert(caseLawSources)
         .values({ adapterKey, name: `Graph lock ${label}`, enabled: false })
@@ -1395,10 +1397,9 @@ if (!databaseUrl || !enabled) {
       }
     }, 60_000);
 
-    // Pending: the shared-mode protocol (graph gate shared for ordinary
-    // writers, the UUID guard shared for decision inserts). Today both are
-    // exclusive, so these fail; the change that delivers each makes it a
-    // plain test.
+    // Pending: the graph gate shared for ordinary writers. Today it is
+    // exclusive, so these fail; the change that delivers it makes them plain
+    // tests.
     // timeout: A real pipeline insert held open while a second session reads its locks.
     test.failing(
       "pending: an ordinary decision insert holds the graph gate shared",
@@ -1409,13 +1410,46 @@ if (!databaseUrl || !enabled) {
     );
 
     // timeout: A real pipeline insert held open while a second session reads its locks.
-    test.failing(
-      "pending: a decision insert holds the UUID guard shared, never exclusive",
-      async () => {
-        expect((await observeInsertLockModes()).alias).toEqual(["ShareLock"]);
-      },
-      60_000,
-    );
+    test("a decision insert holds the UUID guard shared, never exclusive", async () => {
+      expect((await observeInsertLockModes()).alias).toEqual(["ShareLock"]);
+    }, 60_000);
+
+    // Outside the graph gate only the UUID guard orders two decision inserts:
+    // taken shared, neither waits on the other.
+    // timeout: One schedule of two bare inserts held open at once.
+    test("two bare inserts of unrelated decisions overlap on the UUID guard", async () => {
+      let sourceId = createSafeId<"caseLawSource">();
+      const insert = {
+        name: "insert",
+        run: async (tx: Transaction) => {
+          const id = createSafeId<"caseLawDecision">();
+          await tx.execute(sql`INSERT INTO case_law_decisions
+              (id, source_id, country, court, language, case_number)
+              VALUES (${id}::uuid, ${sourceId}::uuid, 'CZE', ${COURT}, 'cs', ${id})`);
+        },
+      };
+      const results = await withInterleaving({
+        databaseUrl,
+        reset: async () => {
+          sourceId = (await createSource("uuid-guard-overlap")).id;
+          // A decision's first insert for a country registers the country;
+          // registered up front, the two inserts share nothing but the guard.
+          await db.execute(
+            sql`INSERT INTO case_law_corpus_jurisdictions (country) VALUES ('CZE') ON CONFLICT DO NOTHING`,
+          );
+        },
+        a: { steps: [insert] },
+        b: { steps: [insert] },
+        schedules: [["a.insert", "b.insert", "a.commit", "b.commit"]],
+        readState: async () => undefined,
+        invariant: (result) => {
+          committedBoth(result);
+          expect(result.blocked).toEqual([]);
+        },
+        timeoutMs: 20_000,
+      });
+      expect(results).toHaveLength(1);
+    }, 60_000);
 
     // timeout: Two real pipeline inserts held open at once.
     test.failing(

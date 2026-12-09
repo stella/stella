@@ -189,6 +189,7 @@ const readerAdapters = {
     dissentByline: (names) => names.join(", "),
     provisionPartTextUnavailable: (label) => `${label} is unavailable`,
     provisionEffectiveFrom: (date) => `in force since ${date}`,
+    openWithQuote: (label, quote) => `${label}: “${quote}”`,
     formatValidityDate: (date) => date,
     provisionActText: ({ statuteTitle }) => statuteTitle,
     formatLabelList: (labels) => labels.join(", "),

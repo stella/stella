@@ -880,7 +880,10 @@
       "newLabel": "Vytvořit položku",
       "searchPlaceholder": "Hledat v knihovně",
       "usage": "{uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}} od {people, plural, one {# osoby} few {# osob} many {# osoby} other {# osob}} za posledních 90 dní",
+      "usageAllTime": "celkem {uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}}",
+      "usageAllTimeLast": "celkem {uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}}, naposledy {date}",
       "usageNone": "Za posledních 90 dní nepoužito",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Zobrazit vše ({count})"
     },
     "mcp": {
@@ -1255,6 +1258,7 @@
         "undoShortcut": "Vrátit změnu zvýraznění nebo komentáře",
         "visibilityRestored": "Sdílení obnoveno"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Text tohoto dokumentu se od jejich vytvoření změnil: označené pasáže se v něm už nepodařilo najít, nebo se v něm nyní vyskytují na více místech. V textu se proto nezobrazují.",
         "summary": "{count, plural, one {# zvýraznění nebo komentář už neodpovídá textu} few {# zvýraznění nebo komentáře už neodpovídají textu} many {# zvýraznění nebo komentáře už neodpovídá textu} other {# zvýraznění a komentářů už neodpovídá textu}}"

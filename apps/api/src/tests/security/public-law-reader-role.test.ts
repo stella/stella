@@ -323,6 +323,7 @@ const grantStagedColumn = async (
 ): Promise<void> => {
   await tx.execute(
     sql.raw(
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
       `GRANT SELECT (${quoted(STAGED_COLUMN)}) ON TABLE ${quoted(STAGED_RELATION)} TO ${quoted(READER_ROLE)}`,
     ),
   );
@@ -502,6 +503,7 @@ describe("public-law reader role", () => {
     const columnWriter = await rolePermissionsAfter(async (tx) => {
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT UPDATE (metadata) ON TABLE case_law_decisions TO ${quoted(READER_ROLE)}`,
         ),
       );
@@ -569,6 +571,7 @@ describe("public-law reader role", () => {
       const permissions = await rolePermissionsAfter(async (tx) => {
         await tx.execute(
           sql.raw(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
             `GRANT SELECT (${columns.map(quoted).join(", ")}) ON TABLE ${quoted(relation)} TO ${quoted(READER_ROLE)}`,
           ),
         );
@@ -610,6 +613,7 @@ describe("public-law reader role", () => {
     const grantAliases = async (tx: TestDatabaseTransaction) => {
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT SELECT (${aliasColumns.map(quoted).join(", ")}) ON TABLE ${quoted(aliasRelation)} TO ${quoted(READER_ROLE)}`,
         ),
       );
@@ -676,6 +680,7 @@ describe("public-law reader role", () => {
       for (const [relation, columns] of projectionDeclarations) {
         await tx.execute(
           sql.raw(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
             `GRANT SELECT (${Object.keys(columns).map(quoted).join(", ")}) ON TABLE ${quoted(relation)} TO ${quoted(READER_ROLE)}`,
           ),
         );
@@ -724,6 +729,7 @@ describe("public-law reader role", () => {
       }
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT CREATE ON DATABASE ${quoted(databaseName)} TO ${quoted(READER_ROLE)}`,
         ),
       );
@@ -743,6 +749,7 @@ describe("public-law reader role", () => {
     const delegatingReader = await rolePermissionsAfter(async (tx) => {
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT SELECT (id) ON TABLE case_law_decisions TO ${quoted(READER_ROLE)} WITH GRANT OPTION`,
         ),
       );

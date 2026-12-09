@@ -7,13 +7,43 @@ import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
 
 import { revealEnclosingDisclosures } from "@/lib/platform/reveal-disclosures";
 
+const ANSWER_TITLE_LENGTH = 80;
+
+/**
+ * What tells an answer apart from another on the same words: the reader's
+ * question, else the start of the reply, else none (the quote stands in). An
+ * explain answer's user message is the same fixed prompt for every answer,
+ * so only its reply tells it apart.
+ */
+const readerAnswerTitle = ({
+  kind,
+  messages,
+}: ReaderAnswer): string | undefined => {
+  const question =
+    kind === "ask"
+      ? messages.find((message) => message.role === "user")?.content
+      : undefined;
+  const text =
+    question ??
+    messages.find(
+      (message) => message.role === "assistant" && message.content.length > 0,
+    )?.content;
+  const title = text?.replaceAll(/\s+/gu, " ").trim();
+  if (title === undefined || title.length === 0) {
+    return undefined;
+  }
+  return title.length > ANSWER_TITLE_LENGTH
+    ? `${title.slice(0, ANSWER_TITLE_LENGTH - 1).trimEnd()}…`
+    : title;
+};
+
 export const readerAnswerAnchors = (
   answers: readonly ReaderAnswer[],
   activationLabel: string,
 ): AnnotationAnchorSource[] =>
-  answers.flatMap(({ id, anchor }) =>
-    anchor.spans.map((span) => ({
-      id,
+  answers.flatMap((answer) =>
+    answer.anchor.spans.map((span) => ({
+      id: answer.id,
       blockAnchorId: span.paragraphId,
       quote: span.quote,
       startOffset: span.startOffset,
@@ -22,6 +52,7 @@ export const readerAnswerAnchors = (
       color: "sky" as const,
       style: "underline" as const,
       activationLabel,
+      activationTitle: readerAnswerTitle(answer),
     })),
   );
 

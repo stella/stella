@@ -202,37 +202,65 @@ export const IntegrationsGroup = ({
             authorizationStatus: authorizationStatusBySlug.get(connectorSlug),
             connection,
           });
-          return (
-            <ListItem
-              key={entry.slug}
-              render={
-                canApprove || canReconnect ? undefined : (
+          const media = (
+            <ListItemMedia>
+              <CatalogueEntryIcon
+                icon={entry.icon}
+                iconUrl={entry.iconUrl ?? null}
+                size={18}
+                slug={entry.slug}
+                tone="muted"
+              />
+            </ListItemMedia>
+          );
+          const description = entry.description.length > 0 && (
+            <ListItemDescription>{entry.description}</ListItemDescription>
+          );
+          const trailing = (
+            <>
+              {status && (
+                <ListItemStatus tone={status.tone}>
+                  {t(status.labelKey)}
+                </ListItemStatus>
+              )}
+              <DirectionalIcon
+                className="text-foreground-placeholder size-4"
+                icon={ChevronRightIcon}
+              />
+            </>
+          );
+          // With nothing to act on, the whole row is the link. With an
+          // action, the row is not a control: its title is the link and the
+          // actions sit beside it, never inside it.
+          if (!canApprove && !canReconnect) {
+            return (
+              <ListItem
+                key={entry.slug}
+                render={
                   <Link search={{ slug: entry.slug }} to="/knowledge/tools" />
-                )
-              }
-            >
-              <ListItemMedia>
-                <CatalogueEntryIcon
-                  icon={entry.icon}
-                  iconUrl={entry.iconUrl ?? null}
-                  size={18}
-                  slug={entry.slug}
-                  tone="muted"
-                />
-              </ListItemMedia>
+                }
+              >
+                {media}
+                <ListItemContent>
+                  <ListItemTitle>
+                    <BidiText>{entry.displayName}</BidiText>
+                  </ListItemTitle>
+                  {description}
+                </ListItemContent>
+                <ListItemActions>{trailing}</ListItemActions>
+              </ListItem>
+            );
+          }
+          return (
+            <ListItem key={entry.slug}>
+              {media}
               <ListItemContent>
                 <ListItemTitle>
-                  {canApprove || canReconnect ? (
-                    <Link search={{ slug: entry.slug }} to="/knowledge/tools">
-                      <BidiText>{entry.displayName}</BidiText>
-                    </Link>
-                  ) : (
+                  <Link search={{ slug: entry.slug }} to="/knowledge/tools">
                     <BidiText>{entry.displayName}</BidiText>
-                  )}
+                  </Link>
                 </ListItemTitle>
-                {entry.description.length > 0 && (
-                  <ListItemDescription>{entry.description}</ListItemDescription>
-                )}
+                {description}
               </ListItemContent>
               <ListItemActions>
                 {canReconnect && (
@@ -251,15 +279,7 @@ export const IntegrationsGroup = ({
                     endpointOrigins={review.endpointOrigins}
                   />
                 )}
-                {status && (
-                  <ListItemStatus tone={status.tone}>
-                    {t(status.labelKey)}
-                  </ListItemStatus>
-                )}
-                <DirectionalIcon
-                  className="text-foreground-placeholder size-4"
-                  icon={ChevronRightIcon}
-                />
+                {trailing}
               </ListItemActions>
             </ListItem>
           );

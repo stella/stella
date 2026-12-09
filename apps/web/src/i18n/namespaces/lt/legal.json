@@ -880,7 +880,10 @@
       "newLabel": "Kurti elementą",
       "searchPlaceholder": "Ieškoti bibliotekoje",
       "usage": "Per pastarąsias 90 dienų {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, {people, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
+      "usageAllTime": "iš viso {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}",
+      "usageAllTimeLast": "iš viso {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, paskutinį kartą {date}",
       "usageNone": "Per pastarąsias 90 dienų nenaudota",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Rodyti visus ({count})"
     },
     "mcp": {
@@ -1255,6 +1258,7 @@
         "undoShortcut": "Anuliuoti paryškinimo ar komentaro pakeitimą",
         "visibilityRestored": "Bendrinimas atkurtas"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Šio dokumento tekstas buvo atnaujintas po jų sukūrimo: pažymėtų ištraukų jame nepavyko vėl rasti arba jos dabar pasikartoja keliose vietose. Jos tekste nerodomos.",
         "summary": "{count, plural, one {# žymėjimas ar komentaras nebeatitinka teksto} few {# žymėjimai ar komentarai nebeatitinka teksto} many {# žymėjimo ar komentaro nebeatitinka teksto} other {# žymėjimų ir komentarų nebeatitinka teksto}}"

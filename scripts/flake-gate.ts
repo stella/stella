@@ -67,6 +67,7 @@ export const gateBudgetMs = (
 };
 const root = path.resolve(import.meta.dir, "..");
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+const LINT_FIXTURE_DIRECTORY = ".oxlint-plugins/__fixtures__/";
 const manifestSchema = v.object({
   scripts: v.optional(v.record(v.string(), v.string()), {}),
 });
@@ -153,6 +154,12 @@ export const selectTargets = ({
     const absolute = path.join(repo, file);
     if (!existsSync(absolute)) {
       skipped.push({ file, reason: "deleted" });
+      continue;
+    }
+    // A lint fixture takes a test file's name so test-file rules reach it;
+    // scripts/lint-oxlint-fixtures.sh lints it and nothing ever runs it.
+    if (file.startsWith(LINT_FIXTURE_DIRECTORY)) {
+      skipped.push({ file, reason: "lint fixture: linted, never run" });
       continue;
     }
     const source = readFileSync(absolute, "utf-8");

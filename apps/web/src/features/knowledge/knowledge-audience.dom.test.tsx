@@ -131,7 +131,12 @@ const libraryTemplate = (organization: "org-a" | "org-b") => ({
   authorName: "Member",
   authorImage: null,
   updatedBy: LIBRARY_EDITOR[organization],
-  usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
+  usage: {
+    uses: 0,
+    people: 0,
+    weekly: Array.from({ length: 13 }, () => 0),
+    allTime: { uses: 0, lastUsedAt: null },
+  },
 });
 
 /** A member of organization A. */

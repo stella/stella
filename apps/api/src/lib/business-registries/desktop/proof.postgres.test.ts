@@ -105,11 +105,10 @@ const withProofDatabase = async (
         await tx.execute(
           sql`CREATE TABLE ${sql.identifier(schema)}.verification (LIKE public.verification INCLUDING ALL)`,
         );
+        // The schema stands in for public, which stella may use; the table
+        // keeps the migration's grants, under which stella holds none.
         await tx.execute(
           sql`GRANT USAGE ON SCHEMA ${sql.identifier(schema)} TO stella`,
-        );
-        await tx.execute(
-          sql`GRANT SELECT, INSERT, UPDATE, DELETE ON ${sql.identifier(schema)}.desktop_device_proof_replays TO stella`,
         );
       });
       const scoped = (
@@ -310,20 +309,10 @@ describe.skipIf(!enabled)("desktop proof receipts (postgres)", () => {
         db: deniedDb,
         now: NOW,
       });
-      expect(deniedPrune.isOk()).toBe(true);
-      if (deniedPrune.isOk()) {
-        expect(deniedPrune.value).toBe(0);
-      }
-      for (const { inaccessible, message } of [
-        {
-          inaccessible: deniedDb,
-          message: "Desktop account proof verification is unavailable",
-        },
-        {
-          inaccessible: unavailableDb,
-          message: "Desktop account proof cleanup is unavailable",
-        },
-      ]) {
+      // Without table rights the cleanup fails; it never reports a count.
+      expect(deniedPrune.isErr()).toBe(true);
+      // Both stop at the cleanup a claim runs first.
+      for (const inaccessible of [deniedDb, unavailableDb]) {
         const denied = await ConsumedDesktopDeviceProof.claim({
           proof: verified,
           db: inaccessible,
@@ -333,7 +322,7 @@ describe.skipIf(!enabled)("desktop proof receipts (postgres)", () => {
         if (denied.isErr()) {
           expect(denied.error).toMatchObject({
             status: 503,
-            message,
+            message: "Desktop account proof cleanup is unavailable",
           });
         }
       }
