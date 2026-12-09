@@ -617,7 +617,7 @@ describe("test input coverage", () => {
       'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = files.map(load);\n',
       'import { load } from "./loader.ts";\nexport const scopes = [];\nfor (const file of ["scripts/scope-files/one.json"]) scopes.push(load(file));\n',
       'import { load } from "./loader.ts";\nexport const scopes = (file = "scripts/scope-files/one.json") => load(file);\n',
-      'import { load } from "./loader.ts";\nexport const scopes = load(process.env.SCOPE ?? "scripts/scope-files/one.json");\n',
+      'import { load } from "./loader.ts";\nexport const scopes = load(process.argv[2] ?? "scripts/scope-files/one.json");\n',
       'import { load } from "./loader.ts";\nexport const scopes = load(...["scripts/scope-files/one.json"]);\n',
       'import { load } from "./loader.ts";\nconst files = { one: "scripts/scope-files/one.json" };\nexport const scopes = load(files.one);\n',
       'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = load(files[0]);\n',
