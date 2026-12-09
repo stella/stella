@@ -313,6 +313,8 @@
       "savedQuestions": "Questions enregistrées",
       "title": "Tableaux de recherche"
     },
+    "restFailed": "La suite de la décision n’a pas pu être chargée.",
+    "restLoading": "Chargement de la suite de la décision…",
     "results": {
       "excerpt": {
         "label": "Extrait",

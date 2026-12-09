@@ -34,6 +34,8 @@ import {
   InspectorFindBar,
   useInspectorFind,
 } from "@/components/inspector/inspector-find";
+import { DocumentRestStatus } from "@/components/legal-reader/document-rest-status";
+import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import { ReaderScrollViewport } from "@/components/legal-reader/legal-reader-controls.pending";
@@ -48,7 +50,6 @@ import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
 import { PendingStatuteChanges } from "@/features/statutes/components/pending-statute-changes";
-import { StatuteDocumentRestStatus } from "@/features/statutes/components/statute-document-rest";
 import {
   StatuteIneligibleVersionNotice,
   StatuteWindowGapNotice,
@@ -68,7 +69,6 @@ import {
   usePublicStatutePage,
   useStatuteDocument,
 } from "@/features/statutes/statute-document";
-import type { StatuteDocumentRest } from "@/features/statutes/statute-document";
 import { statuteLanding } from "@/features/statutes/statute-landing";
 import { prepareStatuteReader } from "@/features/statutes/statute-reader-blocks";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
@@ -226,7 +226,7 @@ const usePreparedStatuteDocument = (
 type StatuteDocumentBodyProps = ComponentProps<typeof StatuteReaderBody> & {
   /** False while a head with nothing to show waits for the rest. */
   bodyShown: boolean;
-  rest: StatuteDocumentRest;
+  rest: DocumentRest;
 };
 
 /** The act as read so far, then how the read of the rest is going. */
@@ -234,12 +234,19 @@ const StatuteDocumentBody = ({
   bodyShown,
   rest,
   ...reader
-}: StatuteDocumentBodyProps) => (
-  <>
-    {bodyShown && <StatuteReaderBody {...reader} />}
-    <StatuteDocumentRestStatus rest={rest} />
-  </>
-);
+}: StatuteDocumentBodyProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      {bodyShown && <StatuteReaderBody {...reader} />}
+      <DocumentRestStatus
+        failedMessage={t("statutes.restFailed")}
+        loadingMessage={t("statutes.restLoading")}
+        rest={rest}
+      />
+    </>
+  );
+};
 
 type StatuteComparePaneProps = ComponentProps<typeof LazyStatuteCompareView> & {
   /** Whether the act on screen is whole rather than its head. */

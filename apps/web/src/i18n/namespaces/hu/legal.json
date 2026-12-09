@@ -313,6 +313,8 @@
       "savedQuestions": "Mentett kérdések",
       "title": "Kutatási táblák"
     },
+    "restFailed": "A határozat további részét nem sikerült betölteni.",
+    "restLoading": "A határozat további része betöltődik…",
     "results": {
       "excerpt": {
         "label": "Részlet",
