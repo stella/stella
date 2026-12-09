@@ -53,32 +53,38 @@ export const drainRequestReceipts = async ({
   return deleted;
 };
 
-export const sweepRequestReceipts: SchedulerTask = async ({
-  db,
-  dueAt,
-  payload,
-  signal,
-  logger,
-  scheduleContinuation,
-}) => {
-  const paused = payload?.["paused"] ?? false;
-  if (typeof paused !== "boolean") {
-    panic("Request receipt retention pause setting must be boolean");
-  }
-  const deleted = await drainRequestReceipts({
-    paused,
-    signal,
-    scheduleContinuation: () => scheduleContinuation(dueAt.claimedAtDate()),
-    now: () => performance.now(),
-    sweep: async (deadline) =>
-      await sweepExpiredRequestReceipts({
-        db,
-        now: dueAt.claimedAtDate(),
-        signal,
-        deadline,
-      }),
-  });
-  logger.info("scheduler.request_receipts_swept", {
-    "requestReceipts.deleted": deleted,
-  });
+export type RequestReceiptRetentionDependencies = {
+  /**
+   * The run's clock, which decides only when the run stops starting sweeps.
+   * A measurement passes one that does not advance, so a slow machine cannot
+   * cut the measured run short.
+   */
+  elapsedMs: () => number;
 };
+
+export const createSweepRequestReceiptsTask =
+  (dependencies?: RequestReceiptRetentionDependencies): SchedulerTask =>
+  async ({ db, dueAt, payload, signal, logger, scheduleContinuation }) => {
+    const elapsedMs = dependencies?.elapsedMs ?? (() => performance.now());
+    const paused = payload?.["paused"] ?? false;
+    if (typeof paused !== "boolean") {
+      panic("Request receipt retention pause setting must be boolean");
+    }
+    const deleted = await drainRequestReceipts({
+      paused,
+      signal,
+      scheduleContinuation: () => scheduleContinuation(dueAt.claimedAtDate()),
+      now: elapsedMs,
+      sweep: async (deadline) =>
+        await sweepExpiredRequestReceipts({
+          db,
+          now: dueAt.claimedAtDate(),
+          signal,
+          deadline,
+          elapsedMs,
+        }),
+    });
+    logger.info("scheduler.request_receipts_swept", {
+      "requestReceipts.deleted": deleted,
+    });
+  };
