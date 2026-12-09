@@ -1,4 +1,4 @@
--- requires: 20261209080000_case_law_payload_storage_move
+-- requires: 20261209050402_case_law_payload_storage_move
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
