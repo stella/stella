@@ -2419,13 +2419,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
-    "fingerprint": "b5b8292c2351e263ad8ac630a4060606c1959f0987391f87dae35605f0496305",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
     "fingerprint": "cf19e5033fd36d73bfe68fd44689e2267fe2de0a7dc8fa62958db303d64afafc",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",

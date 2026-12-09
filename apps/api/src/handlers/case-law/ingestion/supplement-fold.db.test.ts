@@ -25,8 +25,6 @@ import type {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -49,6 +47,7 @@ import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorpti
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -76,10 +75,7 @@ const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
     relations: { ...relations, ...authRelationsPart },
   });
 
-const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the pipeline expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+const scopedDb = autocommitScopedDb(() => db);
 
 beforeAll(async () => {
   client = await createTestPglite();

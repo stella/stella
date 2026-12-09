@@ -78,6 +78,7 @@ import {
   reviewMayReplaceSql,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -93,10 +94,7 @@ let sourceId: SafeId<"caseLawSource">;
 let observationOrder = 0n;
 let resultsDir: string;
 
-const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the pipeline expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+const scopedDb = autocommitScopedDb(() => db);
 
 const transactionRunner = {
   transaction: async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>

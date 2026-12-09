@@ -24,8 +24,6 @@ import {
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -64,6 +62,7 @@ import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -87,11 +86,8 @@ const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
-const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the walk expects; the walk
-  // only issues reads under this test.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+// The walk only issues reads under this test.
+const scopedDb = autocommitScopedDb(() => db);
 
 /** A preflight for a run over the whole scope from its start. */
 const WHOLE_RUN = { after: null, bound: { type: "all" } } as const;
