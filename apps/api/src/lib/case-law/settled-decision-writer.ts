@@ -9,6 +9,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import {
+  cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadsTx,
   releaseCaseLawCorpusUploadIntentsTx,
   settleClaimedCaseLawCorpusUploadsTx,
@@ -169,10 +170,14 @@ const settledRowValues = (
  * with no arbiter, so any unique index declines it rather than failing the
  * chunk), and the reservation it claimed goes to cleanup at lease end. No
  * staged reservation stays active beside a row: the inserted rows' are gone
- * in this commit, the declined rows' were never claimed or are released.
+ * in this commit, the declined rows' were never claimed or are released, and
+ * one another writer staged for a decision written inline is released before
+ * the insert, as the one-row insert does.
  *
- * Rows are inserted at projection epoch 0: their projection is drained after
- * the commit. Identifiers and aliases are not written here.
+ * Rows are inserted at projection epoch 0 and no projection state is written:
+ * the caller drains their projection after the commit, so it may only write
+ * decisions no serving or rollback generation projects yet. Identifiers and
+ * aliases are not written here.
  */
 export const writeSettledDecisions = async ({
   tx,
@@ -197,6 +202,15 @@ export const writeSettledDecisions = async ({
     ({ corpus }) =>
       corpus.type === "inline" || claimed.has(corpus.staged.intentId),
   );
+  // A decision this chunk writes inline that another writer staged: its
+  // reservation goes to cleanup, so it does not stay active beside the row.
+  await cancelCaseLawCorpusUploadIntents({
+    decisionIds: writable.flatMap(({ row, corpus }) =>
+      corpus.type === "inline" ? [row.id] : [],
+    ),
+    tx,
+    stagedOnly: true,
+  });
   // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
   const inserted = new Set(
     writable.length === 0

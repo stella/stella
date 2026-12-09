@@ -3225,6 +3225,9 @@ export const lockActiveCaseLawCorpusUploadIntents = async ({
     return new Set();
   }
   const byIntent = new Map(claims.map((claim) => [claim.intentId, claim]));
+  if (byIntent.size !== claims.length) {
+    panic("Two staged claims name one reservation");
+  }
   const locked = await tx
     .select({
       id: intents.id,
@@ -3243,20 +3246,22 @@ export const lockActiveCaseLawCorpusUploadIntents = async ({
     .for("update", { skipLocked: true })
     // SAFETY: the primary key matches at most one row per claim.
     .limit(byIntent.size);
-  // A reservation naming other addresses than its claim is not this
-  // claim's; it stays locked to the commit and is otherwise untouched.
-  return new Set(
-    locked.flatMap((row) => {
-      const claim = byIntent.get(row.id);
-      return claim !== undefined &&
-        row.decisionId === claim.decisionId &&
-        row.textKey === claim.keys.textKey &&
-        row.sectionsKey === claim.keys.sectionsKey &&
-        row.astKey === claim.keys.astKey
-        ? [row.id]
-        : [];
-    }),
-  );
+  // A reservation's decision and addresses never change after the stage
+  // wrote them, and its id is never reused: one that differs from its claim
+  // is a claim built wrong. Refused, which rolls back every lock taken here.
+  for (const row of locked) {
+    const claim = byIntent.get(row.id);
+    if (
+      claim === undefined ||
+      row.decisionId !== claim.decisionId ||
+      row.textKey !== claim.keys.textKey ||
+      row.sectionsKey !== claim.keys.sectionsKey ||
+      row.astKey !== claim.keys.astKey
+    ) {
+      panic("A staged claim names other addresses than its reservation");
+    }
+  }
+  return new Set(locked.map(({ id }) => id));
 };
 
 /**

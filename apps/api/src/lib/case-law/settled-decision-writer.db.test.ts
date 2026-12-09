@@ -20,6 +20,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { writeSettledDecisions } from "@/api/lib/case-law/settled-decision-writer";
 import type {
+  SettledDecisionProof,
   SettledDecisionRow,
   WriteSettledDecisionsResult,
 } from "@/api/lib/case-law/settled-decision-writer";
@@ -170,6 +171,39 @@ const storedRows = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
     .where(inArray(caseLawDecisions.id, [...decisionIds]))
     .orderBy(caseLawDecisions.id);
 
+const PROOF = {
+  parsedSourceHash: "a".repeat(64),
+  parsedSourceHashVersion: 1,
+  parsedSourceRawS3Key: "case-law/raw/settled-writer.json",
+  sharedTextRuleEpoch: null,
+  sharedTextRuleVersions: null,
+  sharedTextRuleEvidence: null,
+} as const satisfies SettledDecisionProof;
+
+const NO_PROOF = {
+  parsedSourceHash: null,
+  parsedSourceHashVersion: null,
+  parsedSourceRawS3Key: null,
+  sharedTextRuleEpoch: null,
+  sharedTextRuleVersions: null,
+  sharedTextRuleEvidence: null,
+} as const satisfies SettledDecisionProof;
+
+const proofsOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      id: caseLawDecisions.id,
+      parsedSourceHash: caseLawDecisions.parsedSourceHash,
+      parsedSourceHashVersion: caseLawDecisions.parsedSourceHashVersion,
+      parsedSourceRawS3Key: caseLawDecisions.parsedSourceRawS3Key,
+      sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+      sharedTextRuleVersions: caseLawDecisions.sharedTextRuleVersions,
+      sharedTextRuleEvidence: caseLawDecisions.sharedTextRuleEvidence,
+    })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, [...decisionIds]))
+    .orderBy(caseLawDecisions.id);
+
 const intentsOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
   await db
     .select({
@@ -195,9 +229,26 @@ const packRefsOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
 test("a chunk of new decisions lands settled in one commit, pointing into its pack, with no reservation left", async () => {
   const ids = DECISION_IDS.slice(0, 3);
   const staged = await stage(ids);
-  const result = await write(stagedRows(staged, ids), "canonical");
+  const [first, ...rest] = stagedRows(staged, ids);
+  // One row carries a parse proof and the rest none: one multi-row insert.
+  const proven = {
+    ...(first ?? panic("No first row")),
+    proof: PROOF,
+  };
+  // Handed over in another order than the ids: the answer keeps it.
+  const input = [...rest.toReversed(), proven];
+  const result = await write(input, "canonical");
 
-  expect(result).toEqual({ inserted: ids, declined: [] });
+  expect(result).toEqual({
+    inserted: input.map(({ row }) => row.id),
+    declined: [],
+  });
+  expect(await proofsOf(ids)).toEqual(
+    ids.map((id) => ({
+      id,
+      ...(id === proven.row.id ? PROOF : NO_PROOF),
+    })),
+  );
   const rows = await storedRows(ids);
   expect(rows).toHaveLength(3);
   for (const row of rows) {
@@ -254,7 +305,42 @@ test("one row at a time or the whole chunk writes the same rows", async () => {
     // The same payloads address the same pack members whichever way the
     // rows were written.
     expect(await columns()).toEqual(chunk);
+    // Dual-write keeps the payload in the row as well; canonical drops it.
+    expect(chunk.rows.map(({ fulltext }) => fulltext)).toEqual(
+      mode === "dual-write" ? [0, 1, 2].map(textOf) : [null, null, null],
+    );
   }
+});
+
+test("a decision written inline that another writer staged leaves no reservation active beside its row", async () => {
+  const id = decisionAt(0);
+  // Another writer staged the decision and is still transferring.
+  await stage([id]);
+  const result = await write(
+    [settledRow(id, 0, { type: "inline" })],
+    "canonical",
+  );
+
+  expect(result).toEqual({ inserted: [id], declined: [] });
+  expect(await intentsOf([id])).toMatchObject([
+    { decisionId: id, status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP },
+  ]);
+});
+
+test("two rows naming one reservation are refused before anything is written", async () => {
+  const ids = DECISION_IDS.slice(0, 2);
+  const staged = await stage(ids);
+  const [owner, other] = stagedRows(staged, ids);
+  const borrowed = {
+    ...(other ?? panic("No second row")),
+    corpus: (owner ?? panic("No first row")).corpus,
+  };
+  expect(
+    String(
+      await rejectionOf(write([owner ?? borrowed, borrowed], "canonical")),
+    ),
+  ).toContain("Two staged claims name one reservation");
+  expect(await storedRows(ids)).toEqual([]);
 });
 
 test("a row whose reservation cleanup took first is declined and nothing of it is written", async () => {
