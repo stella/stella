@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import {
   scopeMcpDescriptorProse,
   scopeStaticMcpDescriptorProse,
@@ -7,7 +9,7 @@ import {
 
 const hiddenSet = (...ids: string[]) => ({
   ids: new Set(ids),
-  key: ids.toSorted().join("\n"),
+  key: ids.toSorted(compareCodeUnit).join("\n"),
 });
 
 test("a shipped description scopes the same as an uncached one, per hidden set", () => {

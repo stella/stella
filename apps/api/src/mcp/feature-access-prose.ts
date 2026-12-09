@@ -1,4 +1,4 @@
-import { BoundedLruCache } from "@stll/collation";
+import { BoundedLruCache, compareCodeUnit } from "@stll/collation";
 
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -54,7 +54,7 @@ export const hiddenMcpDescriptors = (
   definitions: readonly { name: string; featureId?: string | undefined }[],
 ): HiddenMcpDescriptors => {
   const ids = hiddenMcpDescriptorIds(context, definitions);
-  return { ids, key: [...ids].toSorted().join("\n") };
+  return { ids, key: [...ids].toSorted(compareCodeUnit).join("\n") };
 };
 
 /**
