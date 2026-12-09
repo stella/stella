@@ -1826,7 +1826,7 @@ const caseLawPublishedStatements = (): string[] => {
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261209120000_case_law_published",
+      "20261209133915_case_law_published",
       "migration.sql",
     ),
   ).filter((statement) => {
