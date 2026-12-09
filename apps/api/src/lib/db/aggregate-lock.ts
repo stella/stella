@@ -4694,6 +4694,40 @@ const CASE_LAW_LOCK_HASH_MASK = (2n ** 56n - 1n).toString();
 const caseLawLockKey = (namespace: CaseLawLockNamespace, key: SQL) =>
   sql`((${CASE_LAW_LOCK_NAMESPACE[namespace]}::bigint << 56) | (hashtextextended(${key}, 0) & ${CASE_LAW_LOCK_HASH_MASK}::bigint))`;
 
+// One transaction-scoped lock orders graph snapshots and every decision,
+// identifier and citation mutation that can change their resolution.
+const CITATION_GRAPH_GATE = sql`hashtext('case_law'), hashtext('citation_resolution_walk')`;
+
+/**
+ * Admit a transaction to the citation graph: exclusive waits for every other
+ * holder, shared only for exclusive ones.
+ */
+export const lockCitationGraphGate = async ({
+  tx,
+  mode,
+}: {
+  tx: ExecuteTransaction;
+  mode: "shared" | "exclusive";
+}): Promise<void> => {
+  await tx.execute(
+    mode === "shared"
+      ? sql`SELECT pg_advisory_xact_lock_shared(${CITATION_GRAPH_GATE})`
+      : sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_GATE})`,
+  );
+};
+
+/** Admit a transaction to the citation graph exclusive, or decline at once. */
+export const tryLockCitationGraphGate = async (
+  tx: ExecuteTransaction,
+): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${CITATION_GRAPH_GATE}) AS locked`,
+    ),
+  ).at(0);
+  return isRecord(row) && row["locked"] === true;
+};
+
 /**
  * Take every key of one scheme in one statement: each distinct encoded key
  * once, in encoded order. Every holder of overlapping sets waits in that one
