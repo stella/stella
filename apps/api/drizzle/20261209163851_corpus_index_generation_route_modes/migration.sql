@@ -58,11 +58,9 @@ CREATE POLICY "case_law_ingestion_access"
   USING (true) WITH CHECK (true);--> statement-breakpoint
 
 -- Desired writers read the modes with the registry under either role; only
--- the operator command sets one, and a row is never deleted but with its
--- generation.
+-- the operator command sets one. Erase-only is final, so a row is written
+-- once: never updated, and deleted only with its generation.
 REVOKE ALL PRIVILEGES ON TABLE "corpus_index_generation_route_modes" FROM PUBLIC;--> statement-breakpoint
 GRANT SELECT ON TABLE "corpus_index_generation_route_modes" TO stella;--> statement-breakpoint
 GRANT SELECT, INSERT ON TABLE "corpus_index_generation_route_modes"
-  TO stella_ingestion;--> statement-breakpoint
-GRANT UPDATE ("mode", "actor", "reason", "set_at")
-  ON TABLE "corpus_index_generation_route_modes" TO stella_ingestion;
+  TO stella_ingestion;
