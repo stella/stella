@@ -2381,6 +2381,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
+    "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
     "./.oxlint-plugins/no-unguarded-case-law-replay-write.ts",
     "./.oxlint-plugins/no-api-env-in-public-reader.ts",
@@ -2727,6 +2728,17 @@ const config = defineConfig({
       ],
       rules: {
         "citation-evidence-text-fence/citation-evidence-text-fence": "error",
+      },
+    },
+    {
+      // The citation library modules, where a decision is read as a
+      // candidate holder; tests are skipped inside the rule.
+      files: [
+        "apps/api/src/lib/case-law/citation-*.ts",
+        ".oxlint-plugins/__fixtures__/citation-holder-read-owner.fixture.ts",
+      ],
+      rules: {
+        "citation-holder-read-owner/citation-holder-read-owner": "error",
       },
     },
     {
