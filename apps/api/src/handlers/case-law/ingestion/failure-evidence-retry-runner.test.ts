@@ -313,7 +313,7 @@ test("retained corpus pack writes hold the source without the graph, so they may
       return await Promise.resolve([]);
     },
   });
-  const transact: ScopedDb<Transaction> = async (work) =>
+  const transact: ScopedDb = async (work) =>
     await work(asTestRaw<Transaction>(stubTx()));
   const guard = {
     assertSlot: async () => await Promise.resolve(),
