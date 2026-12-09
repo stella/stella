@@ -24,7 +24,7 @@ export const LIVE_RELOAD_PARITY_SHARD_PATHS: readonly string[] = Array.from(
  * The suite's whole-conversation properties, in a test file of their own so
  * the property runner and its guards find them; relative to `apps/api`.
  */
-export const LIVE_RELOAD_PARITY_PROPERTIES_PATH =
+const LIVE_RELOAD_PARITY_PROPERTIES_PATH =
   "src/handlers/chat/live-reload-parity-properties.integration.test.ts";
 
 /** Every test file of the live view suite, relative to `apps/api`. */

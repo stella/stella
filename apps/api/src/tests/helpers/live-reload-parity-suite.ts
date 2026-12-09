@@ -97,11 +97,22 @@ const seededThreadIds: SafeId<"chatThread">[] = [];
  *  grant covers. */
 const APPROVAL_CONNECTOR_ID = toSafeId<"mcpConnector">(Bun.randomUUIDv7());
 
+/** The test file whose fixture this process runs, once one registered. */
+let fixtureFile: string | undefined;
+
 /**
  * The live view's database fixture for the test file `file`: a test file
- * that runs the suite's conversations calls it once at module scope.
+ * that runs the suite's conversations calls it once at module scope. The
+ * fixture is the process's, so a second test file in the same process
+ * fails at once instead of sharing it.
  */
 export const registerLiveReloadParityFixture = (file: string) => {
+  if (fixtureFile !== undefined) {
+    throw new Error(
+      `The live view fixture already runs for ${fixtureFile}; run ${file} in a process of its own`,
+    );
+  }
+  fixtureFile = file;
   const fileState = createTestState({ file, config: env });
   testState = fileState;
   profile = createChatHarnessProfile(path.basename(file));
