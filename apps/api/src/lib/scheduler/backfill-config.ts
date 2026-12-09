@@ -67,14 +67,26 @@ export type SchedulerBackfillProgress = Record<
   number
 >;
 
-/** One EMF record with the pass counters, under the heartbeat's dimension. */
+/**
+ * The pass the counters belong to, and its phase: each counter moves only in
+ * its own phase, so a reading is labelled with both.
+ */
+export type SchedulerBackfillPass = { version: string; phase: string };
+
+/**
+ * One EMF record with the pass counters, under the heartbeat's dimension.
+ * Pass and phase are properties of the record, not dimensions, so they add
+ * no metrics of their own.
+ */
 export const schedulerBackfillProgressRecord = ({
   name,
   now,
+  pass,
   progress,
 }: {
   name: SchedulerBackfillId;
   now: number;
+  pass: SchedulerBackfillPass;
   progress: SchedulerBackfillProgress;
 }) => ({
   // First, so the envelope keys below always win.
@@ -93,6 +105,8 @@ export const schedulerBackfillProgressRecord = ({
     ],
   },
   Backfill: name,
+  BackfillPass: pass.version,
+  BackfillPhase: pass.phase,
   event: "backfill.progress",
 });
 

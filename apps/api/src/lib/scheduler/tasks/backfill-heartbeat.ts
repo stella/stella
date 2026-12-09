@@ -18,6 +18,7 @@ import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
   type SchedulerBackfillId,
+  type SchedulerBackfillPass,
   type SchedulerBackfillProgress,
   schedulerBackfillProgressRecord,
 } from "@/api/lib/scheduler/backfill-config";
@@ -34,9 +35,15 @@ type SchedulerBackfillKey = keyof typeof SCHEDULER_BACKFILL_IDS;
 
 /** What a backfill's own checkpoint reader found this minute. */
 export type OwnCheckpointRead =
-  | { kind: "found"; progress: SchedulerBackfillProgress }
+  | ({ kind: "found" } & OwnCheckpoint)
   | { kind: "missing" }
   | { kind: "unreadable" };
+
+/** An own checkpoint's pass counters, with the pass and phase they count. */
+type OwnCheckpoint = {
+  pass: SchedulerBackfillPass;
+  progress: SchedulerBackfillProgress;
+};
 
 type CheckpointSource =
   /** The backfill runtime's row in database_backfill_states, named by the job id. */
@@ -44,10 +51,7 @@ type CheckpointSource =
   /** A table of the backfill's own, read through its owner. */
   | {
       kind: "own";
-      read: (
-        db: SchedulerDb,
-        now: Date,
-      ) => Promise<SchedulerBackfillProgress | null>;
+      read: (db: SchedulerDb, now: Date) => Promise<OwnCheckpoint | null>;
     };
 
 const SHARED = { kind: "shared" } as const;
@@ -55,14 +59,17 @@ const SHARED = { kind: "shared" } as const;
 const readDecisionIdentifierProgress = async (
   db: SchedulerDb,
   now: Date,
-): Promise<SchedulerBackfillProgress | null> => {
+): Promise<OwnCheckpoint | null> => {
   const checkpoint = await readDueDecisionIdentifierCheckpoint(db, now);
   return checkpoint === null
     ? null
     : {
-        BackfillDecisionsScanned: checkpoint.decisionsScanned,
-        BackfillCitationsScanned: checkpoint.citationsScanned,
-        BackfillRepaired: checkpoint.repairedCount,
+        pass: { version: checkpoint.version, phase: checkpoint.phase },
+        progress: {
+          BackfillDecisionsScanned: checkpoint.decisionsScanned,
+          BackfillCitationsScanned: checkpoint.citationsScanned,
+          BackfillRepaired: checkpoint.repairedCount,
+        },
       };
 };
 
@@ -209,6 +216,7 @@ export const publishBackfillHeartbeats = ({
         schedulerBackfillProgressRecord({
           name: id,
           now,
+          pass: own.pass,
           progress: own.progress,
         }),
       );
@@ -254,7 +262,7 @@ export const readOwnCheckpoints = async ({
                   id,
                   read.value === null
                     ? MISSING_OWN_CHECKPOINT
-                    : { kind: "found", progress: read.value },
+                    : { kind: "found", ...read.value },
                 ];
               })(),
             ]

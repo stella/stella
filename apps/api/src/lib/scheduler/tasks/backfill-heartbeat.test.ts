@@ -276,7 +276,17 @@ const publishIdentifier = ({
   };
 };
 
-const FOUND = { kind: "found", progress: IDENTIFIER_PROGRESS } as const;
+const IDENTIFIER_PASS = {
+  version: "typed-identifiers-v2-us",
+  phase: "citations",
+};
+
+const IDENTIFIER_CHECKPOINT = {
+  pass: IDENTIFIER_PASS,
+  progress: IDENTIFIER_PROGRESS,
+};
+
+const FOUND = { kind: "found", ...IDENTIFIER_CHECKPOINT } as const;
 
 test("each backfill is read from its declared checkpoint and only from it", () => {
   const reasonsWith = ({
@@ -352,6 +362,8 @@ test("a backfill with its own checkpoint is runnable and reports its pass counte
         ],
       },
       Backfill: SCHEDULER_BACKFILL_IDS.decisionIdentifiers,
+      BackfillPass: "typed-identifiers-v2-us",
+      BackfillPhase: "citations",
       event: "backfill.progress",
       ...IDENTIFIER_PROGRESS,
     },
@@ -449,7 +461,7 @@ test("a failed own checkpoint read is reported for that backfill alone", async (
       },
       {
         id: SCHEDULER_BACKFILL_IDS.provisionState,
-        source: { kind: "own", read: async () => IDENTIFIER_PROGRESS },
+        source: { kind: "own", read: async () => IDENTIFIER_CHECKPOINT },
       },
       {
         id: SCHEDULER_BACKFILL_IDS.coverage,
