@@ -610,6 +610,60 @@ test("an edit whose transaction commits after the repair is seen complete is sti
   });
 });
 
+test("an edit behind a resumed pass's cursor stays owed from the first run's start", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    await runAll(transaction);
+    // The previous release edits a template two hours ago, without an
+    // editor, while a pass opened an hour before had already walked past it.
+    const edited = newId();
+    await insertTemplate(transaction, {
+      id: edited,
+      createdAt: CREATED,
+      updatedAt: CREATED,
+    });
+    await transaction.execute(
+      sql`UPDATE templates SET updated_at = now() - interval '2 hours' WHERE id = ${edited}`,
+    );
+    const changed = await timeOf(
+      transaction,
+      sql`SELECT updated_at::text AS at FROM templates WHERE id = ${edited}`,
+    );
+    await insertEvent(transaction, {
+      resourceType: "template",
+      resourceId: edited,
+      userId: ids.userA2,
+      at: changed,
+    });
+    const passedOver = newId();
+    await transaction.execute(sql`
+      UPDATE database_backfill_states SET updated_at = now() - interval '5 hours'
+       WHERE name = 'library-last-editor-templates-observed'`);
+    await transaction.execute(sql`
+      INSERT INTO database_backfill_states (name, cursor, batch, updated_at)
+      SELECT pass.name, pass.cursor, observed.batch, now() - interval '3 hours'
+        FROM database_backfill_states AS observed,
+             (VALUES ('library-last-editor-templates-pass', NULL::text),
+                     ('library-last-editor-templates', ${passedOver}::text)) AS pass (name, cursor)
+       WHERE observed.name = 'library-last-editor-templates-observed'
+      ON CONFLICT (name) DO UPDATE
+        SET cursor = excluded.cursor, updated_at = excluded.updated_at`);
+    // The resumed pass walks on from its cursor and ends there.
+    const [templates] = backfills();
+    expect((await templates?.repair(connection))?.type).toBe("complete");
+    expect(
+      (await editorsOf(transaction, "templates", [edited]))[edited]?.updatedBy,
+    ).toBeNull();
+    // The edit came after the first run's start, so it is still owed, and
+    // the next pass fills it.
+    expect((await templates?.readCompletion(connection))?.type).toBe("pending");
+    expect((await templates?.repair(connection))?.type).toBe("complete");
+    expect(
+      (await editorsOf(transaction, "templates", [edited]))[edited]?.updatedBy,
+    ).toBe(ids.userA2);
+  });
+});
+
 test("an unfinished pass reads incomplete while items history names lack an editor", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
