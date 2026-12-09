@@ -135,6 +135,8 @@ const createCitationIdentifierMatchKeyBackfill = ({
             pending: owed,
             after: false,
           }),
+        probe: (owed) =>
+          `SELECT 1 FROM public.case_law_citations WHERE ${owed} ORDER BY id LIMIT 1`,
       },
       batch: async ({ tx, size, cursor }) => {
         const run = async (form: { after: boolean; skipLocked: boolean }) =>

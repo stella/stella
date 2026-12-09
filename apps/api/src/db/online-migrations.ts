@@ -1,11 +1,11 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { sleep } from "@stll/concurrency/sleep";
 
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
-import { isPgError, PG_ERROR } from "../lib/pg-error";
+import { getPgErrorCode, isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { BackfillHeldError } from "./backfill-runtime";
 import { DEFAULT_MIGRATION_TIMING, timed } from "./migration-timing";
@@ -398,6 +398,51 @@ export type PendingOnlineUnitBlocked = {
   blockingKey: string | null;
 };
 
+/**
+ * A repair whose completion could not be read: whether it owes rows is
+ * unknown, so it is neither run nor passed over as complete.
+ */
+export class OnlineCompletionReadError extends TaggedError(
+  "OnlineCompletionReadError",
+)<{
+  message: string;
+  repair: string;
+  /** The PostgreSQL error code, when the read failed in the database. */
+  code: string | null;
+  cause: unknown;
+}> {}
+
+/** A repair's completion, or a failure to read it that names the repair. */
+const readRepairCompletion = async (
+  repair: OnlineRepair,
+  connection: OnlineMigrationConnection,
+): Promise<OnlineRepairCompletion> => {
+  const read = await Result.tryPromise({
+    try: async () => await repair.readCompletion(connection),
+    catch: (cause: unknown) => cause,
+  });
+  if (read.isOk()) {
+    return read.value;
+  }
+  const code = getPgErrorCode(read.error) ?? null;
+  throw new OnlineCompletionReadError({
+    message: `Online repair ${repair.name}: its completion could not be read${code === null ? "" : ` (${code})`}`,
+    repair: repair.name,
+    code,
+    cause: read.error,
+  });
+};
+
+/**
+ * A pending repair whose completion could not be read; the drain sets it
+ * aside for the rest of the run and names it when it fails.
+ */
+export type PendingOnlineUnitUnread = {
+  type: "unread";
+  reason: string;
+  code: string | null;
+};
+
 /** The operator-resolved stop `error` is, if it is one. */
 const pendingUnitBlockOf = (
   error: unknown,
@@ -432,7 +477,8 @@ export type PendingOnlineUnitOutcome =
   /**
    * The first pending unit, walked once. `deferred` resumes on a later call;
    * `held` is a repair stopped at a durable checkpoint by its health verdict;
-   * `blocked` is a repair stopped until an operator corrects its rows.
+   * `blocked` is a repair stopped until an operator corrects its rows;
+   * `unread` is a pending repair whose completion could not be read.
    */
   | {
       type: "ran";
@@ -440,7 +486,8 @@ export type PendingOnlineUnitOutcome =
       outcome:
         | OnlineMigrationOutcome
         | { type: "held"; reason: string }
-        | PendingOnlineUnitBlocked;
+        | PendingOnlineUnitBlocked
+        | PendingOnlineUnitUnread;
     };
 
 const READ_LOCK_TIMEOUT_SQL =
@@ -661,19 +708,47 @@ export const runNextPendingOnlineUnit = async (
         pending: [],
         regressed: [],
       };
-      const validated = await walkOnlineMigrations({
-        connection,
-        mode: {
-          operation: "validate",
-          // Nothing past the first unfinished unit is read.
-          inScope: (kind, name) =>
-            report.pending.length === 0 &&
-            onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
-            !skip.has(pendingOnlineUnitKey({ kind, name })),
-          report,
-        },
-        options,
+      const read = await Result.tryPromise({
+        try: async () =>
+          await walkOnlineMigrations({
+            connection,
+            mode: {
+              operation: "validate",
+              // Nothing past the first unfinished unit is read.
+              inScope: (kind, name) =>
+                report.pending.length === 0 &&
+                onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
+                !skip.has(pendingOnlineUnitKey({ kind, name })),
+              report,
+            },
+            options,
+          }),
+        catch: (cause: unknown) => cause,
       });
+      if (read.isErr()) {
+        // Only a repair in scope is read, and only a pending one is in scope.
+        const unread = read.error;
+        if (!(unread instanceof OnlineCompletionReadError)) {
+          throw unread;
+        }
+        const repair =
+          options.repairs.find(({ name }) => name === unread.repair) ??
+          panic(`Online repair ${unread.repair} is not registered`);
+        return {
+          type: "ran",
+          step: {
+            kind: "repair",
+            name: repair.name,
+            introducedBy: repair.introducedBy,
+          },
+          outcome: {
+            type: "unread",
+            reason: unread.message,
+            code: unread.code,
+          },
+        };
+      }
+      const validated = read.value;
       if (validated.type !== "complete") {
         return panic("Online migration validation cannot defer");
       }
@@ -1144,7 +1219,7 @@ const processOnlineRepairAt = async ({
     });
   }
 
-  const completion = await repair.readCompletion(connection);
+  const completion = await readRepairCompletion(repair, connection);
   if (mode.operation === "validate") {
     if (completion.type !== "complete") {
       reportPendingRepair({
@@ -1203,7 +1278,7 @@ const processOnlineRepairAt = async ({
           if (stop === REPAIR_STOP.failed) {
             throw attempt.error;
           }
-          const after = await repair.readCompletion(connection);
+          const after = await readRepairCompletion(repair, connection);
           if (after.type !== "pending") {
             switch (stop) {
               case REPAIR_STOP.held:
@@ -1225,7 +1300,7 @@ const processOnlineRepairAt = async ({
         if (attempt.value.type === "deferred") {
           return attempt.value;
         }
-        const after = await repair.readCompletion(connection);
+        const after = await readRepairCompletion(repair, connection);
         assertRepairDeployable(repair, after);
         return after;
       },

@@ -59,12 +59,20 @@ type PendingRowBatch = (options: {
 
 /**
  * How a pass reads its pages. A table that scales with the corpus names the
- * index its pages are read through and the statement of its first page
- * (`$1` is the page size, `owed` the pass's predicate), which the batch
- * itself runs; a table that scales with workspaces says so.
+ * index its pages are read through, the statement of its first page (`$1`
+ * is the page size, `owed` the pass's predicate), which the batch itself
+ * runs, and its probe: the first owed row in the page's own order, read
+ * without a lock, which completion reads. A bare `LIMIT 1` over the owed
+ * rows lets the planner walk the primary key hoping for an early row, and
+ * with nothing owed that reads the whole table. A table that scales with
+ * workspaces says so.
  */
 type PendingRowWalk =
-  | { pageIndex: string; firstPage: (owed: string) => string }
+  | {
+      pageIndex: string;
+      firstPage: (owed: string) => string;
+      probe: (owed: string) => string;
+    }
   | { workspaceSized: true };
 
 /** What the query-plan registry checks of a pending-row repair. */
@@ -74,6 +82,8 @@ type PendingRowWalkPlan = {
   walk: PendingRowWalk;
   /** The first page's statement over every pending row. */
   firstPage: string | null;
+  /** The completion probe's statement over every pending row. */
+  probe: string | null;
 };
 
 type PendingRowRepair = OnlineRepair & {
@@ -219,7 +229,13 @@ export const createPendingRowBackfill = (
     tableName,
     walk,
     firstPage: "pageIndex" in walk ? walk.firstPage(pending) : null,
+    probe: "pageIndex" in walk ? walk.probe(pending) : null,
   };
+  /** One owed row, read the way the walk reads its pages. */
+  const probeSql = (owed: string): string =>
+    "pageIndex" in walk
+      ? walk.probe(owed)
+      : `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`;
   const repair = {
     name,
     introducedBy,
@@ -232,9 +248,7 @@ export const createPendingRowBackfill = (
       if (open.length > 0) {
         return resumable;
       }
-      const left = await connection.query(
-        `SELECT 1 FROM public.${tableName} WHERE ${await readOwed(connection)} LIMIT 1`,
-      );
+      const left = await connection.query(probeSql(await readOwed(connection)));
       if (left.length === 0) {
         return { type: "complete" };
       }

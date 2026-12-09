@@ -59,6 +59,7 @@ import {
   ONLINE_MIGRATION_INDEX_CUTOVERS,
   ONLINE_MIGRATION_INDEXES,
   ONLINE_MIGRATION_REPAIRS,
+  OnlineCompletionReadError,
   type OnlineMigrationStartupReport,
   type OnlineRepairOptions,
   pendingOnlineUnitKey,
@@ -1487,6 +1488,76 @@ describe("online migrations", () => {
           }),
         ),
       ).toMatchObject({ message: "fixture failure" });
+    });
+
+    test("names a repair whose completion read fails at boot, typed, and sets it aside", async () => {
+      const [skillKey, styleSetKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      if (skillKey === undefined || styleSetKey === undefined) {
+        throw new TypeError("Expected both library item key repairs");
+      }
+      const unreadable = {
+        ...skillKey,
+        readCompletion: async () => {
+          await Promise.resolve();
+          throw new SQL.PostgresError("completion read statement timeout", {
+            code: "ERR_POSTGRES_SERVER_ERROR",
+            errno: "57014",
+            detail: "",
+            hint: "",
+            severity: "ERROR",
+          });
+        },
+      } satisfies OnlineRepair;
+      let laterRepaired = false;
+      const later = {
+        ...styleSetKey,
+        readCompletion: async () =>
+          await Promise.resolve(
+            laterRepaired
+              ? ({ type: "complete" } as const)
+              : ({ type: "incomplete", reason: "fixture key" } as const),
+          ),
+        repair: async () => {
+          laterRepaired = true;
+          return await Promise.resolve({ type: "complete" } as const);
+        },
+      } satisfies OnlineRepair;
+      const harness = createHarness();
+      const run = async (skip: ReadonlySet<string>) =>
+        await runNextPendingOnlineUnit(harness.pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [unreadable, later],
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+          skip,
+        });
+      expect(await run(new Set())).toEqual({
+        type: "ran",
+        step: {
+          kind: "repair",
+          name: skillKey.name,
+          introducedBy: skillKey.introducedBy,
+        },
+        outcome: {
+          type: "unread",
+          reason: `Online repair ${skillKey.name}: its completion could not be read (57014)`,
+          code: "57014",
+        },
+      });
+      // The session goes back with the timeout it came with.
+      expect(harness.statements).toContain(RESTORED_SESSION_TIMEOUT);
+      expect(laterRepaired).toBe(false);
+      const unread = pendingOnlineUnitKey({
+        kind: "repair",
+        name: skillKey.name,
+      });
+      expect(await run(new Set([unread]))).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: styleSetKey.name },
+        outcome: { type: "complete" },
+      });
+      expect(laterRepaired).toBe(true);
     });
 
     test("leaves a missing finalized index to migrate", async () => {
@@ -3514,16 +3585,21 @@ describe("online repair observations", () => {
       },
       repair: async () => ({ type: "complete" }) as const,
     } satisfies OnlineRepair;
-    expect(
-      await rejectionOf(
-        runOnlineMigrations(harness.pool, {
-          repairs: [repair],
-          observeRepair: (record) => {
-            records.push(record);
-          },
-        }),
-      ),
-    ).toBe(failure);
+    const rejection = await rejectionOf(
+      runOnlineMigrations(harness.pool, {
+        repairs: [repair],
+        observeRepair: (record) => {
+          records.push(record);
+        },
+      }),
+    );
+    // The failure names the repair whose read failed and keeps its cause.
+    expect(rejection).toBeInstanceOf(OnlineCompletionReadError);
+    expect(rejection).toMatchObject({
+      repair: "unreadable",
+      code: null,
+      cause: failure,
+    });
     expect(records).toEqual([]);
     expect(harness.released()).toBe(true);
   });

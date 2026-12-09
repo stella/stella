@@ -330,16 +330,37 @@ test("every pending-row walk on a high-volume table names its page index", () =>
   ).toEqual([]);
 });
 
-for (const { name, tableName, walk, firstPage } of HIGH_VOLUME_WALKS) {
-  test(`${name} reads its pages through its page index, never the whole key`, async () => {
+/**
+ * Every read a walk owns on its table: its first page, at the size a batch
+ * starts at, and the completion probe every boot and drain runs before it.
+ */
+const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
+  ({ name, tableName, walk, firstPage, probe }) => {
     const pageIndex =
       "pageIndex" in walk
         ? walk.pageIndex
         : panic(`${name} declares no page index`);
-    // A page of the size a batch starts at; the statement is the batch's own.
-    const statement = (
-      firstPage ?? panic(`${name} declares no first page`)
-    ).replaceAll("$1", "500");
+    return [
+      {
+        read: `${name} first page`,
+        tableName,
+        pageIndex,
+        statement: (
+          firstPage ?? panic(`${name} declares no first page`)
+        ).replaceAll("$1", "500"),
+      },
+      {
+        read: `${name} completion probe`,
+        tableName,
+        pageIndex,
+        statement: probe ?? panic(`${name} declares no completion probe`),
+      },
+    ];
+  },
+);
+
+for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
+  test(`${name} reads through its walk's page index, never the whole key`, async () => {
     const scans = await explainPhysical("root", () => sql.raw(statement));
     const onTable = scans.filter(({ relation }) => relation === tableName);
     expect(onTable.length).toBeGreaterThan(0);

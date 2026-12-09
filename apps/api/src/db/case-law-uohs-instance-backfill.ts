@@ -145,6 +145,8 @@ export const createCaseLawUohsInstanceBackfill = ({
       walk: {
         pageIndex: "case_law_decisions_source_id_page_idx",
         firstPage: (owed) => pageSql(owed, { after: false, skipLocked: true }),
+        probe: (owed) =>
+          `SELECT 1 FROM ${RELATION} WHERE ${owed} ORDER BY source_id, id LIMIT 1`,
       },
       watermark: {
         changedSince: (at) =>
