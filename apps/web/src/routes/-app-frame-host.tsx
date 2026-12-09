@@ -10,7 +10,6 @@ import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
 import { StellaWordmark } from "@/components/stella-wordmark";
-import { mountBrowserExtensionBridge } from "@/features/chat/browser-control/browser-extension-bridge";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -100,10 +99,31 @@ type AppFrameHostProps = {
   };
 };
 
+const mountDeferredBrowserExtensionBridge = () => {
+  const controller = new AbortController();
+  let unmount: (() => void) | undefined;
+  detached(
+    (async () => {
+      const { mountBrowserExtensionBridge } =
+        await import("@/features/chat/browser-control/browser-extension-bridge");
+      if (controller.signal.aborted) {
+        return;
+      }
+      unmount = mountBrowserExtensionBridge();
+    })(),
+    "app-frame-host.mount-browser-extension-bridge",
+  );
+  return () => {
+    controller.abort();
+    unmount?.();
+  };
+};
+
 export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // The one owner of the browser extension bridge: it sits above every frame,
   // including routes with no frame, so each chat send path sees the pairing.
-  useMountEffect(mountBrowserExtensionBridge);
+  // Loaded after mount so browser-control code stays out of the startup chunk.
+  useMountEffect(mountDeferredBrowserExtensionBridge);
   const MemberFrame = frames?.member ?? LazyProtectedAppFrame;
   const PublicFrame = frames?.public ?? LazyKnowledgePublicFrame;
   const routeIdKey = useRouterState({
