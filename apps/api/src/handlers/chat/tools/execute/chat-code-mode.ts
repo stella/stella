@@ -113,24 +113,25 @@ import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
  * projectability and the read script policy which of those are script
  * functions.
  */
-const scriptEligibleReadToolNames = (): readonly RegistryReadToolName[] => {
-  const names: RegistryReadToolName[] = [];
-  for (const definition of DEFAULT_MCP_TOOL_DEFINITIONS) {
-    if (
-      definition.access !== "read" ||
-      !isMcpToolVisibleTo(definition, "model")
-    ) {
-      continue;
+export const scriptEligibleReadToolNames =
+  (): readonly RegistryReadToolName[] => {
+    const names: RegistryReadToolName[] = [];
+    for (const definition of DEFAULT_MCP_TOOL_DEFINITIONS) {
+      if (
+        definition.access !== "read" ||
+        !isMcpToolVisibleTo(definition, "model")
+      ) {
+        continue;
+      }
+      if (
+        READ_TOOL_REF_FIELD_MAP[definition.name].chatProjectable &&
+        isChatScriptRead(definition.name)
+      ) {
+        names.push(definition.name);
+      }
     }
-    if (
-      READ_TOOL_REF_FIELD_MAP[definition.name].chatProjectable &&
-      isChatScriptRead(definition.name)
-    ) {
-      names.push(definition.name);
-    }
-  }
-  return names;
-};
+    return names;
+  };
 
 export const chatScriptReadToolNames = (
   featureAccessContext?: McpFeatureAccessContext,
