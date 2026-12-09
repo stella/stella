@@ -1,10 +1,13 @@
 import { panic, Result } from "better-result";
 
+import { Temporal } from "@stll/time";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { corpusMemberLayout } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import {
+  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
   enqueueCaseLawCorpusUploadIntentCleanups,
   reserveCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -127,6 +130,45 @@ export type CorpusPackBatch = {
 export type CorpusTransfer =
   | { layout: "packs"; putPacks: typeof putCorpusPacks }
   | { layout: "objects"; writeObjects: typeof writeCorpusDocument };
+
+/**
+ * The signal a transfer runs under: the batch's own, and the deadline of the
+ * reservations it covers, `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before the
+ * earliest lease. Cleanup may take a reservation over once its lease ends, so
+ * a transfer still running by then is abandoned rather than left to land
+ * after cleanup released what it wrote.
+ */
+export const reservedTransferSignal = ({
+  reserved,
+  signal,
+  nowMs,
+}: {
+  reserved: CaseLawCorpusUploadReservations;
+  signal: AbortSignal | undefined;
+  nowMs: number;
+}): AbortSignal | undefined => {
+  const leases = [...reserved.values()].flatMap((reservation) =>
+    reservation.type === "reserved"
+      ? [reservation.leaseExpiresAt.getTime()]
+      : [],
+  );
+  if (leases.length === 0) {
+    return signal;
+  }
+  const remainingMs =
+    Math.min(...leases) - CORPUS_UPLOAD_TRANSFER_MARGIN_MS - nowMs;
+  const deadline =
+    remainingMs > 0
+      ? AbortSignal.timeout(remainingMs)
+      : AbortSignal.abort(
+          new DOMException("The upload reservation lapsed", "TimeoutError"),
+        );
+  return signal === undefined ? deadline : AbortSignal.any([signal, deadline]);
+};
+
+/** Whether any decision of a transfer holds a reservation that owns its bytes. */
+const ownsAny = (reserved: CaseLawCorpusUploadReservations): boolean =>
+  [...reserved.values()].some(({ type }) => type === "reserved");
 
 /** What the deployment transfers through; the layout is configuration. */
 export const deployedCorpusTransfer = (): CorpusTransfer => {
@@ -398,10 +440,21 @@ export const openCorpusPackBatch = ({
       failGroup(group, reserved.error);
       return;
     }
+    if (!ownsAny(reserved.value)) {
+      // Another writer holds every decision of the pack, or none may be
+      // written: a pack nothing reserved would land with no owner.
+      await settleGroup(group, reserved.value);
+      return;
+    }
+    const transferSignal = reservedTransferSignal({
+      reserved: reserved.value,
+      signal,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+    });
     const transferred = await putPacks({
       packs: packed.value.packs,
       ...(s3Policy === undefined ? {} : { s3Policy }),
-      ...(signal === undefined ? {} : { signal }),
+      ...(transferSignal === undefined ? {} : { signal: transferSignal }),
     });
     if (Result.isError(transferred)) {
       await releaseReservations(reserved.value);
@@ -445,9 +498,20 @@ export const openCorpusPackBatch = ({
       failGroup(group, reserved.error);
       return;
     }
+    const transferSignal = reservedTransferSignal({
+      reserved: reserved.value,
+      signal,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+    });
     const written: PlannedEntry[] = [];
     const abandoned: SafeId<"caseLawCorpusUploadIntent">[] = [];
     for (const entry of group) {
+      if (reserved.value.get(entry.entry.decisionId)?.type !== "reserved") {
+        // Not this batch's to write: an object nothing reserved would land
+        // with no owner. It settles as busy or redacted, writing nothing.
+        written.push(entry);
+        continue;
+      }
       const attempt = await Result.tryPromise({
         try: async () =>
           await writeObjects(
@@ -458,7 +522,9 @@ export const openCorpusPackBatch = ({
               stored: entry.entry.stored,
             },
             {
-              ...(signal === undefined ? {} : { signal }),
+              ...(transferSignal === undefined
+                ? {}
+                : { signal: transferSignal }),
               ...(s3Policy === undefined ? {} : { s3Policy }),
             },
           ),

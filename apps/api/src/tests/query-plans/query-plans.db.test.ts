@@ -192,7 +192,12 @@ test("every guarded table has the physical seed before statistics injection", as
         SELECT count(*)::integer AS count FROM ${sql.identifier(table)}
       `),
     ).at(0);
-    if (table === "corpus_index_projection_states") {
+    // Projection writes append revision log rows of their own, and the seed
+    // adds erase states past the row count.
+    if (
+      table === "corpus_index_projection_states" ||
+      table === "corpus_index_projection_revisions"
+    ) {
       expect(isRecord(row) ? row["count"] : undefined).toBeGreaterThanOrEqual(
         QUERY_PLAN_ROW_COUNT,
       );
@@ -356,6 +361,35 @@ const expectCitingSideProbes = (probes: readonly ScanOccurrence[]) => {
     expect(probe.indexCond ?? "").toContain("citing_decision_id");
   }
 };
+
+test("each retired-history window starts at its keyset inside the index and stops at its limit", async () => {
+  // The bound as the plan prints it: a filter would read every row the
+  // earlier pages deleted, as an unbounded page did.
+  const bounds = {
+    "corpus-index.retired-states-window": /\(entity_id > '/u,
+    "corpus-index.retired-intents-window":
+      /ROW\(entity_id, created_at\) >= ROW\(/u,
+    "corpus-index.retired-delete-tasks-window":
+      /ROW\(index_id, delete_opstamp\) > ROW\(/u,
+    "corpus-index.retired-revision-log-window": /\(revision > '/u,
+  } as const;
+  for (const [id, bound] of Object.entries(bounds)) {
+    const entry = QUERY_PLAN_REGISTRY.find((candidate) => candidate.id === id);
+    if (entry === undefined) {
+      panic(`${id} has no query-plan entry`);
+    }
+    const scans = await explainPhysical(
+      entry.role,
+      entry.build,
+      "planMode" in entry ? entry.planMode : undefined,
+    );
+    expect(scans).toHaveLength(1);
+    const [scan] = scans;
+    expect(scan?.indexCond ?? "").toMatch(bound);
+    expect(scan?.filter ?? null).toBeNull();
+    expect(scan?.limitAbove).toBe(true);
+  }
+});
 
 test("citation summary caps both indexed citation scans before joining decisions", async () => {
   const entry = QUERY_PLAN_REGISTRY.find(

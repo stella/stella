@@ -1039,17 +1039,13 @@ const listedDecisionTypeDateIndex = (
  *
  * Every comparison of a key reads its match key (`case-number-match-key.ts`),
  * so a citation printed with a four-digit year finds the holder stored with
- * two, and the reverse; the match-key pair serves those reads. It does not
- * carry the raw key, so a raw-key read is never answered from it. The
- * raw-key pair stays until no running release reads it.
+ * two, and the reverse. No read compares the raw key. The raw-key published
+ * index stays until a release stops requiring it, since the release before
+ * that one refuses to start without it; the next release then retires it.
  */
 const citationCandidateIndexes = (
   t: PublishedCourtDateColumns & { citationKey: PgColumn },
 ) => [
-  p
-    .index("case_law_decisions_citation_candidate_idx")
-    .on(t.citationKey, t.country, t.decisionDate, t.id)
-    .where(isNotNull(t.citationKey)),
   p
     .index("case_law_decisions_citation_candidate_published_idx")
     .on(t.citationKey, t.country, t.decisionDate, t.id)
@@ -1644,13 +1640,6 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_citation_authority_idx")
       .on(t.citationAuthority),
     provisionSearchIndex(t),
-    // The previous authority sweep's order, kept for the length of one
-    // rollout: a task still on the previous revision sorts by it. Removal
-    // condition: that release fully rolled out; drop this declaration and the
-    // index together in a follow-up migration.
-    p
-      .index("case_law_decisions_authority_due_idx")
-      .on(t.citationAuthorityComputedAt.asc().nullsFirst(), t.id),
     ...citationCandidateIndexes(t),
     // The search's candidate read, answered entirely from the index. A page of
     // ten is blended from a few hundred candidates the engine proposed, and
@@ -3614,10 +3603,6 @@ export const caseLawCitations = p.pgTable(
       .on(t.citationKey)
       .where(citationReopenableByKeySql(t.resolutionStatus)),
     p
-      .index("case_law_citations_reopenable_identifier_idx")
-      .on(t.identifierType, t.normalizedIdentifierValue)
-      .where(citationReopenableByKeySql(t.resolutionStatus)),
-    p
       .index("case_law_citations_identifier_backfill_identity_idx")
       .on(
         effectiveCitationIdentifierTypeSql(t.identifierType),
@@ -4153,10 +4138,6 @@ export const caseLawStatuteCitationMemberships = p.pgTable(
         t.anchor,
       ],
     }),
-    p
-      .index("case_law_statute_citation_memberships_target_idx")
-      .on(t.jurisdiction, t.workEli, t.targetType, t.anchor),
-    p.index("case_law_statute_citation_memberships_source_idx").on(t.sourceId),
     p.check(
       "case_law_statute_citation_memberships_target_type_values",
       sql`${t.targetType} IN (${sql.join(STATUTE_CITATION_TARGET_TYPE_SQL_VALUES, sql.raw(","))})`,

@@ -8,7 +8,10 @@ import {
   DECISION_INSTANCE_METADATA_KEY,
   storedDecisionInstanceOf,
 } from "@stll/api-contract/decision-instance";
-import { defaultConfig } from "@stll/db-load-gate/health";
+import {
+  defaultConfig,
+  STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
+} from "@stll/db-load-gate/health";
 import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
 
 import {
@@ -768,6 +771,221 @@ test("a statement timeout still shrinks the batch that runs after a hold", async
     );
   });
 });
+
+test("a sweep whose smallest batch keeps timing out holds between tries, then stops", async () => {
+  await withSweepFixture(async () => {
+    let now = GOVERNOR_NOW;
+    let batches = 0;
+    const advance = governedSweep({
+      intervalMs: 0,
+      initialSize: TEST_GOVERNOR.minSize,
+      clock: () => now,
+      runBatch: async (work) =>
+        await db.transaction(async (tx) => {
+          batches += 1;
+          await tx.execute(
+            sql`DO $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout' USING ERRCODE = 'query_canceled'; END $$`,
+          );
+          return await work(tx);
+        }),
+    });
+    const turns: string[] = [];
+    const waits: number[] = [];
+    for (
+      let turn = 0;
+      turn <= 2 * STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP;
+      turn++
+    ) {
+      // db-await-in-loop: each turn's decision depends on the last one
+      const next = await advance(loadSeedEntries);
+      turns.push(next.type);
+      if (next.type === "held") {
+        waits.push(next.holdUntil - now);
+        now = next.holdUntil;
+      }
+    }
+    expect(turns).toEqual([
+      ...Array.from({ length: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP }, () => [
+        "failed",
+        "held",
+      ]).flat(),
+      "stopped",
+    ]);
+    expect(waits).toEqual(
+      Array.from(
+        { length: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP },
+        (_, index) => TEST_GOVERNOR.holdBackoffMs * 2 ** index,
+      ),
+    );
+    expect(batches).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
+    // A stopped sweep runs nothing more.
+    expect(await advance(loadSeedEntries)).toMatchObject({
+      type: "stopped",
+      reason: "statement_timeout_at_min_size",
+      timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+    });
+    expect(batches).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
+  });
+});
+
+// A batch's cost follows the citations its decisions carry, so one landmark
+// decision can time out even alone in a minimum-size batch. The sweep must
+// pass every decision before it, then hold durably on the landmark and stop
+// with a typed stop: never retry it in place nor skip it.
+test("a single landmark decision that times out alone holds, then stops the sweep before it", async () => {
+  await withSweepFixture(async () => {
+    // The last decision in the sweep's order stands in for the landmark, so
+    // the sweep has decisions before it to pass; the slice holding it is
+    // the one that times out.
+    const [landmark] = await db
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .orderBy(sql`${caseLawDecisions.id} DESC`)
+      .limit(1);
+    const landmarkId = landmark?.id ?? panic("the fixture holds no decision");
+    let now = GOVERNOR_NOW;
+    let landmarkTries = 0;
+    const advance = governedSweep({
+      intervalMs: 3_600_000,
+      initialSize: TEST_GOVERNOR.minSize,
+      clock: () => now,
+      runBatch: async (work) =>
+        await db.transaction(async (tx) => {
+          const before = await tx.execute(
+            sql`SELECT cursor_decision_id::text AS cursor FROM case_law_citation_authority_sweep`,
+          );
+          const after = before.rows.at(0)?.["cursor"] ?? null;
+          const step = await work(tx);
+          if (step?.type !== "advanced") {
+            return step;
+          }
+          // Whether this batch's slice held the landmark, in the keyset's
+          // own order.
+          const held = await tx.execute(sql`
+            SELECT EXISTS (
+              SELECT 1 FROM case_law_decisions
+               WHERE id = ${landmarkId}
+                 AND (${after}::text IS NULL OR id > ${after}::uuid)
+                 AND id <= ${step.batch.lastId}::uuid
+            ) AS held
+          `);
+          if (held.rows.at(0)?.["held"] === true) {
+            landmarkTries += 1;
+            await tx.execute(
+              sql`DO $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout' USING ERRCODE = 'query_canceled'; END $$`,
+            );
+          }
+          return step;
+        }),
+    });
+    const waits: number[] = [];
+    let last = await advance(loadSeedEntries);
+    for (let turn = 0; turn < 1000 && last.type !== "stopped"; turn++) {
+      if (last.type === "held") {
+        waits.push(last.holdUntil - now);
+        now = last.holdUntil;
+      }
+      // db-await-in-loop: each turn's decision depends on the last one
+      last = await advance(loadSeedEntries);
+    }
+    expect(last).toMatchObject({
+      type: "stopped",
+      reason: "statement_timeout_at_min_size",
+      timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+    });
+    // Durable holds between the landmark's tries, doubling from the base.
+    expect(waits.slice(-STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP)).toEqual(
+      Array.from(
+        { length: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP },
+        (_, index) => TEST_GOVERNOR.holdBackoffMs * 2 ** index,
+      ),
+    );
+    // At the minimum size the landmark runs alone: once per hold and once
+    // more before the stop, never again in place.
+    expect(landmarkTries).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
+    // Every decision before the landmark was passed; the cursor rests just
+    // before it, so the landmark is neither skipped nor written.
+    const position = await db.execute(sql`
+      WITH swept AS (
+        SELECT (SELECT cursor_decision_id
+                  FROM case_law_citation_authority_sweep) AS cursor
+      )
+      SELECT
+        (SELECT count(*)::int FROM case_law_decisions
+          WHERE id < ${landmarkId}::uuid) AS before,
+        (SELECT count(*)::int FROM case_law_decisions
+          WHERE id < ${landmarkId}::uuid
+            AND (swept.cursor IS NULL OR id > swept.cursor)) AS unswept,
+        (swept.cursor IS NULL OR swept.cursor < ${landmarkId}::uuid)
+          AS short_of_landmark
+      FROM swept
+    `);
+    expect(position.rows.at(0)).toMatchObject({
+      unswept: 0,
+      short_of_landmark: true,
+    });
+    expect(position.rows.at(0)?.["before"]).toBeGreaterThan(0);
+    // A stopped sweep runs nothing more.
+    const tries = landmarkTries;
+    expect((await advance(loadSeedEntries)).type).toBe("stopped");
+    expect(landmarkTries).toBe(tries);
+  });
+});
+
+test.each(["another failure", "a lost lock"] as const)(
+  "%s between timeouts never clears the sweep's timeout count",
+  async (between) => {
+    await withSweepFixture(async () => {
+      let now = GOVERNOR_NOW;
+      let batches = 0;
+      let timeouts = 0;
+      const advance = governedSweep({
+        intervalMs: 0,
+        initialSize: TEST_GOVERNOR.minSize,
+        clock: () => now,
+        runBatch: async (work) =>
+          await db.transaction(async (tx) => {
+            batches += 1;
+            // Every other try fails some other way, or another replica holds
+            // the sweep's lock and this one runs no batch.
+            if (batches % 2 === 1) {
+              if (between === "a lost lock") {
+                return null;
+              }
+              await tx.execute(
+                sql`DO $$ BEGIN RAISE EXCEPTION 'could not obtain lock' USING ERRCODE = 'lock_not_available'; END $$`,
+              );
+            }
+            timeouts += 1;
+            await tx.execute(
+              sql`DO $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout' USING ERRCODE = 'query_canceled'; END $$`,
+            );
+            return await work(tx);
+          }),
+      });
+      let last = await advance(loadSeedEntries);
+      for (
+        let turn = 0;
+        turn < 8 * STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP;
+        turn++
+      ) {
+        if (last.type === "stopped") {
+          break;
+        }
+        if (last.type === "held") {
+          now = last.holdUntil;
+        }
+        // db-await-in-loop: each turn's decision depends on the last one
+        last = await advance(loadSeedEntries);
+      }
+      expect(last).toMatchObject({
+        type: "stopped",
+        timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+      });
+      expect(timeouts).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
+    });
+  },
+);
 
 test("the contribution weight is a seam the aggregate reads through", async () => {
   // The ranking's open question — whether a citation that overrules should

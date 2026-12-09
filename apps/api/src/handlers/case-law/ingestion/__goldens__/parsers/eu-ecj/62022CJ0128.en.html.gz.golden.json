@@ -98,15 +98,21 @@
           },
           {
             "type": "text",
-            "text": "5 December 2023 ("
+            "text": "5 December 2023 ( "
+          },
+          {
+            "type": "link",
+            "href": "#t-ECR_62022CJ0128_EN_01-E0001",
+            "children": [
+              {
+                "type": "text",
+                "text": "*1"
+              }
+            ]
           },
           {
             "type": "text",
-            "text": " "
-          },
-          {
-            "type": "text",
-            "text": "*1 )"
+            "text": " )"
           }
         ],
         "plainText": "JUDGMENT OF THE COURT (Grand Chamber) 5 December 2023 ( *1 )"

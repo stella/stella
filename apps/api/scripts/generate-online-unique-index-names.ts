@@ -13,7 +13,7 @@ import {
   writeOrCheckArtifacts,
 } from "../../../scripts/generated-artifacts";
 import { REWRITTEN_MIGRATION_INDEXES } from "../src/lib/db/migration-history";
-import type { RequiredMigrationIndex } from "../src/lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../src/lib/db/required-migration-index";
 
 const isUniqueInventoryFilter = (node: Node) => {
   if (

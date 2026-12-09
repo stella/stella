@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 
+import { railwayDockerfileCacheMountViolations } from "./railway-dockerfile-cache-mounts";
+
 const API_CONFIG_PATH = "railway/api.railway.json";
 const ROOT_RAILWAY_CONFIG_PATHS = ["railway.json", "railway.toml"];
 const WEB_CONFIG_PATH = "railway/web.railway.json";
@@ -716,6 +718,13 @@ for (const [serviceName, variables] of templateVariableSets) {
     );
   }
 }
+
+failures.push(
+  ...railwayDockerfileCacheMountViolations(
+    ".",
+    readJson(TEMPLATE_MANIFEST_PATH),
+  ),
+);
 
 const apiDockerfile = readText(API_DOCKERFILE_PATH);
 for (const requiredText of [

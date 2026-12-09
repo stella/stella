@@ -19,7 +19,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { declareFingerprintFields } from "@stll/errors";
 
 import { readOnlineIndexConfig } from "../env-online-index";
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import { isPgConstraintError, isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import {

@@ -1467,8 +1467,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "PUT /v1/workspaces": {
-    type: "non-replay",
-    reason: "lifecycle",
+    type: "replay",
   },
 } as const satisfies Record<string, RootMutationDisposition>;
 
@@ -1515,8 +1514,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Property creation participates in upload task chains whose completion is outside this create operation.",
   "src/handlers/views/create.ts":
     "View selection and template workflows generate fresh caller IDs, so a create receipt cannot represent the complete selection intent.",
-  "src/handlers/workspaces/create.ts":
-    "Matter creation uses a browser-generated identity derived from its workflow key, outside this request receipt.",
 
   "src/handlers/account-exports/create.ts":
     "Retains native account-scoped request serialization and durable queue handoff.",

@@ -36,7 +36,6 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { env } from "@/api/env";
-import { createSafeId } from "@/api/lib/branded-types";
 import { positionSchema } from "@/api/lib/workflow/playbook-positions";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 
@@ -224,12 +223,14 @@ type Matter = { id: string; filePropertyId: string };
 type Document = { workspaceId: string; entityId: string; fileFieldId: string };
 
 const createMatter = async (api: Api, label: string): Promise<Matter> => {
-  const id: string = createSafeId<"workspace">();
-  await api.send("PUT", "/workspaces", {
-    id,
-    name: `Playbook journey ${label} ${id.slice(0, 8)}`,
-    filePropertyName: "Documents",
-  });
+  const { id } = v.parse(
+    v.object({ id: v.string() }),
+    (
+      await api.send("PUT", "/workspaces", {
+        name: `Playbook journey ${label} ${Bun.randomUUIDv7().slice(-8)}`,
+      })
+    ).json,
+  );
   const properties = v.parse(
     v.array(propertySchema),
     (await api.send("GET", `/properties/${id}`)).json,

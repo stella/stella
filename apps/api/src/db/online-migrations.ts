@@ -4,7 +4,7 @@ import { sleep } from "@stll/concurrency/sleep";
 
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { BackfillHeldError } from "./backfill-runtime";
@@ -1319,11 +1319,22 @@ const retireReplacedIndexAt = async (
   return await retireReplacedIndexAt(connection, repair, offset + 1);
 };
 
-/** A replaced index lives on the table its replacements cover. */
-export const replacementTableName = ({
-  legacyName,
-  replacementNames,
-}: OnlineIndexReplacement): string => {
+/**
+ * A replaced index lives on the table its replacements cover; one retired
+ * without a replacement names its table.
+ */
+export const replacementTableName = (
+  replacement: OnlineIndexReplacement,
+): string => {
+  if (replacement.tableName !== undefined) {
+    return replacement.tableName;
+  }
+  const { legacyName, replacementNames } = replacement;
+  if (replacementNames.length === 0) {
+    return panic(
+      `Replaced index ${legacyName} names no replacement and no table`,
+    );
+  }
   const tableNames = new Set(
     replacementNames.map(
       (replacementName) =>
@@ -1406,15 +1417,10 @@ const reportOnlineReplacements = async ({
     });
     return;
   }
-  const index = ONLINE_MIGRATION_INDEXES.find(({ name }) =>
-    replacement.replacementNames.includes(name),
-  );
-  if (!index) {
-    panic(
-      `Online replacement ${replacement.legacyName} has no registered index`,
-    );
-  }
-  const legacy = { ...index, name: replacement.legacyName };
+  const legacy = {
+    name: replacement.legacyName,
+    tableName: replacementTableName(replacement),
+  };
   const state = await readIndexState(connection, legacy);
   const artifacts = await readReindexArtifacts(connection, legacy);
   if (artifacts.some(({ isValid }) => isValid)) {
@@ -1508,7 +1514,7 @@ const reindexArtifactPrefix = (name: string, suffix: "_ccnew" | "_ccold") =>
 
 const readReindexArtifacts = async (
   connection: Pick<OnlineMigrationConnection, "query">,
-  { name, tableName }: RequiredMigrationIndex,
+  { name, tableName }: Pick<RequiredMigrationIndex, "name" | "tableName">,
 ): Promise<PresentIndexState[]> =>
   (
     await connection.query(READ_REINDEX_ARTIFACTS_SQL, [

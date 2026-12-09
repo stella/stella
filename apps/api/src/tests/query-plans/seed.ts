@@ -21,7 +21,9 @@ import {
   caseLawSources,
   caseLawStatuteCitationMemberships,
   corpusIndexGenerations,
+  corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
+  corpusIndexProjectionRevisions,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationIndexJobs,
@@ -516,6 +518,25 @@ export const seedQueryPlanData = async (
       END,
       1, md5('qpg-fingerprint-' || n::text) || md5('qpg-fingerprint-' || n::text),
       'qpg_index', 'cancelled', TIMESTAMPTZ '2024-01-01 00:00:00+00'
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
+  `);
+
+  // A generation's bookkeeping, across three of its indexes.
+  await db.execute(sql`
+    INSERT INTO ${corpusIndexProjectionDeleteTasks}
+      (family, generation, index_id, delete_opstamp, task_created_at,
+       cleanup_started_at)
+    SELECT
+      'case_law', ${CASE_LAW_GENERATION},
+      ${CASE_LAW_GENERATION} || '_' ||
+        lower(CASE n % 3 WHEN 0 THEN 'CZE' WHEN 1 THEN 'SVK' ELSE 'POL' END),
+      n, TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-01 00:00:00+00'
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
+  `);
+  await db.execute(sql`
+    INSERT INTO ${corpusIndexProjectionRevisions}
+      (family, generation, transaction_id)
+    SELECT 'case_law', ${CASE_LAW_GENERATION}, n
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
 
