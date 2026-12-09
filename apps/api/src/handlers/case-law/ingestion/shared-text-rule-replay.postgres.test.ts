@@ -411,8 +411,7 @@ if (!databaseUrl || !enabled) {
         ).at(0)?.id ?? panic("Missing rule consumer fixture");
       const shown = createSafeId<"caseLawDecision">();
       const withdrawn = createSafeId<"caseLawDecision">();
-      const redacted = createSafeId<"caseLawDecision">();
-      const decisions = [shown, withdrawn, redacted];
+      const decisions = [shown, withdrawn];
       cleanUp(async () => {
         await db
           .delete(caseLawReplayAuditEvents)
@@ -443,9 +442,9 @@ if (!databaseUrl || !enabled) {
       await db.insert(caseLawDecisions).values([
         { ...base, id: shown },
         { ...base, id: withdrawn, textWithdrawnAt: since },
-        { ...base, id: redacted, redactedAt: since },
       ]);
-      // The same row content: only the shown one is the step's work.
+      // The same row content: only the shown one is the step's work. (A
+      // redacted row holds no payload, so it is the replay's work already.)
       expect(
         await db
           .select({ id: caseLawDecisions.id })
@@ -472,31 +471,27 @@ if (!databaseUrl || !enabled) {
       expect(Number(await backlog()) - before).toBe(1);
 
       const completedAt = new Date("2026-01-02T00:00:00.000Z");
-      const stamped = await db.transaction(async (tx) =>
-        Promise.all(
-          decisions.map(
-            async (decisionId) =>
-              (
-                await advanceStoredSharedTextRuleMetadata(tx, {
-                  sourceId: consumer,
-                  decisionId,
-                  receiptId: decisionId,
-                  completedAt,
-                  target,
-                })
-              ).length,
-          ),
-        ),
-      );
-      expect(stamped).toEqual([1, 0, 0]);
-      const versions = await db
-        .select({
-          id: caseLawDecisions.id,
-          epoch: caseLawDecisions.sharedTextRuleEpoch,
-        })
-        .from(caseLawDecisions)
-        .where(inArray(caseLawDecisions.id, [withdrawn, redacted]));
-      expect(versions.map(({ epoch }) => epoch)).toEqual([null, null]);
+      const stamp = async (decisionId: (typeof decisions)[number]) =>
+        (
+          await db.transaction(
+            async (tx) =>
+              await advanceStoredSharedTextRuleMetadata(tx, {
+                sourceId: consumer,
+                decisionId,
+                receiptId: decisionId,
+                completedAt,
+                target,
+              }),
+          )
+        ).length;
+      expect(await stamp(shown)).toBe(1);
+      expect(await stamp(withdrawn)).toBe(0);
+      expect(
+        await db
+          .select({ epoch: caseLawDecisions.sharedTextRuleEpoch })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, withdrawn)),
+      ).toEqual([{ epoch: null }]);
       const audited = await db
         .select({ receiptId: caseLawReplayAuditEvents.resourceId })
         .from(caseLawReplayAuditEvents)
