@@ -59,6 +59,7 @@ import {
 import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-generation-store";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
+  corpusIndexIdFromManifest,
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
@@ -858,9 +859,10 @@ type GenerationProjection = {
  * (or a jurisdiction dropped from a scope) does not leave a copy behind that
  * nothing would ever delete. The existing projections are read in one probe by
  * the state primary key. The same probe reads the copy each erase-only route
- * of an active generation holds of the row, with its desired epoch, so a
- * content change the route does not take is counted
- * (`logCorpusIndexStaleHeldCopies`); a row whose jurisdiction has no
+ * of an active generation holds of the row, with its desired epoch and index:
+ * a copy under another route's index (the row moved jurisdiction) is erased,
+ * and a content change the route does not take is counted
+ * (`logCorpusIndexStaleHeldCopies`). A row whose jurisdiction has no
  * erase-only route probes nothing more.
  */
 const projectionsFor = async (
@@ -887,6 +889,7 @@ const projectionsFor = async (
               .select({
                 generation: corpusIndexProjectionStates.generation,
                 desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+                desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
               })
               .from(corpusIndexProjectionStates)
               .where(
@@ -898,28 +901,42 @@ const projectionsFor = async (
                 ),
               )
               .limit(probed.length)
-          ).map(({ generation, desiredEpoch }) => [generation, desiredEpoch]),
+          ).map(({ generation, desiredEpoch, desiredIndexId }) => [
+            generation,
+            { epoch: desiredEpoch, indexId: desiredIndexId },
+          ]),
         );
   return projectionsFromSnapshot(manifests, row, held);
 };
 
 /**
  * The upsert copies a row's states hold, by generation, with each one's
- * desired epoch. A path that probes only some generations
+ * desired epoch and index. A path that probes only some generations
  * (`projectionsFor`) holds those alone.
  */
-type HeldUpserts = ReadonlyMap<string, bigint>;
+type HeldUpserts = ReadonlyMap<
+  string,
+  { epoch: bigint; indexId: string | null }
+>;
 
 /** The upsert copies among a row's locked states (`HeldUpserts`). */
 const heldUpsertsOf = (
   states: readonly Pick<
     DesiredStateSnapshot,
-    "generation" | "desiredAction" | "desiredEpoch"
+    "generation" | "desiredAction" | "desiredEpoch" | "desiredIndexId"
   >[],
 ): HeldUpserts =>
   new Map(
-    states.flatMap(({ generation, desiredAction, desiredEpoch }) =>
-      desiredAction === "upsert" ? [[generation, desiredEpoch] as const] : [],
+    states.flatMap(
+      ({ generation, desiredAction, desiredEpoch, desiredIndexId }) =>
+        desiredAction === "upsert"
+          ? [
+              [
+                generation,
+                { epoch: desiredEpoch, indexId: desiredIndexId },
+              ] as const,
+            ]
+          : [],
     ),
   );
 
@@ -1167,9 +1184,11 @@ const subjectQuarantineSeedsTx = async (
 /**
  * What one row owes each generation, from the upsert copies its states hold
  * (`HeldUpserts`): a generation that no longer covers the row owes an erasure
- * only where it holds a copy, and an erase-only route of an active generation
- * that holds a copy names the content change it does not take in
- * `heldSkips`, with the copy's desired epoch.
+ * only where it holds a copy. An erase-only route of an active generation
+ * owes an erasure of a copy held under another route's index (the row moved
+ * into the route's jurisdiction, and nothing else would delete the copy in
+ * the route it left); a copy in its own index stays, and the content change
+ * it does not take is named in `heldSkips` with the copy's desired epoch.
  */
 const projectionsFromSnapshot = (
   manifests: readonly ProjectedCorpusIndexGeneration[],
@@ -1201,19 +1220,26 @@ const projectionsFromSnapshot = (
           "erase-only" &&
         outcome.type !== "erase"
       ) {
-        const heldEpoch = held.get(generation);
+        const copy = held.get(generation);
         if (
-          outcome.type === "upsert" &&
-          heldEpoch !== undefined &&
-          corpusIndexGenerationHoldsContent(
+          copy === undefined ||
+          !corpusIndexGenerationHoldsContent(
             projectedGeneration,
             row.jurisdiction,
           )
         ) {
+          return [];
+        }
+        if (
+          copy.indexId !== corpusIndexIdFromManifest(manifest, row.jurisdiction)
+        ) {
+          return [{ generation, descriptor: erase }];
+        }
+        if (outcome.type === "upsert") {
           heldSkips.push({
             generation,
             jurisdiction: row.jurisdiction,
-            heldEpoch,
+            heldEpoch: copy.epoch,
           });
         }
         return [];

@@ -168,6 +168,7 @@ const statesOf = async (generation: string) =>
       action: corpusIndexProjectionStates.desiredAction,
       epoch: corpusIndexProjectionStates.desiredEpoch,
       fingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      indexId: corpusIndexProjectionStates.desiredIndexId,
     })
     .from(corpusIndexProjectionStates)
     .where(eq(corpusIndexProjectionStates.generation, generation))
@@ -212,7 +213,7 @@ const staleHeldEvents = async (work: () => Promise<unknown>) => {
 const probed: string[][] = [];
 let capture = false;
 const HELD_COPY_PROBE =
-  /^select "generation", "desired_epoch" from "corpus_index_projection_states"/u;
+  /^select "generation", "desired_epoch", "desired_index_id" from "corpus_index_projection_states"/u;
 
 // timeout: builds the PGlite schema from every migration.
 beforeAll(async () => {
@@ -308,6 +309,80 @@ test("the seeding guard expects no state in an erase-only route and still fails 
   expect(committed).toContain(
     "committed with no desired state in active generation case_law_v11",
   );
+});
+
+const TO_USA = (n: number) =>
+  ({
+    country: "USA",
+    language: "en",
+    caseNumber: `No. ${String(n)}-1392`,
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+  }) as const;
+
+const TO_CZE = (n: number) =>
+  ({
+    country: "CZE",
+    language: "cs",
+    caseNumber: `${String(n)} As 1/2020`,
+    court: "Nejvyšší správní soud",
+    courtId: null,
+  }) as const;
+
+test("a decision moved into an erase-only jurisdiction erases the copy its old route holds", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await writeDecision(1, "CZE");
+  await writeDecision(2, "CZE");
+  expect((await stateOf(WHOLE, 1))?.indexId).toBe("case_law_v11_cze");
+  await setModeOk(WHOLE, "USA", "erase-only");
+
+  const events = await staleHeldEvents(async () => {
+    // One move through its canonical writer, one through the bulk writer.
+    await changeDecision(1, TO_USA(1));
+    await inTx(async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set(TO_USA(2))
+        .where(eq(caseLawDecisions.id, decisionId(2)));
+      const ids = [decisionId(2)];
+      const lock =
+        (await lockCaseLawProjectabilitySourcesTx(tx, ids)) ??
+        panic("expected an active projection");
+      await projectCaseLawDecisionsTx(tx, lock, ids);
+    });
+  });
+
+  for (const n of [1, 2]) {
+    // The copy under the Czech index is erased, not kept as a USA copy.
+    expect(await stateOf(WHOLE, n)).toMatchObject({
+      action: "erase",
+      indexId: null,
+    });
+    expect(await stateOf(PARTIAL, n)).toMatchObject({
+      action: "upsert",
+      indexId: "case_law_v13_usa",
+    });
+  }
+  // An erasure, not a copy kept behind its row.
+  expect(events).toEqual([]);
+});
+
+test("a decision moved out of an erase-only jurisdiction is upserted into its new route", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await writeDecision(1, "USA");
+  await setModeOk(WHOLE, "USA", "erase-only");
+  expect((await stateOf(WHOLE, 1))?.indexId).toBe("case_law_v11_usa");
+
+  await changeDecision(1, TO_CZE(1));
+
+  expect(await stateOf(WHOLE, 1)).toMatchObject({
+    action: "upsert",
+    indexId: "case_law_v11_cze",
+  });
+  // The partial generation no longer covers the row: its copy is erased.
+  expect((await stateOf(PARTIAL, 1))?.action).toBe("erase");
 });
 
 test("a sweep over a USA decision writes no upsert into the erase-only generation", async () => {
