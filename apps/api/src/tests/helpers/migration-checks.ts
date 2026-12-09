@@ -3,7 +3,7 @@ import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 
-import { parseMigrationStatements } from "../../../../../scripts/check-migration-safety";
+import { parseMigrationStatements } from "../../../../../scripts/migration-statements";
 
 type AddedCheck = { tableName: string; condition: string };
 

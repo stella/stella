@@ -5,6 +5,7 @@ import path from "node:path";
 import { compareCodeUnit } from "@stll/collation";
 
 import { listApiTestPaths } from "./api-test-plan";
+import { testProcessBudgets } from "./test-process-supervisor";
 import {
   medianSeconds,
   readDurationWeights,
@@ -91,7 +92,59 @@ export const serializeTestDurations = (
     2,
   )}\n`;
 
-if (import.meta.main) {
+/**
+ * The share of the runner's per-process wall-clock budget one test file's
+ * recorded duration may take. A file past it has too little room left to
+ * grow before the runner stops its process (exit 124): split it, as the
+ * saved-state compatibility suite is split
+ * (`src/tests/helpers/saved-state-compat-shards.ts`).
+ */
+const TEST_FILE_PROCESS_BUDGET_SHARE = 0.5;
+
+/** Files whose recorded median takes more than
+ *  `TEST_FILE_PROCESS_BUDGET_SHARE` of `processBudgetSeconds`, slowest first. */
+export const filesNearTheProcessBudget = (
+  weights: ReturnType<typeof readDurationWeights>,
+  processBudgetSeconds: number,
+) =>
+  Object.entries(weights)
+    .filter(
+      ([, { seconds }]) =>
+        seconds > processBudgetSeconds * TEST_FILE_PROCESS_BUDGET_SHARE,
+    )
+    .map(([file, { seconds }]) => ({ file, seconds }))
+    .toSorted(
+      (a, b) => b.seconds - a.seconds || compareCodeUnit(a.file, b.file),
+    );
+
+const checkDurations = (durationsPath: string) => {
+  const processBudgetSeconds =
+    testProcessBudgets(process.env).childTimeoutMs / 1000;
+  const slow = filesNearTheProcessBudget(
+    readDurationWeights(JSON.parse(readFileSync(durationsPath, "utf-8"))),
+    processBudgetSeconds,
+  );
+  for (const { file, seconds } of slow) {
+    console.log(
+      `::error file=apps/api/${file}::${file} takes ${seconds.toFixed(0)}s (median of its recorded runs), over ${String(TEST_FILE_PROCESS_BUDGET_SHARE * 100)}% of the ${processBudgetSeconds.toFixed(0)}s each API test process may run. Split it into several test files.`,
+    );
+  }
+  if (slow.length > 0) {
+    process.exit(1);
+  }
+  console.log(
+    `Every API test file stays within ${String(TEST_FILE_PROCESS_BUDGET_SHARE * 100)}% of the ${processBudgetSeconds.toFixed(0)}s process budget`,
+  );
+};
+
+if (import.meta.main && process.argv[2] === "--within-process-budget") {
+  checkDurations(
+    process.argv[3] ??
+      panic(
+        "Usage: bun apps/api/scripts/refresh-test-durations.ts --within-process-budget <durations.json>",
+      ),
+  );
+} else if (import.meta.main) {
   const [mode, destination, baseFlag, basePath, ...inputs] =
     process.argv.slice(2);
   if (

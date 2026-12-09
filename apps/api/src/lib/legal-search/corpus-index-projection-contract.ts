@@ -140,7 +140,9 @@ export const CORPUS_INDEX_LAUNCH_BLOCKING_INTENT_STATUSES =
  *   revision (`corpusIndexRevisionRetrieval` is `stored`) shows readers only
  *   the copy PostgreSQL names as applied, so a new revision may be appended
  *   beside the ones being deleted. A `query_only` generation cannot tell the
- *   copies apart and waits for every delete to settle.
+ *   copies apart and waits for every delete to settle; the erasure turn
+ *   retires a named copy whose state desires a newer epoch, so that wait
+ *   ends (`retireReplacedQueryOnlyCopiesTx`).
  * - `quiescent`: nothing of that revision remains to act on.
  *
  * Erasure never reads this: it applies only once every revision is

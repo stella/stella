@@ -27,7 +27,7 @@ import {
   citationIdentifierMatchKeyPendingSql,
   citationIdentifierMatchKeySql,
 } from "@/api/lib/case-law/citation-identifier-match-key";
-import { citationMatchKeyRepairPickSql } from "@/api/lib/db/aggregate-lock";
+import { pendingRowRepairPickSql } from "@/api/lib/db/aggregate-lock";
 import { isRecord } from "@/api/lib/type-guards";
 
 import {
@@ -66,7 +66,7 @@ const STORED_KEY = render(citationIdentifierMatchKeySql(COLUMNS));
  * the statement against another table. Both forms walk the pending index in
  * id order and stop at the batch size. With `skipLocked`, a row a writer holds
  * is passed over rather than waited for, so one busy citation never stalls
- * the walk (`citationMatchKeyRepairPickSql`); the pass comes back for it.
+ * the walk (`pendingRowRepairPickSql`); the pass comes back for it.
  */
 export const citationMatchKeyBatchSql = (
   relation: string,
@@ -75,7 +75,7 @@ export const citationMatchKeyBatchSql = (
   WITH picked AS MATERIALIZED (
     ${
       skipLocked
-        ? citationMatchKeyRepairPickSql({
+        ? pendingRowRepairPickSql({
             relation,
             pending: CITATION_MATCH_KEY_PENDING,
             after,
