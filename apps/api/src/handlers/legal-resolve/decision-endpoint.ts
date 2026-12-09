@@ -9,6 +9,7 @@ import type {
   TokenHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { createSafeTokenHandler } from "@/api/lib/api-handlers";
+import { legalReferenceParam } from "@/api/lib/legal-search/work-identifier-param";
 import { acceptLanguagePrimaryTag } from "@/api/lib/locale";
 
 import { resolveDecision } from "./decision";
@@ -31,7 +32,7 @@ const decisionConfig = {
   ...legalResolveBaseConfig,
   contract: "patch",
   query: v.object({
-    identifier: v.pipe(v.string(), v.maxLength(512)),
+    identifier: legalReferenceParam,
   }),
 } satisfies TokenHandlerConfig;
 

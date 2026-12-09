@@ -19,6 +19,7 @@ import {
   reachOwners,
   ROUTE_EFFECT_SOURCE_ROOT,
 } from "./route-effect-owners";
+import { methodMovedBaseEntries } from "./surface";
 
 /**
  * A route's declared effect is checked, not trusted. A declared read must
@@ -210,6 +211,11 @@ test("the unverified-read baseline holds only unverified routes and only shrinks
       ledgerRel: UNVERIFIED_READS,
       repoRoot,
       parseLedger: parseIdList,
+      normalizeBaseEntries: ({ entries }) =>
+        methodMovedBaseEntries({
+          base: entries,
+          mounted: apiApp.routes.map(routeId),
+        }),
       label: "unverified-reads",
       remediation: "prove the route read only in a route test instead",
       args: ["--base", treeBaseRevision({ repoRoot })],

@@ -55,6 +55,8 @@ export const CONFLICT_CHECK_FEATURE_ID = "conflict-check";
 
 export const CITATION_CHECK_FEATURE_ID = "citation-check";
 
+export const MATTER_DEADLINES_FEATURE_ID = "matter-deadlines";
+
 export const LIST_VERIFICATION_FEATURE_ID = "list-verification";
 export const GENERATED_VIEWS_FEATURE_ID = "generated-views";
 export const TABLE_ANALYSIS_FEATURE_ID = "table-analysis";
@@ -139,6 +141,21 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
       coreModules: [
         "apps/api/src/handlers/case-law/citations/check-decision.ts",
         "apps/api/src/handlers/case-law/citations/check.logic.ts",
+      ],
+    },
+  },
+  // Statutory deadlines on matters: dark-launched behind the deployment flag,
+  // then opened per organization by an operator grant.
+  [MATTER_DEADLINES_FEATURE_ID]: {
+    enrolment: "invitation",
+    deploymentFeature: "FEATURE_MATTER_DEADLINES",
+    ownership: {
+      handlerDirectories: ["apps/api/src/handlers/workspaces/deadlines"],
+      // The table stays unowned: matter deletion and account export name it.
+      tableSchemaFiles: [],
+      coreModules: [
+        "apps/api/src/lib/workspaces/deadlines/compute.ts",
+        "apps/api/src/lib/workspaces/deadlines/quote-span.ts",
       ],
     },
   },

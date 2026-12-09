@@ -55,6 +55,7 @@ import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-pr
 import {
   paginationCursorSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
@@ -162,9 +163,7 @@ const config = {
   },
   query: v.object({
     cursor: v.optional(paginationCursorSchema()),
-    search: v.optional(
-      v.pipe(v.string(), v.maxLength(LIMITS.searchQueryMaxLength)),
-    ),
+    search: v.optional(searchQueryParamSchema),
     workspaceId: v.optional(resourceIdSchema("workspace")),
     pinState: v.optional(v.picklist(Object.values(CHAT_THREAD_PIN_STATE))),
     limit: v.optional(

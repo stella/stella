@@ -2253,6 +2253,27 @@
     "title": "matters.create"
   },
   {
+    "access": "write",
+    "command": ["capability", "matters", "deadlines-create"],
+    "description": "Propose a statutory deadline on the matter: the period is counted from the trigger date under Czech or Slovak rules and recorded with where it came from, either a passage quoted word for word from a document of this matter (checked against its current text and pinned to that version) or a lawyer's instruction. Optionally cite the provision that sets the period, with the version applied. The deadline stays a proposal until a member confirms it in stella.",
+    "name": "capability:matters.deadlines.create",
+    "title": "matters.deadlines.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "matters", "deadlines-list"],
+    "description": "List the matter's statutory deadlines, soonest first: each with its status (proposed, confirmed or dismissed), the computation, the provision it applies and where it came from (a quoted document passage or a lawyer's instruction). A confirmed deadline names the deadline task it was filed as.",
+    "name": "capability:matters.deadlines.list",
+    "title": "matters.deadlines.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "matters", "deadlines-preview"],
+    "description": "Count a statutory period from a trigger date under Czech or Slovak rules without recording anything: the trigger day is excluded and an end on a weekend or public holiday moves to the next working day. Returns the nominal end, the computed date, each non-working day it moved past and the counting rule's statutory basis. Record it on the matter with matters.deadlines.create.",
+    "name": "capability:matters.deadlines.preview",
+    "title": "matters.deadlines.preview"
+  },
+  {
     "access": "destructive",
     "command": ["capability", "matters", "delete"],
     "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",

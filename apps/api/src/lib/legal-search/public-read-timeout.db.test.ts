@@ -78,7 +78,7 @@ if (!databaseUrl || !runPostgresTests) {
       routes: mount(
         [
           routes({
-            "/law/statutes/search": { GET: readBudget },
+            "/law/statutes/search": { POST: readBudget },
             "/case/decisions/search": { POST: readBudget },
           }),
         ],
@@ -96,6 +96,7 @@ if (!databaseUrl || !runPostgresTests) {
         const response = await server.fetch(
           new Request(
             `http://localhost${STELLA_API_VERSION_PREFIX}/law/statutes/search?slow=true`,
+            { method: "POST" },
           ),
         );
         expect(response.status).toBe(503);
@@ -106,6 +107,7 @@ if (!databaseUrl || !runPostgresTests) {
         const normal = await server.fetch(
           new Request(
             `http://localhost${STELLA_API_VERSION_PREFIX}/law/statutes/search`,
+            { method: "POST" },
           ),
         );
         expect(normal.status).toBe(200);

@@ -10,7 +10,9 @@ import {
 import {
   courtNameTierSql,
   courtTierSqlFromMap,
+  decisionInstanceSql,
   flattenCourtWeightEntries,
+  NO_DECISION_INSTANCE_SQL,
 } from "@/api/lib/case-law/court-weights";
 
 // Snapshots pin the name renderers' SQL for the current seed. The full
@@ -20,12 +22,18 @@ test("the name rank SQL renders byte for byte as before", () => {
   const nameTier = courtNameTierSql({
     countryColumn: "d.country",
     courtColumn: "d.court",
+    instanceColumn: NO_DECISION_INSTANCE_SQL,
     map,
   });
+  const citingInstance = decisionInstanceSql("citing_d");
   const nameWeight = courtNameWeightSql(
-    "citing_d.court",
+    { courtColumn: "citing_d.court", instanceColumn: citingInstance },
     flattenCourtWeightEntries(map),
   );
+  // A tier reads no instance, so no instance-scoped branch is rendered; the
+  // weight reads the citing decision's.
+  expect(nameTier).not.toContain(" AND NULL = ");
+  expect(nameWeight).toContain(`AND ${citingInstance} = 'second' THEN 3`);
   expect(nameTier).toMatchSnapshot("tier");
   expect(nameWeight).toMatchSnapshot("weight");
 
@@ -47,6 +55,7 @@ test("the name rank SQL renders byte for byte as before", () => {
         countryColumn: "citing_d.country",
         courtColumn: "citing_d.court",
         courtIdColumn: "citing_d.court_id",
+        instanceColumn: citingInstance,
         entries: flattenCourtWeightEntries(map),
       }),
     ),

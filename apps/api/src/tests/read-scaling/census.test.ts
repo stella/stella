@@ -82,6 +82,7 @@ import { legalHoldScalingScenarios } from "./legal-holds";
 import { legislationMatterLinkScalingScenarios } from "./legislation-matter-links";
 import { exactIconScalingScenario } from "./link-icons";
 import { mailboxScalingScenario } from "./mailbox";
+import { matterDeadlineScalingScenarios } from "./matter-deadlines";
 import { matterVocabularyScalingScenario } from "./matter-vocabulary";
 import mcpLedger from "./mcp-scaling-ledger.json";
 import { mcpScalingScenarios } from "./mcp-scenarios";
@@ -120,6 +121,7 @@ import { structuredDocumentScalingScenario } from "./structured-document";
 import {
   apiScalingSurface,
   mcpScalingSurface,
+  methodMovedBaseEntries,
   parseScalingLedger,
   parseTypedScalingLedger,
   rehomedBaseEntries,
@@ -214,6 +216,7 @@ const measuredApiScenarios = [
   ...outboundActionScalingScenarios,
   ...legalHoldScalingScenarios,
   ...legislationMatterLinkScalingScenarios,
+  ...matterDeadlineScalingScenarios,
   dictationScalingScenario,
   desktopDictationModelsScalingScenario,
   desktopDictationCleanupModelsScalingScenario,
@@ -469,6 +472,13 @@ test("no public-read surface waits in an unmeasured ledger beyond its baseline",
       ledgerRel: PUBLIC_READ_BASELINE,
       repoRoot,
       parseLedger: parseIdList,
+      normalizeBaseEntries: ({ entries }) =>
+        methodMovedBaseEntries({
+          base: entries,
+          mounted: apiApp.routes.map(
+            ({ method, path: routePath }) => `${method} ${routePath}`,
+          ),
+        }),
       label: "public-read-unmeasured",
       remediation: "measure the public-read surface instead",
       args: ["--base", treeBaseRevision({ repoRoot })],
@@ -543,7 +553,10 @@ for (const { kind, surface, ledger, measured } of [
           normalizeBaseEntries: ({ entries }) =>
             withNewWriteRoutes({
               base: rehomedBaseEntries({
-                base: entries,
+                base: methodMovedBaseEntries({
+                  base: entries,
+                  mounted: [...surface.reads, ...surface.writes],
+                }),
                 reads: surface.reads,
                 writes: surface.writes,
               }),

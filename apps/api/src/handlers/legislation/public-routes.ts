@@ -388,7 +388,7 @@ const listStatuteSitemapStatutes = createSafeBoundedPublicHandler(
 export const publicLegislationRoute = routes(
   {
     "/statutes": { GET: listStatutes },
-    "/statutes/search": { GET: searchPublicStatutes },
+    "/statutes/search": { POST: searchPublicStatutes },
     "/statutes/shelf": { GET: readLegislationShelf },
     "/statutes/facets": { GET: readLegislationFacets },
     "/statutes/by-eli": { GET: readStatuteByEli },

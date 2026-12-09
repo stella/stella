@@ -627,11 +627,15 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/fetch-public-documents.test.ts",
   ],
   "ci-checks-rest/Test migration identity logic": [
+    "apps/api/src/lib/db/pending-contract-migrations/registry.ts",
     "scripts/check-migration-order.test.ts",
     "scripts/check-migration-order.ts",
+    "scripts/check-migration-safety.ts",
   ],
   "ci-checks-rest/Check migration identity against the base branch": [
+    "apps/api/src/lib/db/pending-contract-migrations/registry.ts",
     "scripts/check-migration-order.ts",
+    "scripts/check-migration-safety.ts",
   ],
   "ci-checks-rest/Test dead-columns reference matching": [
     "scripts/check-dead-columns.ts",

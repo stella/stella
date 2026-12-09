@@ -8784,14 +8784,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/contacts/list-query.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/contacts/person-details.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,

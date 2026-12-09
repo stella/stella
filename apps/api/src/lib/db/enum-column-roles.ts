@@ -625,6 +625,12 @@ export const ENUM_COLUMN_ROLES = {
   library_usage_items: {
     item_kind: ATTRIBUTE,
   },
+  matter_deadlines: {
+    holiday_coverage: ATTRIBUTE,
+    jurisdiction: ATTRIBUTE,
+    period_unit: ATTRIBUTE,
+    source_type: ATTRIBUTE,
+  },
   mcp_connectors: {
     auth_type: ATTRIBUTE,
   },

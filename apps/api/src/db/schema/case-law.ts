@@ -18,6 +18,10 @@ import {
   DECISION_REVIEW_SOURCES,
 } from "@stll/api-contract/case-law-reviews";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
+import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import {
   APPLIED_VERSION_BASES,
@@ -5275,6 +5279,10 @@ export const caseLawResearchAnswers = p.pgTable(
 // Case Law — Search index (global, no tenant column)
 // ---------------------------------------------------------------------------
 
+const COURT_WEIGHT_INSTANCE_SQL_VALUES = Object.values(DECISION_INSTANCE).map(
+  (instance) => sql.raw(`'${instance}'`),
+);
+
 export const caseLawCourtWeights = p.pgTable(
   "case_law_court_weights",
   {
@@ -5285,15 +5293,24 @@ export const caseLawCourtWeights = p.pgTable(
       .primaryKey(),
     country: p.varchar({ length: 3 }).notNull(),
     courtPattern: p.varchar("court_pattern", { length: 512 }).notNull(),
+    // The decision instance the row ranks; NULL ranks a matching court at
+    // any instance, stated or not.
+    instance: p.varchar({ length: 16 }).$type<DecisionInstance>(),
     tier: p.integer().notNull(),
     tierLabel: p.varchar("tier_label", { length: 64 }).notNull(),
     weight: p.doublePrecision().notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
+    // One row per pattern and instance, NULL (any instance) counted as one.
     p
-      .uniqueIndex("case_law_court_weights_country_pattern_idx")
-      .on(t.country, t.courtPattern),
+      .unique("case_law_court_weights_country_pattern_instance_key")
+      .on(t.country, t.courtPattern, t.instance)
+      .nullsNotDistinct(),
+    p.check(
+      "case_law_court_weights_instance_check",
+      sql`${t.instance} IS NULL OR ${t.instance} IN (${sql.join(COURT_WEIGHT_INSTANCE_SQL_VALUES, sql`, `)})`,
+    ),
     p.index("case_law_court_weights_country_idx").on(t.country),
     ...globalCaseLawPolicies(),
     ...caseLawAnalysisReaderPolicies(),

@@ -152,7 +152,7 @@ const PENDING_CONTRACT_MIGRATIONS_DIR =
 // Migrations at or before this timestamp were already immutable when the
 // uniqueness contract rule shipped. New history must sort after this cutoff;
 // do not extend it when adding migrations.
-const UNIQUE_CONTRACT_MIGRATION_CUTOFF = "20261027160600";
+export const UNIQUE_CONTRACT_MIGRATION_CUTOFF = "20261027160600";
 const PENDING_CONTRACT_SQL_FILES = new Set(
   PENDING_CONTRACT_MIGRATIONS.map(({ name }) => `${name}.sql`),
 );

@@ -1,11 +1,14 @@
+import { Result } from "better-result";
 import { and, count, eq, gt, ilike, or } from "drizzle-orm";
 
 import type { ContactType } from "@stll/api-contract";
+import { sha256Base64Url } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { contacts, workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -13,6 +16,7 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
   isUuidPaginationCursorPart,
+  type Page,
 } from "@/api/lib/pagination";
 import type {
   UnbackedProjectionKeys,
@@ -80,42 +84,44 @@ type ListContactsQuery = {
   type?: ContactType;
 };
 
-type DecodedCursor = {
-  displayName: string;
-  id: SafeId<"contact">;
-};
+/**
+ * A page boundary is the last listed contact's id and a digest of its display
+ * name. The list is ordered by display name, which can be 512 characters
+ * long, so the cursor does not carry the name: the read takes it from the row
+ * itself, and the digest proves the row still sorts where the page ended. A
+ * cursor stays a few dozen characters however long the names are.
+ */
+const NAME_DIGEST_CHARS = 22;
 
-export const CONTACT_DISPLAY_NAME_MAX_LENGTH = 512;
-const MAX_JSON_ESCAPE_LENGTH = 6;
-const UUID_LENGTH = 36;
-const JSON_TUPLE_OVERHEAD = 7;
+const nameDigest = (displayName: string): string =>
+  sha256Base64Url(displayName).slice(0, NAME_DIGEST_CHARS);
 
-// A control character or lone surrogate can occupy six ASCII bytes after
-// JSON escaping. Keep the request bound large enough for every cursor this
-// producer can emit from the varchar(512) display-name column.
-export const CONTACT_CURSOR_MAX_LENGTH = Math.ceil(
-  ((CONTACT_DISPLAY_NAME_MAX_LENGTH * MAX_JSON_ESCAPE_LENGTH +
-    UUID_LENGTH +
-    JSON_TUPLE_OVERHEAD) *
-    4) /
-    3,
+const NAME_DIGEST_PATTERN = new RegExp(
+  `^[A-Za-z0-9_-]{${NAME_DIGEST_CHARS}}$`,
+  "u",
 );
 
-const decodeCursor = (cursor: string): DecodedCursor | null => {
+const decodeCursor = (
+  cursor: string,
+): { id: SafeId<"contact">; nameDigest: string } | null => {
   const parts = decodePaginationCursor(cursor);
-  if (parts === null) {
-    return null;
-  }
-  const displayName = parts.at(0);
-  const id = parts.at(1);
-  if (typeof displayName !== "string" || !isUuidPaginationCursorPart(id)) {
-    return null;
-  }
-  return { displayName, id: brandPersistedContactId(id) };
+  const [id, digest] = parts?.length === 2 ? parts : [];
+  return isUuidPaginationCursorPart(id) &&
+    typeof digest === "string" &&
+    NAME_DIGEST_PATTERN.test(digest)
+    ? { id: brandPersistedContactId(id), nameDigest: digest }
+    : null;
 };
 
-const encodeCursor = (displayName: string, id: string): string =>
-  encodePaginationCursor([displayName, id]);
+const encodeCursor = (item: { id: string; displayName: string }): string =>
+  encodePaginationCursor([item.id, nameDigest(item.displayName)]);
+
+/**
+ * The cursor marks no place in the list: its boundary contact was deleted or
+ * renamed, or it was not issued by this listing.
+ */
+const CONTACT_CURSOR_BOUNDARY_GONE =
+  "This cursor no longer marks a place in the contact list. Load the list again from the first page.";
 
 // The exact `.select({...})` passed to the query below. Hoisted so the
 // selection and the derived `ContactListItem` type can never drift apart:
@@ -193,7 +199,7 @@ export const listContactsPage = async ({
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   query: ListContactsQuery;
-}) => {
+}): Promise<Result<Page<ContactListItem>, HandlerError<409> | SafeDbError>> => {
   const result = await safeDb(async (tx) => {
     const limit = normalizeTenantPageLimit(
       Math.min(
@@ -212,17 +218,35 @@ export const listContactsPage = async ({
     }
     if (query.cursor) {
       const decoded = decodeCursor(query.cursor);
-      if (decoded) {
-        const cursorCondition = or(
-          gt(contacts.displayName, decoded.displayName),
+      if (decoded === null) {
+        return { type: "boundary-gone" } as const;
+      }
+      const boundaryId = decoded.id;
+      const [boundary] = await tx
+        .select({ displayName: contacts.displayName })
+        .from(contacts)
+        .where(
           and(
-            eq(contacts.displayName, decoded.displayName),
-            gt(contacts.id, decoded.id),
+            eq(contacts.organizationId, organizationId),
+            eq(contacts.id, boundaryId),
           ),
-        );
-        if (cursorCondition) {
-          conditions.push(cursorCondition);
-        }
+        )
+        .limit(1);
+      if (
+        boundary === undefined ||
+        nameDigest(boundary.displayName) !== decoded.nameDigest
+      ) {
+        return { type: "boundary-gone" } as const;
+      }
+      const cursorCondition = or(
+        gt(contacts.displayName, boundary.displayName),
+        and(
+          eq(contacts.displayName, boundary.displayName),
+          gt(contacts.id, boundaryId),
+        ),
+      );
+      if (cursorCondition) {
+        conditions.push(cursorCondition);
       }
     }
 
@@ -232,11 +256,26 @@ export const listContactsPage = async ({
       .orderBy(contacts.displayName, contacts.id)
       .limit(limit + 1);
 
-    return createCursorPage({
-      rows,
-      limit,
-      cursorForItem: (item) => encodeCursor(item.displayName, item.id),
-    });
+    return {
+      type: "page",
+      page: createCursorPage({
+        rows,
+        limit,
+        cursorForItem: encodeCursor,
+      }),
+    } as const;
   });
-  return result;
+  if (Result.isError(result)) {
+    return Result.err(result.error);
+  }
+  return result.value.type === "page"
+    ? Result.ok(result.value.page)
+    : Result.err(
+        new HandlerError({
+          status: 409,
+          code: "invalid_cursor",
+          message: CONTACT_CURSOR_BOUNDARY_GONE,
+          hint: "Repeat the first call without `cursor`, then pass back the `nextCursor` it returns.",
+        }),
+      );
 };
