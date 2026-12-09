@@ -159,8 +159,8 @@ const seedSources = async (database: SeedHandle, { small }: ParentGroups) => {
 /**
  * Decisions with everything a replay reads: a stored payload key and text
  * shown. `created_at` grows with `n`, so a parent's walk order is `n`. The
- * synthetic references are no docket of any grammar, so the docket columns
- * builder keys them to no citation and no case file.
+ * docket columns builder keys each synthetic reference to its own lowercase
+ * text as the citation and, being no docket of any grammar, to no case file.
  */
 const seedDecisions = async (database: SeedHandle, parents: Parents) => {
   for (const { parents: range, from, to } of childRanges(parents)) {
@@ -171,7 +171,7 @@ const seedDecisions = async (database: SeedHandle, parents: Parents) => {
          docket_family_key, country, court, language,
          source_raw_s3_key, metadata, created_at, updated_at)
         SELECT md5('skew-decision-' || p || '-' || n)::uuid, ${parentUuid("5e00", "p")},
-          'skew-' || n, 'skew-' || p || '-' || n, NULL, NULL, 'CZE', 'Fixture court', 'cs',
+          'skew-' || n, 'skew-' || p || '-' || n, 'skew-' || p || '-' || n, NULL, 'CZE', 'Fixture court', 'cs',
           'case-law/raw/skew/' || p || '/' || n, '{}'::jsonb,
           ${FIXTURE_TIME} + n * interval '1 second',
           ${FIXTURE_TIME} + n * interval '1 second'

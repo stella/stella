@@ -220,19 +220,16 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
           touched: null,
         }),
       );
-      // A worker that launched read rows this transaction cannot count, so
-      // the run is refused; with none launched the leader read every row.
-      expect(outcome).toEqual(
-        (launched[0] ?? 0) > 0
-          ? {
-              refused: expect.stringMatching(
-                /^Another backend read relations of the measured run while it ran: [^ ]*\.work_meter_parallel \(\d+\)\./u,
-              ),
-              touched: null,
-            }
-          : { refused: null, touched: PARALLEL_ROWS },
-      );
+      // The scan has to have run in workers, or the refusal is not tested.
       expect(launched).toHaveLength(1);
+      expect(launched[0]).toBeGreaterThan(0);
+      // A worker read rows this transaction cannot count, so the run is refused.
+      expect(outcome).toEqual({
+        refused: expect.stringMatching(
+          /^Another backend read relations of the measured run while it ran: [^ ]*\.work_meter_parallel \(\d+\)\./u,
+        ),
+        touched: null,
+      });
     });
   });
 
