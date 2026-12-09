@@ -361,7 +361,8 @@ const receiverLevel = (
   if (
     variable === null ||
     variable.defs.length !== 1 ||
-    definition?.type !== "Parameter"
+    definition?.type !== "Parameter" ||
+    !isAstNode(definition.node)
   ) {
     return null;
   }
@@ -891,6 +892,9 @@ export default eslintCompatPlugin({
             );
           },
           CallExpression(node) {
+            if (!isAstNode(node)) {
+              return;
+            }
             const callee = unwrapExpression(node.callee);
             if (
               callee?.type !== "MemberExpression" ||
@@ -926,7 +930,7 @@ export default eslintCompatPlugin({
             report(node, needed, [table]);
           },
           TaggedTemplateExpression(node) {
-            if (!isSqlTag(ruleContext, node.tag)) {
+            if (!isAstNode(node) || !isSqlTag(ruleContext, node.tag)) {
               return;
             }
             const writes = sqlWrites(templateText(ruleContext, node));
