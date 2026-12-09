@@ -390,26 +390,15 @@ const pickWalkOf = (
   };
 };
 
-export const createPendingRowBackfill = (
-  config: PendingRowBackfill,
-  { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
-) => {
-  const { name, introducedBy, tableName, pending, reason, batchSize, walk } =
-    config;
-  const { watermark } = config;
-  const pickWalk =
-    config.batch === undefined ? pickWalkOf(config, config.walk) : null;
-  const batch =
-    pickWalk?.batch ?? config.batch ?? panic(`${name} has no batch`);
-  /** Where the runtime keeps this pass's cursor. */
-  const checkpointName =
-    pickWalk === null ? name : pendingRowWalkCheckpointName(name);
-  if ("ownPick" in walk && walk.ownPick !== name) {
-    panic(`${name} is not the own-pick walk ${walk.ownPick}`);
-  }
-  if (!SQL_NAME.test(name)) {
-    panic(`Backfill name ${name} is not a plain SQL literal`);
-  }
+/**
+ * The state rows a pending-row repair keeps beside its cursor: the pass it
+ * has open and the watermark recording when it was last seen complete.
+ */
+const pendingRowBackfillStates = ({
+  name,
+  pending,
+  watermark,
+}: Pick<PendingRowBackfill, "name" | "pending" | "watermark">) => {
   /** The row recording when the repair was last seen complete. */
   const watermarkName = `${name}-observed`;
   /** The row present while a pass has started and not yet walked to its end. */
@@ -514,6 +503,46 @@ export const createPendingRowBackfill = (
       ],
     );
   };
+  return {
+    watermarkName,
+    passName,
+    openPass,
+    closePass,
+    readWatermark,
+    owedSince,
+    recordWatermark,
+  };
+};
+
+export const createPendingRowBackfill = (
+  config: PendingRowBackfill,
+  { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
+) => {
+  const { name, introducedBy, tableName, pending, reason, batchSize, walk } =
+    config;
+  const { watermark } = config;
+  const pickWalk =
+    config.batch === undefined ? pickWalkOf(config, config.walk) : null;
+  const batch =
+    pickWalk?.batch ?? config.batch ?? panic(`${name} has no batch`);
+  /** Where the runtime keeps this pass's cursor. */
+  const checkpointName =
+    pickWalk === null ? name : pendingRowWalkCheckpointName(name);
+  if ("ownPick" in walk && walk.ownPick !== name) {
+    panic(`${name} is not the own-pick walk ${walk.ownPick}`);
+  }
+  if (!SQL_NAME.test(name)) {
+    panic(`Backfill name ${name} is not a plain SQL literal`);
+  }
+  const {
+    watermarkName,
+    passName,
+    openPass,
+    closePass,
+    readWatermark,
+    owedSince,
+    recordWatermark,
+  } = pendingRowBackfillStates(config);
   const resumable = {
     type: "pending",
     reason,
