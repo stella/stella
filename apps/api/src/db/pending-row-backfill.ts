@@ -151,15 +151,42 @@ export const createPendingRowBackfill = (
   const watermarkName = `${name}-observed`;
   /** The row present while a pass has started and not yet walked to its end. */
   const passName = `${name}-pass`;
+  /**
+   * Open the pass, or find the one a stopped run left open, and return when
+   * it opened: a resumed pass walks on from its cursor, so a row behind it
+   * that a writer left pending is owed from the first run's start, not the
+   * resume's.
+   */
   const openPass = async (
-    connection: Pick<OnlineMigrationConnection, "execute">,
-  ) => {
-    await connection.execute(
-      `INSERT INTO public.database_backfill_states (name, cursor, batch)
-       VALUES ($1, NULL, $2::text::jsonb)
-       ON CONFLICT (name) DO NOTHING`,
+    connection: Pick<OnlineMigrationConnection, "query">,
+  ): Promise<string> => {
+    const [row] = await connection.query(
+      `WITH opened AS (
+         INSERT INTO public.database_backfill_states (name, cursor, batch)
+         VALUES ($1, NULL, $2::text::jsonb)
+         ON CONFLICT (name) DO NOTHING
+         RETURNING updated_at
+       ), pass AS (
+         SELECT updated_at FROM opened
+         UNION ALL
+         SELECT updated_at FROM public.database_backfill_states WHERE name = $1
+       )
+       SELECT to_char(pass.updated_at AT TIME ZONE 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+         FROM pass`,
       [passName, JSON.stringify(initialBatchState(loadGateHealthConfig()))],
     );
+    if (!isRecord(row)) {
+      // The insert waited on another run's and found its row too new to
+      // read: passes run only under the migration's advisory lock.
+      return panic(
+        `Backfill ${name} found its pass opened by a concurrent run; run it under the migration lock`,
+      );
+    }
+    const at = row["at"];
+    return typeof at === "string" && TIMESTAMPTZ_TEXT.test(at)
+      ? at
+      : panic(`Backfill ${name} has an unreadable pass start`);
   };
   const closePass = async (
     connection: Pick<OnlineMigrationConnection, "execute">,
@@ -281,20 +308,12 @@ export const createPendingRowBackfill = (
       await recordWatermark(connection, null);
     },
     repair: async (connection) => {
-      // A row a writer leaves pending while the pass runs is owed from the
-      // pass's start, so the next run walks it.
-      const [started] =
-        watermark === undefined
-          ? []
-          : await connection.query("SELECT now()::text AS at");
-      const startedAt =
-        isRecord(started) && typeof started["at"] === "string"
-          ? started["at"]
-          : null;
       const owed = owedSince(await readWatermark(connection));
       // Durable before the first batch can stop: from here until the pass
-      // walks to its end, the repair reads pending.
-      await openPass(connection);
+      // walks to its end, the repair reads pending. A row a writer leaves
+      // pending while the pass runs is owed from the pass's start, so the
+      // next run walks it.
+      const startedAt = await openPass(connection);
       const runtime = createBackfillRuntime({
         name,
         tableName,
