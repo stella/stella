@@ -86,7 +86,6 @@
     "indexes-case-law-court-date-published-index": 230,
     "indexes-case-law-coverage-index": 130,
     "indexes-case-law-decision-identifiers-match-key-idx": 1496,
-    "indexes-case-law-decisions-citation-candidate-published-idx": 260,
     "indexes-case-law-decisions-citation-match-key-all-idx": 1502,
     "indexes-case-law-decisions-citation-match-key-published-idx": 1498,
     "indexes-case-law-decisions-country-date-published-idx": 240,

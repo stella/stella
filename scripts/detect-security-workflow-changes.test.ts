@@ -230,6 +230,8 @@ test("migration coverage includes schema, runtime and check inputs and excludes 
     "apps/api/src/db/shared-pool-timeouts.ts",
     "apps/api/src/db/adaptive-backfill.test.ts",
     "apps/api/src/lib/db/client.ts",
+    // The online index check reads which indexes a committed plan scans.
+    "apps/api/src/tests/query-plans/contracts.json",
     ".github/workflows/ci.yml",
     "scripts/detect-security-workflow-changes.sh",
     "scripts/rehearse-better-auth-constraint-retry.sh",
