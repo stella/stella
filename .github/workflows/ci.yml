@@ -1033,6 +1033,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           SUITE_DEPTH: ${{ steps.depth.outputs.suite_depth }}
           ARMED: ${{ steps.completed-depth.outputs.armed }}
+          HEAD_REPO_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
           HEAVY_ONLY: ${{ inputs.heavy_only }}
         run: bun scripts/ci-plan-scope.ts
 

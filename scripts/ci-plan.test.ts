@@ -55,6 +55,7 @@ import {
   computeChangedFileScope,
   DEFAULT_DETECTORS,
   OUTPUT_ORDER,
+  PRIVATE_IMAGE_OUTPUTS,
   type ScopeOutput,
 } from "./ci-plan-scope";
 import { prHeavyJobs } from "./ci-pr-jobs";
@@ -9085,6 +9086,89 @@ test("an armed pull request run requires every planned queue-only suite", () => 
         results: {},
         suiteResults: { "agent-sandbox-docker": "failure" },
         plannedOutputs: { heavy_proof: "true" },
+      },
+      exitCode: 1,
+    },
+  ]);
+});
+
+// The images a fork pull request's token cannot pull. The CI mirror is not
+// among them: each job falls back to the mirrored image's public source.
+const PRIVATE_IMAGE_REFERENCE =
+  /ghcr\.io\/(?:\$\{\{ github\.repository_owner \}\}|stella)\/(?!ci-mirror\/)/u;
+
+test("every job that pulls a private image is planned by a private-image output", () => {
+  const pulling = Object.entries(ciJobs).flatMap(([job, body]) =>
+    PRIVATE_IMAGE_REFERENCE.test(JSON.stringify(body)) ? [job] : [],
+  );
+  expect(pulling).toContain("migration-upgrade-rehearsal");
+  for (const job of pulling) {
+    const scope = jobScopes[job];
+    expect(
+      PRIVATE_IMAGE_OUTPUTS.some((output) => output === scope),
+      `${job} is planned by ${String(scope)}`,
+    ).toBe(true);
+    expect(jobIf(ciJobs[job]), job).toContain(
+      `needs.ci-plan.outputs.${scope ?? ""} == 'true'`,
+    );
+  }
+});
+
+test("an armed fork pull request passes without the private-image jobs; a same-repository one cannot skip them", () => {
+  const plannedFor = (headRepoFork: boolean) => ({
+    ...computeChangedFileScope(
+      {
+        changedFiles: ["apps/api/src/db/example.ts"],
+        comparisonBase: "base",
+        scopeUnknown: false,
+        eventName: "pull_request",
+        suiteDepth: "fast",
+        heavyOnly: false,
+        prTitle: "",
+        armed: true,
+        headRepoFork,
+      },
+      DEFAULT_DETECTORS,
+    ),
+    heavy_proof: "true",
+  });
+  const privateImageJobs = Object.entries(jobScopes).flatMap(([job, scope]) =>
+    PRIVATE_IMAGE_OUTPUTS.some((output) => output === scope) ? [job] : [],
+  );
+  expect(privateImageJobs).toContain("migration-upgrade-rehearsal");
+  const skipped = Object.fromEntries(
+    privateImageJobs.map((job) => [job, "skipped"]),
+  );
+  expectResultGates([
+    {
+      label: "an armed fork pull request leaves them to the merge queue",
+      options: {
+        event: EVENT.pullRequest,
+        results: skipped,
+        plannedOutputs: plannedFor(true),
+      },
+      exitCode: 0,
+    },
+    {
+      label: "an armed same-repository pull request requires them",
+      options: {
+        event: EVENT.pullRequest,
+        results: skipped,
+        plannedOutputs: plannedFor(false),
+      },
+      exitCode: 1,
+    },
+    {
+      label: "a merge group requires them",
+      options: { event: EVENT.mergeGroup, results: skipped },
+      exitCode: 1,
+    },
+    {
+      label: "a thin merge group requires them",
+      options: {
+        event: EVENT.mergeGroup,
+        results: skipped,
+        plannedOutputs: { queue_depth: "thin" },
       },
       exitCode: 1,
     },
