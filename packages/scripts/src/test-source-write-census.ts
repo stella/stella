@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -523,25 +524,20 @@ export const filesToInspect = (root: string) =>
       /\/(?:tests|__tests__|test-helpers|test-fixtures)\//u.test(file),
   );
 
-const WORK_KEYS = ["files", "bytes"] as const;
-const isCensusWork = (value: unknown): value is CensusWork =>
-  typeof value === "object" &&
-  value !== null &&
-  WORK_KEYS.every(
-    (key) =>
-      key in value &&
-      Number.isSafeInteger((value as Record<string, unknown>)[key]),
-  );
+const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const censusWorkLine = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.strictObject({ files: count, bytes: count }),
+);
 
 /** The work a census child reported on its last stdout line, if any. */
 export const reportedCensusWork = (stdout: string): CensusWork | undefined => {
-  const line = stdout.trimEnd().split("\n").at(-1) ?? "";
-  try {
-    const parsed: unknown = JSON.parse(line);
-    return isCensusWork(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  const parsed = v.safeParse(
+    censusWorkLine,
+    stdout.trimEnd().split("\n").at(-1) ?? "",
+  );
+  return parsed.success ? parsed.output : undefined;
 };
 
 type RunSourceWriteCensusOptions = { entrypoint?: string };
@@ -553,7 +549,9 @@ export const runSourceWriteCensus = ({
     encoding: "utf-8",
     maxBuffer: 1024 * 1024,
   });
-  const work = reportedCensusWork(child.stdout ?? "");
+  // A child that never started has no output to read.
+  const work =
+    child.error === undefined ? reportedCensusWork(child.stdout) : undefined;
   if (child.status !== 0) {
     return {
       issues: [
