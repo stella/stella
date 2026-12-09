@@ -656,6 +656,10 @@ export const ROLE_GRANT_STATEMENTS = [
     ON TABLE "corpus_index_projection_delete_tasks"
     TO stella_ingestion
   `,
+  // The change log: an owner-run trigger appends; the ingestion role reads
+  // and prunes it, and writes the routes' proved positions.
+  `GRANT SELECT, DELETE ON TABLE "corpus_change_log" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "corpus_generation_routes" TO stella_ingestion`,
   `
     GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_sitemap_country_generations"
     TO stella_ingestion

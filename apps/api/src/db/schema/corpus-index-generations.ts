@@ -1,5 +1,6 @@
 import { CORPUS_INDEX_ENROLLMENT_CONTRACTS } from "@/api/lib/legal-search/case-law-index-groups";
 import {
+  CORPUS_CHANGE_LOG_OPS,
   CORPUS_FAMILIES,
   CORPUS_INDEX_GENERATION_MAX_LENGTH,
   CORPUS_INDEX_GENERATION_STATUSES,
@@ -14,12 +15,15 @@ import {
 import { CORPUS_INDEX_ID_MAX_LENGTH } from "@/api/lib/legal-search/index-naming";
 
 import {
+  caseLawIngestionOnlyPolicies,
   globalCaseLawPolicies,
+  jsonb,
   p,
   publicLawReaderPolicies,
   pUuid,
   sql,
   timestamptz,
+  xid8,
 } from "./common";
 
 const sqlValues = (values: readonly string[]) =>
@@ -643,5 +647,124 @@ export const corpusIndexGenerationFlips = p.pgTable(
       withCheck: generationFlipsOwnerAccess,
     }),
     ...globalCaseLawPolicies(),
+  ],
+);
+
+const changeLogOwnerAccess = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.corpus_change_log'::regclass)`;
+
+/**
+ * One row per projection input change of a decision, appended only by the
+ * owner-run trigger on `case_law_decisions` in the writing transaction, with
+ * that transaction's id (migration `20261209105605_corpus_change_log`).
+ * Readers page by `xid` below `pg_snapshot_xmin(pg_current_snapshot())`,
+ * never by `seq`: an identity value is drawn before commit, so a slower
+ * transaction can commit a lower `seq` after a reader passed it. `seq` only
+ * orders the rows of one transaction. The prune deletes rows below the
+ * routes' proved horizon in bounded keyset pages.
+ */
+export const corpusChangeLog = p.pgTable(
+  "corpus_change_log",
+  {
+    seq: p.bigint({ mode: "number" }).generatedAlwaysAsIdentity(),
+    xid: xid8()
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
+    decisionId: p.uuid("decision_id").notNull(),
+    family: p.text({ enum: CORPUS_FAMILIES }).notNull(),
+    epoch: p.bigint({ mode: "number" }).notNull(),
+    op: p.text({ enum: CORPUS_CHANGE_LOG_OPS }).notNull(),
+  },
+  (t) => [
+    p.primaryKey({ name: "corpus_change_log_pkey", columns: [t.xid, t.seq] }),
+    p.check(
+      "corpus_change_log_family_values",
+      sql`${t.family} IN (${sqlValues(CORPUS_FAMILIES)})`,
+    ),
+    p.check(
+      "corpus_change_log_op_values",
+      sql`${t.op} IN (${sqlValues(CORPUS_CHANGE_LOG_OPS)})`,
+    ),
+    p.check("corpus_change_log_epoch_nonnegative", sql`${t.epoch} >= 0`),
+    // Row security is forced, so the owner-run trigger that appends needs a
+    // policy too; grants still decide what each other role may do.
+    p.pgPolicy("corpus_change_log_owner_access", {
+      for: "all",
+      to: "public",
+      using: changeLogOwnerAccess,
+      withCheck: changeLogOwnerAccess,
+    }),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/**
+ * How far each serving route of a generation has proved the change log.
+ * `provedXid` is exclusive: every change with a smaller xid is proved. A
+ * route is created with `provedXid` = `pg_snapshot_xmin` of the build's own
+ * snapshot, in the transaction that takes that snapshot, never 0. A tailer
+ * proves only below its snapshot's xmin, and xmin never decreases, so a new
+ * route's `provedXid` is at least every existing route's, which is at least
+ * the prune horizon: a concurrent prune deletes nothing a new route needs.
+ */
+export const corpusGenerationRoutes = p.pgTable(
+  "corpus_generation_routes",
+  {
+    family: p.text({ enum: CORPUS_FAMILIES }).notNull(),
+    generation: p
+      .varchar({ length: CORPUS_INDEX_GENERATION_MAX_LENGTH })
+      .notNull(),
+    route: p.text().notNull(),
+    snapshotVersion: p
+      .bigint("snapshot_version", { mode: "number" })
+      .notNull()
+      .default(0),
+    /** The highest batch sequence proved; null when none is. */
+    provedThrough: p.bigint("proved_through", { mode: "number" }),
+    /** Every change with a smaller xid is proved; null when none is. */
+    provedXid: xid8("proved_xid"),
+    /** Winning attempt by batch sequence, for retried batches only. */
+    winners: jsonb()
+      .$type<Record<string, number>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    timeline: p.bigint({ mode: "number" }).notNull().default(0),
+    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "corpus_generation_routes_pkey",
+      columns: [t.family, t.generation, t.route],
+    }),
+    p
+      .foreignKey({
+        name: "corpus_generation_routes_generation_fk",
+        columns: [t.family, t.generation],
+        foreignColumns: [
+          corpusIndexGenerations.family,
+          corpusIndexGenerations.generation,
+        ],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "corpus_generation_routes_family_values",
+      sql`${t.family} IN (${sqlValues(CORPUS_FAMILIES)})`,
+    ),
+    p.check(
+      "corpus_generation_routes_snapshot_version_nonnegative",
+      sql`${t.snapshotVersion} >= 0`,
+    ),
+    p.check(
+      "corpus_generation_routes_proved_through_nonnegative",
+      sql`${t.provedThrough} IS NULL OR ${t.provedThrough} >= 0`,
+    ),
+    p.check(
+      "corpus_generation_routes_timeline_nonnegative",
+      sql`${t.timeline} >= 0`,
+    ),
+    p.check(
+      "corpus_generation_routes_winners_object",
+      sql`jsonb_typeof(${t.winners}) = 'object'`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
   ],
 );

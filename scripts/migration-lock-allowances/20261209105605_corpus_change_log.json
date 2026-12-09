@@ -1,0 +1,5 @@
+{
+  "create-table-references": "corpus_generation_routes is new and empty, so its foreign key validates no existing row. It takes a SHARE ROW EXCLUSIVE lock on corpus_index_generations, which blocks no reader; the 1s lock_timeout bounds the wait and the lock is held only until this short, catalog-only migration commits.",
+  "row-level-security": "Row security is enabled and forced on both new empty tables before application code can write them.",
+  "create-policy": "Policies are catalog-only additions to the new empty tables and run under the migration's one-second lock timeout."
+}

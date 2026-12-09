@@ -415,6 +415,8 @@ export const ENUM_COLUMNS = {
     "time_billing_format",
     "type",
   ],
+  corpus_change_log: ["family", "op"],
+  corpus_generation_routes: ["family"],
   corpus_index_generation_flips: ["family"],
   corpus_index_generation_seeding_passes: ["family"],
   corpus_index_generations: ["family"],

@@ -35,6 +35,7 @@
     "chat.sweepCommandReceipts",
     "chat.sweepRunLogs",
     "corpusIndex.backfillJobDetail",
+    "corpusIndex.pruneChangeLog",
     "corpusIndex.sweepSupersededRevisions",
     "dataExports.maintain",
     "desktopEditSessions.expire",
