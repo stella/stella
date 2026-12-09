@@ -28,6 +28,11 @@ export default {
         reason: "Labels reservation writes in a recorded statement sequence.",
       },
       {
+        path: "apps/api/src/handlers/case-law/ingestion/corpus-upload-owner.postgres.test.ts",
+        reason:
+          "Reads which packs reservations name, to prove every stored pack has an owner, and ages their leases as the test's clock.",
+      },
+      {
         path: "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.postgres.test.ts",
         reason: "Seeds a reservation a publisher removal must erase.",
       },
