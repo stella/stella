@@ -50,9 +50,11 @@ export const fragmentLandsInHead = (
   if (resolution.type === "not-found") {
     return false;
   }
-  const lastAnchorId = resolution.anchorIds.at(-1);
-  const lastIndex = ast.blocks.findIndex(
-    ({ anchorId }) => anchorId === lastAnchorId,
+  // The range's last paragraph in document order, which need not be its
+  // highest number.
+  const rangeAnchors = new Set(resolution.anchorIds);
+  const lastIndex = ast.blocks.findLastIndex(({ anchorId }) =>
+    rangeAnchors.has(anchorId),
   );
   return ast.blocks.slice(lastIndex + 1).some((block) => {
     const number = courtParagraphNumber(block);

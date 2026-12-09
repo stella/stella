@@ -155,6 +155,12 @@ describe("block anchor landings across a reparse", () => {
     expect(fragmentLandsInHead(ast, "p-99")).toBeFalse();
     expect(fragmentLandsInHead(null, "p-13")).toBeFalse();
   });
+  test("a head numbered out of order defers a range whose last block ends it", () => {
+    const [p48, p49] = ast.blocks;
+    const reordered = { ...ast, blocks: [p49, p48] } satisfies DocumentAst;
+    expect(fragmentLandsInHead(reordered, "par=48-49")).toBeFalse();
+    expect(fragmentLandsInHead(reordered, "par=49")).toBeTrue();
+  });
   test("court paragraph fragments never ask for a redirect", () => {
     expect(fragmentBlockAnchor("par=48")).toBeUndefined();
     expect(fragmentBlockAnchor("#par=48-49")).toBeUndefined();
