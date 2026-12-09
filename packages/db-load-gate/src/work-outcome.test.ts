@@ -3,7 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { nextBackoff } from "./work-outcome";
+import { nextBackoff, retryDelayMs } from "./work-outcome";
 
 const now = new Date("2026-12-09T10:00:00Z");
 
@@ -23,22 +23,22 @@ test("backoffs double from the base, never shorter than it nor past the cap, the
       ({ baseMs, capExtraMs, backoffsBeforeQuarantine, quarantine }) => {
         const capMs = baseMs + capExtraMs;
         let previous = 0;
-        for (
-          let attempts = 1;
-          attempts <= backoffsBeforeQuarantine + 3;
-          attempts++
-        ) {
+        // Each failure feeds the count the last outcome returned back in,
+        // as a queue's durable state does.
+        let failuresBefore = 0;
+        while (failuresBefore < backoffsBeforeQuarantine + 3) {
           const outcome = nextBackoff({
             reason: "test",
-            attempts,
+            failuresBefore,
             baseMs,
             capMs,
             backoffsBeforeQuarantine,
             quarantine,
             now,
           });
-          expect(outcome.attempts).toBe(attempts);
-          if (attempts > backoffsBeforeQuarantine) {
+          expect(outcome.attempts).toBe(failuresBefore + 1);
+          failuresBefore = outcome.attempts;
+          if (outcome.attempts > backoffsBeforeQuarantine) {
             expect(outcome.type).toBe("quarantine");
             expect(outcome.retryNotBefore?.getTime() ?? null).toBe(
               quarantine === "timed" ? now.getTime() + capMs : null,
@@ -51,11 +51,14 @@ test("backoffs double from the base, never shorter than it nor past the cap, the
           // The first backoff is the base; each later one doubles the last,
           // until the cap holds it.
           expect(delay).toBe(
-            attempts === 1 ? baseMs : Math.min(2 * previous, capMs),
+            outcome.attempts === 1 ? baseMs : Math.min(2 * previous, capMs),
           );
           expect(delay).toBeGreaterThanOrEqual(baseMs);
           expect(delay).toBeLessThanOrEqual(capMs);
           expect(delay).toBeGreaterThanOrEqual(previous);
+          expect(delay).toBe(
+            retryDelayMs({ attempts: outcome.attempts, baseMs, capMs }),
+          );
           previous = delay;
         }
       },
@@ -63,10 +66,39 @@ test("backoffs double from the base, never shorter than it nor past the cap, the
   );
 });
 
+test("any number of failures in a row backs off exactly the cap, never past it", () => {
+  assertProperty(
+    "any number of failures in a row backs off exactly the cap, never past it",
+    fc.property(
+      fc.integer({ min: 1, max: 600_000 }),
+      fc.integer({ min: 0, max: 600_000_000 }),
+      fc.integer({ min: 64, max: Number.MAX_SAFE_INTEGER }),
+      (baseMs, capExtraMs, attempts) => {
+        const capMs = baseMs + capExtraMs;
+        expect(retryDelayMs({ attempts, baseMs, capMs })).toBe(capMs);
+      },
+    ),
+  );
+  // A count far past any doubling, still short of the quarantine.
+  const outcome = nextBackoff({
+    reason: "test",
+    failuresBefore: 1999,
+    baseMs: 30_000,
+    capMs: 1_800_000,
+    backoffsBeforeQuarantine: 5000,
+    quarantine: "timed",
+    now,
+  });
+  expect(outcome).toMatchObject({ type: "backoff", attempts: 2000 });
+  expect((outcome.retryNotBefore?.getTime() ?? 0) - now.getTime()).toBe(
+    1_800_000,
+  );
+});
+
 test("a failure count or bounds out of range are refused", () => {
   const valid = {
     reason: "test",
-    attempts: 1,
+    failuresBefore: 0,
     baseMs: 1000,
     capMs: 8000,
     backoffsBeforeQuarantine: 5,
@@ -74,8 +106,8 @@ test("a failure count or bounds out of range are refused", () => {
     now,
   };
   for (const invalid of [
-    { attempts: 0 },
-    { attempts: 1.5 },
+    { failuresBefore: -1 },
+    { failuresBefore: 1.5 },
     { baseMs: 0 },
     { capMs: 999 },
     { backoffsBeforeQuarantine: -1 },
@@ -83,6 +115,11 @@ test("a failure count or bounds out of range are refused", () => {
   ]) {
     expect(() => nextBackoff({ ...valid, ...invalid })).toThrow(
       "nextBackoff needs",
+    );
+  }
+  for (const attempts of [0, 1.5]) {
+    expect(() => retryDelayMs({ attempts, baseMs: 1000, capMs: 8000 })).toThrow(
+      "retryDelayMs needs",
     );
   }
   // The last valid instant cannot carry a backoff past it.

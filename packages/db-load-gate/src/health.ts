@@ -377,7 +377,7 @@ export const afterStatementTimeout = ({
   const now = options.clock();
   const failure = nextBackoff({
     reason: "statement_timeout",
-    attempts: state.minSizeTimeouts + 1,
+    failuresBefore: state.minSizeTimeouts,
     baseMs: config.holdBackoffMs,
     capMs: config.holdBackoffCapMs,
     backoffsBeforeQuarantine: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
