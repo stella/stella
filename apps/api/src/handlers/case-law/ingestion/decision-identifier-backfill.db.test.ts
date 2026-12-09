@@ -1208,7 +1208,9 @@ const usPassPhases = async (options: UsStepOptions) => {
   return phases;
 };
 
-const usCitationFixture = async (citing: string) => {
+const usCitationFixture = async (
+  citing: (typeof caseLawCitations.$inferInsert)["citingDecisionId"],
+) => {
   const citations = Array.from({ length: 2 }, () =>
     createSafeId<"caseLawCitation">(),
   ).toSorted();
@@ -1229,7 +1231,9 @@ const usCitationFixture = async (citing: string) => {
   return citations;
 };
 
-const citationTypes = async (citations: readonly string[]) =>
+const citationTypes = async (
+  citations: readonly (typeof caseLawCitations.$inferSelect)["id"][],
+) =>
   (
     await db
       .select({ type: caseLawCitations.identifierType })
