@@ -2663,7 +2663,7 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
 
 const CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261209045439_corpus_index_retire_cleanup",
+  "20261209055510_corpus_index_retire_cleanup",
   "migration.sql",
 );
 

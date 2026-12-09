@@ -58,7 +58,7 @@ export const corpusIndexGenerations = p.pgTable(
      * When the retired generation's projection history was found empty;
      * null on a retired generation is the cleanup it is still owed. Written
      * only by the bookkeeping purge page (migration
-     * 20261209045439_corpus_index_retire_cleanup).
+     * 20261209055510_corpus_index_retire_cleanup).
      */
     historyClearedAt: timestamptz("history_cleared_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
