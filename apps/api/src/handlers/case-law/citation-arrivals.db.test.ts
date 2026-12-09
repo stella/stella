@@ -60,7 +60,8 @@ import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-import { citationMatchKeyBatchSql } from "../../db/citation-identifier-match-key-backfill";
+import { CITATION_MATCH_KEY_WALK } from "../../db/citation-identifier-match-key-backfill";
+import { runPendingRowWalk } from "../../db/pending-row-backfill";
 
 /**
  * The arrival reopen reads citations by their stored match key, in one
@@ -442,34 +443,16 @@ const unkeyedRemain = async (): Promise<boolean> => {
   return isRecord(row) && row["remain"] === true;
 };
 
-type BackfillBatchRow = {
-  last_id: string | null;
-  picked: number;
-  keyed: number;
-};
-
-/** Run the online repair's batch statement until it picks nothing. */
-const runBackfill = async (batchSize: number): Promise<number> => {
-  let cursor: string | null = null;
-  let keyed = 0;
-  for (;;) {
-    // db-await-in-loop: the repair is a keyset walk, one batch after another
-    const { rows }: { rows: BackfillBatchRow[] } =
-      await client.query<BackfillBatchRow>(
-        citationMatchKeyBatchSql('public."case_law_citations"', {
-          after: cursor !== null,
-        }),
-        cursor === null ? [batchSize] : [batchSize, cursor],
-      );
-    const batch: BackfillBatchRow =
-      rows.at(0) ?? fail("the backfill batch returned no row");
-    if (batch.picked === 0 || batch.last_id === null) {
-      return keyed;
-    }
-    keyed += batch.keyed;
-    cursor = batch.last_id;
-  }
-};
+/** Run the online repair's walk to its end; the rows it keyed. */
+const runBackfill = async (batchSize: number): Promise<number> =>
+  await runPendingRowWalk({
+    tx: {
+      query: async (text, params = []) =>
+        (await client.query(text, [...params])).rows,
+    },
+    target: CITATION_MATCH_KEY_WALK,
+    size: batchSize,
+  });
 
 /** Every stored key, against `caseNumberMatchKey` of the row's own columns. */
 const expectEveryKeyFolded = async () => {
