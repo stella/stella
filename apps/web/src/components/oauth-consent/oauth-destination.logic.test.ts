@@ -7,6 +7,7 @@ const info = (redirectTargets: string[]): OAuthConsentInfo => ({
   client: { type: "verified_unbranded", name: "Example app" },
   redirectTargets,
   clientIdHost: null,
+  aiClientAccess: "allowed",
 });
 
 describe("OAuth destination classification", () => {

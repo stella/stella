@@ -1,6 +1,5 @@
 import { useTranslations } from "use-intl";
 
-import type { OrganizationAiClientAccessMode } from "@stll/api-contract/ai-client-access";
 import type { OrganizationRoleName } from "@stll/auth-model";
 import { isOrganizationManagementRole } from "@stll/permissions";
 import { Switch } from "@stll/ui/switch";
@@ -11,15 +10,14 @@ type MemberAiClientAccessCellProps = {
   memberId: string;
   memberName: string;
   role: OrganizationRoleName;
-  /** The organization's policy, read only by owners and admins. */
-  settings:
-    | { mode: OrganizationAiClientAccessMode; allowedMemberIds: string[] }
-    | undefined;
+  /** The members an owner or admin allowed; read only by them. */
+  settings: { allowedMemberIds: string[] } | undefined;
 };
 
 /**
- * Whether one member may connect AI assistants. Shown only while the
- * organization lets only the members it allows connect them.
+ * Whether one member may connect AI assistants once the organization lets
+ * only the members it allows connect them. Shown in both modes, so an owner
+ * or admin can allow members before limiting access.
  */
 export const MemberAiClientAccessCell = ({
   memberId,
@@ -30,7 +28,7 @@ export const MemberAiClientAccessCell = ({
   const t = useTranslations();
   const mutation = useUpdateMemberAiClientAccess(memberId);
 
-  if (settings === undefined || settings.mode !== "allowed_members") {
+  if (settings === undefined) {
     return null;
   }
 

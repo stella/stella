@@ -128,7 +128,7 @@ export const MembersPage = () => {
     if (aiClientSettings === undefined) {
       return <QueryViewFeedback view={aiClientView} />;
     }
-    return <AiClientPolicySection mode={aiClientSettings.mode} />;
+    return <AiClientPolicySection settings={aiClientSettings} />;
   })();
 
   return (

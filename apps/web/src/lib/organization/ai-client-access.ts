@@ -18,9 +18,11 @@ import {
 } from "@/lib/workspace-realtime";
 
 /**
- * Who may connect AI assistants (Claude, ChatGPT and any other app that is
- * not stella's own) to the organization's data: the policy and the members
- * an owner or admin allowed. Only owners and admins read or change it.
+ * Who may connect AI assistants (Claude, ChatGPT, Claude Code, Codex, the
+ * stella CLI and API keys; not stella's own apps) to the organization's
+ * data: the policy, the members an owner or admin allowed, and how many
+ * members limiting access would disconnect. Only owners and admins read or
+ * change it.
  */
 
 type AiClientAccessCaller = {

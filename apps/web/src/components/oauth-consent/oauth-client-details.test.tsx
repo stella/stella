@@ -23,6 +23,7 @@ describe("consent app details", () => {
               client: { type: "unverified", name: "Example connector" },
               redirectTargets: ["connector.example"],
               clientIdHost: "identity.example",
+              aiClientAccess: "allowed",
             }}
           />
         </IntlProvider>,
