@@ -17,6 +17,7 @@ import {
   API_INPUT_READERS,
   API_SECURITY_BOUNDARY_RULES,
   API_SHARD_SECONDS,
+  API_TEST_RUNNER_ENTRYPOINTS,
   buildImportGraph,
   selectApiTestImpact,
 } from "./api-test-impact";
@@ -1232,6 +1233,7 @@ test("every declared input reader is an API test input no other module of an API
       (file) => `apps/api/${file}`,
     ),
     "apps/api/src/tests/setup-env.ts",
+    ...API_TEST_RUNNER_ENTRYPOINTS,
   ]);
   // Every module the walk from the API tests visits, each analyzed once.
   const modules = new Set(graph.reaches.keys());
@@ -1244,7 +1246,8 @@ test("every declared input reader is an API test input no other module of an API
     expect(modules.has(reader), reader).toBe(true);
     // The folder the input covers, named in a string as a reader would.
     const folder = path.posix.basename(path.posix.dirname(input));
-    const named = new RegExp(`["'\`][^"'\`\\n]*${folder}(?![\\w.-])`, "u");
+    const escaped = folder.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
+    const named = new RegExp(`["'\`][^"'\`\\n]*${escaped}(?![\\w.-])`, "u");
     expect(
       [...modules].filter(
         (file) =>

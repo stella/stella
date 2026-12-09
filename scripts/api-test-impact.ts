@@ -26,7 +26,7 @@ const MODULE_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 // Test runner entrypoints whose transitive import closure must widen the full
 // API suite whenever a runner helper changes.
-const API_TEST_RUNNER_ENTRYPOINTS = [
+export const API_TEST_RUNNER_ENTRYPOINTS = [
   "apps/api/scripts/run-tests.ts",
   "apps/api/scripts/run-postgres-tests.ts",
   "apps/api/scripts/run-valkey-tests.ts",
@@ -992,7 +992,9 @@ export const selectApiTestImpact = ({
     }
     if (
       [...inputReaders].some(
-        (reader) => preloadClosure.has(reader) || runnerClosure.has(reader),
+        (reader) =>
+          preloadClosure.has(reader) ||
+          runnerEntries.some((entry) => graph.closure(entry).has(reader)),
       ) ||
       (graphFailurePolicy === "all" && graph.failed.size > 0) ||
       [...preloadClosure].some((file) => graph.failed.has(file)) ||
