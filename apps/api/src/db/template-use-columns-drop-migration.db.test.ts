@@ -14,7 +14,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 const MIGRATION_PATH = nodePath.resolve(
   import.meta.dir,
-  "../../drizzle/20261209074349_drop_template_use_columns/migration.sql",
+  "../../drizzle/20261209093649_drop_template_use_columns/migration.sql",
 );
 
 /** PGlite runs the file as one script; the breakpoints are the migrator's. */
