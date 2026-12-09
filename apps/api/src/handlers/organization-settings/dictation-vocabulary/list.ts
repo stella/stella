@@ -12,7 +12,10 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { dictationVocabularyTerms } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  searchQueryParamSchema,
+} from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import {
@@ -61,7 +64,11 @@ const PAGE_SIZE_MAX = 200;
 
 const querySchema = v.object({
   search: v.optional(
-    v.pipe(v.string(), v.trim(), v.maxLength(MAX_DICTATION_TERM_LENGTH)),
+    v.pipe(
+      searchQueryParamSchema,
+      v.maxLength(MAX_DICTATION_TERM_LENGTH),
+      v.trim(),
+    ),
   ),
   limit: v.optional(
     numberFromString(

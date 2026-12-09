@@ -28,13 +28,14 @@ import {
   selectPromulgatedOnlyVersion,
 } from "@/api/lib/legal-search/legislation-window-gap";
 import { legislationWorkIdentifierCondition } from "@/api/lib/legal-search/legislation-work-identifiers";
+import { workIdentifierParam } from "@/api/lib/legal-search/work-identifier-param";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
 
 export const readStatuteByEliQuerySchema = v.object({
-  eli: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  eli: workIdentifierParam,
   language: v.optional(v.pipe(v.string(), v.minLength(2), v.maxLength(8))),
   asOf: v.optional(apiDateSchema),
 });

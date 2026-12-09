@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { numberFromString } from "@stll/api-contract/http-input";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
@@ -22,13 +21,16 @@ import {
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 
-const publicStatuteSearchQuerySchema = v.strictObject({
+/**
+ * The search arrives as a body: its corpus cursor alone may run to
+ * `CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH` characters and its text to the
+ * shared search bound, more than a query string carries through the edge.
+ */
+const publicStatuteSearchBodySchema = v.strictObject({
   ...v.omit(searchLegislationBodySchema, ["jurisdiction", "limit"]).entries,
   country: tPublicLawCountry,
   limit: v.optional(
-    numberFromString(
-      paginationLimitSchema(LIMITS.publicStatuteSearchPageSizeMax),
-    ),
+    paginationLimitSchema(LIMITS.publicStatuteSearchPageSizeMax),
   ),
 });
 
@@ -41,10 +43,14 @@ export const createPublicStatuteSearch = (search = searchLegislationHandler) =>
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },
       cache: { kind: "none" },
-      query: publicStatuteSearchQuerySchema,
+      aggregateMutation: {
+        type: "independent",
+        reason: "Searches the public statute corpus; writes nothing.",
+      },
+      body: publicStatuteSearchBodySchema,
       response: searchLegislationResponseSchema,
     },
-    async function* ({ query: { country, ...query } }) {
+    async function* ({ body: { country, ...query } }) {
       const countryRead = readPublicLawCountry(country, {
         domain: "legislation",
         admitted: PUBLIC_LEGISLATION_COUNTRIES,
