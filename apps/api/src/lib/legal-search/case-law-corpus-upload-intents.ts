@@ -31,6 +31,25 @@ const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
 const CLEANUP_RETRY_UNIT_MS = 60 * 1000;
 const CORPUS_UPLOAD_INTENT_LEASE_MS = 5 * 60 * 1000;
 
+/**
+ * How long before its reservations' lease a transfer stops. A request the
+ * client gave up on can still be applied by the store; the margin lets it
+ * land or fail before cleanup may take those reservations over.
+ */
+export const CORPUS_UPLOAD_TRANSFER_MARGIN_MS = 60 * 1000;
+
+/**
+ * Release reservations whose transfer may still be running: cleanup takes
+ * them once their lease ends, when no transfer they covered can still land
+ * (it stops `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before). Cleanup that ran
+ * sooner could delete nothing yet and drop the only record of a write that
+ * lands after it. A lapsed lease is due at once.
+ */
+const RELEASE_AT_LEASE_END = {
+  status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+  nextCleanupAt: sql`${caseLawCorpusUploadIntents.leaseExpiresAt}`,
+};
+
 type CorpusUploadKeys = Pick<
   WriteCorpusResult,
   "astKey" | "sectionsKey" | "textKey"
@@ -132,6 +151,8 @@ export type ReserveCaseLawCorpusUploadIntentResult =
       intentId: SafeId<"caseLawCorpusUploadIntent">;
       type: "reserved";
       written: WriteCorpusResult;
+      /** Its transfer must be over `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before this. */
+      leaseExpiresAt: Date;
     }
   | { type: "busy" }
   | { type: "redacted" };
@@ -255,6 +276,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
             type: "reserved",
             written: (byDecision.get(decisionId) ?? panic("Reservation lost"))
               .written,
+            leaseExpiresAt,
           });
         }
 
@@ -309,6 +331,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               intentId: row.id,
               type: "reserved",
               written: reservation.written,
+              leaseExpiresAt,
             });
             continue;
           }
@@ -372,6 +395,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               type: "reserved",
               written: (byDecision.get(decisionId) ?? panic("Reservation lost"))
                 .written,
+              leaseExpiresAt,
             });
           }
         }
@@ -616,7 +640,8 @@ export type CancelledCaseLawCorpusUploadIntent = CorpusUploadKeys & {
 /**
  * Must run in redaction's decision-row `FOR UPDATE` transaction. It retains
  * the exact keys until an immediate delete or the durable sweeper confirms
- * deletion, so a late or abandoned PUT remains owned by erasure.
+ * deletion, so a late or abandoned PUT remains owned by erasure: the sweeper
+ * confirms only once the cancelled transfer can no longer land.
  */
 export const cancelCaseLawCorpusUploadIntents = async ({
   decisionId,
@@ -625,10 +650,7 @@ export const cancelCaseLawCorpusUploadIntents = async ({
   decisionId: SafeId<"caseLawDecision">;
   tx: Transaction;
 }): Promise<CancelledCaseLawCorpusUploadIntent[]> => {
-  const write = replayWrite(caseLawCorpusUploadIntents, {
-    status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-    nextCleanupAt: new Date(),
-  });
+  const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
   return await tx
     .update(caseLawCorpusUploadIntents)
     .set(write.set)
@@ -655,7 +677,8 @@ export const cancelCaseLawCorpusUploadIntents = async ({
 /**
  * Mark the reservations of a failed batch for durable cleanup. One statement
  * for the batch: a pack that landed without its rows leaves every one of its
- * contributing decisions in the same state.
+ * contributing decisions in the same state. A failed or abandoned transfer
+ * may still land, so cleanup waits for the lease.
  */
 export const enqueueCaseLawCorpusUploadIntentCleanups = async ({
   intentIds,
@@ -668,10 +691,7 @@ export const enqueueCaseLawCorpusUploadIntentCleanups = async ({
     return;
   }
   await scopedDb(async (tx) => {
-    const write = replayWrite(caseLawCorpusUploadIntents, {
-      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-      nextCleanupAt: new Date(),
-    });
+    const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
     await tx
       .update(caseLawCorpusUploadIntents)
       .set(write.set)
@@ -693,7 +713,9 @@ export const enqueueCaseLawCorpusUploadIntentCleanups = async ({
 /**
  * Remove cancelled intents only after their exact-key deletes succeeded. The
  * caller passes the intents whose objects are gone, so an intent whose delete
- * failed keeps its row and stays a retry target.
+ * failed keeps its row and stays a retry target. So does one whose transfer
+ * may still land (`RELEASE_AT_LEASE_END`): cleanup deletes its keys again once
+ * nothing can write them.
  */
 export const completeCaseLawCorpusUploadIntentCleanups = async ({
   intentIds,
@@ -715,9 +737,75 @@ export const completeCaseLawCorpusUploadIntentCleanups = async ({
             caseLawCorpusUploadIntents.status,
             CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
           ),
+          lte(caseLawCorpusUploadIntents.nextCleanupAt, new Date()),
         ),
       );
   });
+};
+
+/**
+ * Release every active reservation of these decisions for cleanup, under the
+ * caller's lock on their rows. A transfer may still be writing for one of
+ * them, so cleanup waits for its lease.
+ */
+export const releaseActiveCaseLawCorpusUploadIntentsTx = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: Transaction;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}): Promise<void> => {
+  if (decisionIds.length === 0) {
+    return;
+  }
+  const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
+  // audit: skip — storage bookkeeping inside the caller's audited redaction
+  // repair; it changes when cleanup runs, not any user-visible state.
+  await tx
+    .update(caseLawCorpusUploadIntents)
+    .set(write.set)
+    .where(
+      and(
+        write.setWhere,
+        inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+        ),
+      ),
+    );
+};
+
+/**
+ * Make cleanup own keys a decision row already stored, due at once: nothing
+ * is writing them, they are the row's own.
+ */
+export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
+  tx,
+  stored,
+}: {
+  tx: Transaction;
+  stored: readonly (CorpusUploadKeys & {
+    decisionId: SafeId<"caseLawDecision">;
+  })[];
+}): Promise<void> => {
+  if (stored.length === 0) {
+    return;
+  }
+  const now = new Date();
+  // audit: skip — storage bookkeeping inside the caller's audited redaction
+  // repair: it records keys for cleanup to delete, nothing user-visible.
+  await tx.insert(caseLawCorpusUploadIntents).values(
+    stored.map(({ decisionId, textKey, sectionsKey, astKey }) => ({
+      decisionId,
+      textS3Key: textKey,
+      normalizedS3Key: sectionsKey,
+      astS3Key: astKey,
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+      leaseExpiresAt: now,
+      nextCleanupAt: now,
+    })),
+  );
 };
 
 export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>
