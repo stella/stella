@@ -142,6 +142,92 @@ const countAnchors = (inlines: readonly Inline[]): number => {
   return count;
 };
 
+// ── Note calls ──────────────────────────────────────────
+
+/**
+ * The walk links a note call to a placeholder, numbered per call, because
+ * a note's anchor is only known once the note itself has been walked.
+ */
+const NOTE_CALL_HREF = "#stll-note-call-";
+/** Where the pre-pass marks a call element with its number. */
+const NOTE_CALL_ATTRIBUTE = "data-stll-note-call";
+
+/** A copy of `node` added to `target`, adjoining text merged as the walk merges it. */
+const appendInline = (target: Inline[], node: Inline) => {
+  if (node.type === "text") {
+    appendTextInline(target, node.text, node.anonymized === true);
+  } else {
+    target.push(node);
+  }
+};
+
+/** Placeholder call links resolved to their note, or unwrapped to their words. */
+const resolveNoteCalls = (
+  inlines: readonly Inline[],
+  hrefOf: (call: string) => string | undefined,
+): Inline[] => {
+  const result: Inline[] = [];
+  for (const node of inlines) {
+    if (!hasInlineChildren(node)) {
+      appendInline(result, node);
+      continue;
+    }
+    const children = resolveNoteCalls(node.children, hrefOf);
+    if (node.type !== "link" || !node.href.startsWith(NOTE_CALL_HREF)) {
+      result.push({ ...node, children });
+      continue;
+    }
+    const href = hrefOf(node.href.slice(NOTE_CALL_HREF.length));
+    if (href === undefined) {
+      for (const child of children) {
+        appendInline(result, child);
+      }
+    } else {
+      result.push({ type: "link", href, children });
+    }
+  }
+  return result;
+};
+
+/** Applies `transform` to each block's inlines, a table's cells' included. */
+const mapBlockInlines = (
+  blocks: readonly Block[],
+  transform: (inlines: Inline[]) => Inline[],
+) => {
+  for (const block of blocks) {
+    if (block.type === "table") {
+      for (const cell of block.rows.flat()) {
+        cell.inlines = transform(cell.inlines);
+      }
+    } else if ("inlines" in block) {
+      block.inlines = transform(block.inlines);
+    }
+  }
+};
+
+/** A marked call's placeholder href, read from the mark a run's copies keep. */
+const noteCallHref = (element: Element): string | undefined => {
+  const call = element.attribs[NOTE_CALL_ATTRIBUTE];
+  return call === undefined ? undefined : `${NOTE_CALL_HREF}${call}`;
+};
+
+/**
+ * Points each placeholder call at its note's anchor. A call whose note kept
+ * no block has no anchor to point at and keeps its words only.
+ */
+const linkNoteCalls = (
+  blocks: readonly Block[],
+  calls: ReadonlyMap<string, Element>,
+  anchors: ReadonlyMap<Element, string>,
+) => {
+  const hrefOf = (call: string): string | undefined => {
+    const note = calls.get(call);
+    const noteId = note === undefined ? undefined : anchors.get(note);
+    return noteId === undefined ? undefined : `#${encodeURIComponent(noteId)}`;
+  };
+  mapBlockInlines(blocks, (inlines) => resolveNoteCalls(inlines, hrefOf));
+};
+
 // ── Builder ─────────────────────────────────────────────
 
 type Frame = {
@@ -401,17 +487,23 @@ export const createUnitBuilder = ({
       }
       push(block);
     },
-    /** Blocks emitted until `endNote` are one footnote. */
-    beginNote: (label: string) => {
+    /**
+     * Blocks emitted until `endNote` are one footnote, anchored at its id;
+     * `endNote` tells whether it kept a block, and so has that anchor.
+     */
+    beginNote: (label: string): string => {
       noteNumber += 1;
       note = { label, noteId: `${prefix}-fn${noteNumber}`, blocks: 0 };
+      return note.noteId;
     },
-    endNote: () => {
-      if (note !== null && note.blocks > 0) {
-        counts.notes += 1;
-      }
+    endNote: (): boolean => {
+      const kept = note !== null && note.blocks > 0;
+      counts.notes += kept ? 1 : 0;
       note = null;
+      return kept;
     },
+    /** The blocks emitted so far. */
+    blocks: (): Block[] => units.flatMap((unit) => unit.blocks),
     finish: (): {
       units: TextUnit[];
       pageAnchors: number;
@@ -461,6 +553,139 @@ export type BodyVocabulary = {
   /** Inside a footnote, the element that only links back to its callout. */
   readonly backlink: (element: Element) => boolean;
   readonly pageAnchor: (element: Element) => PageAnchor | undefined;
+  /**
+   * A printed call to a note: the id it links to, or only its printed mark.
+   * Absent, calls stay plain text.
+   */
+  readonly noteCall?: (element: Element) => NoteCall | null;
+  /** The ids a note can be linked to by. Absent, only its own `id`. */
+  readonly noteIds?: (element: Element) => readonly string[];
+};
+
+/** How a printed note call names its note. */
+export type NoteCall =
+  | { readonly kind: "target"; readonly id: string }
+  | { readonly kind: "mark"; readonly mark: string };
+
+/** A printed note mark as written, without spacing or enclosing brackets. */
+const noteMarkOf = (printed: string): string =>
+  printed
+    .replace(/\s+/gu, "")
+    .replace(/^\[(.+)\]$/u, "$1")
+    .replace(/^\((.+)\)$/u, "$1");
+
+/**
+ * Marks every note call below `root` that names exactly one note, and
+ * returns each mark's note. A call by id needs one note with that id; a
+ * call by its printed mark needs one note with that mark in its opinion,
+ * or, when its opinion has none, in the whole document. Calls inside notes
+ * and calls that fit no note or several stay plain text: a call is never
+ * linked by guess.
+ */
+const markNoteCalls = (
+  root: ParentNode,
+  vocabulary: BodyVocabulary,
+): ReadonlyMap<string, Element> => {
+  const targets = new Map<string, Element>();
+  const elements: Element[] = [];
+  const collect = (parent: ParentNode) => {
+    for (const child of parent.children) {
+      if (isTag(child)) {
+        if (Object.hasOwn(child.attribs, NOTE_CALL_ATTRIBUTE)) {
+          // A publisher's own attribute of the same name is not a call.
+          const { [NOTE_CALL_ATTRIBUTE]: _forged, ...attribs } = child.attribs;
+          child.attribs = attribs;
+        }
+        elements.push(child);
+        collect(child);
+      }
+    }
+  };
+  collect(root);
+  const { noteCall } = vocabulary;
+  if (noteCall === undefined) {
+    return targets;
+  }
+  const notes = new Set<Element>();
+  const byId = new Map<string, Element[]>();
+  const byScopeMark = new Map<ParentNode, Map<string, Element[]>>();
+  const byMark = new Map<string, Element[]>();
+  const add = <K>(map: Map<K, Element[]>, key: K, note: Element) => {
+    const list = map.get(key);
+    if (list === undefined) {
+      map.set(key, [note]);
+    } else if (!list.includes(note)) {
+      list.push(note);
+    }
+  };
+  const scopeOf = (element: Element): ParentNode => {
+    let parent = element.parent;
+    while (parent !== null && parent !== root && isTag(parent)) {
+      if (vocabulary.opinion(parent) !== null) {
+        return parent;
+      }
+      parent = parent.parent;
+    }
+    return root;
+  };
+  const insideNote = (element: Element): boolean => {
+    let parent = element.parent;
+    while (parent !== null && parent !== root && isTag(parent)) {
+      if (notes.has(parent)) {
+        return true;
+      }
+      parent = parent.parent;
+    }
+    return false;
+  };
+  for (const element of elements) {
+    const footnote = vocabulary.footnote(element);
+    if (footnote === null || vocabulary.excluded?.(element) === true) {
+      continue;
+    }
+    notes.add(element);
+    const ids =
+      vocabulary.noteIds?.(element) ??
+      (element.attribs["id"] === undefined ? [] : [element.attribs["id"]]);
+    for (const id of ids) {
+      add(byId, id, element);
+    }
+    const mark = noteMarkOf(footnote.label);
+    if (mark !== "") {
+      const scope = scopeOf(element);
+      const marks = byScopeMark.get(scope) ?? new Map<string, Element[]>();
+      byScopeMark.set(scope, marks);
+      add(marks, mark, element);
+      add(byMark, mark, element);
+    }
+  }
+  const noteFor = (call: NoteCall, element: Element): Element | undefined => {
+    if (call.kind === "target") {
+      const found = byId.get(call.id);
+      return found?.length === 1 ? found[0] : undefined;
+    }
+    const mark = noteMarkOf(call.mark);
+    if (mark === "") {
+      return undefined;
+    }
+    const found =
+      byScopeMark.get(scopeOf(element))?.get(mark) ?? byMark.get(mark);
+    return found?.length === 1 ? found[0] : undefined;
+  };
+  for (const element of elements) {
+    const call = noteCall(element);
+    if (call === null || notes.has(element) || insideNote(element)) {
+      continue;
+    }
+    const note = noteFor(call, element);
+    if (note === undefined) {
+      continue;
+    }
+    const number = String(targets.size + 1);
+    element.attribs[NOTE_CALL_ATTRIBUTE] = number;
+    targets.set(number, note);
+  }
+  return targets;
 };
 
 /** An element's name without its namespace prefix, lower-cased. */
@@ -850,10 +1075,15 @@ export const walkBody = ({
   readonly builder: UnitBuilder;
 }): { readonly unknownConstructs: Record<string, number> } => {
   const unknownConstructs = new Map<string, number>();
+  const noteCalls = markNoteCalls(root, vocabulary);
+  /** Each walked note that kept a block, by its element. */
+  const noteAnchors = new Map<Element, string>();
   const inlineOptions = {
     // Publisher links are provenance, not Stella links: their words stay.
     sanitizeHref: () => undefined,
     pageAnchor: vocabulary.pageAnchor,
+    // Read from the mark, which a run's copied elements keep.
+    noteCall: noteCallHref,
   };
   const containsBlock = new WeakMap<Element, boolean>();
 
@@ -986,9 +1216,11 @@ export const walkBody = ({
   };
 
   const walkNote = (element: Element, label: string, inherited: DraftRole) => {
-    builder.beginNote(label);
+    const noteId = builder.beginNote(label);
     walkContainer(element, inherited, vocabulary.backlink);
-    builder.endNote();
+    if (builder.endNote()) {
+      noteAnchors.set(element, noteId);
+    }
   };
 
   const walkTable = createTableWalker({
@@ -1046,5 +1278,6 @@ export const walkBody = ({
   };
 
   walkContainer(root, "body");
+  linkNoteCalls(builder.blocks(), noteCalls, noteAnchors);
   return { unknownConstructs: Object.fromEntries(unknownConstructs) };
 };

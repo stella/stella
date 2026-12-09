@@ -158,6 +158,19 @@ const HARVARD_VOCABULARY: BodyVocabulary = {
   },
   backlink: isNoteBacklink,
   pageAnchor,
+  noteCall: (element) => {
+    const name = element.name.toLowerCase();
+    if (name === "footnotemark") {
+      return { kind: "mark", mark: courtListenerNodeText(element) };
+    }
+    const href = name === "a" ? attribute(element, "href") : undefined;
+    return href !== undefined &&
+      href.length > 1 &&
+      href.startsWith("#") &&
+      hasClass(element, "footnote")
+      ? { kind: "target", id: href.slice(1) }
+      : null;
+  },
 };
 
 /**

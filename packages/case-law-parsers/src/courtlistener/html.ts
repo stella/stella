@@ -37,6 +37,7 @@ import {
   createUnitBuilder,
   type DraftRole,
   graphicsIn,
+  type NoteCall,
   type PageAnchor,
   sourceTextOf,
   walkBody,
@@ -443,7 +444,45 @@ const vocabularyFor = (
   // Removed from the tree before the walk.
   backlink: () => false,
   pageAnchor,
+  noteCall,
+  noteIds,
 });
+
+/**
+ * A call to a note: an in-document link or a note reference names its
+ * note's id; a bare note mark names only its printed mark.
+ */
+const noteCall = (element: Element): NoteCall | null => {
+  const name = nameOf(element);
+  if (name === "footnotemark") {
+    return { kind: "mark", mark: courtListenerNodeText(element) };
+  }
+  let target: string | undefined;
+  if (name === "footnotereference") {
+    target = attribute(element, "anchoridref");
+  } else if (name === "a" && !hasClass(element, "page-label")) {
+    target = /^#(.+)$/u.exec(attribute(element, "href") ?? "")?.[1];
+  }
+  return target === undefined ? null : { kind: "target", id: target };
+};
+
+/** A note is linked to by its own id or a raised mark's id inside it. */
+const noteIds = (note: Element): readonly string[] => {
+  const ids: string[] = [];
+  const visit = (element: Element) => {
+    const id = attribute(element, "id");
+    if (id !== undefined && (element === note || nameOf(element) === "sup")) {
+      ids.push(id);
+    }
+    for (const child of element.children) {
+      if (isTag(child)) {
+        visit(child);
+      }
+    }
+  };
+  visit(note);
+  return ids;
+};
 
 /**
  * Whether the markup marks every note as one. Lawbox prints its notes as

@@ -169,6 +169,11 @@ export type WalkInlinesOptions = {
    */
   pageAnchor?: (element: Element) => InlinePageAnchor | undefined;
   /**
+   * Read an element as a call to a note in the same document: the href
+   * returned becomes an in-document link around the element's words.
+   */
+  noteCall?: (element: Element) => string | undefined;
+  /**
    * Read `<sup>` as a superscript inline. Off, its text is unwrapped onto
    * the baseline as before; a publisher whose markup states superscripts
    * the reader should show opts in.
@@ -231,6 +236,15 @@ export const walkInlines = (
 
       const $child = $(child);
       const childAnon = anonymized || $child.hasClass(ANONYMIZED_CLASS);
+
+      const noteHref = options.noteCall?.(child);
+      if (noteHref !== undefined) {
+        const children = walk($child, childAnon);
+        if (children.length > 0) {
+          inlines.push({ type: "link", href: noteHref, children });
+        }
+        return;
+      }
 
       if (tag === "br") {
         inlines.push({ type: "line-break" });
