@@ -68,6 +68,7 @@ export const fakeReaderAdapters = {
     provisionPartTextUnavailable: (provisionLabel) =>
       `Text of ${provisionLabel} is not available`,
     provisionEffectiveFrom: (date) => `in force since ${date}`,
+    openWithQuote: (label, quote) => `${label}: “${quote}”`,
     formatValidityDate: (date) => date,
     provisionActText: ({ statuteTitle }) => statuteTitle,
     formatLabelList: (labels) => labels.join(", "),

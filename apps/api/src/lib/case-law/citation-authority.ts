@@ -80,6 +80,7 @@ import {
 } from "@/api/lib/case-law/decision-work";
 import { loadLocalCourtWeights } from "@/api/lib/case-law/local-case-law-config";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
+import { tryLockCaseLawKey } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { setCorpusBackfillStatementTimeout } from "@/api/lib/legal-search/backfill-statement-timeout";
 import { logger } from "@/api/lib/observability/logger";
@@ -493,11 +494,13 @@ const tryAdvanceCitationAuthoritySweep = async (
   tx: CitationAuthorityTx,
   { courtWeightEntries, intervalMs, limit }: CitationAuthoritySweepBatchOptions,
 ): Promise<CitationAuthoritySweepStep | null> => {
-  const lockResult: unknown = await tx.execute(
-    sql`SELECT pg_try_advisory_xact_lock(hashtext('case_law'), hashtext('citation_authority_recompute')) AS locked`,
-  );
-  const lockRow = executedRows(lockResult).at(0);
-  if (!isRecord(lockRow) || lockRow["locked"] !== true) {
+  if (
+    !(await tryLockCaseLawKey({
+      tx,
+      namespace: "citationAuthority",
+      key: "sweep",
+    }))
+  ) {
     return null;
   }
   const position = await readSweepPosition(tx, intervalMs);

@@ -1255,6 +1255,7 @@
         "undoShortcut": "Võta esiletõstu või kommentaari muudatus tagasi",
         "visibilityRestored": "Jagamine taastatud"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Selle dokumendi teksti on pärast nende loomist uuendatud: märgitud lõike ei õnnestunud selles uuesti leida või esinevad need nüüd mitmes kohas. Neid tekstis ei kuvata.",
         "summary": "{count, plural, one {# esiletõst või kommentaar ei vasta enam tekstile} other {# esiletõstu ja kommentaari ei vasta enam tekstile}}"

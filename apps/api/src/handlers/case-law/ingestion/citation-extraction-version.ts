@@ -1,4 +1,9 @@
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import { panic } from "better-result";
+
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/handlers/case-law/ingestion/citation-mode";
 
 /**
  * The version of the derivation a decision's stored outgoing citations came
@@ -24,7 +29,18 @@ export const writeRewritesCitations = ({
 }: {
   country: string;
   incomingCarriesDocument: boolean;
-}): boolean => incomingCarriesDocument && !readsUsReporterCitations(country);
+}): boolean => {
+  const mode = citationModeOf(country);
+  switch (mode) {
+    case CITATION_MODE.ANNOTATION_ONLY:
+      return false;
+    case CITATION_MODE.GRAPH:
+      return incomingCarriesDocument;
+    default:
+      mode satisfies never;
+      return panic("Unhandled citation mode");
+  }
+};
 
 /** The version a write records: none when it leaves the graph as it is. */
 export const citationExtractionVersionOf = (

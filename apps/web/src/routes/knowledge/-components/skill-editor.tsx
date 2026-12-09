@@ -1320,14 +1320,16 @@ function SkillFileTree({
         }
         return undefined;
       }}
-      renderName={(node) => {
+      renderName={(node) => (
+        <TruncatedText className="whitespace-pre">{node.name}</TruncatedText>
+      )}
+      renderRenameField={(node) => {
         if (node.kind === "folder" && renamingFolderPath === node.id) {
           return (
             <InlineRenameInput
               onBlur={onCancelFolderRename}
               onCancel={onCancelFolderRename}
               onValueChange={setRenameValue}
-              onClick={(event) => event.stopPropagation()}
               onCommit={() => onSubmitFolderRename(node.id, renameValue)}
               value={renameValue}
             />
@@ -1344,15 +1346,12 @@ function SkillFileTree({
               onBlur={onCancelRename}
               onCancel={onCancelRename}
               onValueChange={setRenameValue}
-              onClick={(event) => event.stopPropagation()}
               onCommit={() => onSubmitRename(resource.path, renameValue)}
               value={renameValue}
             />
           );
         }
-        return (
-          <TruncatedText className="whitespace-pre">{node.name}</TruncatedText>
-        );
+        return null;
       }}
       selectedId={selectedId}
     />

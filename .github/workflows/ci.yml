@@ -957,7 +957,7 @@ jobs:
 
       - name: Login to GitHub Container Registry for image resolution
         id: registry
-        if: steps.registry-tooling.outcome == 'success' && github.event.pull_request.head.repo.fork != true && github.token != ''
+        if: steps.completed-depth.outputs.run_required != 'false' && steps.registry-tooling.outcome == 'success' && github.event.pull_request.head.repo.fork != true && github.token != ''
         continue-on-error: true
         timeout-minutes: 2
         uses: ./.workflow-tooling/.github/actions/docker-login

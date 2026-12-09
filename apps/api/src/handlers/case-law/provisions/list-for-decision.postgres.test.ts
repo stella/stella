@@ -55,6 +55,7 @@ if (!databaseUrl || !runPostgresTests) {
             sql`, `,
           );
           if (mode === "grant") {
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- restores the reader's migrated provision link status columns after the revoke above
             await ownerDb.execute(sql`GRANT SELECT (${selection}) ON TABLE ${sql.identifier(relation)}
               TO stella_public_law_reader`);
           } else {

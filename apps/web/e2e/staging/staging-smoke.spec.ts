@@ -226,12 +226,12 @@ test.describe("public hydration", () => {
         page.locator('[role="gridcell"][aria-current="date"]'),
       ).toHaveAttribute("data-date", expectedToday);
       await page.keyboard.press("Escape");
-      const customRangeButton = page.getByRole("button", {
+      const customRangeChoice = page.getByRole("checkbox", {
         name: /custom range|vlastní rozsah/iu,
       });
-      await expect(customRangeButton).toBeVisible();
+      await expect(customRangeChoice).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(customRangeButton).toBeHidden();
+      await expect(customRangeChoice).toBeHidden();
       await policy.assertClean();
       await firstDecision.click();
       await expect(page).toHaveURL(/\/law\/[a-z]{2,3}\/cases\//u);

@@ -1561,8 +1561,8 @@ test("the real changed-file step preserves paths and fails closed on git failure
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  // Five planner processes; two build the repository's service graph cold.
-}, 30_000);
+  // Five planner processes; two build the repository's service graph cold (plus nightly strace overhead).
+}, 90_000);
 
 // A desktop Rust job runs the crate source check by path, so a change to
 // that script or anything it imports has to select the job.

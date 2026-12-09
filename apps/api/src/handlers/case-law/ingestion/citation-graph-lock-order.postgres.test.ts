@@ -217,6 +217,7 @@ if (!databaseUrl || !enabled) {
           }
           // db-await-in-loop: schema fixture grants are ordered before use
           await db.execute(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the grants the migrated catalog holds for the role into the test schema
             sql`GRANT ${sql.raw(row["privileges"])} ON ${schema}.${sql.identifier(row["name"])} TO ${sql.identifier(stellaIngestion.name)}`,
           );
         }
