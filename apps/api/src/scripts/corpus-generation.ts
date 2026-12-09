@@ -14,6 +14,7 @@ import { panic, Result, TaggedError } from "better-result";
  *   bun run src/scripts/corpus-generation.ts projection-quarantine --family case_law --generation case_law_v11
  *   bun run src/scripts/corpus-generation.ts requeue-stalled-cleanup --family case_law --generation case_law_v11 [--dry-run | --apply]
  *   bun run src/scripts/corpus-generation.ts route-mode --family case_law --generation case_law_v11 --jurisdiction USA --mode erase-only [--actor <id> --reason <text> --apply]
+ *   bun run src/scripts/corpus-generation.ts stale-held --family case_law --generation case_law_v11 --jurisdiction USA
  *
  * `serve` runs the guarded flip (`corpus-index-generation-flip.ts`), the one
  * owner of the decision: phase 1 reads the engine and walks the parity
@@ -105,11 +106,20 @@ import { panic, Result, TaggedError } from "better-result";
  * asked for; `--apply` sets it under the activation and exclusive projection
  * fences with its receipt and a system audit run. No projection state is
  * written either way.
+ *
+ * `stale-held` only reads: how many decisions of one jurisdiction a case-law
+ * generation holds an upsert copy of that is older than the decision's
+ * projection epoch (`readCorpusIndexStaleHeldCopiesTx`), exact up to its cap.
+ * It probes every decision of the jurisdiction the generation holds.
  */
 import { eq } from "drizzle-orm";
 import { type FileHandle, open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
+import {
+  CASE_LAW_JURISDICTIONS,
+  isCaseLawJurisdiction,
+} from "@stll/api-contract/case-law-jurisdictions";
 import {
   BackfillLockWaitError,
   type BackfillWaitRecord,
@@ -193,6 +203,7 @@ import {
 import {
   type CorpusIndexRouteModeRefusedError,
   readCorpusIndexGenerationRouteModesTx,
+  readCorpusIndexStaleHeldCopiesTx,
   setCorpusIndexRouteModeTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { CURRENT_CORPUS_PROJECTION_DERIVATION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
@@ -342,9 +353,14 @@ Commands:
                          it holds until an erasure removes them and adds
                          nothing new; upsert is the default. Writes no
                          projection state.
+  stale-held             Count the decisions of one jurisdiction a case-law
+                         generation holds an older copy of than the decision
+                         (exact up to a cap). Probes every decision of the
+                         jurisdiction the generation holds. Reads only.
 
 Options (register, serve, parity, seed, prove, retire, wake-deferred,
-         projection-quarantine, requeue-stalled-cleanup, route-mode):
+         projection-quarantine, requeue-stalled-cleanup, route-mode,
+         stale-held):
   --family <family>      ${CORPUS_FAMILIES.join(" | ")}
   --generation <name>    A generation declared in code, e.g. case_law_v7.
 
@@ -357,8 +373,10 @@ Options (serve, retire, route-mode):
   --actor <id>           Who makes the change, for its receipt; required with --apply.
   --reason <text>        Why (the go it rests on), for its receipt; required with --apply.
 
-Options (route-mode):
+Options (route-mode, stale-held):
   --jurisdiction <code>  A declared case-law jurisdiction, e.g. USA.
+
+Options (route-mode):
   --mode <mode>          ${CORPUS_INDEX_ROUTE_MODES.join(" | ")}
 
 Options (retire):
@@ -601,7 +619,8 @@ type CorpusGenerationCommand =
       routeMode: CorpusIndexRouteMode;
       mode: Mode;
       receipt: { actor: string; reason: string } | null;
-    };
+    }
+  | { type: "stale-held"; target: DeclaredTarget; jurisdiction: string };
 
 type GenerationRow = Pick<
   typeof corpusIndexGenerations.$inferSelect,
@@ -649,6 +668,7 @@ const COMMAND_NAMES = [
   "projection-quarantine",
   "requeue-stalled-cleanup",
   "route-mode",
+  "stale-held",
 ] as const;
 
 const usageError = (message: string) =>
@@ -733,11 +753,15 @@ const singleCommandOptionRefusal = (
   if (name !== "retire" && values["defer-cleanup"] === true) {
     return "--defer-cleanup belongs to retire.";
   }
+  if (name !== "route-mode" && values.mode !== undefined) {
+    return "--mode belongs to route-mode.";
+  }
   if (
     name !== "route-mode" &&
-    (values.jurisdiction !== undefined || values.mode !== undefined)
+    name !== "stale-held" &&
+    values.jurisdiction !== undefined
   ) {
-    return "--jurisdiction and --mode belong to route-mode.";
+    return "--jurisdiction belongs to route-mode and stale-held.";
   }
   return name !== "wake-deferred" && values["results-out"] !== undefined
     ? "--results-out belongs to wake-deferred."
@@ -747,6 +771,11 @@ const singleCommandOptionRefusal = (
 /** Commands that take serve's receipt (--actor, --reason) and nothing else of serve's. */
 const RECEIPT_ONLY_COMMANDS: ReadonlySet<(typeof COMMAND_NAMES)[number]> =
   new Set(["retire", "route-mode"]);
+
+/** Commands that only read, so take no --apply or --dry-run. */
+const READ_ONLY_COMMANDS: ReadonlySet<(typeof COMMAND_NAMES)[number]> = new Set(
+  ["parity", "projection-quarantine", "stale-held"],
+);
 
 /** Why the options do not fit the named command, or null when they do. */
 const commandOptionRefusal = (
@@ -798,7 +827,7 @@ const commandOptionRefusal = (
     return "--replacing, --actor, --reason, --max-proof-age-hours and --accept-proof-age-hours belong to serve (--actor and --reason also to retire and route-mode).";
   }
   if (
-    (name === "parity" || name === "projection-quarantine") &&
+    READ_ONLY_COMMANDS.has(name) &&
     (values.apply === true || values["dry-run"] === true)
   ) {
     return `${name} only reads; it takes no --apply or --dry-run.`;
@@ -1059,7 +1088,7 @@ const parseCorpusGenerationCommand = (
   );
   if (name === undefined) {
     return usageError(
-      "Name exactly one command: status, register, serve, parity, seed, prove, retire, wake-deferred, projection-quarantine, requeue-stalled-cleanup or route-mode.",
+      "Name exactly one command: status, register, serve, parity, seed, prove, retire, wake-deferred, projection-quarantine, requeue-stalled-cleanup, route-mode or stale-held.",
     );
   }
   if (values.apply === true && values["dry-run"] === true) {
@@ -1184,10 +1213,29 @@ const parseCorpusGenerationCommand = (
       });
     case "route-mode":
       return parseRouteModeCommand(target.value, mode, values);
+    case "stale-held":
+      return parseStaleHeldCommand(target.value, values);
     default:
       name satisfies never;
       return panic(`Unhandled command: ${String(name)}`);
   }
+};
+
+/** `stale-held`: one declared jurisdiction of a case-law generation. */
+const parseStaleHeldCommand = (
+  target: DeclaredTarget,
+  values: CommandValues,
+): Result<CorpusGenerationCommand, CorpusGenerationUsageError> => {
+  if (target.family !== "case_law") {
+    return usageError("stale-held reads case-law routes only.");
+  }
+  const jurisdiction = values.jurisdiction?.toUpperCase();
+  if (jurisdiction === undefined || !isCaseLawJurisdiction(jurisdiction)) {
+    return usageError(
+      `stale-held needs --jurisdiction, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
+    );
+  }
+  return Result.ok({ type: "stale-held", target, jurisdiction });
 };
 
 const parseRouteModeCommand = (
@@ -3491,6 +3539,36 @@ const runRouteMode = async (
   return Result.ok();
 };
 
+/** `stale-held`: the count, read once; writes nothing. */
+const runStaleHeld = async (
+  { withDatabase, write }: CommandContext,
+  {
+    target,
+    jurisdiction,
+  }: Extract<CorpusGenerationCommand, { type: "stale-held" }>,
+): Promise<Result<void, CorpusGenerationRefusal>> => {
+  const read = await withDatabase(
+    ACCESS.read,
+    async (rootDb) =>
+      await withAggregateTransaction(
+        rootDb,
+        async (tx) =>
+          await readCorpusIndexStaleHeldCopiesTx(tx, {
+            generation: target.generation,
+            jurisdiction,
+          }),
+      ),
+  );
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
+  const { count, bound } = read.value;
+  write(
+    `stale-held ${target.family}/${target.generation} ${jurisdiction}: count=${String(count)} bound=${bound}`,
+  );
+  return Result.ok();
+};
+
 type RunCorpusGenerationOptions = {
   args: readonly string[];
   withDatabase?: WithCorpusDatabase;
@@ -3570,6 +3648,8 @@ export const runCorpusGenerationCommand = async ({
         return await runRequeueStalledCleanup(context, command.value);
       case "route-mode":
         return await runRouteMode(context, command.value);
+      case "stale-held":
+        return await runStaleHeld(context, command.value);
       default:
         command.value satisfies never;
         return panic(`Unhandled command: ${String(command.value)}`);

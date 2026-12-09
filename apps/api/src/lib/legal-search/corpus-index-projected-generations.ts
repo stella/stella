@@ -612,8 +612,11 @@ export const CORPUS_INDEX_STALE_HELD_COUNT_CAP = 10_000;
  * is a content change the generation keeps serving the earlier copy of, until
  * an erasure removes it. `at_least` when the count stopped at its cap.
  *
- * It walks the generation's upsert states, not only the jurisdiction's, so it
- * costs the generation's size: an operator read, not a recurring one.
+ * It probes every decision of the jurisdiction the generation holds, walking
+ * the generation's upsert states rather than only the jurisdiction's, so it
+ * costs the generation's size: it is for operators
+ * (`corpus-generation stale-held`), never for a schedule. Writers count the
+ * copies they leave stale as they go (`corpus_index.stale_held_copy`).
  */
 export const readCorpusIndexStaleHeldCopiesTx = async (
   tx: Pick<Transaction, "select">,

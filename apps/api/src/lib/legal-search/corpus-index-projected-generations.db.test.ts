@@ -6,7 +6,7 @@
  * past `refuseWholeCorpusGenerationUpsertsTx`.
  */
 import { panic } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -47,6 +47,7 @@ import {
   lockCaseLawProjectabilitySourcesTx,
   projectCaseLawDecisionsTx,
 } from "@/api/lib/legal-search/corpus-projectability-write";
+import { logger } from "@/api/lib/observability/logger";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -177,10 +178,60 @@ const stateOf = async (generation: string, n: number) =>
     ({ entityId }) => entityId === decisionId(n),
   );
 
+/** A canonical content change, as its writer advances it. */
+const changeContent = async (n: number, hash: string) =>
+  await inTx(async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ contentHash: hash.repeat(64) })
+      .where(eq(caseLawDecisions.id, decisionId(n)));
+    await advanceCorpusProjectionDesiredStateTx(tx, {
+      family: "case_law",
+      entityId: decisionId(n),
+    });
+  });
+
+/** The stale-held events `work` logs, in order. */
+const staleHeldEvents = async (work: () => Promise<unknown>) => {
+  const info = spyOn(logger, "info");
+  try {
+    await work();
+    return info.mock.calls.flatMap(([event, fields]) =>
+      event === "corpus_index.stale_held_copy" ? [fields] : [],
+    );
+  } finally {
+    info.mockRestore();
+  }
+};
+
+/**
+ * The generations each held-copy probe of a row asks for, while `capture`
+ * is on: the one statement that reads only a state's generation and desired
+ * epoch.
+ */
+const probed: string[][] = [];
+let capture = false;
+const HELD_COPY_PROBE =
+  /^select "generation", "desired_epoch" from "corpus_index_projection_states"/u;
+
 // timeout: builds the PGlite schema from every migration.
 beforeAll(async () => {
   client = await createTestPglite();
-  db = drizzle({ client });
+  db = drizzle({
+    client,
+    logger: {
+      logQuery: (query, params) => {
+        if (capture && HELD_COPY_PROBE.test(query)) {
+          probed.push(
+            params.filter(
+              (param): param is string =>
+                typeof param === "string" && param.startsWith("case_law_v"),
+            ),
+          );
+        }
+      },
+    },
+  });
 }, 120_000);
 
 beforeEach(async () => {
@@ -462,17 +513,12 @@ test("a content change keeps the copy an erase-only generation holds, and the st
     );
   expect(await staleHeld()).toEqual({ count: 0, bound: "exact" });
 
-  // A canonical content change, as its writer advances it.
-  await inTx(async (tx) => {
-    await tx
-      .update(caseLawDecisions)
-      .set({ contentHash: "c".repeat(64) })
-      .where(eq(caseLawDecisions.id, decisionId(1)));
-    await advanceCorpusProjectionDesiredStateTx(tx, {
-      family: "case_law",
-      entityId: decisionId(1),
-    });
-  });
+  // A canonical content change, as its writer advances it: one copy left
+  // stale, counted once for the writer call.
+  const events = await staleHeldEvents(async () => await changeContent(1, "c"));
+  expect(events).toEqual([
+    { generation: WHOLE, jurisdiction: "USA", count: 1 },
+  ]);
 
   // Not erased early, and not refreshed: the earlier copy stays served.
   expect(await stateOf(WHOLE, 1)).toEqual(held);
@@ -481,6 +527,51 @@ test("a content change keeps the copy an erase-only generation holds, and the st
   expect(after.action).toBe("upsert");
   expect(after.epoch).toBeGreaterThan(before?.epoch ?? 0n);
   expect(await staleHeld()).toEqual({ count: 1, bound: "exact" });
+
+  // A replay of the unchanged row moves no epoch, so it counts nothing.
+  expect(
+    await staleHeldEvents(async () => {
+      await inTx(async (tx) => {
+        await project(tx, 1);
+      });
+    }),
+  ).toEqual([]);
+
+  // A USA decision the whole generation never held, changed: nothing held.
+  await writeDecision(2, "USA");
+  expect(await stateOf(WHOLE, 2)).toBeUndefined();
+  expect(
+    await staleHeldEvents(async () => await changeContent(2, "d")),
+  ).toEqual([]);
+
+  // A Czech decision the whole generation takes: refreshed, not held.
+  await writeDecision(3, "CZE");
+  expect(
+    await staleHeldEvents(async () => await changeContent(3, "e")),
+  ).toEqual([]);
+  expect((await stateOf(WHOLE, 3))?.epoch).toBe(2n);
+});
+
+test("a row whose jurisdiction has no erase-only route probes no held copy", async () => {
+  await register(WHOLE, "serving");
+  await setModeOk(WHOLE, "USA", "erase-only");
+  await writeDecision(1, "USA");
+  await writeDecision(2, "CZE");
+
+  const probes = async (n: number) => {
+    probed.length = 0;
+    capture = true;
+    try {
+      await changeContent(n, "f");
+    } finally {
+      capture = false;
+    }
+    return [...probed];
+  };
+  // The USA row: one probe, for the erase-only route's copy.
+  expect(await probes(1)).toEqual([[WHOLE]]);
+  // The Czech row: the generation covers it and takes it, so nothing probed.
+  expect(await probes(2)).toEqual([]);
 });
 
 test("a bulk load is refused while a whole generation upserts its jurisdiction", async () => {

@@ -65,6 +65,7 @@ import {
   createCorpusFlipFixture,
   flipRouteOf,
 } from "@/api/tests/helpers/corpus-flip-fixture";
+import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -1580,8 +1581,125 @@ describe("route-mode", () => {
     });
     expect(elsewhere.code).toBe(1);
     expect(elsewhere.err).toContain(
-      "--jurisdiction and --mode belong to route-mode.",
+      "--jurisdiction belongs to route-mode and stale-held.",
     );
+    const modeElsewhere = await run({
+      args: caseLaw(
+        "stale-held",
+        "case_law_v11",
+        "--jurisdiction",
+        "USA",
+        "--mode",
+        "upsert",
+      ),
+    });
+    expect(modeElsewhere.code).toBe(1);
+    expect(modeElsewhere.err).toContain("--mode belongs to route-mode.");
     expect(await modeRows()).toEqual([]);
+  });
+
+  test("stale-held counts the copies a generation holds behind their decision, and only reads", async () => {
+    const SOURCE_ID = toSafeId<"caseLawSource">(
+      "0198e331-e578-7000-8000-000000000701",
+    );
+    const decisionId = (n: number) =>
+      toSafeId<"caseLawDecision">(
+        `0198e331-e578-7000-8000-${String(800 + n).padStart(12, "0")}`,
+      );
+    await db.insert(corpusIndexGenerations).values({
+      family: "case_law",
+      generation: "case_law_v11",
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS.case_law_v11,
+      ),
+      status: "serving",
+    });
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
+      );
+      await tx.insert(caseLawSources).values({
+        id: SOURCE_ID,
+        adapterKey: "stale-held",
+        name: "Stale held",
+      });
+      // Three USA decisions and a Czech one, each at projection epoch 2.
+      await tx.insert(caseLawDecisions).values(
+        [1, 2, 3, 4].map((n) => ({
+          id: decisionId(n),
+          sourceId: SOURCE_ID,
+          ...(n === 4
+            ? {
+                caseNumber: "4 As 1/2020",
+                court: "Nejvyšší správní soud",
+                country: "CZE",
+                language: "cs",
+              }
+            : {
+                caseNumber: `No. ${String(n)}-1392`,
+                court: "Supreme Court of the United States",
+                courtId: "scotus",
+                country: "USA",
+                language: "en",
+              }),
+          contentHash: "a".repeat(64),
+          projectionEpoch: 2n,
+        })),
+      );
+      // Held at epoch 1 (behind): decisions 1 and 4; current: decision 2.
+      // Decision 3 has no copy in the generation.
+      await tx.insert(corpusIndexProjectionStates).values(
+        [1, 2, 4].map((n) => ({
+          family: "case_law" as const,
+          generation: "case_law_v11",
+          entityId: decisionId(n),
+          desiredAction: "upsert" as const,
+          desiredEpoch: n === 2 ? 2n : 1n,
+          desiredFingerprint: "b".repeat(64),
+          desiredIndexId: n === 4 ? "case_law_v11_cs_sk" : "case_law_v11_usa",
+        })),
+      );
+    });
+    const stateCount = async () =>
+      (await db.select().from(corpusIndexProjectionStates)).length;
+
+    const usa = await run({
+      args: caseLaw("stale-held", "case_law_v11", "--jurisdiction", "usa"),
+    });
+    expect(usa.code).toBe(0);
+    expect(usa.out).toContain(
+      "stale-held case_law/case_law_v11 USA: count=1 bound=exact",
+    );
+    const cze = await run({
+      args: caseLaw("stale-held", "case_law_v11", "--jurisdiction", "CZE"),
+    });
+    expect(cze.out).toContain("CZE: count=1 bound=exact");
+    expect(await stateCount()).toBe(3);
+
+    const applied = await run({
+      args: caseLaw(
+        "stale-held",
+        "case_law_v11",
+        "--jurisdiction",
+        "USA",
+        "--apply",
+      ),
+    });
+    expect(applied.code).toBe(1);
+    expect(applied.err).toContain(
+      "stale-held only reads; it takes no --apply or --dry-run.",
+    );
+    const undeclared = await run({
+      args: caseLaw("stale-held", "case_law_v11", "--jurisdiction", "XYZ"),
+    });
+    expect(undeclared.code).toBe(1);
+    expect(undeclared.err).toContain("stale-held needs --jurisdiction");
+
+    await db.execute(
+      sql.raw(
+        'TRUNCATE TABLE "corpus_index_projection_states", "case_law_decisions", "case_law_sources" CASCADE',
+      ),
+    );
   });
 });
