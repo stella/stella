@@ -1,4 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { API } from "tsrs/async";
 import { serverFS } from "tsrs/fs";
@@ -42,8 +44,14 @@ export const reconcileRemovalPr = async ({
   return existing.number;
 };
 
-class WaiverPublishError extends TaggedError("WaiverPublishError")<{
+/**
+ * Its message is always authored here, never a response: a failure signal may
+ * print it. `status` is the HTTP status of a failed GitHub request, 0 when no
+ * response arrived.
+ */
+export class WaiverPublishError extends TaggedError("WaiverPublishError")<{
   message: string;
+  status?: number;
 }> {}
 
 type WaiverPublishFailure = {
@@ -139,27 +147,74 @@ export const validateRemovalModules = async (
 };
 
 const root = path.resolve(import.meta.dir, "..");
+/** Flags with which `gh api` sends a request body. */
+const BODY_FLAGS = new Set(["--input", "-f", "-F", "--field", "--raw-field"]);
+
+/**
+ * The method and endpoint shape of a `gh api` call, for a public log: the
+ * repository, numbers and query are left out, since the fix-task sink calls a
+ * private repository through the same client.
+ */
+export const requestLabel = (args: readonly string[]): string => {
+  const methodAt = args.findIndex((arg) => arg === "--method" || arg === "-X");
+  // `gh api` sends a body or fields as POST unless a method is named.
+  const implied = args.some((arg) => BODY_FLAGS.has(arg)) ? "POST" : "GET";
+  const method = methodAt === -1 ? implied : (args[methodAt + 1] ?? implied);
+  // The endpoint comes first in every call here; `gh api` also takes it with
+  // a leading slash.
+  const segments =
+    (args[0] ?? "")
+      .split("?")[0]
+      ?.split("/")
+      .filter((segment, index) => index > 0 || segment !== "") ?? [];
+  const route = segments[0] === "repos" ? segments.slice(3) : segments;
+  const endpoint = route
+    .map((segment) => (/^\d+$/u.test(segment) ? ":number" : segment))
+    .join("/");
+  return `${method} ${endpoint}`;
+};
+
 export const githubRequest = async (
   args: readonly string[],
   input?: unknown,
 ): Promise<unknown> => {
-  const proc = Bun.spawn(
-    ["bash", path.join(root, "scripts/gh-retry.sh"), "api", ...args],
-    {
-      cwd: root,
-      stdout: "pipe",
-      stderr: "pipe",
-      stdin: input === undefined ? "ignore" : new Blob([JSON.stringify(input)]),
-    },
-  );
-  const [stdout, , exit] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
+  const statusDirectory = mkdtempSync(path.join(tmpdir(), "dated-waiver-gh-"));
+  const { stdout, exit, recorded } = await (async () => {
+    try {
+      const statusFile = path.join(statusDirectory, "status");
+      const proc = Bun.spawn(
+        ["bash", path.join(root, "scripts/gh-retry.sh"), "api", ...args],
+        {
+          cwd: root,
+          stdout: "pipe",
+          stderr: "pipe",
+          stdin:
+            input === undefined ? "ignore" : new Blob([JSON.stringify(input)]),
+          env: { ...process.env, GH_RETRY_STATUS_FILE: statusFile },
+        },
+      );
+      const [output, , exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      // "<HTTP status> <Retry-After>", written by the retry owner on failure:
+      // the only part of a failed response that may leave it.
+      return {
+        stdout: output,
+        exit: exitCode,
+        recorded: existsSync(statusFile)
+          ? Number.parseInt(readFileSync(statusFile, "utf-8"), 10)
+          : 0,
+      };
+    } finally {
+      rmSync(statusDirectory, { recursive: true, force: true });
+    }
+  })();
   if (exit !== 0) {
     throw new WaiverPublishError({
-      message: `GitHub request failed (${exit}); response withheld.`,
+      message: `GitHub request ${requestLabel(args)} failed (${String(exit)}); response withheld.`,
+      status: Number.isNaN(recorded) ? 0 : recorded,
     });
   }
   if (stdout.trim() === "") {
@@ -357,6 +412,65 @@ export type PublishedRemoval = {
   headSha: string;
 };
 
+const FILE_CONTENTS = v.object({
+  encoding: v.literal("base64"),
+  content: v.string(),
+});
+
+/**
+ * The files among `files` whose content at `ref` differs from `baseFiles`, the
+ * content the evidence was computed on (a file `baseFiles` lacks was absent).
+ */
+export const filesChangedOn = async ({
+  api,
+  ref,
+  baseFiles,
+  files,
+  request,
+}: {
+  api: string;
+  ref: string;
+  baseFiles: Readonly<Record<string, string>>;
+  files: readonly string[];
+  request: typeof githubRequest;
+}): Promise<string[]> => {
+  const changed: string[] = [];
+  for (const file of files) {
+    const read = await Result.tryPromise({
+      try: async () =>
+        await request([
+          `${api}/contents/${file.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`,
+        ]),
+      catch: (cause) => cause,
+    });
+    if (Result.isError(read)) {
+      if (
+        read.error instanceof WaiverPublishError &&
+        read.error.status === 404
+      ) {
+        if (baseFiles[file] !== undefined) {
+          changed.push(file);
+        }
+        continue;
+      }
+      throw read.error;
+    }
+    // A file too large for the contents API comes back without its content:
+    // it cannot be compared, so it counts as changed.
+    const contents = v.safeParse(FILE_CONTENTS, read.value);
+    if (
+      !contents.success ||
+      Buffer.from(
+        contents.output.content.replaceAll("\n", ""),
+        "base64",
+      ).toString("utf-8") !== baseFiles[file]
+    ) {
+      changed.push(file);
+    }
+  }
+  return changed;
+};
+
 type PublishRemovalOptions = {
   branch: string;
   baseSha: string;
@@ -442,10 +556,22 @@ export const publishRemoval = async ({
     REF_HEAD,
     await request([`${api}/git/ref/heads/main`]),
   );
+  // Main moves on while a probe runs. The proposal still applies as long as
+  // no file it rewrites changed since the evidence was computed: its commit
+  // keeps that base, and the merge queue tests it on main as main is then.
   if (remoteBase.object.sha !== baseSha) {
-    throw new WaiverPublishError({
-      message: "Main advanced; evidence must be recomputed.",
+    const moved = await filesChangedOn({
+      api,
+      ref: remoteBase.object.sha,
+      baseFiles,
+      files: Object.keys(files),
+      request,
     });
+    if (moved.length > 0) {
+      throw new WaiverPublishError({
+        message: `Main changed ${moved.join(", ")} since the evidence was computed; it must be recomputed.`,
+      });
+    }
   }
   if (alreadyRemoved && existing) {
     await request(

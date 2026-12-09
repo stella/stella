@@ -1,4 +1,10 @@
-import { panic, Result, TaggedError } from "better-result";
+import {
+  Panic,
+  panic,
+  Result,
+  TaggedError,
+  UnhandledException,
+} from "better-result";
 import {
   appendFileSync,
   existsSync,
@@ -40,6 +46,8 @@ import {
   renewalProposalOpen,
   retireRemoval,
   validateRemovalModules,
+  WaiverPublishError,
+  WaiverPublishFailures,
 } from "./dated-waiver-publish";
 import {
   planDocRenewal,
@@ -1073,9 +1081,40 @@ export const disarmRemoval = async (
   }
 };
 
+/**
+ * What a failure's cause may say in the signal. The publishing errors and
+ * panics carry messages authored in these scripts, and a failed GitHub request
+ * its HTTP status; any other error is named by its type only, since its
+ * message may quote a response.
+ */
+export const failureReason = (
+  cause: unknown,
+): { error: string; message?: string; status?: number } => {
+  // A thrown error the result library caught is named by what was thrown.
+  if (cause instanceof UnhandledException) {
+    return failureReason(cause.cause);
+  }
+  if (cause instanceof WaiverPublishError) {
+    return cause.status === undefined
+      ? { error: cause._tag, message: cause.message }
+      : { error: cause._tag, message: cause.message, status: cause.status };
+  }
+  if (cause instanceof WaiverPublishFailures || Panic.is(cause)) {
+    return { error: cause.name, message: cause.message };
+  }
+  if (cause instanceof Error) {
+    return { error: cause.name };
+  }
+  return { error: typeof cause };
+};
+
 export const renderHealingFailureSignal = (error: HealingRunError) => ({
   signal: "dated-waiver-failed",
-  failures: error.failures.map(({ key, stage }) => ({ key, stage })),
+  failures: error.failures.map(({ key, stage, cause }) => ({
+    key,
+    stage,
+    reason: failureReason(cause),
+  })),
 });
 
 // Open proposals a run may have to retire even when no entry is due.
