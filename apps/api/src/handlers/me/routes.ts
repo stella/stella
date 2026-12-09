@@ -12,6 +12,7 @@ import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
 import actOnTimer from "@/api/handlers/me/timer-activity-devices/act";
 import registerTimerActivityDevice from "@/api/handlers/me/timer-activity-devices/register";
 import unregisterTimerActivityDevice from "@/api/handlers/me/timer-activity-devices/unregister";
+import readTwoFactorRequirement from "@/api/handlers/me/two-factor-requirement";
 import twoFactorSendManageOtp from "@/api/handlers/me/two-factor-send-manage-otp";
 import updateGuideProgress from "@/api/handlers/me/update-guide-progress";
 import deleteAccountVerify from "@/api/handlers/me/verify-delete";
@@ -39,6 +40,7 @@ export const meRoute = mount(
       "/role": { GET: readMemberRole },
       "/security-emails": { GET: listSecurityEmails },
       "/sso-sign-in": { GET: readSsoSignIn },
+      "/two-factor-requirement": { GET: readTwoFactorRequirement },
       "/push-devices": { PUT: registerPushDevice },
       "/push-devices/:token": { DELETE: unregisterPushDevice },
       "/timer-activity-devices/:deviceId": {

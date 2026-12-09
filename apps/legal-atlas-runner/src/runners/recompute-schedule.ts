@@ -23,6 +23,8 @@ export const RECOMPUTE_OUTCOME = {
   SKIPPED: "skipped",
   /** Nothing to rank: no citation has resolved to a target yet. */
   IDLE: "idle",
+  /** The shared load governor holds the sweep; no batch ran. */
+  HELD: "held",
   FAILED: "failed",
 } as const;
 
@@ -30,17 +32,28 @@ export type RecomputeOutcome =
   (typeof RECOMPUTE_OUTCOME)[keyof typeof RECOMPUTE_OUTCOME];
 
 type RecomputeDelayOptions = {
-  outcome: RecomputeOutcome;
   /** Consecutive failures including this one; 0 for any other outcome. */
   consecutiveFailures: number;
   /**
-   * Gap between two batches while there is work. The whole throughput of the
-   * sweep, and the knob that decides how much of the database it takes.
+   * Gap between two batches while there is work: the load governor's current
+   * gap, which widens while the database is degraded.
    */
   batchDelayMs: number;
+  /**
+   * The first failure's delay, doubled per consecutive failure. Fixed rather
+   * than the governor's gap, which narrows on a healthy database.
+   */
+  failureBaseMs: number;
   /** Poll gap once the corpus is current, and the ceiling on any backoff. */
   idleDelayMs: number;
-};
+} & (
+  | { outcome: Exclude<RecomputeOutcome, typeof RECOMPUTE_OUTCOME.HELD> }
+  | {
+      outcome: typeof RECOMPUTE_OUTCOME.HELD;
+      /** Until the governor's hold ends; its backoff grows while it holds. */
+      holdDelayMs: number;
+    }
+);
 
 /**
  * A batch is bounded, so a failing one no longer burns a whole-corpus
@@ -54,15 +67,17 @@ type RecomputeDelayOptions = {
  *
  * A skip keeps the batch gap rather than backing off: the lock holder is doing
  * the work, and this process finding it held says nothing about how much work
- * is left.
+ * is left. A hold waits out the governor's hold, which may pass the idle
+ * poll: the governor, not the sweep, decides when the database has room.
  */
-export const nextRecomputeDelayMs = ({
-  outcome,
-  consecutiveFailures,
-  batchDelayMs,
-  idleDelayMs,
-}: RecomputeDelayOptions): number => {
-  switch (outcome) {
+export const nextRecomputeDelayMs = (
+  options: RecomputeDelayOptions,
+): number => {
+  const { consecutiveFailures, batchDelayMs, failureBaseMs, idleDelayMs } =
+    options;
+  switch (options.outcome) {
+    case RECOMPUTE_OUTCOME.HELD:
+      return Math.max(0, options.holdDelayMs);
     case RECOMPUTE_OUTCOME.ADVANCED:
       return batchDelayMs;
     case RECOMPUTE_OUTCOME.SKIPPED:
@@ -73,12 +88,12 @@ export const nextRecomputeDelayMs = ({
       return idleDelayMs;
     case RECOMPUTE_OUTCOME.FAILED:
       return backoffDelay(Math.max(0, consecutiveFailures - 1), {
-        baseMs: batchDelayMs,
+        baseMs: failureBaseMs,
         maxMs: idleDelayMs,
       });
     default: {
-      outcome satisfies never;
-      return panic(`Unhandled outcome: ${String(outcome)}`);
+      options satisfies never;
+      return panic("Unhandled citation authority outcome");
     }
   }
 };

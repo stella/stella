@@ -18,11 +18,13 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import {
+  courtStanding,
+  UNRANKED_COURT_RANK,
+} from "@/api/lib/case-law/court-ranks";
+import {
   AUTHORITY_PIVOT,
   DEFAULT_AUTHORITY_WEIGHT,
-  DEFAULT_COURT_TIER_WEIGHT,
-  HIGHEST_COURT_TIER,
-  LOWEST_COURT_TIER,
+  DEFAULT_COURT_STANDING_WEIGHT,
 } from "@/api/lib/legal-search/rerank";
 
 /**
@@ -38,46 +40,39 @@ export const saturatedAuthoritySql = (authority: SQL): SQL =>
 export const authorityBlendSql = (authority: SQL): SQL =>
   sql`(${sql.raw(String(DEFAULT_AUTHORITY_WEIGHT))} * ${saturatedAuthoritySql(authority)})`;
 
-/**
- * `courtTierValue()` in SQL: the tier clamped to the registry's range and
- * mapped onto [0, 1]. The divisor is a float literal so integer tiers do not
- * divide to zero.
- */
-export const courtTierValueSql = (tier: SQL): SQL =>
-  sql`((LEAST(GREATEST(${tier}, ${sql.raw(String(LOWEST_COURT_TIER))}), ${sql.raw(String(HIGHEST_COURT_TIER))}) - ${sql.raw(String(LOWEST_COURT_TIER))})::float8
-    / ${sql.raw(String(HIGHEST_COURT_TIER - LOWEST_COURT_TIER))}::float8)`;
-
-/** What the deciding court adds to a lexical score: `weight * tierValue`. */
-const courtTierBlendSql = (tier: SQL): SQL =>
-  sql`(${sql.raw(String(DEFAULT_COURT_TIER_WEIGHT))} * ${courtTierValueSql(tier)})`;
+/** What the deciding court adds to a lexical score: `weight * standing`. */
+const courtStandingBlendSql = (standing: SQL): SQL =>
+  sql`(${sql.raw(String(DEFAULT_COURT_STANDING_WEIGHT))} * ${standing})`;
 
 /**
- * The tier for a corpus that holds no decisions. A statute is not decided by
- * a court, so it sits at the tier every unranked court falls back to and the
- * term contributes nothing — the score stays lexical plus authority, exactly
- * as it was before the court-tier term existed.
+ * The court standing for a corpus that holds no decisions. A statute is not
+ * decided by a court, so it stands where an unranked court stands and the
+ * term contributes nothing: the score stays lexical plus authority.
  */
-export const noCourtTierSql = (): SQL =>
-  sql`${sql.raw(String(LOWEST_COURT_TIER))}`;
+export const noCourtStandingSql = (): SQL =>
+  sql`${sql.raw(String(courtStanding(UNRANKED_COURT_RANK.weight)))}::float8`;
 
 type BlendedRankOptions = {
   /** How much the decision is cited, raw; the fragment saturates it. */
   authority: SQL;
-  /** The deciding court's tier, as the registry ranks it. */
-  courtTier: SQL;
+  /**
+   * The deciding court's standing for this decision, on [0, 1]
+   * (`decisionCourtStandingSql`), evaluated once per row.
+   */
+  courtStanding: SQL;
   lexicalRank: SQL;
 };
 
 /**
  * The blended ranking score: lexical relevance plus the bounded authority and
- * court-tier terms, the same two signals `blendStableCitationAuthority` adds.
+ * court-standing terms, the same two signals `blendStableCitationAuthority` adds.
  * Both the ORDER BY and the cursor predicate must interpolate this same value,
  * which is why every Postgres ranking path builds it once per statement and
  * reuses the fragment.
  */
 export const blendedRankSql = ({
   authority,
-  courtTier,
+  courtStanding: standing,
   lexicalRank,
 }: BlendedRankOptions): SQL =>
-  sql`(${lexicalRank} + ${authorityBlendSql(authority)} + ${courtTierBlendSql(courtTier)})`;
+  sql`(${lexicalRank} + ${authorityBlendSql(authority)} + ${courtStandingBlendSql(standing)})`;

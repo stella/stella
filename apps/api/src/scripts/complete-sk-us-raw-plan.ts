@@ -67,6 +67,7 @@ export const completeSkUsRawStatement = ({
     AND source_raw_s3_key = ${oldKey}
     AND source_raw_content_type IS NOT DISTINCT FROM ${oldContentType}
     AND redacted_at IS NULL
+    AND text_withdrawn_at IS NULL
   RETURNING id
 `;
 

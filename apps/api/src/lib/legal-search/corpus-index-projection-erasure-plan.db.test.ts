@@ -1,15 +1,24 @@
 import { panic } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import type { Transaction } from "@/api/db/root";
-import { corpusIndexGenerations } from "@/api/db/schema";
+import {
+  corpusIndexGenerations,
+  corpusIndexProjectionStates,
+} from "@/api/db/schema";
+import {
+  corpusProjectionQueryOnlyReplacementClaimQuery,
+  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
+} from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
+import { isRecord } from "@/api/lib/type-guards";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -187,6 +196,291 @@ test("the erasure claim reads pending erasures, not the projection table", async
   expect(quiet.buffers).toBeLessThanOrEqual(owed.buffers);
   expect(quiet.buffers).toBeLessThanOrEqual(20);
 }, 600_000);
+
+/** Each desired index's replacement backlog: states moved past their copy. */
+const REPLACEMENT_BACKLOG = 1000;
+/** Blocked states at the head of one index's queue: still in the index. */
+const BLOCKED_REPLACEMENTS = 200;
+const REPLACEMENT_INDEXES = ["case_law_v5_cze", "case_law_v5_svk"] as const;
+
+/**
+ * A query_only generation whose desired upserts moved past the copies their
+ * states name, `backlog` per desired index, beside a converged population
+ * that shares every column but the epochs. Queue positions interleave the
+ * indexes, so the alphabetically first index's head is not the oldest. The
+ * first index's `blocked` oldest states are blocked.
+ */
+const seedReplacementBacklog = async ({
+  indexes,
+  backlog,
+  blocked,
+}: {
+  indexes: readonly string[];
+  backlog: number;
+  blocked: number;
+}): Promise<void> => {
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: ERASING,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(
+      CORPUS_INDEX_MANIFESTS.case_law_v5,
+    ),
+    status: "building",
+  });
+  const total = backlog * indexes.length;
+  const revision = (offset: string) =>
+    `('00000000-0000-4000-9000-' || lpad(to_hex(${offset}), 12, '0'))::uuid`;
+  const indexOf = `(ARRAY['${indexes.join("','")}'])[1 + (i % ${String(indexes.length)})]`;
+  await db.execute(
+    sql.raw(`
+    INSERT INTO corpus_index_projection_intents
+      (id, family, generation, entity_id, epoch, fingerprint, index_id,
+       status, expected_document_count, append_started_at,
+       append_committed_at, append_publish_barrier_at, applied_at,
+       created_at, updated_at)
+    SELECT
+      ${revision("i")}, 'case_law', '${ERASING}', ${entity("i")}, 1,
+      lpad(to_hex(i), 64, '0'), ${indexOf}, 'applied', 1,
+      '2026-08-01'::timestamptz, '2026-08-01'::timestamptz,
+      '2026-08-01'::timestamptz, '2026-08-01'::timestamptz,
+      '2026-08-01'::timestamptz, '2026-08-01'::timestamptz
+    FROM generate_series(1, ${2 * total}) AS i
+  `),
+  );
+  // The first half moved past its copy (desired epoch 2 over applied 1); the
+  // second half is converged and stays out of the index.
+  await db.execute(
+    sql.raw(`
+    INSERT INTO corpus_index_projection_states
+      (family, generation, entity_id, desired_action, desired_epoch,
+       desired_fingerprint, desired_index_id, work_status, applied_action,
+       applied_epoch, applied_revision, applied_fingerprint, applied_index_id,
+       applied_at, created_at, updated_at)
+    SELECT
+      'case_law', '${ERASING}', ${entity("i")}, 'upsert',
+      CASE WHEN i <= ${total} THEN 2 ELSE 1 END,
+      lpad(to_hex(i + 1), 64, '0'), ${indexOf}, 'eligible', 'upsert', 1,
+      ${revision("i")}, lpad(to_hex(i), 64, '0'), ${indexOf},
+      '2026-08-01'::timestamptz, '2026-08-01'::timestamptz, ${updatedAt("i")}
+    FROM generate_series(1, ${2 * total}) AS i
+  `),
+  );
+  // The first index's oldest states are blocked: they keep their place in
+  // the partial index and in its order.
+  await db.execute(
+    sql.raw(`
+    UPDATE corpus_index_projection_states
+    SET work_status = 'blocked', failure_attempts = 1,
+        last_failure_kind = 'canonical_invalid',
+        last_failure_message = 'quarantined'
+    WHERE generation = '${ERASING}'
+      AND desired_index_id = '${indexes[0] ?? ""}'
+      AND entity_id IN (
+        SELECT entity_id FROM corpus_index_projection_states
+        WHERE generation = '${ERASING}'
+          AND desired_index_id = '${indexes[0] ?? ""}'
+          AND desired_epoch = 2
+        ORDER BY updated_at, entity_id
+        LIMIT ${String(blocked)}
+      )
+  `),
+  );
+  await db.execute(sql.raw("VACUUM ANALYZE corpus_index_projection_states"));
+  await db.execute(sql.raw("VACUUM ANALYZE corpus_index_projection_intents"));
+};
+
+/** One erasure turn's claim, as the retirement runs it. */
+const claimReplacements = async (
+  indexes: readonly string[],
+  limit: number,
+): Promise<{ entityId: string; indexId: string }[]> =>
+  db.transaction(async (transaction) => {
+    const tx = asTestRaw<Transaction>(transaction);
+    const claimed = await tx.execute(
+      corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+        family: "case_law",
+        generation: ERASING,
+        desiredIndexIds: indexes,
+        limit,
+        scopedEntityIds: null,
+      }),
+    );
+    const entityIds = executedRows(claimed).map((row) =>
+      isRecord(row) && typeof row["entityId"] === "string"
+        ? row["entityId"]
+        : panic("Replacement claim returned a malformed row"),
+    );
+    const owners = await tx
+      .select({
+        entityId: corpusIndexProjectionStates.entityId,
+        indexId: corpusIndexProjectionStates.desiredIndexId,
+      })
+      .from(corpusIndexProjectionStates)
+      .where(
+        and(
+          eq(corpusIndexProjectionStates.generation, ERASING),
+          inArray(corpusIndexProjectionStates.entityId, entityIds),
+        ),
+      );
+    return owners.map(({ entityId, indexId }) => ({
+      entityId,
+      indexId: indexId ?? panic("Claimed state has no desired index"),
+    }));
+  });
+
+/** What the retirement does to a claimed state: it stops naming its copy. */
+const unnameClaimed = async (entityIds: readonly string[]): Promise<void> => {
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({
+      appliedAction: null,
+      appliedEpoch: null,
+      appliedRevision: null,
+      appliedFingerprint: null,
+      appliedIndexId: null,
+      appliedAt: null,
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.generation, ERASING),
+        inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+      ),
+    );
+};
+
+const claimsPerIndex = (
+  claimed: readonly { indexId: string }[],
+): Map<string, number> =>
+  new Map(
+    [...Map.groupBy(claimed, ({ indexId }) => indexId)].map(
+      ([indexId, rows]) => [indexId, rows.length],
+    ),
+  );
+
+test("the replacement claim walks one desired index in order and stops at the limit, never sorting the backlog", async () => {
+  await seedReplacementBacklog({
+    indexes: REPLACEMENT_INDEXES,
+    backlog: REPLACEMENT_BACKLOG,
+    blocked: BLOCKED_REPLACEMENTS,
+  });
+  const plans = await db.transaction(async (transaction) => {
+    const tx = asTestRaw<Transaction>(transaction);
+    const explain = async (statement: SQL) =>
+      planLines(
+        await tx.execute(
+          sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${statement}`,
+        ),
+      ).join("\n");
+    return {
+      ids: await explain(
+        corpusProjectionQueryOnlyReplacementIndexIdsQuery({
+          family: "case_law",
+          generation: ERASING,
+        }),
+      ),
+      claim: await explain(
+        corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+          family: "case_law",
+          generation: ERASING,
+          desiredIndexIds: REPLACEMENT_INDEXES,
+          limit: LIMIT,
+          scopedEntityIds: null,
+        }),
+      ),
+    };
+  });
+  // Each index's walk takes its share, in index order, and stops.
+  expect(/^Limit .*rows=(\d+)/mu.exec(plans.claim)?.[1]).toBe(String(LIMIT));
+  expect(plans.claim).toContain(
+    "corpus_index_projection_states_replacement_route_idx",
+  );
+  expect(plans.claim).toContain(
+    `rows=${String(LIMIT / REPLACEMENT_INDEXES.length)}.00 loops=${String(REPLACEMENT_INDEXES.length)}`,
+  );
+  expect(plans.claim).not.toContain("Seq Scan");
+  // The one sort ranks one head per index, never the backlog.
+  const sorts = plans.claim
+    .split("\n")
+    .filter((line) => /^\s*(?:->\s+)?Sort \(/u.test(line));
+  expect(sorts).toHaveLength(1);
+  expect(sorts[0]).toContain(
+    `rows=${String(REPLACEMENT_INDEXES.length)}.00 loops=1)`,
+  );
+  expect(plans.claim).not.toContain("corpus_index_projection_states_pkey");
+  // The blocked head of the first index is read and passed over by the head
+  // that ranks the index and by the walk that claims from it: the cost of
+  // blocked states staying in the index.
+  expect(plans.claim).toContain(
+    `Rows Removed by Filter: ${String(BLOCKED_REPLACEMENTS / REPLACEMENT_INDEXES.length)}`,
+  );
+  // One probe per distinct index id, never the backlog.
+  expect(plans.ids).toContain(
+    "corpus_index_projection_states_replacement_route_idx",
+  );
+  expect(plans.ids).not.toContain("Seq Scan");
+  expect(plans.ids).not.toContain("Sort");
+});
+
+/** More desired indexes than a rounded-up share could reach under the limit. */
+const MANY_INDEXES = [
+  "case_law_v5_aut",
+  "case_law_v5_cze",
+  "case_law_v5_deu",
+  "case_law_v5_pol",
+  "case_law_v5_svk",
+] as const;
+
+test("the replacement claim gives every desired index its floor share and fills the limit exactly", async () => {
+  await seedReplacementBacklog({
+    indexes: MANY_INDEXES,
+    backlog: 20,
+    blocked: 0,
+  });
+  // A share of ceil(8 / 5) = 2 per index in id order would give the first
+  // four all 8 rows and the last none.
+  const limit = 8;
+  const claimed = await claimReplacements(MANY_INDEXES, limit);
+  expect(claimed).toHaveLength(limit);
+  const perIndex = claimsPerIndex(claimed);
+  const floorShare = Math.floor(limit / MANY_INDEXES.length);
+  for (const indexId of MANY_INDEXES) {
+    expect(perIndex.get(indexId) ?? 0).toBeGreaterThanOrEqual(floorShare);
+    expect(perIndex.get(indexId) ?? 0).toBeLessThanOrEqual(floorShare + 1);
+  }
+  // The remainder goes to the indexes whose head waited longest. Queue
+  // positions interleave, so the heads are, oldest first, the indexes at
+  // positions 1, 2, 3, 4 and then 0.
+  expect(
+    MANY_INDEXES.filter((indexId) => perIndex.get(indexId) === floorShare + 1),
+  ).toEqual([MANY_INDEXES[1], MANY_INDEXES[2], MANY_INDEXES[3]]);
+});
+
+test("a replacement limit below the number of desired indexes serves each index in turn", async () => {
+  await seedReplacementBacklog({
+    indexes: MANY_INDEXES,
+    backlog: 20,
+    blocked: 0,
+  });
+  const limit = 2;
+  /** One turn: claim, then retire what it took, as the erasure turn does. */
+  const turn = async (): Promise<string[]> => {
+    const claimed = await claimReplacements(MANY_INDEXES, limit);
+    expect(claimed).toHaveLength(limit);
+    await unnameClaimed(claimed.map(({ entityId }) => entityId));
+    return claimed.map(({ indexId }) => indexId).toSorted();
+  };
+  const served = [await turn(), await turn(), await turn()];
+  // One row each to the two oldest heads per turn. A served head leaves the
+  // backlog and the next head of its index is younger than every other
+  // index's head, so within ceil(5 / 2) turns every index is served.
+  expect(served).toEqual([
+    [MANY_INDEXES[1], MANY_INDEXES[2]],
+    [MANY_INDEXES[3], MANY_INDEXES[4]],
+    [MANY_INDEXES[0], MANY_INDEXES[1]],
+  ]);
+  expect(new Set(served.flat())).toEqual(new Set(MANY_INDEXES));
+});
 
 test("the erasure claim writes its desired action as a literal", async () => {
   const { params, sql: text } = corpusProjectionErasureClaimQuery(

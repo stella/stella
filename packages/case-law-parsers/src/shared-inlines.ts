@@ -1,6 +1,7 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 // parser-output-unchanged: span styles are read only under the opt-in `parseSpanStyle` option, which only cz-nss passes and cz-nss bumps its own version; every other walk is unchanged.
+// parser-output-unchanged: note calls are read only under the opt-in `noteCall` option, which only us-courtlistener passes and us-courtlistener bumps its own version; every other walk is unchanged.
 // parser-output-unchanged: [cz-uohs] its reader supplies text directly and retains the same footnote inlines; replay fixture fields are unchanged.
 // parser-output-unchanged: [cz-ns] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [cz-nss] registered replay fixture fields are unchanged by numeric index normalization.
@@ -169,6 +170,11 @@ export type WalkInlinesOptions = {
    */
   pageAnchor?: (element: Element) => InlinePageAnchor | undefined;
   /**
+   * Read an element as a call to a note in the same document: the href
+   * returned becomes an in-document link around the element's words.
+   */
+  noteCall?: (element: Element) => string | undefined;
+  /**
    * Read `<sup>` as a superscript inline. Off, its text is unwrapped onto
    * the baseline as before; a publisher whose markup states superscripts
    * the reader should show opts in.
@@ -231,6 +237,19 @@ export const walkInlines = (
 
       const $child = $(child);
       const childAnon = anonymized || $child.hasClass(ANONYMIZED_CLASS);
+
+      const noteHref = options.noteCall?.(child);
+      if (noteHref !== undefined) {
+        const children = walk($child, childAnon);
+        // A call with no printed words has nothing to click: its content
+        // (a page anchor, say) stays where it stands.
+        if (plainTextOf(children).trim() !== "") {
+          inlines.push({ type: "link", href: noteHref, children });
+        } else {
+          inlines.push(...children);
+        }
+        return;
+      }
 
       if (tag === "br") {
         inlines.push({ type: "line-break" });

@@ -443,7 +443,7 @@ export const REVIEWED_SQL_PRODUCERS: readonly {
 }[] = [
   {
     modules: ["apps/api/src/lib/case-law/court-weights"],
-    name: "courtTierSqlFromMap",
+    name: "decisionCourtWeightSql",
     sqlArguments: [
       {
         index: 0,
@@ -452,6 +452,13 @@ export const REVIEWED_SQL_PRODUCERS: readonly {
     ],
     reason:
       "A CASE over the court registry's patterns and the court directory's ids; reads no relation.",
+  },
+  {
+    modules: ["apps/api/src/lib/case-law/court-weights"],
+    name: "scopedDecisionInstanceSql",
+    sqlArguments: [0],
+    reason:
+      "A CASE over the aliased decision's court and its stated instance in metadata; reads no relation.",
   },
   {
     modules: ["apps/api/src/lib/case-law/published-decisions-sql"],

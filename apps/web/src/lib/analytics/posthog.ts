@@ -56,7 +56,12 @@ import type {
   ErrorCaptureContext,
   WebAnalyticsEvent,
 } from "@/lib/analytics/types";
-import { APIError, isCancellation, isTypedCodeRefusal } from "@/lib/errors/api";
+import {
+  APIError,
+  isCancellation,
+  isSessionRefusal,
+  isTypedCodeRefusal,
+} from "@/lib/errors/api";
 import {
   isNativeFetchFailure,
   isNativeFetchTimeout,
@@ -223,11 +228,25 @@ const isExpectedApiOutcome = (
   type: string,
   properties: Record<string, unknown> | undefined,
 ): boolean => {
-  if (!API_ERROR_TYPES.has(type) || properties === undefined) {
+  if (properties === undefined) {
     return false;
   }
   const status = properties["error_status"];
   const code = properties["error_code"];
+  // The sign-in notice answers an ended session wherever the refusal
+  // surfaces, so a boundary that wraps it reports nothing of its own.
+  if (
+    typeof status === "number" &&
+    isSessionRefusal({
+      status,
+      code: typeof code === "string" ? code : undefined,
+    })
+  ) {
+    return true;
+  }
+  if (!API_ERROR_TYPES.has(type)) {
+    return false;
+  }
   return (
     (typeof status === "number" && EXPECTED_API_STATUSES.has(status)) ||
     (typeof code === "string" && EXPECTED_API_CODES.has(code))

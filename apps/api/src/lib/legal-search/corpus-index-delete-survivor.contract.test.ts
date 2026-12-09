@@ -17,6 +17,7 @@ import {
   CorpusProjectionCleanupSettlementProof,
   type CorpusProjectionCleanupSettlementResult,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { corpusProjectionRevisionsQuery } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -91,8 +92,7 @@ const deleteRevision = async (
   revisions: CorpusProjectionCleanupSettlementLease["intentIds"] = [REVISION],
 ): Promise<CorpusIndexDeleteTask> => {
   const task = await client.deleteByQuery(
-    INDEX_ID,
-    corpusProjectionRevisionsQuery(revisions),
+    coalescedCorpusProjectionDeleteBatch(INDEX_ID, revisions),
     "unobserved",
   );
   if (task.isErr()) {

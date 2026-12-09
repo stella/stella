@@ -61,6 +61,7 @@ export const callMcpToolOverHttp = async <
           ...options,
           demoActionBudget: demo.budget,
         })),
+    admitStreamMember: async () => await Promise.resolve(true),
     authenticateMcpRequest: async () =>
       await Promise.resolve(
         Result.ok({

@@ -71,6 +71,7 @@ test("database-backed files are recognized by provider, name or database URL", (
   ).toHaveLength(1);
   expect(check("apps/api/src/example.postgres.test.ts", "")).toHaveLength(1);
   expect(check("apps/api/src/example.db.test.ts", "")).toHaveLength(1);
+  expect(check("apps/api/src/example.integration.test.ts", "")).toHaveLength(1);
   expect(
     check(DATABASE_FILE, `const url = process.env["DATABASE_URL"];`),
   ).toHaveLength(1);

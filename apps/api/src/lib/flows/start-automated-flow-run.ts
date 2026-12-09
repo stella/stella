@@ -6,14 +6,20 @@ import type { rootDb } from "@/api/db/root";
 import { captureError } from "@/api/lib/analytics/capture";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member-authorization";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  readCredentialTwoFactorAccess,
+  twoFactorRefuses,
+} from "@/api/lib/db/two-factor-access";
 import { errorTag } from "@/api/lib/errors/utils";
 import { insertAutomatedFlowRunWithinCap } from "@/api/lib/flows/automated-run-cap";
 import type {
   InsertAutomatedFlowRunWithinCapInput,
   InsertAutomatedFlowRunWithinCapResult,
 } from "@/api/lib/flows/automated-run-cap";
+import { flowRunAuditExecution } from "@/api/lib/flows/flow-run-audit-execution";
 import { enqueueFlowStep } from "@/api/lib/flows/flow-run-queue";
 import type { FlowTriggerSource } from "@/api/lib/flows/flow-types";
 import { buildFlowRunRows } from "@/api/lib/flows/start-flow-run";
@@ -86,6 +92,8 @@ type StartAutomatedFlowRunDependencies = {
   ) => Promise<InsertAutomatedFlowRunWithinCapResult>;
   enqueueStep: typeof enqueueFlowStep;
   kickoff?: typeof runQueuedKickoff;
+  /** Audits an author the organization's two-factor requirement refused. */
+  recordRefusal?: typeof recordTwoFactorRefusal;
 };
 
 /**
@@ -117,6 +125,44 @@ export const automatedFlowRunDependencies = (
   enqueueStep: enqueueFlowStep,
 });
 
+/** A start that failed on an unexpected error: reported, and not started. */
+const startFailed = (
+  error: unknown,
+  operation: Parameters<typeof handlerErrorContext>[0],
+  logContext: Record<string, string>,
+): "not_started" => {
+  captureError(error, handlerErrorContext(operation, logContext));
+  logger.error("flow.automated_run_start_failed", {
+    ...logContext,
+    "error.type": errorTag(error),
+  });
+  return "not_started";
+};
+
+/** The refusal audit of a run its author may not start yet, performed by the flow. */
+const automatedRunRefusal = ({
+  organizationId,
+  ...run
+}: Parameters<typeof flowRunAuditExecution>[0] & {
+  organizationId: SafeId<"organization">;
+}): Parameters<typeof recordTwoFactorRefusal>[0] => ({
+  organizationId,
+  userId: run.actorUserId,
+  surface: "credential_lookup",
+  credential: "server",
+  request: null,
+  server: null,
+  execution: flowRunAuditExecution(run),
+});
+
+/**
+ * What came of an automated start: a run started, the member it runs as must
+ * first set up two-factor authentication, or it did not start for another
+ * reason the log names.
+ */
+export type AutomatedFlowRunStart =
+  "started" | "actor_two_factor_setup_required" | "not_started";
+
 export const startAutomatedFlowRun = async (
   input: StartAutomatedFlowRunArgs,
   {
@@ -125,8 +171,9 @@ export const startAutomatedFlowRun = async (
     insertWithinCap,
     enqueueStep,
     kickoff = runQueuedKickoff,
+    recordRefusal = recordTwoFactorRefusal,
   }: StartAutomatedFlowRunDependencies,
-): Promise<void> => {
+): Promise<AutomatedFlowRunStart> => {
   const {
     definitionId,
     organizationId,
@@ -139,7 +186,7 @@ export const startAutomatedFlowRun = async (
   } = snapshotOperationInput(input);
   if (createdByUserId === null) {
     logger.warn("flow.automated_run_skipped_no_actor", logContext);
-    return;
+    return "not_started";
   }
 
   // Snapshot fields (name, steps) come from a root read: the automated triggers
@@ -149,27 +196,20 @@ export const startAutomatedFlowRun = async (
     catch: (cause) => cause,
   });
   if (Result.isError(definitionResult)) {
-    captureError(
+    return startFailed(
       definitionResult.error,
-      handlerErrorContext(
-        "flows.startAutomatedFlowRun.definitionResult_error",
-        logContext,
-      ),
+      "flows.startAutomatedFlowRun.definitionResult_error",
+      logContext,
     );
-    logger.error("flow.automated_run_start_failed", {
-      ...logContext,
-      "error.type": errorTag(definitionResult.error),
-    });
-    return;
   }
   const definition = snapshotOperationInput(definitionResult.value);
   if (!definition) {
     logger.info("flow.automated_run_definition_missing", logContext);
-    return;
+    return "not_started";
   }
   if (!definition.enabled) {
     logger.info("flow.automated_run_definition_disabled", logContext);
-    return;
+    return "not_started";
   }
 
   // The run will execute as the author against a root-scoped grant for
@@ -201,16 +241,17 @@ export const startAutomatedFlowRun = async (
       ...logContext,
       "error.type": errorTag(authorization.error),
     });
-    return;
+    return "not_started";
   }
   const currentAuthority = authorization.value;
+  const actorId = brandPersistedUserId(createdByUserId);
   if (
     !workspaceAcceptsWrites(currentAuthority?.workspace?.status) ||
     !isMemberRole(currentAuthority.role) ||
     !hasCurrentMemberPermission(currentAuthority.role, { flow: ["run"] })
   ) {
     logger.warn("flow.automated_run_actor_unauthorized", logContext);
-    return;
+    return "not_started";
   }
 
   const runId = createSafeId<"flowRun">();
@@ -232,31 +273,48 @@ export const startAutomatedFlowRun = async (
       try: async () =>
         await insertWithinCap({
           definitionId,
+          organizationId,
+          // Decided in the insert's transaction, under the organization's
+          // row, so a requirement that commits first refuses the run.
+          admitActor: async (tx) =>
+            !twoFactorRefuses(
+              await readCredentialTwoFactorAccess(tx, {
+                organizationId,
+                userId: actorId,
+              }),
+            ),
           rows,
           ...(reservePeriod && { reservePeriod }),
         }),
       catch: (cause) => cause,
     });
     if (Result.isError(insertResult)) {
-      captureError(
+      return startFailed(
         insertResult.error,
-        handlerErrorContext(
-          "flows.createAndEnqueue.insertResult_error",
-          logContext,
-        ),
+        "flows.createAndEnqueue.insertResult_error",
+        logContext,
       );
-      logger.error("flow.automated_run_start_failed", {
-        ...logContext,
-        "error.type": errorTag(insertResult.error),
-      });
-      return;
+    }
+    if (insertResult.value.outcome === "actor_refused") {
+      logger.warn("flow.automated_run_actor_two_factor_required", logContext);
+      await recordRefusal(
+        automatedRunRefusal({
+          organizationId,
+          triggerSource,
+          runId,
+          definitionId,
+          definitionName: definition.name,
+          actorUserId: actorId,
+        }),
+      );
+      return "actor_two_factor_setup_required";
     }
     if (insertResult.value.outcome === "capped") {
       logger.info("flow.automated_run_capped", {
         ...logContext,
         dailyRunCount: insertResult.value.dailyRunCount,
       });
-      return;
+      return "not_started";
     }
 
     // Enqueue after the rows commit. A failure here leaves the run `pending`; the
@@ -272,18 +330,11 @@ export const startAutomatedFlowRun = async (
       catch: (cause) => cause,
     });
     if (Result.isError(enqueued)) {
-      captureError(
+      return startFailed(
         enqueued.error,
-        handlerErrorContext(
-          "flows.createAndEnqueue.enqueued_error",
-          logContext,
-        ),
+        "flows.createAndEnqueue.enqueued_error",
+        logContext,
       );
-      logger.error("flow.automated_run_start_failed", {
-        ...logContext,
-        "error.type": errorTag(enqueued.error),
-      });
-      return;
     }
 
     logger.info("flow.automated_run_started", {
@@ -291,12 +342,13 @@ export const startAutomatedFlowRun = async (
       runId,
       triggerType: triggerSource.type,
     });
+    return "started";
   };
   const started = await Result.tryPromise({
     try: async () =>
       await kickoff({
         organizationId,
-        userId: brandPersistedUserId(createdByUserId),
+        userId: actorId,
         actionKind: QUEUED_ACTION_KIND.flow,
         logicalPhaseId: runId,
         periodReservation: "on-acceptance",
@@ -309,5 +361,7 @@ export const startAutomatedFlowRun = async (
       sink: AUTOMATED_RUN_START_FAILURE,
       ctx: { workspaceId, organizationId },
     });
+    return "not_started";
   }
+  return started.value;
 };

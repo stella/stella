@@ -79,7 +79,7 @@ const OAUTH_PROVIDER_MODEL_TABLES = [
   ["oauthClientResource", authSchema.oauthClientResource, []],
   ["oauthRefreshToken", authSchema.oauthRefreshToken, []],
   ["oauthAccessToken", authSchema.oauthAccessToken, []],
-  ["oauthConsent", authSchema.oauthConsent, []],
+  ["oauthConsent", authSchema.oauthConsent, ["grantingSessionId"]],
   ["oauthClientAssertion", authSchema.oauthClientAssertion, []],
 ] as const;
 

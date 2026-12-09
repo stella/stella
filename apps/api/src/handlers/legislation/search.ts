@@ -39,7 +39,7 @@ import { loadPublicFtsSearchConfigs } from "@/api/lib/case-law/public-case-law-c
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   blendedRankSql,
-  noCourtTierSql,
+  noCourtStandingSql,
 } from "@/api/lib/legal-search/authority-sql";
 import { canonicalCorpusJson } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import {
@@ -922,7 +922,7 @@ export const readLegislationSearchHits = definePublicLawSharedQuery(
 
     const scoreExpr = blendedRankSql({
       authority: sql`d.citation_authority`,
-      courtTier: noCourtTierSql(),
+      courtStanding: noCourtStandingSql(),
       lexicalRank: ftsSearch.rank,
     });
     // One key for the ORDER BY and the cursor predicate alike: keyset

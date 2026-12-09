@@ -54,6 +54,9 @@ import revokeOrganizationScimToken from "@/api/handlers/organization-settings/ss
 import testOrganizationSsoProvider from "@/api/handlers/organization-settings/sso/test-provider";
 import updateOrganizationSsoPolicy from "@/api/handlers/organization-settings/sso/update-policy";
 import verifyOrganizationSsoDomain from "@/api/handlers/organization-settings/sso/verify-domain";
+import readOrganizationTwoFactor from "@/api/handlers/organization-settings/two-factor/get";
+import resetMemberTwoFactor from "@/api/handlers/organization-settings/two-factor/reset-member";
+import updateOrganizationTwoFactorPolicy from "@/api/handlers/organization-settings/two-factor/update-policy";
 import updateOrganizationSettings from "@/api/handlers/organization-settings/update";
 import updateAIConfig from "@/api/handlers/organization-settings/update-ai-config";
 import updateDeepLKey from "@/api/handlers/organization-settings/update-deepl-key";
@@ -94,6 +97,14 @@ export const organizationSettingsRoute = mount(
         prefix: "/verification-decision-model",
         deployment: { type: "flag", flag: "FEATURE_LEGAL_LISTS" },
       },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationTwoFactor },
+        "/policy": { PUT: updateOrganizationTwoFactorPolicy },
+        "/members/:memberId/reset": { POST: resetMemberTwoFactor },
+      },
+      { prefix: "/two-factor" },
     ),
     routes(
       {

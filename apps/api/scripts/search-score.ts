@@ -16,8 +16,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import * as v from "valibot";
 
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
+
+import {
+  samePage,
+  searchScoreBaselineSchema,
+} from "@/api/tests/query-perf/search-score-judge";
 
 import { API_TEST_PRELOADS } from "./test-preloads";
 
@@ -86,9 +92,30 @@ if (values.write) {
     process.stderr.write("search:score wrote no measurements.\n");
     process.exit(1);
   }
+  const measured = v.parse(searchScoreBaselineSchema, {
+    version: 1,
+    shapes: result.shapes,
+  });
+  const previous = v.parse(
+    searchScoreBaselineSchema,
+    JSON.parse(readFileSync(BASELINE_PATH, "utf-8")),
+  );
+  // A page the run kept keeps the reason it was pinned for; a changed page
+  // drops it, and its new reason is written with the review.
+  const shapes = Object.fromEntries(
+    Object.entries(measured.shapes).map(([shape, measurement]) => {
+      const kept = previous.shapes[shape];
+      return [
+        shape,
+        kept?.reason !== undefined && samePage(kept.page, measurement.page)
+          ? { ...measurement, reason: kept.reason }
+          : measurement,
+      ];
+    }),
+  );
   writeFileSync(
     BASELINE_PATH,
-    `${JSON.stringify({ version: 1, shapes: result.shapes }, null, 2)}\n`,
+    `${JSON.stringify({ version: 1, shapes }, null, 2)}\n`,
   );
   process.stdout.write(`Baseline written: ${BASELINE_PATH}\n`);
 } else {

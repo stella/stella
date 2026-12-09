@@ -71,10 +71,12 @@ import {
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { markListingOnly } from "@/api/lib/legal-search/ingestion-normalization";
+import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
@@ -374,6 +376,27 @@ const lockRowParkIdentitiesTx = async (
   return fence;
 };
 
+/**
+ * The owner's end cleared the mark with this update: every hold at that
+ * instant ends with it, in the same transaction.
+ */
+const releaseEndedWithdrawalHolds = async (
+  tx: Pick<Transaction, "delete">,
+  {
+    updated,
+    decisionId,
+    since,
+  }: {
+    updated: boolean;
+    decisionId: SafeId<"caseLawDecision">;
+    since: TimestampCasToken | null;
+  },
+) => {
+  if (updated && since !== null) {
+    await releaseWithdrawalHoldsAtTx(tx, { decisionId, since });
+  }
+};
+
 const clearOwnedUnreadDetail = async (
   tx: Transaction,
   fence: UnreadDetailFence | null,
@@ -454,6 +477,7 @@ const writeDecisionRow = async (
         staleCitationScopePayload,
         staleDatePolicyBasis,
         where,
+        endsWithdrawalAt,
       } = await describeRowUpdateTx(tx, write, existing);
       if (!staleDatePolicyBasis && staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
@@ -466,6 +490,12 @@ const writeDecisionRow = async (
             .set(set)
             .where(where)
             .returning({ id: caseLawDecisions.id });
+
+      await releaseEndedWithdrawalHolds(tx, {
+        updated: updated.length > 0,
+        decisionId: existing.id,
+        since: endsWithdrawalAt,
+      });
 
       if (updated.length > 0 && composition !== null) {
         const merged = {

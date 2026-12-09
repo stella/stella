@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
+
+import { DECISION_INSTANCE } from "@stll/api-contract/decision-instance";
 
 import {
   isFailingRow,
   judgeSearchScore,
   rankBiasedOverlap,
   SEARCH_SCORE_VERDICT,
+  searchScoreBaselineSchema,
   type SearchScoreMeasurement,
+  searchScorePageMoves,
+  searchScorePageMovesTable,
   searchScoreTable,
 } from "./search-score-judge";
 
@@ -154,5 +160,69 @@ describe("rank-biased overlap", () => {
     const bottom = rankBiasedOverlap(ranking, ["a", "b", "c", "d", "f", "e"]);
     expect(top).toBeLessThan(bottom);
     expect(bottom).toBeLessThan(1);
+  });
+});
+
+describe("a changed page's review", () => {
+  test("lists each decision whose rank differs, including ones that left or entered", () => {
+    expect(
+      searchScorePageMoves(["a", "b", "c", "d"], ["b", "a", "c", "e"]),
+    ).toEqual([
+      { id: "b", base: 2, branch: 1 },
+      { id: "a", base: 1, branch: 2 },
+      { id: "e", base: null, branch: 4 },
+      { id: "d", base: 4, branch: null },
+    ]);
+    expect(searchScorePageMoves(["a", "b"], ["a", "b"])).toEqual([]);
+  });
+
+  test("names each moved decision's court and instance, and prints the page to pin", () => {
+    const table = searchScorePageMovesTable({
+      shape: "term/none/1/first+broad",
+      moves: [
+        { id: "a", base: 1, branch: 2 },
+        { id: "b", base: 2, branch: 1 },
+      ],
+      facts: new Map([
+        ["a", { court: "Okresní soud v Kolíně", instance: null }],
+        [
+          "b",
+          {
+            court: "Úřad pro ochranu hospodářské soutěže",
+            instance: DECISION_INSTANCE.SECOND,
+          },
+        ],
+      ]),
+      branchPage: ["b", "a"],
+    });
+    expect(table).toContain("| a | 1 | 2 | Okresní soud v Kolíně |  |");
+    expect(table).toContain(
+      "| b | 2 | 1 | Úřad pro ochranu hospodářské soutěže | second |",
+    );
+    expect(table).toContain(
+      'Branch page of term/none/1/first+broad: ["b","a"]',
+    );
+  });
+
+  test("a baseline shape may carry a reason, never an empty one", () => {
+    const shape = { ...measurement(), page: ["a"] };
+    expect(
+      v.safeParse(searchScoreBaselineSchema, {
+        version: 1,
+        shapes: { s: { ...shape, reason: "court weight" } },
+      }).success,
+    ).toBe(true);
+    expect(
+      v.safeParse(searchScoreBaselineSchema, {
+        version: 1,
+        shapes: { s: { ...shape, reason: "" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(searchScoreBaselineSchema, {
+        version: 1,
+        shapes: { s: { ...shape, reason: "   " } },
+      }).success,
+    ).toBe(false);
   });
 });

@@ -10,6 +10,11 @@ export type McpSession = {
         type: "oauth_client";
         clientId: string;
         grantId?: string;
+        /**
+         * The session that granted the token (`sid`). Absent when the token
+         * names none, which no organization's single sign-on covers.
+         */
+        grantSessionId?: string;
         issuedAt: number;
       }
     /**

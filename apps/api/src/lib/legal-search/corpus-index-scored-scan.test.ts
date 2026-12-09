@@ -17,9 +17,9 @@ import {
 } from "@/api/lib/legal-search/corpus-search-order";
 import {
   blendStableCitationAuthority,
-  courtTierSignal,
+  courtStandingSignal,
   DEFAULT_AUTHORITY_WEIGHT,
-  DEFAULT_COURT_TIER_WEIGHT,
+  DEFAULT_COURT_STANDING_WEIGHT,
   stableBlendUpperBound,
 } from "@/api/lib/legal-search/rerank";
 import { LIMITS } from "@/api/lib/limits";
@@ -51,7 +51,7 @@ type FixturePassage = {
 type FixtureCase = {
   passages: FixturePassage[];
   authorityById: Map<string, number>;
-  tierById: Map<string, number>;
+  standingById: Map<string, number>;
   limit: number;
 };
 
@@ -97,14 +97,14 @@ const buildCase = ({
   const random = mulberry32(seed);
   const passages: FixturePassage[] = [];
   const authorityById = new Map<string, number>();
-  const tierById = new Map<string, number>();
+  const standingById = new Map<string, number>();
   for (let doc = 0; doc < documents; doc += 1) {
     const id = `${name}-doc-${String(doc).padStart(4, "0")}`;
     authorityById.set(
       id,
       random() < 0.6 ? 0 : Math.round(random() * 400) / 100,
     );
-    tierById.set(id, 1 + Math.floor(random() * 4));
+    standingById.set(id, Math.floor(random() * 4) / 3);
     const count = granular
       ? 1
       : 1 + Math.floor(random() * random() * maxPassagesPerDocument);
@@ -129,7 +129,7 @@ const buildCase = ({
   }));
   if (floodPassages > 0) {
     authorityById.set(`${name}-flood`, 0);
-    tierById.set(`${name}-flood`, 1);
+    standingById.set(`${name}-flood`, 0);
   }
   // Best-first, ties kept in insertion order: the fixture's own tie-break.
   const ordered = passages
@@ -139,7 +139,7 @@ const buildCase = ({
   return {
     passages: [...flood, ...ordered],
     authorityById,
-    tierById,
+    standingById,
     limit,
   };
 };
@@ -314,7 +314,7 @@ afterEach(() => {
   testFetchState.restore();
 });
 
-const BLEND_WEIGHT = DEFAULT_AUTHORITY_WEIGHT + DEFAULT_COURT_TIER_WEIGHT;
+const BLEND_WEIGHT = DEFAULT_AUTHORITY_WEIGHT + DEFAULT_COURT_STANDING_WEIGHT;
 
 const SCORED = {
   type: "scored",
@@ -363,7 +363,7 @@ const readFixturePage = async (
               ),
           ),
           authorityById: fixture.authorityById,
-          signals: [courtTierSignal(fixture.tierById)],
+          signals: [courtStandingSignal(fixture.standingById)],
         }),
         revisionById,
       };

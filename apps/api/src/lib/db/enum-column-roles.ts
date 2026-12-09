@@ -204,6 +204,10 @@ export const ENUM_COLUMN_ROLES = {
   case_law_statute_citation_memberships: {
     target_type: ATTRIBUTE,
   },
+  case_law_withdrawal_holds: {
+    cannot_rebuild_reason: ATTRIBUTE,
+    owner_kind: ATTRIBUTE,
+  },
   cell_metadata: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -673,6 +677,10 @@ export const ENUM_COLUMN_ROLES = {
   },
   organization_sso_pending_member: {
     reason: ATTRIBUTE,
+  },
+  // Either requirement may follow the other at any time.
+  organization_two_factor_policy: {
+    requirement: ATTRIBUTE,
   },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,

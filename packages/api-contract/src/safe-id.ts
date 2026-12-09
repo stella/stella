@@ -70,6 +70,7 @@ export type SafeIdType =
   | "caseLawReconciliationWalk"
   | "caseLawWholeSourceRolloverCharge"
   | "caseLawRemovalReconciliationItem"
+  | "caseLawWithdrawalHold"
   | "caseLawResearchAnswerClaim"
   | "caseLawResearchColumn"
   | "caseLawSource"

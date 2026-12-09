@@ -1,4 +1,5 @@
 import { and, isNull, or, sql } from "drizzle-orm";
+import type { AnyColumn } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
@@ -19,7 +20,22 @@ export const liveSessionAdapterWhere = (now: Date) =>
     },
   ] as const;
 
-export const liveSessionPredicate = (now: Date, table = session) =>
+/** The session columns liveness reads, of the table or of an alias of it. */
+export type SessionLivenessColumns = Readonly<
+  Record<
+    | "expiresAt"
+    | "createdAt"
+    | "lastSeenAt"
+    | "handoffAbsoluteExpiresAt"
+    | "originConsentId",
+    AnyColumn
+  >
+>;
+
+export const liveSessionPredicate = (
+  now: Date,
+  table: SessionLivenessColumns = session,
+) =>
   and(
     ...liveSessionAdapterWhere(now).map(
       ({ field, value }) => sql`${table[field]} > ${value}::timestamptz`,

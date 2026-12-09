@@ -12,6 +12,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import { ORGANIZATION_TWO_FACTOR_REQUIREMENTS } from "@stll/api-contract/two-factor-policy";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { UI_LOCALES } from "@stll/locales";
 
@@ -552,6 +553,44 @@ export const organizationSsoPolicy = pgTable(
   ],
 );
 
+/**
+ * An organization's two-factor policy; no row means two-factor is optional.
+ * Only the auth layer reads or writes it, on the owner connection: the
+ * request role reaches no row, so no settings write can lift it.
+ */
+export const organizationTwoFactorPolicy = pgTable(
+  "organization_two_factor_policy",
+  {
+    organizationId: text("organization_id").primaryKey(),
+    /**
+     * `required`: a member reaches the organization only with a verified
+     * authenticator app, or through a session the organization's own
+     * identity provider created.
+     */
+    requirement: text("requirement", {
+      enum: ORGANIZATION_TWO_FACTOR_REQUIREMENTS,
+    }).notNull(),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    updatedAt: timestamptz("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "org_two_factor_policy_org_fk",
+      columns: [table.organizationId],
+      foreignColumns: [organization.id],
+    }).onDelete("cascade"),
+    check(
+      "organization_two_factor_policy_requirement_check",
+      inArray(table.requirement, ORGANIZATION_TWO_FACTOR_REQUIREMENTS),
+    ),
+    tableOwnerAccess("organization_two_factor_policy"),
+    ...denyStellaAccessPolicies(),
+  ],
+);
+
 const ORGANIZATION_SSO_DOMAIN_PATTERN =
   "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$";
 
@@ -1044,6 +1083,13 @@ export const oauthConsent = pgTable(
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
     scopes: text("scopes").array().notNull(),
+    /**
+     * The session of the grant's latest authorization, which an app token
+     * refreshed after that session expired no longer names. No foreign key:
+     * a removed session leaves an id no session can take again, so it covers
+     * nothing, and the hot session table takes no lock for it.
+     */
+    grantingSessionId: text("granting_session_id"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
       .defaultNow()

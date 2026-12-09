@@ -59,6 +59,7 @@ const call = async ({
         }),
       ),
     chargeReadBytes: async () => Result.ok(undefined),
+    admitStreamMember: async () => await Promise.resolve(true),
     authenticateMcpRequest: async () =>
       access === "unauthenticated"
         ? Result.err(
