@@ -6,7 +6,7 @@
  * once, explicitly and cleanly, and it fits `date_filed`: never after it,
  * and within a year of it. Otherwise `date_filed` stands, with the reason.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
@@ -23,16 +23,34 @@ export const DECISION_DATE_KEPT_REASON = {
 export type DecisionDateKeptReason =
   (typeof DECISION_DATE_KEPT_REASON)[keyof typeof DECISION_DATE_KEPT_REASON];
 
+declare const shownDecisionDateProof: unique symbol;
+
+/**
+ * The day a CourtListener decision is shown with. Only `chooseDecisionDate`
+ * makes one, so the shown date always carries the choice that made it.
+ */
+export type ShownDecisionDate = string & {
+  readonly [shownDecisionDateProof]: true;
+};
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
+const isShownDecisionDate = (day: string): day is ShownDecisionDate =>
+  ISO_DAY.test(day);
+const shown = (day: string): ShownDecisionDate =>
+  isShownDecisionDate(day)
+    ? day
+    : panic(`A decision date is a canonical calendar day, not "${day}"`);
+
 export type DecisionDateChoice =
   | {
       readonly source: "printed-line";
-      readonly date: string;
+      readonly date: ShownDecisionDate;
       /** The front-matter line the date is read from, as printed. */
       readonly line: string;
     }
   | {
       readonly source: "date-filed";
-      readonly date: string | undefined;
+      readonly date: ShownDecisionDate | undefined;
       readonly reason: DecisionDateKeptReason;
     };
 
@@ -125,7 +143,7 @@ export const chooseDecisionDate = ({
 }): DecisionDateChoice => {
   const kept = (reason: DecisionDateKeptReason): DecisionDateChoice => ({
     source: "date-filed",
-    date: dateFiled,
+    date: dateFiled === undefined ? undefined : shown(dateFiled),
     reason,
   });
   const labelled = frontMatterLines(blocks).filter((line) =>
@@ -161,5 +179,5 @@ export const chooseDecisionDate = ({
   ) {
     return kept(DECISION_DATE_KEPT_REASON.OVER_A_YEAR_BEFORE);
   }
-  return { source: "printed-line", date: first.day, line: first.line };
+  return { source: "printed-line", date: shown(first.day), line: first.line };
 };

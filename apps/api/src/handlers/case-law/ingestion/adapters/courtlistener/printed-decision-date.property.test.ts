@@ -242,7 +242,7 @@ test(
             dateFiled: filed.toString(),
           });
           const expected = oracle(printed, filed);
-          expect(choice.date).toBe(expected.date);
+          expect<string | undefined>(choice.date).toBe(expected.date);
           expect(choice.source === "date-filed" ? choice.reason : null).toBe(
             expected.reason,
           );
@@ -269,11 +269,10 @@ describe("printed decision dates outside the front matter", () => {
       ),
       dateFiled: "1950-02-13",
     });
-    expect(choice).toEqual({
-      source: "date-filed",
-      date: "1950-02-13",
-      reason: DECISION_DATE_KEPT_REASON.NO_PRINTED_LINE,
-    });
+    expect<string | undefined>(choice.date).toBe("1950-02-13");
+    expect(choice.source === "date-filed" && choice.reason).toBe(
+      DECISION_DATE_KEPT_REASON.NO_PRINTED_LINE,
+    );
   });
 
   test("a printed date with no valid date_filed keeps date_filed absent", () => {
