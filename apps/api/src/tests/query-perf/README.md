@@ -121,7 +121,7 @@ scheduled jobs); teardown has its own 35-second deadline. The shared corpus
 seed runs in `beforeAll` under its own 400-second hang guard, so no corpus
 test's deadline pays for it. These deadlines are hang guards: a scheduled job
 is judged by its pages, written rows and statements per run, and a run may
-not issue more statements at twice the corpus size. Phase logs identify
+not issue more statements at the larger corpus size. Phase logs identify
 pending work; seed step logs (`query_perf_seed_step`) show where the shared
 seed and each coverage scenario's reseed spend their time. Failures dump
 bounded activity and lock diagnostics through a separate connection.
