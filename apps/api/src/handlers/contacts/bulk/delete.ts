@@ -15,12 +15,12 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockOwnedContactsForBulkDelete } from "@/api/lib/db/aggregate-lock";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import {
   holdsBlocking,
   lockLegalHoldOrganization,
@@ -208,7 +208,7 @@ const bulkDeleteContacts = createSafeRootHandler(
       }),
     );
 
-    flushSearchAfterCommit(() => {
+    afterCommit(() => {
       detached(
         async () =>
           flushWorkspaceSearchRepairs(txResult.affectedWorkspaceIds).catch(

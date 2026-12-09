@@ -60,6 +60,8 @@ const EXPECTED_DIGESTS = {
     "0829aae0ff8c81e794b49c40cf5b09e0e05646e35226696ecf9854816809101c",
   case_law_v12:
     "e5823ae6f0db6d8640b79a1363c1b53d53220f57d81f2104e38b5c56ac0feb95",
+  case_law_v13:
+    "f075ed5730938c4374fc53ed305a537f87744c1ab14f340d3cc95e2accdd7737",
   legislation_v2:
     "dc252d8635081d8037e7f9b1aca6713181a27390e8eb6dda54139ae6a1e68583",
   legislation_v3:
@@ -75,7 +77,7 @@ type CaseLawManifestGeneration = Exclude<
       ? TGeneration
       : never;
   }[keyof typeof CORPUS_INDEX_MANIFESTS],
-  "case_law_v9" | "case_law_v12"
+  "case_law_v9" | "case_law_v12" | "case_law_v13"
 >;
 
 /**
@@ -177,6 +179,7 @@ test("the final-generation registry is exact and fails closed", () => {
     "case_law_v10",
     "case_law_v11",
     "case_law_v12",
+    "case_law_v13",
     "case_law_v5",
     "case_law_v6",
     "case_law_v7",
@@ -196,6 +199,9 @@ test("the final-generation registry is exact and fails closed", () => {
   );
   expect(requireCorpusIndexManifest("case_law", "case_law_v12")).toBe(
     CORPUS_INDEX_MANIFESTS.case_law_v12,
+  );
+  expect(requireCorpusIndexManifest("case_law", "case_law_v13")).toBe(
+    CORPUS_INDEX_MANIFESTS.case_law_v13,
   );
   expect(requireCorpusIndexManifest("case_law", "case_law_v5")).toBe(
     CORPUS_INDEX_MANIFESTS.case_law_v5,
@@ -240,6 +246,7 @@ test("revision retrieval capability follows each manifest mapping", () => {
     "case_law_v10",
     "case_law_v11",
     "case_law_v12",
+    "case_law_v13",
   ] as const) {
     expect(
       corpusIndexRevisionRetrieval(CORPUS_INDEX_MANIFESTS[generation]),
@@ -302,6 +309,9 @@ test("manifest digests pin every semantic array and ignore object key order", ()
   );
   expect(corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS.case_law_v12)).toBe(
     EXPECTED_DIGESTS.case_law_v12,
+  );
+  expect(corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS.case_law_v13)).toBe(
+    EXPECTED_DIGESTS.case_law_v13,
   );
   expect(corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS.legislation_v2)).toBe(
     EXPECTED_DIGESTS.legislation_v2,
@@ -639,6 +649,7 @@ const EXPECTED_DOCSTORE_BLOCKSIZE = {
   case_law_v10: 65_536,
   case_law_v11: 65_536,
   case_law_v12: 65_536,
+  case_law_v13: 65_536,
   legislation_v2: 1_000_000,
   legislation_v3: 1_000_000,
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, number>;
@@ -662,6 +673,7 @@ const EXPECTED_INDEXING = {
   case_law_v10: V8_INDEXING,
   case_law_v11: V8_INDEXING,
   case_law_v12: V8_INDEXING,
+  case_law_v13: V8_INDEXING,
   legislation_v2: BUILT_THROUGH_V7_INDEXING,
   legislation_v3: V8_INDEXING,
 } as const satisfies Record<
@@ -698,7 +710,8 @@ test("final manifests make every storage and index cost explicit", () => {
         manifest.generation === "case_law_v9" ||
         manifest.generation === "case_law_v10" ||
         manifest.generation === "case_law_v11" ||
-        manifest.generation === "case_law_v12",
+        manifest.generation === "case_law_v12" ||
+        manifest.generation === "case_law_v13",
     );
     expect(manifest.engine.indexConfig.doc_mapping.store_source).toBe(false);
     expect(manifest.engine.indexConfig.doc_mapping.max_num_partitions).toBe(
@@ -1174,7 +1187,8 @@ test("generation origin filtering follows mapping presence", () => {
     );
     expect(mapped).toBe(
       manifest === CORPUS_INDEX_MANIFESTS.case_law_v9 ||
-        manifest === CORPUS_INDEX_MANIFESTS.case_law_v12,
+        manifest === CORPUS_INDEX_MANIFESTS.case_law_v12 ||
+        manifest === CORPUS_INDEX_MANIFESTS.case_law_v13,
     );
     if (corpusIndexManifestIsPartial(manifest)) {
       expect(corpusIndexGenerationField(manifest)).not.toBeNull();
@@ -1253,7 +1267,8 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
     if (
       manifest.generation !== "case_law_v10" &&
       manifest.generation !== "case_law_v11" &&
-      manifest.generation !== "case_law_v12"
+      manifest.generation !== "case_law_v12" &&
+      manifest.generation !== "case_law_v13"
     ) {
       expect([manifest.generation, signals]).toEqual([
         manifest.generation,
@@ -1311,9 +1326,9 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
     expect(fields.size).toBe(
       v8.size +
         Object.keys(CASE_LAW_RANKING_SIGNAL_FIELDS).length +
-        // v11 adds the decision's terms and their mark; v12 also the
+        // v11 adds the decision's terms and their mark; v12 and v13 also the
         // partial generation's origin marker.
-        { case_law_v10: 0, case_law_v11: 2, case_law_v12: 3 }[
+        { case_law_v10: 0, case_law_v11: 2, case_law_v12: 3, case_law_v13: 3 }[
           manifest.generation
         ],
     );
@@ -1448,6 +1463,45 @@ test("case_law_v12 is v11 with opening passages sharing splits, for Czech decisi
   expect(corpusIndexRoute(v12, "CZE").indexId).toBe("case_law_v12_cze");
   expect(corpusIndexGroupContractForJurisdiction(v12, "CZE").type).toBe(
     "provision_keys_v1",
+  );
+});
+
+test("case_law_v13 is v11 plus the origin marker, for United States decisions only", () => {
+  const v11 = CORPUS_INDEX_MANIFESTS.case_law_v11;
+  const v13 = CORPUS_INDEX_MANIFESTS.case_law_v13;
+  // The same documents as the serving generation: a flipped reader sees the
+  // passages, ranking signals and terms v11 writes.
+  const { field_mappings: v13Fields, ...v13Mapping } =
+    v13.engine.indexConfig.doc_mapping;
+  const { field_mappings: v11Fields, ...v11Mapping } =
+    v11.engine.indexConfig.doc_mapping;
+  expect(v13Mapping).toEqual(v11Mapping);
+  expect(v13Fields).toEqual([
+    ...v11Fields,
+    expect.objectContaining({
+      name: PROJECTION_GENERATION_FIELD,
+      tokenizer: "raw",
+    }),
+  ]);
+  const { doc_mapping: _v11DocMapping, ...v11Settings } =
+    v11.engine.indexConfig;
+  const { doc_mapping: _v13DocMapping, ...v13Settings } =
+    v13.engine.indexConfig;
+  expect(v13Settings).toEqual(v11Settings);
+  expect(v13.projection).toEqual(v11.projection);
+  expect(v13.engine.binaryVersion).toBe(v11.engine.binaryVersion);
+  // A partial generation: US decisions alone, in the group they hold in
+  // every generation, under the court partition.
+  expect(corpusIndexManifestIsPartial(v13)).toBe(true);
+  expect(corpusIndexManifestScopeJurisdictions(v13)).toEqual(["USA"]);
+  expect(corpusIndexManifestCoversJurisdiction(v13, "USA")).toBe(true);
+  expect(corpusIndexManifestCoversJurisdiction(v13, "CZE")).toBe(false);
+  expect(corpusIndexRoute(v13, "USA").indexId).toBe("case_law_v13_usa");
+  const usa = corpusIndexGroupContractForJurisdiction(v13, "USA");
+  expect(usa.type).toBe("court_partition_v1");
+  // The court partition composes with v11's opening partition.
+  expect(usa.indexConfig.doc_mapping.partition_key).toBe(
+    "court_partition,is_opening",
   );
 });
 

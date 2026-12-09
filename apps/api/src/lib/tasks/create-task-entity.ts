@@ -40,7 +40,6 @@ import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import {
   agendaFieldsBodySchema,
   validateAgendaFields,
@@ -547,7 +546,7 @@ export const createTaskEntityHandler = async function* ({
     afterCommit(() => {
       fileNotifications(txResult.notifications);
     });
-    flushSearchAfterCommit(() => {
+    afterCommit(() => {
       detached(
         async () =>
           flushEntitySearchRepairs([txResult.entityId]).catch(

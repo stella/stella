@@ -17,9 +17,9 @@ import {
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 
 const fieldAssignmentSchema = v.object({
@@ -153,7 +153,7 @@ export const createUpdateKanbanPlacement = ({
       );
 
       if (body.fields.length > 0) {
-        flushSearchAfterCommit(() => {
+        afterCommit(() => {
           detached(
             async () =>
               flushSearchRepairs([body.entityId]).catch(

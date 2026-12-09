@@ -39,7 +39,6 @@ import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 export const createContactBodySchema = v.strictObject({
@@ -279,7 +278,7 @@ export const createContactHandler = async function* ({
 
   const created = outcome.row ?? panic("Contact insert returned no row");
 
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         flushContactSearchRepairs([created.id]).catch(
@@ -293,10 +292,7 @@ export const createContactHandler = async function* ({
     );
   });
 
-  // Readers refetch on the announcement, so it waits for the same commit.
-  afterCommit(() => {
-    announceContactSetChanged(organizationId);
-  });
+  announceContactSetChanged(organizationId);
   return Result.ok(created);
 };
 

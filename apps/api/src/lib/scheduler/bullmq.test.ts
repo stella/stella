@@ -27,6 +27,14 @@ class MockQueue {
     addCalls.push({ queueName: this.queueName, name, data, opts });
     return { id: "queued" };
   }
+
+  async addBulk(
+    jobs: readonly { name: string; data: unknown; opts?: unknown }[],
+  ) {
+    return await Promise.all(
+      jobs.map(async (job) => await this.add(job.name, job.data, job.opts)),
+    );
+  }
 }
 
 // Spread the real modules: mock.module is process-global; a partial mock would

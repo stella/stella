@@ -40,6 +40,7 @@ import {
   lockCopyPublicationIntentsInTransaction,
   retirePublishedCopyIntentsInTransaction,
 } from "@/api/lib/files/copy-organization-files";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -48,7 +49,6 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 
 const duplicateEntityBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -162,20 +162,24 @@ const findDuplicateReplay = async ({
 const startCopyDerivatives = (
   file: Parameters<typeof enqueuePdfDerivativeOrMarkFailed>[0],
 ) => {
-  detached(
-    async () =>
-      enqueuePdfDerivativeOrMarkFailed(file).catch(
-        createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.pdfDerivative),
-      ),
-    "entities-duplicate.enqueue-pdf-derivative-or-mark-failed",
-  );
-  detached(
-    async () =>
-      enqueueImageThumbnailOrMarkFailed(file).catch(
-        createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.imageThumbnail),
-      ),
-    "entities-duplicate.enqueue-image-thumbnail-or-mark-failed",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        enqueuePdfDerivativeOrMarkFailed(file).catch(
+          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.pdfDerivative),
+        ),
+      "entities-duplicate.enqueue-pdf-derivative-or-mark-failed",
+    );
+  });
+  afterCommit(() => {
+    detached(
+      async () =>
+        enqueueImageThumbnailOrMarkFailed(file).catch(
+          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.imageThumbnail),
+        ),
+      "entities-duplicate.enqueue-image-thumbnail-or-mark-failed",
+    );
+  });
 };
 
 const duplicateEntityHandler = async function* ({
@@ -351,7 +355,7 @@ const duplicateEntityHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies

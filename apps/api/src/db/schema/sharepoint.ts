@@ -277,10 +277,11 @@ export const sharepointFileLinks = p.pgTable(
     p
       .index("sharepoint_file_links_synced_version_idx")
       .on(table.syncedVersionId),
-    // The background check claims due synced links across organizations.
+    // The background check walks the members who check synced links and
+    // claims each one's oldest due links, so no backlog delays another's.
     p
-      .index("sharepoint_file_links_sync_due_idx")
-      .on(table.nextCheckAt)
+      .index("sharepoint_file_links_sync_member_due_idx")
+      .on(table.organizationId, table.syncUserId, table.nextCheckAt, table.id)
       .where(sql`${table.mode} = 'synced' AND ${table.syncUserId} IS NOT NULL`),
     p.index("sharepoint_file_links_sync_user_idx").on(table.syncUserId),
     p

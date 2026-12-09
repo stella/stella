@@ -76,6 +76,7 @@ import {
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
 import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -1274,51 +1275,55 @@ export const uploadEntityHandler = async function* ({
       );
     }
 
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed({
-          encrypted,
-          entityId,
-          fieldId,
-          mimeType: file.type,
-          organizationId,
-          userId,
-          workspaceId,
-        }).catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityUpload.enqueuePdfDerivative", {
-              entityId,
-              fieldId,
-              mimeType: file.type,
-            }),
-          );
-        }),
-      "entities-upload.enqueue-pdf-derivative-or-mark-failed",
-    );
+    afterCommit(() => {
+      detached(
+        async () =>
+          enqueuePdfDerivativeOrMarkFailed({
+            encrypted,
+            entityId,
+            fieldId,
+            mimeType: file.type,
+            organizationId,
+            userId,
+            workspaceId,
+          }).catch((error: unknown) => {
+            captureError(
+              error,
+              handlerErrorContext("entityUpload.enqueuePdfDerivative", {
+                entityId,
+                fieldId,
+                mimeType: file.type,
+              }),
+            );
+          }),
+        "entities-upload.enqueue-pdf-derivative-or-mark-failed",
+      );
+    });
 
-    detached(
-      async () =>
-        enqueueImageThumbnailOrMarkFailed({
-          encrypted,
-          entityId,
-          fieldId,
-          mimeType: file.type,
-          organizationId,
-          userId,
-          workspaceId,
-        }).catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityUpload.enqueueThumbnail", {
-              entityId,
-              fieldId,
-              mimeType: file.type,
-            }),
-          );
-        }),
-      "entities-upload.enqueue-image-thumbnail-or-mark-failed",
-    );
+    afterCommit(() => {
+      detached(
+        async () =>
+          enqueueImageThumbnailOrMarkFailed({
+            encrypted,
+            entityId,
+            fieldId,
+            mimeType: file.type,
+            organizationId,
+            userId,
+            workspaceId,
+          }).catch((error: unknown) => {
+            captureError(
+              error,
+              handlerErrorContext("entityUpload.enqueueThumbnail", {
+                entityId,
+                fieldId,
+                mimeType: file.type,
+              }),
+            );
+          }),
+        "entities-upload.enqueue-image-thumbnail-or-mark-failed",
+      );
+    });
 
     return Result.ok({
       entityId,

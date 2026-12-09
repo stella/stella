@@ -57,6 +57,7 @@ import {
   filterUnreferencedFieldFileRefs,
 } from "@/api/lib/files/field-file-refs";
 import { deleteS3Objects } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCUMENT_TYPE_CLASSIFIER_ROLE } from "@/api/lib/properties/create-schema";
@@ -68,7 +69,6 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -705,7 +705,7 @@ const copyToWorkspaceHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies
@@ -742,48 +742,52 @@ const copyToWorkspaceHandler = async function* ({
 
   // Enqueue PDF derivative generation for copied file fields
   for (const fileField of txResult.fileFields) {
-    detached(
-      async () =>
-        dependencies
-          .enqueuePdfDerivativeOrMarkFailed({
-            entityId: fileField.entityId,
-            fieldId: fileField.fieldId,
-            mimeType: fileField.mimeType,
-            encrypted: fileField.encrypted,
-            organizationId,
-            userId,
-            workspaceId: targetWorkspaceId,
-          })
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.enqueuePdfDerivative"),
+    afterCommit(() => {
+      detached(
+        async () =>
+          dependencies
+            .enqueuePdfDerivativeOrMarkFailed({
+              entityId: fileField.entityId,
+              fieldId: fileField.fieldId,
+              mimeType: fileField.mimeType,
+              encrypted: fileField.encrypted,
+              organizationId,
+              userId,
+              workspaceId: targetWorkspaceId,
+            })
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("entityCopy.enqueuePdfDerivative"),
+              ),
             ),
-          ),
-      "entities-copy.enqueue-pdf-derivative-or-mark-failed",
-    );
-    detached(
-      async () =>
-        dependencies
-          .enqueueImageThumbnailOrMarkFailed({
-            entityId: fileField.entityId,
-            fieldId: fileField.fieldId,
-            mimeType: fileField.mimeType,
-            encrypted: fileField.encrypted,
-            organizationId,
-            userId,
-            workspaceId: targetWorkspaceId,
-          })
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.enqueueThumbnail"),
+        "entities-copy.enqueue-pdf-derivative-or-mark-failed",
+      );
+    });
+    afterCommit(() => {
+      detached(
+        async () =>
+          dependencies
+            .enqueueImageThumbnailOrMarkFailed({
+              entityId: fileField.entityId,
+              fieldId: fileField.fieldId,
+              mimeType: fileField.mimeType,
+              encrypted: fileField.encrypted,
+              organizationId,
+              userId,
+              workspaceId: targetWorkspaceId,
+            })
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("entityCopy.enqueueThumbnail"),
+              ),
             ),
-          ),
-      "entities-copy.enqueue-image-thumbnail-or-mark-failed",
-    );
+        "entities-copy.enqueue-image-thumbnail-or-mark-failed",
+      );
+    });
   }
 
   // Sync search indexes
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies
