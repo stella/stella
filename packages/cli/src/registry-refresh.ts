@@ -201,7 +201,7 @@ const resolveCapabilityCatalog = async ({
     return {
       state: {
         status: "unavailable",
-        reason: "this server does not serve a capability catalog",
+        reason: "the server offers this sign-in no capability catalog",
       },
     };
   }

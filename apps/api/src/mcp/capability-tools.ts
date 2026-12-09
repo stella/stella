@@ -1495,18 +1495,24 @@ export type CallerCapabilityCatalog = {
   readonly text: string;
 };
 
+/** A built catalog, and whether every admitted endpoint loaded into it. */
+type BuiltCallerCapabilityCatalog = CallerCapabilityCatalog & {
+  readonly complete: boolean;
+};
+
 const buildCallerCapabilityCatalog = async ({
   context,
   loadEndpoint,
 }: {
   context: McpRequestContext;
   loadEndpoint: LoadCapabilityEndpoint;
-}): Promise<CallerCapabilityCatalog> => {
+}): Promise<BuiltCallerCapabilityCatalog> => {
   const hiddenIds = await callerHiddenDescriptorIds(context);
   const admitted = (await getCatalog())
     .filter((entry) => callerAdmitsCapability(entry, context))
     .toSorted(byCapabilityId);
   const entries: Record<string, unknown>[] = [];
+  let complete = true;
   for (const entry of admitted) {
     const loaded = await loadEndpointGuarded({
       id: entry.id,
@@ -1516,6 +1522,7 @@ const buildCallerCapabilityCatalog = async ({
     // An endpoint that does not load is reported where it failed; the
     // catalog omits it, as describe and the executors refuse it.
     if (!loaded.ok) {
+      complete = false;
       continue;
     }
     const additionalScopes = additionalScopesOf(entry);
@@ -1557,18 +1564,20 @@ const buildCallerCapabilityCatalog = async ({
     });
   }
   const text = JSON.stringify(entries);
-  return { digest: sha256Hex(text), text };
+  return { digest: sha256Hex(text), text, complete };
 };
 
 /**
  * Digests by caller key, per endpoint loader, so a call's digest check costs
- * the key and one lookup. Bounded: callers outside the most recent keys
+ * the key and one lookup. The pending digest is kept, so concurrent calls of
+ * one caller share one build. A build missing an endpoint that failed to load
+ * is served but not kept. Bounded: callers outside the most recent keys
  * rebuild their catalog once.
  */
 const CATALOG_DIGEST_MEMO_LIMIT = 128;
 const catalogDigestMemo = new WeakMap<
   LoadCapabilityEndpoint,
-  Map<string, string>
+  Map<string, Promise<string>>
 >();
 
 const rememberCatalogDigest = ({
@@ -1578,9 +1587,10 @@ const rememberCatalogDigest = ({
 }: {
   loadEndpoint: LoadCapabilityEndpoint;
   key: string;
-  digest: string;
+  digest: Promise<string>;
 }): void => {
-  const memo = catalogDigestMemo.get(loadEndpoint) ?? new Map<string, string>();
+  const memo =
+    catalogDigestMemo.get(loadEndpoint) ?? new Map<string, Promise<string>>();
   catalogDigestMemo.set(loadEndpoint, memo);
   memo.delete(key);
   memo.set(key, digest);
@@ -1602,8 +1612,14 @@ export const readCallerCapabilityCatalog = async (
     callerCatalogKey(context),
     buildCallerCapabilityCatalog({ context, loadEndpoint }),
   ]);
-  rememberCatalogDigest({ loadEndpoint, key, digest: served.digest });
-  return served;
+  if (served.complete) {
+    rememberCatalogDigest({
+      loadEndpoint,
+      key,
+      digest: Promise.resolve(served.digest),
+    });
+  }
+  return { digest: served.digest, text: served.text };
 };
 
 /** The digest of the caller's current capability catalog. */
@@ -1615,14 +1631,32 @@ export const callerCapabilityCatalogDigest = async (
   const key = await callerCatalogKey(context);
   const remembered = catalogDigestMemo.get(loadEndpoint)?.get(key);
   if (remembered !== undefined) {
-    return remembered;
+    return await remembered;
   }
-  const { digest } = await buildCallerCapabilityCatalog({
+  const forget = (digest: Promise<string>) => {
+    const memo = catalogDigestMemo.get(loadEndpoint);
+    if (memo?.get(key) === digest) {
+      memo.delete(key);
+    }
+  };
+  // A build that fails, or lacks an endpoint, is not kept.
+  const digest: Promise<string> = buildCallerCapabilityCatalog({
     context,
     loadEndpoint,
-  });
+  }).then(
+    (built) => {
+      if (!built.complete) {
+        forget(digest);
+      }
+      return built.digest;
+    },
+    (error: unknown) => {
+      forget(digest);
+      throw error;
+    },
+  );
   rememberCatalogDigest({ loadEndpoint, key, digest });
-  return digest;
+  return await digest;
 };
 
 /** Whether the request comes from the stella command-line client. */

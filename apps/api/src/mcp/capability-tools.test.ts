@@ -2066,6 +2066,32 @@ describe("caller capability catalog", () => {
     expect(parsed.isOk() ? parsed.value.digest : parsed.error).toBe(digest);
   });
 
+  test("concurrent digest checks share one build, and a build missing an endpoint is not kept", async () => {
+    let contactLoads = 0;
+    const counting: LoadCapabilityEndpoint = async (id) => {
+      if (id === "contacts.create") {
+        contactLoads += 1;
+        if (contactLoads === 1) {
+          return panic("endpoint module unavailable");
+        }
+      }
+      return await loadCapabilityEndpoint(id);
+    };
+    const context = contextWith({ loader: counting });
+    const short = await Promise.all([
+      callerCapabilityCatalogDigest(context),
+      callerCapabilityCatalogDigest(context),
+    ]);
+    expect(contactLoads).toBe(1);
+    expect(short[1]).toBe(short[0]);
+    const whole = await callerCapabilityCatalogDigest(context);
+    expect(contactLoads).toBe(2);
+    expect(whole).not.toBe(short[0]);
+    expect(await callerCapabilityCatalogDigest(context)).toBe(whole);
+    expect(contactLoads).toBe(2);
+    expect(whole).toBe(sha256Hex((await readCatalogText(context)).text));
+  });
+
   test("removing an input field changes the served catalog and its digest", async () => {
     const current = await readCatalogText(contextWith({}));
     const changedContext = contextWith({

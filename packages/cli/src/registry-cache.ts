@@ -7,6 +7,7 @@ import {
   rename,
   rm,
   stat,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 // The per-origin XDG registry cache (spec 051 S5.3). One file per server origin
@@ -342,21 +343,50 @@ export const readCapabilityCatalogFile = async (
   digest: string,
   env: CacheEnv,
 ): Promise<string | undefined> => {
+  const filePath = path.join(capabilityCatalogDir(env), `${digest}.json`);
   const text = await Result.tryPromise(
-    async () =>
-      await readFile(
-        path.join(capabilityCatalogDir(env), `${digest}.json`),
-        "utf-8",
-      ),
+    async () => await readFile(filePath, "utf-8"),
   );
-  return Result.isOk(text) && hashSha256Hex(text.value) === digest
-    ? text.value
-    : undefined;
+  if (!Result.isOk(text) || hashSha256Hex(text.value) !== digest) {
+    return undefined;
+  }
+  // A catalog in use stays among the kept ones: pruning goes by last use.
+  // Best effort; a file another process just removed is read again later.
+  const now = new Date();
+  await Result.tryPromise(async () => {
+    await utimes(filePath, now, now);
+  });
+  return text.value;
+};
+
+/**
+ * Remove all but the most recently used catalogs. Best effort: another
+ * process may prune the same directory at the same time.
+ */
+const pruneCapabilityCatalogs = async (directory: string): Promise<void> => {
+  const names = (await readdir(directory)).filter((name) =>
+    CAPABILITY_CATALOG_FILE.test(name),
+  );
+  const files = (
+    await Promise.allSettled(
+      names.map(async (name) => {
+        const filePath = path.join(directory, name);
+        return { filePath, used: (await stat(filePath)).mtimeMs };
+      }),
+    )
+  ).flatMap((settled) =>
+    settled.status === "fulfilled" ? [settled.value] : [],
+  );
+  for (const { filePath } of files
+    .toSorted((left, right) => right.used - left.used)
+    .slice(KEPT_CAPABILITY_CATALOGS)) {
+    await rm(filePath, { force: true });
+  }
 };
 
 /**
  * Cache catalog text under the digest of its content, written whole or not at
- * all, then keep only the most recently written catalogs.
+ * all, then keep only the most recently used catalogs.
  */
 export const writeCapabilityCatalogFile = async (
   text: string,
@@ -368,17 +398,8 @@ export const writeCapabilityCatalogFile = async (
   const temp = `${target}.${randomUUID()}.tmp`;
   await writeFile(temp, text, { mode: 0o600, flag: "wx" });
   await rename(temp, target);
-  const files = await Promise.all(
-    (await readdir(directory))
-      .filter((name) => CAPABILITY_CATALOG_FILE.test(name))
-      .map(async (name) => {
-        const filePath = path.join(directory, name);
-        return { filePath, written: (await stat(filePath)).mtimeMs };
-      }),
-  );
-  for (const { filePath } of files
-    .toSorted((left, right) => right.written - left.written)
-    .slice(KEPT_CAPABILITY_CATALOGS)) {
-    await rm(filePath, { force: true });
-  }
+  // The catalog is cached once renamed; a failed prune leaves extra files.
+  await Result.tryPromise(async () => {
+    await pruneCapabilityCatalogs(directory);
+  });
 };

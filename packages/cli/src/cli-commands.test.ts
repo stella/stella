@@ -691,7 +691,7 @@ describe("generated capability flags", () => {
     await server.stop();
     expect(result.exitCode).toBe(EXIT_CODES.server);
     expect(result.stderr).toContain(
-      "Capability commands run against the server's capability catalog, and this server does not serve a capability catalog.",
+      "Capability commands run against the server's capability catalog, and the server offers this sign-in no capability catalog.",
     );
     expect(server.catalogReads).toHaveLength(0);
     expect(server.requests).toHaveLength(0);

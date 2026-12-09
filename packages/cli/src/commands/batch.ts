@@ -275,14 +275,25 @@ const checkExecution = ({
   return undefined;
 };
 
-/** A capability operation without a catalog is missing for that reason, not unknown. */
-const capabilityCommandUnavailable = (command: string): string | undefined => {
-  const catalog = boundCapabilityCatalog();
-  return catalog.status === "unavailable" &&
-    command.trim().split(/\s+/u)[0] === "capability"
-    ? capabilityCatalogMissingMessage(catalog.reason)
-    : undefined;
-};
+/**
+ * A capability operation without a catalog is missing for that reason, not
+ * unknown. A dry run reads no catalog, so it leaves those operations to the
+ * server.
+ */
+const capabilityCommandUnavailable =
+  (dryRun: boolean) =>
+  (command: string): string | undefined => {
+    const catalog = boundCapabilityCatalog();
+    if (
+      catalog.status !== "unavailable" ||
+      command.trim().split(/\s+/u)[0] !== "capability"
+    ) {
+      return undefined;
+    }
+    return dryRun
+      ? "A dry run checks only the commands the CLI carries; the server checks capability operations against its catalog when the batch runs."
+      : capabilityCatalogMissingMessage(catalog.reason);
+  };
 
 export const resolveBatchCommand = ({
   tree,
@@ -476,7 +487,7 @@ export const buildBatchCommand = (tree: RouteNode): Command<Context> =>
           resume: resume.value,
           concurrency: parsedConcurrency.value,
           dryRun: flags.dryRun === true,
-          unavailable: capabilityCommandUnavailable,
+          unavailable: capabilityCommandUnavailable(flags.dryRun === true),
           resolve: (command) =>
             resolveBatchCommand({
               tree,
