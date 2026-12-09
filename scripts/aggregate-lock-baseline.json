@@ -617,12 +617,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "5bc0e56c0dffd77ee9e6a7149d83364572a39615d2c12acc6626dac730d4d495",
-    "count": 1,
-    "reason": "The verification transaction passes the citation step's decision window to its page; the transaction boundary, row lock and lock order are unchanged."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
     "fingerprint": "7f025dd0ef0883e6cfa006b7289fff9525693c983757de60c281d51e8ed9f8d4",
     "count": 1,
     "reason": "The existing restart transaction passes its checkpoint version to the row lock and reset, preserving acquisition order."
@@ -653,6 +647,12 @@
     "count": 1,
     "reason": "for no key update in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "owner"
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "fingerprint": "f11e017619969093d7f10004656a63675d51196a51f36fdf6bb374f429084fce",
+    "count": 1,
+    "reason": "The verification transaction passes only the batch size to its citation page now that the decision window is gone; the transaction boundary, row lock and lock order are unchanged."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
