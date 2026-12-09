@@ -9,7 +9,8 @@ const now = new Date("2026-12-09T10:00:00Z");
 
 const options = fc.record({
   baseMs: fc.integer({ min: 1, max: 600_000 }),
-  capFactor: fc.integer({ min: 1, max: 1000 }),
+  // Any cap at or above the base, not only a whole multiple of it.
+  capExtraMs: fc.integer({ min: 0, max: 600_000_000 }),
   backoffsBeforeQuarantine: fc.integer({ min: 0, max: 20 }),
   quarantine: fc.constantFrom("timed" as const, "untimed" as const),
 });
@@ -19,8 +20,8 @@ test("backoffs double from the base, never shorter than it nor past the cap, the
     "backoffs double from the base, never shorter than it nor past the cap, then quarantine",
     fc.property(
       options,
-      ({ baseMs, capFactor, backoffsBeforeQuarantine, quarantine }) => {
-        const capMs = baseMs * capFactor;
+      ({ baseMs, capExtraMs, backoffsBeforeQuarantine, quarantine }) => {
+        const capMs = baseMs + capExtraMs;
         let previous = 0;
         for (
           let attempts = 1;
@@ -47,7 +48,11 @@ test("backoffs double from the base, never shorter than it nor past the cap, the
           expect(outcome.type).toBe("backoff");
           const delay =
             (outcome.retryNotBefore?.getTime() ?? 0) - now.getTime();
-          expect(delay).toBe(Math.min(baseMs * 2 ** (attempts - 1), capMs));
+          // The first backoff is the base; each later one doubles the last,
+          // until the cap holds it.
+          expect(delay).toBe(
+            attempts === 1 ? baseMs : Math.min(2 * previous, capMs),
+          );
           expect(delay).toBeGreaterThanOrEqual(baseMs);
           expect(delay).toBeLessThanOrEqual(capMs);
           expect(delay).toBeGreaterThanOrEqual(previous);
@@ -74,6 +79,7 @@ test("a failure count or bounds out of range are refused", () => {
     { baseMs: 0 },
     { capMs: 999 },
     { backoffsBeforeQuarantine: -1 },
+    { now: new Date(Number.NaN) },
   ]) {
     expect(() => nextBackoff({ ...valid, ...invalid })).toThrow(
       "nextBackoff needs",

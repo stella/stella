@@ -62,10 +62,11 @@ export const nextBackoff = <Reason extends string>({
     !isCount(attempts, 1) ||
     !isCount(backoffsBeforeQuarantine, 0) ||
     !(Number.isFinite(baseMs) && baseMs > 0) ||
-    !(Number.isFinite(capMs) && capMs >= baseMs)
+    !(Number.isFinite(capMs) && capMs >= baseMs) ||
+    !Number.isFinite(now.getTime())
   ) {
     return panic(
-      "nextBackoff needs attempts >= 1, backoffsBeforeQuarantine >= 0 and 0 < baseMs <= capMs",
+      "nextBackoff needs attempts >= 1, backoffsBeforeQuarantine >= 0, 0 < baseMs <= capMs and a valid now",
     );
   }
   if (attempts > backoffsBeforeQuarantine) {

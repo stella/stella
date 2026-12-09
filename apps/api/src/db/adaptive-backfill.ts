@@ -99,6 +99,8 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
     const outcome = await Result.tryPromise({
       try: async () =>
         await runInTransaction(async (tx) => {
+          // A runner that retries starts each try afresh.
+          ranSize = null;
           const checkpoint = await readCheckpoint(tx);
           if (
             checkpoint.batch.holdUntil !== null &&

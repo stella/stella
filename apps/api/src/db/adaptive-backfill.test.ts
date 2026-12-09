@@ -142,6 +142,89 @@ test("a lost slot race resumes below the load resume floor after priority intent
   });
 });
 
+// A timeout is judged at the size that ran: a batch the admission cut to the
+// minimum holds, while a timeout before any page ran shrinks the batch.
+for (const timedOut of ["page", "before the page"] as const) {
+  test(`a timeout ${timedOut === "page" ? "of a page cut to the minimum holds" : "before any page shrinks the checkpoint size"}`, async () => {
+    const config = {
+      ...defaultConfig,
+      hardFloor: 65,
+      resumeFloor: 75,
+      startFloor: 80,
+      minSize: 100,
+      maxSize: 1000,
+      busyWindows: [],
+    };
+    const now = Date.parse("2026-10-02T12:00:00Z");
+    const databaseError = Object.assign(new Error("statement timeout"), {
+      code: "57014",
+    });
+    let checkpoint: BackfillCheckpoint<string> = {
+      cursor: "saved",
+      batch: { ...initialBatchState(config), size: 150 },
+    };
+    const pageSizes: number[] = [];
+    const result = await runAdaptiveBackfillBatch({
+      config,
+      clock: () => now,
+      log: () => {},
+      runInTransaction: async (work) => await work({}),
+      readCheckpoint: async () => checkpoint,
+      persistCheckpoint: async (_tx, next) => {
+        checkpoint = next;
+      },
+      // Degraded halves the admitted batch: 150 rows become the minimum 100.
+      readVerdict: async () => ({
+        kind: "degraded",
+        signals: [
+          {
+            indicator: "ebs_balance",
+            kind: "degraded",
+            value: 75,
+            threshold: 80,
+            observedAt: new Date(now).toISOString(),
+            reason: "degraded reading",
+          },
+        ],
+      }),
+      slot: {
+        tryAcquire: async () => {
+          if (timedOut === "before the page") {
+            throw databaseError;
+          }
+          return true;
+        },
+        release: () => {},
+      },
+      selectPage: async (_tx, _cursor, size) => {
+        pageSizes.push(size);
+        throw databaseError;
+      },
+      needsWork: () => false,
+      persistItems: () => {},
+      isStatementTimeout: (cause) => cause === databaseError,
+    });
+    expect(result.status).toBe("retry");
+    if (timedOut === "page") {
+      expect(pageSizes).toEqual([100]);
+      expect(checkpoint.batch).toMatchObject({
+        size: 100,
+        holdCause: "statement_timeout",
+        holdUntil: now + config.holdBackoffMs,
+        minSizeTimeouts: 1,
+      });
+    } else {
+      expect(pageSizes).toEqual([]);
+      expect(checkpoint.batch).toMatchObject({
+        holdCause: null,
+        holdUntil: null,
+        minSizeTimeouts: 0,
+      });
+      expect(checkpoint.batch.size).toBeLessThan(150);
+    }
+  });
+}
+
 for (const reading of ["fresh", "aged"] as const) {
   test(`a timed-out resumed batch preserves its original error when its following decision is ${reading}`, async () => {
     const config = {
