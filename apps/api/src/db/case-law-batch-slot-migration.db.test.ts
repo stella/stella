@@ -99,6 +99,8 @@ const PARSED_GENERATION_COLUMNS = {
   parsedSourceHashVersion: "proof",
   parsedSourceRawS3Key: "proof",
   parsedInputState: "proof",
+  // Derived from the metadata by its trigger; the metadata is the input.
+  listingOnly: "bookkeeping",
   sharedTextRuleEpoch: "proof",
   sharedTextRuleVersions: "proof",
   sharedTextRuleEvidence: "proof",

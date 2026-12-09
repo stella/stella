@@ -1791,7 +1791,7 @@ export const caseLawParsedInputStateStatements = (): string[] => {
  * trigger, read from the production migration; the column itself comes from
  * the schema push.
  */
-export const caseLawListingOnlyStatements = (): string[] => {
+const caseLawListingOnlyStatements = (): string[] => {
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
