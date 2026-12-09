@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 1,
+  "reason": "The resolution write reopens a decision's own citations only where its jurisdiction keeps them in the citation graph, and reads that choice from its one owner, the ingestion citation mode, as the citation writer and the identifier backfill do."
+}
