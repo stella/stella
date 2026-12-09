@@ -35,6 +35,7 @@ import type {
 import {
   corpusKeys,
   corpusPayloadFrames,
+  fulltextBytesOf,
   planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
@@ -144,6 +145,8 @@ export type StagedCorpusWrite = {
   readonly [stagedCorpusWriteBrand]: true;
   readonly intentId: SafeId<"caseLawCorpusUploadIntent">;
   readonly written: WriteCorpusResult;
+  /** The UTF-8 size of the full text the pack stores (`fulltextBytesOf`). */
+  readonly fulltextBytes: number | null;
 };
 
 export type CorpusPackStageEntry = {
@@ -161,10 +164,12 @@ type StagedPlan = {
 const stagedCorpusWrite = (
   intentId: SafeId<"caseLawCorpusUploadIntent">,
   written: WriteCorpusResult,
+  fulltextBytes: number | null,
 ): StagedCorpusWrite => ({
   [stagedCorpusWriteBrand]: true,
   intentId,
   written,
+  fulltextBytes,
 });
 
 /**
@@ -371,6 +376,8 @@ const stagePack = async ({
       decisionId: plan.entry.decisionId,
       packKey: solePackKey(locations),
       written: packedWrite(locations, plan.contentHash),
+      // The text member is framed from this text (`corpusPayloadFrames`).
+      fulltextBytes: fulltextBytesOf(plan.entry.payload.text),
     };
   });
   const reserved = await reserveNewCaseLawCorpusUploadIntents({
@@ -398,10 +405,13 @@ const stagePack = async ({
     });
     return Result.err(transferred.error);
   }
-  for (const { decisionId, written } of addressed) {
+  for (const { decisionId, written, fulltextBytes } of addressed) {
     const intentId = reserved.get(decisionId);
     if (intentId !== undefined) {
-      landed.set(decisionId, stagedCorpusWrite(intentId, written));
+      landed.set(
+        decisionId,
+        stagedCorpusWrite(intentId, written, fulltextBytes),
+      );
     }
   }
   return Result.ok(landed);

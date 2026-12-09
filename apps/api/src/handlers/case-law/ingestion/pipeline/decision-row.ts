@@ -115,6 +115,7 @@ const settledInsertColumns = (
   ...corpusMirrorColumns({
     status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
     written: staged.written,
+    fulltextBytes: staged.fulltextBytes,
   }),
   ...parsedGenerationProofColumns(write),
   // A new subject's first reconciliation moves it from 0 to 1

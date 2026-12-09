@@ -32,12 +32,16 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { zstdDecompressToString } from "@/api/lib/compression";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
+import {
+  CorpusPackError,
+  decodePackFooter,
+} from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
@@ -269,6 +273,25 @@ const expectSettledOnce = async (ids: readonly SafeId<"caseLawDecision">[]) => {
   return refs;
 };
 
+/** The UTF-8 size of each decision's text member, read out of the packs. */
+const textBytesIn = async (
+  landed: readonly EncodedPack[],
+): Promise<Map<string, number>> => {
+  const sizes = new Map<string, number>();
+  for (const pack of landed) {
+    const footer = (await decodePackFooter(pack.bytes)).unwrap();
+    for (const member of footer.members) {
+      if (member.kind === "text") {
+        const text = zstdDecompressToString(
+          pack.bytes.subarray(member.offset, member.offset + member.length),
+        );
+        sizes.set(member.documentId, Buffer.byteLength(text, "utf-8"));
+      }
+    }
+  }
+  return sizes;
+};
+
 /** Each row points into one of the packs that landed, as its refs say. */
 const expectPointsIntoLanded = async (
   ids: readonly SafeId<"caseLawDecision">[],
@@ -285,11 +308,16 @@ const expectPointsIntoLanded = async (
       astKey: caseLawDecisions.astS3Key,
       contentHash: caseLawDecisions.contentHash,
       reviewVersion: caseLawDecisions.reviewExtractionVersion,
+      fulltextBytes: caseLawDecisions.fulltextBytes,
     })
     .from(caseLawDecisions)
     .where(inArray(caseLawDecisions.id, [...ids]));
   expect(rows).toHaveLength(ids.length);
+  const storedTextBytes = await textBytesIn(landed);
   for (const row of rows) {
+    // The row's declared size is the text its pack holds, measured there: the
+    // trimmed row has no inline text, so this is the only record of its size.
+    expect(row.fulltextBytes).toBe(storedTextBytes.get(row.id) ?? -1);
     const rowRefs = refs
       .filter(({ decisionId }) => decisionId === row.id)
       .map(({ packKey }) => packKey);
