@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 8.17.2
+
+### Patch Changes
+
+- [#10486](https://github.com/stella/stella/pull/10486) [`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Query inputs declare the longest values the API accepts, and the filing id pattern is exported.
+
+- [#10487](https://github.com/stella/stella/pull/10487) [`a04a712`](https://github.com/stella/stella/commit/a04a712187d17ad78f321267e6a3b7f1b9179bb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `organization-settings.get` describes `localRunNetwork`, what the coding agents on members' computers may reach on the internet.
+
+- [#10475](https://github.com/stella/stella/pull/10475) [`b09e35b`](https://github.com/stella/stella/commit/b09e35bac3eacb2edeb7e025954b56e2475fc7d8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Matter deadline capabilities (list, preview, create) are available to organizations with the matter deadlines feature.
+- Updated dependencies [[`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5)]:
+  - @stll/agent-input@0.6.2
+
 ## 8.17.1
 
 ### Patch Changes
