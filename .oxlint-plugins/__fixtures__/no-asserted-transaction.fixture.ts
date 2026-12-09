@@ -22,6 +22,9 @@ type ScopedDb = <T>(run: (tx: Transaction) => Promise<T>) => Promise<T>;
 declare const scopedDouble: (
   run: (tx: Transaction) => Promise<unknown>,
 ) => Promise<unknown>;
+declare const scopedDbDouble: (
+  script: (work: never) => Promise<unknown>,
+) => ScopedDb;
 
 // MUST flag: a handle asserted into a transaction type.
 // oxlint-disable-next-line no-asserted-transaction/no-asserted-transaction -- fixture: asserted into a transaction
@@ -64,6 +67,11 @@ export const typed = testTransaction(driverTransaction);
 export const double = transactionDouble({
   execute: async () => await Promise.resolve([]),
 });
+
+// Allowed: a scripted scoped database, which answers with a canned result
+// and never hands its callback a handle.
+// expect-clean: no-asserted-transaction/no-asserted-transaction
+export const scripted = scopedDbDouble(async () => await Promise.resolve([]));
 
 // Allowed: an assertion to a read pick, which tests assert role
 // transactions into; the rule names write transaction types only.

@@ -1,5 +1,7 @@
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
+import type { CreateIngestionDbOptions } from "@/api/db/scoped";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
@@ -25,6 +27,18 @@ export const testTransaction = (tx: DriverTransaction): Transaction =>
 export const transactionDouble = (
   double: object & { transaction?: never; rollback?: never },
 ): Transaction => asTestRaw<Transaction>(double);
+
+/**
+ * A scripted scoped database: a unit double that answers each scope with
+ * the script's canned result in place of running the callback. The script
+ * receives the callback as `never`, so it cannot call it and hand it a
+ * handle; code that needs the callback run opens a real transaction with
+ * `transactionScopedDb`. It is typed as `IngestionScopedDb`, which a
+ * `ScopedDb` parameter also accepts.
+ */
+export const scopedDbDouble = (
+  script: (work: never, options?: CreateIngestionDbOptions) => Promise<unknown>,
+): IngestionScopedDb => asTestRaw<IngestionScopedDb>(script);
 
 /**
  * The `ScopedDb` production hands its writers: every callback runs in a real

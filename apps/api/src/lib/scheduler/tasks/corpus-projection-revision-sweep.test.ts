@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 
 import type { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
-import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import { createSweepCorpusProjectionRevisionsTask } from "./corpus-projection-revision-sweep";
 
@@ -29,7 +29,7 @@ const directRuntime = asTestRaw<typeof createScriptBackfillRuntime>(() => ({
 
 test("a batch refused the corpus schema lane ends the run as yielded", async () => {
   const laneBudgets: (number | undefined)[] = [];
-  const ingestionDb = asTestRaw<IngestionScopedDb>(
+  const ingestionDb = scopedDbDouble(
     async (_work: unknown, options?: { laneWaitMs?: number }) => {
       laneBudgets.push(options?.laneWaitMs);
       return await Promise.reject(

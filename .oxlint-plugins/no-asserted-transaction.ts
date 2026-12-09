@@ -208,11 +208,11 @@ export default eslintCompatPlugin({
           assertedTransaction:
             "Do not assert a value into a transaction type: code run on it is outside any transaction, where production never runs it. Open one with `transactionScopedDb(db)`, type the driver's own with `testTransaction(tx)`, or pass a scripted double through `transactionDouble(double)` (apps/api/src/tests/helpers/test-transaction.ts).",
           assertedScopedDb:
-            "Do not assert a value into a scoped database type: the callback gets whatever the double hands it, a bare database included, outside any transaction. Open one with `transactionScopedDb(db)` (apps/api/src/tests/helpers/test-transaction.ts).",
+            "Do not assert a value into a scoped database type: the callback gets whatever the double hands it, a bare database included, outside any transaction. Open one with `transactionScopedDb(db)`, or answer each scope with a canned result through `scopedDbDouble(script)` (apps/api/src/tests/helpers/test-transaction.ts).",
           castTransaction:
-            "Do not cast a value into a transaction or scoped database type with `asTestRaw`: it asserts as `as` does, so code run on it is outside any transaction, where production never runs it. Open one with `transactionScopedDb(db)`, type the driver's own with `testTransaction(tx)`, or pass a scripted double through `transactionDouble(double)` (apps/api/src/tests/helpers/test-transaction.ts).",
+            "Do not cast a value into a transaction or scoped database type with `asTestRaw`: it asserts as `as` does, so code run on it is outside any transaction, where production never runs it. Open one with `transactionScopedDb(db)`, type the driver's own with `testTransaction(tx)`, pass a scripted double through `transactionDouble(double)`, or answer each scope with a canned result through `scopedDbDouble(script)` (apps/api/src/tests/helpers/test-transaction.ts).",
           untypedCast:
-            "Write the target type argument of `asTestRaw`: without it the type comes from context, so the call can stand a bare database in for a transaction where no rule sees it. A transaction or scoped database goes through `transactionScopedDb(db)`, `testTransaction(tx)` or `transactionDouble(double)` (apps/api/src/tests/helpers/test-transaction.ts).",
+            "Write the target type argument of `asTestRaw`: without it the type comes from context, so the call can stand a bare database in for a transaction where no rule sees it. A transaction or scoped database goes through `transactionScopedDb(db)`, `testTransaction(tx)`, `transactionDouble(double)` or `scopedDbDouble(script)` (apps/api/src/tests/helpers/test-transaction.ts).",
         },
         schema: [],
       },

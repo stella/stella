@@ -97,10 +97,11 @@ test("accepts other assertions, satisfies, and the shared helpers", async () => 
   expect(
     await lint([
       'import type { Transaction } from "@/api/db/root";',
-      'import { testTransaction, transactionDouble, transactionScopedDb } from "@/api/tests/helpers/test-transaction";',
+      'import { scopedDbDouble, testTransaction, transactionDouble, transactionScopedDb } from "@/api/tests/helpers/test-transaction";',
       "const scopedDb = transactionScopedDb(db);",
       "const typed = testTransaction(tx);",
       "const double = transactionDouble({ execute: async () => [] });",
+      "const scripted = scopedDbDouble(async () => page);",
       "const reader = roleTx as unknown as CaseLawPublicReadTransaction;",
       "const shape = { tx } satisfies { tx: Transaction };",
       "const run = async (tx: Transaction) => await tx.execute(query);",
