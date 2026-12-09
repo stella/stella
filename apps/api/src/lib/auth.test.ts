@@ -255,6 +255,7 @@ describe("resolveMemberAuthorization", () => {
       enrolledFeatureIds: [],
       professionalUse: { status: "required" },
       ssoAccess: { status: "not_evaluated" },
+      twoFactorAccess: { status: "not_required" },
     });
   });
 
@@ -278,6 +279,7 @@ describe("resolveMemberAuthorization", () => {
       enrolledFeatureIds: [],
       professionalUse: { status: "required" },
       ssoAccess: { status: "not_evaluated" },
+      twoFactorAccess: { status: "not_required" },
     });
   });
 

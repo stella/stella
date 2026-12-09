@@ -62,7 +62,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             expect(at10.rows).toBe(scenario.expectedRows);
             expect(at200.rows).toBe(scenario.expectedRows);
             expect(at10.statements).toBeGreaterThan(0);
-            expect(at10.transactionRoundTrips).toBeGreaterThan(0);
+            if ("opensNoTransaction" in scenario) {
+              expect(at10.transactionRoundTrips).toBe(0);
+            } else {
+              expect(at10.transactionRoundTrips).toBeGreaterThan(0);
+            }
             expect(
               readScalingViolations({ small: at10, large: at200 }),
             ).toEqual([]);

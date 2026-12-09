@@ -2,16 +2,24 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { UserProfessionalUseState } from "@/api/lib/auth/professional-use";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { SsoAccess } from "@/api/lib/db/sso-access";
+import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 
 /**
  * How the caller proved who they are, which decides whether an
  * organization's single sign-on requirement is evaluated: a browser session
  * is held to it through the provider that created the session. Every other
  * credential (an app's access token, a machine key, work the server
- * started) is not evaluated against it yet.
+ * started) is not evaluated against it yet. The two-factor requirement is
+ * evaluated for every kind; the kind decides only what counts as single
+ * sign-on: the live browser session itself; for an app's token, the session
+ * that granted it (`app_grant`, its row live or expired, as when the token
+ * was issued or refreshed); for any other credential, an identity the
+ * account holds from the organization's provider.
  */
 export type MemberAuthentication =
-  { kind: "browser_session"; sessionId: string } | { kind: "credential" };
+  | { kind: "browser_session"; sessionId: string }
+  | { kind: "app_grant"; sessionId: string | null; grantId: string | null }
+  | { kind: "credential" };
 
 /**
  * Resolve the user's organization role and, when the route already carries a
@@ -29,7 +37,12 @@ export type MemberAuthorizationLookup = {
 export type CredentialMemberAuthorizationLookup = Omit<
   MemberAuthorizationLookup,
   "authentication"
->;
+> & {
+  /** Present for an app's token: the session that granted it, if any is named. */
+  appGrant?:
+    | { readonly sessionId: string | null; readonly grantId: string | null }
+    | undefined;
+};
 
 export type MemberAuthorization = {
   memberId: string;
@@ -55,6 +68,11 @@ export type MemberAuthorization = {
    * statement: `sign_in_required` refuses this organization only.
    */
   ssoAccess: SsoAccess;
+  /**
+   * The organization's two-factor requirement against this caller, read in
+   * the same statement: `setup_required` refuses this organization only.
+   */
+  twoFactorAccess: TwoFactorAccess;
 };
 
 export type ResolveCredentialMemberAuthorization = (

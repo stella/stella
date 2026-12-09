@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -26,6 +27,7 @@ import {
   FLOW_RUN_TASK,
   flowScheduleJobId,
 } from "@/api/lib/scheduler/flow-schedule-identity";
+import { SchedulerTaskDeclined } from "@/api/lib/scheduler/types";
 import type { SchedulerDb, SchedulerJob } from "@/api/lib/scheduler/types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -49,8 +51,14 @@ describe("scheduled flow due day", () => {
   const authorId = mintAuthProviderId<"user">();
   const workspaceId = createSafeId<"workspace">();
   const started: string[] = [];
+  /** Definitions whose author the organization's two-factor requirement blocks. */
+  const blocked = new Set<string>();
   const task = createScheduledFlowTask(async (input) => {
+    if (blocked.has(input.definitionId)) {
+      return "actor_two_factor_setup_required";
+    }
     started.push(input.definitionId);
+    return "started";
   });
 
   beforeAll(async () => {
@@ -145,7 +153,7 @@ describe("scheduled flow due day", () => {
       updatedAt: nextRunAt,
     };
     setSystemTime(wallClock);
-    await task({
+    return await task({
       db: asTestRaw<SchedulerDb>(testDb),
       dueAt: DueSlot.of(job),
       job,
@@ -156,6 +164,31 @@ describe("scheduled flow due day", () => {
       signal: new AbortController().signal,
     });
   };
+
+  test("a tick the author's missing two-factor blocks is declined, not a success", async () => {
+    const schedule: Schedule = {
+      frequency: "weekly",
+      hourUtc: 23,
+      dayOfWeek: 1,
+    };
+    const definitionId = await createDefinition(schedule);
+    blocked.add(definitionId);
+
+    const outcome = await runTick(
+      definitionId,
+      schedule,
+      MONDAY_SLOT,
+      MONDAY_SLOT,
+    );
+
+    const declined =
+      outcome !== undefined && Result.isError(outcome) ? outcome.error : null;
+    expect(declined).toBeInstanceOf(SchedulerTaskDeclined);
+    expect(
+      declined instanceof SchedulerTaskDeclined ? declined.reason : null,
+    ).toBe("ActorTwoFactorSetupRequired");
+    expect(started.filter((id) => id === definitionId)).toHaveLength(0);
+  });
 
   test("a Monday slot claimed after midnight still starts Monday's weekly run", async () => {
     const schedule: Schedule = {

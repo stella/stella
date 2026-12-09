@@ -2873,15 +2873,29 @@ export async function withAggregateRowQuery<Row>(
 
 type AutomatedFlowRunCapLockOptions = {
   definitionId: SafeId<"flowDefinition">;
+  /** The definition's organization. */
+  organizationId: SafeId<"organization">;
   database: Pick<Transaction, "transaction">;
 };
 
-/** Own the cap transaction so the decision and insert share its advisory fence. */
+/**
+ * Own the cap transaction so the decision and insert share its advisory fence.
+ * The organization's row is held first, shared: a change of its sign-in
+ * requirements holds it for no-key update, so a run's actor is decided in this
+ * transaction against the requirement as committed, never one a concurrent
+ * change is replacing.
+ */
 export const withAutomatedFlowRunCapLock = async <T>(
-  { definitionId, database }: AutomatedFlowRunCapLockOptions,
+  { definitionId, organizationId, database }: AutomatedFlowRunCapLockOptions,
   run: (tx: Transaction) => Promise<T>,
 ): Promise<T> =>
   await withAggregateTransaction(database, async (tx) => {
+    await withAggregateLock({
+      aggregate: "organization",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
     await withAggregateLock({
       aggregate: "automatedFlowRunCap",
       id: definitionId,
@@ -3244,6 +3258,29 @@ export const lockCaseLawReplayDailyBudget = async (
   { sourceId, utcDay }: { sourceId: SafeId<"caseLawSource">; utcDay: string },
 ): Promise<void> => {
   const identity = `case-law-replay-daily-budget:${sourceId}:${utcDay}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
+};
+
+/**
+ * Serialize one member's two-factor refusal audit on one surface: two first
+ * refusals in a window then cannot both find no recent entry and both log.
+ * Other members and surfaces keep their own windows and never wait.
+ */
+export const lockTwoFactorRefusalAudit = async (
+  tx: ExecuteTransaction,
+  {
+    organizationId,
+    userId,
+    surface,
+  }: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+    surface: string;
+  },
+): Promise<void> => {
+  const identity = `two-factor-refusal-audit:${organizationId}:${userId}:${surface}`;
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
   );

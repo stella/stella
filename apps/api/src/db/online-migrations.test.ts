@@ -3267,9 +3267,12 @@ const createHarness = ({
           if (query.includes("legal_list_item_source_decisions event")) {
             return [];
           }
+          // The OAuth repairs' probes, among them the granting-session
+          // backfill's: no grant is left to fill.
           if (
             query.includes("oauth_resource") ||
-            query.includes("oauth_client")
+            query.includes("oauth_client") ||
+            query.includes("oauth_consent")
           ) {
             return [];
           }
