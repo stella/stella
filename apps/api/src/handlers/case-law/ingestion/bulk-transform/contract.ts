@@ -263,7 +263,19 @@ export const BULK_QUARANTINE_RECORD = v.strictObject({
   sourceKey: v.string(),
   /** The publisher's id, when the record names one the transform could read. */
   sourceDocumentId: v.nullable(v.string()),
-  stage: v.picklist(["map", "observe", "identity", "plan", "payload"]),
+  /**
+   * Where it was refused: `assemble` when the source's joined rows never
+   * became a record (an over-limit cluster, a quarantined relation), the
+   * others at the planner step of that name.
+   */
+  stage: v.picklist([
+    "assemble",
+    "map",
+    "observe",
+    "identity",
+    "plan",
+    "payload",
+  ]),
   /** The refusing error's tag, never a new string. */
   reason: v.string(),
   message: v.string(),
