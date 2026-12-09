@@ -22,6 +22,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
+import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * The organization decisions OAuth raises before it grants an app a member
@@ -68,7 +69,11 @@ const isOrganizationGrantRefusal = (
 export const organizationGrantRefusalOf = (
   error: unknown,
 ): OrganizationGrantRefusal | null => {
-  const refusal = error instanceof APIError ? error.body?.["refusal"] : null;
+  if (!(error instanceof APIError)) {
+    return null;
+  }
+  const body: unknown = error.body;
+  const refusal = isRecord(body) ? body["refusal"] : null;
   return isOrganizationGrantRefusal(refusal) ? refusal : null;
 };
 

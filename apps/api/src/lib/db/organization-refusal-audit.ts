@@ -22,7 +22,7 @@ import {
  * own action, with the same window, so the log shows every member and
  * surface that was blocked without one row per request.
  */
-export const ORGANIZATION_REFUSAL_POLICIES = {
+const ORGANIZATION_REFUSAL_POLICIES = {
   two_factor: {
     action: AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED,
     setting: "two_factor_policy",
