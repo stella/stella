@@ -188,7 +188,7 @@ describe.skipIf(!enabled)("transaction commit effects with PostgreSQL", () => {
           expect(ran).toEqual([]);
         });
       } finally {
-        session.release();
+        await session.release();
       }
       expect(ran).toEqual(["released savepoint"]);
     });
