@@ -10,6 +10,7 @@ import {
   heapFetchRiskViolations,
   indexedAccessPaths,
   orderedIndexAccess,
+  pageIndexWalkViolations,
   scanOccurrences,
   withoutAuthorizationSubplans,
 } from "@/api/tests/query-plans/plan-walker";
@@ -423,6 +424,145 @@ test("a LIMIT bounds only the preserved outer side of a join", () => {
     false,
     false,
     false,
+  ]);
+});
+
+const WALK_PAGE_INDEX = "case_law_decisions_pkey";
+const OWED_FILTER = "((listing_only IS NULL) OR (published IS NULL))";
+
+/** An unconditioned scan of the walk's page index, as EXPLAIN prints it. */
+const pageIndexScan = (extra: Record<string, unknown> = {}) => ({
+  "Node Type": "Index Scan",
+  "Relation Name": "case_law_decisions",
+  Alias: "case_law_decisions",
+  "Index Name": WALK_PAGE_INDEX,
+  "Scan Direction": "Forward",
+  ...extra,
+});
+
+const windowOf = (child: Record<string, unknown>) => ({
+  "Node Type": "Limit",
+  "Plan Rows": 500,
+  Plans: [child],
+});
+
+const walkViolations = (
+  plan: Record<string, unknown>,
+  partialPredicate: string | null = null,
+) =>
+  pageIndexWalkViolations({
+    read: "walk",
+    tableName: "case_law_decisions",
+    pageIndex: WALK_PAGE_INDEX,
+    partialPredicate,
+    scans: scanOccurrences(plan),
+  });
+
+const WALKS_WHOLE = `walk walks ${WALK_PAGE_INDEX} with no index condition`;
+
+test("a page walk's first window reads a bounded prefix of its index", () => {
+  // `SELECT id, (owed) AS pending FROM … ORDER BY id LIMIT $1`: the Limit
+  // stops the unfiltered scan after one window.
+  expect(walkViolations(windowOf(pageIndexScan()))).toEqual([]);
+  // Streaming nodes carry the Limit down.
+  expect(
+    walkViolations(
+      windowOf({ "Node Type": "Subquery Scan", Plans: [pageIndexScan()] }),
+    ),
+  ).toEqual([]);
+  // A later window seeks past its bound.
+  expect(walkViolations(pageIndexScan({ "Index Cond": "(id > $2)" }))).toEqual(
+    [],
+  );
+});
+
+test("a page walk that reads past the rows its Limit counts walks the whole index", () => {
+  // No Limit at all.
+  expect(walkViolations(pageIndexScan())).toEqual([WALKS_WHOLE]);
+  // A filtered scan reads on until it finds the rows the Limit counts.
+  expect(
+    walkViolations(windowOf(pageIndexScan({ Filter: OWED_FILTER }))),
+  ).toEqual([`${WALKS_WHOLE} and filter ${OWED_FILTER}`]);
+  // A Gather Merge streams, but the Sort beneath it does not.
+  expect(
+    walkViolations(
+      windowOf({
+        "Node Type": "Gather Merge",
+        Plans: [{ "Node Type": "Sort", Plans: [pageIndexScan()] }],
+      }),
+    ),
+  ).toEqual([WALKS_WHOLE]);
+  // The inner side of a join reruns per outer row, behind a Hash.
+  expect(
+    walkViolations(
+      windowOf({
+        "Node Type": "Hash Join",
+        "Join Type": "Left",
+        Plans: [
+          pageIndexScan({
+            "Parent Relationship": "Outer",
+            "Index Cond": "(id > $2)",
+          }),
+          {
+            "Node Type": "Hash",
+            "Parent Relationship": "Inner",
+            Plans: [pageIndexScan()],
+          },
+        ],
+      }),
+    ),
+  ).toEqual([WALKS_WHOLE]);
+});
+
+// A blocking node reads its whole input before the Limit above it sees a row.
+for (const blocking of [
+  { "Node Type": "Sort" },
+  { "Node Type": "Incremental Sort" },
+  { "Node Type": "Aggregate", Strategy: "Hashed" },
+  { "Node Type": "Aggregate", Strategy: "Plain" },
+  { "Node Type": "Hash" },
+  { "Node Type": "Materialize" },
+  { "Node Type": "Unique" },
+  { "Node Type": "WindowAgg" },
+]) {
+  test(`a page walk under a Limit above ${blocking["Node Type"]}${"Strategy" in blocking ? ` (${blocking.Strategy})` : ""} walks the whole index`, () => {
+    expect(
+      walkViolations(windowOf({ ...blocking, Plans: [pageIndexScan()] })),
+    ).toEqual([WALKS_WHOLE]);
+  });
+}
+
+test("a partial page index holding only the owed rows may be read without a condition", () => {
+  expect(walkViolations(pageIndexScan(), OWED_FILTER)).toEqual([]);
+  // A locking read rechecks the index predicate as its filter.
+  expect(
+    walkViolations(
+      pageIndexScan({
+        Filter:
+          "((case_law_decisions.listing_only IS NULL) OR (case_law_decisions.published IS NULL))",
+      }),
+      OWED_FILTER,
+    ),
+  ).toEqual([]);
+  // Any other filter passes rows over.
+  expect(
+    walkViolations(pageIndexScan({ Filter: "(source_id = $3)" }), OWED_FILTER),
+  ).toEqual([`${WALKS_WHOLE} and filter (source_id = $3)`]);
+});
+
+test("a page walk read off its page index fails whatever bounds it", () => {
+  expect(
+    walkViolations(
+      windowOf({
+        "Node Type": "Seq Scan",
+        "Relation Name": "case_law_decisions",
+      }),
+    ),
+  ).toEqual([
+    `walk reads case_law_decisions by Seq Scan on no index, not ${WALK_PAGE_INDEX}`,
+  ]);
+  expect(walkViolations({ "Node Type": "Result" })).toEqual([
+    "walk reads no case_law_decisions",
   ]);
 });
 

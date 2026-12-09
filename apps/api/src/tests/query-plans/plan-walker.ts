@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
@@ -559,6 +561,69 @@ export const heapFetchRiskViolations = (
     ...exceptionResult.violations,
     ...mitigationViolations(scans, coveringScans, mitigation),
   ];
+};
+
+/**
+ * A condition's conjuncts, read alike however a plan or the catalog prints
+ * them: without table qualifiers, parentheses or spacing, in sorted order.
+ */
+const conjunctsOf = (condition: string): string[] =>
+  condition
+    .replaceAll(/\b[a-z_][a-z0-9_]*\.(?=[a-z_"])/gu, "")
+    .split(/\s+AND\s+/u)
+    .map((conjunct) => conjunct.replaceAll(/[()\s]/gu, ""))
+    .toSorted(compareCodeUnit);
+
+const sameConjuncts = (left: string, right: string): boolean => {
+  const [a, b] = [conjunctsOf(left), conjunctsOf(right)];
+  return a.length === b.length && a.every((conjunct, at) => conjunct === b[at]);
+};
+
+/**
+ * Where a pending-row walk's read of `tableName` leaves its page index or
+ * walks it whole. A scan of the page index with no index condition walks
+ * it whole unless it stops early: a Limit stops an unfiltered scan once it
+ * has read the rows it counts (`limitAbove`, which holds only through
+ * streaming nodes: a window of the whole table), or the index holds only
+ * the owed rows (`partialPredicate`, a partial index whose every entry the
+ * scan takes). A locking read keeps that predicate as its filter for the
+ * recheck; any other filter passes rows over.
+ */
+export const pageIndexWalkViolations = ({
+  read,
+  tableName,
+  pageIndex,
+  partialPredicate,
+  scans,
+}: {
+  read: string;
+  tableName: string;
+  pageIndex: string;
+  /** The page index's predicate; null for a full index. */
+  partialPredicate: string | null;
+  scans: readonly ScanOccurrence[];
+}): string[] => {
+  const takesEveryEntry = (filter: string | null) =>
+    partialPredicate !== null &&
+    (filter === null || sameConjuncts(filter, partialPredicate));
+  const onTable = scans.filter(({ relation }) => relation === tableName);
+  if (onTable.length === 0) {
+    return [`${read} reads no ${tableName}`];
+  }
+  return onTable.flatMap(
+    ({ nodeType, index, indexCond, filter, limitAbove }) => {
+      if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
+        return [
+          `${read} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
+        ];
+      }
+      return indexCond === null && !limitAbove && !takesEveryEntry(filter)
+        ? [
+            `${read} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
+          ]
+        : [];
+    },
+  );
 };
 
 /** The workspace access view appears as `aw` over its base tables in EXPLAIN. */
