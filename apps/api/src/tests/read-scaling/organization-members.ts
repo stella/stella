@@ -19,7 +19,8 @@ export const seedOrganizationMembers = async (
 ): Promise<void> => {
   const existing = seeded.get(fixture);
   if (existing !== undefined) {
-    return await existing;
+    await existing;
+    return;
   }
   const seeding = (async () => {
     const memberUserIds = Array.from({ length: fixture.size }, () =>

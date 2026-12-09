@@ -1994,6 +1994,7 @@ export const createAuth = (
             grant.sessionId !== null &&
             grant.clientId !== null
           ) {
+            // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
             await tx
               .update(oauthConsent)
               .set({ grantingSessionId: grant.sessionId })

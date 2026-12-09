@@ -51,7 +51,7 @@ export const createScheduledFlowTask =
       logger.error("flow.schedule_invalid_payload", {
         issues: parsed.issues.length,
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const definitionId = brandPersistedFlowDefinitionId(
@@ -73,7 +73,7 @@ export const createScheduledFlowTask =
       // the orphaned scheduler row so it stops firing.
       await removeOrphanedFlowSchedule({ database: db, definitionId });
       logger.info("flow.schedule_definition_missing", { definitionId });
-      return;
+      return Result.ok(undefined);
     }
 
     if (!definition.enabled || definition.trigger.type !== "schedule") {
@@ -84,7 +84,7 @@ export const createScheduledFlowTask =
         enabled: definition.enabled,
         triggerType: definition.trigger.type,
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const trigger = definition.trigger;
@@ -93,7 +93,7 @@ export const createScheduledFlowTask =
         definitionId,
         frequency: trigger.schedule.frequency,
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const organizationId = brandPersistedOrganizationId(
@@ -114,7 +114,7 @@ export const createScheduledFlowTask =
         workspaceId,
         workspaceStatus: workspace?.status ?? "missing",
       });
-      return;
+      return Result.ok(undefined);
     }
 
     const started = await start(
@@ -138,7 +138,7 @@ export const createScheduledFlowTask =
             reason: "ActorTwoFactorSetupRequired",
           }),
         )
-      : undefined;
+      : Result.ok(undefined);
   };
 
 export const runScheduledFlow: SchedulerTask = createScheduledFlowTask(

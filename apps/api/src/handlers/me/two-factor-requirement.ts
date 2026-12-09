@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { classifyFailure, readFailureBrand } from "@stll/errors";
+
 import {
   ACCOUNT_ACCESS,
   createSafeSessionHandler,
@@ -27,12 +29,19 @@ const readTwoFactorRequirement = createSafeSessionHandler(
       }).then((read) =>
         Result.mapError(
           read,
+          // The member's organization state could not be read; a cause that
+          // names its own failure (a lost connection, a deadline) keeps it.
           (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Could not read the two-factor requirement. Try again.",
-              cause,
-            }),
+            classifyFailure(
+              new HandlerError({
+                status: 500,
+                message:
+                  "Could not read the two-factor requirement. Try again.",
+                cause,
+              }),
+              readFailureBrand(cause)?.reason ??
+                "organization_state_unreadable",
+            ),
         ),
       ),
     );

@@ -515,6 +515,7 @@ export const FAILURE_TAGS = [
   "ScanEngineError",
   "SchedulerJobPauseError",
   "SchedulerJobTimeoutError",
+  "SchedulerTaskDeclined",
   "SchedulerTaskFailure",
   "ScimManagementError",
   "ScreeningQueryError",

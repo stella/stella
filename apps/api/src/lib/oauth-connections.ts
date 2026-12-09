@@ -62,6 +62,7 @@ export const recordOAuthGrantingSession = async ({
   referenceId,
   sessionId,
 }: FindOAuthGrantIdentityOptions & { sessionId: string }): Promise<void> => {
+  // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
   await rootDb
     .update(oauthConsent)
     .set({ grantingSessionId: sessionId })
