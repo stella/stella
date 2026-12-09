@@ -164,11 +164,17 @@ export type SupplementTargetKey = {
  * write, which checks that what it composed is still what belongs to it.
  * Taken first in both transactions, so neither can wait on the other while
  * holding anything the other needs.
+ *
+ * The two-integer address is still taken first, in the same order everywhere,
+ * until no running release locks only that address.
  */
 export const lockSupplementTarget = async (
   tx: Transaction,
   { sourceId, court, caseNumber, language }: SupplementTargetKey,
 ): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('case_law_decision_supplement'), hashtext(${`${sourceId}:${court}:${caseNumber}:${language}`}))`,
+  );
   await lockCaseLawKeys({
     tx,
     namespace: "decisionSupplement",

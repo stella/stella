@@ -895,16 +895,27 @@ const findExistingDecisionTx = async (
  * Take the transaction-scoped locks on a record's publisher identities: every
  * writer that decides what those identities name (a decision of their own,
  * or a held decision they enrich) holds them while it decides.
+ *
+ * The two-integer addresses are still taken first, one per statement in the
+ * callers' sorted order, until no running release locks only those.
  */
 export const lockSourceIdentitiesTx = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
-  identities: readonly string[],
+  sortedIdentities: readonly string[],
 ): Promise<void> => {
+  for (const identity of sortedIdentities) {
+    // SAFETY: candidates are hard-capped by `observeDecision`; sorted
+    // sequential acquisition prevents deadlocks between overlapping sets.
+    // db-await-in-loop: bounded identity lock set must be sequential
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('case_law_source_identity'), hashtext(${`${sourceId}:${identity}`}))`,
+    );
+  }
   await lockCaseLawKeys({
     tx,
     namespace: "sourceIdentity",
-    keys: identities.map((identity) => `${sourceId}:${identity}`),
+    keys: sortedIdentities.map((identity) => `${sourceId}:${identity}`),
   });
 };
 

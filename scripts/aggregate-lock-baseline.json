@@ -771,6 +771,12 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
+    "fingerprint": "a520edc5dab0b4c555db0b35711db8ad1d0546fbe8b730a23e3ae11d92fadd06",
+    "count": 1,
+    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
     "fingerprint": "dc43bdb31b09a9149449381c8bcd7e1f6460c4c0db063ea041b6d088226c31da",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -808,6 +814,12 @@
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
+    "fingerprint": "6158d26bfbaf7fc3eef539d686bf0ae209a0d3b7146e2ed065cfe12ccc3d8ee0",
+    "count": 1,
+    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/supplement-composition.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/case-law/matter-links/link-writes.ts",
