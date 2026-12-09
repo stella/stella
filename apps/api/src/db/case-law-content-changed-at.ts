@@ -47,7 +47,7 @@ export type CaseLawContentColumn =
  * the old text.
  *
  * One exception, owned by `case_law_payload_storage_move` (migration
- * 20261209080000_case_law_payload_storage_move): a trim or repack under the
+ * 20261209050402_case_law_payload_storage_move): a trim or repack under the
  * same content hash clears full text or rewrites its object keys without
  * changing the content, so it does not move the stamp. A content hash that
  * changes or is cleared does: it digests the content. So does a first hash on

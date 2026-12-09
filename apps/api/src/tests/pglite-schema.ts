@@ -1829,7 +1829,7 @@ const payloadStorageMoveStatements = (replacement: string): string[] => {
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261209080000_case_law_payload_storage_move",
+      "20261209050402_case_law_payload_storage_move",
       "migration.sql",
     ),
   );
