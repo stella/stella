@@ -1,4 +1,5 @@
 {
-  "add-column": "A constant zero default makes the decision counter a catalog-only addition to the checkpoint table. Lock acquisition has a one-second timeout and each statement has a five-second timeout.",
+  "add-column": "Constant defaults make the decision counter and its whole-pass flag catalog-only additions to the checkpoint table. Lock acquisition has a one-second timeout and each statement has a five-second timeout.",
+  "alter-column": "Changing the whole-pass flag's default for later checkpoints is a catalog-only change that rewrites no rows, under the same one-second lock and five-second statement timeouts.",
   "add-constraint": "The non-negative check validates the checkpoint table's one row per backfill version, within the same one-second lock and five-second statement timeouts."
 }

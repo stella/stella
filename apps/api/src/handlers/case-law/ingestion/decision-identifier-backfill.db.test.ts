@@ -1296,6 +1296,51 @@ test("the US citation pass moves its cursor a bounded window per step over decis
   });
 });
 
+test("a US pass already walking citations when decisions began to be counted reports no whole-pass decision count", async () => {
+  await withOwnDatabase(async () => {
+    await standUpUsDecisions(6);
+    const options: UsStepOptions = {
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      batchSize: 2,
+      citationDecisionWindow: 3,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    };
+    const citationStep = await reachUsCitationPhase(options);
+    await citationStep();
+    expect(await usWalkCounts()).toEqual({ citations: 0, decisions: 3 });
+    // The checkpoint as the counter's migration leaves a pass under way:
+    // counting from zero at a cursor past the first window.
+    await db
+      .update(caseLawDecisionIdentifierBackfills)
+      .set({ citationDecisionsScanned: 0, citationDecisionsWholePass: false })
+      .where(
+        eq(
+          caseLawDecisionIdentifierBackfills.version,
+          DECISION_IDENTIFIER_BACKFILL_VERSION,
+        ),
+      );
+    await citationStep();
+    // Each window still counts ...
+    expect(await usWalkCounts()).toEqual({ citations: 0, decisions: 3 });
+
+    let status = "";
+    for (let page = 0; page < 20 && status !== "completed"; page++) {
+      ({ status } = await reconcileDecisionIdentifiersStep(rootDb(), options));
+    }
+    expect(status).toBe("completed");
+    // ... but three of six is no total for the pass, so none is reported.
+    const verification = await verifyDecisionIdentifierBackfill(
+      rootDb(),
+      2,
+      DECISION_IDENTIFIER_BACKFILL_VERSION,
+    );
+    expect(verification.usSourceCompletion?.status).toBe("done");
+    expect(
+      verification.usSourceCompletion?.citationDecisionsScanned,
+    ).toBeNull();
+  });
+});
+
 test("a US window whose page the context budget cuts resumes at the cut, not at the window's end", async () => {
   await withOwnDatabase(async () => {
     // Each decision's context fills the page budget alone, so a page ships

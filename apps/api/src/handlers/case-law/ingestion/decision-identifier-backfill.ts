@@ -104,6 +104,8 @@ type BackfillCheckpointBase = {
   citationsScanned: number;
   /** US decisions the windowed citation walk has finished this pass. */
   citationDecisionsScanned: number;
+  /** False for a pass already under way when decisions began to be counted. */
+  citationDecisionsWholePass: boolean;
   repairedCount: number;
   firstTypedCitationCount: number;
   lastCompletedFirstTypedCitationCount: number;
@@ -141,7 +143,8 @@ type UsSourceCompletion = {
   status: "pending" | "done";
   decisionsScanned: number;
   citationsScanned: number;
-  citationDecisionsScanned: number;
+  /** Null when the pass began before decisions were counted. */
+  citationDecisionsScanned: number | null;
 };
 
 export type DecisionIdentifierBackfillVerification = (
@@ -224,6 +227,7 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
     (row["cursorId"] !== null && typeof row["cursorId"] !== "string") ||
     (row["citationCursorDecisionId"] !== null &&
       typeof row["citationCursorDecisionId"] !== "string") ||
+    typeof row["citationDecisionsWholePass"] !== "boolean" ||
     row["verificationRetryCount"] === undefined ||
     row["verificationRetryCount"] === null ||
     (row["verificationRetryAfter"] !== null &&
@@ -242,6 +246,7 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
     decisionsScanned: numberOf(row["decisionsScanned"]),
     citationsScanned: numberOf(row["citationsScanned"]),
     citationDecisionsScanned: numberOf(row["citationDecisionsScanned"]),
+    citationDecisionsWholePass: row["citationDecisionsWholePass"],
     repairedCount: numberOf(row["repairedCount"]),
     firstTypedCitationCount: numberOf(row["firstTypedCitationCount"]),
     lastCompletedFirstTypedCitationCount: numberOf(
@@ -306,6 +311,7 @@ const loadCheckpoint = async (
              decisions_scanned AS "decisionsScanned",
              citations_scanned AS "citationsScanned",
              citation_decisions_scanned AS "citationDecisionsScanned",
+             citation_decisions_whole_pass AS "citationDecisionsWholePass",
              repaired_count AS "repairedCount",
              first_typed_citation_count AS "firstTypedCitationCount",
              last_completed_first_typed_citation_count AS "lastCompletedFirstTypedCitationCount",
@@ -834,7 +840,8 @@ const resetCheckpoint = async (
         decisions_scanned = CASE
           WHEN ${phase} = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS}
             THEN 0 ELSE decisions_scanned END,
-        citations_scanned = 0, citation_decisions_scanned = 0, completed_at = NULL,
+        citations_scanned = 0, citation_decisions_scanned = 0,
+        citation_decisions_whole_pass = true, completed_at = NULL,
         repaired_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE repaired_count END,
         first_typed_citation_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE first_typed_citation_count END,
         verification_retry_count = CASE WHEN ${kind} <> 'verification-retry' THEN 0
@@ -2156,6 +2163,18 @@ const countExactMismatches = async (
   return { decisionIdentifierMismatches, citationIdentifierMismatches };
 };
 
+/** The pass's finished US decisions, or null when its count began late. */
+const passDecisionTotal = (
+  checkpoint: BackfillCheckpoint | null,
+): number | null => {
+  if (checkpoint === null) {
+    return 0;
+  }
+  return checkpoint.citationDecisionsWholePass
+    ? checkpoint.citationDecisionsScanned
+    : null;
+};
+
 export const verifyDecisionIdentifierBackfill = async (
   rootDb: CaseLawRootHandle,
   batchSize = DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
@@ -2184,7 +2203,7 @@ export const verifyDecisionIdentifierBackfill = async (
           status: completed ? "done" : "pending",
           decisionsScanned: current?.decisionsScanned ?? 0,
           citationsScanned: current?.citationsScanned ?? 0,
-          citationDecisionsScanned: current?.citationDecisionsScanned ?? 0,
+          citationDecisionsScanned: passDecisionTotal(current),
         } satisfies UsSourceCompletion,
       };
     },

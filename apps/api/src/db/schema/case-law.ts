@@ -1990,6 +1990,14 @@ export const caseLawDecisionIdentifierBackfills = p.pgTable(
       .bigint("citation_decisions_scanned", { mode: "number" })
       .notNull()
       .default(0),
+    /**
+     * Whether the decision count covers the pass from its start; a pass
+     * begun before decisions were counted reports only its rate.
+     */
+    citationDecisionsWholePass: p
+      .boolean("citation_decisions_whole_pass")
+      .notNull()
+      .default(true),
     firstTypedCitationCount: p
       .bigint("first_typed_citation_count", { mode: "number" })
       .notNull()
