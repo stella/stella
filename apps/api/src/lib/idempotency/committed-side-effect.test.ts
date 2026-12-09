@@ -20,6 +20,10 @@ const recordingQueue = () => {
         added.push(name);
         return await Promise.resolve(name);
       },
+      addBulk: async (names: readonly string[]) => {
+        added.push(...names);
+        return await Promise.resolve(names);
+      },
     },
     "fixture",
   );

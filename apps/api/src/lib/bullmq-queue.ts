@@ -262,22 +262,32 @@ export const createLazyBullMqQueue = <DataType>({
  * uncommitted: a worker can pick it up before they are visible, or after
  * they roll back. See `requireCommittedWrites`.
  */
-export const requireCommittedEnqueues = <TQueue extends object>(
+export const requireCommittedEnqueues = <
+  TQueue extends {
+    add: (...args: never[]) => unknown;
+    addBulk: (...args: never[]) => unknown;
+  },
+>(
   queue: TQueue,
   name: string,
 ): TQueue => {
-  for (const method of ["add", "addBulk"] as const) {
-    const enqueue: unknown = Reflect.get(queue, method);
-    if (typeof enqueue !== "function") {
-      continue;
-    }
-    Object.defineProperty(queue, method, {
+  const add = queue.add.bind(queue);
+  const addBulk = queue.addBulk.bind(queue);
+  Object.defineProperties(queue, {
+    add: {
       configurable: true,
-      value: (...args: unknown[]): unknown => {
-        requireCommittedWrites(`bullmq.${name}.${method}`);
-        return Reflect.apply(enqueue, queue, args);
+      value: (...args: Parameters<typeof add>): unknown => {
+        requireCommittedWrites(`bullmq.${name}.add`);
+        return add(...args);
       },
-    });
-  }
+    },
+    addBulk: {
+      configurable: true,
+      value: (...args: Parameters<typeof addBulk>): unknown => {
+        requireCommittedWrites(`bullmq.${name}.addBulk`);
+        return addBulk(...args);
+      },
+    },
+  });
   return queue;
 };

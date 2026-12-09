@@ -39,8 +39,11 @@ export const runTransactionsInCallerContext = (client: SQL): SQL => {
     const runTransaction =
       (work: SQL.TransactionContextCallback<T>) =>
       async (transaction: Parameters<SQL.TransactionContextCallback<T>>[0]) =>
-        await runInCaller(() =>
-          effects.run(async () => await work(meterSqlClient(transaction))),
+        await runInCaller(
+          async () =>
+            await effects.run(
+              async () => await work(meterSqlClient(transaction)),
+            ),
         );
     let committed = false;
     try {

@@ -1,13 +1,18 @@
 import { panic, TaggedError } from "better-result";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import { hasUncommittedWrites } from "@/api/lib/idempotency/commit-effects";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { isLocalTestRun } from "@/api/runtime-mode";
 
 export class UncommittedSideEffectError extends TaggedError(
   "UncommittedSideEffectError",
 )<{ message: string; sideEffect: string }> {}
+
+const UNCOMMITTED_SIDE_EFFECT_SINK = failureSink({
+  event: "commit_effects.uncommitted_side_effect",
+  expected: [],
+});
 
 /**
  * Guard an awaited side effect another process acts on (a queued job, an
@@ -30,8 +35,5 @@ export const requireCommittedWrites = (sideEffect: string): void => {
   if (isLocalTestRun()) {
     panic(error.message, error);
   }
-  captureError(
-    error,
-    handlerErrorContext("lib.requireCommittedWrites", { sideEffect }),
-  );
+  observeFailure(error, { sink: UNCOMMITTED_SIDE_EFFECT_SINK });
 };
