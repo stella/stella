@@ -246,6 +246,37 @@ test("auth plugin mutations use both actual RPC paths and their typed endpoint m
   ).toEqual([]);
 });
 
+test("the census reads auth routes from a revision with the writes registry and from one that predates it", () => {
+  const WRITES_FILE = "apps/web/src/lib/workspaces/realtime-mutation-writes.ts";
+  const registry = authPluginSources({
+    operation:
+      'action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId })',
+  });
+  // Before the registry, each contract carried its own writes.
+  const embedded = registry
+    .filter(({ file }) => file !== WRITES_FILE)
+    .map((source) => ({
+      ...source,
+      text: source.text.replace(
+        "deleteOrganization: { resources: [RESOURCE_TYPE.ORGANIZATION] },",
+        () =>
+          `deleteOrganization: { resources: [RESOURCE_TYPE.ORGANIZATION], writes: ${JSON.stringify(organizationWrites)} },`,
+      ),
+    }));
+  expect(embedded.some(({ text }) => text.includes("writes: ["))).toBe(true);
+  const writesOf = (sources: typeof registry) =>
+    inspectMutationQuerySources(sources)
+      .mutations.flatMap(({ writes }) =>
+        writes.map(({ method, route }) => `${method} ${route}`),
+      )
+      .toSorted();
+  expect(writesOf(registry)).toEqual([
+    "post /organization/delete",
+    "post /organization/leave",
+  ]);
+  expect(writesOf(embedded)).toEqual(writesOf(registry));
+});
+
 test("auth plugin contracts cannot hide a missing conditional write or unknown receiver", () => {
   for (const sources of [
     authPluginSources({

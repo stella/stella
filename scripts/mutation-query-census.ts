@@ -39,6 +39,15 @@ export const RESOURCE_MUTATION_WRITES = {
   file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
   name: "RESOURCE_MUTATION_WRITES",
 } as const;
+/**
+ * Where revisions before that registry held each contract's writes: a
+ * `writes` member of its entry here. The baseline check builds the census of
+ * its base revision, which may predate the registry.
+ */
+const EMBEDDED_MUTATION_WRITES = {
+  file: "apps/web/src/lib/workspace-realtime.ts",
+  name: "RESOURCE_MUTATION_CONTRACTS",
+} as const;
 const RESOURCE_QUERY_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceQuery",
@@ -1105,21 +1114,8 @@ class CensusAnalyzer {
     this.modules = new Map(
       inputs.map((input) => [input.file, indexModule(input)]),
     );
-    const contractWrites = this.modules
-      .get(RESOURCE_MUTATION_WRITES.file)
-      ?.exports.get(RESOURCE_MUTATION_WRITES.name);
     const routes = new Map<string, string | undefined>();
-    const value = contractWrites ? unwrap(contractWrites) : undefined;
-    const properties =
-      value && ts.isObjectLiteralExpression(value) ? value.properties : [];
-    for (const contract of properties) {
-      if (!ts.isPropertyAssignment(contract)) {
-        continue;
-      }
-      const entries = unwrap(contract.initializer);
-      if (!ts.isArrayLiteralExpression(entries)) {
-        continue;
-      }
+    for (const entries of this.contractWriteLists()) {
       for (const entry of entries.elements) {
         const node = unwrap(entry);
         if (!ts.isObjectLiteralExpression(node)) {
@@ -1158,6 +1154,39 @@ class CensusAnalyzer {
     }
     this.authPluginRoutes = routes;
   }
+  /**
+   * Each contract's list of writes, from the registry module, or from the
+   * contracts themselves in a revision that predates it.
+   */
+  contractWriteLists = (): ts.ArrayLiteralExpression[] => {
+    const objectProperties = (source: { file: string; name: string }) => {
+      const declared = this.modules.get(source.file)?.exports.get(source.name);
+      if (declared === undefined) {
+        return undefined;
+      }
+      const value = unwrap(declared);
+      return ts.isObjectLiteralExpression(value)
+        ? value.properties.filter(ts.isPropertyAssignment)
+        : [];
+    };
+    const registry = objectProperties(RESOURCE_MUTATION_WRITES);
+    const lists =
+      registry === undefined
+        ? (objectProperties(EMBEDDED_MUTATION_WRITES) ?? []).map(
+            (contract) =>
+              this.property(
+                { node: contract.initializer, env: new Map() },
+                "writes",
+              )?.node,
+          )
+        : registry.map((contract) => contract.initializer);
+    return lists
+      .map((list) => (list === undefined ? undefined : unwrap(list)))
+      .filter(
+        (list): list is ts.ArrayLiteralExpression =>
+          list !== undefined && ts.isArrayLiteralExpression(list),
+      );
+  };
   authClientOperation = (call: ts.CallExpression) => {
     const parts: string[] = [];
     let node = unwrap(call.expression);
