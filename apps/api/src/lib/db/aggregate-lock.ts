@@ -4626,7 +4626,12 @@ export const lockMemberBillingAccessRows = async ({
   return result.rows;
 };
 
-/** Lock the accepted source predicate before distinguishing a replay no-op from a lost fence. */
+/**
+ * Lock the accepted source predicate before distinguishing a replay no-op
+ * from a lost fence. The write that follows changes no key, so the lock is
+ * FOR NO KEY UPDATE: it excludes other writers of the row, never a key-share
+ * holder such as a bootstrap page.
+ */
 export const lockCaseLawReplaySource = async ({
   tx,
   where,
@@ -4643,11 +4648,11 @@ export const lockCaseLawReplaySource = async ({
     // publishers, and the caller needs every matching row held.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- id order is the lock order across sources, and every match must be held; see SAFETY above
     .orderBy(asc(caseLawSources.id))
-    .for("update");
+    .for("no key update");
   recordCaseLawSourceLocks(
     tx,
     rows.map(({ id }) => id),
-    "update",
+    "no key update",
   );
   return rows;
 };
