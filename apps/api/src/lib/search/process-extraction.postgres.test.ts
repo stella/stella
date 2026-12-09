@@ -83,7 +83,9 @@ if (!databaseUrl || !enabled) {
           });
         const repeated = (async () => {
           const onHolder = await holding.promise;
-          const settled = request();
+          // Settled up front, so a request that fails while the wait below
+          // times out is still reported by this test.
+          const settled = Promise.allSettled([request()]);
           try {
             await waitFor(
               async () =>
@@ -97,7 +99,10 @@ if (!databaseUrl || !enabled) {
           } finally {
             release.resolve();
           }
-          await settled;
+          const [outcome] = await settled;
+          if (outcome?.status === "rejected") {
+            throw outcome.reason;
+          }
         })();
 
         const outcomes = await Promise.allSettled([deletion, repeated]);
