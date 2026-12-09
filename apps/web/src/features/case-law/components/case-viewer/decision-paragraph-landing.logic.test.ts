@@ -156,8 +156,27 @@ describe("block anchor landings across a reparse", () => {
     expect(fragmentLandsInHead(null, "p-13")).toBeFalse();
   });
   test("a head numbered out of order defers a range whose last block ends it", () => {
-    const [p48, p49] = ast.blocks;
-    const reordered = { ...ast, blocks: [p49, p48] } satisfies DocumentAst;
+    const reordered = {
+      ...ast,
+      blocks: [
+        {
+          type: "paragraph",
+          id: "b-13",
+          plainText: "Second",
+          anchorId: "p-13",
+          number: 49,
+          inlines: [{ type: "text", text: "Second" }],
+        },
+        {
+          type: "paragraph",
+          id: "b-12",
+          plainText: "First",
+          anchorId: "p-12",
+          number: 48,
+          inlines: [{ type: "text", text: "First" }],
+        },
+      ],
+    } satisfies DocumentAst;
     expect(fragmentLandsInHead(reordered, "par=48-49")).toBeFalse();
     expect(fragmentLandsInHead(reordered, "par=49")).toBeTrue();
   });

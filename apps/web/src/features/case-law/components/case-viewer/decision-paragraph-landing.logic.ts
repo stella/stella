@@ -36,7 +36,7 @@ export const fragmentLandsInHead = (
   fragment: string,
 ): boolean => {
   if (!isCourtParagraphFragment(fragment)) {
-    return ast !== null && ast.blocks.some((b) => b.anchorId === fragment);
+    return ast?.blocks.some((b) => b.anchorId === fragment) ?? false;
   }
   const range = parseDecisionParagraphFragment(fragment);
   // A malformed range is malformed against any text.
