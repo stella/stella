@@ -28,7 +28,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
@@ -347,7 +350,10 @@ const runSeed = async (
     seedingBrake: {
       createRuntime: (options) =>
         createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
           initialSize: 1,
           config: {
             ...loadGateHealthConfig(),
@@ -357,7 +363,6 @@ const runSeed = async (
           },
           readVerdict: async () => ({ kind: "normal", signals: [] }),
           // The load brake is not under test; the shared slot is not either.
-          slot: { tryAcquire: async () => true, release: () => {} },
         }),
       maxWaitMs: 0,
       maxLockWaitMs,

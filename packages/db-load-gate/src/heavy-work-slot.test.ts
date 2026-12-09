@@ -184,8 +184,8 @@ test("a refresh registers its intent first, waits out the batch in flight, and g
   expect(waited.acquired).toBe(true);
   expect(waited.calls.at(0)).toBe(`intent:${String(REFRESH_INTENT_KEY)}`);
   expect(waited.slept).toBe(3);
-  // The priority is checked again under the work lock.
-  expect(waited.calls.at(-1)).toBe("priority");
+  // Holding the work lock ends the wait; nothing can outrank it from there.
+  expect(waited.calls.at(-1)).toBe("work");
 
   // A batch that outlasts the wait holds this run, even on a frozen clock.
   const outlasted = await run({ busyPolls: Infinity });
@@ -202,9 +202,44 @@ test("a refresh registers its intent first, waits out the batch in flight, and g
   expect(timed.acquired).toBe(false);
   expect(timed.slept).toBeLessThan(10);
 
-  // Higher-priority work is never waited on.
+  // Higher-priority work holding the work lock is never waited on.
   const outranked = await run({ busyPolls: 0, higher: true });
   expect(outranked.acquired).toBe(false);
   expect(outranked.slept).toBe(0);
   expect(outranked.calls).not.toContain("work");
+});
+
+test("a session holding the work lock is asked again each time and releases it once outranked", async () => {
+  let outranked = false;
+  let workHeld = false;
+  let workTakes = 0;
+  const slot = createHeavyWorkSlot({
+    kind: "backfill_batch",
+    session: {
+      query: async (statement) => {
+        if (statement.includes("pg_try_advisory_lock(")) {
+          workTakes += 1;
+          workHeld = true;
+          return [{ acquired: true }];
+        }
+        if (statement.includes("pg_advisory_unlock(")) {
+          const acquired = workHeld;
+          workHeld = false;
+          return [{ acquired }];
+        }
+        if (statement.includes("pg_locks")) {
+          return [{ acquired: !outranked }];
+        }
+        return [{ acquired: true }];
+      },
+    },
+  });
+  expect((await slot.tryAcquire()).unwrap()).toBe(true);
+  expect((await slot.tryAcquire()).unwrap()).toBe(true);
+  // Still held: the second ask kept the lock it had instead of taking it again.
+  expect(workTakes).toBe(1);
+  outranked = true;
+  expect((await slot.tryAcquire()).unwrap()).toBe(false);
+  expect(workHeld).toBe(false);
+  await slot.close();
 });

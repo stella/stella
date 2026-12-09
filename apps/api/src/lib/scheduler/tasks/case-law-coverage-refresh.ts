@@ -63,11 +63,19 @@ export const CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS =
   CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS -
   2 * CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
 /**
- * How long a run waits for a backfill batch already running to end. Every
- * backfill yields to the refresh at its next batch boundary, so this bounds
- * one batch; the wait is spent from the run's read budget.
+ * How long a run waits for the heavy-work slot. Backfills yield to the
+ * refresh when they next ask for the slot; work that does not ask within this
+ * wait holds this run, and the next run asks again. The wait is spent from
+ * the run's read budget.
  */
 const CASE_LAW_COVERAGE_REFRESH_SLOT_WAIT_MS = 10_000;
+/**
+ * The longest hold a run may record. A hold is recorded once the run has
+ * waited, up to its whole length, so it must end by the next scheduled start:
+ * the interval less the longest run.
+ */
+export const CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS =
+  CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS - CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
 /**
  * How long a refresh transaction keeps trying the corpus schema lane. A run
  * refused by a schema upgrade is held; the next one reads again.
@@ -78,12 +86,13 @@ const CASE_LAW_COVERAGE_REFRESH_LANE_WAIT_MS = 5000;
  * The refresh reads the corpus under shared locks and writes only its own
  * summary row, so it is governed as a reader rather than a corpus writer:
  * the shared IO balance and the configured busy windows hold it at the
- * configured floors, and a
- * hold never outlasts one refresh interval, so the next scheduled run always
- * re-reads the load instead of sitting out a backoff it no longer needs. It
+ * configured floors, and a hold recorded at the end of even the longest run
+ * ends before the next scheduled start, so every run re-reads the load and
+ * asks for the slot instead of sitting out a backoff it no longer needs. It
  * still takes the shared heavy-work slot, so it never runs beside a backfill
- * batch, but at refresh priority: backfills yield to it at their next batch
- * boundary, so one batching back to back cannot keep its figures from landing.
+ * batch, but at refresh priority: backfills yield to it when they next ask
+ * for the slot, so one batching back to back cannot keep its figures from
+ * landing.
  */
 export const caseLawCoverageRefreshConfig = (
   health: HealthConfig = loadGateHealthConfig(),
@@ -92,7 +101,7 @@ export const caseLawCoverageRefreshConfig = (
   minSize: 1,
   maxSize: 1,
   batchStatementTimeoutMs: CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS,
-  holdBackoffCapMs: CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS,
+  holdBackoffCapMs: CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS,
 });
 
 type CoverageRefreshOutcome =

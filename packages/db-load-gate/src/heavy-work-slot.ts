@@ -37,8 +37,8 @@ const PRIORITIES = {
   backfill_batch: 5,
 } as const satisfies Record<HeavyWorkKind, number>;
 
-const higherPriorityQuery = (kind: HeavyWorkKind) => {
-  const keys = Object.entries(INTENT_KEYS).flatMap(([candidate, key]) => {
+const higherPriorityKeys = (kind: HeavyWorkKind) =>
+  Object.entries(INTENT_KEYS).flatMap(([candidate, key]) => {
     const rank = Object.entries(PRIORITIES)
       .find(([name]) => name === candidate)
       ?.at(1);
@@ -47,6 +47,9 @@ const higherPriorityQuery = (kind: HeavyWorkKind) => {
     }
     return rank < PRIORITIES[kind] ? [key] : [];
   });
+
+const higherPriorityQuery = (kind: HeavyWorkKind) => {
+  const keys = higherPriorityKeys(kind);
   return {
     statement: `SELECT NOT EXISTS (
       SELECT 1 FROM pg_locks AS intent
@@ -63,6 +66,31 @@ const higherPriorityQuery = (kind: HeavyWorkKind) => {
             AND operator_intent.classid = intent.classid AND operator_intent.objsubid = 2
             AND operator_intent.pid = intent.pid AND operator_intent.objid = ${INTENT_KEYS.operator_job}
         ))
+    ) AS acquired`,
+    parameters: [LOCK_NAMESPACE, ...keys],
+  };
+};
+
+/**
+ * Whether no session registered for higher-priority work holds the work lock
+ * now. A registered intent alone does not count: index, repair and operator
+ * sessions keep theirs for their whole life, hours for an index build, while
+ * they hold the work lock only while they work.
+ */
+const higherPriorityWorkQuery = (kind: HeavyWorkKind) => {
+  const keys = higherPriorityKeys(kind);
+  return {
+    statement: `SELECT NOT EXISTS (
+      SELECT 1 FROM pg_locks AS work
+      JOIN pg_locks AS intent ON intent.pid = work.pid
+        AND intent.locktype = 'advisory' AND intent.granted AND intent.mode = 'ShareLock'
+        AND intent.database = work.database AND intent.classid = work.classid
+        AND intent.objsubid = 2
+        AND ${keys.length === 0 ? "FALSE" : `intent.objid IN (${keys.map((_, offset) => `$${offset + 2}::oid`).join(", ")})`}
+      WHERE work.locktype = 'advisory' AND work.granted AND work.mode = 'ExclusiveLock'
+        AND work.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        AND work.classid = $1::oid AND work.objsubid = 2 AND work.objid = ${WORK_LOCK}
+        AND work.pid <> pg_backend_pid()
     ) AS acquired`,
     parameters: [LOCK_NAMESPACE, ...keys],
   };
@@ -114,13 +142,15 @@ type RefreshTransactionSlotOptions = {
 
 /**
  * The transaction slot for a refresh read. Its intent is registered for the
- * rest of the transaction first, so every backfill sees it at its next batch
- * boundary and yields; the refresh then waits at most `waitMs` for the batch
- * already running. A backfill that batches back to back can therefore never
- * keep it out. Index, repair and operator work outrank it and are not waited
- * on. The intent is exclusive, so one refresh registers at a time; another
- * is held for its run. The work, its intent and its slot end together on
- * commit or rollback.
+ * rest of the transaction first, so a backfill sees it when it next asks for
+ * the slot (each batch, or each fence of a session holder) and yields; the
+ * refresh then waits at most `waitMs` for the work lock. Work that does not
+ * ask again within that wait holds this run, and the next run registers
+ * again. While a session registered for index, repair or operator work holds
+ * the work lock, the refresh does not wait at all; an intent such a session
+ * merely keeps registered does not hold it. The intent is exclusive, so one
+ * refresh registers at a time; another is held for its run. The work, its
+ * intent and its slot end together on commit or rollback.
  */
 export const tryAcquireRefreshTransactionSlot = async (
   session: HeavyWorkSession,
@@ -129,7 +159,7 @@ export const tryAcquireRefreshTransactionSlot = async (
   if (!(Number.isFinite(waitMs) && waitMs >= 0 && pollMs > 0)) {
     panic("Refresh slot wait must be finite and its poll positive");
   }
-  const higher = higherPriorityQuery("refresh_read");
+  const higher = higherPriorityWorkQuery("refresh_read");
   if (!(await tryTransactionKey(session, INTENT_KEYS.refresh_read))) {
     return false;
   }
@@ -142,8 +172,7 @@ export const tryAcquireRefreshTransactionSlot = async (
       return false;
     }
     if (await tryTransactionKey(session, WORK_LOCK)) {
-      // Recheck under the work lock so newly registered higher priorities win.
-      return await acquiredBy(session, higher.statement, higher.parameters);
+      return true;
     }
     if (polls >= maxPolls || clock() + pollMs > deadline) {
       return false;
@@ -155,12 +184,20 @@ export const tryAcquireRefreshTransactionSlot = async (
   return await attempt();
 };
 
-type HeavyWorkSlotOptions = { session: HeavyWorkSession; kind: HeavyWorkKind };
+/** Refresh reads take only the transaction slot, never a session's. */
+type SessionHeavyWorkKind = Exclude<HeavyWorkKind, "refresh_read">;
+type HeavyWorkSlotOptions = {
+  session: HeavyWorkSession;
+  kind: SessionHeavyWorkKind;
+};
 
 /**
  * Shared intent locks survive unsuccessful attempts, but disappear on session
  * death. Under the exclusive work lock, a snapshot of higher-priority intents
- * establish the batch boundary at which lower-priority work must yield.
+ * establish the batch boundary at which lower-priority work must yield. A
+ * holder that asks again while it holds the work lock is asked the same
+ * question: outranked, it releases the work lock and is refused, so holding
+ * across batches never keeps higher-priority work or a refresh out.
  * Calls on one handle must be sequential. No operation waits for a lock.
  */
 export const createHeavyWorkSlot = ({
@@ -203,6 +240,10 @@ export const createHeavyWorkSlot = ({
       panic("Cannot acquire a closed heavy-work slot");
     }
     if (held) {
+      if (!(await query(higher.statement, higher.parameters))) {
+        await release();
+        return false;
+      }
       return true;
     }
     for (const key of intentKeys) {

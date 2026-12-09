@@ -23,6 +23,7 @@ import {
   createBackfillRuntime,
   createScriptBackfillRuntime,
   decodeCheckpoint,
+  onSuppliedSlot,
 } from "./backfill-runtime";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import type { Transaction } from "./root";
@@ -586,12 +587,14 @@ for (const mode of ["database", "script"] as const) {
               connection: { query, execute: async () => {} },
             })
           : createScriptBackfillRuntime({
-              ...options,
+              ...onSuppliedSlot(options, {
+                tryAcquire: async () => true,
+                release: () => undefined,
+              }),
               db: {
                 transaction: async (work) => await work(transaction),
                 execute: transaction.execute,
               },
-              slot: { tryAcquire: async () => true, release: () => undefined },
             });
       const cause = new SQL.PostgresError("batch statement timeout", {
         code: "ERR_POSTGRES_SERVER_ERROR",
@@ -663,7 +666,6 @@ const runAgainstBusyTable = async ({
       await query(dialect.sqlToQuery(statement).sql),
   });
   const runtime = createScriptBackfillRuntime({
-    slotPriority: { kind: "backfill" },
     name: "table-contention",
     tableName: "rows",
     tableContention,

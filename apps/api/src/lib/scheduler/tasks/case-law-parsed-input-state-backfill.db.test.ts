@@ -6,7 +6,10 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { createTestState } from "@stll/test-state";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import { schedulerJobs } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
@@ -108,8 +111,10 @@ const fixture = (
     // PGlite has one session and cannot exercise PostgreSQL advisory locks.
     createRuntime: (runtimeOptions) =>
       createScriptBackfillRuntime({
-        ...runtimeOptions,
-        slot: { tryAcquire: async () => true, release: () => {} },
+        ...onSuppliedSlot(runtimeOptions, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
       }),
     ...options,
   });
@@ -210,8 +215,10 @@ test("a batch a writer's lock refused is taken again instead of failing the run"
   const { run, continuations } = fixture({
     createRuntime: (runtimeOptions) => {
       const runtime = createScriptBackfillRuntime({
-        ...runtimeOptions,
-        slot: { tryAcquire: async () => true, release: () => {} },
+        ...onSuppliedSlot(runtimeOptions, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
       });
       return {
         ...runtime,

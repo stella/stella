@@ -597,8 +597,10 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
           expect(counts.yielded).toBeGreaterThan(yielded);
         });
 
-        // Index, repair and operator work outrank a refresh, which then
-        // does not wait at all.
+        // Index, repair and operator sessions keep their intents registered
+        // for their whole life, hours for an index build, so an intent alone
+        // does not hold a refresh; only their holding the work lock does, and
+        // then the refresh does not wait at all.
         const operatorSession = await operatorClient.reserve();
         const operator = createHeavyWorkSlot({
           kind: "operator_job",
@@ -612,6 +614,15 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
         try {
           expect((await operator.tryAcquire()).unwrap()).toBe(true);
           await operator.release();
+          await refresh.begin(async (tx) => {
+            expect(
+              await tryAcquireRefreshTransactionSlot(
+                transactionSession(tx),
+                slotOptions,
+              ),
+            ).toBe(true);
+          });
+          expect((await operator.tryAcquire()).unwrap()).toBe(true);
           polls.count = 0;
           await refresh.begin(async (tx) => {
             expect(
@@ -629,6 +640,54 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
       } finally {
         loop.stopped = true;
         await looping;
+      }
+    });
+  });
+
+  test("a session backfill holding the work lock across batches releases it to a refresh at its next ask", async () => {
+    if (databaseUrl === undefined) {
+      panic("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const holderClient = openClient({ max: 1 }).sql;
+      const refresh = openClient({ max: 1 }).sql;
+      const holderSession = await holderClient.reserve();
+      const holder = createHeavyWorkSlot({
+        kind: "backfill_batch",
+        session: {
+          query: async (statement, parameters) =>
+            await holderSession.unsafe<{ acquired: boolean }[]>(statement, [
+              ...parameters,
+            ]),
+        },
+      });
+      try {
+        expect((await holder.tryAcquire()).unwrap()).toBe(true);
+        // A holder asking at each fence while nothing outranks it keeps the
+        // lock it has.
+        expect((await holder.tryAcquire()).unwrap()).toBe(true);
+        const { promise: registered, resolve: polled } =
+          Promise.withResolvers<undefined>();
+        const refreshing = refresh.begin(
+          async (tx) =>
+            await tryAcquireRefreshTransactionSlot(transactionSession(tx), {
+              waitMs: 1_000_000,
+              pollMs: 1,
+              // The refresh has registered its intent before its first poll.
+              sleep: async () => {
+                polled(undefined);
+                await Promise.resolve();
+              },
+              clock: () => 0,
+            }),
+        );
+        await registered;
+        // The holder's next fence sees the refresh and lets the lock go.
+        expect((await holder.tryAcquire()).unwrap()).toBe(false);
+        expect(await refreshing).toBe(true);
+      } finally {
+        await holder.close();
+        await holderSession.release();
       }
     });
   });

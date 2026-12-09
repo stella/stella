@@ -971,9 +971,10 @@ const sizedRuntimeConfig = ({
 /**
  * Which transaction slot script work takes. A backfill yields to every other
  * kind at its next batch boundary. A refresh is periodic work whose readers
- * hold its output to a freshness bound: backfills yield to it, and it waits
- * at most `waitMs` for the batch already running, so a backfill batching back
- * to back cannot keep it out past one run.
+ * hold its output to a freshness bound: backfills yield to it when they next
+ * ask for the slot, and it waits at most `waitMs` for the work lock. Work
+ * that does not ask again within that wait holds that one run; the next run
+ * registers again.
  */
 export type ScriptSlotPriority =
   { kind: "backfill" } | { kind: "refresh"; waitMs: number };
@@ -1018,37 +1019,59 @@ const tryAcquireScriptTransactionSlot = async (
   }
 };
 
-export const createScriptBackfillRuntime = ({
-  db,
-  slot: injectedSlot,
-  slotPriority,
-  ...options
-}: RuntimeOptions & {
+type InjectedSlot = DatabaseRuntimeOptions<Transaction>["slot"];
+
+const sharedScriptSlot = (
+  priority: ScriptSlotPriority,
+  clock: () => number,
+): InjectedSlot => ({
+  tryAcquire: async (tx: Transaction) =>
+    await tryAcquireScriptTransactionSlot(tx, priority, clock),
+  release: () => undefined,
+});
+
+/**
+ * A script runtime takes the shared transaction slot at a declared priority,
+ * or a slot its caller supplies instead; never both, so a supplied slot cannot
+ * silently stand in for a declared priority. The priority is required, so
+ * work whose output readers hold to a freshness bound never defaults to a
+ * backfill's.
+ */
+type ScriptRuntimeSlot =
+  | { slotPriority: ScriptSlotPriority; slot?: undefined }
+  | { slot: InjectedSlot; slotPriority?: undefined };
+
+type ScriptRuntimeOptions = RuntimeOptions & {
   db: {
     transaction: IngestionTransactionRunner<Transaction>;
     execute: (statement: SQL) => PromiseLike<unknown>;
   };
-  slot?: DatabaseRuntimeOptions<Transaction>["slot"];
-  /**
-   * The shared transaction slot's priority. Required, so work whose output
-   * readers hold to a freshness bound never defaults to a backfill's.
-   */
-  slotPriority: ScriptSlotPriority;
-}) => {
-  const slot = injectedSlot ?? {
-    tryAcquire: async (tx: Transaction) =>
-      await tryAcquireScriptTransactionSlot(
-        tx,
-        slotPriority,
-        options.clock ?? (() => Temporal.Now.instant().epochMilliseconds),
-      ),
-    release: () => undefined,
-  };
+} & ScriptRuntimeSlot;
+
+/**
+ * Options for a script runtime on a supplied slot: the declared priority is
+ * dropped where the slot replaces it, visibly at the call.
+ */
+export const onSuppliedSlot = <Options extends { slotPriority?: unknown }>(
+  options: Options,
+  slot: InjectedSlot,
+): Omit<Options, "slotPriority"> & { slot: InjectedSlot } => {
+  const { slotPriority: _replaced, ...rest } = options;
+  return { ...rest, slot };
+};
+
+export const createScriptBackfillRuntime = (options: ScriptRuntimeOptions) => {
+  const clock =
+    options.clock ?? (() => Temporal.Now.instant().epochMilliseconds);
+  const slot: InjectedSlot =
+    options.slot === undefined
+      ? sharedScriptSlot(options.slotPriority, clock)
+      : options.slot;
   return createRuntime({
     ...options,
     transactionQuery: (tx: Transaction) => drizzleQuery(tx),
     config: sizedRuntimeConfig(options),
-    runInTransaction: db.transaction.bind(db),
+    runInTransaction: options.db.transaction.bind(options.db),
     slot,
     close: async () => await Promise.resolve(),
   });
