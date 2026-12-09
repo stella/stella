@@ -40,7 +40,10 @@ import {
 } from "@/api/handlers/case-law/citation-arrivals";
 import { persistPolarity } from "@/api/handlers/case-law/polarity/classifier";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  runCitationGraphTransaction,
+  setCitationGraphGateModeForTesting,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   type CitationResolutionBatch,
   resolveCitationsForDecision,
@@ -924,86 +927,247 @@ if (!databaseUrl || !enabled) {
     // workers are once that step commits). The write rechecks after graph
     // admission (decision-row.ts), so the second post never creates a
     // second row. Both writes are prepared outside the graph, as the
-    // pipeline prepares them, so the actors race only the row write.
+    // pipeline prepares them, so the actors race only the row write. The posts
+    // share no source document or fallback identity: with ordinary writers
+    // shared, only their exclusive admission orders them.
+    /** Run with ordinary graph writers admitted in `gate` mode, then restore it. */
+    const withGraphGate = async <T>(
+      gate: "exclusive" | "shared",
+      run: () => Promise<T>,
+    ): Promise<T> => {
+      const restoreGate = setCitationGraphGateModeForTesting(gate);
+      try {
+        return await run();
+      } finally {
+        restoreGate();
+      }
+    };
+
+    for (const gate of ["exclusive", "shared"] as const) {
+      // timeout: Six schedules of two real decision writes that wait on each other's locks.
+      test(`R4 duplicate decision (graph gate ${gate}): two publisher posts of one decision leave one row`, async () => {
+        let collection = { id: createSafeId<"caseLawSource">() };
+        const writes: Record<"a" | "b", DecisionRowWrite | undefined> = {
+          a: undefined,
+          b: undefined,
+        };
+        const statuses: Record<"a" | "b", DecisionRowWriteStatus | undefined> =
+          {
+            a: undefined,
+            b: undefined,
+          };
+        const post = (sourceDocumentId: string, docket: number) =>
+          decisionInput({
+            sourceDocumentId,
+            caseNumber: `2 Cdon ${docket}/97`,
+            decisionDate: "1999-05-20",
+            ecli: `ECLI:CZ:NS:1999:2.CDON.${docket}.97.1`,
+            text: `Sbírkový text ${sourceDocumentId}.`,
+            metadata: {
+              [COLLECTION_METADATA_KEY]: {
+                number: 9,
+                year: 1971,
+                legalSentence: "Právní věta.",
+              },
+            },
+          });
+        const write = (actor: "a" | "b") => ({
+          name: "post",
+          run: async (tx: Transaction) => {
+            const written = await writeDecisionRowWithSlug(
+              participant(tx),
+              writes[actor] ?? panic("Post fixture not prepared"),
+            );
+            if (written.isErr()) {
+              throw written.error;
+            }
+            statuses[actor] = written.value;
+          },
+        });
+        const results = await withGraphGate(
+          gate,
+          async () =>
+            await withInterleaving({
+              databaseUrl,
+              reset: async () => {
+                statuses.a = undefined;
+                statuses.b = undefined;
+                const docket = freshDocketNumber();
+                const host = await createSource("r4-host");
+                collection = await createSource("r4-collection");
+                const heldDecision = collectionDeclaration(host.adapterKey);
+                writes.a = await prepareWrite(
+                  collection.id,
+                  post("9586", docket),
+                  {
+                    refresh: false,
+                    heldDecision,
+                  },
+                );
+                writes.b = await prepareWrite(
+                  collection.id,
+                  post("9587", docket),
+                  {
+                    refresh: false,
+                    heldDecision,
+                  },
+                );
+              },
+              a: { steps: [write("a")] },
+              b: { steps: [write("b")] },
+              readState: async () => ({
+                rows: await db
+                  .select({ id: caseLawDecisions.id })
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.sourceId, collection.id)),
+                statuses: new Set([statuses.a, statuses.b]),
+              }),
+              invariant: (result) => {
+                committedBoth(result);
+                expect(result.state).toEqual({
+                  rows: [{ id: expect.any(String) }],
+                  statuses: new Set([
+                    DECISION_ROW_WRITE_STATUS.APPLIED,
+                    DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED,
+                  ]),
+                });
+              },
+              timeoutMs: 20_000,
+            }),
+        );
+        expect(results).toHaveLength(6);
+        // The overlapping schedules wait: the posts are ordered, not lucky.
+        expect(results.some(({ blocked }) => blocked.length > 0)).toBe(true);
+      }, 120_000);
+    }
+
+    // A held-check post decides from the host match's misses, so it is
+    // admitted exclusive whatever mode ordinary writers take. With ordinary
+    // writers shared, a host insert and a post of one decision still run one
+    // after the other: a post that starts after the host waits for it and
+    // moves to its row; one that starts first creates its own.
     // timeout: Six schedules of two real decision writes that wait on each other's locks.
-    test("R4 duplicate decision: two publisher posts of one decision leave one row", async () => {
+    test("a host insert and a held-check post of one decision serialize with ordinary writers shared", async () => {
       let collection = { id: createSafeId<"caseLawSource">() };
-      const writes: Record<"a" | "b", DecisionRowWrite | undefined> = {
-        a: undefined,
-        b: undefined,
-      };
-      const statuses: Record<"a" | "b", DecisionRowWriteStatus | undefined> = {
-        a: undefined,
-        b: undefined,
-      };
-      const post = (sourceDocumentId: string, docket: number) =>
+      let hostWrite: DecisionRowWrite | undefined;
+      let postWrite: DecisionRowWrite | undefined;
+      let postStatus: DecisionRowWriteStatus | undefined;
+      const decision = (
+        sourceDocumentId: string,
+        docket: number,
+        collected: boolean,
+      ) =>
         decisionInput({
           sourceDocumentId,
           caseNumber: `2 Cdon ${docket}/97`,
           decisionDate: "1999-05-20",
           ecli: `ECLI:CZ:NS:1999:2.CDON.${docket}.97.1`,
-          text: `Sbírkový text ${sourceDocumentId}.`,
-          metadata: {
-            [COLLECTION_METADATA_KEY]: {
-              number: 9,
-              year: 1971,
-              legalSentence: "Právní věta.",
-            },
-          },
+          text: `Text ${sourceDocumentId}.`,
+          metadata: collected
+            ? {
+                [COLLECTION_METADATA_KEY]: {
+                  number: 9,
+                  year: 1971,
+                  legalSentence: "Právní věta.",
+                },
+              }
+            : {},
         });
-      const write = (actor: "a" | "b") => ({
-        name: "post",
+      const step = (
+        name: string,
+        write: () => DecisionRowWrite | undefined,
+        settle: (status: DecisionRowWriteStatus) => void,
+      ) => ({
+        name,
         run: async (tx: Transaction) => {
           const written = await writeDecisionRowWithSlug(
             participant(tx),
-            writes[actor] ?? panic("Post fixture not prepared"),
+            write() ?? panic("Write fixture not prepared"),
           );
           if (written.isErr()) {
             throw written.error;
           }
-          statuses[actor] = written.value;
+          settle(written.value);
         },
       });
-      const results = await withInterleaving({
-        databaseUrl,
-        reset: async () => {
-          statuses.a = undefined;
-          statuses.b = undefined;
-          const docket = freshDocketNumber();
-          const host = await createSource("r4-host");
-          collection = await createSource("r4-collection");
-          const heldDecision = collectionDeclaration(host.adapterKey);
-          writes.a = await prepareWrite(collection.id, post("9586", docket), {
-            refresh: false,
-            heldDecision,
-          });
-          writes.b = await prepareWrite(collection.id, post("9587", docket), {
-            refresh: false,
-            heldDecision,
-          });
-        },
-        a: { steps: [write("a")] },
-        b: { steps: [write("b")] },
-        readState: async () => ({
-          rows: await db
-            .select({ id: caseLawDecisions.id })
-            .from(caseLawDecisions)
-            .where(eq(caseLawDecisions.sourceId, collection.id)),
-          statuses: new Set([statuses.a, statuses.b]),
-        }),
-        invariant: (result) => {
-          committedBoth(result);
-          expect(result.state).toEqual({
-            rows: [{ id: expect.any(String) }],
-            statuses: new Set([
-              DECISION_ROW_WRITE_STATUS.APPLIED,
-              DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED,
-            ]),
-          });
-        },
-        timeoutMs: 20_000,
-      });
+      const results = await withGraphGate(
+        "shared",
+        async () =>
+          await withInterleaving({
+            databaseUrl,
+            reset: async () => {
+              postStatus = undefined;
+              const docket = freshDocketNumber();
+              const host = await createSource("serial-host");
+              collection = await createSource("serial-post");
+              hostWrite = await prepareWrite(
+                host.id,
+                decision("7100", docket, false),
+                {
+                  refresh: false,
+                },
+              );
+              postWrite = await prepareWrite(
+                collection.id,
+                decision("7101", docket, true),
+                {
+                  refresh: false,
+                  heldDecision: collectionDeclaration(host.adapterKey),
+                },
+              );
+            },
+            a: {
+              steps: [
+                step(
+                  "host",
+                  () => hostWrite,
+                  () => undefined,
+                ),
+              ],
+            },
+            b: {
+              steps: [
+                step(
+                  "post",
+                  () => postWrite,
+                  (status) => {
+                    postStatus = status;
+                  },
+                ),
+              ],
+            },
+            readState: async () => ({
+              postRows: (
+                await db
+                  .select({ id: caseLawDecisions.id })
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.sourceId, collection.id))
+              ).length,
+              postStatus,
+            }),
+            invariant: (result) => {
+              committedBoth(result);
+              const hostFirst =
+                result.schedule.indexOf("a.host") <
+                result.schedule.indexOf("b.post");
+              expect(result.state).toEqual(
+                hostFirst
+                  ? {
+                      postRows: 0,
+                      postStatus: DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED,
+                    }
+                  : {
+                      postRows: 1,
+                      postStatus: DECISION_ROW_WRITE_STATUS.APPLIED,
+                    },
+              );
+            },
+            timeoutMs: 20_000,
+          }),
+      );
       expect(results).toHaveLength(6);
+      // The overlapping schedules wait: the writes are ordered, not lucky.
+      expect(results.some(({ blocked }) => blocked.length > 0)).toBe(true);
     }, 120_000);
 
     /** Live decisions of one source, written bare as the guard tests do. */

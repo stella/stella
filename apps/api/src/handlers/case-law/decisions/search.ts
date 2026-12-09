@@ -3188,6 +3188,9 @@ export const findDecisionIdsByIdentity = async ({
       return [resolution.decision.id];
     case "ambiguous":
       return resolution.candidates.map((hit) => hit.id);
+    // A list shows what the number holds, whichever kind it is.
+    case "other_kind_held":
+      return resolution.held.map((hit) => hit.id);
     default: {
       resolution satisfies never;
       return panic(`Unhandled identity resolution: ${String(resolution)}`);

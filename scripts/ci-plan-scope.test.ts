@@ -28,6 +28,7 @@ import {
   desktopRustJobs,
   desktopRustPackagesChanged,
   failClosedServiceSuites,
+  PRIVATE_IMAGE_OUTPUTS,
   type ScopeOutput,
 } from "./ci-plan-scope";
 import { sourceImportClosure } from "./detect-route-smoke-changes";
@@ -1740,3 +1741,60 @@ test("web_build_required skips non-runtime test, fixture, and doc edits while re
   expect(fullMergeGroupApiE2e.e2e_core_required).toBe("true");
   expect(fullMergeGroupApiE2e.e2e_production_required).toBe("true");
 });
+
+// timeout: each plan spawns the migration detector, six plans in all.
+test("a fork pull request leaves the private-image jobs to the merge queue, and only a fork pull request does", () => {
+  const plan = ({
+    eventName,
+    headRepoFork,
+    scopeUnknown = false,
+  }: {
+    eventName: string;
+    headRepoFork: boolean | undefined;
+    scopeUnknown?: boolean;
+  }) =>
+    computeChangedFileScope(
+      {
+        changedFiles: ["apps/api/src/db/example.ts"],
+        comparisonBase: "base",
+        scopeUnknown,
+        eventName,
+        suiteDepth: "full",
+        heavyOnly: false,
+        prTitle: "",
+        armed: true,
+        ...(headRepoFork === undefined ? {} : { headRepoFork }),
+      },
+      detectors(),
+    );
+  const privateImages = (scope: ReturnType<typeof plan>) =>
+    PRIVATE_IMAGE_OUTPUTS.map((output) => scope[output]);
+  const planned = PRIVATE_IMAGE_OUTPUTS.map(() => "true");
+  const left = PRIVATE_IMAGE_OUTPUTS.map(() => "false");
+
+  expect(
+    privateImages(plan({ eventName: "pull_request", headRepoFork: true })),
+  ).toEqual(left);
+  // Unknown scope plans every job; a fork still cannot pull the images.
+  expect(
+    privateImages(
+      plan({
+        eventName: "pull_request",
+        headRepoFork: true,
+        scopeUnknown: true,
+      }),
+    ),
+  ).toEqual(left);
+  for (const { eventName, headRepoFork } of [
+    { eventName: "pull_request", headRepoFork: false },
+    { eventName: "pull_request", headRepoFork: undefined },
+    { eventName: "merge_group", headRepoFork: false },
+    // A merge group's token reads the images whoever wrote the change.
+    { eventName: "merge_group", headRepoFork: true },
+  ]) {
+    expect(
+      privateImages(plan({ eventName, headRepoFork })),
+      `${eventName} fork=${String(headRepoFork)}`,
+    ).toEqual(planned);
+  }
+}, 30_000);

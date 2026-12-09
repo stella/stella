@@ -136,6 +136,7 @@ const decisionAt = (
   courtAbbreviation: null,
   decisionDate: "2025-01-01",
   decisionType: "judgment",
+  decisionTypeKind: "judgment",
   ecli:
     court.ecliCode === undefined || ecliJurisdictionOf(country) === null
       ? null

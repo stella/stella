@@ -187,6 +187,7 @@ describe.skipIf(!enabled)(
             signals: [],
           }),
         });
+        const refreshedAfter = Date.now();
         const result = await refreshSourceStoredTotal({
           scopedDb,
           sourceId,
@@ -219,7 +220,7 @@ describe.skipIf(!enabled)(
         expect(row?.storedTotalAsOf).toEqual(new Date("2020-01-01T00:00:00Z"));
         expect(row?.storedTotalAttemptedAt).toBeInstanceOf(Date);
         expect(row?.storedTotalNextRefreshAt?.getTime()).toBeGreaterThan(
-          Date.now(),
+          refreshedAfter,
         );
       });
     }, 60_000);

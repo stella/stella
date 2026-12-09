@@ -572,10 +572,6 @@ const checkRenderedCredentials = async ({
   ]);
 
   assertSameSecret("Postgres password", {
-    "Postgres.DATABASE_PUBLIC_URL password": extractUrlPassword(
-      postgres["DATABASE_PUBLIC_URL"],
-      "Postgres.DATABASE_PUBLIC_URL",
-    ),
     "Postgres.DATABASE_URL password": extractUrlPassword(
       postgres["DATABASE_URL"],
       "Postgres.DATABASE_URL",
@@ -589,10 +585,6 @@ const checkRenderedCredentials = async ({
   });
 
   assertSameSecret("Redis password", {
-    "Redis.REDIS_PUBLIC_URL password": extractUrlPassword(
-      redis["REDIS_PUBLIC_URL"],
-      "Redis.REDIS_PUBLIC_URL",
-    ),
     "Redis.REDIS_URL password": extractUrlPassword(
       redis["REDIS_URL"],
       "Redis.REDIS_URL",

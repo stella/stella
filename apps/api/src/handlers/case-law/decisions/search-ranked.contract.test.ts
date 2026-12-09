@@ -288,6 +288,7 @@ describe.skipIf(!runEngineTests)(
             redistributionEligible: true,
             redacted: false,
             listingOnly: false,
+            retired: false,
             provisionKeys: [],
             rankingSignals:
               signals.get(entry.id) ?? panic("No signals for a fixture"),

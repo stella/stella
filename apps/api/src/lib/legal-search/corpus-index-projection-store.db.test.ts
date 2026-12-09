@@ -2268,7 +2268,8 @@ test("a rejected append start reads one clock, so a later expiry cannot take the
 
 test("production transitions preserve PostgreSQL clock ordering under process skew", async () => {
   const databaseNow = new Date("2031-02-03T04:05:06.000Z");
-  expect(databaseNow.getTime()).toBeGreaterThan(Date.now());
+  const processNow = Date.now();
+  expect(databaseNow.getTime()).toBeGreaterThan(processNow);
   await setDatabaseClock(databaseNow);
   const reservation = await withDatabaseClock(
     async (tx) =>

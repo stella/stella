@@ -82,13 +82,14 @@ describe.skipIf(!runPostgresTests)(
             ),
           ).toBe(true);
 
+          const pausedAfter = Date.now();
           await runSchedulerJobPause(command("pause", true), { db, write });
           const [paused] = await db
             .select()
             .from(schedulerJobs)
             .where(eq(schedulerJobs.id, definition.id));
           expect(paused?.pausedSince).toBeInstanceOf(Date);
-          expect(paused?.pausedUntil?.getTime()).toBeGreaterThan(Date.now());
+          expect(paused?.pausedUntil?.getTime()).toBeGreaterThan(pausedAfter);
           expect(
             await acquireNextDueJob({
               db,

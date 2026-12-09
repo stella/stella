@@ -729,6 +729,8 @@ type OutsideRead = {
   readonly target: string;
   readonly testFile: string;
   readonly value: string;
+  /** Read by a root module a test imports, not by the test itself. */
+  readonly transitive?: true;
 };
 
 type LocalModuleRead = {
@@ -908,24 +910,52 @@ const testScriptReads = ({
   return reads;
 };
 
-/** Every repository path the package's tests reach outside their own package. */
+/** A source module the import scan can follow. */
+const SOURCE_MODULE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
+
+/**
+ * Every repository path the package's tests reach outside their own package.
+ * A module a test imports from outside every workspace (a root `scripts/`
+ * helper) runs as part of the test, so what it imports and reads is marked
+ * `transitive`: such a read justifies a declared input. It does not yet
+ * require one, since many root helpers read paths no test task declares.
+ */
 const outsideReads = ({
   packageDir,
   root,
+  workspaceDirs,
 }: {
   readonly packageDir: string;
   readonly root: string;
+  readonly workspaceDirs: readonly string[];
 }): readonly OutsideRead[] => {
   const reads: OutsideRead[] = [
     ...testScriptReads({ packageDir, root }).filter(
       ({ target }) => !TURBO_GLOBAL_INPUTS.has(target),
     ),
   ];
-  for (const relative of testFiles(root, packageDir)) {
+  const outsidePackage = (target: string) =>
+    !TURBO_GLOBAL_INPUTS.has(target) &&
+    target !== packageDir &&
+    !target.startsWith(`${packageDir}/`);
+  const followed = new Set<string>();
+  const pending: { file: string; testFile: string }[] = testFiles(
+    root,
+    packageDir,
+  ).map((relative) => {
     const testFile = `${packageDir}/${relative}`;
-    const source = readFileSync(path.join(root, testFile), "utf-8");
+    return { file: testFile, testFile };
+  });
+  while (pending.length > 0) {
+    const next = pending.pop();
+    if (next === undefined) {
+      break;
+    }
+    const { file, testFile } = next;
+    const followedModule = file !== testFile;
+    const source = readFileSync(path.join(root, file), "utf-8");
     const sourceFile = ts.createSourceFile(
-      path.join(root, testFile),
+      path.join(root, file),
       source,
       ts.ScriptTarget.Latest,
       true,
@@ -934,17 +964,31 @@ const outsideReads = ({
       packageDir,
       root,
       sourceFile,
-      testFile,
+      testFile: file,
     })) {
       const { target } = read;
-      if (
-        TURBO_GLOBAL_INPUTS.has(target) ||
-        target === packageDir ||
-        target.startsWith(`${packageDir}/`)
-      ) {
+      if (!outsidePackage(target)) {
         continue;
       }
-      reads.push({ ...read, testFile });
+      reads.push(
+        followedModule
+          ? {
+              ...read,
+              line: 1,
+              testFile,
+              transitive: true,
+              value: `${file} imports ${read.value}`,
+            }
+          : { ...read, testFile },
+      );
+      if (
+        SOURCE_MODULE.test(target) &&
+        !followed.has(target) &&
+        !workspaceDirs.some((dir) => isInside(target, dir))
+      ) {
+        followed.add(target);
+        pending.push({ file: target, testFile });
+      }
     }
     const fixtureData = fixtureDataLiterals(sourceFile);
     for (const { callee, line, value } of readStringLiterals(source)) {
@@ -959,27 +1003,34 @@ const outsideReads = ({
           candidate,
           packageDir,
           root,
-          testDir: path.posix.dirname(testFile),
+          testDir: path.posix.dirname(file),
         });
         if (classification.type !== "repository") {
           continue;
         }
         const { target } = classification;
-        if (
-          TURBO_GLOBAL_INPUTS.has(target) ||
-          target === packageDir ||
-          target.startsWith(`${packageDir}/`)
-        ) {
+        if (!outsidePackage(target)) {
           continue;
         }
-        reads.push({ line, target, testFile, value });
+        reads.push(
+          followedModule
+            ? {
+                line: 1,
+                target,
+                testFile,
+                transitive: true,
+                value: `${file} reads ${value}`,
+              }
+            : { line, target, testFile, value },
+        );
       }
     }
   }
   return [
     ...new Map(
       reads.map((read) => [
-        `${read.testFile}:${read.line}:${read.target}`,
+        // A transitive read never replaces the test's own read of a path.
+        `${read.testFile}:${read.line}:${read.target}:${read.transitive === true ? "transitive" : "direct"}`,
         read,
       ]),
     ).values(),
@@ -1000,13 +1051,17 @@ export const checkTestInputCoverage = (root: string): readonly string[] => {
     const reads = outsideReads({
       packageDir: workspace.dir,
       root,
+      workspaceDirs: workspaces.map(({ dir }) => dir),
     });
     const matched = new Set<string>();
 
-    for (const { line, target, testFile, value } of reads) {
+    for (const { line, target, testFile, transitive, value } of reads) {
       const input = inputs.find((entry) => matchesRootInput(target, entry));
       if (input !== undefined) {
         matched.add(input);
+        continue;
+      }
+      if (transitive) {
         continue;
       }
       // Dependency reads need no extra input, but an explicit input still

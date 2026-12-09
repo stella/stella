@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Overiť citáciu",
-    "alternatives": "{count, plural, one {Tomuto označeniu zodpovedá ešte # rozhodnutie} few {Tomuto označeniu zodpovedajú ešte # rozhodnutia} many {Tomuto označeniu zodpovedá ešte # rozhodnutia} other {Tomuto označeniu zodpovedá ešte # rozhodnutí}}",
+    "ambiguous": "{citation} môže označovať viac rozhodnutí. Vyberte to, ktoré máte na mysli:",
+    "ambiguousTruncated": "Zodpovedá viac rozhodnutí, než je tu uvedených.",
+    "checkThisOne": "Overiť toto",
     "checking": "Overuje sa {citation} …",
     "contradicts": "Odporuje",
     "doesNotAddress": "Nerieši",
     "earlier": "Skoršie kontroly",
     "failed": "Overenie citácie sa nepodarilo. Skúste to znova.",
     "goToParagraph": "Prejsť na odsek",
+    "heldAsOtherKind": "Databáza judikatúry obsahuje {citation} iba ako:",
     "noPassage": "Žiadna jednotlivá pasáž rozhodnutia tento záver nenesie.",
     "notFound": "Rozhodnutie zodpovedajúce {citation} nie je v databáze judikatúry",
     "probability": "pravdepodobnosť {probability, number, percent}",

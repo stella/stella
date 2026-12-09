@@ -231,6 +231,33 @@ export const pendingRowRepairPickSql = ({
      LIMIT $1
        FOR UPDATE SKIP LOCKED`;
 
+/**
+ * The decision retirement repair's pick: up to `$1` aliased decisions that
+ * carry no mark, in the alias table's key order after the id bound as `$2`,
+ * each with its alias's registration time, locked through the batch's update.
+ * The alias is held too, after its decision as the redaction fence takes
+ * them, so a removal waits for the batch and its unretire trigger then sees
+ * the mark.
+ * With `skipLocked`, a row a writer holds is passed over and the repair
+ * comes back for it; without it, the pick waits for that row.
+ */
+export const aliasedDecisionRetirementPickSql = ({
+  after,
+  skipLocked,
+}: {
+  after: boolean;
+  skipLocked: boolean;
+}): string =>
+  `SELECT decision.id, alias.created_at
+      FROM public.case_law_decisions AS decision
+      JOIN public.case_law_decision_aliases AS alias
+        ON alias.retired_decision_id = decision.id
+     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
+     ORDER BY alias.retired_decision_id
+     LIMIT $1
+       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
+       FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
+
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
   connection: Pick<OnlineMigrationConnection, "query">,
@@ -4716,6 +4743,40 @@ const CASE_LAW_LOCK_HASH_MASK = (2n ** 56n - 1n).toString();
 const caseLawLockKey = (namespace: CaseLawLockNamespace, key: SQL) =>
   sql`((${CASE_LAW_LOCK_NAMESPACE[namespace]}::bigint << 56) | (hashtextextended(${key}, 0) & ${CASE_LAW_LOCK_HASH_MASK}::bigint))`;
 
+// One transaction-scoped lock orders graph snapshots and every decision,
+// identifier and citation mutation that can change their resolution.
+const CITATION_GRAPH_GATE = sql`hashtext('case_law'), hashtext('citation_resolution_walk')`;
+
+/**
+ * Admit a transaction to the citation graph: exclusive waits for every other
+ * holder, shared only for exclusive ones.
+ */
+export const lockCitationGraphGate = async ({
+  tx,
+  mode,
+}: {
+  tx: ExecuteTransaction;
+  mode: "shared" | "exclusive";
+}): Promise<void> => {
+  await tx.execute(
+    mode === "shared"
+      ? sql`SELECT pg_advisory_xact_lock_shared(${CITATION_GRAPH_GATE})`
+      : sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_GATE})`,
+  );
+};
+
+/** Admit a transaction to the citation graph exclusive, or decline at once. */
+export const tryLockCitationGraphGate = async (
+  tx: ExecuteTransaction,
+): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${CITATION_GRAPH_GATE}) AS locked`,
+    ),
+  ).at(0);
+  return isRecord(row) && row["locked"] === true;
+};
+
 /**
  * Take every key of one scheme in one statement: each distinct encoded key
  * once, in encoded order. Every holder of overlapping sets waits in that one
@@ -5169,6 +5230,7 @@ const caseLawProjectionCanonicalColumns = (
   documentType: decisions.decisionType,
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
   caseNumber: decisions.caseNumber,
   caseNumberType: decisions.caseNumberType,
   court: decisions.court,
@@ -6472,6 +6534,7 @@ export const lockCorpusProjectionSubjectStates = async (
       desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
       workStatus: corpusIndexProjectionStates.workStatus,
       lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
     })
     .from(corpusIndexProjectionStates)
     .where(
@@ -6491,7 +6554,10 @@ export const lockCorpusProjectionRepairStates = async (
   { family, entityIds, generations }: CorpusProjectionRepairStatesOptions,
 ) =>
   await tx
-    .select()
+    .select({
+      ...getColumns(corpusIndexProjectionStates),
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
+    })
     .from(corpusIndexProjectionStates)
     .where(
       and(

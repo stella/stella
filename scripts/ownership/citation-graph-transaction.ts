@@ -15,6 +15,11 @@ export default {
         reason: "Declares the confined lock key.",
       },
       {
+        path: "apps/api/src/lib/db/aggregate-lock.ts",
+        reason:
+          "Holds the gate's lock statements beside every other advisory lock; the graph owner is their one caller.",
+      },
+      {
         path: "apps/api/src/lib/case-law/citation-graph-transaction.test.ts",
         reason: "Checks graph admission and failed acquisition.",
       },

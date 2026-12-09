@@ -21,6 +21,8 @@ testState.setConfig("AI_PROVIDER", "openai");
 testState.setConfig("OPENAI_API_KEY", "test-openai-instance-key");
 
 const {
+  currentChatModelSelectionValue,
+  currentThreadModelSelection,
   decodeChatModelSelection,
   encodeChatModelSelection,
   getChatModelBenchmarkOptions,
@@ -169,7 +171,7 @@ describe("isChatModelSelectionAvailable", () => {
     expect(
       isChatModelSelectionAvailable({
         provider: "openrouter",
-        modelId: "google/gemini-3.7-flash",
+        modelId: "google/gemini-3.8-flash",
         orgAIConfig: null,
       }),
     ).toBe(true);
@@ -511,6 +513,94 @@ describe("resolveEffectiveChatModelId", () => {
         orgAIConfig,
       }),
     ).toBeUndefined();
+  });
+
+  test("a thread override for a retired model with a successor runs on the successor", () => {
+    const cases = [
+      {
+        config: orgConfigForProviders(["google"]),
+        stored: { provider: "google", modelId: "gemini-4-argon" },
+        successor: { provider: "google", modelId: "gemini-4-hydrogen" },
+      },
+      {
+        config: orgConfigForProviders(["openrouter"]),
+        stored: { provider: "openrouter", modelId: "google/gemini-3.5-flash" },
+        successor: {
+          provider: "openrouter",
+          modelId: "google/gemini-3.8-flash",
+        },
+      },
+      {
+        config: orgConfigForProviders(["openai"]),
+        stored: { provider: "openai", modelId: "gpt-5.4-nano" },
+        successor: { provider: "openai", modelId: "gpt-5.4-mini" },
+      },
+      {
+        config: orgConfigForProviders(["mistral"]),
+        stored: { provider: "mistral", modelId: "mistral-medium-latest" },
+        successor: { provider: "mistral", modelId: "mistral-large-4" },
+      },
+    ] as const;
+    for (const { config, stored, successor } of cases) {
+      const threadChatModel = encodeChatModelSelection(stored);
+      const expected = encodeChatModelSelection(successor);
+      expect(currentChatModelSelectionValue(threadChatModel)).toBe(expected);
+      expect(
+        resolveEffectiveChatModelId({
+          devModelId: undefined,
+          threadChatModel,
+          orgAIConfig: config,
+        }),
+      ).toBe(expected);
+    }
+    // Without the provider configured the successor is unavailable too.
+    expect(
+      resolveEffectiveChatModelId({
+        devModelId: undefined,
+        threadChatModel: encodeChatModelSelection({
+          provider: "openai",
+          modelId: "gpt-5.4-nano",
+        }),
+        orgAIConfig,
+      }),
+    ).toBeUndefined();
+  });
+
+  test("a thread read back keeps only an effort the successor takes", () => {
+    // gemini-3.5-flash took "minimal"; gemini-3.8-flash starts at "low".
+    expect(
+      currentThreadModelSelection({
+        chatModel: "google::gemini-3.5-flash",
+        chatReasoningEffort: "minimal",
+      }),
+    ).toEqual({ model: "google::gemini-3.8-flash", reasoningEffort: null });
+    expect(
+      currentThreadModelSelection({
+        chatModel: "google::gemini-3.5-flash",
+        chatReasoningEffort: "high",
+      }),
+    ).toEqual({ model: "google::gemini-3.8-flash", reasoningEffort: "high" });
+    expect(
+      currentThreadModelSelection({
+        chatModel: validThreadOverride,
+        chatReasoningEffort: "minimal",
+      }),
+    ).toEqual({ model: validThreadOverride, reasoningEffort: "minimal" });
+    expect(
+      currentThreadModelSelection({
+        chatModel: null,
+        chatReasoningEffort: null,
+      }),
+    ).toEqual({ model: null, reasoningEffort: null });
+  });
+
+  test("leaves current and malformed stored values as written", () => {
+    expect(currentChatModelSelectionValue(validThreadOverride)).toBe(
+      validThreadOverride,
+    );
+    expect(currentChatModelSelectionValue("not-a-valid-encoding")).toBe(
+      "not-a-valid-encoding",
+    );
   });
 
   test("a thread override for a retired catalog model falls back to undefined", () => {

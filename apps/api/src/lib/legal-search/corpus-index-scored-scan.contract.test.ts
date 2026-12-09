@@ -179,6 +179,7 @@ const decisionDocuments = (batch: number, slot: number) => {
     redistributionEligible: true,
     redacted: false,
     listingOnly: false,
+    retired: false,
     provisionKeys: [],
     rankingSignals: {
       citationAuthorityBucket: 0,
@@ -221,6 +222,7 @@ const tiedDocuments = (serial: number) => {
     redistributionEligible: true,
     redacted: false,
     listingOnly: false,
+    retired: false,
     provisionKeys: [],
     rankingSignals: {
       citationAuthorityBucket: 0,
@@ -272,6 +274,7 @@ const provisionDocuments = () =>
         redistributionEligible: true,
         redacted: false,
         listingOnly: false,
+        retired: false,
         provisionKeys: [],
         rankingSignals: {
           citationAuthorityBucket: 0,
@@ -336,6 +339,7 @@ const floodDocuments = () =>
         redistributionEligible: true,
         redacted: false,
         listingOnly: false,
+        retired: false,
         provisionKeys: [],
         rankingSignals: {
           citationAuthorityBucket: 0,
@@ -691,6 +695,7 @@ describe.skipIf(!runEngineTests)(
           redistributionEligible: true,
           redacted: false,
           listingOnly: false,
+          retired: false,
           provisionKeys: [],
           rankingSignals: {
             citationAuthorityBucket: 0,

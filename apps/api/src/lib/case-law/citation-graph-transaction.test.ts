@@ -6,6 +6,8 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   runCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+  setCitationGraphGateModeForTesting,
   tryCitationGraphTransaction,
 } from "./citation-graph-transaction";
 
@@ -94,6 +96,40 @@ test("a failed graph acquisition never admits domain writes", async () => {
     expect(db.statements).toHaveLength(1);
     expect(db.outcome()).toEqual({ committed: false, rolledBack: true });
   }
+});
+
+test("ordinary admission follows the test gate mode; exclusive admission never does", async () => {
+  const restore = setCitationGraphGateModeForTesting("shared");
+  try {
+    const ordinary = harness();
+    await runCitationGraphTransaction(ordinary.transact, async (tx) => {
+      await tx.domainWrite();
+    });
+    const exclusive = harness();
+    await runExclusiveCitationGraphTransaction(
+      exclusive.transact,
+      async (tx) => {
+        await tx.domainWrite();
+      },
+    );
+    expect([ordinary.statements, exclusive.statements]).toEqual([
+      [
+        "SELECT pg_advisory_xact_lock_shared(hashtext('case_law'), hashtext('citation_resolution_walk'))",
+        "domain-write",
+      ],
+      [
+        "SELECT pg_advisory_xact_lock(hashtext('case_law'), hashtext('citation_resolution_walk'))",
+        "domain-write",
+      ],
+    ]);
+  } finally {
+    restore();
+  }
+  const restored = harness();
+  await runCitationGraphTransaction(restored.transact, async () => {});
+  expect(restored.statements).toEqual([
+    "SELECT pg_advisory_xact_lock(hashtext('case_law'), hashtext('citation_resolution_walk'))",
+  ]);
 });
 
 test("a callback failure rolls its admitted transaction back", async () => {

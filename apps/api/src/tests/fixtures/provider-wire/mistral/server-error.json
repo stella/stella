@@ -4,7 +4,7 @@
   "scenario": "server-error",
   "source": "synthetic",
   "basis": "A gateway's plain-text 503 in front of the API: no JSON error body",
-  "model": "mistral-medium-latest",
+  "model": "mistral-large-4",
   "exchanges": [
     {
       "request": {
@@ -15,7 +15,7 @@
             "content-type": "application/json"
           },
           "body": {
-            "model": "mistral-medium-latest",
+            "model": "mistral-large-4",
             "temperature": 0,
             "tools": [
               {

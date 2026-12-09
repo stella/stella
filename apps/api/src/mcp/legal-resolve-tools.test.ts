@@ -504,6 +504,7 @@ describe("resolve_case_law_decision keeps its court promise", () => {
       courtAbbreviation: "OS",
       decisionDate: "2025-03-04",
       decisionType: "rozsudek",
+      decisionTypeKind: "judgment",
       ecli: `ECLI:CZ:${ecliCode}:2025:1`,
       identifiers: [],
       language: "cs",
