@@ -2343,6 +2343,7 @@ export const installPgliteDecisionAliases = async (
   const statements = [
     "20261003123000_case_law_decision_aliases",
     "20261020130000_cross_source_decision_aliases",
+    "20261209080142_case_law_decision_uuid_guard_shared",
   ]
     .flatMap((migration) =>
       readMigrationStatements(
