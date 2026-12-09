@@ -2497,6 +2497,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-dropped-fake-timers.ts",
     "./.oxlint-plugins/no-internal-module-mock.ts",
     "./.oxlint-plugins/no-direct-test-state.ts",
+    "./.oxlint-plugins/no-unmigrated-test-grant.ts",
     "./.oxlint-plugins/no-ambient-time-in-tests.ts",
     "./.oxlint-plugins/no-real-timers-in-tests.ts",
     "./.oxlint-plugins/no-wallclock-assertions-in-tests.ts",
@@ -8050,6 +8051,7 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {
@@ -8058,6 +8060,7 @@ const config = defineConfig({
       files: ["apps/api/src/tests/**/*.{ts,tsx}"],
       rules: {
         "no-direct-test-state/no-direct-test-state": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {

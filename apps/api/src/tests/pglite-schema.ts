@@ -566,6 +566,7 @@ const restoreSchemaPolicies = async (
       await db.execute(
         sql.raw(
           [
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the schema's own policies, which role-policy-schema.test.ts holds equal to the migrated census
             `CREATE POLICY "${policy.name}" ON "${tableName}"`,
             `AS ${(policy.as ?? "permissive").toUpperCase()}`,
             `FOR ${(policy.for ?? "all").toUpperCase()}`,

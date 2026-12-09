@@ -611,6 +611,7 @@ describePostgres("database role privilege census", () => {
   test("reports a database CREATE grant to an existing restricted role", async () => {
     await withMigratedDatabase(async (database, baseline) => {
       await database.unsafe(
+        // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- drift on purpose: the census must report it
         `GRANT CREATE ON DATABASE stella TO stella_public_law_reader`,
       );
       const mutated = await readRolePrivilegeCensus(database);
@@ -1038,6 +1039,7 @@ describePostgres("database role privilege census", () => {
     await withMigratedDatabase(async (database, baseline) => {
       const policy = `stella_census_fixture_${Bun.randomUUIDv7().replaceAll("-", "")}`;
       await database.unsafe(
+        // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- drift on purpose: the census must report it
         `CREATE POLICY "${policy}" ON public.account_audit_logs AS PERMISSIVE FOR SELECT TO stella USING (false)`,
       );
       const mutated = await readRolePrivilegeCensus(database);
