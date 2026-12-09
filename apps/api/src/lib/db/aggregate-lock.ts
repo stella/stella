@@ -80,7 +80,10 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { withSharedTransactionTimeoutRestoration } from "@/api/db/shared-pool-timeouts";
+import {
+  setSharedLockTimeout,
+  withSharedTransactionTimeoutRestoration,
+} from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -4775,6 +4778,44 @@ export const tryLockCitationGraphGate = async (
     ),
   ).at(0);
   return isRecord(row) && row["locked"] === true;
+};
+
+/**
+ * Admit a transaction to the citation graph exclusive, waiting in the server's
+ * lock queue for at most `waitMs`; false when the wait ran out. A queued
+ * exclusive request goes ahead of shared requests made after it, so
+ * overlapping writers cannot starve it the way they starve a single try. The
+ * wait runs in a savepoint, so a timeout leaves the transaction usable, and
+ * its lock timeout is restored either way.
+ */
+export const lockCitationGraphGateWithin = async ({
+  tx,
+  waitMs,
+}: {
+  tx: { execute: (statement: SQL) => Promise<unknown> };
+  waitMs: number;
+}): Promise<boolean> => {
+  const admitted = await withExecutorSavepoint(tx, async () => {
+    await setSharedLockTimeout(tx, waitMs);
+    const locked = await Result.tryPromise({
+      try: async () =>
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_GATE})`,
+        ),
+      catch: (cause) => cause,
+    });
+    if (locked.isOk()) {
+      return { type: "commit", value: true };
+    }
+    return getPgErrorCode(locked.error) === PG_ERROR.LOCK_NOT_AVAILABLE
+      ? { type: "rollback", value: false }
+      : abortTransaction(locked.error);
+  });
+  if (admitted.isErr()) {
+    // The database's own error, so a caller's retry rules read its code.
+    return abortTransaction(admitted.error.cause);
+  }
+  return admitted.value;
 };
 
 /**
