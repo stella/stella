@@ -485,6 +485,7 @@ export const writeSettledDecisions = async ({
   // Each new row, as every writer of a decision's payload hands it over.
   for (const settled of writable) {
     if (inserted.has(settled.row.id)) {
+      // db-await-in-loop: the write extension contract takes one decision per call, each under its own savepoint and deadline.
       await runDecisionWriteExtension(tx, settled.row.id, {
         payload: extensionPayload(settled),
         ...(signal === undefined ? {} : { signal }),
