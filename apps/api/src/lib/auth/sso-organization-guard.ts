@@ -6,14 +6,18 @@ import { getSessionFromCtx } from "better-auth/api";
 import { panic } from "better-result";
 
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
 import {
   readConsentSsoAccess,
   readOrganizationRequestSsoRefusal,
+  readOrganizationRequestTwoFactorRefusal,
   readSignedAccessTokenSsoAccess,
 } from "@/api/db/root";
 import type { Transaction } from "@/api/db/types";
 import type { getAuth } from "@/api/lib/auth";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   readSessionSsoAccess,
@@ -191,7 +195,7 @@ export const createSsoOrganizationGuardPlugin = () =>
               return;
             }
             const active: unknown = current.session["activeOrganizationId"];
-            const refused = await readOrganizationRequestSsoRefusal({
+            const lookup = {
               ...decidedOrganizations(
                 endpoint,
                 { body: ctx.body, query: ctx.query },
@@ -201,11 +205,29 @@ export const createSsoOrganizationGuardPlugin = () =>
               ),
               userId: brandPersistedUserId(current.user.id),
               sessionId: current.session.id,
-            });
-            if (refused) {
+            };
+            if (await readOrganizationRequestSsoRefusal(lookup)) {
               throw new APIError("FORBIDDEN", {
                 code: SSO_SIGN_IN_REQUIRED_CODE,
                 message: SSO_SIGN_IN_REQUIRED_MESSAGE,
+              });
+            }
+            // The two-factor requirement holds the same endpoints to the
+            // same organizations, with the same recovery endpoints open.
+            const refusing =
+              await readOrganizationRequestTwoFactorRefusal(lookup);
+            if (refusing !== null) {
+              await recordTwoFactorRefusal({
+                organizationId: refusing,
+                userId: lookup.userId,
+                surface: "organization_endpoint",
+                credential: "session",
+                request: ctx.request ?? null,
+                server: null,
+              });
+              throw new APIError("FORBIDDEN", {
+                code: TWO_FACTOR_SETUP_REQUIRED_CODE,
+                message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
               });
             }
           }),

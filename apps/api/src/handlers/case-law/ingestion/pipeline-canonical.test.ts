@@ -1050,6 +1050,7 @@ describe("processDecision — canonical storage mode", () => {
         citationExtractionVersion: null,
         reviewExtractionVersion: null,
       },
+      rederived: false,
       searchVectorFailed: false,
     });
     expect(events.filter((e) => e.startsWith("corpus-"))).toHaveLength(0);

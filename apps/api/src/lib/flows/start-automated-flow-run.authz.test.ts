@@ -12,7 +12,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import {
+  member,
+  organization,
+  organizationTwoFactorPolicy,
+  user,
+} from "@/api/db/auth-schema";
 import {
   flowDefinitions,
   flowRuns,
@@ -20,6 +25,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
+import type { TwoFactorRefusalAudit } from "@/api/lib/auth/two-factor-refusal-audit";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { insertAutomatedFlowRunWithinCap } from "@/api/lib/flows/automated-run-cap";
@@ -44,6 +50,8 @@ const capDatabase =
 
 type EnqueuedStep = { runId: string; stepIndex: number };
 const enqueuedSteps: EnqueuedStep[] = [];
+/** What each gated insert decided, in order. */
+const insertOutcomes: string[] = [];
 
 const AI_STEP: FlowStep = {
   kind: "ai",
@@ -129,7 +137,13 @@ describe("startAutomatedFlowRun authorization gate", () => {
       .from(flowRuns)
       .where(eq(flowRuns.workspaceId, workspaceId));
 
-  const startForWorkspace = async (workspaceId: SafeId<"workspace">) => {
+  const refusals: TwoFactorRefusalAudit[] = [];
+  const startForWorkspace = async (
+    workspaceId: SafeId<"workspace">,
+    {
+      beforeInsert = async () => {},
+    }: { beforeInsert?: () => Promise<void> } = {},
+  ) =>
     await startAutomatedFlowRun(
       {
         definitionId,
@@ -154,21 +168,68 @@ describe("startAutomatedFlowRun authorization gate", () => {
             { ...args, authentication: { kind: "credential" } },
             authorizationDatabase,
           ),
-        insertWithinCap: async (input) =>
-          await insertAutomatedFlowRunWithinCap({
+        insertWithinCap: async (input) => {
+          await beforeInsert();
+          const result = await insertAutomatedFlowRunWithinCap({
             ...input,
             database: capDatabase,
-          }),
+          });
+          insertOutcomes.push(result.outcome);
+          return result;
+        },
         enqueueStep: async ({ runId, stepIndex }) => {
           enqueuedSteps.push({ runId, stepIndex });
         },
+        recordRefusal: async (refusal) => {
+          refusals.push(refusal);
+        },
       },
     );
-  };
+
+  test("skips the run when the organization requires two-factor between the author's check and the insert", async () => {
+    const before = (await runsForWorkspace(authorizedWorkspaceId)).length;
+    // The author has no second factor: the requirement commits after the
+    // author's access was read and before the run is written.
+    const outcome = await startForWorkspace(authorizedWorkspaceId, {
+      beforeInsert: async () => {
+        await testDb
+          .insert(organizationTwoFactorPolicy)
+          .values({ organizationId, requirement: "required" });
+      },
+    });
+    try {
+      expect(outcome).toBe("actor_two_factor_setup_required");
+      expect(insertOutcomes.at(-1)).toBe("actor_refused");
+      expect(await runsForWorkspace(authorizedWorkspaceId)).toHaveLength(
+        before,
+      );
+      // The flow started the attempt, on the author's behalf: the audit
+      // names the flow and its trigger, and holds the author accountable.
+      expect(refusals.at(-1)).toMatchObject({
+        organizationId,
+        userId: authorId,
+        credential: "server",
+        request: null,
+        execution: {
+          performer: {
+            type: "agent",
+            id: `flow:${definitionId}`,
+            name: "Wildcard upload flow",
+          },
+          trigger: { type: "system", source: "file-upload" },
+        },
+      });
+    } finally {
+      await testDb
+        .delete(organizationTwoFactorPolicy)
+        .where(eq(organizationTwoFactorPolicy.organizationId, organizationId));
+    }
+  });
 
   test("starts the run when the author can access the upload workspace", async () => {
     await startForWorkspace(authorizedWorkspaceId);
 
+    expect(insertOutcomes.at(-1)).toBe("started");
     expect(await runsForWorkspace(authorizedWorkspaceId)).toHaveLength(1);
     expect(enqueuedSteps.some((step) => step.stepIndex === 0)).toBe(true);
   });

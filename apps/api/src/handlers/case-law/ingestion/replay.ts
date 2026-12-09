@@ -54,6 +54,7 @@ import {
   type SharedTextRuleId,
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import { CITATION_SCOPE_METADATA_KEY } from "@stll/case-law-parsers/citation-scopes";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -102,6 +103,13 @@ import {
   describeDecisionRow,
   identifiersRewritten,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
+import {
+  planStoredDerivations,
+  STORED_DERIVATION_REFUSAL,
+  type StoredDerivationRefusal,
+  storedDerivationVersions,
+  writeStoredDerivationsTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-stored-derivations";
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
@@ -110,6 +118,7 @@ import {
   PROCESS_DECISION_STATUS,
   type ProcessResult,
   processResultForCorpusOutcome,
+  type StoredRederivation,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   createSourceContractResolver,
@@ -132,6 +141,11 @@ import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdra
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
+import {
+  type StoredDocumentPart,
+  storedDocumentParts,
+  type StoredDocumentReadOptions,
+} from "@/api/lib/case-law/stored-document";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -149,9 +163,7 @@ import type {
 } from "@/api/lib/legal-search/corpus-pack-batch";
 import {
   corpusContentHash,
-  readCorpusAst,
-  readCorpusSections,
-  readCorpusText,
+  corpusReadFailureIsPermanent,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
@@ -223,6 +235,7 @@ import {
   type ReplayLawLinks,
   type ReplayLawLinkTotals,
   type ReplayPlannedCitations,
+  storedPlanCitations,
 } from "./replay-citations";
 import {
   classifyReplayFailure,
@@ -554,12 +567,35 @@ const REPLAY_READMISSION_DISPOSITIONS = [
     outcomes: [REPLAY_ROW_OUTCOME.REJECTED],
     result: "older-shared-rule",
   },
+  // Held where the write could not derive the row's citations or reviews:
+  // read once more in this parser generation, so a row held before a
+  // replay could derive them from its stored document is derived. A row
+  // held again stays held.
+  {
+    status: "blocked",
+    outcomes: [REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE],
+    result: "held-once",
+  },
 ] as const;
 
 type ReplayReadmissionRow = Pick<
   typeof caseLawReplayBatches.$inferSelect,
-  "status" | "outcome" | "applied" | "blocked" | "sharedTextRuleEpoch"
+  | "status"
+  | "outcome"
+  | "applied"
+  | "blocked"
+  | "readmissions"
+  | "sharedTextRuleEpoch"
 >;
+
+/**
+ * Whether a blocked receipt was rejected, so its readmission is read against
+ * the shared rule epoch that rejected it. A held receipt's row is read as
+ * every other receipt's: whether its input is still to be parsed.
+ */
+export const replayReceiptRejected = (
+  row: Pick<ReplayReadmissionRow, "status" | "outcome">,
+) => row.status === "blocked" && row.outcome === REPLAY_ROW_OUTCOME.REJECTED;
 
 export const canReadmitReplayBatch = (
   row: ReplayReadmissionRow,
@@ -572,11 +608,12 @@ export const canReadmitReplayBatch = (
       (rule.result !== "unconsumed" ||
         (row.applied === 0 && row.blocked === 0)) &&
       (rule.result !== "older-shared-rule" ||
-        row.sharedTextRuleEpoch < targetSharedTextRuleEpoch),
+        row.sharedTextRuleEpoch < targetSharedTextRuleEpoch) &&
+      (rule.result !== "held-once" || row.readmissions === 0),
   );
 
 /** The selector and locked owner consume the same readmission dispositions. */
-export const replayBatchReadmissionPredicate = (
+const replayBatchReadmissionPredicate = (
   target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
 ) => {
   const targetEpoch = sharedTextRuleEpoch(target);
@@ -610,6 +647,9 @@ export const replayBatchReadmissionPredicate = (
                 caseLawReplayBatches.sharedTextRuleEpoch,
               ),
             )
+          : undefined,
+        rule.result === "held-once"
+          ? eq(caseLawReplayBatches.readmissions, 0)
           : undefined,
       ),
     ),
@@ -645,7 +685,10 @@ const sharedOrAdapterReplayScope = (
 const blockedReplayReceiptOutcome = ({
   currentParserVersion,
   targetSharedTextRuleVersions,
-}: BackgroundReplaySelection) => {
+}: Pick<
+  BackgroundReplaySelection,
+  "currentParserVersion" | "targetSharedTextRuleVersions"
+>) => {
   const targetEpoch = targetRuleEpoch(targetSharedTextRuleVersions);
   const rejected = eq(
     caseLawReplayBlocked.outcome,
@@ -728,17 +771,31 @@ const backgroundReplayExclusions = (
         ),
       )
       .limit(1)})`,
-    sql<boolean>`NOT EXISTS (${tx
-      .select({ present: sql<boolean>`true` })
-      .from(caseLawReplayBlocked)
-      .where(
-        and(
-          replayBlockedRawGeneration(selection.currentParserVersion),
-          blockedReplayReceiptOutcome(selection),
-        ),
-      )
-      .limit(1)})`,
+    noBlockingReplayReceipt(selection, tx),
   );
+
+/**
+ * No terminal receipt ends the row's current raw input for this parser: the
+ * one rule that keeps a row out of the background replay, asked by the
+ * selection the reservation and its allowance probe both sweep with.
+ */
+const noBlockingReplayReceipt = (
+  selection: Pick<
+    BackgroundReplaySelection,
+    "currentParserVersion" | "targetSharedTextRuleVersions"
+  >,
+  tx: Pick<Transaction, "select">,
+) =>
+  sql<boolean>`NOT EXISTS (${tx
+    .select({ present: sql<boolean>`true` })
+    .from(caseLawReplayBlocked)
+    .where(
+      and(
+        replayBlockedRawGeneration(selection.currentParserVersion),
+        blockedReplayReceiptOutcome(selection),
+      ),
+    )
+    .limit(1)})`;
 
 export const replaySelectionPredicate = (
   selection: ReplaySelection,
@@ -1195,6 +1252,13 @@ export type ReplayRowReport = {
   citationLossAccepted?: true | undefined;
   /** Present on a `not-written` row: why its write wrote nothing it claimed. */
   unwritten?: ReplayUnwritten | undefined;
+  /**
+   * Present on a row whose write recorded only its observation, over a
+   * decision it keeps, and left no derivation behind: the kept document is
+   * not this observation's parse, so the row's parser provenance stays. A
+   * dry run marks the row a write would reach that way.
+   */
+  keptObservation?: true | undefined;
   /** Present on every dry-run row, whatever its outcome. */
   notCompared?: typeof REPLAY_NOT_COMPARED | undefined;
 };
@@ -1368,6 +1432,12 @@ export type ReplayRunReport = {
   visited: number;
   writeOutcomes: ReplayWriteOutcomeCounts;
   outcomes: Record<ReplayRowOutcome, number>;
+  /**
+   * Rows written (or, in a dry run, that a write would reach) over a
+   * decision they keep, recording only the observation: counted within
+   * `outcomes` and on their own, never as rejections.
+   */
+  keptObservation: number;
   rejections: Record<StoredRawReparseRejection, number>;
   /**
    * `not-written` rows by why: one taken down is finished, one standing is
@@ -1622,6 +1692,7 @@ export const replaySingleRowReport = (
     [writeOutcomeOf(row.outcome)]: 1,
   },
   outcomes: { ...emptyOutcomeCounts(), [row.outcome]: 1 },
+  keptObservation: row.keptObservation === true ? 1 : 0,
   rejections: emptyRejectionCounts(),
   unwritten: {
     ...emptyUnwrittenCounts(),
@@ -1959,11 +2030,12 @@ type ReplayRowReading = {
    */
   completeDerives: CompleteWriteDerives;
   /**
-   * The write would move only the row's observation over derivations an
-   * older version made, as the reading's identity read finds them. Only a
-   * dry run answers from it; a write answers from what it read itself.
+   * The versions the reading's identity read found behind, where the write
+   * would move only the row's observation over derivations an older version
+   * made; null when none are. Only a dry run answers from it; a write
+   * answers from what it read itself.
    */
-  heldAtRead: boolean;
+  heldAtRead: DerivedOutputVersions | null;
 };
 
 /** A reading that names no change. */
@@ -2060,9 +2132,21 @@ const UNTOUCHED_DERIVED_OUTPUTS = {
   restatesReviews: false,
 } as const satisfies Pick<ReplayRowReading, "citations" | "restatesReviews">;
 
-/** What an operator reads for a held row: why, and what clears the hold. */
-export const HELD_UNTIL_COMPLETE_DETAIL =
-  "citations or reviews from an older derivation; cleared when a complete observation of the decision is written";
+/**
+ * What an operator reads for a held row: why its stored document cannot
+ * derive its citations or reviews again, and what clears the hold. A
+ * crawl's partial observation carries no stored re-derivation; a replay
+ * derives them again wherever the stored document can.
+ */
+const heldUntilCompleteDetail = (refusal: StoredDerivationRefusal) =>
+  `citations or reviews from an older derivation, which the stored document cannot derive again (${refusal}); cleared when a complete observation of the decision is written`;
+
+/**
+ * Why a write that moved only the watermark left derivations behind the
+ * stored document can derive: the row was written since the walk read it.
+ */
+const ROW_MOVED_BEFORE_REDERIVE =
+  "the row was written since the walk read it, so its derivations were not derived again; a later pass reads it again";
 
 /**
  * Whether a run reads the row held before any write: a dry run, from the
@@ -2075,7 +2159,7 @@ const heldOnDryRun = ({
 }: {
   reading: Pick<ReplayRowReading, "heldAtRead">;
   writes: boolean;
-}): boolean => !writes && reading.heldAtRead;
+}): boolean => !writes && reading.heldAtRead !== null;
 
 /** Which derivations a complete write of an observation makes. */
 type CompleteWriteDerives = { citations: boolean; reviews: boolean };
@@ -2152,7 +2236,7 @@ const plannedDerivedOutputs = (
       citations: citations.type === "rewritten",
       reviews: restatesReviews,
     },
-    heldAtRead: false,
+    heldAtRead: null,
   };
 };
 
@@ -2214,7 +2298,12 @@ const readDocumentKeptChange = async ({
     ...UNTOUCHED_DERIVED_OUTPUTS,
     completeDerives,
     heldAtRead:
-      existing !== undefined && derivationsBehind(existing, completeDerives),
+      existing !== undefined && derivationsBehind(existing, completeDerives)
+        ? {
+            citationExtractionVersion: existing.citationExtractionVersion,
+            reviewExtractionVersion: existing.reviewExtractionVersion,
+          }
+        : null,
   });
 };
 
@@ -2532,40 +2621,44 @@ const storedMetadataDiffers = async ({
   return stored?.differs === true;
 };
 
-/** A part of the held document: its value, or that it could not be read. */
-type HeldPart<T> = { type: "read"; value: T } | { type: "unreadable" };
-
 type HeldRow = {
   metadata: Record<string, unknown> | null;
-  text: HeldPart<string | null>;
-  sections: HeldPart<DecisionSection[] | null>;
-  tree: HeldPart<DocumentAst | EmptyAst | null>;
+  text: StoredDocumentPart<string | null>;
+  sections: StoredDocumentPart<DecisionSection[] | null>;
+  tree: StoredDocumentPart<DocumentAst | EmptyAst | null>;
 };
 
-/**
- * The row as the walk read it, or null when it has moved since: read under
- * the walk's update token, so a write that lands after the walk's page read
- * fails the token and the preview never mixes versions.
- * Each payload part is read where the row keeps it: from object storage
- * when its pointer is set, from the row's own column otherwise.
- */
-const readHeldRow = async ({
-  corpus,
-  row,
-  scopedDb,
-  signal,
-  s3Policy,
-}: {
+type HeldRowReadOptions = {
   corpus: CaseLawCorpusDependencies;
   row: ReplayDecisionRow;
   scopedDb: ScopedDb;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<HeldRow | null> => {
+  underBrake?: StoredDocumentReadOptions["underBrake"];
+};
+
+/**
+ * The row's stored document as the walk read it, or null when the row has
+ * moved since: its columns are read under the walk's update token, so a
+ * write that lands after the walk's page read fails the token and no reader
+ * mixes versions. Its parts are read, when asked for, by the shared stored
+ * document reader.
+ */
+const readHeldDocument = async ({
+  corpus,
+  row,
+  scopedDb,
+  signal,
+  s3Policy,
+  underBrake,
+}: HeldRowReadOptions) => {
   const stored = await scopedDb(async (tx) => {
     const [held] = await tx
       .select({
         metadata: caseLawDecisions.metadata,
+        caseNumber: caseLawDecisions.caseNumber,
+        caseNumberType: caseLawDecisions.caseNumberType,
+        ecli: caseLawDecisions.ecli,
         fulltext: caseLawDecisions.fulltext,
         sections: caseLawDecisions.sections,
         documentAst: caseLawDecisions.documentAst,
@@ -2586,55 +2679,200 @@ const readHeldRow = async ({
   if (stored === null) {
     return null;
   }
-  const seams = {
-    ...corpus.readBytes,
-    ...(signal === undefined ? {} : { signal }),
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-    readTombstones: async (
-      locations: Parameters<ReturnType<typeof corpusTombstoneReaderForTx>>[0],
-    ) =>
-      await scopedDb(
-        async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
-      ),
-  };
-  const part = async <T>(
-    key: string | null,
-    column: T,
-    read: (key: string) => Promise<T>,
-  ): Promise<HeldPart<T>> => {
-    if (key === null) {
-      return { type: "read", value: column };
-    }
-    const value = await Result.tryPromise(async () => await read(key));
-    signal?.throwIfAborted();
-    return Result.isOk(value)
-      ? { type: "read", value: value.value }
-      : { type: "unreadable" };
-  };
   return {
     metadata: stored.metadata,
-    text: await part(
-      stored.textS3Key,
-      stored.fulltext,
-      async (key) => await readCorpusText(key, seams),
-    ),
-    sections: await part(
-      stored.normalizedS3Key,
-      stored.sections,
-      async (key) => await readCorpusSections(key, seams),
-    ),
-    tree: await part(
-      stored.astS3Key,
-      stored.documentAst,
-      async (key) =>
-        await readCorpusAst(key, { ...seams, report: { documentId: row.id } }),
-    ),
+    identity: {
+      caseNumber: stored.caseNumber,
+      caseNumberType: stored.caseNumberType,
+      ecli: stored.ecli,
+    },
+    parts: storedDocumentParts(stored, {
+      decisionId: row.id,
+      ...(corpus.readBytes === undefined
+        ? {}
+        : { readBytes: corpus.readBytes }),
+      readTombstones: async (locations) =>
+        await scopedDb(
+          async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+        ),
+      ...(signal === undefined ? {} : { signal }),
+      ...(s3Policy === undefined ? {} : { s3Policy }),
+      ...(underBrake === undefined ? {} : { underBrake }),
+    }),
+  };
+};
+
+/**
+ * What a replay makes of a row whose write would move only its observation
+ * over derivations behind: their re-derivation from the row's stored
+ * document, planned and ready for the write; its refusal, which leaves the
+ * row held; that the row moved since the walk read it; or that an object of
+ * its stored document is gone for good, a stop that names the row.
+ */
+type StoredRederivationReading =
+  | {
+      type: "planned";
+      rederivation: StoredRederivation;
+      /** The citations the re-derivation would leave, keyed as a write's are. */
+      citations: ReplayPlannedCitations;
+    }
+  | { type: "refused"; detail: string }
+  | { type: "moved" }
+  | { type: "missing"; detail: string };
+
+/**
+ * A stored document part that could not be read: gone for good, which stops
+ * the row, or a store that did not answer, which holds the walk here. Never
+ * a reason to derive from the re-parse instead.
+ */
+const unreadStoredPart = (
+  part: string,
+  cause: unknown,
+): Result<StoredRederivationReading, ReplayStageError> =>
+  corpusReadFailureIsPermanent(cause)
+    ? Result.ok({
+        type: "missing",
+        detail: `the stored document's ${part} object is gone; it holds no document to derive from`,
+      })
+    : Result.err(
+        new ReplayStageError({
+          message: "Stored document could not be read",
+          cause,
+          failure: replayFailure("stored-raw-read"),
+        }),
+      );
+
+/**
+ * Plan the re-derivation of a held row's citations and reviews from the
+ * document it stores, read under the walk's update token and the run's
+ * brake. Its sections are read, or its text where it stores none; its AST
+ * only where its metadata scopes its citations, the one use the derivation
+ * has for it. Only the observation's identity comes from the re-parse.
+ */
+const readStoredRederivation = async ({
+  behind,
+  completeDerives,
+  identity,
+  ...options
+}: HeldRowReadOptions & {
+  /** The versions the reading found behind. */
+  behind: DerivedOutputVersions;
+  completeDerives: CompleteWriteDerives;
+  identity: IngestionResult;
+}): Promise<Result<StoredRederivationReading, ReplayStageError>> => {
+  const { row, scopedDb } = options;
+  const held = await readHeldDocument(options);
+  if (held === null) {
+    return Result.ok({ type: "moved" });
+  }
+  const storedSections = await held.parts.sections();
+  if (storedSections.type === "unreadable") {
+    return unreadStoredPart("sections", storedSections.cause);
+  }
+  const holdsSections = (storedSections.value?.length ?? 0) > 0;
+  // Stored sections are what the row's writes derived from; the text is
+  // read only where they hold none.
+  const text = holdsSections
+    ? ({ type: "read", value: null } as const)
+    : await held.parts.text();
+  if (text.type === "unreadable") {
+    return unreadStoredPart("text", text.cause);
+  }
+  const metadata = held.metadata ?? {};
+  // The tree carries the citation scopes, and is the document itself where
+  // the row stores neither sections nor text.
+  const tree =
+    metadata[CITATION_SCOPE_METADATA_KEY] !== undefined ||
+    (!holdsSections && (text.value ?? "") === "")
+      ? await held.parts.tree()
+      : ({ type: "read", value: null } as const);
+  if (tree.type === "unreadable") {
+    return unreadStoredPart("AST", tree.cause);
+  }
+  // A row that stores no document, by the rule a complete write records
+  // its citation version by, has nothing to derive from.
+  if (
+    !holdsSections &&
+    !payloadCarriesDocument({
+      text: text.value,
+      sections: storedSections.value,
+      ast: tree.value,
+    })
+  ) {
+    return Result.ok({
+      type: "refused",
+      detail: heldUntilCompleteDetail(STORED_DERIVATION_REFUSAL.NO_DOCUMENT),
+    });
+  }
+  const sections =
+    storedSections.value ??
+    decisionSections({
+      sections: undefined,
+      fulltext: text.value ?? undefined,
+    });
+  const planned = await planStoredDerivations({
+    decisionId: row.id,
+    country: row.country,
+    identity,
+    stored: {
+      sections,
+      documentAst: tree.value,
+      metadata,
+      identity: held.identity,
+    },
+    scopedDb,
+  });
+  if (planned.isErr()) {
+    return Result.ok({
+      type: "refused",
+      detail: heldUntilCompleteDetail(planned.error.refusal),
+    });
+  }
+  const plan = planned.value;
+  // What the stored document derives must bring the row current: one that
+  // names no reviews a complete observation's write would restate cannot.
+  if (
+    derivationsBehind(storedDerivationVersions(plan, behind), completeDerives)
+  ) {
+    return Result.ok({
+      type: "refused",
+      detail: heldUntilCompleteDetail(STORED_DERIVATION_REFUSAL.INCOMPLETE),
+    });
+  }
+  return Result.ok({
+    type: "planned",
+    citations: storedPlanCitations(plan),
+    rederivation: {
+      asPlanned: sql<boolean>`${timestampMatchesCasToken(
+        caseLawDecisions.updatedAt,
+        row.updateToken,
+      )}`,
+      behind: (versions) => derivationsBehind(versions, completeDerives),
+      write: async (tx, { observedAt }) =>
+        await writeStoredDerivationsTx(tx, plan, { observedAt }),
+    },
+  });
+};
+
+/** The held row with every part of its document read, for the preview. */
+const readHeldRow = async (
+  options: HeldRowReadOptions,
+): Promise<HeldRow | null> => {
+  const held = await readHeldDocument(options);
+  if (held === null) {
+    return null;
+  }
+  return {
+    metadata: held.metadata,
+    text: await held.parts.text(),
+    sections: await held.parts.sections(),
+    tree: await held.parts.tree(),
   };
 };
 
 const textSideOf = (text: HeldRow["text"]): ReplayDocumentSide["text"] => {
   if (text.type === "unreadable") {
-    return text;
+    return { type: "unreadable" };
   }
   const value = text.value ?? "";
   return value === ""
@@ -2644,7 +2882,7 @@ const textSideOf = (text: HeldRow["text"]): ReplayDocumentSide["text"] => {
 
 const treeSideOf = (tree: HeldRow["tree"]): ReplayDocumentSide["tree"] => {
   if (tree.type === "unreadable") {
-    return tree;
+    return { type: "unreadable" };
   }
   return hasUsableAst(tree.value)
     ? { type: "read", blocks: tree.value.blocks.length }
@@ -2660,7 +2898,7 @@ const documentSideOf = ({
   tree: treeSideOf(tree),
   sections:
     sections.type === "unreadable"
-      ? sections
+      ? { type: "unreadable" }
       : { type: "read", count: sections.value?.length ?? 0 },
 });
 
@@ -2988,6 +3226,157 @@ const plainTextRefusalResult = (
 };
 
 /**
+ * What a read row reports before any write, or what its write takes along.
+ *
+ * A dry run's reading reads the page snapshot and the live row; a row
+ * written in between would mix two versions in its answer. Said so, rather
+ * than reported as one. A write's proof checks the same token.
+ *
+ * A row whose write would move only its watermark over derivations behind
+ * (as the reading's identity read finds them) reads its stored document,
+ * under the brake the run reads its raw payloads under, and its write
+ * derives them again from it. A gone part ends the row as a missing payload;
+ * a dry run reports the row it would derive or hold. A row with current
+ * derivations reads nothing more.
+ */
+const settleBeforeWrite = async ({
+  base,
+  changed,
+  previews,
+  reading,
+  sourceLease,
+  ...options
+}: Omit<HeldRowReadOptions, "underBrake"> & {
+  base: Omit<ReplayRowReport, "outcome">;
+  changed: boolean;
+  previews: boolean;
+  reading: ReplayRowReading;
+  sourceLease: CaseLawSourceIngestionLease | null;
+}): Promise<
+  Result<
+    | { type: "report"; report: ReplayRowReport }
+    | {
+        type: "write";
+        /** Why the stored document cannot derive the row again, if read and it cannot. */
+        refusal: string | null;
+        /**
+         * The citations the write would leave: the stored document's where
+         * it derives them again, else the reading's.
+         */
+        citations: ReplayPlannedCitations;
+        storedRederivation: StoredRederivation | undefined;
+      },
+    unknown
+  >
+> => {
+  const { row, scopedDb } = options;
+  const writes = sourceLease !== null;
+  const rowChanged: { type: "report"; report: ReplayRowReport } = {
+    type: "report",
+    report: {
+      ...base,
+      outcome: changed
+        ? REPLAY_ROW_OUTCOME.WOULD_APPLY
+        : REPLAY_ROW_OUTCOME.UNCHANGED,
+      fieldPreview: { type: "row-changed" },
+    },
+  };
+  if (!writes && !(await rowStillAsWalked({ row, scopedDb }))) {
+    return Result.ok(rowChanged);
+  }
+  const stored =
+    reading.heldAtRead === null
+      ? Result.ok(null)
+      : await readStoredRederivation({
+          ...options,
+          ...(sourceLease === null
+            ? {}
+            : { underBrake: sourceLease.beforeRemoteEffect }),
+          completeDerives: reading.completeDerives,
+          behind: reading.heldAtRead,
+          identity: reading.result,
+        });
+  if (stored.isErr()) {
+    return Result.err(stored.error);
+  }
+  const rederiving = stored.value;
+  if (rederiving?.type === "missing") {
+    return Result.ok({
+      type: "report",
+      report: {
+        ...base,
+        outcome: REPLAY_ROW_OUTCOME.MISSING_PAYLOAD,
+        detail: rederiving.detail,
+      },
+    });
+  }
+  // Written since the revision check: a dry run says so, as that check does.
+  if (!writes && rederiving?.type === "moved") {
+    return Result.ok(rowChanged);
+  }
+  const refusal = rederiving?.type === "refused" ? rederiving.detail : null;
+  const citations =
+    rederiving?.type === "planned" ? rederiving.citations : reading.citations;
+  // Read after the revision check, so the hold a dry run reports comes
+  // from a row still as the walk read it. A write that also changes the
+  // row's metadata reports it applied, as `rowAfterWrite` does, and a
+  // preview shows what it changes and the citations it would leave.
+  if (heldOnDryRun({ reading, writes })) {
+    return Result.ok({
+      type: "report",
+      report:
+        rederiving?.type === "planned"
+          ? {
+              ...base,
+              outcome: changed
+                ? REPLAY_ROW_OUTCOME.WOULD_APPLY
+                : REPLAY_ROW_OUTCOME.WOULD_REDERIVE,
+              ...keptOnDryRun(reading),
+              ...(previews
+                ? await previewStoredRederivation({
+                    ...options,
+                    changed,
+                    reading: { ...reading, citations },
+                  })
+                : {}),
+            }
+          : {
+              ...base,
+              outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+              // A row read held was read from its stored document, which
+              // planned its derivations, moved or refused them.
+              detail:
+                refusal ??
+                panic(
+                  "A held row's stored document neither planned nor refused",
+                ),
+            },
+    });
+  }
+  return Result.ok({
+    type: "write",
+    refusal,
+    citations,
+    storedRederivation:
+      rederiving?.type === "planned" ? rederiving.rederivation : undefined,
+  });
+};
+
+/**
+ * A dry run's mark on a row its write would reach over the decision it
+ * keeps, as `rowAfterWrite` marks the row it wrote that way. Asked only of
+ * a row a write would reach.
+ */
+const keptOnDryRun = (
+  reading: Pick<ReplayRowReading, "change">,
+): Pick<ReplayRowReport, "keptObservation"> =>
+  // A pending mirror's write settles the row in full instead, as
+  // `resolveExistingDecisionPolicy` does.
+  reading.change.keepsExistingDetail && !reading.change.mirrorPending
+    ? { keptObservation: true }
+    : {};
+
+/**
  * Apply one re-parsed result, or say what applying it would do.
  *
  * Missing or invalidated proof reaches the writer even for identical output;
@@ -3011,10 +3400,9 @@ const replayRow = async ({
   withdraw,
   corpus,
   corpusBatch,
-  signal,
-  s3Policy,
+  ...readOptions // the run's signal and S3 policy, as every read takes them
 }: ReplayRowOptions): Promise<Result<ReplayRowReport, unknown>> => {
-  signal?.throwIfAborted();
+  readOptions.signal?.throwIfAborted();
   const base = {
     id: row.id,
     caseNumber: row.caseNumber,
@@ -3123,27 +3511,24 @@ const replayRow = async ({
         );
   }
   const changed = rowChangeApplies(reading.value.change);
-  // A dry run's reading reads the page snapshot and the live row; a row
-  // written in between would mix two versions in its answer. Said so,
-  // rather than reported as one. A write's proof checks the same token.
-  if (sourceLease === null && !(await rowStillAsWalked({ row, scopedDb }))) {
-    return Result.ok({
-      ...base,
-      outcome: changed
-        ? REPLAY_ROW_OUTCOME.WOULD_APPLY
-        : REPLAY_ROW_OUTCOME.UNCHANGED,
-      fieldPreview: { type: "row-changed" },
-    });
+  const rederiving = await settleBeforeWrite({
+    base,
+    changed,
+    previews,
+    corpus,
+    reading: reading.value,
+    row,
+    scopedDb,
+    sourceLease,
+    ...readOptions,
+  });
+  if (rederiving.isErr()) {
+    return Result.err(rederiving.error);
   }
-  // Read after the revision check, so the hold a dry run reports comes
-  // from a row still as the walk read it.
-  if (heldOnDryRun({ reading: reading.value, writes: sourceLease !== null })) {
-    return Result.ok({
-      ...base,
-      outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
-      detail: HELD_UNTIL_COMPLETE_DETAIL,
-    });
+  if (rederiving.value.type === "report") {
+    return Result.ok(rederiving.value.report);
   }
+  const { refusal, citations, storedRederivation } = rederiving.value;
 
   const unchanged = changed
     ? null
@@ -3172,21 +3557,22 @@ const replayRow = async ({
     return Result.ok({
       ...base,
       outcome: candidate.outcome,
+      ...keptOnDryRun(reading.value),
       ...(previews
         ? await previewWouldApplyRow({
             corpus,
             reading: reading.value,
             row,
             scopedDb,
-            ...(signal === undefined ? {} : { signal }),
-            ...(s3Policy === undefined ? {} : { s3Policy }),
+            ...readOptions,
           })
         : {}),
     });
   }
   const citationVerdict = await readCitationVerdict({
     citationLossPolicy,
-    planned: reading.value.citations,
+    // A stored re-derivation drops references by the same rule a write does.
+    planned: citations,
     row,
     scopedDb,
   });
@@ -3194,8 +3580,7 @@ const replayRow = async ({
     return Result.ok({ ...base, ...citationVerdict.report });
   }
   const written = await writeReplayRow({
-    ...(signal === undefined ? {} : { signal }),
-    ...(s3Policy === undefined ? {} : { s3Policy }),
+    ...readOptions,
     candidate,
     sourceLease,
     scopedDb,
@@ -3203,6 +3588,7 @@ const replayRow = async ({
     resolveSourceContract,
     corpus,
     corpusBatch,
+    ...(storedRederivation === undefined ? {} : { storedRederivation }),
   });
   if (written.isErr()) {
     return written;
@@ -3215,6 +3601,7 @@ const replayRow = async ({
         citations: citationVerdict.report,
         rederives: unchanged?.rederives === true,
         completeDerives: reading.value.completeDerives,
+        refusal,
       },
       disposition: written.value,
     }),
@@ -3232,6 +3619,11 @@ type ReplayWriteClaim = {
   rederives: boolean;
   /** What a complete write of the observation derives. */
   completeDerives: CompleteWriteDerives;
+  /**
+   * Why the row's stored document cannot derive its derivations again, when
+   * the run read it and it cannot: the only reason a row ends held.
+   */
+  refusal: string | null;
 };
 
 /**
@@ -3266,11 +3658,13 @@ const notWritten = (
  * - the row written: a write that changed only the row's references still
  *   changed it, and one that derived its citations or reviews again, with
  *   its fields equal, is no `unchanged` row either;
- * - only its source observation moved: no citation or derivation is
- *   written, so it is never `rederived`; `held-until-complete` when the
- *   derivations the write read are behind what a complete write derives,
- *   otherwise `applied` when that write changed the row's metadata, as it
- *   reports, and `unchanged` when not;
+ * - only its source observation moved: when the derivations the write left
+ *   are still behind what a complete write derives, `held-until-complete`
+ *   where the stored document cannot derive them and `retryable` where the
+ *   row was written since the walk; otherwise `applied` when that write
+ *   changed the row's metadata,
+ *   as it reports, `rederived` when it derived them again from the stored
+ *   document, and `unchanged` when neither;
  * - nothing kept (the row taken down, or settled by another writer, since
  *   the walk read it): `not-written`;
  * - retryable: `retryable`.
@@ -3297,24 +3691,48 @@ const rowAfterWrite = ({
       }
       switch (disposition.kept) {
         case PROCESS_DECISION_KEPT.OBSERVATION:
-          // This write derived nothing. Whether that holds the row is read
-          // from the versions the write itself read, so a complete write
-          // that brought them current since the walk leaves none held.
+          // Whether derivations stay behind is read from the versions the
+          // write itself left, so a complete write that brought them current
+          // since the walk, or this write's own stored re-derivation, leaves
+          // none. Held only where the stored document cannot derive them;
+          // otherwise the row was written since the walk read it, and a
+          // later pass reads it again.
           if (derivationsBehind(disposition.derived, claim.completeDerives)) {
-            return withoutCitationVerdict(
-              row,
-              REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
-              HELD_UNTIL_COMPLETE_DETAIL,
-            );
+            return claim.refusal === null
+              ? withoutCitationVerdict(
+                  row,
+                  REPLAY_ROW_OUTCOME.RETRYABLE,
+                  ROW_MOVED_BEFORE_REDERIVE,
+                )
+              : withoutCitationVerdict(
+                  row,
+                  REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+                  claim.refusal,
+                );
+          }
+          // A stored re-derivation rewrote the citations: the row carries
+          // their verdict, as any write that rewrites them does.
+          if (disposition.rederived) {
+            return {
+              ...row,
+              outcome: disposition.changed
+                ? REPLAY_ROW_OUTCOME.APPLIED
+                : REPLAY_ROW_OUTCOME.REDERIVED,
+              ...claim.citations,
+              keptObservation: true,
+            };
           }
           // Otherwise read only from the write: the walk's comparison can
           // be overtaken before it (a mirror settled, metadata recorded).
-          return withoutCitationVerdict(
-            row,
-            disposition.changed
-              ? REPLAY_ROW_OUTCOME.APPLIED
-              : REPLAY_ROW_OUTCOME.UNCHANGED,
-          );
+          return {
+            ...withoutCitationVerdict(
+              row,
+              disposition.changed
+                ? REPLAY_ROW_OUTCOME.APPLIED
+                : REPLAY_ROW_OUTCOME.UNCHANGED,
+            ),
+            keptObservation: true,
+          };
         case PROCESS_DECISION_KEPT.TAKEN_DOWN:
           return notWritten(row, REPLAY_UNWRITTEN.TAKEN_DOWN);
         case PROCESS_DECISION_KEPT.NOTHING:
@@ -3396,6 +3814,27 @@ const previewWouldApplyRow = async (
 });
 
 /**
+ * A dry run's row its write would derive again from the stored document:
+ * the fields it changes where it changes any, as a `would-apply` row shows
+ * them, and the citations the stored document's derivation would leave.
+ */
+const previewStoredRederivation = async ({
+  changed,
+  ...options
+}: Parameters<typeof previewReplayFields>[0] & {
+  changed: boolean;
+}): Promise<Pick<ReplayRowReport, "fieldPreview" | "citations">> =>
+  changed
+    ? await previewWouldApplyRow(options)
+    : {
+        citations: await compareReplayCitations({
+          decisionId: options.row.id,
+          planned: options.reading.citations,
+          scopedDb: options.scopedDb,
+        }),
+      };
+
+/**
  * Whether a write reaches a row the reading found unchanged, and its report
  * when none does. An unchanged row is still written when its input proof is
  * stale, and that write rewrites its citations: a preview asks, without the
@@ -3414,7 +3853,7 @@ const unchangedRowReport = async ({
   sourceId,
   writes,
 }: Omit<ProvedReplayInputOptions, "result"> & {
-  derived: Pick<ReplayRowReading, "citations" | "completeDerives">;
+  derived: Pick<ReplayRowReading, "citations" | "completeDerives" | "change">;
   previews: boolean;
   result: IngestionResult;
   /** Whether the run writes; a dry run only says what its write would do. */
@@ -3422,7 +3861,10 @@ const unchangedRowReport = async ({
 }): Promise<
   | {
       type: "report";
-      report: Pick<ReplayRowReport, "outcome" | "citations">;
+      report: Pick<
+        ReplayRowReport,
+        "outcome" | "citations" | "keptObservation"
+      >;
     }
   | { type: "write"; rederives: boolean }
 > => {
@@ -3453,6 +3895,7 @@ const unchangedRowReport = async ({
         outcome: proof.derivationStale
           ? REPLAY_ROW_OUTCOME.WOULD_REDERIVE
           : REPLAY_ROW_OUTCOME.UNCHANGED,
+        ...keptOnDryRun(derived),
       },
     };
   }
@@ -3471,6 +3914,7 @@ const unchangedRowReport = async ({
         ? REPLAY_ROW_OUTCOME.WOULD_REDERIVE
         : REPLAY_ROW_OUTCOME.UNCHANGED,
       citations,
+      ...keptOnDryRun(derived),
     },
   };
 };
@@ -3547,6 +3991,7 @@ type WriteReplayCandidateOptions = {
   resolveSourceContract: SourceContractResolver;
   corpus: CaseLawCorpusDependencies;
   corpusBatch: CorpusPackBatch;
+  storedRederivation?: StoredRederivation;
 };
 
 const writeReplayCandidate = async ({
@@ -3559,6 +4004,7 @@ const writeReplayCandidate = async ({
   resolveSourceContract,
   corpus,
   corpusBatch,
+  storedRederivation,
 }: WriteReplayCandidateOptions) => {
   // Ordered on the source's own counter, under its lease: the row guards
   // compare observation orders, so a replay numbering itself independently
@@ -3599,6 +4045,7 @@ const writeReplayCandidate = async ({
       observationOrder,
       corpus,
       corpusBatch,
+      ...(storedRederivation === undefined ? {} : { storedRederivation }),
     },
     resolveSourceContract,
   );
@@ -4045,6 +4492,7 @@ type ReplayRowCounts = Pick<
   ReplayRunReport,
   | "writeOutcomes"
   | "outcomes"
+  | "keptObservation"
   | "rejections"
   | "unwritten"
   | "citations"
@@ -4054,6 +4502,7 @@ type ReplayRowCounts = Pick<
 const emptyRowCounts = (): ReplayRowCounts => ({
   writeOutcomes: emptyWriteOutcomeCounts(),
   outcomes: emptyOutcomeCounts(),
+  keptObservation: 0,
   rejections: emptyRejectionCounts(),
   unwritten: emptyUnwrittenCounts(),
   citations: emptyCitationTotals(),
@@ -4064,6 +4513,9 @@ const emptyRowCounts = (): ReplayRowCounts => ({
 const countRow = (counts: ReplayRowCounts, row: ReplayRowReport): void => {
   counts.outcomes[row.outcome] += 1;
   counts.writeOutcomes[writeOutcomeOf(row.outcome)] += 1;
+  if (row.keptObservation === true) {
+    counts.keptObservation += 1;
+  }
   if (row.rejection !== undefined) {
     counts.rejections[row.rejection] += 1;
   }

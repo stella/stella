@@ -4,17 +4,44 @@ import { decideStart } from "@stll/db-load-gate/health";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
-import { reconcileNextDecisionIdentifiersStep } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
+import {
+  readDueDecisionIdentifierCheckpoint,
+  reconcileNextDecisionIdentifiersStep,
+} from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import {
   type CaseLawRootHandle,
   caseLawRootHandleUnderCorpusSchemaLane,
 } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
-import type { SchedulerTask } from "@/api/lib/scheduler/types";
+import {
+  schedulerBackfillConfig,
+  type SchedulerBackfillOwnCheckpoint,
+} from "@/api/lib/scheduler/backfill-config";
+import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK =
   "caseLaw.reconcileDecisionIdentifiers" as const;
+
+/**
+ * The checkpoint this task's next page advances, as the scheduler's backfill
+ * heartbeat reports it: the pass, its phase and its counters.
+ */
+export const readDecisionIdentifierCheckpoint = async (
+  db: SchedulerDb,
+  now: Date,
+): Promise<SchedulerBackfillOwnCheckpoint | null> => {
+  const checkpoint = await readDueDecisionIdentifierCheckpoint(db, now);
+  return checkpoint === null
+    ? null
+    : {
+        pass: { version: checkpoint.version, phase: checkpoint.phase },
+        progress: {
+          BackfillDecisionsScanned: checkpoint.decisionsScanned,
+          BackfillCitationsScanned: checkpoint.citationsScanned,
+          BackfillRepaired: checkpoint.repairedCount,
+        },
+      };
+};
 
 export const DECISION_IDENTIFIER_RECONCILIATION_PAGES_PER_RUN = 4;
 const DECISION_IDENTIFIER_RECONCILIATION_TIME_BUDGET_MS = 45_000;

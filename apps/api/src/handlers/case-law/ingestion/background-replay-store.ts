@@ -4,7 +4,6 @@ import {
   asc,
   eq,
   inArray,
-  isNotNull,
   isNull,
   lt,
   lte,
@@ -52,6 +51,7 @@ import {
   caseLawReplaySourceProgress,
   caseLawSources,
   databaseBackfillStates,
+  REPLAY_KEPT_OBSERVATION_REASON,
   type ReplayMaintenanceAuditDetails,
 } from "@/api/db/schema";
 import {
@@ -64,6 +64,7 @@ import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   buildCaseLawReplayCompactionQuery,
+  buildCaseLawReplayPendingBatchQuery,
   lockCaseLawDecisionRows,
   lockCaseLawReplayBatch,
   lockCaseLawReplayDailyBudget,
@@ -108,12 +109,12 @@ import {
   CASE_LAW_REPLAY_SCOPE,
   parsedReplayInputPredicate,
   REPLAY_ROW_OUTCOME,
-  replayBatchReadmissionPredicate,
   replayBlockedRawGeneration,
   replayCapability,
   type ReplayDecisionRow,
   replayReadmissionInputPredicate,
   type ReplayReadmissionTarget,
+  replayReceiptRejected,
   type ReplayRowReport,
   type ReplayRowResult,
   replayRowResult,
@@ -194,16 +195,27 @@ const generationBatchId = (
   row: Pick<ReplayDecisionRow, "id" | "sourceRawS3Key">,
 ) => `${replayGeneration(source)}:${row.id}:${sha256Hex(row.sourceRawS3Key)}`;
 
+type ReplayDecisionInputOptions = Pick<
+  BackgroundReplayBatch,
+  "decisionId" | "source" | "targetParserVersion"
+>;
+
 const lockReplayDecisionInput = async (
   tx: Transaction,
-  batch: Pick<
-    BackgroundReplayBatch,
-    "decisionId" | "source" | "targetParserVersion"
-  >,
+  batch: ReplayDecisionInputOptions,
   target?: ReplayReadmissionTarget,
 ) => {
   await lockCaseLawDecisionRows({ tx, decisionIds: [batch.decisionId] });
-  return (
+  return await readReplayDecisionInput(tx, batch, target);
+};
+
+/** The decision's replay input, as the locked reservation reads it. */
+const readReplayDecisionInput = async (
+  tx: Transaction,
+  batch: ReplayDecisionInputOptions,
+  target?: ReplayReadmissionTarget,
+) =>
+  (
     await tx
       .select({
         parserVersion: caseLawDecisions.parserVersion,
@@ -228,7 +240,6 @@ const lockReplayDecisionInput = async (
       )
       .limit(1)
   ).at(0);
-};
 
 type ReplayStoreOptions = {
   db: CaseLawRootHandle;
@@ -290,12 +301,231 @@ const retainedEvidenceEnabled = (
   policy: ReplayEnrolmentBySource[ReplaySourceKey],
 ) => policy?.mode === "enrolled" && policy.retainedEvidence === "enrolled";
 
+/** Whether the batch's row is already charged to the day's budget. */
+const chargedOnDay = async (
+  tx: Transaction,
+  { batchId, utcDay }: Pick<AdmitDailyRowOptions, "batchId" | "utcDay">,
+) =>
+  (
+    await tx
+      .select({ id: caseLawReplayDailyRows.batchId })
+      .from(caseLawReplayDailyRows)
+      .where(
+        and(
+          eq(caseLawReplayDailyRows.batchId, batchId),
+          eq(caseLawReplayDailyRows.budgetDay, utcDay),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
+type ReplayBatchReceipt = Parameters<typeof reservationBatch>[1];
+
+type PendingDispositionOptions = {
+  source: BackgroundReplaySource;
+  row: ReplayBatchReceipt;
+  cursor: string | null;
+  targetSharedTextRuleEpoch: number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
+  readInput: typeof readReplayDecisionInput;
+};
+
+/**
+ * What the reservation does with the first due pending batch: leaves it for
+ * the sweep's next row, stops on a newer identity, supersedes a replaced
+ * input, or admits it against the day's budget. The one verdict the
+ * reservation acts on under its locks and the allowance probe asks ahead.
+ */
+const pendingDisposition = async (
+  tx: Transaction,
+  {
+    source,
+    row,
+    cursor,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+    readInput,
+  }: PendingDispositionOptions,
+) => {
+  if (
+    row.status === "reserved" &&
+    (row.systemicFailures > 0 ||
+      row.failureCode === "tick-deadline" ||
+      row.failureCode === "tick-cancelled") &&
+    (await selectNext(tx, {
+      source,
+      after: await cursorDecisionId(tx, cursor),
+      targetSharedTextRuleVersions,
+    })) !== null
+  ) {
+    return "deferred" as const;
+  }
+  if (
+    row.parserVersionTo > source.currentParserVersion ||
+    row.sharedTextRuleEpoch > targetSharedTextRuleEpoch
+  ) {
+    return "newer" as const;
+  }
+  const decision = await readInput(tx, reservationBatch(source, row), {
+    versions: targetSharedTextRuleVersions,
+  });
+  return row.parserVersionTo < source.currentParserVersion ||
+    row.sourceRawS3Key === null ||
+    decision === undefined ||
+    decision.redactedAt !== null ||
+    (decision.parserVersion !== null &&
+      decision.parserVersion > row.parserVersionTo &&
+      !decision.parsedInputCurrent) ||
+    decision.sourceRawS3Key !== row.sourceRawS3Key
+    ? ("superseded" as const)
+    : ("admitted" as const);
+};
+
+/** The input a receipt's readmission is read against. */
+const readmissionTarget = (
+  previous: ReplayBatchReceipt,
+  versions: SharedTextRuleVersionVector,
+): ReplayReadmissionTarget => ({
+  versions,
+  ...(replayReceiptRejected(previous)
+    ? { rejectionEpoch: previous.sharedTextRuleEpoch }
+    : {}),
+});
+
+type ReadmitsSweptRowOptions = {
+  previous: ReplayBatchReceipt;
+  current: Awaited<ReturnType<typeof readReplayDecisionInput>>;
+  row: Pick<ReplayDecisionRow, "sourceRawS3Key">;
+  targetSharedTextRuleEpoch: number;
+};
+
+/**
+ * Whether the sweep's next row readmits its earlier receipt. The one
+ * verdict the reservation acts on under its locks and the allowance probe
+ * asks ahead of it, so a spent budget reopens only for the row the sweep
+ * reaches next.
+ */
+const readmitsSweptRow = ({
+  previous,
+  current,
+  row,
+  targetSharedTextRuleEpoch,
+}: ReadmitsSweptRowOptions) =>
+  canReadmitReplayBatch(previous, targetSharedTextRuleEpoch) &&
+  previous.sourceRawS3Key === row.sourceRawS3Key &&
+  current !== undefined &&
+  current.sourceRawS3Key === row.sourceRawS3Key &&
+  current.readmissionEligible;
+
+type SpentDayOptions = {
+  source: BackgroundReplaySource;
+  utcDay: string;
+  currentTime: number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
+  targetSharedTextRuleEpoch: number;
+  dueEvidence: () => Promise<boolean>;
+};
+
+/**
+ * Whether a day whose budget is spent still admits the reservation's next
+ * work, asked with its steps in its order: work already charged today runs
+ * free of the budget, anything else waits for the next day.
+ */
+const spentDayAdmitsReservation = async (
+  tx: Transaction,
+  {
+    source,
+    utcDay,
+    currentTime,
+    targetSharedTextRuleVersions,
+    targetSharedTextRuleEpoch,
+    dueEvidence,
+  }: SpentDayOptions,
+) => {
+  const cursor =
+    (
+      await tx
+        .select({ cursor: databaseBackfillStates.cursor })
+        .from(databaseBackfillStates)
+        .where(eq(databaseBackfillStates.name, checkpointName(source)))
+        .limit(1)
+    ).at(0)?.cursor ?? null;
+  const pending = (
+    await buildCaseLawReplayPendingBatchQuery({
+      tx,
+      sourceId: source.id,
+      now: new Date(currentTime),
+      cursor,
+    })
+  ).at(0);
+  if (pending !== undefined) {
+    const disposition = await pendingDisposition(tx, {
+      source,
+      row: pending,
+      cursor,
+      targetSharedTextRuleEpoch,
+      targetSharedTextRuleVersions,
+      readInput: readReplayDecisionInput,
+    });
+    if (disposition === "newer") {
+      // The reservation stops this worker on it.
+      return true;
+    }
+    if (disposition === "admitted") {
+      return await chargedOnDay(tx, { batchId: pending.id, utcDay });
+    }
+  }
+  if (await dueEvidence()) {
+    return true;
+  }
+  const row = await nextSweptRow(tx, {
+    source,
+    cursor,
+    targetSharedTextRuleVersions,
+  });
+  if (row === null) {
+    return false;
+  }
+  const previous = (
+    await tx
+      .select()
+      .from(caseLawReplayBatches)
+      .where(eq(caseLawReplayBatches.id, generationBatchId(source, row)))
+      .limit(1)
+  ).at(0);
+  if (previous === undefined) {
+    return false;
+  }
+  if (previous.sharedTextRuleEpoch > targetSharedTextRuleEpoch) {
+    // The reservation stops this worker on it.
+    return true;
+  }
+  if (
+    // A capped receipt ends, admitting no row.
+    previous.readmissions >= BACKGROUND_REPLAY_LIMITS.maxRowReadmissions ||
+    !(await chargedOnDay(tx, { batchId: previous.id, utcDay }))
+  ) {
+    return false;
+  }
+  return readmitsSweptRow({
+    previous,
+    current: await readReplayDecisionInput(
+      tx,
+      reservationBatch(source, previous),
+      readmissionTarget(previous, targetSharedTextRuleVersions),
+    ),
+    row,
+    targetSharedTextRuleEpoch,
+  });
+};
+
 type DailyAllowanceOptions = {
   db: CaseLawRootHandle;
   source: BackgroundReplaySource;
   utcDay: string;
   currentTime: number;
   targetSharedTextRuleVersions: SharedTextRuleVersionVector;
+  targetSharedTextRuleEpoch: number;
 };
 const hasDailyAllowance = async ({
   db,
@@ -303,37 +533,36 @@ const hasDailyAllowance = async ({
   utcDay,
   currentTime,
   targetSharedTextRuleVersions,
+  targetSharedTextRuleEpoch,
 }: DailyAllowanceOptions) =>
   await withReplayTransaction(db, async (tx) => {
     const usage = await readReplayDailyUsage(tx, source.id, utcDay);
     if (usage < source.dailyBudget) {
       return true;
     }
-    if (
+    const dueEvidence = async () =>
       source.retainedEvidence === "enrolled" &&
       (await hasDueFailureEvidenceRetry(tx, {
         sourceId: source.id,
         now: currentTime,
         utcDay,
         versions: targetSharedTextRuleVersions,
-      }))
-    ) {
+      }));
+    if (source.mode !== "dry-run") {
+      // Asked in the reservation's own order: its first due pending batch,
+      // then retained evidence, then the sweep's next row.
+      return await spentDayAdmitsReservation(tx, {
+        source,
+        utcDay,
+        currentTime,
+        targetSharedTextRuleVersions,
+        targetSharedTextRuleEpoch,
+        dueEvidence,
+      });
+    }
+    if (await dueEvidence()) {
       return true;
     }
-    const nativeReadmission = replayReadmissionInputPredicate(
-      source.currentParserVersion,
-      { versions: targetSharedTextRuleVersions },
-    );
-    const joinedReadmission =
-      sharedTextRuleEpoch(targetSharedTextRuleVersions) >
-      SHARED_TEXT_RULE_BASELINE_EPOCH
-        ? sql<boolean>`CASE WHEN ${eq(caseLawReplayBatches.status, "blocked")}
-          THEN ${replayReadmissionInputPredicate(source.currentParserVersion, {
-            versions: targetSharedTextRuleVersions,
-            rejectionEpoch: caseLawReplayBatches.sharedTextRuleEpoch,
-          })}
-          ELSE ${nativeReadmission} END`
-        : nativeReadmission;
     const recoverable = await tx
       .select({ id: caseLawReplayBatches.id })
       .from(caseLawReplayBatches)
@@ -341,48 +570,19 @@ const hasDailyAllowance = async ({
         caseLawReplayDailyRows,
         eq(caseLawReplayBatches.id, caseLawReplayDailyRows.batchId),
       )
-      .leftJoin(
-        caseLawDecisions,
-        and(
-          eq(caseLawDecisions.id, caseLawReplayBatches.firstDecisionId),
-          eq(caseLawDecisions.sourceId, source.id),
-          eq(
-            caseLawDecisions.sourceRawS3Key,
-            caseLawReplayBatches.sourceRawS3Key,
-          ),
-          joinedReadmission,
-        ),
-      )
       .where(
         and(
           eq(caseLawReplayBatches.sourceId, source.id),
-          source.mode === "dry-run"
-            ? and(
-                eq(caseLawReplayBatches.status, "completed"),
-                eq(caseLawReplayBatches.failed, 1),
-                or(
-                  isNull(caseLawReplayBatches.outcome),
-                  ne(
-                    caseLawReplayBatches.outcome,
-                    REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
-                  ),
-                ),
-                sql`${caseLawReplayBatches.id} LIKE ${`${escapeLike(`${replayGeneration(source)}:`)}%${escapeLike(BACKGROUND_REPLAY_PREVIEW_SUFFIX)}`}`,
-              )
-            : or(
-                inArray(caseLawReplayBatches.status, [
-                  "reserved",
-                  "retry-exhausted",
-                ]),
-                and(
-                  replayBatchReadmissionPredicate(targetSharedTextRuleVersions),
-                  lt(
-                    caseLawReplayBatches.readmissions,
-                    BACKGROUND_REPLAY_LIMITS.maxRowReadmissions,
-                  ),
-                  isNotNull(caseLawDecisions.id),
-                ),
-              ),
+          eq(caseLawReplayBatches.status, "completed"),
+          eq(caseLawReplayBatches.failed, 1),
+          or(
+            isNull(caseLawReplayBatches.outcome),
+            ne(
+              caseLawReplayBatches.outcome,
+              REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
+            ),
+          ),
+          sql`${caseLawReplayBatches.id} LIKE ${`${escapeLike(`${replayGeneration(source)}:`)}%${escapeLike(BACKGROUND_REPLAY_PREVIEW_SUFFIX)}`}`,
           or(
             isNull(caseLawReplayBatches.retryAt),
             lte(
@@ -435,9 +635,14 @@ export const readSharedRuleReplayProgress = async (
         ),
       )
   ).at(0);
+  // A kept observation was written, not refused: counted on its own.
+  const keptObservation = sql`${caseLawReplayBlocked.reason} = ${REPLAY_KEPT_OBSERVATION_REASON}`;
   const blocked = (
     await tx
-      .select({ count: sql<string>`count(*)::text` })
+      .select({
+        rejected: sql<string>`count(*) FILTER (WHERE NOT (${keptObservation}))::text`,
+        keptObservation: sql<string>`count(*) FILTER (WHERE ${keptObservation})::text`,
+      })
       .from(caseLawReplayBlocked)
       .innerJoin(
         caseLawDecisions,
@@ -474,7 +679,8 @@ export const readSharedRuleReplayProgress = async (
   }
   return {
     dryRun: { ...dryRun, hasProgress: cursor?.resumed ?? false },
-    blocked: blocked.count,
+    blocked: blocked.rejected,
+    keptObservation: blocked.keptObservation,
   };
 };
 
@@ -744,6 +950,7 @@ const chooseSource = async (
           utcDay: new Date(now()).toISOString().slice(0, 10),
           currentTime: now(),
           targetSharedTextRuleVersions,
+          targetSharedTextRuleEpoch,
         }))
       ) {
         onBudgetExhausted?.(candidate);
@@ -829,6 +1036,40 @@ const selectNext = async (
   return row === undefined || sourceRawS3Key === null
     ? null
     : { ...row, sourceRawS3Key };
+};
+
+/** The decision the sweep's cursor names, while it still exists. */
+const cursorDecisionId = async (tx: Transaction, cursor: string | null) =>
+  cursor === null
+    ? null
+    : ((
+        await tx
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          // Cursor strings originate from branded database IDs, never
+          // external input.
+          .where(eq(caseLawDecisions.id, sql`${cursor}::uuid`))
+          .limit(1)
+      ).at(0)?.id ?? null);
+
+type NextSweptRowOptions = Omit<SelectNextOptions, "after"> & {
+  cursor: string | null;
+};
+
+/** The row the sweep reserves next: past its cursor, wrapping to the first. */
+const nextSweptRow = async (
+  tx: Transaction,
+  { source, cursor, targetSharedTextRuleVersions }: NextSweptRowOptions,
+) => {
+  const selection = { source, targetSharedTextRuleVersions };
+  const row = await selectNext(tx, {
+    ...selection,
+    after: await cursorDecisionId(tx, cursor),
+  });
+  if (row === null && cursor !== null) {
+    return await selectNext(tx, { ...selection, after: null });
+  }
+  return row;
 };
 type PreviewBatchOptions = {
   source: BackgroundReplaySource;
@@ -994,20 +1235,7 @@ const admitDailyRow = async (
   tx: Transaction,
   { source, batchId, utcDay }: AdmitDailyRowOptions,
 ) => {
-  const charged =
-    (
-      await tx
-        .select({ id: caseLawReplayDailyRows.batchId })
-        .from(caseLawReplayDailyRows)
-        .where(
-          and(
-            eq(caseLawReplayDailyRows.batchId, batchId),
-            eq(caseLawReplayDailyRows.budgetDay, utcDay),
-          ),
-        )
-        .limit(1)
-    ).length > 0;
-  if (charged) {
+  if (await chargedOnDay(tx, { batchId, utcDay })) {
     return true;
   }
   const usage = await readReplayDailyUsage(tx, source.id, utcDay);
@@ -1056,55 +1284,23 @@ const pendingInTransaction = async (
   if (!row) {
     return { type: "empty" } as const;
   }
-  if (
-    row.status === "reserved" &&
-    (row.systemicFailures > 0 ||
-      row.failureCode === "tick-deadline" ||
-      row.failureCode === "tick-cancelled")
-  ) {
-    const cursorRow =
-      cursor === null
-        ? null
-        : (
-            await tx
-              .select({ id: caseLawDecisions.id })
-              .from(caseLawDecisions)
-              .where(eq(caseLawDecisions.id, sql`${cursor}::uuid`))
-              .limit(1)
-          ).at(0);
-    if (
-      await selectNext(tx, {
-        source,
-        after: cursorRow?.id ?? null,
-        targetSharedTextRuleVersions,
-      })
-    ) {
-      return { type: "empty" } as const;
-    }
+  const disposition = await pendingDisposition(tx, {
+    source,
+    row,
+    cursor,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+    readInput: lockReplayDecisionInput,
+  });
+  if (disposition === "deferred") {
+    return { type: "empty" } as const;
   }
-  if (
-    row.parserVersionTo > source.currentParserVersion ||
-    row.sharedTextRuleEpoch > targetSharedTextRuleEpoch
-  ) {
+  if (disposition === "newer") {
     panic(
       "Pending replay targets a newer parser identity; this worker must stop",
     );
   }
-  const decision = await lockReplayDecisionInput(
-    tx,
-    reservationBatch(source, row),
-    { versions: targetSharedTextRuleVersions },
-  );
-  if (
-    row.parserVersionTo < source.currentParserVersion ||
-    row.sourceRawS3Key === null ||
-    decision === undefined ||
-    decision.redactedAt !== null ||
-    (decision.parserVersion !== null &&
-      decision.parserVersion > row.parserVersionTo &&
-      !decision.parsedInputCurrent) ||
-    decision.sourceRawS3Key !== row.sourceRawS3Key
-  ) {
+  if (disposition === "superseded") {
     // Unknown or replaced inputs cannot borrow the current input's completion.
     await tx
       .update(caseLawReplayBatches)
@@ -1627,26 +1823,11 @@ const reserveBatch = async (
     ) {
       return evidence;
     }
-    const after = state.cursor;
-    // Cursor strings originate from branded database IDs, never external input.
-    const cursorRow =
-      after === null
-        ? null
-        : (
-            await tx
-              .select({ id: caseLawDecisions.id })
-              .from(caseLawDecisions)
-              .where(eq(caseLawDecisions.id, sql`${after}::uuid`))
-              .limit(1)
-          ).at(0);
-    const selection = { source, targetSharedTextRuleVersions };
-    let row = await selectNext(tx, {
-      ...selection,
-      after: cursorRow?.id ?? null,
+    const row = await nextSweptRow(tx, {
+      source,
+      cursor: state.cursor,
+      targetSharedTextRuleVersions,
     });
-    if (!row && after !== null) {
-      row = await selectNext(tx, { ...selection, after: null });
-    }
     if (!row) {
       if (targetSharedTextRuleEpoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
         return { type: "empty" } as const;
@@ -1673,18 +1854,18 @@ const reserveBatch = async (
         );
       }
       const batch = reservationBatch(source, previous);
-      const current = await lockReplayDecisionInput(tx, batch, {
-        versions: targetSharedTextRuleVersions,
-        ...(previous.status === "blocked"
-          ? { rejectionEpoch: previous.sharedTextRuleEpoch }
-          : {}),
-      });
+      const current = await lockReplayDecisionInput(
+        tx,
+        batch,
+        readmissionTarget(previous, targetSharedTextRuleVersions),
+      );
       if (
-        !canReadmitReplayBatch(previous, targetSharedTextRuleEpoch) ||
-        previous.sourceRawS3Key !== row.sourceRawS3Key ||
-        current === undefined ||
-        current.sourceRawS3Key !== row.sourceRawS3Key ||
-        !current.readmissionEligible
+        !readmitsSweptRow({
+          previous,
+          current,
+          row,
+          targetSharedTextRuleEpoch,
+        })
       ) {
         return { type: "empty" } as const;
       }
@@ -2282,7 +2463,16 @@ type BlockedReplayOutcome =
   | typeof REPLAY_ROW_OUTCOME.REJECTED
   | typeof REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE;
 type CheckedReplayCompletion =
-  | { type: "terminal"; receipt: ReplayRowResult }
+  | {
+      type: "terminal";
+      receipt: ReplayRowResult;
+      /**
+       * The write recorded only an observation over the decision it keeps:
+       * terminal without the parsed-input proof, which only a parse of this
+       * raw input into the kept document could give.
+       */
+      keptObservation?: true;
+    }
   | { type: "retryable" }
   | { type: "blocked"; outcome: BlockedReplayOutcome };
 type CheckReplayCompletionOptions = {
@@ -2314,6 +2504,18 @@ const checkReplayCompletion = ({
   const receipt = replayRowResult(report, batch.targetParserVersion);
   if (receipt === null) {
     return { type: "retryable" };
+  }
+  // An observation written over the decision it keeps, its derivations
+  // current: the row's parser provenance stays, so no parsed-input proof
+  // follows, and a retry would read the same observation again.
+  if (
+    report.keptObservation === true &&
+    !moved &&
+    receipt.outcome !== "rejected"
+  ) {
+    return decision.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED
+      ? { type: "terminal", receipt, keptObservation: true }
+      : { type: "retryable" };
   }
   // A success requires the complete parsed-input proof, including equal output.
   if (receipt.outcome !== "rejected" && !moved) {
@@ -2352,9 +2554,15 @@ export const completeReplayReceipt = async ({
     parserVersionFrom: batch.parserVersionFrom,
     parserVersionTo: terminal.targetParserVersion,
     sharedTextRuleEpoch: batch.targetSharedTextRuleEpoch,
-    outcome: terminal.outcome,
-    reason,
-    detail: reason,
+    // Excludes the raw input from this parser's replay as a rejection does,
+    // while the batch completes with what the write did.
+    ...(completion.type === "terminal" && completion.keptObservation === true
+      ? ({
+          outcome: "rejected",
+          reason: REPLAY_KEPT_OBSERVATION_REASON,
+          detail: "kept observation",
+        } as const)
+      : { outcome: terminal.outcome, reason, detail: reason }),
   });
   return completion;
 };

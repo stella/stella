@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
 // parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -128,6 +129,8 @@ import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
+
+import { czUohsInstanceOf } from "./cz-uohs-instance";
 
 const LISTING_URL = "https://uohs.gov.cz/opendata/rozhodnuti.jsonld";
 const ORIGIN = "https://uohs.gov.cz";
@@ -1331,6 +1334,7 @@ const assembleCzUohsDecision = async ({
     language: "cs",
     ...(decisionDate === undefined ? {} : { decisionDate }),
     ...(decisionType === undefined ? {} : { decisionType }),
+    instance: czUohsInstanceOf(record),
     ...(fulltext === undefined ? {} : { fulltext }),
     ...(read.type === "listing" ? { isListingOnly: true } : {}),
     sourceUrl: record.iri,

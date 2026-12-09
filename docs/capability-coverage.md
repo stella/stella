@@ -864,7 +864,7 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 3 |
 | assistant_chat | 28 |
-| auth_plumbing | 54 |
+| auth_plumbing | 58 |
 | billing_ui | 1 |
 | chat_thread_ui | 42 |
 | compound_consent | 1 |

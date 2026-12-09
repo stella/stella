@@ -57,9 +57,10 @@ type PendingRowBackfill = {
   batch: PendingRowBatch;
   /**
    * Probe only rows changed since the repair was last seen complete:
-   * `changedSince(at)` is a predicate over `tableName` given `at`, a SQL
-   * `timestamptz` expression already held back by `WATERMARK_LAG`, and must
-   * hold for every row a writer can leave pending after `at`.
+   * `changedSince(at)` is a predicate over `tableName` given `at`, a
+   * full-precision SQL `timestamptz` literal already held back by
+   * `WATERMARK_LAG`, and must hold for every row a writer can leave pending
+   * after `at`. A constant bound lets the planner seek an index on it.
    */
   watermark?: { changedSince: (at: string) => string };
 };
@@ -72,6 +73,11 @@ const SQL_NAME = /^[a-z0-9-]+$/u;
  * it; a transaction still open this long after its write is not expected.
  */
 const WATERMARK_LAG = "interval '1 hour'";
+/**
+ * A timestamptz as the watermark read prints it: UTC, ISO 8601, to its
+ * microseconds, whatever the session's date style or time zone.
+ */
+const TIMESTAMPTZ_TEXT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u;
 
 export const createPendingRowBackfill = (
   {
@@ -91,13 +97,34 @@ export const createPendingRowBackfill = (
   }
   /** The row recording when the repair was last seen complete. */
   const watermarkName = `${name}-observed`;
-  const watermarkAt = `(SELECT observed.updated_at - ${WATERMARK_LAG}
-     FROM public.database_backfill_states AS observed
-    WHERE observed.name = '${watermarkName}')`;
-  const owed =
-    watermark === undefined
-      ? pending
-      : `${pending} AND (${watermarkAt} IS NULL OR ${watermark.changedSince(watermarkAt)})`;
+  /**
+   * The rows a pass or probe owes, with the watermark read once as a
+   * full-precision timestamp literal. Read inside the statement instead
+   * (`watermark IS NULL OR changed since it`), the bound is a filter the
+   * planner cannot turn into an index condition, so every probe would read
+   * every pending candidate.
+   */
+  const readOwed = async (
+    connection: Pick<OnlineMigrationConnection, "query">,
+  ): Promise<string> => {
+    if (watermark === undefined) {
+      return pending;
+    }
+    const [row] = await connection.query(
+      `SELECT to_char((observed.updated_at - ${WATERMARK_LAG}) AT TIME ZONE 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+         FROM public.database_backfill_states AS observed
+        WHERE observed.name = $1`,
+      [watermarkName],
+    );
+    const at = isRecord(row) ? row["at"] : null;
+    if (at === null || at === undefined) {
+      return pending;
+    }
+    return typeof at === "string" && TIMESTAMPTZ_TEXT.test(at)
+      ? `${pending} AND ${watermark.changedSince(`'${at}'::timestamptz`)}`
+      : panic(`Backfill ${name} has an unreadable watermark`);
+  };
   /** Record `at` (the statement's time when null) as seen complete. */
   const recordWatermark = async (
     connection: Pick<OnlineMigrationConnection, "execute">,
@@ -123,7 +150,7 @@ export const createPendingRowBackfill = (
     introducedBy,
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
       const left = await connection.query(
-        `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`,
+        `SELECT 1 FROM public.${tableName} WHERE ${await readOwed(connection)} LIMIT 1`,
       );
       if (left.length === 0) {
         return { type: "complete" };
@@ -162,6 +189,7 @@ export const createPendingRowBackfill = (
         isRecord(started) && typeof started["at"] === "string"
           ? started["at"]
           : null;
+      const owed = await readOwed(connection);
       const runtime = createBackfillRuntime({
         name,
         tableName,
