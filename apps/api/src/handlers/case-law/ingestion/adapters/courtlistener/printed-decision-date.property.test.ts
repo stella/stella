@@ -82,6 +82,7 @@ const ENCLOSURES = [
   { open: "(", close: ").", balanced: true },
   { open: "(", close: "", balanced: false },
   { open: "", close: ")", balanced: false },
+  { open: "((", close: "))", balanced: false },
 ] as const;
 
 const line: fc.Arbitrary<Line> = fc.oneof(
@@ -295,6 +296,20 @@ describe("printed decision dates outside the front matter", () => {
       date: undefined,
       reason: DECISION_DATE_KEPT_REASON.NO_DATE_FILED,
     });
+  });
+
+  test("a printed day before the corpus floor is not clean", () => {
+    const choice = chooseDecisionDate({
+      blocks: frontMatter(
+        [{ kind: "other", text: "Decided Dec. 31, 1599." }],
+        "front-matter",
+      ),
+      dateFiled: "1600-06-01",
+    });
+    expect<string | undefined>(choice.date).toBe("1600-06-01");
+    expect(choice.source === "date-filed" && choice.reason).toBe(
+      DECISION_DATE_KEPT_REASON.UNCLEAN_PRINTED_LINE,
+    );
   });
 
   test("an impossible printed day is not clean", () => {

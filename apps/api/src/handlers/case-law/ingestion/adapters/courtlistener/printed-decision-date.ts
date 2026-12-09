@@ -11,6 +11,8 @@ import { panic, Result } from "better-result";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
 
+import { decisionDateMinYear } from "@/api/lib/dates";
+
 /** Why `date_filed` was kept rather than a printed date. */
 export const DECISION_DATE_KEPT_REASON = {
   NO_PRINTED_LINE: "no-printed-line",
@@ -69,9 +71,12 @@ const MONTH_NAMES = [
   "december",
 ] as const;
 
-/** A line that opens with a decision-date label, wherever its date stands. */
+/**
+ * A line that opens with a decision-date label, wherever its date stands
+ * and however many parentheses open it (more than one makes it unclean).
+ */
 const LABELLED =
-  /^\(?\s*(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\b/iu;
+  /^[(\s]*(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\b/iu;
 /** A line set in parentheses, which close it (a period may follow them). */
 const PARENTHESISED = /^\((?<inner>[^()]*)\)\.?$/u;
 /**
@@ -120,7 +125,11 @@ const printedDayOf = (line: string): string | null => {
       { overflow: "reject" },
     ),
   );
-  return Result.isError(day) ? null : day.value.toString();
+  // A day before the jurisdiction's floor is no decision date the corpus
+  // stores, so the line cannot be read as one.
+  return Result.isError(day) || day.value.year < decisionDateMinYear("USA")
+    ? null
+    : day.value.toString();
 };
 
 /** The front matter's lines: outside notes, one per printed line. */
