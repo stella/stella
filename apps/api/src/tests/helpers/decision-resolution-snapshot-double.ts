@@ -23,7 +23,7 @@ const declaredIdsParam = snapshotQuery.params.indexOf(PROBE_ID);
  *
  * `undefined` for any other statement.
  */
-export const unchangedDecisionResolutionSnapshot = (
+const unchangedDecisionResolutionSnapshot = (
   statement: SQLWrapper | string,
 ): Record<string, unknown>[] | undefined => {
   if (typeof statement === "string") {
