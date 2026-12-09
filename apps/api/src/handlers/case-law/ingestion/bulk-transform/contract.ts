@@ -190,6 +190,8 @@ const ROW = v.pipe(
       sourceRawPartPresence,
     }),
   ),
+  // Checked on read as well: a shard planned before the key derivation
+  // changed is refused whole and planned again, never loaded with old keys.
   v.check(
     (row) => holdsDerivedDocketColumns(row),
     "A row holds the docket columns derived from its reference",
