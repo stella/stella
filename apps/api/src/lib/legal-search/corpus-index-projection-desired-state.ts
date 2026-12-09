@@ -38,6 +38,7 @@ import {
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
   lockCaseLawProjectionRepairSources,
+  lockCaseLawProjectionSubjectSource,
   lockCaseLawSourceRows,
   lockCorpusProjectionRepairStates,
   lockCorpusProjectionRevisionsAfterStates,
@@ -444,12 +445,10 @@ const lockCaseLawProjectionSource = async (
   tx: Transaction,
   subject: Extract<CorpusIndexProjectionSubject, { family: "case_law" }>,
 ): Promise<LockedCaseLawProjectionSource> => {
-  const source = (
-    await lockCaseLawProjectionRepairSources(tx, {
-      decisions: caseLawDecisions,
-      decisionIds: [subject.entityId],
-    })
-  ).at(0);
+  const source = await lockCaseLawProjectionSubjectSource(tx, {
+    decisions: caseLawDecisions,
+    decisionId: subject.entityId,
+  });
   if (source === undefined) {
     throw new CorpusIndexProjectionSubjectMissingError({
       message: `Case-law projection subject does not exist: ${subject.entityId}`,

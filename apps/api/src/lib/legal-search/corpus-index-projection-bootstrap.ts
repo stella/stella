@@ -3,7 +3,6 @@ import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
 
 import {
   caseLawDecisions,
-  caseLawSources,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationSources,
@@ -11,8 +10,8 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockCaseLawBootstrapCandidateSources,
   lockCaseLawProjectionRepairIdentifiers,
-  lockCaseLawSourceRows,
 } from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
@@ -590,42 +589,15 @@ const bootstrapCaseLaw = async ({
     generation,
     seedLimit,
     afterEntityId,
-    selectCandidates: async () => {
-      const candidates = await tx
-        .select({
-          documentId: caseLawDecisions.id,
-          sourceId: caseLawDecisions.sourceId,
-          sourceDescriptor: caseLawSources.descriptor,
-        })
-        .from(caseLawDecisions)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, caseLawDecisions.sourceId),
-        )
-        .where(
-          and(
-            afterEntityId === undefined
-              ? undefined
-              : gt(caseLawDecisions.id, afterEntityId),
-            // A partial generation holds some jurisdictions only; the walk
-            // never visits (or seeds) a decision it owes nothing for.
-            scope === null
-              ? undefined
-              : inArray(caseLawDecisions.country, [...scope]),
-          ),
-        )
-        .orderBy(asc(caseLawDecisions.id))
-        .limit(limit);
-      // Each candidate's source keeps its key until the page commits. A
-      // source deleted meanwhile takes its decisions with it, so the page's
-      // own decision locks skip them; the page stays whole for its cursor.
-      await lockCaseLawSourceRows({
-        tx,
-        sourceIds: candidates.map(({ sourceId }) => sourceId),
-        strength: "key share",
-      });
-      return candidates;
-    },
+    selectCandidates: async () =>
+      await lockCaseLawBootstrapCandidateSources(tx, {
+        decisions: caseLawDecisions,
+        afterId: afterEntityId,
+        // A partial generation holds some jurisdictions only; the walk
+        // never visits (or seeds) a decision it owes nothing for.
+        countries: scope === null ? null : [...scope],
+        limit,
+      }),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({

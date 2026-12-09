@@ -160,9 +160,7 @@ describe("case-law source lock order", () => {
       select: () => ({
         from: () => ({
           where: () => ({
-            orderBy: () => ({
-              limit: () => ({ for: async () => [{ id: sourceId }] }),
-            }),
+            for: () => ({ limit: async () => [{ id: sourceId }] }),
           }),
         }),
       }),

@@ -59,7 +59,7 @@ const sweepRaw = async () => ({
 });
 
 /** A redaction that retains its recovery, as a publisher removal runs one. */
-const retainingRedaction = ({
+const retainingRedaction = async ({
   decisionId,
   scopedDb,
   lockSource = lockActiveCorpusProjectionSourceTx,
@@ -68,7 +68,7 @@ const retainingRedaction = ({
   scopedDb: ScopedDb;
   lockSource?: typeof lockActiveCorpusProjectionSourceTx;
 }) =>
-  redactCaseLawDecision({
+  await redactCaseLawDecision({
     decisionId,
     scopedDb,
     sweepRaw,

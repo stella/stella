@@ -6,6 +6,7 @@ import {
   getColumns,
   getColumnTable,
   getTableName,
+  gt,
   inArray,
   is,
   isNotNull,
@@ -4469,14 +4470,23 @@ export const lockCaseLawSourceRows = async ({
     return [];
   }
   const wanted = sortedCaseLawSourceIds(sourceIds);
+  const [only] = wanted;
+  // One row by its key needs no order; several are taken in id order.
   const locked = (
-    await tx
-      .select({ id: caseLawSources.id })
-      .from(caseLawSources)
-      .where(inArray(caseLawSources.id, wanted))
-      .orderBy(asc(caseLawSources.id))
-      .limit(wanted.length)
-      .for(strength)
+    wanted.length === 1 && only !== undefined
+      ? await tx
+          .select({ id: caseLawSources.id })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, only))
+          .for(strength)
+          .limit(1)
+      : await tx
+          .select({ id: caseLawSources.id })
+          .from(caseLawSources)
+          .where(inArray(caseLawSources.id, wanted))
+          .orderBy(asc(caseLawSources.id))
+          .limit(wanted.length)
+          .for(strength)
   ).map(({ id }) => id);
   recordCaseLawSourceLocks(tx, locked, strength);
   return locked;
@@ -5081,6 +5091,84 @@ export const lockCaseLawProjectionRepairSources = async (
     "share",
   );
   return rows;
+};
+
+/** One subject's `lockCaseLawProjectionRepairSources`: its source policy, shared. */
+export const lockCaseLawProjectionSubjectSource = async (
+  tx: Transaction,
+  {
+    decisions,
+    decisionId,
+  }: {
+    decisions: typeof caseLawDecisions;
+    decisionId: SafeId<"caseLawDecision">;
+  },
+) => {
+  const source = (
+    await tx
+      .select({
+        sourceId: caseLawSources.id,
+        sourceDescriptor: caseLawSources.descriptor,
+      })
+      .from(caseLawSources)
+      .innerJoin(decisions, eq(decisions.sourceId, caseLawSources.id))
+      .where(eq(decisions.id, decisionId))
+      .limit(1)
+      .for("share", { of: caseLawSources })
+  ).at(0);
+  recordCaseLawSourceLocks(
+    tx,
+    source === undefined ? [] : [source.sourceId],
+    "share",
+  );
+  return source;
+};
+
+/**
+ * One bootstrap page of case-law decisions in id order, each source held
+ * FOR KEY SHARE until the page commits: its key cannot change under the
+ * seeds, and no plain update of the source waits on the page.
+ */
+export const lockCaseLawBootstrapCandidateSources = async (
+  tx: Transaction,
+  {
+    decisions,
+    afterId,
+    countries,
+    limit,
+  }: {
+    decisions: typeof caseLawDecisions;
+    afterId: SafeId<"caseLawDecision"> | undefined;
+    countries:
+      readonly (typeof caseLawDecisions.$inferSelect)["country"][] | null;
+    limit: number;
+  },
+) => {
+  const candidates = await tx
+    .select({
+      documentId: decisions.id,
+      sourceId: decisions.sourceId,
+      sourceDescriptor: caseLawSources.descriptor,
+    })
+    .from(decisions)
+    .innerJoin(caseLawSources, eq(caseLawSources.id, decisions.sourceId))
+    .where(
+      and(
+        afterId === undefined ? undefined : gt(decisions.id, afterId),
+        countries === null
+          ? undefined
+          : inArray(decisions.country, [...countries]),
+      ),
+    )
+    .orderBy(asc(decisions.id))
+    .limit(limit)
+    .for("key share", { of: caseLawSources });
+  recordCaseLawSourceLocks(
+    tx,
+    candidates.map(({ sourceId }) => sourceId),
+    "key share",
+  );
+  return candidates;
 };
 
 /** The legislation half of `lockCaseLawProjectionRepairSources`. */
