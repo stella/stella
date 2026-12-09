@@ -892,18 +892,20 @@ export const seedCorpusReadBudgets = async (
     const { db: projections, sql: projectionClient } = openClient({
       connection: QUERY_PERF_CONNECTION_SETTINGS,
     });
-    const lanes = await Promise.allSettled([
-      seedProjectionLane(projections, rebuildIndexes),
-      seedDecisionLane(database),
-    ]).finally(async () => {
+    try {
+      const lanes = await Promise.allSettled([
+        seedProjectionLane(projections, rebuildIndexes),
+        seedDecisionLane(database),
+      ]);
+      for (const lane of lanes) {
+        if (lane.status === "rejected") {
+          throw lane.reason;
+        }
+      }
+    } finally {
       // The seeded database is a template for later clones, which need it
       // free of other sessions.
       await projectionClient.close();
-    });
-    for (const lane of lanes) {
-      if (lane.status === "rejected") {
-        throw lane.reason;
-      }
     }
     lap("projection and decision lanes");
     await seedBrowseFacetCounts(database);
