@@ -241,8 +241,12 @@ export const walkInlines = (
       const noteHref = options.noteCall?.(child);
       if (noteHref !== undefined) {
         const children = walk($child, childAnon);
-        if (children.length > 0) {
+        // A call with no printed words has nothing to click: its content
+        // (a page anchor, say) stays where it stands.
+        if (plainTextOf(children).trim() !== "") {
           inlines.push({ type: "link", href: noteHref, children });
+        } else {
+          inlines.push(...children);
         }
         return;
       }

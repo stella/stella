@@ -221,11 +221,13 @@ const linkNoteCalls = (
   anchors: ReadonlyMap<Element, { noteId: string; labelled: boolean }>,
 ): NoteCallCounts => {
   const linked = new Set<string>();
+  const unanchored = new Set<string>();
   const called = new Set<Element>();
   const hrefOf = (call: string): string | undefined => {
     const note = marked.targets.get(call);
     const anchor = note === undefined ? undefined : anchors.get(note);
     if (note === undefined || anchor === undefined) {
+      unanchored.add(call);
       return undefined;
     }
     linked.add(call);
@@ -237,7 +239,7 @@ const linkNoteCalls = (
     linked: linked.size,
     ambiguous: marked.ambiguous,
     unmatchedMarks: marked.unmatchedMarks,
-    unanchored: marked.targets.size - linked.size,
+    unanchored: unanchored.size,
     uncalledNotes: [...anchors].filter(
       ([note, { labelled }]) => labelled && !called.has(note),
     ).length,
@@ -625,8 +627,11 @@ const markNoteCalls = (
           const { [NOTE_CALL_ATTRIBUTE]: _forged, ...attribs } = child.attribs;
           child.attribs = attribs;
         }
-        elements.push(child);
-        collect(child);
+        // The walk never reads script or style content.
+        if (!isExcludedHtmlTag(nameOf(child))) {
+          elements.push(child);
+          collect(child);
+        }
       }
     }
   };
@@ -657,19 +662,28 @@ const markNoteCalls = (
     }
     return root;
   };
-  const insideNote = (element: Element): boolean => {
+  const hasAncestor = (
+    element: Element,
+    test: (parent: Element) => boolean,
+  ): boolean => {
     let parent = element.parent;
     while (parent !== null && parent !== root && isTag(parent)) {
-      if (notes.has(parent)) {
+      if (test(parent)) {
         return true;
       }
       parent = parent.parent;
     }
     return false;
   };
+  const calls = new Set<Element>();
   for (const element of elements) {
     const footnote = vocabulary.footnote(element);
-    if (footnote === null || vocabulary.excluded?.(element) === true) {
+    // A table's cells flow their content inline: a note there is no note.
+    if (
+      footnote === null ||
+      vocabulary.excluded?.(element) === true ||
+      hasAncestor(element, (parent) => nameOf(parent) === "table")
+    ) {
       continue;
     }
     notes.add(element);
@@ -701,7 +715,12 @@ const markNoteCalls = (
   };
   for (const element of elements) {
     const call = noteCall(element);
-    if (call === null || notes.has(element) || insideNote(element)) {
+    // A call inside a note or inside another call is not a call of its own.
+    if (
+      call === null ||
+      notes.has(element) ||
+      hasAncestor(element, (parent) => notes.has(parent) || calls.has(parent))
+    ) {
       continue;
     }
     const [note, ...others] = candidates(call, element);
@@ -717,6 +736,7 @@ const markNoteCalls = (
     const number = String(result.targets.size + 1);
     element.attribs[NOTE_CALL_ATTRIBUTE] = number;
     result.targets.set(number, note);
+    calls.add(element);
   }
   return result;
 };

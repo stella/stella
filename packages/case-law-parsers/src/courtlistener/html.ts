@@ -289,7 +289,10 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
     }
   });
   let removed = 0;
+  const targetIds = new WeakMap<Element, readonly string[]>();
   for (const note of notes) {
+    // Read before any backlink holding one of them is removed.
+    targetIds.set(note, noteTargetIds(note));
     const ids = [
       attribute(note, "id"),
       ...$(note)
@@ -320,7 +323,28 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
       $(anchor).remove();
     }
   }
-  return { labels, removed };
+  return { labels, removed, targetIds };
+};
+
+/**
+ * The ids a call can link a note by: its own, or a raised mark's inside it.
+ * A note nested inside it answers for its own ids.
+ */
+const noteTargetIds = (note: Element): readonly string[] => {
+  const ids: string[] = [];
+  const visit = (element: Element) => {
+    const id = attribute(element, "id");
+    if (id !== undefined && (element === note || nameOf(element) === "sup")) {
+      ids.push(id);
+    }
+    for (const child of element.children) {
+      if (isTag(child) && !isNote(child)) {
+        visit(child);
+      }
+    }
+  };
+  visit(note);
+  return ids;
 };
 
 /**
@@ -419,7 +443,7 @@ const captionElements = (root: ParentNode): WeakSet<Element> => {
 };
 
 const vocabularyFor = (
-  labels: WeakMap<Element, string>,
+  { labels, targetIds }: ReturnType<typeof prepareNotes>,
   captions: WeakSet<Element>,
 ): BodyVocabulary => ({
   paragraphs: PARAGRAPHS,
@@ -445,7 +469,7 @@ const vocabularyFor = (
   backlink: () => false,
   pageAnchor,
   noteCall,
-  noteIds,
+  noteIds: (note) => targetIds.get(note) ?? [],
 });
 
 /**
@@ -464,24 +488,6 @@ const noteCall = (element: Element): NoteCall | null => {
     target = /^#(.+)$/u.exec(attribute(element, "href") ?? "")?.[1];
   }
   return target === undefined ? null : { kind: "target", id: target };
-};
-
-/** A note is linked to by its own id or a raised mark's id inside it. */
-const noteIds = (note: Element): readonly string[] => {
-  const ids: string[] = [];
-  const visit = (element: Element) => {
-    const id = attribute(element, "id");
-    if (id !== undefined && (element === note || nameOf(element) === "sup")) {
-      ids.push(id);
-    }
-    for (const child of element.children) {
-      if (isTag(child)) {
-        visit(child);
-      }
-    }
-  };
-  visit(note);
-  return ids;
 };
 
 /**
@@ -685,10 +691,7 @@ const parseHtml =
       );
     const spanDefects = noteSpanDefects(text, notes);
     const preparedNotes = prepareNotes($, notes);
-    const baseVocabulary = vocabularyFor(
-      preparedNotes.labels,
-      captionElements(body),
-    );
+    const baseVocabulary = vocabularyFor(preparedNotes, captionElements(body));
     const documentVocabulary =
       context === "headmatter"
         ? { ...baseVocabulary, opinion: () => null }

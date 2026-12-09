@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { panic } from "better-result";
+import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { parseHarvardXml } from "@stll/case-law-parsers/courtlistener/harvard-xml";
@@ -174,6 +175,105 @@ test(
   },
   propertyTestTimeout(10_000),
 );
+
+const harvard = (text: string) =>
+  parseHarvardXml({
+    text,
+    prefix: "o1",
+    rowType: "020lead",
+    budget: createTextBudget(),
+  });
+const html = (text: string) =>
+  COURTLISTENER_HTML_PARSERS.html_with_citations({
+    text,
+    prefix: "o1",
+    rowType: "020lead",
+    budget: createTextBudget(),
+  });
+const readCalls = (parsed: FormatParse) => {
+  if (parsed.status !== "parsed") {
+    return panic(`Expected a parse, got ${parsed.status}`);
+  }
+  const blocks = parsed.text.units.flatMap((unit) => [...unit.blocks]);
+  const body = blocks.find(
+    (block) => block.type === "paragraph" && block.note === undefined,
+  );
+  return {
+    links: body?.type === "paragraph" ? linksOf(body.inlines) : [],
+    text: body?.plainText,
+    counts: parsed.text.counts.noteCalls,
+  };
+};
+
+describe("note calls the markup nests or hides", () => {
+  test("a call inside another call is one call", () => {
+    const read = readCalls(
+      harvard(
+        '<opinion type="majority"><p>Held<a class="footnote" href="#fn1"><footnotemark>1</footnotemark></a></p><div class="footnote" id="fn1" label="1"><p>Note.</p></div></opinion>',
+      ),
+    );
+    expect(read.links).toEqual([["#o1-fn1", "1"]]);
+    expect(read.counts.linked).toBe(1);
+  });
+
+  test("a note's raised mark is its id even when a backlink held it", () => {
+    const read = readCalls(
+      html(
+        '<div class="opinion"><p>Held<a id="ref1" href="#fn1">1</a></p><div class="footnote"><a href="#ref1"><sup id="fn1">1</sup></a><p>Note text.</p></div></div>',
+      ),
+    );
+    expect(read.links).toEqual([["#o1-fn1", "1"]]);
+  });
+
+  test("a note inside a table cell does not compete with a real note", () => {
+    const read = readCalls(
+      harvard(
+        '<opinion type="majority"><p>Held<footnotemark>1</footnotemark></p><table><tr><td><footnote label="1"><p>In table.</p></footnote></td></tr></table><footnote label="1"><p>Real note.</p></footnote></opinion>',
+      ),
+    );
+    expect(read.links).toEqual([["#o1-fn1", "1"]]);
+    expect(read.counts.ambiguous).toBe(0);
+  });
+
+  test("a call holding only a page marker links nothing and keeps the text", () => {
+    const read = readCalls(
+      html(
+        '<div class="opinion"><p>Held <a href="#fn1"><span class="star-pagination">*12</span></a></p><div class="footnote" id="fn1" label="1"><p>Note.</p></div></div>',
+      ),
+    );
+    expect(read.links).toEqual([]);
+    expect(read.text).toBe("Held");
+  });
+
+  test("notes in script content are not notes", () => {
+    const read = readCalls(
+      harvard(
+        '<opinion type="majority"><script><footnote label="1"><p>Ignored.</p></footnote></script><p>Held<footnotemark>1</footnotemark></p><footnote label="1"><p>Real note.</p></footnote></opinion>',
+      ),
+    );
+    expect(read.links).toEqual([["#o1-fn1", "1"]]);
+  });
+
+  test("a call the walk never prints is not counted as unanchored", () => {
+    const read = readCalls(
+      html(
+        '<div class="opinion"><p>Held<a href="#fn1"></a> again<a href="#fn1">1</a></p><div class="footnote" id="fn1" label="1"><p>Note.</p></div></div>',
+      ),
+    );
+    expect(read.counts.unanchored).toBe(0);
+    expect(read.counts.linked).toBe(1);
+  });
+
+  test("a nested note answers for its own raised mark", () => {
+    const read = readCalls(
+      html(
+        '<div class="opinion"><p>Held<a href="#fn2">2</a></p><div class="footnote" id="fn1" label="1"><p>Outer</p><div class="footnote" label="2"><sup id="fn2">2</sup><p>Inner</p></div></div></div>',
+      ),
+    );
+    expect(read.counts.ambiguous).toBe(0);
+    expect(read.links.map(([, mark]) => mark)).toEqual(["2"]);
+  });
+});
 
 test("a publisher attribute named like the call mark links nothing", () => {
   const parsed = parseHarvardXml({
