@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * `case_law_decisions.content_changed_at`, introduced by migration
  * 20261117160000_case_law_content_changed_at: when the decision's content
@@ -18,8 +20,25 @@
 export const CONTENT_COMPARISON = {
   /** The value itself. */
   value: "value",
-  /** The stored size in bytes, read from the value's header. */
+  /**
+   * The full text's size in UTF-8 bytes wherever the text is stored: the
+   * column's value, or the inline text's stored size on a row written before
+   * the column. A reader measures it with {@link caseLawFulltextBytesSql}.
+   */
+  textSize: "textSize",
+  /**
+   * The value's stored size, read from its header (`pg_column_size`), so no
+   * update detoasts it. Clearing it under the same content hash, or at the
+   * settle that records a first hash, is a storage move and not a change.
+   */
   storedSize: "storedSize",
+  /**
+   * The content hash, which digests the content: a change or a clear is a
+   * content change, and so is a first hash on a row that held no full text.
+   * A first hash on a row whose text was inline records that same text's new
+   * place in object storage, so it is not.
+   */
+  contentHash: "contentHash",
 } as const;
 
 export type ContentComparison =
@@ -37,21 +56,23 @@ export type CaseLawContentColumn =
   | "court"
   | "decision_type"
   | "ecli"
-  | "fulltext"
-  | "metadata";
+  | "metadata"
+  | "decision_date"
+  | "source_document_id"
+  | "language"
+  | "fulltext_bytes"
+  | "sections"
+  | "document_ast"
+  | "content_hash";
 
 /**
  * The content columns of a decision, by PostgreSQL name, and how a change to
- * each is detected. Full text counts by its stored size: a reader measures its
- * size, never its text, and comparing sizes keeps an update from detoasting
- * the old text.
- *
- * One exception, owned by `case_law_payload_storage_move` (migration
- * 20261209050402_case_law_payload_storage_move): a trim or repack under the
- * same content hash clears full text or rewrites its object keys without
- * changing the content, so it does not move the stamp. A content hash that
- * changes or is cleared does: it digests the content. So does a first hash on
- * a row without full text, whose document went straight to object storage.
+ * each is detected. Full text counts by its size, `fulltext_bytes` (migration
+ * 20261209090000_case_law_fulltext_bytes): a reader measures its size, never
+ * its text, and the size stays the same when the text moves into object
+ * storage, so a settle, trim or repack does not move the stamp. Sections and
+ * AST count by stored size, the content hash by {@link CONTENT_COMPARISON}'s
+ * `contentHash` rule.
  */
 export const CASE_LAW_CONTENT_COLUMNS = {
   source_id: CONTENT_COMPARISON.value,
@@ -61,28 +82,53 @@ export const CASE_LAW_CONTENT_COLUMNS = {
   court: CONTENT_COMPARISON.value,
   decision_type: CONTENT_COMPARISON.value,
   ecli: CONTENT_COMPARISON.value,
-  fulltext: CONTENT_COMPARISON.storedSize,
   metadata: CONTENT_COMPARISON.value,
+  decision_date: CONTENT_COMPARISON.value,
+  source_document_id: CONTENT_COMPARISON.value,
+  language: CONTENT_COMPARISON.value,
+  fulltext_bytes: CONTENT_COMPARISON.textSize,
+  sections: CONTENT_COMPARISON.storedSize,
+  document_ast: CONTENT_COMPARISON.storedSize,
+  content_hash: CONTENT_COMPARISON.contentHash,
 } as const satisfies Record<CaseLawContentColumn, ContentComparison>;
 
+/**
+ * The full text's size as a reader measures it, for a decisions table
+ * aliased `alias`: NULL when the decision has no full text or its size is not
+ * known (text that left Postgres before `fulltext_bytes` existed).
+ */
+export const caseLawFulltextBytesSql = (alias: string): string =>
+  `coalesce(${alias}.fulltext_bytes, octet_length(${alias}.fulltext))`;
+
+/**
+ * A content column as the stamp compares it, for a decisions table aliased
+ * `alias`, so a consumer reads exactly what moves the stamp and nothing that
+ * does not. Sizes are read from the value's header; nothing is detoasted.
+ */
+export const caseLawContentColumnSql = (
+  column: CaseLawContentColumn,
+  alias: string,
+): string => {
+  const comparison: ContentComparison = CASE_LAW_CONTENT_COLUMNS[column];
+  switch (comparison) {
+    case CONTENT_COMPARISON.value:
+    case CONTENT_COMPARISON.contentHash:
+      return `${alias}.${column}`;
+    case CONTENT_COMPARISON.textSize:
+      return caseLawFulltextBytesSql(alias);
+    case CONTENT_COMPARISON.storedSize:
+      return `pg_column_size(${alias}.${column})`;
+    default: {
+      comparison satisfies never;
+      return panic(`Unhandled content comparison: ${String(comparison)}`);
+    }
+  }
+};
+
+/** The trigger that keeps `fulltext_bytes`; it fires before the stamp. */
+export const CASE_LAW_FULLTEXT_BYTES_TRIGGER =
+  "case_law_decisions_zx_fulltext_bytes";
 export const CASE_LAW_CONTENT_CHANGE_TRIGGER =
   "case_law_decisions_zy_content_changed_at";
 
 export const CASE_LAW_CONTENT_CHANGE_FUNCTION = "stamp_case_law_content_change";
-
-/**
- * Where the payload's content is identified once it lives in object storage.
- * The stamp reads it only to tell a storage move from a content change, so it
- * is not a content column a consumer measures.
- */
-export const CASE_LAW_CONTENT_HASH_COLUMN = "content_hash";
-
-/**
- * The structure a trim must keep or clear to count as a storage move. The
- * stamp checks them only for that, so they are not content columns a consumer
- * measures.
- */
-export const CASE_LAW_TRIM_KEPT_COLUMNS: readonly string[] = [
-  "sections",
-  "document_ast",
-];

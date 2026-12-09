@@ -64,6 +64,8 @@
     "function:public.decrement_case_law_statute_citation_count():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.delete_service_oauth_client_credential():EXECUTE:EFFECTIVE",
     "function:public.delete_service_oauth_client_credential():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+    "function:public.derive_case_law_fulltext_bytes():EXECUTE:EFFECTIVE",
+    "function:public.derive_case_law_fulltext_bytes():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.derive_case_law_parsed_input_state():EXECUTE:EFFECTIVE",
     "function:public.derive_case_law_parsed_input_state():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.derive_legislation_document_identity_mode():EXECUTE:EFFECTIVE",

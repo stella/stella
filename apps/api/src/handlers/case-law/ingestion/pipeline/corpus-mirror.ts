@@ -66,6 +66,8 @@ type SettleCaseLawCorpusMirrorTxOptions = {
   mode: CorpusStorageMode;
   /** Null when the payload carried no document and nothing was stored. */
   written: WriteCorpusResult | null;
+  /** The UTF-8 size of the full text `written` stores (`fulltextBytesOf`). */
+  fulltextBytes: number | null;
   tx: Transaction;
 };
 
@@ -85,6 +87,7 @@ export const settleCaseLawCorpusMirrorTx = async ({
   mode,
   tx,
   written,
+  fulltextBytes,
 }: SettleCaseLawCorpusMirrorTxOptions): Promise<boolean> => {
   // audit: skip — background corpus storage; derived state, not user actions
   const settled = await tx
@@ -99,6 +102,7 @@ export const settleCaseLawCorpusMirrorTx = async ({
       ...corpusMirrorColumns({
         status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
         written,
+        fulltextBytes,
       }),
     })
     .where(

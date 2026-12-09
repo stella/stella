@@ -112,6 +112,7 @@ import type {
 import {
   corpusMirrorColumns,
   corpusPayloadDisposition,
+  fulltextBytesOf,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
 import type {
@@ -1232,6 +1233,7 @@ const storeBackfilledDocumentOwned = async ({
       ...corpusMirrorColumns({
         status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
         written,
+        fulltextBytes: fulltextBytesOf(document.fulltext),
       }),
     });
     // audit: skip — queue backfill of public case-law text; no user action
@@ -1638,6 +1640,7 @@ const markDocumentUnavailableOwned = async ({
       ...corpusMirrorColumns({
         status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
         written: null,
+        fulltextBytes: fulltextBytesOf(""),
       }),
     });
     // audit: skip — queue backfill of public case-law text; no user action
