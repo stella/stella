@@ -2693,6 +2693,8 @@ const readHeldDocument = async ({
         and(
           eq(caseLawDecisions.id, row.id),
           timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updateToken),
+          // Read only while shown, not by the update time's precision alone.
+          decisionTextShownSql(caseLawDecisions),
         ),
       )
       .limit(1);

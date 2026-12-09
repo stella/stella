@@ -1220,6 +1220,57 @@ test("a held row's citations are derived again from its stored document, equal t
   expect(counts.getsInside).toBe(0);
 });
 
+test("a held row withdrawn as its write starts keeps its watermark and its derivations", async () => {
+  const fixture = await storeDecision();
+  const complete = parserReading(BOTH_REFERENCES, 5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await ageStoredCitations(fixture.id);
+  const watermark = async () =>
+    (
+      await db
+        .select({
+          order: caseLawDecisions.sourceObservationOrder,
+          hash: caseLawDecisions.sourceObservationHash,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, fixture.id))
+    ).at(0);
+  const before = await watermark();
+
+  // The mark lands as the kept observation's write starts, with the row's
+  // update time kept: neither the watermark nor a derivation reaches it.
+  let marks = 0;
+  const run = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                textWithdrawnAt: new Date("2026-01-01T00:00:00Z"),
+                updatedAt: sql`${caseLawDecisions.updatedAt}`,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: placeholderReading(complete), apply: true },
+  );
+  expect(marks).toBeGreaterThan(0);
+  expect(run.row.outcome).not.toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(run.report.keptObservation).toBe(0);
+  expect(await watermark()).toEqual(before);
+  expect(await storedCitationRows(fixture.id)).toEqual([]);
+});
+
 test("a row derived again from its stored document does not cite itself by the stored identity its reading lacks", async () => {
   const fixture = await storeDecision();
   const ecli = "ECLI:EU:C:2026:9";

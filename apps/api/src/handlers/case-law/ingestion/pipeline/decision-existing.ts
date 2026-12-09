@@ -45,6 +45,7 @@ import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-t
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
+import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
@@ -186,6 +187,19 @@ type WatermarkOptions = {
   observedAt: Date;
   observationOrder: bigint;
 };
+
+/**
+ * The row's withdrawal as the attempt read it. A mark written since then
+ * leaves a watermark unwritten; the attempt then reads the row again, and
+ * input rebuilt from stored bytes writes nothing onto a withdrawn row.
+ */
+const withdrawalAsRead = (existing: ExistingDecision) =>
+  existing.textWithdrawnToken === null
+    ? isNull(caseLawDecisions.textWithdrawnAt)
+    : timestampMatchesCasToken(
+        caseLawDecisions.textWithdrawnAt,
+        existing.textWithdrawnToken,
+      );
 
 /** Write an unread item's typed outcome under its metadata key. */
 const recordReadOutcome = (outcome: PlainTextMetadataValue) =>
@@ -365,6 +379,7 @@ const advancePartialObservationWatermarkTx = async (
           eq(caseLawDecisions.sourceId, sourceId),
           storedObservationPrecedes({ order: observationOrder }),
           isNull(caseLawDecisions.redactedAt),
+          withdrawalAsRead(existing),
           eq(
             caseLawDecisions.corpusMirrorStatus,
             CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -453,6 +468,7 @@ const advanceUnchangedObservationWatermark = async ({
             eq(caseLawDecisions.sourceId, sourceId),
             storedObservationPrecedes({ order: observationOrder }),
             isNull(caseLawDecisions.redactedAt),
+            withdrawalAsRead(existing),
             sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
             eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
             // The reference the skip compared, so a concurrent correction of
