@@ -345,26 +345,26 @@ test("a decision written owed after a completed pass is owed again", async () =>
   });
 });
 
-test("before a pass completes, completion reads no decision", async () => {
+test("before a pass completes, completion probes every owed decision", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
-    const reads: string[] = [];
+    const probes: string[] = [];
     const recording: Connection = {
       ...connection,
       query: async (query, params = []) => {
-        reads.push(query);
+        if (query.startsWith("SELECT 1 FROM public.case_law_decisions")) {
+          probes.push(query);
+        }
         return await connection.query(query, params);
       },
     };
-    // Owed decisions exist, but no pass has proven the repair yet, so the
-    // whole table is owed and only the checkpoint rows are read.
+    // Owed decisions exist and no watermark bounds the probe yet, so it
+    // reads them unbounded and finds the repair incomplete.
     expect((await backfill().readCompletion(recording)).type).toBe(
       "incomplete",
     );
-    expect(
-      reads.filter((query) => query.includes("case_law_decisions")),
-    ).toEqual([]);
-    expect(reads.length).toBeGreaterThan(0);
+    expect(probes).toHaveLength(1);
+    expect(probes.at(0)).not.toContain("content_changed_at");
   });
 });
 

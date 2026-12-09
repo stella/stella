@@ -68,12 +68,6 @@ export type OnlineRepairCompletion =
       cause?: unknown;
       reason: string;
       type: "incomplete";
-      /**
-       * The repair's rows were not read: it keeps no durable record of a
-       * finished pass yet, and only a pass proves it. Such a read never
-       * reports a regression.
-       */
-      rowsUnread?: true;
     }
   | {
       type: "pending";

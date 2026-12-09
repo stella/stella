@@ -3097,10 +3097,6 @@ describe("online migrations", () => {
         }),
         "tracked",
       ],
-      [
-        fixture({ ...rowsRemain, rowsUnread: true }, { type: "complete" }),
-        "tracked",
-      ],
       [fixture("timeout", { type: "complete" }), "tracked"],
       [fixture(rowsRemain, { type: "complete" }), undefined],
     ] as const) {

@@ -115,15 +115,14 @@ test.each([0, 3])(
   },
 );
 
-test.each([0, 1])(
-  "a watermarked repair never seen complete owes every row unread, with %i rows owed",
-  async (owed) => {
-    await reset(owed);
-    const connection = connectionOf(client);
-    // Only a pass proves it complete, so its table is not probed.
-    expect(await backfill(NORMAL).readCompletion(connection)).toMatchObject({
-      type: "incomplete",
-      rowsUnread: true,
-    });
-  },
-);
+test("a repair never started reads its owed rows", async () => {
+  await reset(0);
+  const connection = connectionOf(client);
+  expect(await backfill(NORMAL).readCompletion(connection)).toEqual({
+    type: "complete",
+  });
+  await reset(1);
+  expect(await backfill(NORMAL).readCompletion(connection)).toMatchObject({
+    type: "incomplete",
+  });
+});

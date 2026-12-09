@@ -1236,9 +1236,8 @@ const readCompletionWithin = async (
  * The regression a walk reads before repairing, if any: a finalized
  * migration-owned repair that an earlier migrate run read complete reads
  * incomplete from its rows. A durable `pending` checkpoint is a walk under
- * way; a repair with no record of a pass yet was not read from its rows; a
- * code-owned repair follows its source, which a deploy may widen. None of
- * them is a regression.
+ * way, and a code-owned repair follows its source, which a deploy may widen.
+ * Neither is a regression.
  */
 const regressionOf = (
   repair: OnlineRepair,
@@ -1247,7 +1246,6 @@ const regressionOf = (
 ): OnlineRepairLogRecord | undefined =>
   settled?.earlier.has(repair.name) !== true ||
   completion.type !== "incomplete" ||
-  completion.rowsUnread === true ||
   typeof repair.introducedBy !== "string" ||
   onlineStepLifecycle("repair", repair.name) !== ONLINE_LIFECYCLE.finalized
     ? undefined
