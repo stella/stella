@@ -176,7 +176,7 @@ describe("case-law source lock order", () => {
     await lockCaseLawRemovalSource({ tx, sourceId });
     expect(statements).toHaveLength(2);
     expect(statements.at(0)).toContain("FROM case_law_sources");
-    expect(statements.at(0)).toContain("FOR UPDATE");
+    expect(statements.at(0)).toContain("FOR NO KEY UPDATE");
 
     expect(
       await rejectionOf(
@@ -205,6 +205,18 @@ describe("case-law source lock order", () => {
     const fresh = transaction();
     await lockCaseLawRemovalSource({ tx: fresh.tx, sourceId });
     expect(fresh.statements).toHaveLength(1);
+  });
+
+  test("a key share, which a removal lock never waits on, may precede it", async () => {
+    const { tx, statements } = transaction();
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "key share",
+    });
+    await lockCaseLawRemovalSource({ tx, sourceId });
+    expect(statements).toHaveLength(1);
+    expect(statements.at(0)).toContain("FOR NO KEY UPDATE");
   });
 
   test("an exclusive source keeps its strength when shared again", async () => {

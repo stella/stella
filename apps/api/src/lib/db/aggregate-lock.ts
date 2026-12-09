@@ -4522,9 +4522,12 @@ export const claimCaseLawSourceRow = async ({
 
 /**
  * Removal discovery and completion serialize their ledger and checkpoint on
- * their sources, exclusively. Taken before any decision row the transaction
- * locks, and never after a share lock on the same source: either would let
- * this wait form a cycle with a projection writer or another removal.
+ * their sources, exclusively of each other, of share holders and of lease
+ * owners, but not of key-share holders (bootstrap pages, proceeding writers,
+ * references being inserted), so FOR NO KEY UPDATE. Taken in id order before
+ * any decision row the transaction locks, and never after a share lock on
+ * the same source: either would let this wait form a cycle with a projection
+ * writer or another removal.
  */
 export const lockCaseLawRemovalSources = async ({
   tx,
@@ -4534,8 +4537,13 @@ export const lockCaseLawRemovalSources = async ({
   sourceIds: readonly SafeId<"caseLawSource">[];
 }): Promise<void> => {
   const state = caseLawSourceLockState(tx);
+  const heldRank = (sourceId: SafeId<"caseLawSource">) => {
+    const held = state.sources.get(sourceId);
+    return held === undefined ? -1 : CASE_LAW_SOURCE_LOCK_RANK[held];
+  };
   const wanted = sortedCaseLawSourceIds(sourceIds).filter(
-    (sourceId) => state.sources.get(sourceId) !== "update",
+    (sourceId) =>
+      heldRank(sourceId) < CASE_LAW_SOURCE_LOCK_RANK["no key update"],
   );
   if (wanted.length === 0) {
     return;
@@ -4543,7 +4551,13 @@ export const lockCaseLawRemovalSources = async ({
   if (state.decisionRowsHeld) {
     panic("Lock a removal's sources before its decision rows");
   }
-  if (wanted.some((sourceId) => state.sources.has(sourceId))) {
+  // A key share never conflicts with this lock; a share does, so two
+  // transactions that both share the source would wait on each other.
+  if (
+    wanted.some(
+      (sourceId) => heldRank(sourceId) === CASE_LAW_SOURCE_LOCK_RANK.share,
+    )
+  ) {
     panic("A shared case-law source cannot be upgraded to a removal lock");
   }
   await tx.execute(sql`
@@ -4553,9 +4567,9 @@ export const lockCaseLawRemovalSources = async ({
       sql`, `,
     )})
     ORDER BY id
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `);
-  recordCaseLawSourceLocks(tx, wanted, "update");
+  recordCaseLawSourceLocks(tx, wanted, "no key update");
 };
 
 /** One removal source; see `lockCaseLawRemovalSources`. */
@@ -4624,6 +4638,11 @@ export const lockCaseLawReplaySource = async ({
     .select({ id: caseLawSources.id })
     .from(caseLawSources)
     .where(where)
+    // SAFETY: a predicate may match several sources, which are locked in id
+    // order like every other multi-source lock; the sources are a registry of
+    // publishers, and the caller needs every matching row held.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- id order is the lock order across sources, and every match must be held; see SAFETY above
+    .orderBy(asc(caseLawSources.id))
     .for("update");
   recordCaseLawSourceLocks(
     tx,
