@@ -7,6 +7,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   installTestFetch,
+  installTestRefusal,
   withTestFetch,
   withTestFetchInterceptor,
 } from "./test-fetch";
@@ -177,4 +178,38 @@ test("fetch interception restores the property descriptor after success and reje
   expect(Object.getOwnPropertyDescriptor(globalThis, "fetch")).toEqual(
     descriptor,
   );
+});
+
+test("a refusal fault answers its requests without reaching the service", async () => {
+  const reached: string[] = [];
+  const service = installTestFetch(
+    asFetchMock(async (input) => {
+      reached.push(String(input));
+      return new Response("served");
+    }),
+  );
+  try {
+    const fault = installTestRefusal({
+      refuses: ({ url, body }) =>
+        url.pathname === "/ingest" && body.includes("stray"),
+      answer: () => new Response("refused", { status: 503 }),
+    });
+    try {
+      const refused = await fetch("http://engine.test/ingest", {
+        method: "POST",
+        body: "stray",
+      });
+      expect([refused.status, await refused.text()]).toEqual([503, "refused"]);
+      const passed = await fetch("http://engine.test/ingest", {
+        method: "POST",
+        body: "kept",
+      });
+      expect(await passed.text()).toBe("served");
+    } finally {
+      fault.restore();
+    }
+  } finally {
+    service.restore();
+  }
+  expect(reached).toEqual(["http://engine.test/ingest"]);
 });

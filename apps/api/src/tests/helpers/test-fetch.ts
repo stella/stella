@@ -30,6 +30,37 @@ export const installTestFetch = (replacement: typeof fetch) => {
   };
 };
 
+/**
+ * A refusal fault: requests `refuses` matches are answered by `answer` at
+ * once, and every other request passes through. Neither callback is handed
+ * the real fetch, so a refused request's answer can never wait on the
+ * service behind it: a client that reads a refusal by how fast it came back
+ * then reads the same outcome on every runner. Persist anything the refusal
+ * must find in place before installing the fault.
+ */
+export const installTestRefusal = ({
+  refuses,
+  answer,
+}: {
+  refuses: (request: { url: URL; body: string }) => boolean;
+  answer: () => Response;
+}) => {
+  const passThrough = currentFetchReplacement();
+  const fault = async (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ): Promise<Response> => {
+    const url = new URL(
+      typeof input === "string" || input instanceof URL ? input : input.url,
+    );
+    const body = typeof init?.body === "string" ? init.body : "";
+    return refuses({ url, body }) ? answer() : await passThrough(input, init);
+  };
+  return installTestFetch(
+    Object.assign(fault, { preconnect: passThrough.preconnect }),
+  );
+};
+
 type FetchInstallation = ReturnType<typeof installTestFetch>;
 type FetchSuite = { replacement?: typeof fetch };
 
