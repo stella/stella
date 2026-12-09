@@ -9,7 +9,7 @@ import type {
   TokenHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { createSafeTokenHandler } from "@/api/lib/api-handlers";
-import { defaultVarcharSchema } from "@/api/lib/custom-schema";
+import { legalReferenceParam } from "@/api/lib/legal-search/work-identifier-param";
 
 import { resolveLawCitation } from "./law";
 import type {
@@ -31,9 +31,10 @@ const lawConfig = {
   ...legalResolveBaseConfig,
   contract: "patch",
   query: v.object({
-    citation: v.optional(v.pipe(v.string(), v.maxLength(512))),
+    citation: v.optional(legalReferenceParam),
     collection: v.optional(v.pipe(v.string(), v.maxLength(32))),
-    year: v.optional(defaultVarcharSchema),
+    /** Read as a whole decimal year; the act number's own bound holds it. */
+    year: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(16))),
     number: v.optional(v.pipe(v.string(), v.maxLength(16))),
     section: v.optional(v.pipe(v.string(), v.maxLength(32))),
     asOf: v.optional(apiDateSchema),

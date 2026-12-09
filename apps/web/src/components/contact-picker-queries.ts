@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import type { ContactType } from "@stll/api-contract";
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 
 import { api } from "@/lib/api";
 import { contactsKeys } from "@/lib/contacts/queries";
@@ -48,7 +49,10 @@ export const contactPickerSearchOptions = ({
       queryKey: contactPickerKeys.search({ organizationId, q, type }),
       queryFn: async ({ signal }) => {
         const response = await api.contacts.search.get({
-          query: { q, ...(type !== undefined && { type }) },
+          query: {
+            q: clampSearchQueryParam(q),
+            ...(type !== undefined && { type }),
+          },
           fetch: { signal },
         });
 

@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { BROWSER_CONTROL_LIMITS } from "@stll/api-contract/browser-control";
-import { browserSiteGrantOrigin } from "@stll/api-contract/browser-site-grants";
+import {
+  BROWSER_SITE_GRANT_ORIGIN_CHARS,
+  browserSiteGrantOrigin,
+} from "@stll/api-contract/browser-site-grants";
 import { BROWSER_SITE_NOTE_REFUSAL_CODE } from "@stll/api-contract/browser-site-notes";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -11,6 +13,12 @@ import { deleteBrowserSiteNotesForSiteOnTx } from "@/api/lib/chat/browser-site-n
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
+/**
+ * An HTTPS origin as `URL.origin` writes it: ASCII, the host in punycode.
+ * `browserSiteGrantOrigin` then reads it as the site it names.
+ */
+const HTTPS_ORIGIN_TEXT = /^https:\/\/[\x21-\x7E]+$/u;
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -18,11 +26,11 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   query: v.object({
-    /** The website's origin, or any page on it. */
+    /** The website's HTTPS origin, as the notes list names it. */
     url: v.pipe(
       v.string(),
-      v.minLength(1),
-      v.maxLength(BROWSER_CONTROL_LIMITS.urlChars),
+      v.maxLength(BROWSER_SITE_GRANT_ORIGIN_CHARS),
+      v.regex(HTTPS_ORIGIN_TEXT),
     ),
   }),
   aggregateMutation: {

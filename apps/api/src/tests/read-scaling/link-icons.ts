@@ -78,7 +78,7 @@ export const exactIconScalingScenario = {
       return await runWithMeasuredQueryCounter(async (counter) => {
         const response = await handler.handler(
           asTestRaw<Parameters<typeof handler.handler>[0]>({
-            query: { url: first },
+            body: { url: first },
             route: "/v1/chat/link-icons/exact" satisfies ApiRoutePath,
             user: { id: mintAuthProviderId<"user">() },
             memberRole: sessionMemberRole("owner"),

@@ -50,6 +50,15 @@ export const REPLAY_CAPABLE_ROUTES = [
     method: "POST",
     path: "/v1/work-obligations/:workspaceId/:entityId/acknowledge",
   },
+  { method: "POST", path: "/v1/workspaces/:workspaceId/deadlines" },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/deadlines/:deadlineId/confirmations",
+  },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/deadlines/:deadlineId/dismissals",
+  },
   {
     method: "POST",
     path: "/v1/workspaces/:workspaceId/recording-transcriptions/runs",

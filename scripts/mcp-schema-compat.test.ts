@@ -591,3 +591,42 @@ describe("agent input normalization compatibility", () => {
     }
   });
 });
+
+describe("opaque cursor bounds", () => {
+  const marker = "x-stella-opaque-cursor";
+  const previous = { type: "string", maxLength: 1000 };
+
+  test("a marked string cursor's shorter bound is its own rule", () => {
+    expect(
+      schemaBreaks("input", previous, {
+        type: "string",
+        maxLength: 512,
+        [marker]: true,
+      }),
+    ).toEqual([{ path: "/maxLength", rule: "input-opaque-cursor-shortened" }]);
+  });
+
+  test("a marker on a union never reaches its string branch", () => {
+    const branched = schemaBreaks("input", previous, {
+      [marker]: true,
+      anyOf: [{ type: "string", maxLength: 512 }, numberSchema],
+    });
+    expect(branched.map(({ rule }) => rule)).toContain(
+      "input-constraint-tightened",
+    );
+    expect(branched.map(({ rule }) => rule)).not.toContain(
+      "input-opaque-cursor-shortened",
+    );
+    const nullable = schemaBreaks(
+      "input",
+      { anyOf: [previous, { type: "null" }] },
+      { type: ["string", "null"], maxLength: 512, [marker]: true },
+    );
+    expect(nullable.map(({ rule }) => rule)).toContain(
+      "input-constraint-tightened",
+    );
+    expect(nullable.map(({ rule }) => rule)).not.toContain(
+      "input-opaque-cursor-shortened",
+    );
+  });
+});

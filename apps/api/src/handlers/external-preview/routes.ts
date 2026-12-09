@@ -5,8 +5,8 @@ import { routes } from "@/api/http/route";
 
 export const externalPreviewRoute = routes(
   {
-    "/": { GET: previewExternalSource },
-    "/file": { GET: previewExternalFile },
+    "/": { POST: previewExternalSource },
+    "/file": { POST: previewExternalFile },
   },
   { prefix: "/external-preview" },
 );

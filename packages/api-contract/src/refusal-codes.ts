@@ -86,6 +86,7 @@ import type {
 } from "./legal-holds";
 import type { MatterDocumentAnnotationRefusal } from "./legal-reader-annotations";
 import type { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
+import type { MATTER_DEADLINE_REFUSAL_CODE } from "./matter-deadlines";
 import type {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE,
@@ -175,6 +176,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
+  | ValueOf<typeof MATTER_DEADLINE_REFUSAL_CODE>
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>
   | ValueOf<typeof SKILL_FROM_CHAT_REFUSAL_CODE>
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>

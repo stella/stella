@@ -106,6 +106,7 @@
         "@stll/conditions": "workspace:*",
         "@stll/country-codes": "workspace:*",
         "@stll/db-load-gate": "workspace:*",
+        "@stll/deadlines": "workspace:*",
         "@stll/decision-reader": "workspace:*",
         "@stll/docx-authoring": "workspace:*",
         "@stll/docx-core": "catalog:",
@@ -1083,7 +1084,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.35",
+      "version": "0.6.36",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1132,7 +1133,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "8.17.0",
+      "version": "8.17.1",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -1967,7 +1968,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.108.1",
+      "version": "0.109.0",
       "dependencies": {
         "better-result": "catalog:",
         "class-variance-authority": "^0.7.1",
@@ -2071,7 +2072,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.4",
+      "version": "0.27.5",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",

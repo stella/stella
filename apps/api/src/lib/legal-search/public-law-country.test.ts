@@ -129,7 +129,12 @@ describe("typed public country unavailability through the request lifecycle", ()
     async (country) => {
       await using server = servePublicLaw();
       const response = await server.fetch(
-        `http://localhost/v1/law/statutes/search?country=${country}&query=synthetic`,
+        "http://localhost/v1/law/statutes/search",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ country, query: "synthetic" }),
+        },
       );
 
       expect(response.status).toBe(PUBLIC_COUNTRY_UNAVAILABLE_STATUS);
