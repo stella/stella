@@ -8,10 +8,10 @@
  * children, each mapped from Graph's `@odata.nextLink` pagination into a
  * cursor page.
  *
- * There is no write path here. A conditional item read serves the
- * background check of synced links.
+ * A conditional item read serves the background check of synced links.
+ * Writes live in `sync/graph-write-client.ts`.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -385,6 +385,39 @@ const sendGraphGet = async ({
   });
 };
 
+type GraphPost = {
+  accessToken: AccessToken;
+  path: string;
+  headers: Record<string, string>;
+  json: unknown;
+};
+
+/** One delegated Graph POST with a JSON body; the caller reads the answer. */
+export const sendGraphPost = async ({
+  accessToken,
+  path,
+  headers,
+  json,
+}: GraphPost): Promise<Result<Response, HandlerError<502>>> => {
+  const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
+  return await Result.tryPromise({
+    try: async () =>
+      await fetchWithTimeout(url, {
+        method: "POST",
+        headers: {
+          ...headers,
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(json),
+        redirect: "error",
+        timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
+      }),
+    catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
+  });
+};
+
 /** One delegated Graph GET whose JSON body the caller validates. */
 const getGraphJson = async ({
   accessToken,
@@ -716,8 +749,14 @@ const parseDriveFile = (
   });
 };
 
-const driveItemPathOf = ({ driveId, itemId }: DriveItemRequest): string =>
-  `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`;
+/** Path of one drive item below the Graph base URL. */
+export const driveItemPathOf = ({
+  driveId,
+  itemId,
+}: {
+  driveId: string;
+  itemId: string;
+}): string => `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`;
 
 /**
  * Graph failures that end a batch of item reads rather than one item: a
@@ -806,16 +845,54 @@ const GRAPH_DOWNLOAD_TIMEOUT_MS = 30_000;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
- * Hosts Microsoft serves pre-authenticated drive downloads from: SharePoint
- * and OneDrive for work or school, and personal OneDrive.
+ * Hosts Microsoft serves pre-authenticated drive downloads and upload
+ * sessions from: SharePoint and OneDrive for work or school, and personal
+ * OneDrive.
  */
-const DOWNLOAD_HOST_SUFFIXES = [".sharepoint.com", ".1drv.com"] as const;
+const FILE_HOST_SUFFIXES = [".sharepoint.com", ".1drv.com"] as const;
 
-/** A Graph download link this client follows: HTTPS on a Microsoft file host. */
-const isSharepointDownloadUrl = (url: URL): boolean =>
+/**
+ * A pre-authenticated Graph link this API follows, a download redirect or an
+ * upload session: HTTPS on a Microsoft file host.
+ */
+export const isSharepointFileHostUrl = (url: URL): boolean =>
   url.protocol === "https:" &&
   url.port === "" &&
-  DOWNLOAD_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
+  FILE_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
+
+type FileHostRequest = {
+  method: "GET" | "PUT";
+  headers?: Record<string, string>;
+  body?: Uint8Array;
+  signal?: AbortSignal | undefined;
+  timeoutMs: number;
+};
+
+/**
+ * One request to a pre-authenticated link Graph handed out. The link carries
+ * the grant, so the bearer token is never sent; redirects are refused. A
+ * failure to reach the host comes back as its cause.
+ */
+export const fetchSharepointFileHost = async (
+  url: URL,
+  { timeoutMs, ...init }: FileHostRequest,
+): Promise<Result<Response, unknown>> => {
+  if (!isSharepointFileHostUrl(url)) {
+    return panic(
+      "A pre-authenticated SharePoint link must be HTTPS on a Microsoft file host",
+    );
+  }
+  return await Result.tryPromise({
+    try: async () =>
+      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- checked above to be HTTPS on a Microsoft file host; pre-authenticated, so sent without credentials, redirects refused
+      await fetchWithTimeout(url, {
+        ...init,
+        redirect: "error",
+        timeout: { type: "headers", ms: timeoutMs },
+      }),
+    catch: (cause) => cause,
+  });
+};
 
 type DownloadRequest = DriveItemRequest & {
   /** The largest file accepted; a longer body fails rather than truncates. */
@@ -860,22 +937,20 @@ export const downloadSharepointFile = async ({
   if (REDIRECT_STATUSES.has(response.status)) {
     await Promise.allSettled([response.body?.cancel()]);
     const location = URL.parse(response.headers.get("location") ?? "");
-    if (location === null || !isSharepointDownloadUrl(location)) {
+    if (location === null || !isSharepointFileHostUrl(location)) {
       return Result.err(
         upstreamError("Microsoft Graph returned an unusable download link"),
       );
     }
-    const downloaded = await Result.tryPromise({
-      try: async () =>
-        // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- Microsoft Graph's own /content redirect, checked above to be HTTPS on a Microsoft file host; sent without credentials, redirects refused
-        await fetchWithTimeout(location, {
-          redirect: "error",
-          signal,
-          timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
-        }),
-      catch: (cause) =>
-        upstreamError("Failed to download the SharePoint file", cause),
-    });
+    const downloaded = (
+      await fetchSharepointFileHost(location, {
+        method: "GET",
+        signal,
+        timeoutMs: GRAPH_DOWNLOAD_TIMEOUT_MS,
+      })
+    ).mapError((cause) =>
+      upstreamError("Failed to download the SharePoint file", cause),
+    );
     if (Result.isError(downloaded)) {
       return downloaded;
     }

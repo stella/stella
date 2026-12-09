@@ -348,8 +348,9 @@ export const measureSharepointSyncPollHistory = async (
         }),
     );
     const checks = graph.requests.filter(
-      ({ kind, ifNoneMatch }) =>
-        kind === FAKE_GRAPH_REQUEST.item && ifNoneMatch !== null,
+      (request) =>
+        request.kind === FAKE_GRAPH_REQUEST.item &&
+        request.ifNoneMatch !== null,
     ).length;
     const downloads = graph.requests.filter(
       ({ kind }) => kind === FAKE_GRAPH_REQUEST.content,
