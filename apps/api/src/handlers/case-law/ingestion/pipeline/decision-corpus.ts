@@ -9,7 +9,10 @@ import {
 import { settleCaseLawCorpusMirrorTx } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { withSourceRawRetry } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { recordParsedGenerationTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
-import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import type {
+  DecisionRowWrite,
+  StagedCorpusClaim,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_STATUS,
@@ -18,7 +21,10 @@ import {
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { pgPayloadCarriesDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
-import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  enqueueCaseLawCorpusUploadIntentCleanups,
+  settleReservedCaseLawCorpusUpload,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
@@ -26,6 +32,80 @@ import {
   fulltextBytesOf,
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
+
+/**
+ * Stage a new decision's payloads before its row, where the batch offers a
+ * stage and the row would otherwise be written pending: a fresh observation
+ * with a document, mirrored to the corpus. Undefined otherwise, or when the
+ * stage could not make the payloads durable; the row is then written as
+ * before.
+ */
+export const stageCorpusBeforeRow = async ({
+  corpusBatch,
+  corpus,
+  decisionId,
+  existing,
+  inputProvenance,
+  plan: { corpusPlan, corpusPayload, mirrorCarriesDocument },
+}: Pick<
+  DecisionRowWrite,
+  "decisionId" | "existing" | "inputProvenance" | "plan"
+> & {
+  corpusBatch: CorpusPackBatch | undefined;
+  corpus: CaseLawCorpusDependencies;
+}): Promise<StagedCorpusClaim | undefined> => {
+  const stage = corpusBatch?.stageBeforeRow;
+  if (stage === undefined) {
+    return undefined;
+  }
+  const stages =
+    existing === undefined &&
+    inputProvenance.type === "observation" &&
+    mirrorCarriesDocument &&
+    (corpusPlan.type === "object-storage" ||
+      corpusPlan.type === "postgres-mirrored");
+  // A decision with nothing to stage still tells the stage it passed, so
+  // the pack its batch-mates are waiting in does not wait for it.
+  const staged = await stage(
+    stages
+      ? {
+          decisionId,
+          jurisdiction: corpusPayload.jurisdiction,
+          payload: corpusPayload,
+        }
+      : null,
+  );
+  return staged === null
+    ? undefined
+    : {
+        staged,
+        mode: corpus.mode,
+        settledAtInsert: false,
+        projectedAtInsert: false,
+      };
+};
+
+/**
+ * Hand a staged reservation the row did not claim to cleanup: its pack
+ * landed, and nothing will point at this decision's share of it. A failure
+ * here is left to the lease, whose expiry makes the cleanup worker take it.
+ */
+export const releaseUnclaimedCorpusStage = async (
+  scopedDb: ScopedDb,
+  claim: StagedCorpusClaim | undefined,
+): Promise<void> => {
+  if (claim === undefined || claim.settledAtInsert) {
+    return;
+  }
+  await Result.tryPromise({
+    try: async () =>
+      await enqueueCaseLawCorpusUploadIntentCleanups({
+        intentIds: [claim.staged.intentId],
+        scopedDb,
+      }),
+    catch: (cause) => cause,
+  });
+};
 
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;
@@ -60,8 +140,9 @@ export const enqueueCorpusMirror = async ({
   } = write;
   signal?.throwIfAborted();
   if (
-    corpusPlan.type === "postgres-mirrored" ||
-    corpusPlan.type === "object-storage"
+    write.stagedCorpus?.settledAtInsert !== true &&
+    (corpusPlan.type === "postgres-mirrored" ||
+      corpusPlan.type === "object-storage")
   ) {
     // The sourceHash this call just persisted: corpus-key and retry
     // updates only apply while the row still carries it. The upload helper

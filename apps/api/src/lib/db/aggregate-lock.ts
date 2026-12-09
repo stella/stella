@@ -38,6 +38,7 @@ import type {
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
 import type {
+  caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawFailureEvidenceRetryRecords,
   caseLawHeldDecisionAttachments,
@@ -49,6 +50,7 @@ import type {
 import {
   billingArrangements,
   billingCodes,
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawDecisionIdentifiers,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
@@ -3047,6 +3049,73 @@ export const lockCaseLawDecisionRows = async ({
   // A removal source asked for after this would invert the source order.
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
+
+/**
+ * The decisions among these whose rows exist, share-locked in id order. A
+ * staged upload reserves only for decisions with no row yet: nothing stored
+ * can have been redacted, and a decision whose row does exist is left to the
+ * path that fences that row against redaction.
+ */
+export const shareExistingCaseLawDecisions = async ({
+  tx,
+  decisions,
+  decisionIds,
+}: {
+  tx: Pick<Transaction, "select">;
+  /** The decision table, passed in like the other case-law tables locked here. */
+  decisions: typeof caseLawDecisions;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}): Promise<Set<SafeId<"caseLawDecision">>> =>
+  new Set(
+    (
+      await tx
+        .select({ id: decisions.id })
+        .from(decisions)
+        .where(inArray(decisions.id, [...decisionIds]))
+        .orderBy(asc(decisions.id))
+        // SAFETY: at most one row per id asked for, and the caller asks for one pack's decisions.
+        .limit(decisionIds.length)
+        .for("share")
+    ).map(({ id }) => id),
+  );
+
+/**
+ * Lock a staged upload reservation for the insert that claims it, while it is
+ * still active and names exactly these addresses. The cleanup worker claims
+ * with `SKIP LOCKED`, so it cannot reclaim the pack before that insert
+ * commits; false when the reservation already lapsed to cleanup.
+ */
+export const lockActiveCaseLawCorpusUploadIntent = async ({
+  tx,
+  intents,
+  intentId,
+  decisionId,
+  keys,
+}: {
+  tx: Pick<Transaction, "select">;
+  /** The reservation table, passed in like the other case-law tables locked here. */
+  intents: typeof caseLawCorpusUploadIntents;
+  intentId: SafeId<"caseLawCorpusUploadIntent">;
+  decisionId: SafeId<"caseLawDecision">;
+  keys: { textKey: string; sectionsKey: string; astKey: string };
+}): Promise<boolean> =>
+  (
+    await tx
+      .select({ id: intents.id })
+      .from(intents)
+      .where(
+        and(
+          eq(intents.id, intentId),
+          eq(intents.decisionId, decisionId),
+          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+          eq(intents.textS3Key, keys.textKey),
+          eq(intents.normalizedS3Key, keys.sectionsKey),
+          eq(intents.astS3Key, keys.astKey),
+        ),
+      )
+      .for("update")
+      .limit(1)
+  ).length > 0;
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a

@@ -18,6 +18,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
+  lockActiveCaseLawCorpusUploadIntent,
+  shareExistingCaseLawDecisions,
+} from "@/api/lib/db/aggregate-lock";
+import {
   type ActiveCorpusProjectionSourceLock,
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
@@ -403,6 +407,138 @@ export const reserveCaseLawCorpusUploadIntents = async ({
       }),
     catch: (cause) => cause,
   });
+};
+
+/**
+ * Reserve the addresses of decisions whose rows do not exist yet, before
+ * their pack is transferred and before their rows are inserted.
+ *
+ * There is no row to fence against redaction: a decision nothing has stored
+ * cannot have been redacted, and once its row commits the reservation is
+ * gone in the same commit (`claimStagedCaseLawCorpusUploadTx`). A decision
+ * whose row turns out to exist after all is left unreserved here, so it takes
+ * the path that fences an existing row. So is one another writer holds a
+ * reservation for: the caller writes it the way it would have without this
+ * stage.
+ */
+export const reserveNewCaseLawCorpusUploadIntents = async ({
+  reservations,
+  scopedDb,
+}: ReserveCaseLawCorpusUploadIntentsOptions): Promise<
+  Map<SafeId<"caseLawDecision">, SafeId<"caseLawCorpusUploadIntent">>
+> => {
+  const reserved = new Map<
+    SafeId<"caseLawDecision">,
+    SafeId<"caseLawCorpusUploadIntent">
+  >();
+  if (reservations.length === 0) {
+    return reserved;
+  }
+  const byDecision = new Map(
+    reservations.map((reservation) => [reservation.decisionId, reservation]),
+  );
+  const decisionIds = [...byDecision.keys()].toSorted((left, right) =>
+    left < right ? -1 : 1,
+  );
+  return await scopedDb(async (tx) => {
+    const stored = await shareExistingCaseLawDecisions({
+      tx,
+      decisions: caseLawDecisions,
+      decisionIds,
+    });
+    const fresh = decisionIds.filter((decisionId) => !stored.has(decisionId));
+    if (fresh.length === 0) {
+      return reserved;
+    }
+    const leaseExpiresAt = leaseExpiry();
+    // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
+    const inserted = await tx
+      .insert(caseLawCorpusUploadIntents)
+      .values(
+        fresh.map((decisionId) =>
+          intentValues(
+            byDecision.get(decisionId) ?? panic("Reservation lost"),
+            createSafeId<"caseLawCorpusUploadIntent">(),
+            leaseExpiresAt,
+          ),
+        ),
+      )
+      .onConflictDoNothing()
+      .returning({
+        id: caseLawCorpusUploadIntents.id,
+        decisionId: caseLawCorpusUploadIntents.decisionId,
+      });
+    for (const { id, decisionId } of inserted) {
+      reserved.set(decisionId, id);
+    }
+    return reserved;
+  });
+};
+
+/**
+ * Take a staged reservation for the row insert that commits it: the intent
+ * must still be active and name exactly these addresses. Locked here, so the
+ * cleanup worker (which claims with `SKIP LOCKED`) cannot reclaim the pack
+ * between this check and the commit that deletes the intent and records the
+ * pack references. False when the reservation lapsed to cleanup: the caller
+ * then writes the row the way it would have without the stage.
+ */
+export const claimStagedCaseLawCorpusUploadTx = async (
+  tx: Transaction,
+  {
+    decisionId,
+    intentId,
+    written,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    intentId: SafeId<"caseLawCorpusUploadIntent">;
+    written: WriteCorpusResult;
+  },
+): Promise<boolean> =>
+  await lockActiveCaseLawCorpusUploadIntent({
+    tx,
+    intents: caseLawCorpusUploadIntents,
+    intentId,
+    decisionId,
+    keys: written,
+  });
+
+/**
+ * Finish a claimed staged reservation in the transaction that inserted its
+ * row: the row now points at the payloads, so the pack references take over
+ * from the reservation in the same commit.
+ */
+export const settleClaimedCaseLawCorpusUploadTx = async (
+  tx: Transaction,
+  {
+    decisionId,
+    intentId,
+    written,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    intentId: SafeId<"caseLawCorpusUploadIntent">;
+    written: WriteCorpusResult;
+  },
+): Promise<void> => {
+  await recordCorpusPackRefsTx(tx, decisionId, written);
+  // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
+  const removed = (
+    await tx
+      .delete(caseLawCorpusUploadIntents)
+      .where(
+        and(
+          eq(caseLawCorpusUploadIntents.id, intentId),
+          eq(
+            caseLawCorpusUploadIntents.status,
+            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+          ),
+        ),
+      )
+      .returning({ id: caseLawCorpusUploadIntents.id })
+  ).at(0);
+  if (!removed) {
+    panic("Claimed corpus upload intent disappeared before its row committed");
+  }
 };
 
 /**

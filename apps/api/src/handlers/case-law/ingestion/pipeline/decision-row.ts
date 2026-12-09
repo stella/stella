@@ -11,6 +11,7 @@ import {
 } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -31,11 +32,15 @@ import {
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   announceDecisionIdentifiers,
+  parsedGenerationProofColumns,
   reconcileStableProjection,
   recordParsedGenerationTx,
   writeDecisionJudges,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
-import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import type {
+  DecisionRowWrite,
+  StagedCorpusClaim,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
@@ -54,6 +59,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import {
   detachSupplementsLeftOut,
   lockSupplementTarget,
@@ -72,17 +78,112 @@ import {
 } from "@/api/lib/case-law/fallback-decision-identity";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
+import {
+  claimStagedCaseLawCorpusUploadTx,
+  settleClaimedCaseLawCorpusUploadTx,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  corpusMirrorColumns,
+  corpusPayloadDisposition,
+  TRIMMED_CORPUS_PAYLOAD_COLUMNS,
+} from "@/api/lib/legal-search/corpus-storage";
 import { markListingOnly } from "@/api/lib/legal-search/ingestion-normalization";
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
-/** The row a decision nothing stored yet is inserted as. */
-const insertedRowValues = (
-  {
+/**
+ * The columns of a row inserted already settled: the pointers to its staged
+ * payloads, the payload columns as the storage mode leaves them once those
+ * payloads are durable, the parse proof, and the projection epoch the
+ * reconciliation in the same transaction gives a new subject. Written once
+ * here, so the row never takes a second version to say any of them.
+ *
+ * Only a `StagedCorpusWrite` produces these columns, and only the
+ * batch's stage, after its pack landed under a reservation, makes one.
+ */
+const settledInsertColumns = (
+  write: DecisionRowWrite,
+  { staged, mode, projectedAtInsert }: StagedCorpusClaim,
+) => ({
+  ...(corpusPayloadDisposition({ mode, written: staged.written }) === "trim"
+    ? TRIMMED_CORPUS_PAYLOAD_COLUMNS
+    : {}),
+  ...corpusMirrorColumns({
+    status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+    written: staged.written,
+  }),
+  ...parsedGenerationProofColumns(write),
+  // A new subject's first reconciliation moves it from 0 to 1
+  // (`reconcileProjectionPlan`); starting there leaves that reconciliation
+  // nothing to write back to the row.
+  ...(projectedAtInsert ? { projectionEpoch: 1n } : {}),
+});
+
+/**
+ * Claim this insert's staged reservation while it is still active, so the
+ * row is inserted settled (`insertedRowValues` reads the claim). A
+ * reservation that lapsed to cleanup leaves the claim unset, and the row is
+ * then inserted pending with its payload, as without the stage.
+ */
+const claimStagedCorpusTx = async (
+  tx: Transaction,
+  write: DecisionRowWrite,
+  projectionLock: ActiveCorpusProjectionSourceLock | null,
+): Promise<void> => {
+  const claim = write.stagedCorpus;
+  if (claim === undefined) {
+    return;
+  }
+  claim.settledAtInsert = await claimStagedCaseLawCorpusUploadTx(tx, {
+    decisionId: write.decisionId,
+    intentId: claim.staged.intentId,
+    written: claim.staged.written,
+  });
+  claim.projectedAtInsert = claim.settledAtInsert && projectionLock !== null;
+};
+
+/** Only an insert claims a staged payload, and only in the attempt it runs in. */
+const unclaimStagedCorpus = (write: DecisionRowWrite): void => {
+  if (write.stagedCorpus !== undefined) {
+    write.stagedCorpus.settledAtInsert = false;
+    write.stagedCorpus.projectedAtInsert = false;
+  }
+};
+
+/**
+ * Insert a new decision's row: settled, when its staged payload is still
+ * reserved for it, the reservation then giving way to the row's pack
+ * references in the same commit; pending with its payload otherwise.
+ */
+const insertNewDecisionRowTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  write: DecisionRowWrite,
+  slugLadder: DecisionSlugLadder,
+  projectionLock: ActiveCorpusProjectionSourceLock | null,
+): Promise<SafeId<"caseLawDecision">> => {
+  await claimStagedCorpusTx(tx, write, projectionLock);
+  const insertedId = await insertDecisionRowTx(tx, write, slugLadder);
+  const claim = write.stagedCorpus;
+  if (claim?.settledAtInsert === true) {
+    await settleClaimedCaseLawCorpusUploadTx(tx, {
+      decisionId: insertedId,
+      intentId: claim.staged.intentId,
+      written: claim.staged.written,
+    });
+  }
+  return insertedId;
+};
+
+/**
+ * The row a decision nothing stored yet is inserted as: settled, when the
+ * insert claimed its staged payloads (`claimStagedCorpusTx`).
+ */
+const insertedRowValues = (write: DecisionRowWrite, slug: string) => {
+  const {
     sourceId,
     decisionId,
     result,
@@ -93,51 +194,68 @@ const insertedRowValues = (
     observationOrder,
     sourceFingerprintVersion,
     shape: { incomingCarriesDocument, storesUnpublishedWithoutDocument },
-    plan: { docketColumns, languageGroupKey, payloadColumns, preparedMetadata },
+    plan: {
+      docketColumns,
+      languageGroupKey,
+      payloadColumns,
+      preparedMetadata,
+      reviews,
+    },
     rawArtifact: { sourceRawS3Key, sourceRawContentType, partPresence },
-  }: DecisionRowWrite,
-  slug: string,
-) => ({
-  id: decisionId,
-  sourceId,
-  ...docketColumns,
-  sourceDocumentId: persistedSourceDocumentId,
-  ...decisionFallbackState({
-    storage: storageIdentity,
-    persistedSourceDocumentId,
-  }).columns,
-  sheetNumber: result.sheetNumber,
-  slug,
-  ecli: result.ecli,
-  court: result.court,
-  courtId: result.courtId ?? null,
-  country: result.country,
-  language: result.language,
-  languageGroupKey,
-  decisionDate: persistedDecisionDate,
-  decisionType: result.decisionType,
-  ...payloadColumns,
-  sourceUrl: result.sourceUrl,
-  documentUrl: result.documentUrl,
-  metadata: storesUnpublishedWithoutDocument
-    ? markListingOnly(preparedMetadata)
-    : preparedMetadata,
-  parserVersion: result.parserVersion ?? 0,
-  // The derivation of the citation graph this insert writes, if it writes one.
-  citationExtractionVersion: citationExtractionVersionOf({
+    stagedCorpus,
+  } = write;
+  return {
+    id: decisionId,
+    sourceId,
+    ...docketColumns,
+    sourceDocumentId: persistedSourceDocumentId,
+    ...decisionFallbackState({
+      storage: storageIdentity,
+      persistedSourceDocumentId,
+    }).columns,
+    sheetNumber: result.sheetNumber,
+    slug,
+    ecli: result.ecli,
+    court: result.court,
+    courtId: result.courtId ?? null,
     country: result.country,
-    incomingCarriesDocument,
-  }),
-  sourceRaw: null,
-  sourceRawS3Key,
-  sourceRawContentType,
-  sourceRawPartPresence: partPresence,
-  sourceHash: result.rawHash,
-  sourceHashVersion: sourceFingerprintVersion,
-  sourceObservedAt: observedAt,
-  sourceObservationOrder: observationOrder,
-  sourceObservationHash: result.rawHash,
-});
+    language: result.language,
+    languageGroupKey,
+    decisionDate: persistedDecisionDate,
+    decisionType: result.decisionType,
+    ...payloadColumns,
+    sourceUrl: result.sourceUrl,
+    documentUrl: result.documentUrl,
+    metadata: storesUnpublishedWithoutDocument
+      ? markListingOnly(preparedMetadata)
+      : preparedMetadata,
+    parserVersion: result.parserVersion ?? 0,
+    // The derivation of the citation graph this insert writes, if it writes one.
+    citationExtractionVersion: citationExtractionVersionOf({
+      country: result.country,
+      incomingCarriesDocument,
+    }),
+    sourceRaw: null,
+    sourceRawS3Key,
+    sourceRawContentType,
+    sourceRawPartPresence: partPresence,
+    sourceHash: result.rawHash,
+    sourceHashVersion: sourceFingerprintVersion,
+    sourceObservedAt: observedAt,
+    sourceObservationOrder: observationOrder,
+    sourceObservationHash: result.rawHash,
+    // What `writeDecisionReviews` stamps on a CZE decision whose reviews it
+    // writes, in the same transaction; written here, so that stamp finds the
+    // row already holding it and takes no second version.
+    reviewExtractionVersion:
+      result.country === "CZE" && reviews !== null
+        ? CASE_LAW_REVIEW_EXTRACTION_VERSION
+        : null,
+    ...(stagedCorpus?.settledAtInsert === true
+      ? settledInsertColumns(write, stagedCorpus)
+      : {}),
+  };
+};
 
 type SlugAllocationAttempt =
   (typeof CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS)[number];
@@ -426,6 +544,7 @@ const writeDecisionRow = async (
       plan: { payloadColumns, replacedBlockAnchors, storedPayloadUnchanged },
       inputProvenance,
     } = write;
+    unclaimStagedCorpus(write);
     const unread = await lockRowParkIdentitiesTx(tx, write);
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
     if (fallbackWinner.type === "moved") {
@@ -599,7 +718,12 @@ const writeDecisionRow = async (
       panic("Missing slug for a new case-law decision");
     }
 
-    const insertedId = await insertDecisionRowTx(tx, write, slugLadder);
+    const insertedId = await insertNewDecisionRowTx(
+      tx,
+      write,
+      slugLadder,
+      projectionLock,
+    );
     const insertedAliases = fallbackAliasRows(write, insertedId);
     if (insertedAliases.length > 0) {
       await tx
