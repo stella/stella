@@ -9,15 +9,6 @@ export default {
   type: "indexes",
   values: [
     {
-      createSql: `CREATE INDEX CONCURRENTLY "sharepoint_file_links_sync_due_idx" ON public."sharepoint_file_links" USING btree ("next_check_at") WHERE "mode" = 'synced' AND "sync_user_id" IS NOT NULL`,
-      definitionBody:
-        "ON public.sharepoint_file_links USING btree (next_check_at) WHERE ((mode = 'synced'::text) AND (sync_user_id IS NOT NULL))",
-      introducedBy: INTRODUCED_BY,
-      isUnique: false,
-      name: "sharepoint_file_links_sync_due_idx",
-      tableName: "sharepoint_file_links",
-    },
-    {
       createSql:
         'CREATE INDEX CONCURRENTLY "sharepoint_file_links_sync_user_idx" ON public."sharepoint_file_links" USING btree ("sync_user_id")',
       definitionBody:
