@@ -340,6 +340,7 @@ test("the web entry retains file scoping and its DOM isolation with seeded trial
             "--randomize",
             "--seed=43",
           ],
+          scope: { kind: "files", files: ["src/selected.dom.test.tsx"] },
         },
       ],
       missingPaths: [],
