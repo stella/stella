@@ -170,17 +170,14 @@ export const createPendingRowBackfill = (
     );
   };
   /**
-   * The rows a pass or probe owes, with the watermark read once as a
-   * full-precision timestamp literal. Read inside the statement instead
-   * (`watermark IS NULL OR changed since it`), the bound is a filter the
-   * planner cannot turn into an index condition, so every probe would read
-   * every pending candidate.
+   * When the repair was last seen complete, held back by `WATERMARK_LAG`, as
+   * a full-precision timestamp literal; null before it ever was.
    */
-  const readOwed = async (
+  const readWatermark = async (
     connection: Pick<OnlineMigrationConnection, "query">,
-  ): Promise<string> => {
+  ): Promise<string | null> => {
     if (watermark === undefined) {
-      return pending;
+      return null;
     }
     const [row] = await connection.query(
       `SELECT to_char((observed.updated_at - ${WATERMARK_LAG}) AT TIME ZONE 'UTC',
@@ -191,12 +188,22 @@ export const createPendingRowBackfill = (
     );
     const at = isRecord(row) ? row["at"] : null;
     if (at === null || at === undefined) {
-      return pending;
+      return null;
     }
     return typeof at === "string" && TIMESTAMPTZ_TEXT.test(at)
-      ? `${pending} AND ${watermark.changedSince(`'${at}'::timestamptz`)}`
+      ? `'${at}'::timestamptz`
       : panic(`Backfill ${name} has an unreadable watermark`);
   };
+  /**
+   * The rows a pass or probe owes, with the watermark read once as a
+   * literal. Read inside the statement instead (`watermark IS NULL OR
+   * changed since it`), the bound is a filter the planner cannot turn into
+   * an index condition, so every probe would read every pending candidate.
+   */
+  const owedSince = (at: string | null): string =>
+    watermark === undefined || at === null
+      ? pending
+      : `${pending} AND ${watermark.changedSince(at)}`;
   /** Record `at` (the statement's time when null) as seen complete. */
   const recordWatermark = async (
     connection: Pick<OnlineMigrationConnection, "execute">,
@@ -248,7 +255,10 @@ export const createPendingRowBackfill = (
       if (open.length > 0) {
         return resumable;
       }
-      const left = await connection.query(probeSql(await readOwed(connection)));
+      // Before a watermark is recorded the probe reads every owed row; this
+      // read runs only where the repair runs, under that run's read budget.
+      const at = await readWatermark(connection);
+      const left = await connection.query(probeSql(owedSince(at)));
       if (left.length === 0) {
         return { type: "complete" };
       }
@@ -262,9 +272,10 @@ export const createPendingRowBackfill = (
               "SELECT 1 FROM public.database_backfill_states WHERE name IN ($1, $2)",
               [name, watermarkName],
             );
-      return checkpoint.length === 0
-        ? { type: "incomplete", reason }
-        : resumable;
+      if (checkpoint.length > 0) {
+        return resumable;
+      }
+      return { type: "incomplete", reason };
     },
     recordComplete: async (connection) => {
       await recordWatermark(connection, null);
@@ -280,7 +291,7 @@ export const createPendingRowBackfill = (
         isRecord(started) && typeof started["at"] === "string"
           ? started["at"]
           : null;
-      const owed = await readOwed(connection);
+      const owed = owedSince(await readWatermark(connection));
       // Durable before the first batch can stop: from here until the pass
       // walks to its end, the repair reads pending.
       await openPass(connection);
