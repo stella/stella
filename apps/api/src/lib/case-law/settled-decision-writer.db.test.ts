@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -13,6 +14,8 @@ import {
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSources,
+  corpusIndexGenerations,
+  corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -25,6 +28,11 @@ import type {
   WriteSettledDecisionsResult,
 } from "@/api/lib/case-law/settled-decision-writer";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { stageNewCorpusPayloads } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackStageEntry,
@@ -68,6 +76,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(corpusIndexProjectionStates).where(sql`true`);
+  await db.delete(corpusIndexGenerations).where(sql`true`);
   await db.delete(caseLawCorpusPackRefs).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
@@ -116,6 +126,7 @@ const settledRow = (
     id: decisionId,
     sourceId: SOURCE_ID,
     caseNumber: `4 As ${index}/2008`,
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     court: "Nejvyšší správní soud",
     country: "CZE",
     language: "cs",
@@ -149,8 +160,88 @@ const write = async (
   await runExclusiveCitationGraphTransaction(
     async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
       await db.transaction(async (tx) => await run(asTestRaw(tx))),
-    async (tx) => await writeSettledDecisions({ tx, rows, mode }),
+    async (tx) =>
+      await writeSettledDecisions({
+        tx,
+        sourceId: SOURCE_ID,
+        // As the caller takes it, before the insert.
+        projectionLock: await lockActiveCorpusProjectionSourceByIdTx(tx, {
+          family: "case_law",
+          sourceId: SOURCE_ID,
+        }),
+        rows,
+        mode,
+      }),
   );
+
+/**
+ * The generations a chunk meets in production: a whole one serving, an
+ * older whole one building beside it, and a partial one that records only
+ * Czech decisions.
+ */
+const registerGenerations = async () => {
+  await db.insert(corpusIndexGenerations).values(
+    (
+      [
+        ["case_law_v11", "serving"],
+        ["case_law_v7", "building"],
+        ["case_law_v9", "building"],
+      ] as const
+    ).map(([generation, status]) => ({
+      family: "case_law" as const,
+      generation,
+      cluster: "q09" as const,
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS[generation],
+      ),
+      status,
+    })),
+  );
+};
+
+/** Each decision's desired states, by generation. */
+const statesOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      entityId: corpusIndexProjectionStates.entityId,
+      generation: corpusIndexProjectionStates.generation,
+      desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(inArray(corpusIndexProjectionStates.entityId, [...decisionIds]))
+    .orderBy(
+      corpusIndexProjectionStates.entityId,
+      corpusIndexProjectionStates.generation,
+    );
+
+/** `count` new decisions in `country`, staged as the loader stages them. */
+const stagedChunk = async (
+  count: number,
+  country: "CZE" | "POL",
+): Promise<SettledDecisionRow[]> => {
+  const ids = Array.from({ length: count }, () =>
+    toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+  );
+  const staged = await stageNewCorpusPayloads({
+    scopedDb,
+    putPacks: async () => await Promise.resolve(Result.ok(undefined)),
+    entries: ids.map((decisionId, index) => ({
+      ...entryFor(decisionId, index),
+      jurisdiction: country,
+    })),
+  });
+  return stagedRows(staged, ids).map((settled, index) => ({
+    ...settled,
+    row: {
+      ...settled.row,
+      caseNumber: `${country} ${String(index)}/2026 ${settled.row.id}`,
+      slug: `rozsudek-${settled.row.id}`,
+      country,
+      language: country === "CZE" ? "cs" : "pl",
+    },
+  }));
+};
 
 const storedRows = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
   await db
@@ -530,4 +621,63 @@ test("a chunk naming a decision twice is refused before it writes anything", asy
     "A settled decision chunk names a decision twice",
   );
   expect(await storedRows([id])).toEqual([]);
+});
+
+test("a chunk naming another source's decision is refused before it writes anything", async () => {
+  const settled = settledRow(decisionAt(0), 0, { type: "inline" });
+  const row = {
+    ...settled,
+    row: {
+      ...settled.row,
+      sourceId: toSafeId<"caseLawSource">(Bun.randomUUIDv7()),
+    },
+  };
+  expect(String(await rejectionOf(write([row], "canonical")))).toContain(
+    "A settled decision chunk names a decision of another source",
+  );
+  expect(await storedRows([row.row.id])).toEqual([]);
+});
+
+test("under its source's projection lock a chunk commits each row with a state in every active generation that routes it", async () => {
+  await registerGenerations();
+  // Past one projection batch, so the rows are synchronized in two.
+  const czech = await stagedChunk(40, "CZE");
+  const [polish] = await stagedChunk(1, "POL");
+  const chunk = [...czech, polish ?? panic("No Polish row")];
+  const ids = chunk.map(({ row }) => row.id);
+
+  // The commit itself is checked: a projectable row with no state in a
+  // generation that routes it fails it (`corpus-projection-seeding-guard`).
+  const result = await write(chunk, "canonical");
+
+  expect(result.inserted).toEqual(ids);
+  expect(
+    new Set(
+      (await storedRows(ids)).map(({ projectionEpoch }) => projectionEpoch),
+    ),
+  ).toEqual(new Set([1n]));
+  const states = await statesOf(ids);
+  // Both whole generations hold every row; the partial one only Czech ones.
+  const generationsOf = (id: SafeId<"caseLawDecision">) =>
+    states
+      .filter(({ entityId }) => entityId === id)
+      .map(({ generation }) => generation);
+  for (const { row } of czech) {
+    expect(generationsOf(row.id)).toEqual([
+      "case_law_v11",
+      "case_law_v7",
+      "case_law_v9",
+    ]);
+  }
+  expect(generationsOf(polish?.row.id ?? panic("No Polish row"))).toEqual([
+    "case_law_v11",
+    "case_law_v7",
+  ]);
+  expect(
+    new Set(
+      states.map(
+        ({ desiredAction, desiredEpoch }) => `${desiredAction}@${desiredEpoch}`,
+      ),
+    ),
+  ).toEqual(new Set(["upsert@1"]));
 });

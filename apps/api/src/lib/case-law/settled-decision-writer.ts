@@ -1,10 +1,17 @@
 import { panic } from "better-result";
 
+import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  type DecisionDocketColumns,
+  decisionDocketColumns,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
@@ -17,6 +24,11 @@ import {
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { StagedCorpusUploadClaim } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import {
+  type ActiveCorpusProjectionSourceLock,
+  CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import type { StagedCorpusWrite } from "@/api/lib/legal-search/corpus-pack-batch";
 import {
   corpusMirrorColumns,
@@ -97,51 +109,60 @@ export const settledDecisionColumns = ({
   ...(projectedAtInsert ? { projectionEpoch: 1n } : {}),
 });
 
-/** Where a settled row's payload lives. */
-export type SettledDecisionCorpus =
-  /** In the pack the stage transferred under a reservation it still holds. */
-  | { type: "staged"; staged: StagedCorpusWrite }
-  /** Only in the row: a decision with no document stores nothing else. */
-  | { type: "inline" };
-
 export type SettledDecisionRow = {
-  /** Every column but those the writer derives (`SettledDecisionColumn`). */
-  row: Omit<CaseLawDecisionInsert, SettledDecisionColumn | "id"> & {
+  /**
+   * Every column but those the writer derives: `SettledDecisionColumn`, and
+   * the docket columns, built from the reference (`decisionDocketColumns`).
+   */
+  row: Omit<
+    CaseLawDecisionInsert,
+    SettledDecisionColumn | keyof DecisionDocketColumns | "id"
+  > & {
     id: SafeId<"caseLawDecision">;
+    sourceId: SafeId<"caseLawSource">;
+    caseNumber: string;
+    caseNumberType: DecisionPrimaryReferenceType;
   };
   payload: CorpusPayloadColumns;
-  corpus: SettledDecisionCorpus;
-  proof: SettledDecisionProof | null;
-};
-
-export type SettledDecisionDecline = {
-  decisionId: SafeId<"caseLawDecision">;
   /**
-   * `conflict`: a row already holds one of its unique keys; its reservation
-   * goes to cleanup at lease end. `reservation-lapsed`: cleanup took its
-   * reservation first; a later attempt reserves and transfers again.
+   * Where the payload lives: in the pack the stage transferred under a
+   * reservation it still holds, or only in the row (a decision with no
+   * document stores nothing else).
    */
-  reason: "conflict" | "reservation-lapsed";
+  corpus: { type: "staged"; staged: StagedCorpusWrite } | { type: "inline" };
+  proof: SettledDecisionProof | null;
 };
 
 export type WriteSettledDecisionsResult = {
   /** In input order. */
   inserted: SafeId<"caseLawDecision">[];
   /** In input order; nothing of theirs was written. */
-  declined: SettledDecisionDecline[];
+  declined: {
+    decisionId: SafeId<"caseLawDecision">;
+    /**
+     * `conflict`: a row already holds one of its unique keys; its
+     * reservation goes to cleanup at lease end. `reservation-lapsed`:
+     * cleanup took its reservation first; a later attempt reserves and
+     * transfers again.
+     */
+    reason: "conflict" | "reservation-lapsed";
+  }[];
 };
 
-const stagedClaim = ({
+/** A row's staged claim: none, or the one its stage reserved. */
+const stagedClaims = ({
   row,
   corpus,
-}: SettledDecisionRow): StagedCorpusUploadClaim | null =>
+}: SettledDecisionRow): StagedCorpusUploadClaim[] =>
   corpus.type === "staged"
-    ? {
-        decisionId: row.id,
-        intentId: corpus.staged.intentId,
-        written: corpus.staged.written,
-      }
-    : null;
+    ? [
+        {
+          decisionId: row.id,
+          intentId: corpus.staged.intentId,
+          written: corpus.staged.written,
+        },
+      ]
+    : [];
 
 /** The payload a write extension reads, as the one-row insert hands it over. */
 const extensionPayload = ({ payload, corpus }: SettledDecisionRow) => {
@@ -162,8 +183,10 @@ const extensionPayload = ({ payload, corpus }: SettledDecisionRow) => {
 const settledRowValues = (
   { row, payload, corpus, proof }: SettledDecisionRow,
   mode: CorpusStorageMode,
+  projectedAtInsert: boolean,
 ) => ({
   ...row,
+  ...decisionDocketColumns(row),
   ...payload,
   ...settledDecisionColumns({
     written: corpus.type === "staged" ? corpus.staged.written : null,
@@ -173,7 +196,7 @@ const settledRowValues = (
         : fulltextBytesOf(payload.fulltext),
     mode,
     proof,
-    projectedAtInsert: false,
+    projectedAtInsert,
   }),
 });
 
@@ -192,10 +215,14 @@ const settledRowValues = (
  * one another writer staged for a decision this chunk wrote inline is
  * released with it. A declined row touches no other writer's reservation.
  *
- * Rows are inserted at projection epoch 0 and no projection state is written:
- * the caller drains their projection after the commit, so it may only write
- * decisions no serving or rollback generation projects yet. Identifiers and
- * aliases are not written here.
+ * The chunk is one source's. Under that source's projection lock
+ * (`lockActiveCorpusProjectionSourceByIdTx`, taken by the caller before this
+ * call, as the one-row insert takes it) the rows go in at projection epoch 1
+ * and their desired states are written in this transaction, in source
+ * batches (`synchronizeLockedCaseLawProjectionBatchTx`), so a row commits
+ * with a state in every active generation that routes it. With no lock (no
+ * active projection) they go in at epoch 0 and no state is written.
+ * Identifiers and aliases are not written here.
  *
  * A declined row's claimed reservation is left to the lease-end cleanup,
  * which deletes its addresses, as the one-row insert leaves it. `signal`
@@ -203,11 +230,17 @@ const settledRowValues = (
  */
 export const writeSettledDecisions = async ({
   tx,
+  sourceId,
+  projectionLock,
   rows,
   mode,
   signal,
 }: {
   tx: CitationGraphTransaction<Transaction, "exclusive">;
+  /** The source every row belongs to. */
+  sourceId: SafeId<"caseLawSource">;
+  /** That source's projection lock, or null when no projection is active. */
+  projectionLock: ActiveCorpusProjectionSourceLock | null;
   rows: readonly SettledDecisionRow[];
   mode: CorpusStorageMode;
   signal?: AbortSignal;
@@ -215,12 +248,15 @@ export const writeSettledDecisions = async ({
   if (new Set(rows.map(({ row }) => row.id)).size !== rows.length) {
     panic("A settled decision chunk names a decision twice");
   }
+  if (rows.some(({ row }) => row.sourceId !== sourceId)) {
+    panic("A settled decision chunk names a decision of another source");
+  }
   const ordered = rows.toSorted((left, right) =>
     left.row.id < right.row.id ? -1 : 1,
   );
   const claimed = await claimStagedCaseLawCorpusUploadsTx(
     tx,
-    ordered.flatMap((settled) => stagedClaim(settled) ?? []),
+    ordered.flatMap(stagedClaims),
   );
   const writable = ordered.filter(
     ({ corpus }) =>
@@ -233,7 +269,11 @@ export const writeSettledDecisions = async ({
       : (
           await tx
             .insert(caseLawDecisions)
-            .values(writable.map((settled) => settledRowValues(settled, mode)))
+            .values(
+              writable.map((settled) =>
+                settledRowValues(settled, mode, projectionLock !== null),
+              ),
+            )
             .onConflictDoNothing()
             .returning({ id: caseLawDecisions.id })
         ).map(({ id }) => id),
@@ -241,7 +281,7 @@ export const writeSettledDecisions = async ({
   await settleClaimedCaseLawCorpusUploadsTx(
     tx,
     writable.flatMap((settled) =>
-      inserted.has(settled.row.id) ? (stagedClaim(settled) ?? []) : [],
+      inserted.has(settled.row.id) ? stagedClaims(settled) : [],
     ),
   );
   await releaseCaseLawCorpusUploadIntentsTx(
@@ -249,7 +289,7 @@ export const writeSettledDecisions = async ({
     writable.flatMap((settled) =>
       inserted.has(settled.row.id)
         ? []
-        : (stagedClaim(settled)?.intentId ?? []),
+        : stagedClaims(settled).map(({ intentId }) => intentId),
     ),
   );
   // A decision this chunk wrote inline that another writer staged: its
@@ -269,6 +309,20 @@ export const writeSettledDecisions = async ({
       await runDecisionWriteExtension(tx, settled.row.id, {
         payload: extensionPayload(settled),
         ...(signal === undefined ? {} : { signal }),
+      });
+    }
+  }
+  // Every new row's desired state, as the one-row insert writes its own
+  // (`reconcileStableProjection`), a bounded source batch at a time.
+  if (projectionLock !== null) {
+    for (const decisionIds of chunkItems(
+      ordered.flatMap(({ row }) => (inserted.has(row.id) ? [row.id] : [])),
+      CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
+    )) {
+      await synchronizeLockedCaseLawProjectionBatchTx(tx, {
+        lock: projectionLock,
+        sourceId,
+        decisionIds,
       });
     }
   }
