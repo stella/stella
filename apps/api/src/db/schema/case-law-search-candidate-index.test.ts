@@ -1,7 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { isNotNull } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "node:fs";
@@ -162,7 +161,9 @@ test("public case-law index replacements all use the publication gate", () => {
 });
 
 test("the citation resolver keeps an all-row candidate index", () => {
-  const name = "case_law_decisions_citation_candidate_idx";
+  // The resolver reads candidate holders before its caller applies the
+  // publication gate, so the match-key lookup covers every row.
+  const name = "case_law_decisions_citation_match_key_all_idx";
   const schemaIndex =
     getTableConfig(caseLawDecisions).indexes.find(
       (candidate) => candidate.config.name === name,
@@ -170,13 +171,10 @@ test("the citation resolver keeps an all-row candidate index", () => {
 
   expect(
     schemaIndex.config.columns.map((column) =>
-      "name" in column ? column.name : undefined,
+      "name" in column ? column.name : "expression",
     ),
-  ).toEqual(["citation_key", "country", "decision_date", "id"]);
-  const where = schemaIndex.config.where ?? panic(`${name} has no predicate`);
-  expect(new PgDialect().sqlToQuery(where).sql).toBe(
-    new PgDialect().sqlToQuery(isNotNull(caseLawDecisions.citationKey)).sql,
-  );
+  ).toEqual(["expression", "country", "decision_date", "id"]);
+  expect(schemaIndex.config.where).toBeUndefined();
 });
 
 test("public case-law online index definitions match PostgreSQL's catalog", async () => {

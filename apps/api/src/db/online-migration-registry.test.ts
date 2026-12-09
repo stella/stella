@@ -22,6 +22,10 @@ import {
   ONLINE_MIGRATION_ENTRIES,
   orderOnlineMigrationEntries,
 } from "./online-migration-registry";
+import {
+  ONLINE_INDEX_REPLACEMENTS,
+  replacementTableName,
+} from "./online-migrations";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
 type FixtureOrder = { revision: number } | { introducedBy: string };
@@ -567,6 +571,21 @@ describe("online entry lifecycles", () => {
         : [],
     ),
   );
+
+  // The entry type admits an empty replacement list without a table; the
+  // runner could not tell where such an index lives, so none may ship.
+  test("every index retirement resolves its table", () => {
+    for (const replacement of ONLINE_INDEX_REPLACEMENTS) {
+      expect(replacementTableName(replacement)).toEqual(expect.any(String));
+    }
+    expect(() =>
+      replacementTableName({
+        introducedBy: "20261209122109_case_law_unread_index_retirement",
+        legacyName: "case_law_decisions_example_idx",
+        replacementNames: [],
+      }),
+    ).toThrow("names no replacement and no table");
+  });
 
   test("every entry is pending or finalized", () => {
     const lifecycles: readonly string[] = Object.values(ONLINE_LIFECYCLE);

@@ -20,6 +20,15 @@ describe("the bare case number behind a citation prefix", () => {
     ["č. k. 4 Obo 48/02", "4 Obo 48/02"],
     ["sygn. akt II CSK 123/20", "II CSK 123/20"],
     ["Sygn. akt: I FSK 1261/07", "I FSK 1261/07"],
+    // A doubled abbreviation dot, in any prefix.
+    ["sygn.. I Ca 45/11", "I Ca 45/11"],
+    ["sygn... akt II CSK 123/20", "II CSK 123/20"],
+    ["sp.. zn.. 21 Cdo 1234/2020", "21 Cdo 1234/2020"],
+    ["č.. j. 4 Tdo 1323/2020-906", "4 Tdo 1323/2020-906"],
+    ["č. k.. 4 Obo 48/02", "4 Obo 48/02"],
+    ["sen.. zn.. 29 NSČR 55/2013", "29 NSČR 55/2013"],
+    // An ellipsis after an undotted prefix reads as its dots.
+    ["sp. zn... 21 Cdo 1234/2020", "21 Cdo 1234/2020"],
   ])("%p reads as %p", (citationText, bare) => {
     expect(stripCitationPrefix(citationText)).toBe(bare);
   });

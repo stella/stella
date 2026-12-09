@@ -30,6 +30,8 @@ import { createSha256 } from "@stll/sha256/node";
 import { CODE_OWNED_TABLES } from "../apps/api/src/db/code-owned-tables";
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
+import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/required-migration-index";
+import { ledgerGitEnv, ledgerMergeBase } from "./ledger-membership";
 // Statement hashes pin historical index work without exempting a whole file.
 // The corpus test requires exact findings and forbids additions to this snapshot.
 import indexFindingsSnapshot from "./migration-index-findings.json" with { type: "json" };
@@ -925,6 +927,160 @@ const usage = () => {
   console.error(
     "Usage: bun scripts/check-migration-safety.ts [apps/api/drizzle/<migration>/migration.sql ...]",
   );
+};
+
+type OnlineIndexLedger = {
+  /** Indexes no committed query plan scans yet. */
+  unread: readonly string[];
+  /** Indexes keyed or filtered on a column every update stamps. */
+  stamped: readonly string[];
+};
+
+export type OnlineIndexReaderInput = {
+  /**
+   * `readerName` is the name a query plan scans the index under, when that
+   * is not its own: a cutover's staged index is renamed to its final name.
+   */
+  indexes: readonly (RequiredMigrationIndex & { readerName?: string })[];
+  /** Per high-volume table, the columns every update stamps (`$onUpdate`). */
+  stampedColumns: ReadonlyMap<string, readonly string[]>;
+  /** Indexes a query-plan contract's committed plan scans. */
+  scannedIndexes: ReadonlySet<string>;
+  ledger: OnlineIndexLedger;
+  /** The ledger at the comparison base; null when the base has none. */
+  baseLedger: OnlineIndexLedger | null;
+};
+
+const ONLINE_INDEX_LEDGER_FILE = "scripts/migration-index-ledger.json";
+const PLAN_CONTRACTS_FILE = "apps/api/src/tests/query-plans/contracts.json";
+
+const stampedColumnsIn = (
+  { definitionBody, tableName }: RequiredMigrationIndex,
+  stampedColumns: OnlineIndexReaderInput["stampedColumns"],
+): string[] =>
+  (stampedColumns.get(tableName) ?? []).filter((column) =>
+    new RegExp(`(?<![\\w$"])"?${column}"?(?![\\w$])`, "u").test(
+      // A string literal such as `metadata ->> 'updated_at'` names no column.
+      definitionBody.replaceAll(/'(?:[^']|'')*'/gu, "''"),
+    ),
+  );
+
+/**
+ * Every index on a high-volume table is written by every insert and by
+ * every update that is not HOT, so one nobody reads only costs. A new
+ * non-unique index there names its reader: a query-plan contract whose
+ * committed plan scans it. And none keys or filters on a column every update
+ * stamps (`updated_at`): PostgreSQL can apply an update as HOT only when it
+ * changes no indexed column, so one such index makes every update of the
+ * table rewrite all of its indexes. The ledger holds the indexes that
+ * predate the rule; it only shrinks.
+ */
+export const checkOnlineIndexReaders = ({
+  indexes,
+  stampedColumns,
+  scannedIndexes,
+  ledger,
+  baseLedger,
+}: OnlineIndexReaderInput): string[] => {
+  const unread = new Set(ledger.unread);
+  const stamped = new Set(ledger.stamped);
+  const byName = new Map(indexes.map((index) => [index.name, index]));
+  const problems: string[] = [];
+  for (const index of indexes) {
+    const reader = index.readerName ?? index.name;
+    if (!index.isUnique && !scannedIndexes.has(reader) && !unread.has(reader)) {
+      problems.push(
+        `${index.name} on ${index.tableName} names no reader: add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
+      );
+    }
+    const columns = stampedColumnsIn(index, stampedColumns);
+    if (columns.length > 0 && !stamped.has(index.name)) {
+      problems.push(
+        `${index.name} on ${index.tableName} reads ${columns.join(", ")}, which every update stamps, so no update of the table could be HOT: key the read on a column that changes only with what it orders.`,
+      );
+    }
+  }
+  for (const name of unread) {
+    const index = byName.get(name);
+    if (
+      !index ||
+      index.isUnique ||
+      scannedIndexes.has(name) ||
+      (index.readerName ?? name) !== name
+    ) {
+      problems.push(
+        `${ONLINE_INDEX_LEDGER_FILE} lists ${name} as unread, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : "no online index on a high-volume table has that name"}: remove the entry.`,
+      );
+    }
+  }
+  for (const name of stamped) {
+    const index = byName.get(name);
+    if (!index || stampedColumnsIn(index, stampedColumns).length === 0) {
+      problems.push(
+        `${ONLINE_INDEX_LEDGER_FILE} lists ${name} as stamped, but ${index ? "it reads no stamped column" : "no online index on a high-volume table has that name"}: remove the entry.`,
+      );
+    }
+  }
+  if (baseLedger !== null) {
+    const added = [
+      ...ledger.unread.filter((name) => !baseLedger.unread.includes(name)),
+      ...ledger.stamped.filter((name) => !baseLedger.stamped.includes(name)),
+    ];
+    for (const name of added) {
+      problems.push(
+        `${ONLINE_INDEX_LEDGER_FILE} gained ${name}; the ledger only shrinks.`,
+      );
+    }
+  }
+  return problems;
+};
+
+const parseOnlineIndexLedger = (source: string): OnlineIndexLedger => {
+  const parsed: unknown = JSON.parse(source);
+  const names = (value: unknown): string[] =>
+    Array.isArray(value) && value.every((name) => typeof name === "string")
+      ? value
+      : panic(`${ONLINE_INDEX_LEDGER_FILE} holds a non-string entry`);
+  return typeof parsed === "object" && parsed !== null
+    ? {
+        unread: names("unread" in parsed ? parsed.unread : undefined),
+        stamped: names("stamped" in parsed ? parsed.stamped : undefined),
+      }
+    : panic(`${ONLINE_INDEX_LEDGER_FILE} is not an object`);
+};
+
+// The ledger where the branch left the base: entries the base dropped since
+// are not additions of the branch.
+export const readBaseOnlineIndexLedger = (
+  baseRef: string,
+): OnlineIndexLedger | null => {
+  const repoRoot = path.resolve(import.meta.dir, "..");
+  const mergeBase = ledgerMergeBase({ repoRoot, baseRef });
+  const git = (args: string[]) =>
+    Bun.spawnSync(["git", ...args], {
+      cwd: repoRoot,
+      env: ledgerGitEnv(),
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+  const shown = git(["show", `${mergeBase}:${ONLINE_INDEX_LEDGER_FILE}`]);
+  if (shown.exitCode === 0) {
+    return parseOnlineIndexLedger(shown.stdout.toString());
+  }
+  const listed = git([
+    "ls-tree",
+    "--name-only",
+    mergeBase,
+    "--",
+    ONLINE_INDEX_LEDGER_FILE,
+  ]);
+  // A base without the ledger predates the rule; any other failure must not
+  // pass as "nothing to compare".
+  return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
+    ? null
+    : panic(
+        `Cannot read ${ONLINE_INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
+      );
 };
 
 const toRepoPath = (file: string): string =>

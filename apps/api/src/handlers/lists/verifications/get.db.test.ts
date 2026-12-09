@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { PassThrough } from "node:stream";
 import * as v from "valibot";
 
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -42,6 +43,7 @@ import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capa
 
 import { resolveEffectiveGrants } from "../../../../../../packages/cli/src/auth/command-scopes";
 import { parseCapabilityCatalog } from "../../../../../../packages/cli/src/capability-catalog-load";
+import { bindCapabilityCatalog } from "../../../../../../packages/cli/src/capability-catalog-session";
 import { deriveCapabilityLeaf } from "../../../../../../packages/cli/src/generate-capability-tree";
 import { runCapabilityCommand } from "../../../../../../packages/cli/src/run-capability-command";
 import { respondToMcpLifecycle } from "../../../../../../packages/cli/tests/mcp-test-lifecycle";
@@ -292,7 +294,18 @@ const seed = async (db: GatedTestDb) => {
     }
     const { spec } = deriveCapabilityLeaf(entry);
     const context = await capabilityContext();
+    // The command was built from the catalog with this digest; every
+    // capability call carries it.
+    const catalogDigest = "c".repeat(64);
+    bindCapabilityCatalog({
+      status: "bound",
+      digest: catalogDigest,
+      discard: async () => {
+        await Promise.resolve();
+      },
+    });
     const calls: unknown[] = [];
+    const sentDigests: (string | null)[] = [];
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -325,6 +338,9 @@ const seed = async (db: GatedTestDb) => {
           raw,
         );
         calls.push(params);
+        sentDigests.push(
+          request.headers.get(MCP_CAPABILITY_CATALOG.digestHeader),
+        );
         return Response.json({
           jsonrpc: "2.0",
           id: envelope.id,
@@ -401,6 +417,7 @@ const seed = async (db: GatedTestDb) => {
       expect(errors.join("")).toBe("");
       // A successful leaf leaves process.exitCode unset, which exits 0.
       expect(exitCode ?? 0).toBe(0);
+      expect(sentDigests).toEqual([catalogDigest]);
       expect(calls).toEqual([
         {
           name: "read_capability",

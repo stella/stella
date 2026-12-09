@@ -1192,6 +1192,16 @@
       }
     ]
   },
+  "corpus-change-log.prune-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_change_log",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_change_log_pkey"
+      }
+    ]
+  },
   "corpus-index.flip-behind-cursor": {
     "scans": [
       {

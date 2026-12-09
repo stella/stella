@@ -171,3 +171,38 @@ test("token refusals and rejected transports retain their 502 classification", a
     }
   }
 });
+
+test("only a refused grant answers that the member must reconnect", async () => {
+  const answer =
+    (status: number, body: unknown): typeof safeOutboundFetchBytes =>
+    async () =>
+      Result.ok({
+        body: new TextEncoder().encode(JSON.stringify(body)).buffer,
+        headers: new Headers(),
+        ok: false,
+        status,
+      });
+  const cases = [
+    { fetchBytes: answer(400, { error: "invalid_grant" }), status: 409 },
+    { fetchBytes: answer(400, { error: "interaction_required" }), status: 409 },
+    { fetchBytes: answer(401, { error: "invalid_client" }), status: 502 },
+    {
+      fetchBytes: answer(400, { error: "temporarily_unavailable" }),
+      status: 502,
+    },
+    { fetchBytes: answer(503, { error: "invalid_grant" }), status: 502 },
+    { fetchBytes: answer(429, {}), status: 502 },
+  ];
+  for (const { fetchBytes, status } of cases) {
+    const result = await refreshSharepointAccessToken({
+      clientId: "client",
+      clientSecret: "secret",
+      fetchBytes,
+      permit: grantThirdPartyOutboundPermit(),
+      refreshToken: v.parse(secretSchema, "refresh-token"),
+      scope: delegatedReadScopes(["calendar.read"]),
+      tenantId: "tenant",
+    });
+    expect(Result.isError(result) ? result.error.status : 200).toBe(status);
+  }
+});

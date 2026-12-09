@@ -40,6 +40,7 @@ export const DATA_INVARIANT_ID = {
   caseLawCalendarCounts: "case_law.calendar_counts",
   caseLawCitationQueues: "case_law.citation_queues",
   queryExpansionDictionaries: "legal_search.expansion_dictionaries",
+  corpusChangeLogSize: "legal_search.change_log_size",
   schedulerParkedJobs: "scheduler.parked_jobs",
 } as const;
 

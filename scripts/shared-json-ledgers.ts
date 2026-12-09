@@ -21,6 +21,7 @@ export const SHARED_LEDGER_PATHS = [
   "scripts/dead-columns.allowlist.json",
   "scripts/fill-diagnostics-ledger.json",
   "scripts/instruction-enforcement-ledger.json",
+  "scripts/migration-index-ledger.json",
   "scripts/model-defaults-exceptions.json",
   "scripts/offline-check-exceptions.json",
   "scripts/projection-totality.allowlist.json",

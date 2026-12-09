@@ -24,6 +24,10 @@ import {
 import { resolveAccessToken } from "./auth/resolve-access-token.js";
 import { resolveServerUrl } from "./auth/server-resolution.js";
 import { buildApp } from "./build-cli-tree.js";
+import {
+  bindCapabilityCatalog,
+  capabilityCatalogUnreadReason,
+} from "./capability-catalog-session.js";
 import { normalizeProcessExitCode } from "./cli-exit-code.js";
 import { buildVersionNudge } from "./cli-version-nudge.js";
 import {
@@ -39,16 +43,24 @@ import type { CallerFeatureAccess } from "./feature-command-projection.js";
 import { CLI_VERSION } from "./generated/cli-version.js";
 import { generatedRouteMap } from "./generated/route-map.js";
 import { detectInstallChannel, upgradeCommandFor } from "./install-channel.js";
+import { buildsCapabilityCommands } from "./live-capability-catalog.js";
 import { reportFatalError } from "./main-error-boundary.js";
 import { EXIT_CODES, resolveMcpErrorCodeExit } from "./mcp-constants.js";
 import { preparseServerFlag } from "./preparse-server-flag.js";
 import { cachePathFor, readCacheFile } from "./registry-cache.js";
 import { removedCommandError } from "./registry-drift.js";
 import { refreshRegistryWithDiagnostics } from "./registry-refresh-output.js";
-import type { CurrentRegistry } from "./registry-refresh.js";
-import { resolveCommandTree } from "./registry-refresh.js";
+import type {
+  CapabilityCatalogState,
+  CurrentRegistry,
+} from "./registry-refresh.js";
+import {
+  discardRegistryProjection,
+  resolveCommandTree,
+} from "./registry-refresh.js";
 import { timingEnd } from "./timing.js";
 import {
+  capabilityCommandUnavailableCause,
   commandUnavailableExitCode,
   commandUnavailableMessage,
   resolveCommandUnavailableCause,
@@ -203,6 +215,74 @@ const cachedUnsupportedLine = async ({
   return policy.unsupported === true ? policy.line : undefined;
 };
 
+/** The catalog digest this process's capability calls carry, or why there is none. */
+const capabilitySession = ({
+  catalog,
+  localBatchValidation,
+  signedIn,
+  discard,
+}: {
+  catalog: CapabilityCatalogState | undefined;
+  localBatchValidation: boolean;
+  signedIn: boolean;
+  discard: () => Promise<void>;
+}): Parameters<typeof bindCapabilityCatalog>[0] => {
+  if (catalog?.status === "loaded") {
+    return { status: "bound", digest: catalog.catalog.digest, discard };
+  }
+  if (catalog?.status === "advertised") {
+    return { status: "bound", digest: catalog.digest, discard };
+  }
+  return {
+    status: "unavailable",
+    reason:
+      catalog?.reason ??
+      capabilityCatalogUnreadReason({ localBatchValidation, signedIn }),
+  };
+};
+
+/**
+ * Binds the catalog this process built its commands from, and returns it:
+ * a stale refusal discards the cached projection that would rebuild them.
+ */
+const bindCapabilitySession = ({
+  registry,
+  capabilityProblem,
+  localBatchValidation,
+  configDir,
+  serverUrl,
+  token,
+}: {
+  registry: CurrentRegistry | undefined;
+  capabilityProblem: string | undefined;
+  localBatchValidation: boolean;
+  configDir: string;
+  serverUrl: string | undefined;
+  token: string | undefined;
+}): CapabilityCatalogState | undefined => {
+  const catalog: CapabilityCatalogState | undefined =
+    capabilityProblem === undefined
+      ? registry?.capabilityCatalog
+      : { status: "unavailable", reason: capabilityProblem };
+  bindCapabilityCatalog(
+    capabilitySession({
+      catalog,
+      localBatchValidation,
+      signedIn: token !== undefined,
+      discard: async () => {
+        if (serverUrl !== undefined && token !== undefined) {
+          await discardRegistryProjection({
+            configDir,
+            serverOrigin: serverUrl,
+            token,
+          });
+        }
+      },
+    }),
+  );
+  return catalog;
+};
+
 /** A local `batch --dry-run` validates offline: it resolves no server or credential. */
 const resolveLaunchPreamble = async (
   serverFlag: ReturnType<typeof preparseServerFlag>,
@@ -263,6 +343,10 @@ const main = async (): Promise<void> => {
       token,
       env: cacheEnv,
       configDir,
+      loadCapabilityCatalog: buildsCapabilityCommands({
+        argv,
+        tree: generatedRouteMap,
+      }),
     });
     timingEnd("registry-load-refresh", registryStarted);
     if (outcome.status === "refreshed") {
@@ -300,27 +384,48 @@ const main = async (): Promise<void> => {
 
   // Projection resolution itself performs no network; registry trust applies
   // equally to a fresh response and a restored caller projection.
-  const { tree, drift } = localBatchValidation
-    ? { tree: generatedRouteMap, drift: undefined }
+  const {
+    tree,
+    known,
+    drift,
+    capabilityProblem,
+  }: Awaited<ReturnType<typeof resolveCommandTree>> = localBatchValidation
+    ? { tree: generatedRouteMap, known: generatedRouteMap }
     : await resolveCommandTree({
         serverOrigin: serverUrl,
         env: cacheEnv,
+        argv,
         ...(currentRegistry === undefined ? {} : { registry: currentRegistry }),
         ...(featureAccess === undefined ? {} : { featureAccess }),
       });
+  const capabilityCatalog = bindCapabilitySession({
+    registry: currentRegistry,
+    capabilityProblem,
+    localBatchValidation,
+    configDir,
+    serverUrl,
+    token,
+  });
   const effectiveGrants = resolveEffectiveGrants({
     token,
     registry: currentRegistry,
   });
-  const unavailable = resolveCommandUnavailableCause({
-    argv,
-    baked: generatedRouteMap,
-    current: tree,
-    effectiveGrants,
-    serverUrl,
-    evidence: currentRegistry,
-    featureAccess,
-  });
+  const unavailable =
+    capabilityCommandUnavailableCause({
+      argv,
+      tree,
+      catalog: capabilityCatalog,
+      signedIn: token !== undefined,
+    }) ??
+    resolveCommandUnavailableCause({
+      argv,
+      baked: known,
+      current: tree,
+      effectiveGrants,
+      serverUrl,
+      evidence: currentRegistry,
+      featureAccess,
+    });
   if (unavailable !== undefined) {
     process.stderr.write(`${commandUnavailableMessage(unavailable)}\n`);
     process.exitCode = commandUnavailableExitCode(unavailable);

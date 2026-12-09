@@ -80,7 +80,10 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { withSharedTransactionTimeoutRestoration } from "@/api/db/shared-pool-timeouts";
+import {
+  setSharedLockTimeout,
+  withSharedTransactionTimeoutRestoration,
+} from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -4778,6 +4781,44 @@ export const tryLockCitationGraphGate = async (
 };
 
 /**
+ * Admit a transaction to the citation graph exclusive, waiting in the server's
+ * lock queue for at most `waitMs`; false when the wait ran out. A queued
+ * exclusive request goes ahead of shared requests made after it, so
+ * overlapping writers cannot starve it the way they starve a single try. The
+ * wait runs in a savepoint, so a timeout leaves the transaction usable, and
+ * its lock timeout is restored either way.
+ */
+export const lockCitationGraphGateWithin = async ({
+  tx,
+  waitMs,
+}: {
+  tx: { execute: (statement: SQL) => Promise<unknown> };
+  waitMs: number;
+}): Promise<boolean> => {
+  const admitted = await withExecutorSavepoint(tx, async () => {
+    await setSharedLockTimeout(tx, waitMs);
+    const locked = await Result.tryPromise({
+      try: async () =>
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_GATE})`,
+        ),
+      catch: (cause) => cause,
+    });
+    if (locked.isOk()) {
+      return { type: "commit", value: true };
+    }
+    return getPgErrorCode(locked.error) === PG_ERROR.LOCK_NOT_AVAILABLE
+      ? { type: "rollback", value: false }
+      : abortTransaction(locked.error);
+  });
+  if (admitted.isErr()) {
+    // The database's own error, so a caller's retry rules read its code.
+    return abortTransaction(admitted.error.cause);
+  }
+  return admitted.value;
+};
+
+/**
  * Take every key of one scheme in one statement: each distinct encoded key
  * once, in encoded order. Every holder of overlapping sets waits in that one
  * order, so two key texts that share an encoding cannot deadlock.
@@ -6359,6 +6400,48 @@ export const corpusProjectionStateNamesStalledCopy = sql`EXISTS (
       WHERE stalled_copy.id = ${corpusIndexProjectionStates.appliedRevision}
         AND stalled_copy.status = 'cleanup_stalled'
     )`;
+
+/**
+ * Lock one generation's states of `entityIds`, in entity order, before the
+ * intents a reservation settlement cancels: what each state still wants, its
+ * wait, and whether it names a copy whose cleanup stalled
+ * (`settleCorpusProjectionReservationsTx`).
+ */
+export const lockCorpusProjectionSettlementStates = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    entityIds,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    entityIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      entityId: corpusIndexProjectionStates.entityId,
+      desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+      workStatus: corpusIndexProjectionStates.workStatus,
+      retryNotBefore: corpusIndexProjectionStates.retryNotBefore,
+      noProgressAttempts: corpusIndexProjectionStates.noProgressAttempts,
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionStates.entityId))
+    .limit(entityIds.length)
+    .for("update");
 
 /**
  * Lock, in the repair batches' entity-then-generation order, the states

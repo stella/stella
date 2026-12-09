@@ -1777,6 +1777,7 @@ const writeDesiredStates = async (
           workStatus: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.workStatus} ELSE 'eligible' END`,
           retryNotBefore: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.retryNotBefore} ELSE NULL END`,
           failureAttempts: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.failureAttempts} ELSE 0 END`,
+          noProgressAttempts: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.noProgressAttempts} ELSE 0 END`,
           appendMode: sql<
             "batchable" | "single"
           >`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.appendMode} ELSE 'batchable' END`,

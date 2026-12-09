@@ -9,7 +9,11 @@ export default {
   enforcement: {
     kind: "import",
     specifiers: ["@/api/lib/db/aggregate-lock"],
-    names: ["lockCitationGraphGate", "tryLockCitationGraphGate"],
+    names: [
+      "lockCitationGraphGate",
+      "lockCitationGraphGateWithin",
+      "tryLockCitationGraphGate",
+    ],
     allowed: [
       {
         path: "apps/api/src/lib/case-law/citation-graph-transaction.ts",

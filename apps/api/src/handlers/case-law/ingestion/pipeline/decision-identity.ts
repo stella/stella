@@ -52,8 +52,13 @@ import {
 import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decision-identity";
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
-import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawKeys,
+} from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
@@ -756,7 +761,24 @@ const findExistingDecisionTx = async (
     if (rolloutWinnerIds.length > 1) {
       panic("Publisher identities have conflicting decision rows");
     }
-    const rolloutWinner = rolloutWinners.at(0);
+    const winnerRead = rolloutWinners.at(0);
+    // Lock the winner and read it again before repointing reservations at
+    // it: a removal or re-key may have changed it since the unlocked read.
+    if (winnerRead !== undefined) {
+      await lockCaseLawDecisionRows({ tx, decisionIds: [winnerRead.id] });
+    }
+    const rolloutWinner =
+      winnerRead === undefined
+        ? undefined
+        : await tx.query.caseLawDecisions.findFirst({
+            where: {
+              id: { eq: winnerRead.id },
+              sourceId: { eq: sourceId },
+              sourceDocumentId: { in: exactSourceIdentityCandidates },
+            },
+            columns: IDENTITY_COLUMNS,
+            extras: IDENTITY_EXTRAS,
+          });
     if (rolloutWinner !== undefined) {
       const abandonedDecisionId = exactClaimedDecisionId;
       // audit: skip — rolling-deployment identity convergence; public data
@@ -952,6 +974,55 @@ type ResolveDecisionIdentityOptions = ObservedDecision & {
 };
 
 /**
+ * The row identity resolution matched was removed, or its identity changed,
+ * between the unlocked read and the row lock.
+ */
+const EXISTING_ROW_CHANGED = "existing-row-changed";
+
+/**
+ * The fields of a matched row that decide what an observation binds and
+ * reserves, or whether its row is closed to it, re-read under the row lock.
+ */
+const LOCKED_IDENTITY_COLUMNS = {
+  sourceId: true,
+  sourceDocumentId: true,
+  ecli: true,
+  sourceUrl: true,
+  caseNumber: true,
+  decisionDate: true,
+  redactedAt: true,
+  // A stored input names the raw payload its row held when it was queued.
+  sourceRawS3Key: true,
+  contentHash: true,
+  fallbackContentHash: true,
+  fallbackIdentityKey: true,
+  fallbackCohortKey: true,
+  fallbackPublicationHash: true,
+  fallbackDocumentHash: true,
+} as const;
+
+const sameStoredValue = (locked: unknown, read: unknown): boolean =>
+  locked instanceof Date && read instanceof Date
+    ? locked.getTime() === read.getTime()
+    : locked === read;
+
+/**
+ * Every field the locked re-read returned holds what the first read saw. The
+ * `Pick` keeps the re-read inside what the first read selects.
+ */
+const lockedRowMatchesRead = (
+  locked: Pick<
+    IdentityRow,
+    keyof typeof LOCKED_IDENTITY_COLUMNS | "textWithdrawnToken"
+  >,
+  read: IdentityRow,
+): boolean =>
+  Object.entries(locked).every(([key, value]) => {
+    const readValue: unknown = Reflect.get(read, key);
+    return sameStoredValue(value, readValue);
+  });
+
+/**
  * Decide which decision this observation writes, and reserve its publisher
  * identities for it, in one transaction.
  *
@@ -962,8 +1033,11 @@ type ResolveDecisionIdentityOptions = ObservedDecision & {
  *
  * A decision another source owns is answered as `FOREIGN_OWNER` before
  * anything is bound or reserved: an observation never writes it.
+ *
+ * A row removed or changed between reading and locking it is answered as
+ * `EXISTING_ROW_CHANGED`; `resolveDecisionIdentityTx` then resolves again.
  */
-export const resolveDecisionIdentityTx = async (
+const resolveDecisionIdentityOnceTx = async (
   tx: Transaction,
   {
     observed,
@@ -980,27 +1054,36 @@ export const resolveDecisionIdentityTx = async (
 ) => {
   await lockSourceIdentitiesTx(tx, sourceId, sourceIdentityCandidates);
 
-  const claims =
+  // One row per candidate at most (the identity key is unique), and
+  // `observeDecision` caps the candidates: overflow is a broken invariant.
+  const claimsRead =
     sourceIdentityCandidates.length === 0
-      ? []
-      : await tx
-          .select({
-            decisionId: canonicalDecisionIdSql(
-              caseLawDecisionSourceIdentities.decisionId,
-            ),
-            sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
-          })
-          .from(caseLawDecisionSourceIdentities)
-          .where(
-            and(
-              eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
-              inArray(
+      ? { type: "complete" as const, rows: [] }
+      : await readBounded(
+          tx
+            .select({
+              decisionId: canonicalDecisionIdSql(
+                caseLawDecisionSourceIdentities.decisionId,
+              ),
+              sourceDocumentId:
                 caseLawDecisionSourceIdentities.sourceDocumentId,
-                sourceIdentityCandidates,
+            })
+            .from(caseLawDecisionSourceIdentities)
+            .where(
+              and(
+                eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+                inArray(
+                  caseLawDecisionSourceIdentities.sourceDocumentId,
+                  sourceIdentityCandidates,
+                ),
               ),
             ),
-          )
-          .limit(MAX_SOURCE_IDENTITY_CANDIDATES);
+          MAX_SOURCE_IDENTITY_CANDIDATES,
+        );
+  if (claimsRead.type === "overflow") {
+    return panic("Publisher identity claims exceed their candidate cap");
+  }
+  const claims = claimsRead.rows;
   const exactClaimedDecisionIds = [
     ...new Set(
       claims
@@ -1047,6 +1130,20 @@ export const resolveDecisionIdentityTx = async (
     // here: the identity stays as the link left it.
     return { type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER, ...foreignOwned };
   }
+  // The row was read without a lock. Lock it, and resolve again if a removal
+  // deleted it or another writer re-keyed, redacted or withdrew it since the
+  // read: what is bound and reserved below is decided from the row as locked.
+  if (existing !== undefined) {
+    await lockCaseLawDecisionRows({ tx, decisionIds: [existing.id] });
+    const locked = await tx.query.caseLawDecisions.findFirst({
+      where: { id: { eq: existing.id } },
+      columns: LOCKED_IDENTITY_COLUMNS,
+      extras: { textWithdrawnToken: IDENTITY_EXTRAS.textWithdrawnToken },
+    });
+    if (locked === undefined || !lockedRowMatchesRead(locked, existing)) {
+      return { type: EXISTING_ROW_CHANGED } as const;
+    }
+  }
   const decisionId = claimedDecisionId ?? existing?.id ?? proposedDecisionId;
   const existingIdentity = existing?.sourceDocumentId ?? undefined;
   const { incomingSupersedesExisting, persistedSourceDocumentId } =
@@ -1064,15 +1161,17 @@ export const resolveDecisionIdentityTx = async (
     // Bind a newly learned canonical identity before any partial or
     // tombstone fast return. An inverse fallback observation never replaces
     // a previously bound canonical ID; the registry resolves it instead.
+    const binding = replayWrite(caseLawDecisions, {
+      sourceDocumentId: persistedSourceDocumentId,
+      updatedAt: sql`${caseLawDecisions.updatedAt}`,
+    });
     // audit: skip — background identity repair for public case-law data
     await tx
       .update(caseLawDecisions)
-      .set({
-        sourceDocumentId: persistedSourceDocumentId,
-        updatedAt: sql`${caseLawDecisions.updatedAt}`,
-      })
+      .set(binding.set)
       .where(
         and(
+          binding.setWhere,
           eq(caseLawDecisions.id, existing.id),
           eq(caseLawDecisions.sourceId, sourceId),
         ),
@@ -1114,7 +1213,11 @@ export const resolveDecisionIdentityTx = async (
       ecliIdentity satisfies never;
       return panic(`Unhandled ECLI identity match: ${String(ecliIdentity)}`);
   }
-  if (identitiesToReserve.length > 0) {
+  // A stored input whose row is gone writes nothing (`rowRefusesInput`), so
+  // it reserves nothing: an identity would name a row that no longer exists.
+  const storedRowGone =
+    storedDecisionId !== undefined && existing === undefined;
+  if (identitiesToReserve.length > 0 && !storedRowGone) {
     // audit: skip — background publisher-identity ownership; public data
     await tx
       .insert(caseLawDecisionSourceIdentities)
@@ -1147,6 +1250,43 @@ export const resolveDecisionIdentityTx = async (
     ecliIdentity,
   };
 };
+
+/** What identity resolution decided for an observation. */
+type DecisionIdentityResolution = Exclude<
+  Awaited<ReturnType<typeof resolveDecisionIdentityOnceTx>>,
+  { type: typeof EXISTING_ROW_CHANGED }
+>;
+
+const MAX_RESOLUTION_PASSES = 8;
+
+const resolveDecisionIdentityFromPassTx = async (
+  tx: Transaction,
+  options: ResolveDecisionIdentityOptions,
+  pass: number,
+): Promise<DecisionIdentityResolution> => {
+  const resolution = await resolveDecisionIdentityOnceTx(tx, options);
+  if (resolution.type !== EXISTING_ROW_CHANGED) {
+    return resolution;
+  }
+  if (pass >= MAX_RESOLUTION_PASSES) {
+    return panic("Decision rows kept changing while identity resolved them");
+  }
+  return await resolveDecisionIdentityFromPassTx(tx, options, pass + 1);
+};
+
+/**
+ * Decide which decision this observation writes and reserve its publisher
+ * identities for it (see `resolveDecisionIdentityOnceTx`). A row removed or
+ * changed after it was read is resolved again, as an observation that arrived
+ * after that write. The pass that locked a row reads it under its own lock,
+ * so each further pass needs another write in between; past
+ * `MAX_RESOLUTION_PASSES` the attempt fails and is retried as a whole.
+ */
+export const resolveDecisionIdentityTx = async (
+  tx: Transaction,
+  options: ResolveDecisionIdentityOptions,
+): Promise<DecisionIdentityResolution> =>
+  await resolveDecisionIdentityFromPassTx(tx, options, 1);
 
 /**
  * The publisher document id a write stores for a decision: the observed one
@@ -1184,11 +1324,6 @@ export const persistedSourceDocumentIdOf = ({
       : (existingIdentity ?? observed.sourceDocumentId),
   };
 };
-
-/** What identity resolution decided for an observation. */
-type DecisionIdentityResolution = Awaited<
-  ReturnType<typeof resolveDecisionIdentityTx>
->;
 
 /** Which decision an observation writes, as identity resolution decided. */
 export type DecisionIdentity = Extract<

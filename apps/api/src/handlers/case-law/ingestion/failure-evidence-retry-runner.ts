@@ -16,7 +16,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawIngestionFailureEvidence as evidence } from "@/api/db/schema";
 import {
   type CitationGraphTransaction,
-  runCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   EVIDENCE_RETRY_HOLD_REASON,
@@ -57,7 +57,11 @@ type RetainedEvidenceDbGuard<TTx> = {
   lockSourceLease: (tx: TTx) => Promise<void>;
 };
 
-/** Graph admission precedes the source row lock; both survive until commit. */
+/**
+ * Graph admission precedes the source row lock; both survive until commit.
+ * The replay may reach a held-decision write, which needs the graph
+ * exclusive, so the whole replay is admitted exclusive up front.
+ */
 export const guardRetainedFailureEvidenceDb =
   <TTx extends Pick<CitationGraphTransaction, "execute">>(
     scopedDb: ScopedDb<TTx>,
@@ -67,7 +71,7 @@ export const guardRetainedFailureEvidenceDb =
     await scopedDb(async (tx) => {
       await assertSlot();
       const inTransaction: ScopedDb<TTx> = async (run) => await run(tx);
-      return await runCitationGraphTransaction(
+      return await runExclusiveCitationGraphTransaction(
         inTransaction,
         async (admitted) => {
           await assertSlot();

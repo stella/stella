@@ -2969,7 +2969,20 @@ const createHarness = ({
     ...ONLINE_MIGRATION_INDEX_CUTOVERS.map(({ staged }) => staged),
   ];
   const retiredIndexDefinitions = ONLINE_INDEX_REPLACEMENTS.map(
-    ({ legacyName, replacementNames }) => {
+    (replacement) => {
+      const { legacyName, tableName } = replacement;
+      if (tableName !== undefined) {
+        // Retired without a replacement: the catalog holds it under its own
+        // definition, which no step compares.
+        return {
+          definitionBody: `ON public.${tableName} USING btree (id)`,
+          introducedBy: replacement.introducedBy,
+          isUnique: false,
+          name: legacyName,
+          tableName,
+        };
+      }
+      const replacementNames: readonly string[] = replacement.replacementNames;
       const index = onlineIndexes.find(({ name }) =>
         replacementNames.includes(name),
       );

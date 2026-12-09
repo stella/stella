@@ -191,7 +191,8 @@
       "Web API types determinism guard",
       "Workspace package export map guard",
       "npm release jobs match the package dependency graph",
-      "parser-output-proof: Prove unchanged parser output"
+      "parser-output-proof: Prove unchanged parser output",
+      "source-fingerprint-guard: Check source fingerprint baseline"
     ],
     "steps": [
       "Checkout",

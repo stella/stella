@@ -14,6 +14,8 @@ import {
   projectFeatureCommands,
 } from "./feature-command-projection.js";
 import { buildCliRouteTree } from "./generate-capability-tree.js";
+import { generateRouteMap } from "./generate-route-map.js";
+import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { generatedRouteMap } from "./generated/route-map.js";
 import { generatedToolAnnotations } from "./generated/tool-annotations.js";
 import {
@@ -30,6 +32,7 @@ import {
 } from "./registry-refresh.js";
 import { validateFetchedToolsList } from "./registry-trust.js";
 import type { RouteNode } from "./route-types.js";
+import { sha256Hex } from "./sha256.js";
 
 const repositoryCapabilityCatalog = readCapabilityCatalog();
 
@@ -63,6 +66,17 @@ if (!baked.ok || !baked.listings.some((listing) => listing.name === TOOL)) {
 const listings = baked.listings;
 const annotations = generatedToolAnnotations;
 const tree = buildCliRouteTree({ listings, entries, annotations }).tree;
+/** What the CLI ships: capability commands come from the served catalog. */
+const curatedTree = generateRouteMap(listings, annotations);
+const catalogText = JSON.stringify(repositoryCapabilityCatalog);
+const serveCatalog = async () =>
+  await Promise.resolve(
+    Result.ok({
+      contents: [
+        { uri: MCP_CAPABILITY_CATALOG.resourceUri, text: catalogText },
+      ],
+    }),
+  );
 const enabled = { capabilities: [CAPABILITY], tools: [TOOL] };
 const hidden = { capabilities: [], tools: [] };
 const dirs: string[] = [];
@@ -142,7 +156,10 @@ const body = (snapshot: typeof enabled | undefined) =>
           },
         ];
       }),
-      ...(snapshot === undefined ? {} : { _meta: { featureAccess: snapshot } }),
+      _meta: {
+        ...(snapshot === undefined ? {} : { featureAccess: snapshot }),
+        capabilityCatalog: { digest: sha256Hex(catalogText) },
+      },
     },
   });
 
@@ -265,6 +282,8 @@ test("only a current authenticated response enables feature commands over the ca
         featureOmittedCapabilities: [],
       }),
     bakedListings: listings,
+    loadCapabilityCatalog: true,
+    readCatalog: serveCatalog,
   });
   expect(outcome.status).toBe("refreshed");
   if (outcome.status !== "refreshed") {
@@ -287,8 +306,8 @@ test("only a current authenticated response enables feature commands over the ca
   const args = {
     serverOrigin: ORIGIN,
     env,
-    bakedTree: tree,
-    loadCatalog: async () => entries,
+    bakedTree: curatedTree,
+    argv: ["batch"],
     annotations,
   };
   const current = await resolveCommandTree({
@@ -341,6 +360,8 @@ test("callers and same-credential grant changes use fresh projections without cr
         });
       },
       bakedListings: listings,
+      loadCapabilityCatalog: true,
+      readCatalog: serveCatalog,
     });
     if (outcome.status !== "refreshed" || outcome.featureAccess === undefined) {
       throw new Error("Expected current authenticated response");
@@ -350,8 +371,8 @@ test("callers and same-credential grant changes use fresh projections without cr
       env,
       registry: outcome.registry,
       featureAccess: outcome.featureAccess,
-      bakedTree: tree,
-      loadCatalog: async () => entries,
+      bakedTree: curatedTree,
+      argv: ["batch"],
       annotations,
     });
     projections.push(leafIds(current.tree));
@@ -373,8 +394,8 @@ test("callers and same-credential grant changes use fresh projections without cr
     const offline = await resolveCommandTree({
       serverOrigin: ORIGIN,
       env,
-      bakedTree: tree,
-      loadCatalog: async () => entries,
+      bakedTree: curatedTree,
+      argv: ["batch"],
       annotations,
     });
     expect(leafIds(offline.tree)).not.toContain(CAPABILITY);
@@ -433,8 +454,8 @@ test("legacy caller projection caches cannot enable feature commands offline", a
   const offline = await resolveCommandTree({
     serverOrigin: ORIGIN,
     env,
-    bakedTree: tree,
-    loadCatalog: async () => entries,
+    bakedTree: curatedTree,
+    argv: ["batch"],
     annotations,
   });
   expect(leafIds(offline.tree)).not.toContain(CAPABILITY);
@@ -507,7 +528,10 @@ test("vendor annotations preserve authenticated feature projection while unsuppo
               ? { ...listing.inputSchema, [keyword]: { kind: "annotation" } }
               : listing.inputSchema,
         })),
-        _meta: { featureAccess: enabled },
+        _meta: {
+          featureAccess: enabled,
+          capabilityCatalog: { digest: sha256Hex(catalogText) },
+        },
       },
     };
     const outcome = await refreshRegistryCache({
@@ -522,6 +546,8 @@ test("vendor annotations preserve authenticated feature projection while unsuppo
           featureOmittedCapabilities: [],
         }),
       bakedListings: listings,
+      loadCapabilityCatalog: true,
+      readCatalog: serveCatalog,
     });
     expect(outcome.status).toBe(
       keyword === "x-ai-input" ? "refreshed" : "failed",
@@ -529,8 +555,8 @@ test("vendor annotations preserve authenticated feature projection while unsuppo
     const current = await resolveCommandTree({
       serverOrigin: ORIGIN,
       env,
-      bakedTree: tree,
-      loadCatalog: async () => entries,
+      bakedTree: curatedTree,
+      argv: ["batch"],
       annotations,
       ...(outcome.status === "refreshed"
         ? {

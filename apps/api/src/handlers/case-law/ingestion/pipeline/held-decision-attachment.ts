@@ -1720,7 +1720,7 @@ export const removeHeldAttachmentAtPublisher = async ({
   sourceId: SafeId<"caseLawSource">;
   sourceDocumentId: string;
 }): Promise<HeldAttachmentRemoval> =>
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     await lockSourceIdentitiesTx(tx, sourceId, [sourceDocumentId]);
     const stored = await readAttachmentTx(tx, sourceId, sourceDocumentId);
     if (stored === undefined) {

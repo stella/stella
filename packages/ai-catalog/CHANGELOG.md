@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.21.0
+
+### Minor Changes
+
+- [#10580](https://github.com/stella/stella/pull/10580) [`0a23e5d`](https://github.com/stella/stella/commit/0a23e5d792d3af6087042c7604b9eff6758906ce) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire six deprecated models and add `RETIRED_BYOK_MODEL_SUCCESSORS` with `resolveCurrentBYOKModelId`, so a stored choice of a retired model reads as its successor.
+
 ## 0.20.0
 
 ### Minor Changes

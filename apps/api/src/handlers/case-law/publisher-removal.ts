@@ -12,7 +12,7 @@ import {
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { invalidateCaseLawRemovalSnapshotsTx } from "@/api/lib/case-law/removal-snapshots";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -59,7 +59,7 @@ export const removePublisherDecision = async ({
   if (redacted.value.redaction.type === "not-found") {
     return Result.ok({ type: "removed" as const });
   }
-  const projectionPending = await runCitationGraphTransaction(
+  const projectionPending = await runExclusiveCitationGraphTransaction(
     scopedDb,
     async (tx) => {
       const alias = (

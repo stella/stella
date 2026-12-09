@@ -206,7 +206,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: ".github/workflows/publish-npm.yml",
     command:
-      'bun build src/cli.ts --compile --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset capabilities --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig',
+      'bun build src/cli.ts --compile --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig',
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/publish-npm.yml",

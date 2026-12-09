@@ -3,7 +3,7 @@ import {
   publishedCaseLawDecisionIndexDefinitionPredicateSql,
   publishedCaseLawDecisionIndexPredicateSql,
 } from "@/api/lib/case-law/published-decisions-sql";
-import type { RequiredMigrationIndex } from "@/api/lib/db/migration-history";
+import type { RequiredMigrationIndex } from "@/api/lib/db/required-migration-index";
 
 export const CASE_LAW_COURT_DATE_PUBLISHED_INDEX = {
   introducedBy: { type: "code", owner: "src/lib/case-law/court-date-index.ts" },

@@ -71,6 +71,7 @@ export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   parsedInputState: SHARED,
   expressionIds: SHARED,
   projectionRevisions: SHARED,
+  changeLogPrune: SHARED,
 } as const satisfies Record<SchedulerBackfillKey, CheckpointSource>;
 
 const isSchedulerBackfillKey = (key: string): key is SchedulerBackfillKey =>

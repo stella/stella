@@ -53,6 +53,7 @@
     "./transcription": "./src/transcription.ts",
     "./outlook-ai": "./src/outlook-ai.ts",
     "./http-input": "./src/http-input.ts",
+    "./mcp-capability-catalog": "./src/mcp-capability-catalog.ts",
     "./mcp-capability-executors": "./src/mcp-capability-executors.ts",
     "./mcp-deprecated-aliases": "./src/mcp-deprecated-aliases.ts",
     "./mcp-list-selection": "./src/mcp-list-selection.ts",

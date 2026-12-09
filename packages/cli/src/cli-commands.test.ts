@@ -12,11 +12,15 @@ import { respondToCompatibilityDiscovery } from "../tests/compatibility-discover
 import { respondToMcpLifecycle } from "../tests/mcp-test-lifecycle.js";
 import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
+import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { generatedToolAnnotations } from "./generated/tool-annotations.js";
 import { EXIT_CODES } from "./mcp-constants.js";
 import { validateFetchedToolsList } from "./registry-trust.js";
+import { sha256Hex } from "./sha256.js";
 
 const repositoryCapabilityCatalog = readCapabilityCatalog();
+// The catalog the mock server serves, as the API serves it: one JSON text.
+const catalogText = JSON.stringify(repositoryCapabilityCatalog);
 
 const CLI_ENTRYPOINT = path.join(import.meta.dirname, "cli.ts");
 const FETCH_PRELOAD = path.join(
@@ -31,8 +35,8 @@ const registry = validateFetchedToolsList(
 if (!registry.ok) {
   panic(`Invalid committed command-test registry: ${registry.violation}`);
 }
-const catalog = parseCapabilityCatalog(repositoryCapabilityCatalog);
-if (catalog === null) {
+const committedCatalog = parseCapabilityCatalog(repositoryCapabilityCatalog);
+if (committedCatalog === null) {
   panic("Invalid committed command-test capability catalog");
 }
 // Command-behaviour tests exercise an admitted principal. Build its discovery
@@ -52,10 +56,11 @@ const registryResult = {
           ? []
           : [listing.name],
       ),
-      capabilities: catalog.flatMap((entry) =>
+      capabilities: committedCatalog.flatMap((entry) =>
         entry.featureId === undefined ? [] : [entry.id],
       ),
     },
+    capabilityCatalog: { digest: sha256Hex(catalogText) },
   },
 };
 
@@ -95,14 +100,22 @@ type PutHandler = (request: Request) => Response | Promise<Response>;
 type StartMockServerOptions = {
   putHandler?: PutHandler;
   deploymentEvidence?: "available" | "unknown";
+  /** Whether `tools/list` advertises a capability catalog. */
+  catalog?: "advertised" | "absent";
 };
 
 const startMockServer = (
   handler: MockHandler,
-  { putHandler, deploymentEvidence = "available" }: StartMockServerOptions = {},
+  {
+    putHandler,
+    deploymentEvidence = "available",
+    catalog = "advertised",
+  }: StartMockServerOptions = {},
 ) => {
   const requests: JsonRpcRequest[] = [];
   const discoveries: JsonRpcRequest[] = [];
+  const catalogReads: JsonRpcRequest[] = [];
+  const catalogDigests: (string | null)[] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -123,10 +136,46 @@ const startMockServer = (
       if (lifecycle !== null) {
         return lifecycle;
       }
+      if (
+        body.method === "resources/read" &&
+        body.params.uri === MCP_CAPABILITY_CATALOG.resourceUri
+      ) {
+        catalogReads.push(body);
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            contents: [
+              {
+                uri: MCP_CAPABILITY_CATALOG.resourceUri,
+                mimeType: "application/json",
+                text: catalogText,
+              },
+            ],
+          },
+        });
+      }
+      if (body.method === "tools/call") {
+        catalogDigests.push(
+          req.headers.get(MCP_CAPABILITY_CATALOG.digestHeader),
+        );
+      }
       if (body.method === "tools/list") {
         discoveries.push(body);
         return Response.json(
-          { jsonrpc: "2.0", id: 1, result: registryResult },
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            result:
+              catalog === "advertised"
+                ? registryResult
+                : {
+                    ...registryResult,
+                    _meta: {
+                      featureAccess: registryResult._meta.featureAccess,
+                    },
+                  },
+          },
           {
             headers:
               deploymentEvidence === "available"
@@ -175,6 +224,8 @@ const startMockServer = (
   return {
     requests,
     discoveries,
+    catalogReads,
+    catalogDigests,
     url: server.url.origin,
     stop: async () => {
       await server.stop(true);
@@ -610,6 +661,40 @@ describe("generated capability flags", () => {
       capability: "search-history.list",
       input: { query: { limit: 20, kind: "decision" } },
     });
+  });
+
+  test("capability commands come from the served catalog and carry its digest", async () => {
+    const server = startMockServer(() => ({
+      toolPayload: { items: [], nextCursor: null, limit: 20 },
+    }));
+    const result = await runCli({
+      args: ["capability", "search-history", "list", "--json"],
+      url: server.url,
+      token: READ,
+    });
+    await server.stop();
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    expect(server.catalogReads).toHaveLength(1);
+    expect(server.catalogDigests).toEqual([sha256Hex(catalogText)]);
+  });
+
+  test("without a served catalog a capability command says it needs one", async () => {
+    const server = startMockServer(() => ({ toolPayload: {} }), {
+      catalog: "absent",
+    });
+    const result = await runCli({
+      args: ["capability", "search-history", "list", "--json"],
+      url: server.url,
+      token: READ,
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(EXIT_CODES.server);
+    expect(result.stderr).toContain(
+      "Capability commands run against the server's capability catalog, and the server offers this sign-in no capability catalog.",
+    );
+    expect(server.catalogReads).toHaveLength(0);
+    expect(server.requests).toHaveLength(0);
   });
 
   test("a descriptive long flag can target a terse query property", async () => {

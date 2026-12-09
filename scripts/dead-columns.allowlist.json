@@ -93,5 +93,15 @@
     "table": "case_law_calendar_seed_state",
     "column": "unsettledUpto",
     "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
+  },
+  {
+    "table": "corpus_generation_routes",
+    "column": "createdXid",
+    "reason": "not app-code dead: stamped by the migration-owned insert trigger and read by the update trigger that holds a route's first proof until its creating transaction commits (the corpus_change_log migration). Migrations are excluded by design."
+  },
+  {
+    "table": "corpus_generation_routes",
+    "column": "provedThrough",
+    "reason": "dormant feature: no application code writes routes yet (scripts/ownership/corpus-generation-routes-write.ts allows no writer); the route writer records and reads it. Guarded until then by the migration-owned update trigger, which keeps it from moving back."
   }
 ]
