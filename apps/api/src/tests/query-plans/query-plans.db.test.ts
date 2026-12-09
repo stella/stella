@@ -345,25 +345,36 @@ test("every pending-row walk on a high-volume table picks through PendingRowPick
 });
 
 /**
- * Every read a walk owns on its table: its first page, at the size a batch
- * starts at, and the completion probe a migrate run or drain runs before it.
+ * Every read a walk owns on its table: its first page, at the walk's own
+ * batch size (the most a batch reads), and the completion probe a migrate
+ * run or drain runs before it.
  */
 const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
-  ({ name, tableName, pageIndex: declared, probeIndex, firstPage, probe }) => {
+  ({
+    name,
+    tableName,
+    pageIndex: declared,
+    batchSize,
+    probeIndex,
+    firstPage,
+    probe,
+  }) => {
     const pageIndex = declared ?? panic(`${name} declares no page index`);
     return [
       {
         read: `${name} first page`,
         tableName,
         pageIndex,
+        pageSize: batchSize,
         statement: (
           firstPage ?? panic(`${name} declares no first page`)
-        ).replaceAll("$1", "500"),
+        ).replaceAll("$1", () => String(batchSize)),
       },
       {
         read: `${name} completion probe`,
         tableName,
         pageIndex: probeIndex ?? pageIndex,
+        pageSize: batchSize,
         statement: probe ?? panic(`${name} declares no completion probe`),
       },
     ];
@@ -388,7 +399,7 @@ const partialIndexPredicate = async (index: string): Promise<string | null> => {
   return typeof predicate === "string" ? predicate : null;
 };
 
-for (const { read, tableName, pageIndex, statement } of WALK_READS) {
+for (const { read, tableName, pageIndex, pageSize, statement } of WALK_READS) {
   test(`${read} reads through its walk's page index, never the whole key`, async () => {
     const scans = await explainPhysical("root", () => sql.raw(statement));
     assertPlan(
@@ -397,6 +408,8 @@ for (const { read, tableName, pageIndex, statement } of WALK_READS) {
         tableName,
         pageIndex,
         partialPredicate: await partialIndexPredicate(pageIndex),
+        pageSize,
+        statement,
         scans,
       }),
       scans,

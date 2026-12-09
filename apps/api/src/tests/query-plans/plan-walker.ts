@@ -59,6 +59,11 @@ export type ScanOccurrence = {
   limitAbove: boolean;
   /** The tightest bounding Limit's estimated rows, when it has one. */
   limitRows: number | null;
+  /**
+   * The scan sits under a SubPlan, an InitPlan or a join's inner side, which
+   * the executor may run again: a Limit there bounds one run, not the read.
+   */
+  rerun: boolean;
   subplans: readonly {
     position: string;
     name: string | null;
@@ -405,7 +410,12 @@ const childLimitBound = (
 /** Each physical relation scan keeps its structural path, including UNION arms. */
 export const scanOccurrences = (root: PlanNode): ScanOccurrence[] => {
   const scans: ScanOccurrence[] = [];
-  const visit = (node: PlanNode, position: string, bound: LimitBound) => {
+  const visit = (
+    node: PlanNode,
+    position: string,
+    bound: LimitBound,
+    rerun: boolean,
+  ) => {
     const relation = field(node, "Relation Name");
     const nodeType = field(node, "Node Type");
     const filter = field(node, "Filter");
@@ -425,14 +435,24 @@ export const scanOccurrences = (root: PlanNode): ScanOccurrence[] => {
         rows: typeof rows === "number" ? rows : null,
         limitAbove: scanBound !== null,
         limitRows: scanBound?.rows ?? null,
+        rerun,
         subplans: subplansOf(node, position),
       });
     }
     for (const [index, child] of childPlans(node).entries()) {
-      visit(child, `${position}/${index}`, childLimitBound(node, child, bound));
+      const relationship = field(child, "Parent Relationship");
+      visit(
+        child,
+        `${position}/${index}`,
+        childLimitBound(node, child, bound),
+        rerun ||
+          relationship === "SubPlan" ||
+          relationship === "InitPlan" ||
+          relationship === "Inner",
+      );
     }
   };
-  visit(root, "root", null);
+  visit(root, "root", null, false);
   return scans;
 };
 
@@ -579,21 +599,57 @@ const sameConjuncts = (left: string, right: string): boolean => {
   return a.length === b.length && a.every((conjunct, at) => conjunct === b[at]);
 };
 
+/** A `LIMIT` and the argument it takes, as the statement spells it. */
+const LIMIT_ARGUMENT = /\bLIMIT\s+([^\s)]+)/giu;
+
+/**
+ * Where a walk's statement reads past one page, by its text: the plan
+ * cannot show it. EXPLAIN's Limit rows exclude an OFFSET's skipped rows, and
+ * its estimate caps a LIMIT at the rows the planner expects; the statement
+ * states both exactly. Every LIMIT must be a literal within `pageSize`, and
+ * OFFSET or FETCH appear nowhere, even in a comment, so a statement this
+ * cannot read is refused.
+ */
+const walkStatementViolations = (
+  read: string,
+  statement: string,
+  pageSize: number,
+): string[] => [
+  ...(/\bOFFSET\b/iu.test(statement)
+    ? [`${read} skips rows with OFFSET, which a page walk never reads past`]
+    : []),
+  ...(/\bFETCH\b/iu.test(statement)
+    ? [`${read} limits with FETCH; state the page with LIMIT`]
+    : []),
+  ...statement
+    .matchAll(LIMIT_ARGUMENT)
+    .toArray()
+    .flatMap(([, argument = ""]) =>
+      /^\d+$/u.test(argument) && Number(argument) <= pageSize
+        ? []
+        : [`${read} reads LIMIT ${argument}, above its page of ${pageSize}`],
+    ),
+];
+
 /**
  * Where a pending-row walk's read of `tableName` leaves its page index or
  * walks it whole. A scan of the page index with no index condition walks
- * it whole unless it stops early: a Limit stops an unfiltered scan once it
- * has read the rows it counts (`limitAbove`, which holds only through
- * streaming nodes: a window of the whole table), or the index holds only
- * the owed rows (`partialPredicate`, a partial index whose every entry the
- * scan takes). A locking read keeps that predicate as its filter for the
- * recheck; any other filter passes rows over.
+ * it whole unless it stops early, or the index holds only the owed rows
+ * (`partialPredicate`, a partial index whose every entry the scan takes; a
+ * locking read keeps that predicate as its filter for the recheck, and any
+ * other filter passes rows over). It stops early only when a Limit of at
+ * most `pageSize` rows stops it once: an unfiltered scan reached through
+ * streaming nodes alone (`limitAbove`), in no part of the plan the executor
+ * may run again (`rerun`). `statement` is the read's text, with every
+ * parameter bound, which states what the plan cannot.
  */
 export const pageIndexWalkViolations = ({
   read,
   tableName,
   pageIndex,
   partialPredicate,
+  pageSize,
+  statement,
   scans,
 }: {
   read: string;
@@ -601,29 +657,39 @@ export const pageIndexWalkViolations = ({
   pageIndex: string;
   /** The page index's predicate; null for a full index. */
   partialPredicate: string | null;
+  /** The most rows one batch of the walk reads. */
+  pageSize: number;
+  statement: string;
   scans: readonly ScanOccurrence[];
 }): string[] => {
   const takesEveryEntry = (filter: string | null) =>
     partialPredicate !== null &&
     (filter === null || sameConjuncts(filter, partialPredicate));
+  const stopsWithinPage = ({ limitAbove, limitRows, rerun }: ScanOccurrence) =>
+    limitAbove && !rerun && limitRows !== null && limitRows <= pageSize;
   const onTable = scans.filter(({ relation }) => relation === tableName);
-  if (onTable.length === 0) {
-    return [`${read} reads no ${tableName}`];
-  }
-  return onTable.flatMap(
-    ({ nodeType, index, indexCond, filter, limitAbove }) => {
-      if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
-        return [
-          `${read} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
-        ];
-      }
-      return indexCond === null && !limitAbove && !takesEveryEntry(filter)
-        ? [
-            `${read} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
-          ]
-        : [];
-    },
-  );
+  const planViolations =
+    onTable.length === 0
+      ? [`${read} reads no ${tableName}`]
+      : onTable.flatMap((scan) => {
+          const { nodeType, index, indexCond, filter } = scan;
+          if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
+            return [
+              `${read} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
+            ];
+          }
+          return indexCond === null &&
+            !stopsWithinPage(scan) &&
+            !takesEveryEntry(filter)
+            ? [
+                `${read} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
+              ]
+            : [];
+        });
+  return [
+    ...walkStatementViolations(read, statement, pageSize),
+    ...planViolations,
+  ];
 };
 
 /** The workspace access view appears as `aw` over its base tables in EXPLAIN. */

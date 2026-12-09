@@ -123,6 +123,8 @@ type PendingRowWalkPlan = {
   probeIndex: string | null;
   /** The index a corpus walk reads its pages through. */
   pageIndex: string | null;
+  /** The most rows one batch reads: its first page's `$1`, never above. */
+  batchSize: number;
   pick: PendingRowPick | null;
   /** The first page's statement over every pending row. */
   firstPage: string | null;
@@ -613,6 +615,7 @@ export const createPendingRowBackfill = (
     tableName,
     pending,
     pageIndex: pageIndexOf(walk),
+    batchSize,
     pick: "pick" in walk ? walk.pick : null,
     firstPage:
       pickWalk?.firstPage(pending) ??
