@@ -111,14 +111,13 @@ test.each([
         counterKey: "address",
         requestId: "request",
       });
+      const readAfter = Temporal.Now.instant().epochMilliseconds;
       const observed = await context.read(key);
       if (ttl === -1) {
         expect(observed).toBeNull();
       } else {
         expect(observed?.count).toBe(count);
-        expect(observed?.nextReset.getTime()).toBeGreaterThan(
-          Temporal.Now.instant().epochMilliseconds,
-        );
+        expect(observed?.nextReset.getTime()).toBeGreaterThan(readAfter);
       }
       await context.complete(key);
       expect(commands).toHaveLength(1);

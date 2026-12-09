@@ -268,6 +268,7 @@ describe("hosted customer erasure task", () => {
     const aborted = new AbortController();
     aborted.abort();
 
+    const leasedAfter = Date.now();
     await runHostedCustomerErasures(context(aborted.signal), {
       credentials,
       provider: "polar",
@@ -285,7 +286,7 @@ describe("hosted customer erasure task", () => {
     expect(calls).toBe(0);
     expect(row?.status).toBe(HOSTED_CUSTOMER_ERASURE_STATUS.pending);
     expect(row?.attempts).toBe(2);
-    expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+    expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(leasedAfter);
   });
 
   test("an overlapping run cannot claim a leased row", async () => {
