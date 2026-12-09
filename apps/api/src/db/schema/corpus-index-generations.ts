@@ -655,7 +655,7 @@ const changeLogOwnerAccess = sql`current_user = (SELECT pg_catalog.pg_get_userby
 /**
  * One row per projection input change of a decision, appended only by the
  * owner-run trigger on `case_law_decisions` in the writing transaction, with
- * that transaction's id (migration `20261209105605_corpus_change_log`).
+ * that transaction's id (migration `20261209122338_corpus_change_log`).
  * Readers page by `xid` below `pg_snapshot_xmin(pg_current_snapshot())`,
  * never by `seq`: an identity value is drawn before commit, so a slower
  * transaction can commit a lower `seq` after a reader passed it. `seq` only
@@ -702,7 +702,7 @@ export const corpusChangeLog = p.pgTable(
  * `provedXid` is exclusive: every change with a smaller xid is proved. A
  * route starts unproved and commits before its build takes its snapshot;
  * only then does the build set `provedXid` to that snapshot's
- * `pg_snapshot_xmin`. Triggers (migration `20261209105605_corpus_change_log`)
+ * `pg_snapshot_xmin`. Triggers (migration `20261209122338_corpus_change_log`)
  * refuse a route inserted proved, a first proof in the transaction that
  * created the route, and a proved position that moves back. A prune that starts after the route commits sees it
  * unproved and deletes nothing; one that read its horizon earlier deletes

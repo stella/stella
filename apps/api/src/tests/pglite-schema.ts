@@ -2860,7 +2860,7 @@ export const installPgliteCorpusIndexGenerationRetire = async (
 
 const CORPUS_CHANGE_LOG_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261209105605_corpus_change_log",
+  "20261209122338_corpus_change_log",
   "migration.sql",
 );
 
