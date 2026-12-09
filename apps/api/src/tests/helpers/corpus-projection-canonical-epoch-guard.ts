@@ -13,7 +13,7 @@
  * may trail the counter; the guard never looks at it.
  *
  * Production enforces the same rule in `guard_corpus_index_projection_state`
- * (migration `20261209162403_corpus_projection_trailing_state_guard`), which
+ * (migration `20261209181857_corpus_projection_trailing_state_guard`), which
  * the PGlite test database does not install; this guard stands in for it
  * until it does.
  */
