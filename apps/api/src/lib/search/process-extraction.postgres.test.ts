@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
@@ -100,7 +101,7 @@ if (!databaseUrl || !enabled) {
             release.resolve();
           }
           const [outcome] = await settled;
-          if (outcome?.status === "rejected") {
+          if (outcome.status === "rejected") {
             throw outcome.reason;
           }
         })();
@@ -124,13 +125,15 @@ if (!databaseUrl || !enabled) {
       // The deletion removed the first run; the request queued behind it
       // wrote and handed off a fresh one.
       expect(enqueued).toHaveLength(2);
-      expect(enqueued.at(1)).not.toBe(enqueued.at(0));
+      const fresh =
+        enqueued.at(1) ?? panic("The queued request handed off no run");
+      expect(fresh).not.toBe(enqueued.at(0));
       expect(
         await rootDb
           .select({ id: documentProcessingRuns.id })
           .from(documentProcessingRuns)
           .where(eq(documentProcessingRuns.entityId, source.entityId)),
-      ).toEqual([{ id: enqueued.at(1) }]);
+      ).toEqual([{ id: fresh }]);
     });
   });
 }

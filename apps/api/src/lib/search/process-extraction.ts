@@ -1231,41 +1231,34 @@ export const processExtraction = async (
   // The unique run belongs to this immutable source, but its succeeded
   // projection was replaced by a later version. Requeue it conditionally so
   // rollback can reconstruct the promoted version without racing a worker.
-  const requeued = await writeRunsUnderLiveParents(
-    database,
-    [source],
-    async (tx, live) => {
-      if (live.length === 0) {
-        return [];
-      }
-      // audit: skip - system processing state requeued for an unchanged source; no user-facing change
-      return await tx
-        .update(documentProcessingRuns)
-        .set({
-          attemptCount: 0,
-          claimedAt: null,
-          claimedBy: null,
-          errorAt: null,
-          errorCode: null,
-          errorMessage: null,
-          finishedAt: null,
-          nextAttemptAt: null,
-          nextDeliveryAt: null,
-          progressCompleted: 0,
-          progressTotal: null,
-          startedAt: null,
-          status: "queued",
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(documentProcessingRuns.id, existing.id),
-            eq(documentProcessingRuns.status, "succeeded"),
-          ),
-        )
-        .returning({ id: documentProcessingRuns.id });
-    },
-  );
+  // Unlike the insert, an update locks its own run row before the gate
+  // trigger share-locks the entity, so it never holds the entity while it
+  // waits on a deletion and needs no parent locks.
+  const requeued = await database
+    .update(documentProcessingRuns)
+    .set({
+      attemptCount: 0,
+      claimedAt: null,
+      claimedBy: null,
+      errorAt: null,
+      errorCode: null,
+      errorMessage: null,
+      finishedAt: null,
+      nextAttemptAt: null,
+      nextDeliveryAt: null,
+      progressCompleted: 0,
+      progressTotal: null,
+      startedAt: null,
+      status: "queued",
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(documentProcessingRuns.id, existing.id),
+        eq(documentProcessingRuns.status, "succeeded"),
+      ),
+    )
+    .returning({ id: documentProcessingRuns.id });
   const retry = requeued.at(0);
   if (retry) {
     await enqueueRun(retry.id);
@@ -1273,7 +1266,7 @@ export const processExtraction = async (
 };
 
 export type ProcessExtractionDependencies = {
-  database?: Pick<typeof rootDb, "query" | "select" | "transaction">;
+  database?: Pick<typeof rootDb, "query" | "select" | "transaction" | "update">;
   enqueueRun?: typeof enqueueDocumentProcessingRun;
   indexEntity?: (entityId: SafeId<"entity">) => Promise<void>;
   recordStructure?: (

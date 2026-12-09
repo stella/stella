@@ -121,14 +121,8 @@ const transactionMock = mock(
     runTransaction: (tx: {
       execute: typeof executeMock;
       insert: typeof insertMock;
-      update: typeof updateMock;
     }) => Promise<unknown>,
-  ) =>
-    await runTransaction({
-      execute: executeMock,
-      insert: insertMock,
-      update: updateMock,
-    }),
+  ) => await runTransaction({ execute: executeMock, insert: insertMock }),
 );
 const extractFileTextResultMock = mock(
   async (
@@ -179,6 +173,7 @@ const database = asTestRaw<
   },
   select: selectMock,
   transaction: transactionMock,
+  update: updateMock,
 });
 const transactionDatabase = asTestRaw<Pick<typeof rootDb, "transaction">>({
   transaction: transactionMock,
