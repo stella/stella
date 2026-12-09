@@ -267,7 +267,8 @@ bun run check:railway-template-draft -- --template <template-id>
 
 The check compares the template with the manifest and the files under
 `railway/`: prompts and variable defaults, no variables beyond the manifest's,
-builds and repository sources, deploy settings, volumes, buckets, public
+builds and repository sources, the healthcheck path and pre-deploy and start
+commands, volumes, buckets, public
 domains only on `api` and `web`, and no TCP proxy. A published template is
 public, so `--code <template-code>` reads it without a Railway token;
 `.github/workflows/railway-template-source.yml` runs it against the published

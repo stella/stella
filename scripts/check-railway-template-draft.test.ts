@@ -151,6 +151,23 @@ describe("serviceDeployViolations", () => {
     ).toEqual([]);
   });
 
+  test("an empty setting reads as unset", () => {
+    expect(
+      serviceDeployViolations({
+        draftService: {
+          deploy: {
+            healthcheckPath: "",
+            preDeployCommand: [],
+            startCommand: "",
+          },
+        },
+        serviceName: "file-derivative-worker",
+        configFile: "/railway/file-derivative-worker.railway.json",
+        configDeploy: {},
+      }),
+    ).toEqual([]);
+  });
+
   test("a start command the config file does not set must be absent", () => {
     expect(
       serviceDeployViolations({
@@ -178,12 +195,23 @@ describe("serviceSourceViolations", () => {
     ).toEqual([
       `Postgres builds from ghcr.io/railwayapp-templates/postgres-ssl:18 in the template draft; expected ${REPOSITORY}`,
     ]);
+    for (const repo of [REPOSITORY, "stella/stella", `${REPOSITORY}.git`]) {
+      expect(
+        serviceSourceViolations({
+          draftService: { source: { repo } },
+          serviceName: "api",
+          repository: REPOSITORY,
+        }),
+      ).toEqual([]);
+    }
     expect(
       serviceSourceViolations({
-        draftService: { source: { repo: REPOSITORY } },
+        draftService: { source: { repo: "https://github.com/someone/fork" } },
         serviceName: "api",
         repository: REPOSITORY,
       }),
-    ).toEqual([]);
+    ).toEqual([
+      `api builds from https://github.com/someone/fork in the template draft; expected ${REPOSITORY}`,
+    ]);
   });
 });

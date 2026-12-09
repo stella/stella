@@ -503,13 +503,14 @@ const DEPLOY_PARITY_KEYS = [
 
 /** Railway stores a command as a string or a list; compare them as lists. */
 const deploySetting = (key: string, value: unknown) => {
-  if (value === undefined || value === null) {
+  if (value === undefined || value === null || value === "") {
     return null;
   }
   if (key !== "preDeployCommand") {
     return value;
   }
-  return Array.isArray(value) ? value.map(String) : [String(value)];
+  const commands = Array.isArray(value) ? value.map(String) : [String(value)];
+  return commands.length === 0 ? null : commands;
 };
 
 /**
@@ -538,6 +539,14 @@ export const serviceDeployViolations = ({
   });
 };
 
+/** `owner/name`, whether Railway writes the repository as a URL or a slug. */
+const repositorySlug = (repository: string) =>
+  repository
+    .replace(/^https:\/\/github\.com\//u, "")
+    .replace(/\.git$/u, "")
+    .replace(/\/$/u, "")
+    .toLowerCase();
+
 /** A service the repository builds is sourced from the repository. */
 export const serviceSourceViolations = ({
   draftService,
@@ -545,7 +554,10 @@ export const serviceSourceViolations = ({
   repository,
 }: DraftServiceOptions & { repository: string }) => {
   const source = isRecord(draftService["source"]) ? draftService["source"] : {};
-  if (source["repo"] === repository) {
+  if (
+    typeof source["repo"] === "string" &&
+    repositorySlug(source["repo"]) === repositorySlug(repository)
+  ) {
     return [];
   }
   const actual = source["repo"] ?? source["image"] ?? "no source";
@@ -647,7 +659,10 @@ const validateService = ({
     ...extraVariableViolations({
       draftService,
       serviceName,
-      expected: Object.keys(serviceTemplate.variables),
+      expected: [
+        ...Object.keys(serviceTemplate.variables),
+        ...Object.keys(serviceTemplate.requiredUserInputs),
+      ],
     }),
     ...serviceNetworkingViolations({
       draftService,
