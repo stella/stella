@@ -128,7 +128,7 @@ describe("decision resolution diff", () => {
     );
     expect(retypedReads).toContain(true);
     const retyped = (
-      identifiers: NonNullable<Parameters<typeof stored>[0]>["identifiers"],
+      identifiers: readonly (typeof caseNumber | typeof ecli)[],
     ) => stored({ identifiers, retypeReads: retypedReads });
     expect(holderChanged(retyped([caseNumber, ecli]), retyped([ecli]))).toBe(
       true,
