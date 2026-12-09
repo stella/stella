@@ -28,6 +28,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import type { CaseLawJudgeDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { OwnCollectionPart } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import type { SettledDecisionProof } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type {
   DecisionInputProvenance,
   OwnWithdrawalEnd,
@@ -36,7 +37,6 @@ import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplem
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import type { SettledDecisionProof } from "@/api/lib/case-law/settled-decision-writer";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";

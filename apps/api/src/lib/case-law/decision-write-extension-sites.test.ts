@@ -46,7 +46,7 @@ const MUTATION_OWNERS = {
   "handlers/case-law/withdraw-document.ts": {
     withdrawDocument: "withdrawDocument",
   },
-  "lib/case-law/settled-decision-writer.ts": {
+  "handlers/case-law/ingestion/pipeline/settled-decision-writer.ts": {
     writeSettledDecisions: "writeSettledDecisions",
   },
   "lib/legal-search/corpus-projectability-write.ts": {

@@ -54,6 +54,7 @@ import {
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import { settledDecisionColumns } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
@@ -73,7 +74,6 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { settledDecisionColumns } from "@/api/lib/case-law/settled-decision-writer";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {

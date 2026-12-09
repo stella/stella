@@ -24,18 +24,18 @@ import {
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
 import type { CaseLawDecisionSlugAllocationAttempt } from "@/api/handlers/case-law/decisions/slug";
-import { toSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
-import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   SETTLED_DECISION_CHUNK_MAX,
   writeSettledDecisions,
-} from "@/api/lib/case-law/settled-decision-writer";
+} from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type {
   SettledDecisionProof,
   SettledDecisionRow,
   WriteSettledDecisionsResult,
-} from "@/api/lib/case-law/settled-decision-writer";
+} from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import {
   CORPUS_INDEX_MANIFESTS,

@@ -63,7 +63,7 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "insertedRowValues carries decisionDocketColumns",
     },
-  "src/lib/case-law/settled-decision-writer.ts:writeSettledDecisions:orm-values-caseLawDecisions:1":
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:writeSettledDecisions:orm-values-caseLawDecisions:1":
     {
       disposition: "bounded",
       reason: "settledRowValues derives decisionDocketColumns from the row",
@@ -1082,7 +1082,7 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
     /\.\.\.docketColumns/u,
   ]);
   requireProducer(
-    "src/lib/case-law/settled-decision-writer.ts",
+    "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts",
     "settledRowValues",
     [/\.\.\.decisionDocketColumns\(row\)/u],
   );
