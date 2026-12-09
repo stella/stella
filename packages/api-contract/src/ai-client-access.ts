@@ -1,11 +1,11 @@
 import * as v from "valibot";
 
 /**
- * Who in an organization may connect an AI assistant (Claude, ChatGPT, any
- * other app that connects over MCP or OAuth, or an API key used against the
- * MCP server) to the organization's data. stella's own apps are not AI
- * assistants here: the web, desktop, phone and Outlook apps and the stella
- * CLI keep working for every member.
+ * Who in an organization may connect an AI assistant to the organization's
+ * data: Claude, ChatGPT, Claude Code, Codex, the stella CLI, any other app
+ * that connects over MCP or OAuth, and API keys used against the MCP server.
+ * stella's own apps are not AI assistants here: the web, desktop, phone and
+ * Outlook apps keep working for every member.
  *
  * - `all_members`: every member may connect one (the default, and every
  *   organization without a stored policy);
