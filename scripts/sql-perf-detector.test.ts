@@ -1181,6 +1181,20 @@ test("a json self-rewrite takes a changes reason", () => {
   expect(result.commentErrors).toEqual([]);
 });
 
+// A quadratic look-back over this many comparisons runs past the default
+// test timeout.
+test("many IS DISTINCT FROM comparisons in SET are read in linear time", () => {
+  const assignments = Array.from(
+    { length: 20_000 },
+    () => "c = CASE WHEN c IS DISTINCT FROM 1 THEN 1 ELSE c END",
+  ).join(", ");
+  expect(
+    kinds(
+      `sql\`UPDATE case_law_decisions SET ${assignments}, metadata = metadata - 'k'::text WHERE id = \${id}\``,
+    ),
+  ).toEqual(["json-self-rewrite"]);
+});
+
 // A polynomial backtrack on this input runs past the default test timeout.
 test("a long blanked literal after a concatenation is read in linear time", () => {
   const literal = "x".repeat(20_000);

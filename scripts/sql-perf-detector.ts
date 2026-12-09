@@ -1569,6 +1569,26 @@ const UPDATE_TARGET =
   /\bUPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:__SQL_EXPR_(\d+)__|"([a-z_]\w*)"|([a-z_]\w*))([\s\S]*?)(?=\bUPDATE\b|$)/giu;
 const SET_END = /\b(?:WHERE|RETURNING|FROM)\b/iuy;
 
+/**
+ * Whether the `FROM` at `index` is the end of `IS [NOT] DISTINCT FROM`. Only
+ * the whitespace run before it is walked, so a statement is read in linear
+ * time however many comparisons it holds.
+ */
+const afterDistinct = (statement: string, index: number): boolean => {
+  if (!/^FROM\b/iu.test(statement.slice(index, index + 5))) {
+    return false;
+  }
+  let end = index;
+  while (end > 0 && /\s/u.test(statement[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return (
+    end !== index &&
+    statement.slice(Math.max(0, end - 8), end).toUpperCase() === "DISTINCT" &&
+    !/[\w.]/u.test(statement[end - 9] ?? "")
+  );
+};
+
 /** The SET clause of one UPDATE: up to its own WHERE, RETURNING or FROM. */
 const setClause = (statement: string): string | undefined => {
   const start = /\bSET\b/iu.exec(statement);
@@ -1585,10 +1605,7 @@ const setClause = (statement: string): string | undefined => {
     } else if (depth === 0) {
       SET_END.lastIndex = index;
       // `IS [NOT] DISTINCT FROM` inside an assignment does not end the clause.
-      if (
-        SET_END.test(statement) &&
-        !/\bDISTINCT\s*$/iu.test(statement.slice(start.index, index))
-      ) {
+      if (SET_END.test(statement) && !afterDistinct(statement, index)) {
         return statement.slice(start.index + 3, index);
       }
     }
@@ -1669,7 +1686,7 @@ const jsonSelfRewriteOffsets = (
     }
   }
   const found = new Set<number>();
-  for (const column of columns) {
+  for (const column of new Set(columns)) {
     const end = String.raw`(?![\w"])`;
     const guarded = [
       new RegExp(
