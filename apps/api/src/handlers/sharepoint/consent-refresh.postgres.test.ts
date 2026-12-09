@@ -14,6 +14,7 @@ import {
   sharepointFileLinks,
   sharepointOAuthState,
 } from "@/api/db/schema";
+import { createMembershipSafeDb } from "@/api/db/scoped";
 import { createSharepointOAuthCallback } from "@/api/handlers/sharepoint/oauth-callback";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import {
@@ -82,6 +83,26 @@ const safeDbForOwner =
         userId,
       ),
     );
+
+/**
+ * The member's request database as a route handler gets it: their own
+ * matters are reachable through their membership, so a write to a matter's
+ * rows meets the policies it meets in production.
+ */
+const memberRequestSafeDb = ({
+  organizationId,
+  userId,
+}: {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}): SafeDb =>
+  asTestRaw<SafeDb>(
+    createMembershipSafeDb(testDb, {
+      organizationId,
+      userId,
+      serverValidatedWorkspaceIds: [],
+    }),
+  );
 
 test("calendar consent stores only the requested grant and consumes its state once", async () => {
   await testDb.transaction(async (tx) => {
@@ -454,7 +475,10 @@ test("fresh consent restores a reconnect-required connection", async () => {
       request: new Request(
         "https://api.example.test/v1/sharepoint/oauth/callback",
       ),
-      safeDb: safeDbForOwner({ organizationId: ids.orgA, userId: ids.userA1 }),
+      safeDb: memberRequestSafeDb({
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
       memberRole: sessionMemberRole("owner"),
@@ -541,7 +565,10 @@ test("a file grant given again resumes the member's backed-off link checks", asy
       request: new Request(
         "https://api.example.test/v1/sharepoint/oauth/callback",
       ),
-      safeDb: safeDbForOwner({ organizationId: ids.orgA, userId: ids.userA1 }),
+      safeDb: memberRequestSafeDb({
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
       memberRole: sessionMemberRole("owner"),

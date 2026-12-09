@@ -32,7 +32,10 @@ import {
 } from "@/api/handlers/sharepoint/sync/check-links";
 import type { AuditExecutionContext } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateTransaction,
+  withSkipLockedBatch,
+} from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -205,18 +208,20 @@ const deferMember = async ({
   userId: SafeId<"user">;
   until: Date;
 }): Promise<void> => {
-  // audit: skip - reschedules checks after Graph throttling; nothing is observed
-  await db
-    .update(sharepointConnections)
-    .set({
-      linkChecksResumeAt: sql`greatest(${sharepointConnections.linkChecksResumeAt}, ${until.toISOString()}::timestamptz)`,
-    })
-    .where(
-      and(
-        eq(sharepointConnections.organizationId, organizationId),
-        eq(sharepointConnections.userId, userId),
-      ),
-    );
+  await withAggregateTransaction(db, async (tx) => {
+    // audit: skip - reschedules checks after Graph throttling; nothing is observed
+    await tx
+      .update(sharepointConnections)
+      .set({
+        linkChecksResumeAt: sql`greatest(${sharepointConnections.linkChecksResumeAt}, ${until.toISOString()}::timestamptz)`,
+      })
+      .where(
+        and(
+          eq(sharepointConnections.organizationId, organizationId),
+          eq(sharepointConnections.userId, userId),
+        ),
+      );
+  });
 };
 
 /**
@@ -250,25 +255,27 @@ const scheduleNextChecks = async ({
       * power(2, least(${failures}, ${RETRY_DOUBLINGS_MAX})),
     ${SHAREPOINT_SYNC_POLL.retryMaxMs}::double precision
   )`;
-  // audit: skip - schedules the link's next check; what the check finds is audited
-  await db
-    .update(sharepointFileLinks)
-    .set({
-      checkFailures: sql`case when ${isMissed} then ${failures} + 1 else 0 end`,
-      nextCheckAt: sql`case when ${isMissed}
-        then ${now.toISOString()}::timestamptz + ${waitMs} * interval '1 millisecond'
-        else ${sharepointFileLinks.nextCheckAt} end`,
-    })
-    .where(
-      and(
-        inArray(sharepointFileLinks.id, [...missed, ...checked]),
-        // A link made a snapshot, or handed to another member, since the
-        // claim is not this check's to schedule.
-        eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
-        eq(sharepointFileLinks.syncUserId, userId),
-        sql`(${isMissed} or ${failures} > 0)`,
-      ),
-    );
+  await withAggregateTransaction(db, async (tx) => {
+    // audit: skip - schedules the link's next check; what the check finds is audited
+    await tx
+      .update(sharepointFileLinks)
+      .set({
+        checkFailures: sql`case when ${isMissed} then ${failures} + 1 else 0 end`,
+        nextCheckAt: sql`case when ${isMissed}
+          then ${now.toISOString()}::timestamptz + ${waitMs} * interval '1 millisecond'
+          else ${sharepointFileLinks.nextCheckAt} end`,
+      })
+      .where(
+        and(
+          inArray(sharepointFileLinks.id, [...missed, ...checked]),
+          // A link made a snapshot, or handed to another member, since the
+          // claim is not this check's to schedule.
+          eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
+          eq(sharepointFileLinks.syncUserId, userId),
+          sql`(${isMissed} or ${failures} > 0)`,
+        ),
+      );
+  });
 };
 
 type CheckGroup = {
