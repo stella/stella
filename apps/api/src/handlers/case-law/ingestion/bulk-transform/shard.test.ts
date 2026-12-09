@@ -8,7 +8,10 @@ import {
   encodeCourtListenerRaw,
 } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/raw";
 import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
-import { BULK_SHARD_FILES } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import {
+  BULK_SHARD_FILES,
+  BULK_TRANSFORM_CONTRACT_VERSION,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
 import {
   bulkPackMemberBytes,
@@ -124,6 +127,41 @@ test("a shard whose member bytes changed is refused before any line is used", as
   expect(String(await refusal(readBulkShard(source)))).toContain(
     "does not match its manifest",
   );
+});
+
+test("an empty raw envelope travels and decodes as the empty bytes it is", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bulk-shard-"));
+  roots.push(root);
+  const shard = openBulkShard({
+    runId: "test",
+    shardId: SHARD_ID,
+    sourceKey: "us-courtlistener",
+    parserVersion: 0,
+    sourceFingerprintVersion: 0,
+    stellaSha: "test",
+    input: { kind: "empty-envelope" },
+  });
+  await shard.add({
+    type: "quarantined",
+    record: {
+      contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+      sourceKey: "us-courtlistener",
+      sourceDocumentId: "1",
+      stage: "observe",
+      reason: "Example",
+      message: "an empty envelope",
+      raw: {
+        contentType: "text/plain",
+        member: { kind: "raw", bytes: new Uint8Array(0) },
+      },
+    },
+  });
+  await shard.write(root);
+  const { quarantined, members } = await readBulkShard((name) =>
+    readFile(path.join(root, SHARD_ID, name)),
+  );
+  const raw = quarantined[0]?.raw ?? expect.unreachable();
+  expect((await bulkRawMemberBytes(members, raw.member)).byteLength).toBe(0);
 });
 
 test("a shard without its manifest is not read", async () => {

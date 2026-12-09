@@ -100,12 +100,19 @@ export const readBulkShard = async (
     ]),
     ...quarantined.flatMap(({ raw }) => (raw === null ? [] : [raw.member])),
   ];
-  let named = 0;
-  for (const range of ranges) {
+  // The writer appends members in order, so their ranges tile the file:
+  // each starts where the one before it ended.
+  let cursor = 0;
+  for (const range of ranges.toSorted((a, b) => a.offset - b.offset)) {
+    if (range.offset !== cursor) {
+      return panic(
+        `Bulk shard ${manifest.shardId} members overlap or leave a gap at ${cursor}`,
+      );
+    }
     memberRange(members, range);
-    named += range.length;
+    cursor += range.length;
   }
-  if (named !== members.byteLength) {
+  if (cursor !== members.byteLength) {
     return panic(
       `Bulk shard ${manifest.shardId} member file holds bytes no line names`,
     );
@@ -144,7 +151,8 @@ export const bulkRawMemberBytes = async (
   }
   const decoded = new Uint8Array(
     await zstdDecompressBounded(memberRange(members, member), {
-      maxOutputLength: member.decodedBytes,
+      // zlib takes no zero ceiling; an empty envelope is checked below.
+      maxOutputLength: Math.max(1, member.decodedBytes),
     }),
   );
   return decoded.byteLength === member.decodedBytes
