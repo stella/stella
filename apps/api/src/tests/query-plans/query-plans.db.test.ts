@@ -348,7 +348,7 @@ test("every pending-row walk on a high-volume table picks through PendingRowPick
  * starts at, and the completion probe a migrate run or drain runs before it.
  */
 const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
-  ({ name, tableName, pageIndex: declared, firstPage, probe }) => {
+  ({ name, tableName, pageIndex: declared, probeIndex, firstPage, probe }) => {
     const pageIndex = declared ?? panic(`${name} declares no page index`);
     return [
       {
@@ -362,7 +362,7 @@ const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
       {
         read: `${name} completion probe`,
         tableName,
-        pageIndex,
+        pageIndex: probeIndex ?? pageIndex,
         statement: probe ?? panic(`${name} declares no completion probe`),
       },
     ];

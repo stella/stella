@@ -73,12 +73,27 @@ type PendingRowBatch = (options: {
  * reads. A bare `LIMIT 1` over the owed rows lets the planner walk the
  * primary key hoping for an early row, and with nothing owed that reads the
  * whole table.
+ *
+ * A watermarked walk's probe runs on every migrate run once a pass
+ * completes, bounded by the watermark, so it is read through the index that
+ * bound seeks (the watermark's `seek`), not the page index.
  */
 type PendingRowPickWalk = {
   pick: PendingRowPick;
   set: string;
   probe: (owed: string) => string;
 };
+
+/**
+ * A recorded watermark, as the query-plan registry plans the probe a
+ * watermarked walk reads on every migrate run after its first pass. A
+ * recorded watermark trails the last completed pass by `WATERMARK_LAG`, so
+ * the steady state is few rows changed since: planned past every row the
+ * statistics know, the plan shows the bound is the seek index's condition.
+ * A watermark the statistics see as old may be planned as a scan; that read
+ * runs where the repair runs, under its read budget.
+ */
+const PLANNED_WATERMARK = "'2999-01-01T00:00:00.000000Z'::timestamptz";
 
 /**
  * The corpus walks that still pick their own rows, named so the list can
@@ -104,6 +119,8 @@ type PendingRowWalkPlan = {
   tableName: string;
   /** A predicate over `tableName` that holds for a row still to write. */
   pending: string;
+  /** The index a corpus walk's completion probe reads through. */
+  probeIndex: string | null;
   /** The index a corpus walk reads its pages through. */
   pageIndex: string | null;
   pick: PendingRowPick | null;
@@ -314,7 +331,15 @@ type PendingRowBackfill = {
    * `WATERMARK_LAG`, and must hold for every row a writer can leave pending
    * after `at`. A constant bound lets the planner seek an index on it.
    */
-  watermark?: { changedSince: (at: string) => string };
+  watermark?: {
+    changedSince: (at: string) => string;
+    /**
+     * The index `changedSince` seeks and its key `order`: once a watermark
+     * is recorded, the probe reads owed rows in that order, so the index
+     * yields them already sorted and no other path can.
+     */
+    seek?: { index: string; order: string };
+  };
 } & (
   | { walk: PendingRowPickWalk; batch?: undefined }
   | { walk: PendingRowWalk; batch: PendingRowBatch }
@@ -327,6 +352,23 @@ const pageIndexOf = (walk: PendingRowPickWalk | PendingRowWalk) => {
   }
   return "pageIndex" in walk ? walk.pageIndex : null;
 };
+
+/**
+ * The watermark of a `case_law_decisions` backfill whose owed rows a writer
+ * can only leave behind with a content write: `content_changed_at` is stamped
+ * on every insert and metadata write, and indexed per source. The sources
+ * are read as a set so that index serves the bound across all of them: the
+ * probe then reads only the rows changed since, never the table.
+ */
+export const CASE_LAW_DECISION_CONTENT_WATERMARK = {
+  changedSince: (at: string) =>
+    // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- `at` is a timestamptz literal printed by the database to its microseconds, compared in the database; no JS Date is involved.
+    `source_id = ANY (ARRAY(SELECT source.id FROM public.case_law_sources AS source)) AND content_changed_at >= ${at}`,
+  seek: {
+    index: "case_law_decisions_source_content_changed_idx",
+    order: "source_id, content_changed_at, id",
+  },
+} as const;
 
 const SQL_NAME = /^[a-z0-9-]+$/u;
 /**
@@ -495,6 +537,21 @@ export const createPendingRowBackfill = (
     heldSince: null,
   } as const satisfies OnlineRepairCompletion;
   const corpusWalk = "workspaceSized" in walk ? null : walk;
+  /**
+   * One owed row: before a watermark is recorded, read the way the walk
+   * reads its pages; after, in the order of the index the watermark's bound
+   * seeks, so the first owed row ends it and with none owed it reads only
+   * the rows changed since.
+   */
+  const probeSql = (at: string | null): string => {
+    const owed = owedSince(at);
+    if (at !== null && watermark?.seek !== undefined) {
+      return `SELECT 1 FROM public.${tableName} WHERE ${owed} ORDER BY ${watermark.seek.order} LIMIT 1`;
+    }
+    return corpusWalk === null
+      ? `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`
+      : corpusWalk.probe(owed);
+  };
   const pendingRowWalk: PendingRowWalkPlan = {
     name,
     tableName,
@@ -506,13 +563,14 @@ export const createPendingRowBackfill = (
       (corpusWalk !== null && "firstPage" in corpusWalk
         ? corpusWalk.firstPage(pending)
         : null),
-    probe: corpusWalk?.probe(pending) ?? null,
+    probeIndex: watermark?.seek?.index ?? pageIndexOf(walk),
+    // The probe every migrate run reads: bounded by a recorded watermark
+    // when the walk has one, over every pending row when it has none.
+    probe:
+      corpusWalk === null
+        ? null
+        : probeSql(watermark === undefined ? null : PLANNED_WATERMARK),
   };
-  /** One owed row, read the way the walk reads its pages. */
-  const probeSql = (owed: string): string =>
-    corpusWalk === null
-      ? `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`
-      : corpusWalk.probe(owed);
   const repair = {
     name,
     introducedBy,
@@ -528,7 +586,7 @@ export const createPendingRowBackfill = (
       // Before a watermark is recorded the probe reads every owed row; this
       // read runs only where the repair runs, under that run's read budget.
       const at = await readWatermark(connection);
-      const left = await connection.query(probeSql(owedSince(at)));
+      const left = await connection.query(probeSql(at));
       if (left.length === 0) {
         return { type: "complete" };
       }

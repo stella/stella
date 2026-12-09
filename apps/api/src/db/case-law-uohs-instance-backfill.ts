@@ -28,6 +28,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { czUohsStatedInstanceSql } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-instance";
 
 import {
+  CASE_LAW_DECISION_CONTENT_WATERMARK,
   createPendingRowBackfill,
   type PendingRowBackfillOptions,
 } from "./pending-row-backfill";
@@ -82,11 +83,7 @@ export const createCaseLawUohsInstanceBackfill = ({
         probe: (owed) =>
           `SELECT 1 FROM public.case_law_decisions WHERE ${owed} ORDER BY source_id, id LIMIT 1`,
       },
-      watermark: {
-        changedSince: (at) =>
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- `at` is a timestamptz literal printed by the database to its microseconds, compared in the database; no JS Date is involved.
-          `content_changed_at >= ${at}`,
-      },
+      watermark: CASE_LAW_DECISION_CONTENT_WATERMARK,
     },
     options,
   );

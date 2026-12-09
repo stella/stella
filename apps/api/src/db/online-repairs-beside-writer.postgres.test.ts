@@ -2098,6 +2098,27 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_decisions" },
   },
+  "case-law-listing-only": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-listing-only",
+      "SELECT listing_only IS NOT DISTINCT FROM true AND published IS NOT DISTINCT FROM false AS repaired FROM case_law_decisions WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: no pass recorded yet, and decisions stored
+      // before the column, one listing-only and one with its detail.
+      await exec(client, [
+        "DELETE FROM public.database_backfill_states WHERE name = 'case-law-listing-only-observed'",
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'cz-nss', 'Source')`,
+      ]);
+      await withoutFixtureGuards(client, ["case_law_decisions"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, metadata) VALUES ('${ID}', '${ID_3}', '1', 'NSS', 'CZE', 'cs', '{"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb), ('${ID_2}', '${ID_3}', '2', 'NSS', 'CZE', 'cs', '{}'::jsonb)`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
+  },
   "case-law-citation-rule-state": {
     kind: "row-work",
     ...repairedWhen(

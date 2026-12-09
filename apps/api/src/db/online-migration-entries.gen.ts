@@ -224,6 +224,7 @@ export { default as repairs_case_law_decision_retirement_backfill } from "./onli
 export { default as repairs_case_law_decision_source_redistribution_validation } from "./online-migration-entries/repairs-case-law-decision-source-redistribution-validation";
 export { default as repairs_case_law_identifier_retry_constraint_validation } from "./online-migration-entries/repairs-case-law-identifier-retry-constraint-validation";
 export { default as repairs_case_law_ingestion_events_pause_reason_validation } from "./online-migration-entries/repairs-case-law-ingestion-events-pause-reason-validation";
+export { default as repairs_case_law_listing_only_backfill } from "./online-migration-entries/repairs-case-law-listing-only-backfill";
 export { default as repairs_case_law_parsed_source_validation } from "./online-migration-entries/repairs-case-law-parsed-source-validation";
 export { default as repairs_case_law_population_repair } from "./online-migration-entries/repairs-case-law-population-repair";
 export { default as repairs_case_law_replay_blocked_reason_constraint_validations } from "./online-migration-entries/repairs-case-law-replay-blocked-reason-constraint-validations";
