@@ -15,11 +15,11 @@ import {
 } from "@/api/lib/auth/microsoft365/capabilities";
 import {
   buildAuthorizeUrl,
-  createOAuthState,
   createPkce,
   getSharepointOAuthConfig,
   getSharepointRedirectUri,
 } from "@/api/lib/auth/microsoft365/graph-oauth";
+import { createOAuthState } from "@/api/lib/auth/oauth-authorization-response";
 import { readLockedSharepointPolicy } from "@/api/lib/db/sharepoint-policy-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";

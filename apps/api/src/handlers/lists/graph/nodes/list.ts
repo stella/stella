@@ -13,6 +13,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import {
   paginationCursorSchema,
   paginationLimitSchema,
+  searchQueryParamSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -56,10 +57,10 @@ const config = {
   params: workspaceParams({}),
   query: v.object({
     text: v.pipe(
-      v.string(),
+      searchQueryParamSchema,
+      v.maxLength(GRAPH_READ_LIMITS.LOOKUP_TEXT_MAX),
       v.trim(),
       v.minLength(1),
-      v.maxLength(GRAPH_READ_LIMITS.LOOKUP_TEXT_MAX),
       v.description("Words the node's name or text contains."),
     ),
     kind: v.optional(

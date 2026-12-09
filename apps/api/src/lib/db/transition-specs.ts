@@ -78,6 +78,7 @@ import {
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
+import { MATTER_DEADLINE_TRANSITIONS } from "@/api/lib/workspaces/deadlines/transitions";
 import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
 
 const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
@@ -652,6 +653,7 @@ export const TRANSITIONS = {
   legalReaderAnswerMessages: READER_ANSWER_MESSAGE_TRANSITIONS,
   legislationDocuments: { unmanaged: UNMANAGED_REASONS.projection },
   legislationIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
+  matterDeadlines: MATTER_DEADLINE_TRANSITIONS,
   mcpConnectorAuthorizationReviews: {
     unmanaged: UNMANAGED_REASONS.userDecision,
   },

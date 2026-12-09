@@ -366,7 +366,11 @@ export const devRoute = routes(
 const lastOtp = defineEndpoint.public(
   {
     effect: "unverified",
-    query: v.object({ email: v.pipe(v.string(), v.maxLength(320)) }),
+    // An address is at most 254 characters (RFC 5321's 256-octet path,
+    // brackets excluded), and an OTP was only ever issued to an address.
+    query: v.object({
+      email: v.pipe(v.string(), v.maxLength(254), v.email()),
+    }),
   },
   ({ query }) => {
     const otp = readDevOtp(query.email);

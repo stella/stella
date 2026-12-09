@@ -11,6 +11,7 @@ import { isClauseBody, normalizeClauseBody } from "@/api/lib/clauses/types";
 import {
   paginationCursorSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -44,9 +45,8 @@ export const listClausesQuerySchema = v.object({
   ),
   q: v.exactOptional(
     v.pipe(
-      v.string(),
+      searchQueryParamSchema,
       v.minLength(1),
-      v.maxLength(LIMITS.searchQueryMaxLength),
       v.description(
         "Filter clauses by a text query over title and body (list mode)",
       ),

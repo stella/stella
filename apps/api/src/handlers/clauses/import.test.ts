@@ -68,7 +68,7 @@ describe("JSON and CSV Export/Import Integration", () => {
         exportHandler({
           safeDb,
           organizationId: ids.orgA,
-          query: { format },
+          body: { format },
           recordAuditEvent: async () => {
             throw new HandlerError({
               status: 500,
@@ -109,7 +109,7 @@ describe("JSON and CSV Export/Import Integration", () => {
         safeDb,
         recordAuditEvent,
         organizationId: ids.orgA,
-        query: { ids: clauseId, format: "csv" },
+        body: { ids: [clauseId], format: "csv" },
       }),
     );
 
@@ -170,7 +170,7 @@ describe("JSON and CSV Export/Import Integration", () => {
         safeDb,
         recordAuditEvent,
         organizationId: ids.orgA,
-        query: { ids: clauseId },
+        body: { ids: [clauseId] },
       }),
     );
 
@@ -275,7 +275,7 @@ describe("JSON and CSV Export/Import Integration", () => {
         safeDb,
         recordAuditEvent,
         organizationId: ids.orgA,
-        query: { ids: clauseId, format: "csv" },
+        body: { ids: [clauseId], format: "csv" },
       }),
     );
     expect(Result.isError(exportResult)).toBe(false);
