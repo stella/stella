@@ -35,9 +35,11 @@ import {
   lockCorpusProjectionStatesNamingStalledCopies,
 } from "@/api/lib/db/aggregate-lock";
 import {
+  defineScopedTransitions,
   defineTransitions,
   transition as transitionLifecycleRow,
   transitionBatch,
+  transitionScopedBatch,
 } from "@/api/lib/db/transitions";
 import {
   CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
@@ -4185,6 +4187,24 @@ export type CorpusProjectionCancelDisposition =
 /** The first hand-back backoff; each later one in a row doubles it. */
 export const CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS = 5000;
 
+/**
+ * The one move a settlement makes on a state that still wants its cancelled
+ * revision: it waits a retry, uncharged.
+ */
+const CORPUS_PROJECTION_HAND_BACK_MOVES = defineScopedTransitions({
+  table: corpusIndexProjectionStates,
+  key: "entityId",
+  scope: ["family", "generation"],
+  stateColumn: "workStatus",
+  edges: {
+    eligible: ["retry_scheduled"],
+    retry_scheduled: ["retry_scheduled"],
+    repair_scheduled: [],
+    blocked: [],
+  },
+  initial: ["eligible"],
+});
+
 type SettleCorpusProjectionReservationsOptions = {
   /** Reservations of one generation, at most one store batch. */
   leases: readonly Pick<
@@ -4322,37 +4342,42 @@ export const settleCorpusProjectionReservationsTx = async (
     ];
   });
   if (backoffs.length > 0) {
+    const column = (name: string) => sql`${sql.identifier(name)}`;
     const byEntity = (
       value: (backoff: (typeof backoffs)[number]) => string | number | boolean,
     ) =>
       sqlCaseFragment({
-        operand: sql`${corpusIndexProjectionStates.entityId}`,
+        operand: column(corpusIndexProjectionStates.entityId.name),
         branches: backoffs.map(
           (backoff) =>
             sql`WHEN ${backoff.entityId}::uuid THEN ${value(backoff)}`,
         ),
         fallback: sql`NULL`,
       });
-    await tx
-      .update(corpusIndexProjectionStates)
-      .set({
-        workStatus: "retry_scheduled",
-        retryNotBefore: sql<Date>`(${byEntity(({ retryNotBefore }) => retryNotBefore.toISOString())})::timestamptz`,
-        noProgressAttempts: sql<number>`(${byEntity(({ attempts }) => attempts)})::integer`,
-        lastFailureKind: sql<CorpusIndexProjectionFailureKind>`CASE WHEN ${byEntity(({ keepsFailure }) => keepsFailure)}::boolean THEN ${corpusIndexProjectionStates.lastFailureKind} ELSE 'handed_back' END`,
-        lastFailureMessage: sql<string>`CASE WHEN ${byEntity(({ keepsFailure }) => keepsFailure)}::boolean THEN ${corpusIndexProjectionStates.lastFailureMessage} ELSE ${disposition.message.slice(0, 2048)} END`,
-        updatedAt: transitionAt,
-      })
-      .where(
-        and(
-          eq(corpusIndexProjectionStates.family, first.family),
-          eq(corpusIndexProjectionStates.generation, first.generation),
-          inArray(
-            corpusIndexProjectionStates.entityId,
-            backoffs.map(({ entityId }) => entityId),
-          ),
-        ),
-      );
+    const keepsFailure = sql`(${byEntity((backoff) => backoff.keepsFailure)})::boolean`;
+    // The states were read under their row locks above, so each is still
+    // eligible or waiting a retry as read.
+    await transitionScopedBatch({
+      tx,
+      spec: CORPUS_PROJECTION_HAND_BACK_MOVES,
+      identities: backoffs.map(({ entityId }) => ({
+        family: first.family,
+        generation: first.generation,
+        entityId,
+      })),
+      options: {
+        from: ["eligible", "retry_scheduled"],
+        to: "retry_scheduled",
+        set: {
+          retryNotBefore: sql<Date>`(${byEntity(({ retryNotBefore }) => retryNotBefore.toISOString())})::timestamptz`,
+          noProgressAttempts: sql<number>`(${byEntity(({ attempts }) => attempts)})::integer`,
+          lastFailureKind: sql<CorpusIndexProjectionFailureKind>`CASE WHEN ${keepsFailure} THEN ${column(corpusIndexProjectionStates.lastFailureKind.name)} ELSE 'handed_back' END`,
+          lastFailureMessage: sql<string>`CASE WHEN ${keepsFailure} THEN ${column(corpusIndexProjectionStates.lastFailureMessage.name)} ELSE ${disposition.message.slice(0, 2048)}::text END`,
+          updatedAt: transitionAt,
+        },
+      },
+      recordTransitionAuditEvent: () => undefined,
+    });
   }
   return {
     cancelled: cancelled.length,
