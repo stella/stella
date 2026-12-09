@@ -1162,6 +1162,8 @@ describe("processDecision — a refresh whose raw-source write failed", () => {
       status: "retryable",
       inserted: false,
       reason: "source-raw-write",
+      // A refused PUT throws from the store, so it is named as thrown.
+      rawWriteFailure: "thrown",
     });
     expect(transferredPacks).toEqual([]);
     expect(insertedRows).toEqual([]);

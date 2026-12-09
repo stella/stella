@@ -35,7 +35,9 @@ import type {
   RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
@@ -117,6 +119,15 @@ const storedArtifactPartPresence = (
   return parts === null ? null : sourceRawPartPresence(parts);
 };
 
+/**
+ * A raw-source write for an existing decision did not land: its row keeps the
+ * old input and the page holds until the write succeeds.
+ */
+const SOURCE_RAW_REWRITE_FAILED = failureSink({
+  event: "case_law.ingestion.source_raw_rewrite_failed",
+  expected: [],
+});
+
 /** The raw-source pointer the row write records. */
 export type SourceRawArtifact = (
   | { s3UploadFailed: false }
@@ -169,8 +180,8 @@ export const acquireSourceRawArtifact = async ({
   }
 
   const rawWriteFailed = (error: unknown, failure: RawWriteFailureKind) => {
-    const safeError = sanitizeErrorForOutput(error);
     if (!existing) {
+      const safeError = sanitizeErrorForOutput(error);
       // New decision: hold the page's cursor and retry the slice.
       // Inserting with sourceRawS3Key: null would set sourceHash,
       // causing the dedup check to skip it permanently — the raw
@@ -208,24 +219,19 @@ export const acquireSourceRawArtifact = async ({
       } as const;
     }
 
-    // The row is kept and the page holds, so the failure is logged here:
+    // The row is kept and the page holds, so the failure is observed here:
     // nothing downstream says why the decision keeps coming back.
-    logger.error("case_law.ingestion.source_raw_rewrite_failed", {
-      sourceId,
-      decisionId,
-      failure,
-      // Structured fields are validated codes, never caller text.
-      ...errorSystemFields(error),
-      ...pgErrorFields(error),
-      "error.detail": wrappedErrorDetail(safeError),
-    });
-    captureError(
-      safeError,
-      handlerErrorContext("rawSource.updateFailure", {
-        sourceId,
+    // The error itself, not its output projection: the failure owner reads
+    // its tag and class to grade it, and keeps caller text out on its own.
+    observeFailure(error, {
+      sink: SOURCE_RAW_REWRITE_FAILED,
+      ctx: {
+        decisionId,
+        source: sourceId,
+        outcome: failure,
         step: "uploadSourceRaw",
-      }),
-    );
+      },
+    });
 
     // Update: preserve existing S3 key and DO NOT advance sourceHash.
     // If we wrote the new hash with the old key, the hash mismatch

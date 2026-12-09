@@ -350,6 +350,8 @@ test.each(["document", "envelope"] as const)(
       status: "retryable",
       inserted: false,
       reason: "source-raw-write",
+      // A refused PUT throws from the store, so it is named as thrown.
+      rawWriteFailure: "thrown",
     });
     expect(puts()).toHaveLength(failedPart === "document" ? 1 : 2);
     expect(await decisionForSource(sourceId)).toEqual(before);
