@@ -2,14 +2,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { defaultConfig } from "@stll/db-load-gate/health";
-import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
-
 import {
   DECISION_INSTANCE,
   DECISION_INSTANCE_METADATA_KEY,
   storedDecisionInstanceOf,
 } from "@stll/api-contract/decision-instance";
+import { defaultConfig } from "@stll/db-load-gate/health";
+import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
 
 import {
   caseLawCitations,
