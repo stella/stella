@@ -10,6 +10,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  caseLawWalkCountryCondition,
   lockCaseLawBootstrapCandidateSources,
   lockCaseLawProjectionRepairIdentifiers,
 } from "@/api/lib/db/aggregate-lock";
@@ -668,6 +669,12 @@ const bootstrapCaseLaw = async ({
           and(
             isNull(corpusIndexProjectionStates.entityId),
             inArray(caseLawDecisions.id, unseededIds),
+            // Re-checked on the locked row: a decision whose country left
+            // the walk after the candidates were read is not seeded.
+            caseLawWalkCountryCondition(caseLawDecisions.country, {
+              countries: scope.countries,
+              excludedCountries: scope.excluded,
+            }),
           ),
         )
         .orderBy(asc(caseLawDecisions.id))

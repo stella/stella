@@ -20,6 +20,7 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import * as aggregateLock from "@/api/lib/db/aggregate-lock";
 import { rewalkBuildingTargetBatchTx } from "@/api/lib/legal-search/case-law-building-target-rewalk";
 import type { CorpusIndexRouteMode } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
@@ -828,6 +829,50 @@ test("a bootstrap page seeds nothing when the route modes changed after it read 
   expect(await statesOf(WHOLE)).toEqual([]);
 
   // The next page reads the change and walks without the erase-only route.
+  expect(await bootstrapPage(WHOLE)).toMatchObject({
+    status: "advanced",
+    seededCount: 1,
+  });
+  expect(await seededIds(WHOLE)).toEqual([decisionId(2)]);
+});
+
+test("a bootstrap page does not seed a decision whose country moved into an erase-only route after the candidate read", async () => {
+  await register(WHOLE, "building");
+  await insertPredating([
+    [1, "CZE"],
+    [2, "CZE"],
+  ]);
+  await setModeOk(WHOLE, "USA", "erase-only");
+  // Both decisions are candidates; the first moves to USA before the page
+  // locks its rows, as a concurrent writer committing in between would.
+  const original = aggregateLock.lockCaseLawBootstrapCandidateSources;
+  const candidates = spyOn(
+    aggregateLock,
+    "lockCaseLawBootstrapCandidateSources",
+  ).mockImplementationOnce(async (tx, options) => {
+    const read = await original(tx, options);
+    await tx
+      .update(caseLawDecisions)
+      .set({
+        country: "USA",
+        court: "Supreme Court of the United States",
+        courtId: "scotus",
+      })
+      .where(eq(caseLawDecisions.id, decisionId(1)));
+    return read;
+  });
+  // The locked read drops the moved row, so the page holds fewer rows than
+  // it read and seeds nothing, as under any contention.
+  try {
+    expect(await bootstrapPage(WHOLE)).toMatchObject({
+      status: "busy",
+      seededCount: 0,
+    });
+  } finally {
+    candidates.mockRestore();
+  }
+  expect(await seededIds(WHOLE)).toEqual([]);
+  // The next page reads the moved decision as USA and walks past it.
   expect(await bootstrapPage(WHOLE)).toMatchObject({
     status: "advanced",
     seededCount: 1,

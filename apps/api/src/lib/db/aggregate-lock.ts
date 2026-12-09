@@ -5362,6 +5362,31 @@ export const lockCaseLawProjectionSubjectSource = async (
   return source;
 };
 
+type CaseLawWalkCountry = (typeof caseLawDecisions.$inferSelect)["country"];
+
+/**
+ * The countries a bootstrap walk visits: `countries` null reads every
+ * country but the `excludedCountries`. Both the candidate read and the row
+ * lock apply it, so a decision whose country changed between the two is
+ * not seeded under the old one.
+ */
+export const caseLawWalkCountryCondition = (
+  country: typeof caseLawDecisions.country,
+  {
+    countries,
+    excludedCountries,
+  }: {
+    countries: readonly CaseLawWalkCountry[] | null;
+    excludedCountries: readonly CaseLawWalkCountry[];
+  },
+): SQL | undefined =>
+  and(
+    countries === null ? undefined : inArray(country, [...countries]),
+    excludedCountries.length === 0
+      ? undefined
+      : notInArray(country, [...excludedCountries]),
+  );
+
 /**
  * One bootstrap page of case-law decisions in id order, each source held
  * FOR KEY SHARE until the page commits: its key cannot change under the
@@ -5396,12 +5421,10 @@ export const lockCaseLawBootstrapCandidateSources = async (
     .where(
       and(
         afterId === undefined ? undefined : gt(decisions.id, afterId),
-        countries === null
-          ? undefined
-          : inArray(decisions.country, [...countries]),
-        excludedCountries.length === 0
-          ? undefined
-          : notInArray(decisions.country, [...excludedCountries]),
+        caseLawWalkCountryCondition(decisions.country, {
+          countries,
+          excludedCountries,
+        }),
       ),
     )
     .orderBy(asc(decisions.id))
