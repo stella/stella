@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { directedLines } from "../no-unmigrated-test-grant.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const lint = async (
@@ -195,6 +196,41 @@ describe.serial("grants a test runs for production roles", () => {
         ].join("\n"),
       ),
     ).toEqual([3]);
+  });
+
+  test("the lines this rule's directives silence stay reported", () => {
+    const text = [
+      "// oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- probe",
+      "grant();",
+      "// oxlint-disable-next-line other/rule -- unrelated",
+      "grant();",
+      "grant(); // oxlint-disable-line other/rule, no-unmigrated-test-grant/no-unmigrated-test-grant",
+    ].join("\n");
+    const comments = [...text.matchAll(/\/\/([^\n]*)/gu)].map((match) => ({
+      value: match[1],
+      range: [match.index, match.index + match[0].length],
+    }));
+    const lineOf = (index: number) => ({
+      line: text.slice(0, index).split("\n").length,
+    });
+    expect(
+      directedLines({
+        getAllComments: () => comments,
+        getLocFromIndex: lineOf,
+      }),
+    ).toEqual(new Set([2, 5]));
+    expect(
+      directedLines({
+        getAllComments: () => [
+          {
+            value:
+              " oxlint-disable no-unmigrated-test-grant/no-unmigrated-test-grant -- fixture file",
+            range: [0, 10],
+          },
+        ],
+        getLocFromIndex: lineOf,
+      }),
+    ).toBe("file");
   });
 
   test("leaves production modules alone", async () => {

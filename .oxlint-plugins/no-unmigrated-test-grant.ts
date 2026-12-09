@@ -186,8 +186,19 @@ const splitTopLevel = (text: string): string[] => {
 
 /** The unqualified, case-folded name; run-time text stays marked. */
 const unqualified = (qualified: string): string => {
-  const parts = qualified.trim().split(/\.(?=(?:[^"]*"[^"]*")*[^"]*$)/u);
-  const last = parts.at(-1)?.trim() ?? "";
+  const text = qualified.trim();
+  // The part after the last dot outside double quotes.
+  let quoted = false;
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === ".") {
+      start = index + 1;
+    }
+  }
+  const last = text.slice(start).trim();
   return last.startsWith('"') && last.endsWith('"') && last.length > 1
     ? last.slice(1, -1).replaceAll('""', '"')
     : last.toLowerCase();
@@ -244,9 +255,13 @@ type Privilege = { name: string; columns: string[] | null };
 
 const privilegesOf = (list: string): Privilege[] =>
   splitTopLevel(list).map((entry) => {
-    const match = /^([A-Za-z ]+?)\s*(?:\((.*)\))?$/su.exec(entry);
-    const name = (match?.[1] ?? entry).trim().toUpperCase();
-    const columns = match?.[2];
+    // `SELECT (a, b)`: a privilege name, then an optional column list.
+    const open = entry.indexOf("(");
+    const listed = open !== -1 && entry.endsWith(")");
+    const head = (listed ? entry.slice(0, open) : entry).trim();
+    const plain = /^[A-Za-z ]+$/u.test(head);
+    const name = (plain ? head : entry.trim()).toUpperCase();
+    const columns = plain && listed ? entry.slice(open + 1, -1) : undefined;
     return {
       name: name === "ALL PRIVILEGES" ? "ALL" : name,
       columns:
@@ -321,7 +336,7 @@ const routineFindings = (
   objects: string,
 ): Finding[] =>
   splitTopLevel(objects).flatMap((object): Finding[] => {
-    const name = unqualified(object.replace(/\(.*$/su, ""));
+    const name = unqualified(object.split("(", 1)[0] ?? "");
     if (!isResolved(name)) {
       return [
         {
@@ -387,24 +402,57 @@ const sequenceFindings = (
     );
   });
 
-const GRANT =
-  /^GRANT\s+([\s\S]+?)\s+ON\s+([\s\S]+?)\s+TO\s+([\s\S]+?)\s*(?:\bWITH\s+GRANT\s+OPTION\b[\s\S]*|\bGRANTED\s+BY\b[\s\S]*)?$/iu;
+const GRANT_KEYWORD = /^GRANT\s/iu;
+const ON_KEYWORD = /\sON\s/iu;
+const TO_KEYWORD = /\sTO\s/iu;
+const GRANT_OPTIONS = /\s(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY)\b/iu;
 const IN_SCHEMA =
   /^ALL\s+(?:TABLES|SEQUENCES|FUNCTIONS|ROUTINES|PROCEDURES)\s+IN\s+SCHEMA\b/iu;
 const OBJECT_KIND =
-  /^(SCHEMA|DATABASE|FUNCTION|PROCEDURE|ROUTINE|SEQUENCE|TABLE)\s+([\s\S]+)$/iu;
+  /^(SCHEMA|DATABASE|FUNCTION|PROCEDURE|ROUTINE|SEQUENCE|TABLE)\s/iu;
+
+/**
+ * `GRANT <privileges> ON <objects> TO <grantees> [WITH GRANT OPTION]`, split
+ * at the first ON and the first TO after it. A role grant has no ON.
+ */
+const grantParts = (statement: string) => {
+  const keyword = GRANT_KEYWORD.exec(statement);
+  if (keyword === null) {
+    return null;
+  }
+  const body = statement.slice(keyword[0].length - 1);
+  const on = ON_KEYWORD.exec(body);
+  if (on === null) {
+    return null;
+  }
+  const target = body.slice(on.index + on[0].length);
+  const to = TO_KEYWORD.exec(target);
+  if (to === null) {
+    return null;
+  }
+  const grantees = target.slice(to.index + to[0].length);
+  const options = GRANT_OPTIONS.exec(grantees);
+  return {
+    privilegeList: body.slice(0, on.index).trim(),
+    objectList: target.slice(0, to.index).trim(),
+    grantees: (options === null
+      ? grantees
+      : grantees.slice(0, options.index)
+    ).trim(),
+  };
+};
 
 const grantFindings = (statement: string): Finding[] => {
-  const match = GRANT.exec(statement);
-  if (match === null) {
+  const parts = grantParts(statement);
+  if (parts === null) {
     return [];
   }
-  const [, privilegeList = "", objectList = "", grantees = ""] = match;
+  const { privilegeList, objectList: objects, grantees } = parts;
   const privileges = privilegesOf(privilegeList);
-  const objects = objectList.trim();
   const kinded = OBJECT_KIND.exec(objects);
   const kind = kinded?.[1]?.toUpperCase() ?? "TABLE";
-  const named = kinded?.[2] ?? objects;
+  const rest = kinded === null ? "" : objects.slice(kinded[0].length).trim();
+  const named = rest === "" ? objects : rest;
   const beyond = (role: string, held: ReadonlySet<string>): Finding[] => {
     if (IN_SCHEMA.test(objects)) {
       // Every relation in a schema: no migration grants a role that much,
@@ -473,14 +521,15 @@ const grantFindings = (statement: string): Finding[] => {
 };
 
 const CREATE_POLICY =
-  /^CREATE\s+POLICY\s+("(?:[^"]|"")+"|[^\s"]+)\s+ON\s+(\S+)([\s\S]*)$/iu;
+  /^CREATE\s+POLICY\s+("(?:[^"]|"")+"|[^\s"]+)\s+ON\s+(\S+)/iu;
 
 const policyFindings = (statement: string): Finding[] => {
   const match = CREATE_POLICY.exec(statement);
   if (match === null) {
     return [];
   }
-  const [, rawName = "", rawTable = "", rest = ""] = match;
+  const [matched, rawName = "", rawTable = ""] = match;
+  const rest = statement.slice(matched.length);
   // AS, FOR and TO precede the predicates, whose text may hold any word.
   const head = rest.split(/\bUSING\b|\bWITH\s+CHECK\b/iu, 1)[0] ?? "";
   // A restrictive policy only narrows what the grants and policies allow.
@@ -491,7 +540,9 @@ const policyFindings = (statement: string): Finding[] => {
     /\bFOR\s+(ALL|SELECT|INSERT|UPDATE|DELETE)\b/iu
       .exec(head)?.[1]
       ?.toUpperCase() ?? "ALL";
-  const toList = /\bTO\s+([\s\S]+)$/iu.exec(head)?.[1];
+  const to = /\bTO\s/iu.exec(head);
+  const toList =
+    to === null ? undefined : head.slice(to.index + to[0].length).trim();
   const roles = toList === undefined ? ["public"] : roleNames(toList);
   // One finding per role, so a role the test creates exempts only itself.
   const affected = roles.filter(
@@ -689,6 +740,58 @@ const MESSAGES = {
 } as const;
 
 type Pending = { node: Node; finding: Finding };
+
+const DIRECTIVE = /^\s*(?:oxlint|eslint)-disable(-next-line|-line)?(?=\s|$)/u;
+
+type CommentSource = {
+  getAllComments: () => readonly unknown[];
+  getLocFromIndex: (index: number) => { line: number };
+};
+
+/**
+ * The lines a directive for this rule silences, or "file" for a file-wide one.
+ * The rollout's changed-lines gate must still report there: the directive
+ * hides the report, and without it a reasoned disable on an untouched line
+ * would read as unused.
+ */
+export const directedLines = (source: CommentSource): Set<number> | "file" => {
+  const lines = new Set<number>();
+  for (const comment of source.getAllComments()) {
+    if (
+      typeof comment !== "object" ||
+      comment === null ||
+      !("value" in comment) ||
+      typeof comment.value !== "string" ||
+      !("range" in comment) ||
+      !Array.isArray(comment.range)
+    ) {
+      continue;
+    }
+    const match = DIRECTIVE.exec(comment.value);
+    if (match === null) {
+      continue;
+    }
+    // The rule list runs up to the ` -- reason`.
+    const list =
+      comment.value.slice(match[0].length).split(/\s--/u, 1)[0] ?? "";
+    const rules = list.split(",").map((rule) => rule.trim());
+    if (!rules.includes(`${RULE_NAME}/${RULE_NAME}`)) {
+      continue;
+    }
+    const [start, end] = comment.range;
+    if (typeof start !== "number" || typeof end !== "number") {
+      continue;
+    }
+    if (match[1] === "-next-line") {
+      lines.add(source.getLocFromIndex(end).line + 1);
+    } else if (match[1] === "-line") {
+      lines.add(source.getLocFromIndex(start).line);
+    } else {
+      return "file";
+    }
+  }
+  return lines;
+};
 
 /** One mark per distinct source text in a file, so `${role}` twice is one name. */
 const createMarks = () => {
@@ -909,14 +1012,22 @@ export default eslintCompatPlugin({
               group.grants.add(marks.shown(finding.grant));
               groups.set(key, group);
             }
+            let directed: Set<number> | "file" | undefined;
             for (const { node, kind, role, grants } of groups.values()) {
               // First-week rollout: only lines this change touched
-              // (scripts/guard-rollouts/no-unmigrated-test-grant.json).
+              // (scripts/guard-rollouts/no-unmigrated-test-grant.json), and
+              // lines a directive silences, so the directive stays in use.
+              const line = context.sourceCode.getLocFromIndex(
+                node.range[0],
+              ).line;
+              directed ??= directedLines(context.sourceCode);
               if (
+                directed !== "file" &&
+                !directed.has(line) &&
                 !guardEnforcesLine({
                   guard: RULE_NAME,
                   file: filenameForContext(context),
-                  line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+                  line,
                 })
               ) {
                 continue;
