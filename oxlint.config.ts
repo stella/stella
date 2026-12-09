@@ -2497,6 +2497,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-query-options-key.ts",
     "./.oxlint-plugins/no-unsafe-inner-html.ts",
     "./.oxlint-plugins/no-vacuous-throw-assertion.ts",
+    "./.oxlint-plugins/no-asserted-transaction.ts",
     "./.oxlint-plugins/parser-fixture-reader-guard.ts",
     "./.oxlint-plugins/no-serial-lint-case.ts",
     "./.oxlint-plugins/no-direct-dom-unregister.ts",
@@ -8037,6 +8038,21 @@ const config = defineConfig({
       ],
       rules: {
         "no-vacuous-throw-assertion/no-vacuous-throw-assertion": "error",
+      },
+    },
+    {
+      // A test reaches a transaction through the shared helpers, never by
+      // asserting a database or a double into a transaction type.
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.property.test.{ts,tsx}",
+        "**/*.spec.{ts,tsx}",
+        "**/__tests__/**/*.{ts,tsx}",
+        "apps/api/src/tests/**/*.ts",
+        ".oxlint-plugins/__fixtures__/no-asserted-transaction.fixture.ts",
+      ],
+      rules: {
+        "no-asserted-transaction/no-asserted-transaction": "error",
       },
     },
     {
