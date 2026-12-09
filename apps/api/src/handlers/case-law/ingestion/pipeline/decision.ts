@@ -17,10 +17,7 @@ import {
   SUPPLEMENT_ABSORB_FAILED,
 } from "@/api/handlers/case-law/ingestion/pipeline/composed-supplements";
 import { enqueueCorpusMirror } from "@/api/handlers/case-law/ingestion/pipeline/decision-corpus";
-import {
-  classifyObservation,
-  resolveExistingDecisionPolicy,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
@@ -59,6 +56,7 @@ import {
   attachToHeldDecision,
   stageOwnCollectionPart,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,

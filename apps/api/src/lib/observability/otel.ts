@@ -1,5 +1,5 @@
 // parser-output-unchanged: Release attribution adds a service.version attribute to telemetry records; parsed ingestion records are unchanged.
-import { envBase } from "@/api/env-base";
+import { envTelemetry } from "@/api/env-telemetry";
 import {
   createOtlpLogExporter,
   type OtlpLogExporter,
@@ -39,10 +39,11 @@ const reportExportFailure = (failure: OtlpLogExportFailure): void => {
  * operational sink regardless of this setting.
  */
 export const otlpLogExporter: OtlpLogExporter | null =
-  envBase.LOGS_OTLP_URL !== undefined && envBase.LOGS_OTLP_TOKEN !== undefined
+  envTelemetry.LOGS_OTLP_URL !== undefined &&
+  envTelemetry.LOGS_OTLP_TOKEN !== undefined
     ? createOtlpLogExporter({
         headers: {
-          Authorization: `Bearer ${envBase.LOGS_OTLP_TOKEN}`,
+          Authorization: `Bearer ${envTelemetry.LOGS_OTLP_TOKEN}`,
           "User-Agent": `stella-api/${APP_VERSION}`,
         },
         onFailure: reportExportFailure,
@@ -51,7 +52,7 @@ export const otlpLogExporter: OtlpLogExporter | null =
           [SERVICE_VERSION_KEY]: APP_VERSION,
         },
         scopeName: "stella.api",
-        url: envBase.LOGS_OTLP_URL,
+        url: envTelemetry.LOGS_OTLP_URL,
       })
     : null;
 

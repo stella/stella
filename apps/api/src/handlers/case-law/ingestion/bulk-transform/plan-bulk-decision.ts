@@ -7,7 +7,6 @@ import type {
   BulkQuarantineRecord,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { BULK_TRANSFORM_CONTRACT_VERSION } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
-import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   observeDecision,
   persistedSourceDocumentIdOf,
@@ -15,10 +14,11 @@ import {
 import {
   planDecisionProjection,
   storedDocumentQuality,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
-import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
+import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/raw-part-presence";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { composeDecisionWithSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
