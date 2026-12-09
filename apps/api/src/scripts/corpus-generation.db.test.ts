@@ -44,12 +44,12 @@ import {
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexFlipEngine } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import type { CorpusIndexRetireEngine } from "@/api/lib/legal-search/corpus-index-generation-retire";
-import { purgeRetiredCorpusIndexGenerationBookkeepingPageTx } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { purgeRetiredBookkeepingPageTx } from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import {
   CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
   CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
@@ -1260,17 +1260,17 @@ describe("retire", () => {
       await rejectionOf(
         db.transaction(
           async (tx) =>
-            await purgeRetiredCorpusIndexGenerationBookkeepingPageTx(
+            await purgeRetiredBookkeepingPageTx(
               asTestRaw<Transaction>(tx),
               { family: "case_law", generation: "case_law_v6" },
-              { limit: 10 },
+              { keyset: { task: null, revision: null }, limit: 10 },
             ),
         ),
       ),
     ).toMatchObject({
       cause: expect.objectContaining({
         message: expect.stringContaining(
-          "runs after the entity history of case_law/case_law_v6 is gone",
+          "runs after the entity history of case_law/case_law_v6 is recorded cleared",
         ),
       }),
     });

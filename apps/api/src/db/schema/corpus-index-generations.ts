@@ -55,10 +55,17 @@ export const corpusIndexGenerations = p.pgTable(
     /** Why the generation was retired (the go it rests on). */
     retireReason: p.varchar("retire_reason", { length: 2048 }),
     /**
-     * When the retired generation's projection history was found empty;
-     * null on a retired generation is the cleanup it is still owed. Written
-     * only by the bookkeeping purge page (migration
-     * 20261209055510_corpus_index_retire_cleanup).
+     * When the retired generation's states and revisions were found gone
+     * after the entity pages' keyset; the bookkeeping pages wait for it.
+     * Written only by `finish_retired_corpus_index_generation_entities`
+     * (migration 20261209090533_corpus_index_retire_keyset_pages).
+     */
+    entityHistoryClearedAt: timestamptz("entity_history_cleared_at"),
+    /**
+     * When the retired generation's whole projection history was found
+     * gone; null on a retired generation is the cleanup it is still owed.
+     * Written only by `finish_retired_corpus_index_generation_history`
+     * (migration 20261209090533_corpus_index_retire_keyset_pages).
      */
     historyClearedAt: timestamptz("history_cleared_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
@@ -91,6 +98,14 @@ export const corpusIndexGenerations = p.pgTable(
     p.check(
       "corpus_index_generations_history_cleared_retired",
       sql`${t.historyClearedAt} IS NULL OR ${t.status} = 'retired'`,
+    ),
+    p.check(
+      "corpus_index_generations_entity_history_cleared_retired",
+      sql`${t.entityHistoryClearedAt} IS NULL OR ${t.status} = 'retired'`,
+    ),
+    p.check(
+      "corpus_index_generations_history_cleared_after_entities",
+      sql`${t.historyClearedAt} IS NULL OR ${t.entityHistoryClearedAt} IS NOT NULL`,
     ),
     p.check(
       "corpus_index_generations_manifest_digest_shape",

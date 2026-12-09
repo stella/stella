@@ -40,8 +40,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-generation-retire";
 import {
   beginCorpusIndexGenerationRebuildTx,
-  type CorpusIndexRetiredHistoryPage,
-  purgeRetiredCorpusIndexGenerationPageTx,
   registerCorpusIndexGenerationTx,
   setServingCorpusIndexGenerationTx,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
@@ -53,6 +51,12 @@ import {
   advanceCorpusProjectionDesiredStateTx,
   ensureCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  parseRetiredEntityKeyset,
+  purgeRetiredEntityPageTx,
+  type RetiredEntityKeyset,
+  type RetiredEntityPage,
+} from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -74,6 +78,10 @@ const decisionId = (n: number) =>
 const intentId = (n: number) =>
   toSafeId<"corpusIndexProjectionIntent">(
     `0198e331-e578-7000-8000-000000000c${String(n).padStart(2, "0")}`,
+  );
+const hotIntentId = (n: number) =>
+  toSafeId<"corpusIndexProjectionIntent">(
+    `0198e331-e578-7000-8000-00000000d${String(n).padStart(3, "0")}`,
   );
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -127,9 +135,11 @@ const subjectOf = (n: number) =>
  * `count` decisions, each projected by the real writer into every active
  * generation (v7 serving, v8 and v9 building), and for each one an
  * unfinished revision of v8 whose lease has long expired: the history a
- * generation that never served still holds.
+ * generation that never served still holds. `hot` more revisions of the
+ * first decision, cancelled at its one epoch, two at each creation instant:
+ * the long history one entity can hold.
  */
-const seed = async (count: number) => {
+const seed = async (count: number, { hot = 0 }: { hot?: number } = {}) => {
   await db.insert(caseLawSources).values({
     id: SOURCE_ID,
     adapterKey: "generation-retire",
@@ -168,6 +178,24 @@ const seed = async (count: number) => {
       appendStartedAt: FAR_PAST,
     })),
   );
+  const first = states.at(0);
+  if (hot > 0 && first !== undefined) {
+    // Inserted newest first, so the keyset order is not the insert order.
+    await db.insert(corpusIndexProjectionIntents).values(
+      Array.from({ length: hot }, (_, k) => hot - 1 - k).map((k) => ({
+        id: hotIntentId(k),
+        family: "case_law" as const,
+        generation: RETIRED,
+        entityId: first.entityId,
+        epoch: first.desiredEpoch,
+        fingerprint: first.desiredFingerprint ?? "f".repeat(64),
+        indexId: first.desiredIndexId ?? `${RETIRED}_cs_sk`,
+        status: "cancelled" as const,
+        cancelledAt: FAR_PAST,
+        createdAt: new Date(FAR_PAST.getTime() + Math.floor(k / 2) * 1000),
+      })),
+    );
+  }
 };
 
 /** One edit of the decision by a canonical writer, projected in the same transaction. */
@@ -228,24 +256,35 @@ const refusalOf = async (generation: string) => {
     : outcome.value.type;
 };
 
-/** Walk the purge cursor to its end; returns the pages walked. */
-const purgeAll = async (limit: number) => {
-  let after: string | null = null;
-  let pages = 0;
+const FROM_START: RetiredEntityKeyset = { state: null, intent: null };
+
+/** One entity page in its own transaction. */
+const purgePage = async (keyset: RetiredEntityKeyset, limit: number) =>
+  await runInTransaction(
+    async (tx): Promise<RetiredEntityPage> =>
+      await purgeRetiredEntityPageTx(tx, TARGET, { keyset, limit }),
+  );
+
+/**
+ * Walk the entity keyset from `from` until it records the history cleared;
+ * the pages walked and the rows they deleted. No page deletes more than
+ * `limit` rows of either kind.
+ */
+const purgeAll = async (limit: number, from = FROM_START) => {
+  let keyset = from;
+  const walked = { pages: 0, states: 0, intents: 0 };
   for (;;) {
-    const cursor: string | null = after;
-    const page: CorpusIndexRetiredHistoryPage = await runInTransaction(
-      async (tx) =>
-        await purgeRetiredCorpusIndexGenerationPageTx(tx, TARGET, {
-          after: cursor,
-          limit,
-        }),
-    );
-    if (page.last === null) {
-      return pages;
+    const page = await purgePage(keyset, limit);
+    if (page.cleared) {
+      return walked;
     }
-    pages += 1;
-    after = page.last;
+    expect(page.deletedStates).toBeLessThanOrEqual(limit);
+    expect(page.deletedIntents).toBeLessThanOrEqual(limit);
+    expect(page.deletedStates + page.deletedIntents).toBeGreaterThan(0);
+    walked.pages += 1;
+    walked.states += page.deletedStates;
+    walked.intents += page.deletedIntents;
+    keyset = page.keyset;
   }
 };
 
@@ -480,10 +519,12 @@ test("retire refuses the serving generation, a rebuild in progress, a flip's way
   expect((await registryRow(RETIRED))?.status).toBe("building");
 });
 
-test("the history purge deletes a retired generation's states and unfinished revisions, and resumes after a crash at any page", async () => {
+test("the history purge deletes a retired generation's states and revisions in pages bounded in rows, and resumes after a crash at any page", async () => {
   const DECISIONS = 7;
+  // One entity holds more revisions than several pages take.
+  const HOT = 9;
   const PAGE = 2;
-  await seed(DECISIONS);
+  await seed(DECISIONS, { hot: HOT });
   // Before the retire the purge refuses.
   expect(await failureOf(async () => await purgeAll(PAGE))).toContain(
     "retired history purge requires a retired generation",
@@ -493,46 +534,56 @@ test("the history purge deletes a retired generation's states and unfinished rev
     serving: await statesOf(SERVING),
     kept: await statesOf(KEPT),
   };
-  const pages = Math.ceil(DECISIONS / PAGE);
+  // Every page deletes at least one row, so this many crash points cover
+  // the walk and one past its end.
+  const pages = DECISIONS * 2 + HOT;
 
   for (let crashAt = 0; crashAt <= pages; crashAt += 1) {
     await reset();
-    await seed(DECISIONS);
+    await seed(DECISIONS, { hot: HOT });
     expect((await retire()).isOk()).toBe(true);
-    // The walk dies at page `crashAt`: the page's transaction rolls back
-    // and the cursor is lost with the process.
-    let after: string | null = null;
+    // The committed pages: each commits its keyset with its deletes, as the
+    // page runtime's checkpoint does.
+    let keyset = FROM_START;
     for (let page = 0; page < crashAt; page += 1) {
-      const cursor: string | null = after;
-      const purged: CorpusIndexRetiredHistoryPage = await runInTransaction(
-        async (tx) =>
-          await purgeRetiredCorpusIndexGenerationPageTx(tx, TARGET, {
-            after: cursor,
-            limit: PAGE,
-          }),
-      );
-      after = purged.last;
+      const purged = await purgePage(keyset, PAGE);
+      if (purged.cleared) {
+        break;
+      }
+      keyset = purged.keyset;
     }
-    const resumeAfter: string | null = after;
+    const before = {
+      states: (await statesOf(RETIRED)).length,
+      intents: (await intentsOf(RETIRED)).length,
+    };
+    // The walk dies inside the next page: its transaction rolls back whole.
+    const resumeFrom = keyset;
     expect(
       await failureOf(
         async () =>
           await runInTransaction(async (tx) => {
-            await purgeRetiredCorpusIndexGenerationPageTx(tx, TARGET, {
-              after: resumeAfter,
+            await purgeRetiredEntityPageTx(tx, TARGET, {
+              keyset: resumeFrom,
               limit: PAGE,
             });
             return panic("the process died mid-page");
           }),
       ),
     ).toContain("the process died mid-page");
-    const left = (await statesOf(RETIRED)).length;
-    expect(left).toBe(Math.max(0, DECISIONS - crashAt * PAGE));
+    expect((await statesOf(RETIRED)).length).toBe(before.states);
+    expect((await intentsOf(RETIRED)).length).toBe(before.intents);
 
-    // The next run starts from the beginning and finds only what is left.
-    expect(await purgeAll(PAGE)).toBe(Math.ceil(left / PAGE));
+    // The next run resumes from the committed keyset and deletes exactly
+    // what is left.
+    expect(await purgeAll(PAGE, resumeFrom)).toMatchObject({
+      states: before.states,
+      intents: before.intents,
+    });
     expect(await statesOf(RETIRED)).toEqual([]);
     expect(await intentsOf(RETIRED)).toEqual([]);
+    expect((await registryRow(RETIRED))?.entityHistoryClearedAt).toBeInstanceOf(
+      Date,
+    );
     // Nothing of another generation is touched.
     expect((await statesOf(SERVING)).map(({ entityId }) => entityId)).toEqual(
       kept.serving.map(({ entityId }) => entityId),
@@ -540,8 +591,40 @@ test("the history purge deletes a retired generation's states and unfinished rev
     expect((await statesOf(KEPT)).map(({ entityId }) => entityId)).toEqual(
       kept.kept.map(({ entityId }) => entityId),
     );
-    expect(await purgeAll(PAGE)).toBe(0);
+    // A walk from the start finds the history recorded cleared.
+    expect((await purgeAll(PAGE)).pages).toBe(0);
   }
+});
+
+test("an entity cursor stored by the entity-bounded pages resumes as a keyset after that entity", async () => {
+  await seed(5, { hot: 5 });
+  expect((await retire()).isOk()).toBe(true);
+  const through = (await statesOf(RETIRED)).at(1)?.entityId;
+  if (through === undefined) {
+    return panic("seed holds no second state");
+  }
+  // What the entity-bounded pages had deleted: every row of the entities up
+  // to the cursor, states first.
+  await db.execute(sql`
+    DELETE FROM ${corpusIndexProjectionStates}
+    WHERE ${corpusIndexProjectionStates.generation} = ${RETIRED}
+      AND ${corpusIndexProjectionStates.entityId} <= ${through}
+  `);
+  await db.execute(sql`
+    DELETE FROM ${corpusIndexProjectionIntents}
+    WHERE ${corpusIndexProjectionIntents.generation} = ${RETIRED}
+      AND ${corpusIndexProjectionIntents.entityId} <= ${through}
+  `);
+  const left = {
+    states: (await statesOf(RETIRED)).length,
+    intents: (await intentsOf(RETIRED)).length,
+  };
+  expect(left.states).toBe(3);
+  expect(await purgeAll(2, parseRetiredEntityKeyset(through))).toMatchObject(
+    left,
+  );
+  expect(await statesOf(RETIRED)).toEqual([]);
+  expect(await intentsOf(RETIRED)).toEqual([]);
 });
 
 type Step =
@@ -596,15 +679,7 @@ test(
               }
               case "purge": {
                 const purged = await failureOf(
-                  async () =>
-                    await runInTransaction(
-                      async (tx) =>
-                        await purgeRetiredCorpusIndexGenerationPageTx(
-                          tx,
-                          TARGET,
-                          { after: null, limit: step.limit },
-                        ),
-                    ),
+                  async () => await purgePage(FROM_START, step.limit),
                 );
                 expect(purged).toEqual(
                   heldAtRetire === null

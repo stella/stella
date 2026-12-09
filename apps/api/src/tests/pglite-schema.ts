@@ -2743,50 +2743,58 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
-const CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH = nodePath.join(
+const CORPUS_INDEX_RETIRE_KEYSET_PAGES_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261209055510_corpus_index_retire_cleanup",
+  "20261209090533_corpus_index_retire_keyset_pages",
   "migration.sql",
 );
 
+/** The functions the retired-history pages call (each created, revoked, granted). */
+const RETIRED_HISTORY_PAGE_FUNCTIONS = [
+  "purge_retired_corpus_index_generation_entities",
+  "finish_retired_corpus_index_generation_entities",
+  "purge_retired_corpus_index_generation_bookkeeping",
+  "finish_retired_corpus_index_generation_history",
+] as const;
+
 /**
- * Apply what schema push omits from the retire migration: the guard that
- * refuses every projection write to a retired generation and the page
- * function that deletes its history. The history delete guard and the
- * registry's terminal guard it also replaces are not installed in tests
- * (their triggers are allowlisted), so their new bodies are left out.
+ * Apply what schema push omits from the retire migrations: the guard that
+ * refuses every projection write to a retired generation, and the functions
+ * the retired-history pages delete and finish through. The history delete
+ * guard and the registry's terminal guard the retire migration also replaces
+ * are not installed in tests (their triggers are allowlisted), so their new
+ * bodies are left out.
  */
 export const installPgliteCorpusIndexGenerationRetire = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
     CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH,
-  ).filter((statement) => {
-    const source = executableSql(statement);
-    return (
-      source.includes("refuse_retired_corpus_index_projection_write") ||
-      source.includes("purge_retired_corpus_index_generation_page")
-    );
-  });
-  if (statements.length !== 7) {
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "refuse_retired_corpus_index_projection_write",
+    ),
+  );
+  if (statements.length !== 4) {
     panic(
       `Corpus index generation retire migration statements changed: ${statements.length}`,
     );
   }
-  // The bookkeeping page that finishes the history, and records it cleared.
-  const bookkeeping = readMigrationStatements(
-    CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH,
-  ).filter((statement) =>
-    executableSql(statement).includes(
-      "purge_retired_corpus_index_generation_bookkeeping_page",
-    ),
-  );
-  if (bookkeeping.length !== 3) {
+  const pages = readMigrationStatements(
+    CORPUS_INDEX_RETIRE_KEYSET_PAGES_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      !source.trimStart().startsWith("DROP") &&
+      RETIRED_HISTORY_PAGE_FUNCTIONS.some((name) => source.includes(name))
+    );
+  });
+  if (pages.length !== RETIRED_HISTORY_PAGE_FUNCTIONS.length * 3) {
     panic(
-      `Corpus index retire cleanup migration statements changed: ${bookkeeping.length}`,
+      `Corpus index retire keyset pages migration statements changed: ${pages.length}`,
     );
   }
-  for (const statement of [...statements, ...bookkeeping]) {
+  for (const statement of [...statements, ...pages]) {
     await db.execute(sql.raw(statement));
   }
 };
