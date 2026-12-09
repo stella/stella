@@ -1,4 +1,4 @@
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type {
   OnlineConstraintValidation,
   OnlineIndexDeclaration,

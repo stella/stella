@@ -4,7 +4,7 @@ import { sleep } from "@stll/concurrency/sleep";
 
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { BackfillHeldError } from "./backfill-runtime";

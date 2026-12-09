@@ -803,8 +803,10 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   "migration-lock-baseline": [
     "apps/api/src/db/code-owned-tables.ts",
     "apps/api/src/db/high-volume-tables.ts",
+    "apps/api/src/lib/db/required-migration-index.ts",
     "packages/portable-path/src/index.ts",
     "packages/sha256/src/node.ts",
+    "scripts/ledger-membership.ts",
     "scripts/migration-index-findings.json",
     "scripts/migration-lock-baseline.ts",
   ],

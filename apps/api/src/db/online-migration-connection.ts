@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type { OnlineTableGate } from "./online-ddl";
 import type { RunMaintenanceWriterWindow } from "./online-maintenance-writer-window";
 

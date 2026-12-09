@@ -29,8 +29,8 @@ import { createSha256 } from "@stll/sha256/node";
 
 import { CODE_OWNED_TABLES } from "../apps/api/src/db/code-owned-tables";
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
-import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/migration-history";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
+import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/required-migration-index";
 import { ledgerGitEnv, ledgerMergeBase } from "./ledger-membership";
 // Statement hashes pin historical index work without exempting a whole file.
 // The corpus test requires exact findings and forbids additions to this snapshot.
@@ -925,8 +925,7 @@ const KNOWN_RULE_IDS = new Set<string>(GUARDED_RULES.map((rule) => rule.id));
 
 const usage = () => {
   console.error(
-    "Usage: bun scripts/check-migration-safety.ts [apps/api/drizzle/<migration>/migration.sql ...]\n" +
-      "       bun scripts/check-migration-safety.ts --online-indexes [--base <ref>]",
+    "Usage: bun scripts/check-migration-safety.ts [apps/api/drizzle/<migration>/migration.sql ...]",
   );
 };
 
@@ -1043,7 +1042,7 @@ const parseOnlineIndexLedger = (source: string): OnlineIndexLedger => {
 
 // The ledger where the branch left the base: entries the base dropped since
 // are not additions of the branch.
-const readBaseOnlineIndexLedger = (
+export const readBaseOnlineIndexLedger = (
   baseRef: string,
 ): OnlineIndexLedger | null => {
   const repoRoot = path.resolve(import.meta.dir, "..");
@@ -1073,30 +1072,6 @@ const readBaseOnlineIndexLedger = (
     : panic(
         `Cannot read ${ONLINE_INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
       );
-};
-
-const checkOnlineIndexesMain = async (args: readonly string[]) => {
-  const [flag, baseRef, ...rest] = args;
-  if (
-    rest.length > 0 ||
-    (flag !== undefined && (flag !== "--base" || baseRef === undefined))
-  ) {
-    usage();
-    process.exit(2);
-  }
-  const { currentOnlineIndexReaderInput } =
-    await import("./migration-index-readers");
-  const problems = checkOnlineIndexReaders({
-    ...currentOnlineIndexReaderInput(),
-    baseLedger:
-      baseRef === undefined ? null : readBaseOnlineIndexLedger(baseRef),
-  });
-  for (const problem of problems) {
-    console.error(`ERROR: ${problem}`);
-  }
-  if (problems.length > 0) {
-    process.exit(1);
-  }
 };
 
 const toRepoPath = (file: string): string =>
@@ -2419,10 +2394,5 @@ const main = () => {
 };
 
 if (import.meta.main) {
-  const [mode, ...rest] = Bun.argv.slice(2);
-  if (mode === "--online-indexes") {
-    await checkOnlineIndexesMain(rest);
-  } else {
-    main();
-  }
+  main();
 }

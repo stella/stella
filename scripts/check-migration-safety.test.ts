@@ -29,9 +29,9 @@ SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '30s';
 `;
 
-const runCheckerOn = (...args: string[]): CheckerResult => {
+const runScript = (script: string, args: readonly string[]): CheckerResult => {
   const result = Bun.spawnSync(
-    ["bun", path.join(import.meta.dir, "check-migration-safety.ts"), ...args],
+    ["bun", path.join(import.meta.dir, script), ...args],
     { cwd: path.resolve(import.meta.dir, "..") },
   );
 
@@ -41,6 +41,11 @@ const runCheckerOn = (...args: string[]): CheckerResult => {
     stdout: decoder.decode(result.stdout),
   };
 };
+
+const runCheckerOn = (...args: string[]): CheckerResult =>
+  runScript("check-migration-safety.ts", args);
+const runIndexReadersOn = (...args: string[]): CheckerResult =>
+  runScript("migration-index-readers.ts", args);
 
 const runCheckerOnSource = (sql: string): CheckerResult => {
   const directory = mkdtempSync(
@@ -1516,7 +1521,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("passes on the tree, against its own ledger as the base", () => {
       expect(check({ baseLedger: tree.ledger })).toEqual([]);
-      expectClean(runCheckerOn("--online-indexes"));
+      expectClean(runIndexReadersOn());
     });
 
     // Every ledger entry is a real hit: without it the index fails the rule.
@@ -1602,7 +1607,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("refuses a malformed invocation", () => {
-      expect(runCheckerOn("--online-indexes", "--base").exitCode).toBe(2);
+      expect(runIndexReadersOn("--base").exitCode).toBe(2);
     });
   });
 });

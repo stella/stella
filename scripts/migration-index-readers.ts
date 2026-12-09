@@ -8,7 +8,11 @@ import {
 } from "../apps/api/src/db/online-migrations";
 import * as schema from "../apps/api/src/db/schema";
 import planContracts from "../apps/api/src/tests/query-plans/contracts.json" with { type: "json" };
-import type { OnlineIndexReaderInput } from "./check-migration-safety";
+import {
+  checkOnlineIndexReaders,
+  type OnlineIndexReaderInput,
+  readBaseOnlineIndexLedger,
+} from "./check-migration-safety";
 import ledger from "./migration-index-ledger.json" with { type: "json" };
 
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
@@ -51,3 +55,28 @@ export const currentOnlineIndexReaderInput = (): Omit<
   ),
   ledger,
 });
+
+// Its own entry, so the migration safety check never loads the schema.
+if (import.meta.main) {
+  const [flag, baseRef, ...rest] = Bun.argv.slice(2);
+  if (
+    rest.length > 0 ||
+    (flag !== undefined && (flag !== "--base" || baseRef === undefined))
+  ) {
+    console.error(
+      "Usage: bun scripts/migration-index-readers.ts [--base <ref>]",
+    );
+    process.exit(2);
+  }
+  const problems = checkOnlineIndexReaders({
+    ...currentOnlineIndexReaderInput(),
+    baseLedger:
+      baseRef === undefined ? null : readBaseOnlineIndexLedger(baseRef),
+  });
+  for (const problem of problems) {
+    console.error(`ERROR: ${problem}`);
+  }
+  if (problems.length > 0) {
+    process.exit(1);
+  }
+}
