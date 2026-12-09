@@ -676,6 +676,16 @@ const markNoteCalls = (
     return false;
   };
   const calls = new Set<Element>();
+  const holdsParagraphs = (element: Element): boolean =>
+    element.children.some(
+      (child) =>
+        isTag(child) &&
+        (Object.hasOwn(vocabulary.paragraphs, nameOf(child)) ||
+          vocabulary.headings.has(nameOf(child)) ||
+          vocabulary.containers.has(nameOf(child)) ||
+          nameOf(child) === "table" ||
+          holdsParagraphs(child)),
+    );
   for (const element of elements) {
     const footnote = vocabulary.footnote(element);
     // A table's cells flow their content inline: a note there is no note.
@@ -715,10 +725,12 @@ const markNoteCalls = (
   };
   for (const element of elements) {
     const call = noteCall(element);
-    // A call inside a note or inside another call is not a call of its own.
+    // A call inside a note or inside another call is not a call of its own;
+    // an element holding paragraphs is walked as blocks, never as a call.
     if (
       call === null ||
       notes.has(element) ||
+      holdsParagraphs(element) ||
       hasAncestor(element, (parent) => notes.has(parent) || calls.has(parent))
     ) {
       continue;

@@ -264,6 +264,24 @@ describe("note calls the markup nests or hides", () => {
     expect(read.counts.linked).toBe(1);
   });
 
+  test("an outer note's backlinks do not take a nested note's ids", () => {
+    const read = readCalls(
+      html(
+        '<div class="opinion"><p>Held<a id="ref2" href="#fn2">2</a></p><div class="footnote"><p>Outer</p><div class="footnote"><a href="#ref2"><sup id="fn2">2</sup></a><p>Inner</p></div></div></div>',
+      ),
+    );
+    expect(read.links.map(([, mark]) => mark)).toEqual(["2"]);
+  });
+
+  test("a link around whole paragraphs leaves the calls inside them", () => {
+    const read = readCalls(
+      harvard(
+        '<opinion type="majority"><a class="footnote" href="#fn1"><p>Held<footnotemark>1</footnotemark></p></a><div class="footnote" id="fn1" label="1"><p>Note.</p></div></opinion>',
+      ),
+    );
+    expect(read.links).toEqual([["#o1-fn1", "1"]]);
+  });
+
   test("a nested note answers for its own raised mark", () => {
     const read = readCalls(
       html(

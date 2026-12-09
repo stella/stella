@@ -289,10 +289,11 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
     }
   });
   let removed = 0;
-  const targetIds = new WeakMap<Element, readonly string[]>();
+  // Read before any note's backlinks, which may hold them, are removed.
+  const targetIds = new WeakMap<Element, readonly string[]>(
+    notes.map((note) => [note, noteTargetIds(note)]),
+  );
   for (const note of notes) {
-    // Read before any backlink holding one of them is removed.
-    targetIds.set(note, noteTargetIds(note));
     const ids = [
       attribute(note, "id"),
       ...$(note)
