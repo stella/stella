@@ -416,6 +416,99 @@ test("accepts an instant captured before the work, or a pinned clock", async () 
   ).toEqual([]);
 });
 
+test("follows an elapsed time carried in a returned object's property", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "const measured = async (run: () => Promise<void>) => {",
+        "  const started = performance.now();",
+        "  await run();",
+        "  return { statements: 3, elapsedMs: performance.now() - started };",
+        "};",
+        "const timing = { tookMs: 0 };",
+        "const begun = Date.now();",
+        "timing.tookMs = Date.now() - begun;",
+        "const read = await measured(async () => {});",
+        "expect(read.elapsedMs).toBeLessThan(1500);",
+        "expect(1500 > read.elapsedMs).toBe(true);",
+        "expect(timing.tookMs).toBeLessThanOrEqual(100);",
+        "expect(read.statements).toBeLessThanOrEqual(15);",
+      ].join("\n"),
+    ),
+  ).toEqual([11, 12, 13]);
+});
+
+test("follows an elapsed property through aliases, arithmetic, ratios, static keys and copies", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "const started = performance.now();",
+        "const read = { elapsedMs: performance.now() - started };",
+        "const other = { elapsedMs: performance.now() - started };",
+        "const ms = read.elapsedMs;",
+        "expect(ms).toBeLessThan(1500);",
+        "expect(read.elapsedMs / 1000).toBeLessThan(2);",
+        'expect(read["elapsedMs"]).toBeLessThan(1500);',
+        "const summary = { totalMs: read.elapsedMs + 1 };",
+        "expect(summary.totalMs).toBeLessThan(1500);",
+        "const ratio = other.elapsedMs / read.elapsedMs;",
+      ].join("\n"),
+    ),
+  ).toEqual([6, 7, 8, 10, 11]);
+});
+
+test("ignores properties no elapsed time is assigned to", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "const fixture = { elapsedMs: 40, budget: { elapsedMs: 50 } };",
+        "expect(fixture.elapsedMs).toBeLessThan(fixture.budget.elapsedMs);",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
+test("a destructuring pattern reads a property, it never marks one elapsed", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const record: { count: number };",
+        "declare const other: { count: number };",
+        "const started = performance.now();",
+        "let elapsed = performance.now() - started;",
+        "({ count: elapsed } = record);",
+        "expect(other.count).toBeLessThan(10);",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
+test("keeps elapsed property names to the file that assigns them", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "const started = performance.now();",
+        "const r = { elapsedMs: performance.now() - started };",
+        "expect(r.elapsedMs).toBeLessThan(10);",
+      ].join("\n"),
+    ),
+  ).toEqual([4]);
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const r: { elapsedMs: number };",
+        "expect(r.elapsedMs).toBeLessThan(10);",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
 test("reads a Temporal epoch property as an instant", async () => {
   expect(
     await lint(
