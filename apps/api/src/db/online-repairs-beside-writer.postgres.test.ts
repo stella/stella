@@ -708,6 +708,14 @@ const withFixtureField = async (client: SQL) => {
 
 type EarlierNotValidRow = (constraint: string) => NoRowSeed;
 
+const CARRIED_FROM_RUN_ID = "00000000-0000-4000-8000-000000000004";
+const CARRIED_FROM_EVENT_ID = "00000000-0000-4000-8000-000000000005";
+
+/** A time entry whose approver may be named; each seed adds its review state. */
+const TIME_ENTRY_ROW_INSERT =
+  "INSERT INTO time_entries (id, organization_id, workspace_id, date_worked, timezone_id, duration_minutes, billed_minutes, rate_at_entry, currency, narrative, approver_user_id";
+const TIME_ENTRY_ROW_VALUES = `'${ID}', 'org', '${WORKSPACE_ID}', '2026-09-30', 'Europe/Prague', 60, 60, 100, 'EUR', 'Work', 'user'`;
+
 /** A completed desktop run; each seed adds how its harness session ended. */
 const FINISHED_DESKTOP_RUN_INSERT =
   "INSERT INTO desktop_runner_runs (run_id, user_id, organization_id, desktop_id, device_jkt, harness, harness_version, workspace_ids, state, outcome, lease_expires_at";
@@ -749,7 +757,11 @@ const EARLIER_NOT_VALID_ROWS = {
       bucket: "unique-key",
     }),
   case_law_citations: (constraint) =>
-    noRowSeed("case_law_citations", constraint, CLASSIFIED_CITATION_INSERT),
+    noRowSeed(
+      "case_law_citations",
+      constraint,
+      `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, polarity_source, polarity_evidence_windows, polarity_confidence, cited_part, cited_court_country, cited_decision_type_hint, cited_sheet_number, identifier_type, normalized_identifier_value, resolution_status, resolution_rule_id, cited_decision_id) VALUES ('${ID}', '${ID_2}', 'rozsudek 1 Test 1/2026-12', 'rule', '[{"start":0,"end":5}]'::jsonb, 0.5, 'majority', 'CZE', 'rozsudek', '12', 'case-number', '1 Test 1/2026', 'resolved', 'sheet-number', '${ID_3}')`,
+    ),
   case_law_decision_identifiers: (constraint) =>
     typedNoRowSeed(caseLawDecisionIdentifiers, constraint, {
       decisionId: toSafeId(ID_2),
@@ -757,13 +769,19 @@ const EARLIER_NOT_VALID_ROWS = {
       value: "21 Cdo 1234/2019",
       normalizedValue: "21 Cdo 1234/2019",
     }),
+  // The derivation trigger pauses with the fixture guards: the state is set.
   case_law_decisions: (constraint) =>
-    noRowSeed("case_law_decisions", constraint, FIXTURE_CASE_LAW_DECISION),
+    noRowSeed(
+      "case_law_decisions",
+      constraint,
+      `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, parsed_input_state) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs', 'unparsed')`,
+    ),
+  // A matched attachment whose document body is stored.
   case_law_held_decision_attachments: (constraint) =>
     noRowSeed(
       "case_law_held_decision_attachments",
       constraint,
-      `INSERT INTO case_law_held_decision_attachments (source_id, source_document_id, match_basis, source_hash, observed_at, observation_order) VALUES ('${ID}', 'document', 'ecli', repeat('a', 64), now(), 1)`,
+      `INSERT INTO case_law_held_decision_attachments (source_id, source_document_id, match_basis, source_hash, observed_at, observation_order, host_decision_id, match_evidence, document_part, document_body_s3_key, document_body_sha256) VALUES ('${ID}', 'document', 'ecli', repeat('a', 64), now(), 1, '${ID_2}', '{"status":"matched"}'::jsonb, '{}'::jsonb, 'held/document', repeat('b', 64))`,
       { ingestion: true },
     ),
   case_law_index_jobs: (constraint) =>
@@ -779,7 +797,7 @@ const EARLIER_NOT_VALID_ROWS = {
     noRowSeed(
       "case_law_ingestion_failure_evidence",
       constraint,
-      `INSERT INTO case_law_ingestion_failure_evidence (source_id, record_identity, identity_kind, source_document_id, payload_hash, observation_order, observed_at, payload, error_type) VALUES ('${ID}', 'document', 'source-document', 'document', repeat('a', 64), 1, now(), 'payload', 'FixtureError')`,
+      `INSERT INTO case_law_ingestion_failure_evidence (source_id, record_identity, identity_kind, source_document_id, payload_hash, observation_order, observed_at, payload, error_type, retry_class, retry_state, retry_hold_reason) VALUES ('${ID}', 'document', 'source-document', 'document', repeat('a', 64), 1, now(), 'payload', 'FixtureError', 'permanent', 'held', 'exhausted')`,
       { ingestion: true },
     ),
   case_law_sources: (constraint) =>
@@ -845,12 +863,17 @@ const EARLIER_NOT_VALID_ROWS = {
         ? `${FINISHED_DESKTOP_RUN_INSERT}, harness_session_lost) VALUES (${FINISHED_DESKTOP_RUN_VALUES}, 'session_not_saved')`
         : `${FINISHED_DESKTOP_RUN_INSERT}, harness_session_id, harness_boundary) VALUES (${FINISHED_DESKTOP_RUN_VALUES}, 'session', 'turn')`,
     ),
-  entities: (constraint) => noRowSeed("entities", constraint, FIXTURE_ENTITY),
+  entities: (constraint) =>
+    noRowSeed(
+      "entities",
+      constraint,
+      `INSERT INTO entities (id, workspace_id, name, kind, list_item_type, entity_feature_gate) VALUES ('${ENTITY_ID}', '${WORKSPACE_ID}', 'Fact', 'task', 'fact', 'open')`,
+    ),
   extracted_content: (constraint) =>
     noRowSeed(
       "extracted_content",
       constraint,
-      `INSERT INTO extracted_content (entity_id, organization_id, workspace_id, source_entity_version_id, source_field_id, source_sha256_hex, ciphertext, iv, char_count, entity_feature_gate) VALUES ('${ENTITY_ID}', 'org', '${WORKSPACE_ID}', '${ID_2}', '${ID_3}', repeat('a', 64), decode('00', 'hex'), decode('00', 'hex'), 0, 'open')`,
+      `INSERT INTO extracted_content (entity_id, organization_id, workspace_id, source_entity_version_id, source_field_id, source_sha256_hex, ciphertext, iv, char_count, entity_feature_gate, ocr_run_id, ocr_processor_version, ocr_payload_ciphertext, ocr_payload_iv) VALUES ('${ENTITY_ID}', 'org', '${WORKSPACE_ID}', '${ID_2}', '${ID_3}', repeat('a', 64), decode('00', 'hex'), decode('00', 'hex'), 0, 'open', '${ID}', 1, decode('00', 'hex'), decode('00', 'hex'))`,
       { parents: withFixtureField },
     ),
   flow_run_steps: (constraint) =>
@@ -883,11 +906,12 @@ const EARLIER_NOT_VALID_ROWS = {
     ),
   invoice_lines: (constraint) => invoiceLineSeed(constraint),
   invoices: (constraint) => invoiceFkSeed(constraint),
+  // An override carried from an earlier run's event.
   legal_list_claim_review_events: (constraint) =>
     noRowSeed(
       "legal_list_claim_review_events",
       constraint,
-      `INSERT INTO legal_list_claim_review_events (id, workspace_id, run_id, claim_id, kind, payload, entity_feature_gate) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', '${ID_3}', 'override', '{"kind":"override","reason":"Checked against the source"}', 'open')`,
+      `INSERT INTO legal_list_claim_review_events (id, workspace_id, run_id, claim_id, kind, payload, entity_feature_gate, carried_from_run_id, carried_from_event_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', '${ID_3}', 'override', '{"kind":"override","reason":"Checked against the source"}', 'open', '${CARRIED_FROM_RUN_ID}', '${CARRIED_FROM_EVENT_ID}')`,
       { scoped: true },
     ),
   legislation_amendments: (constraint) =>
@@ -902,7 +926,9 @@ const EARLIER_NOT_VALID_ROWS = {
         amendingEli: "eli/amending",
         affectedAnchor: "par-1",
         changeKind: "changed",
-        effectiveType: "not-stated",
+        effectiveType: "date",
+        effectiveDate: "2026-01-01",
+        effectDetails: { type: "date", on: "2026-01-01" },
       },
       { ingestion: true },
     ),
@@ -953,7 +979,7 @@ const EARLIER_NOT_VALID_ROWS = {
     noRowSeed(
       "scheduler_jobs",
       constraint,
-      `INSERT INTO scheduler_jobs (id, task, schedule, next_run_at, paused_by, paused_since, paused_until, pause_reason) VALUES ('fixture.hourly', 'fixture', '{"type":"interval","everyMs":3600000}', now(), 'operator', now(), now() + interval '1 day', 'Paused for maintenance')`,
+      `INSERT INTO scheduler_jobs (id, task, schedule, next_run_at, paused_by, paused_since, paused_until, pause_reason, consecutive_statement_timeouts, parked_reason, parked_release) VALUES ('fixture.hourly', 'fixture', '{"type":"interval","everyMs":3600000}', now(), 'operator', now(), now() + interval '1 day', 'Paused for maintenance', 3, 'statement-timeout', 'v1.0.0')`,
     ),
   session: (constraint) => noRowSeed("session", constraint, FIXTURE_SESSION),
   signals: (constraint) =>
@@ -981,15 +1007,22 @@ const EARLIER_NOT_VALID_ROWS = {
     }),
   templates: (constraint) =>
     noRowSeed("templates", constraint, LIBRARY_ITEM_INSERTS.templates),
+  // An approved entry, or for the return rule one returned to its author.
   time_entries: (constraint) =>
     noRowSeed(
       "time_entries",
       constraint,
-      `INSERT INTO time_entries (id, organization_id, workspace_id, date_worked, timezone_id, duration_minutes, billed_minutes, rate_at_entry, currency, narrative, approver_user_id) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '2026-09-30', 'Europe/Prague', 60, 60, 100, 'EUR', 'Work', 'user')`,
+      constraint === "time_entries_return_metadata_check"
+        ? `${TIME_ENTRY_ROW_INSERT}, status, returned_by_user_id, returned_at, return_comment) VALUES (${TIME_ENTRY_ROW_VALUES}, 'draft', 'user', now(), 'Name the hearing')`
+        : `${TIME_ENTRY_ROW_INSERT}, status, approved_by_user_id, approved_at) VALUES (${TIME_ENTRY_ROW_VALUES}, 'approved', 'user', now())`,
       { parents: withFixtureUser },
     ),
   usage_events: (constraint) =>
-    noRowSeed("usage_events", constraint, USAGE_EVENT_INSERT),
+    noRowSeed(
+      "usage_events",
+      constraint,
+      `INSERT INTO usage_events (id, organization_id, user_id, period_start, period_end, action_type, model_role, units_consumed, service_tier, action_kind, logical_phase_id) VALUES ('${ID}', 'org', 'user', '2026-09-01', '2026-10-01', 'chat', 'chat', 1, 'standard', 'chat.send', '${ID_3}')`,
+    ),
   work_obligations: (constraint) =>
     typedNoRowSeed(workObligations, constraint, {
       entityId: toSafeId(ENTITY_ID),
