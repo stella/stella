@@ -67,6 +67,7 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { citationMatchKeyBatchSql } from "../../db/citation-identifier-match-key-backfill";
@@ -1006,6 +1007,20 @@ const enqueue = async (decision: StoredDecision) =>
       ]),
   );
 
+/** A decision's removal, inside its resolution write as the erasure owner runs it. */
+const removalWrite = async (
+  decisionId: SafeId<"caseLawDecision">,
+  remove: (tx: CaseLawRemovalTransaction) => Promise<void>,
+) =>
+  await runCitationGraphTransaction(
+    transactionScopedDb(db),
+    async (tx) =>
+      await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
+        await remove(rowTx);
+        return { value: null, written: writtenDecisions([{ id: decisionId }]) };
+      }),
+  );
+
 type DrainTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
@@ -1113,26 +1128,36 @@ test("an arrival whose reopen keeps failing does not hold the arrivals behind it
   await db.execute(sql`DELETE FROM case_law_citation_arrivals`);
 });
 
-test("an erased decision's arrivals are withdrawn with it and reopen nothing", async () => {
+test("removed identifiers withdraw a decision's queued arrivals, and the resolution write queues what they answered", async () => {
   const { arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
-  await db.transaction(async (tx) => {
-    // The stores alone, as the erasure owner runs them inside its resolution
-    // write; what that write reopens is the wrapper's own test.
+  // The stores run inside the resolution write, as the erasure owner runs them.
+  let afterStores: number | undefined;
+  await removalWrite(arriving.id, async (tx) => {
     await CASE_LAW_REMOVAL_STORES.case_law_decision_identifiers.erase(
-      asTestRaw<CaseLawRemovalTransaction>(tx),
+      tx,
       arriving.id,
     );
     await CASE_LAW_REMOVAL_STORES.case_law_citation_arrivals.erase(
-      asTestRaw<CaseLawRemovalTransaction>(tx),
+      tx,
       arriving.id,
     );
+    afterStores = (
+      await tx
+        .select({ id: caseLawCitationArrivals.id })
+        .from(caseLawCitationArrivals)
+    ).length;
+  });
+  // The stores withdrew the queued arrival; the write then queued the
+  // identifiers the decision held, which revive what they left unmatched.
+  expect(afterStores).toBe(0);
+  expect(await queued()).toBe(1);
+  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
+    drained: 1,
   });
   expect(await queued()).toBe(0);
-  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
-    drained: 0,
-  });
-  expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.UNMATCHED);
+  // The decision row keeps its citation key, which still answers the citation.
+  expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.RESOLVED);
 });
 
 test("a deleted decision takes its queued arrivals with it", async () => {
@@ -1146,11 +1171,8 @@ test("a withdrawn citation is neither revived nor counted", async () => {
   const { citing, arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
   // The citing decision's erasure removes the citations it makes.
-  await db.transaction(async (tx) => {
-    await CASE_LAW_REMOVAL_STORES.case_law_citations.erase(
-      asTestRaw<CaseLawRemovalTransaction>(tx),
-      citing.id,
-    );
+  await removalWrite(citing.id, async (tx) => {
+    await CASE_LAW_REMOVAL_STORES.case_law_citations.erase(tx, citing.id);
   });
   expect(await statusOf(waiting)).toBeUndefined();
   expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
