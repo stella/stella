@@ -84,7 +84,6 @@ export const getSharepointRedirectUri = (): string => {
 };
 
 const PKCE_VERIFIER_BYTES = 48;
-const STATE_BYTES = 32;
 
 const randomBase64Url = (byteLength: number): string => {
   const bytes = new Uint8Array(byteLength);
@@ -100,8 +99,6 @@ export const createPkce = () => {
   const codeChallenge = hashSha256Base64Url(codeVerifier);
   return { codeChallenge, codeVerifier };
 };
-
-export const createOAuthState = (): string => randomBase64Url(STATE_BYTES);
 
 export const buildAuthorizeUrl = ({
   clientId,

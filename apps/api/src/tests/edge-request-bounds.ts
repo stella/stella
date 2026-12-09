@@ -551,11 +551,55 @@ export type QueryCensusRow =
   | { route: string; bounded: true; maxBytes: number }
   | { route: string; bounded: false; fields: string[] };
 
-/** The longest query string a route's query schema admits (`?` excluded). */
+/** The options of a union or variant schema, through wrappers. */
+const unionOptions = (schema: unknown): readonly unknown[] | null => {
+  if (!isSchemaLike(schema)) {
+    return null;
+  }
+  if (typeof schema.type === "string" && WRAPPERS.has(schema.type)) {
+    return unionOptions(schema.wrapped);
+  }
+  return schema.type === "union" || schema.type === "variant"
+    ? (schema.options ?? [])
+    : null;
+};
+
+/**
+ * The longest query string a route's query schema admits (`?` excluded). A
+ * union or variant of objects admits each option's query, so its worst case
+ * is its longest option, and any option without a bound leaves it unbounded.
+ */
 export const routeQueryBound = (route: RouteLike): QueryCensusRow | null => {
   const id = `${route.method} ${route.path}`;
   if (route.definition.config.query === undefined) {
     return null;
+  }
+  const options = unionOptions(route.definition.config.query);
+  if (options !== null) {
+    const rows = options.map((query) =>
+      routeQueryBound({
+        ...route,
+        definition: { config: { ...route.definition.config, query } },
+      }),
+    );
+    const open = rows.flatMap((row) =>
+      row === null || row.bounded ? [] : row.fields,
+    );
+    if (rows.length === 0 || open.length > 0) {
+      return {
+        route: id,
+        bounded: false,
+        fields:
+          rows.length === 0 ? ["(union without options)"] : [...new Set(open)],
+      };
+    }
+    return {
+      route: id,
+      bounded: true,
+      maxBytes: Math.max(
+        ...rows.map((row) => (row?.bounded === true ? row.maxBytes : 0)),
+      ),
+    };
   }
   const entries = objectEntries(route.definition.config.query);
   if (entries === null) {

@@ -2,7 +2,9 @@ import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { normalizeBoolean } from "./boolean";
 import {
+  COUNTRY_INPUT_MAX_BYTES,
   countryCodeIn,
+  countryNameSpellings,
   type CountrySpelling,
   type CountryValue,
   normalizeCountry,
@@ -324,6 +326,20 @@ describe("closed vocabularies", () => {
 });
 
 describe("countries", () => {
+  test("every name the reader reads fits the URL byte bound", () => {
+    const utf8 = new TextEncoder();
+    const over: string[] = [];
+    let names = 0;
+    for (const [name] of countryNameSpellings()) {
+      names += 1;
+      if (utf8.encode(name).byteLength > COUNTRY_INPUT_MAX_BYTES) {
+        over.push(name);
+      }
+    }
+    expect(names).toBeGreaterThan(1000);
+    expect(over).toEqual([]);
+  });
+
   test("alpha-3 spellings have a non-null return type", () => {
     const value = { alpha3: "COE", alpha2: null } satisfies CountryValue;
     const codeFor = (spelling: CountrySpelling | undefined) =>

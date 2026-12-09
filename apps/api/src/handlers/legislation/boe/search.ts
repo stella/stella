@@ -7,13 +7,33 @@ import { BOE_SEARCH_PAGE_LIMITS, BoeValidationError } from "@stll/boe";
 import { mapBoeError } from "@/api/handlers/legislation/boe-error";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { searchQueryParamSchema } from "@/api/lib/custom-schema";
 import { boeClient } from "@/api/lib/legal-search/boe-client";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
+
+/**
+ * The longest title phrase a search filters by, in UTF-8 bytes: a phrase from
+ * a title, not a whole one, sized so it fits the query string beside the
+ * free text.
+ */
+const TITLE_PHRASE_MAX_BYTES = 192;
+
+/** BOE codes (`departamento`, `rango`, `materia`) are `xs:integer`. */
+const boeCode = (description: string) =>
+  v.optional(
+    v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(32),
+      v.regex(/^\d+$/u),
+      v.description(description),
+    ),
+  );
 
 const querySchema = v.object({
   text: v.optional(
     v.pipe(
-      v.string(),
+      searchQueryParamSchema,
       v.minLength(1),
       v.maxLength(256),
       v.description("Free-text search over consolidated legislation"),
@@ -24,33 +44,15 @@ const querySchema = v.object({
       v.string(),
       v.minLength(1),
       v.maxLength(256),
+      v.maxBytes(TITLE_PHRASE_MAX_BYTES),
       v.description("Filter search results by title text"),
     ),
   ),
-  departmentCode: v.optional(
-    v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(32),
-      v.description("Filter search results by department code"),
-    ),
+  departmentCode: boeCode("Filter search results by department code"),
+  legalRangeCode: boeCode(
+    "Filter search results by legal-range code (law rank)",
   ),
-  legalRangeCode: v.optional(
-    v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(32),
-      v.description("Filter search results by legal-range code (law rank)"),
-    ),
-  ),
-  matterCode: v.optional(
-    v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(32),
-      v.description("Filter search results by subject-matter code"),
-    ),
-  ),
+  matterCode: boeCode("Filter search results by subject-matter code"),
   dateFrom: v.optional(
     v.pipe(
       v.string(),

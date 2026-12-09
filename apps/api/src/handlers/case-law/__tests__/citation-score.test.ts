@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
+
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
   citationScore,
@@ -19,36 +24,65 @@ import {
 /** The seeded weights, as production reads them from the migrated table. */
 const SEED_MAP = courtWeightMapFromSeed();
 
+/** A court's seeded weight for a decision that states no instance. */
+const weightOf = (court: string, country?: string) =>
+  courtWeight({ court, country, instance: null }, SEED_MAP);
+
 describe("courtWeight", () => {
   test("constitutional courts carry the seeded top weight", () => {
-    expect(courtWeight("Ústavní soud", SEED_MAP, "CZE")).toBe(10);
-    expect(courtWeight("Ústavný súd SR", SEED_MAP, "SVK")).toBe(10);
+    expect(weightOf("Ústavní soud", "CZE")).toBe(10);
+    expect(weightOf("Ústavný súd SR", "SVK")).toBe(10);
   });
 
   test("supreme courts, including the administrative one, share a weight", () => {
-    expect(courtWeight("Nejvyšší soud", SEED_MAP, "CZE")).toBe(8);
-    expect(courtWeight("Nejvyšší správní soud", SEED_MAP, "CZE")).toBe(8);
-    expect(courtWeight("Najvyšší súd SR", SEED_MAP, "SVK")).toBe(8);
+    expect(weightOf("Nejvyšší soud", "CZE")).toBe(8);
+    expect(weightOf("Nejvyšší správní soud", "CZE")).toBe(8);
+    expect(weightOf("Najvyšší súd SR", "SVK")).toBe(8);
   });
 
   test("regional, municipal and high courts share the regional weight", () => {
-    expect(courtWeight("Krajský soud v Brně", SEED_MAP, "CZE")).toBe(4);
-    expect(courtWeight("Městský soud v Praze", SEED_MAP, "CZE")).toBe(4);
-    expect(courtWeight("Vrchní soud v Praze", SEED_MAP, "CZE")).toBe(4);
+    expect(weightOf("Krajský soud v Brně", "CZE")).toBe(4);
+    expect(weightOf("Městský soud v Praze", "CZE")).toBe(4);
+    expect(weightOf("Vrchní soud v Praze", "CZE")).toBe(4);
   });
 
   test("district and unknown courts weigh the default", () => {
-    expect(courtWeight("Okresní soud v Ostravě", SEED_MAP, "CZE")).toBe(1);
-    expect(courtWeight("Random Court", SEED_MAP)).toBe(1);
+    expect(weightOf("Okresní soud v Ostravě", "CZE")).toBe(1);
+    expect(weightOf("Random Court")).toBe(1);
   });
 
   test("a court name is matched across jurisdictions when no country is given", () => {
-    expect(courtWeight("Sąd Najwyższy", SEED_MAP)).toBe(8);
+    expect(weightOf("Sąd Najwyższy")).toBe(8);
   });
 
   test("case insensitive matching", () => {
-    expect(courtWeight("ÚSTAVNÍ SOUD", SEED_MAP, "CZE")).toBe(10);
-    expect(courtWeight("nejvyšší soud", SEED_MAP, "CZE")).toBe(8);
+    expect(weightOf("ÚSTAVNÍ SOUD", "CZE")).toBe(10);
+    expect(weightOf("nejvyšší soud", "CZE")).toBe(8);
+  });
+
+  test("an authority's decision weighs by the instance it states", () => {
+    const court = "Úřad pro ochranu hospodářské soutěže";
+    const at = (instance: DecisionInstance | null) =>
+      courtWeight({ court, country: "CZE", instance }, SEED_MAP);
+    expect(at(DECISION_INSTANCE.SECOND)).toBe(3);
+    expect(at(DECISION_INSTANCE.FIRST)).toBe(2);
+    expect(at(null)).toBe(2);
+    // The citing side reads every jurisdiction's patterns: the same ranks.
+    expect(
+      courtWeight({ court, instance: DECISION_INSTANCE.SECOND }, SEED_MAP),
+    ).toBe(3);
+    expect(courtWeight({ court, instance: null }, SEED_MAP)).toBe(2);
+    // An instance never ranks a court whose rows hold for any instance.
+    expect(
+      courtWeight(
+        {
+          court: "Nejvyšší soud",
+          country: "CZE",
+          instance: DECISION_INSTANCE.SECOND,
+        },
+        SEED_MAP,
+      ),
+    ).toBe(8);
   });
 });
 
@@ -101,6 +135,7 @@ describe("weightedCitationSum", () => {
           citingCourt: "Nejvyšší soud",
           citingCountry: "CZE",
           citingCourtId: null,
+          citingInstance: null,
           citingDate: "2025-01-01",
         },
       ],
@@ -118,12 +153,14 @@ describe("weightedCitationSum", () => {
           citingCourt: "Nejvyšší soud",
           citingCountry: "CZE",
           citingCourtId: null,
+          citingInstance: null,
           citingDate: "2025-01-01",
         },
         {
           citingCourt: "Krajský soud v Brně",
           citingCountry: "CZE",
           citingCourtId: null,
+          citingInstance: null,
           citingDate: "2024-01-01",
         },
       ],
@@ -149,6 +186,7 @@ describe("citationScore", () => {
           citingCourt: "Nejvyšší soud",
           citingCountry: "CZE",
           citingCourtId: null,
+          citingInstance: null,
           citingDate: "2024-06-01",
         },
       ],
@@ -164,6 +202,7 @@ describe("citationScore", () => {
         citingCourt: "Krajský soud v Brně",
         citingCountry: "CZE",
         citingCourtId: null,
+        citingInstance: null,
         citingDate: "2024-06-01",
       }));
 
@@ -183,6 +222,7 @@ describe("citationScore", () => {
         citingCourt: "Nejvyšší soud",
         citingCountry: "CZE",
         citingCourtId: null,
+        citingInstance: null,
         citingDate: "2024-11-01",
       })),
       now,
@@ -194,6 +234,7 @@ describe("citationScore", () => {
         citingCourt: "Okresní soud v Ostravě",
         citingCountry: "CZE",
         citingCourtId: null,
+        citingInstance: null,
         citingDate: "2005-01-01",
       })),
       now,
@@ -210,6 +251,7 @@ describe("citationScore", () => {
         citingCourt: "Okresní soud v Ostravě",
         citingCountry: "CZE",
         citingCourtId: null,
+        citingInstance: null,
         citingDate: `${2006 + year}-01-01`,
       })),
     ).flat();
@@ -218,6 +260,7 @@ describe("citationScore", () => {
       citingCourt: "Okresní soud v Ostravě",
       citingCountry: "CZE",
       citingCourtId: null,
+      citingInstance: null,
       citingDate: "2025-01-01",
     }));
 
@@ -283,6 +326,7 @@ describe("polarity weighting", () => {
     citingCourt: "Nejvyšší soud",
     citingCountry: "CZE",
     citingCourtId: null,
+    citingInstance: null,
     citingDate: "2024-01-01",
   };
 
@@ -364,9 +408,14 @@ describe("polarityWeightSql", () => {
 // ASCII-safe fragments (weights, structure) rather than matching the
 // escaped accented text verbatim.
 describe("courtNameWeightSql", () => {
+  const COLUMNS = {
+    courtColumn: "citing_d.court",
+    instanceColumn: "citing_d.metadata->>'decisionInstance'",
+  };
+
   test("renders one branch per seeded entry, highest tier first", () => {
     const entries = flattenCourtWeightEntries(SEED_MAP);
-    const generated = courtNameWeightSql("citing_d.court", entries);
+    const generated = courtNameWeightSql(COLUMNS, entries);
     expect(generated.match(/WHEN citing_d\.court ~\*/gu)).toHaveLength(
       entries.length,
     );
@@ -376,11 +425,24 @@ describe("courtNameWeightSql", () => {
     expect(generated).toContain("ELSE 1 END");
   });
 
+  test("an instance-scoped entry reads the instance after its pattern", () => {
+    const entries = flattenCourtWeightEntries(SEED_MAP);
+    const generated = courtNameWeightSql(COLUMNS, entries);
+    const scoped = entries.filter((entry) => entry.instance !== null);
+    expect(scoped.length).toBeGreaterThan(0);
+    expect(
+      generated.match(
+        /~\* '[^']+' AND citing_d\.metadata->>'decisionInstance' = '(?:first|second)' THEN/gu,
+      ),
+    ).toHaveLength(scoped.length);
+  });
+
   test("generates from the given entries alone", () => {
-    const generated = courtNameWeightSql("citing_d.court", [
+    const generated = courtNameWeightSql(COLUMNS, [
       {
         country: "AUT",
         pattern: /verfassungsgerichtshof/iu,
+        instance: null,
         tier: 4,
         tierLabel: "constitutional",
         weight: 10,
@@ -388,6 +450,7 @@ describe("courtNameWeightSql", () => {
       {
         country: "AUT",
         pattern: /oberster gerichtshof/iu,
+        instance: null,
         tier: 3,
         tierLabel: "supreme",
         weight: 8,
@@ -408,7 +471,7 @@ describe("courtNameWeightSql", () => {
     // An unmigrated table: nothing to rank by, and nothing to fall back to.
     // A branchless `CASE` is a syntax error, so the weight stands alone and
     // the statement still runs; `authority-sql.test.ts` executes it.
-    const generated = courtNameWeightSql("citing_d.court", []);
+    const generated = courtNameWeightSql(COLUMNS, []);
     expect(generated).toBe("1");
   });
 });

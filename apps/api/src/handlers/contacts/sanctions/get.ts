@@ -31,7 +31,7 @@ export default createSafeRootHandler(
     },
     params: v.object({ contactId: resourceIdSchema("contact") }),
     query: v.object({
-      cursor: v.exactOptional(paginationCursorSchema({ maxChars: 8192 })),
+      cursor: v.exactOptional(paginationCursorSchema()),
       limit: v.exactOptional(
         numberFromString(paginationLimitSchema(SANCTIONS_MONITORING_PAGE_SIZE)),
       ),

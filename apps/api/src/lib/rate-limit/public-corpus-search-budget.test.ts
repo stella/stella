@@ -31,7 +31,8 @@ import { createPublicCorpusAddressRateLimitOptions } from "./public-corpus-rate-
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-const searchPath = `${STELLA_API_VERSION_PREFIX}/law/statutes/search`;
+/** The public search read by GET; the statute search is a POST body. */
+const searchPath = `${STELLA_API_VERSION_PREFIX}/case/decisions/filter-validation`;
 const searchKey = scopedGenerator("public-corpus-search");
 /** Whether the route mounted at `path` for `method` spends the search class. */
 const isSearchRoute = (method: string, path: string) =>
@@ -101,14 +102,18 @@ describe("public corpus search request budget", () => {
     expect(isSearchRoute("GET", searchPath)).toBe(true);
     expect(isSearchRoute("HEAD", searchPath)).toBe(true);
     for (const path of [
-      "/law/statutes/search",
+      "/case/decisions/filter-validation",
       "/v1/law/statutes",
       "/v1/law/statutes/:documentId",
-      "/v1/law/statutes/search/extra",
+      "/v1/case/decisions/filter-validation/extra",
+      "/v1/law/statutes/search",
       "/v1/legislation/search",
     ]) {
       expect(isSearchRoute("GET", path)).toBe(false);
     }
+    expect(
+      isSearchRoute("POST", `${STELLA_API_VERSION_PREFIX}/law/statutes/search`),
+    ).toBe(true);
     for (const method of ["POST", "OPTIONS", "PUT", "DELETE"]) {
       expect(isSearchRoute(method, searchPath)).toBe(false);
     }
@@ -367,7 +372,7 @@ const createBudgetApp = () => {
       routes: mount(
         [
           routes({
-            "/law/statutes/search": {
+            "/case/decisions/filter-validation": {
               GET: defineEndpoint.public({ effect: "read" }, () => ({
                 items: [],
               })),

@@ -106,6 +106,22 @@ export const encodeDecisionDateCursor = (
   }
 };
 
+/**
+ * The longest cursor `encodeDecisionDateCursor` writes for these scopes: a
+ * dated position, whose date outweighs the undated band's `null`.
+ */
+export const decisionDateCursorMaxChars = (scopes: readonly string[]): number =>
+  Math.max(
+    ...scopes.map(
+      (scope) =>
+        encodePaginationCursor([
+          scope,
+          "0000-00-00",
+          "00000000-0000-0000-0000-000000000000",
+        ]).length,
+    ),
+  );
+
 /** The position a cursor names, or null for one `scope` did not issue. */
 export const decodeDecisionDateCursor = (
   cursor: string,

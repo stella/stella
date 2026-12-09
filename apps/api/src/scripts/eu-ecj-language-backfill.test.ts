@@ -54,6 +54,7 @@ test.each([
           citationExtractionVersion: null,
           reviewExtractionVersion: null,
         },
+        rederived: false,
       }) as const,
   ),
   { inserted: false, kept: PROCESS_DECISION_KEPT.TAKEN_DOWN },

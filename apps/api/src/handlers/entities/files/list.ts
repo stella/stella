@@ -10,7 +10,10 @@ import { entities, fields } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  searchQueryParamSchema,
+} from "@/api/lib/custom-schema";
 import {
   decodeEntityFileListCursor,
   encodeEntityFileListCursor,
@@ -36,8 +39,7 @@ const listFilesQuerySchema = v.object({
   cursor: v.optional(paginationCursorSchema()),
   search: v.optional(
     v.pipe(
-      v.string(),
-      v.maxLength(LIMITS.searchQueryMaxLength),
+      searchQueryParamSchema,
       v.description(
         "Keep only documents whose file name or name contains this text, " +
           "ignoring case and accents. Blank lists every document.",

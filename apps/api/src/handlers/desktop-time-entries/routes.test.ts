@@ -49,7 +49,7 @@ test("desktop time entry endpoints require desktop account credentials", async (
   for (const path of [
     "matters",
     "matter-candidates",
-    `matter-candidates/resolve?id=${WORKSPACE_ID}`,
+    "matter-candidates/resolve",
     "calendar-events?date=2026-10-02&timeZone=Europe%2FPrague",
     "day-entries?date=2026-10-07",
     `time-entries/${WORKSPACE_ID}`,
@@ -65,12 +65,15 @@ test("desktop time entry endpoints require desktop account credentials", async (
         entries: [{ matterId: WORKSPACE_ID, ...BODY }],
       });
     }
+    if (path === "matter-candidates/resolve") {
+      body = JSON.stringify({ ids: [WORKSPACE_ID] });
+    }
     const response = await server.fetch(
       new Request(
         `http://localhost/v1/desktop/${path}`,
-        path.startsWith("time-entries/")
+        path.startsWith("time-entries/") || path === "matter-candidates/resolve"
           ? {
-              method: "PUT",
+              method: path.startsWith("time-entries/") ? "PUT" : "POST",
               headers: { "content-type": "application/json" },
               body,
             }
@@ -217,7 +220,7 @@ const exercise = async ({
     routes(
       {
         "/matter-candidates": { GET: candidateEndpoint },
-        "/matter-candidates/resolve": { GET: resolveEndpoint },
+        "/matter-candidates/resolve": { POST: resolveEndpoint },
         "/time-entries/:workspaceId": { PUT: create },
         "/matters": { GET: matters },
       },
@@ -233,20 +236,19 @@ const exercise = async ({
     url = "http://localhost/v1/desktop/matter-candidates";
   }
   if (resolve) {
-    const query = new URLSearchParams(
-      resolve.map((id): [string, string] => ["id", id]),
-    );
-    url = `http://localhost/v1/desktop/matter-candidates/resolve?${query.toString()}`;
+    url = "http://localhost/v1/desktop/matter-candidates/resolve";
   }
   const response = await server.fetch(
     new Request(
       url,
-      picker || candidates || resolve
+      picker || candidates
         ? {}
         : {
-            method: "PUT",
+            method: resolve ? "POST" : "PUT",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...BODY, ...extra }),
+            body: JSON.stringify(
+              resolve ? { ids: resolve } : { ...BODY, ...extra },
+            ),
           },
     ),
   );
