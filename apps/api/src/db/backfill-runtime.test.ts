@@ -137,7 +137,7 @@ test.each([undefined, {}, 4, false])(
   },
 );
 
-test.each(["load", "other"] as const)(
+test.each(["load", "other", "statement_timeout"] as const)(
   "a recognized checkpoint cause %s is preserved",
   (holdCause) => {
     expect(
@@ -147,12 +147,25 @@ test.each(["load", "other"] as const)(
           ...initialBatchState(defaultConfig),
           heldSince: 10,
           holdCause,
+          minSizeTimeouts: 3,
         },
       }),
     ).toMatchObject({
       cursor: "cursor",
-      batch: { holdCause },
+      batch: { holdCause, minSizeTimeouts: 3 },
     });
+  },
+);
+
+test.each([-1, 1.5, "2", null, Number.NaN])(
+  "an invalid minimum-size timeout count %p is rejected at the boundary",
+  (minSizeTimeouts) => {
+    expect(() =>
+      decodeCheckpoint({
+        cursor: "cursor",
+        batch: { ...initialBatchState(defaultConfig), minSizeTimeouts },
+      }),
+    ).toThrow("Invalid backfill batch state");
   },
 );
 

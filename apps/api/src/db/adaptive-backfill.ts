@@ -92,6 +92,10 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
   log(start);
   const slotState = { acquired: false };
   try {
+    // The size of the batch this attempt ran, once it runs one: a timeout is
+    // judged at that size, which the admission may have cut below the
+    // checkpoint's.
+    let ranSize: number | null = null;
     const outcome = await Result.tryPromise({
       try: async () =>
         await runInTransaction(async (tx) => {
@@ -151,6 +155,7 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
             };
           }
           const began = clock();
+          ranSize = decision.size;
           const page = await selectPage(tx, checkpoint.cursor, decision.size);
           const items = page.items.filter(needsWork);
           let committed = { cursor: page.cursor, batch: decision.state };
@@ -208,7 +213,9 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
     return await runInTransaction(async (tx) => {
       const checkpoint = await readCheckpoint(tx);
       const retry = afterStatementTimeout({
-        state: checkpoint.batch,
+        admittedFrom: checkpoint.batch,
+        // A timeout before any page ran is judged at the checkpoint's size.
+        ranSize: ranSize ?? checkpoint.batch.size,
         verdict,
         config,
         clock,

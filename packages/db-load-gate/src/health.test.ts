@@ -17,6 +17,7 @@ import {
   nextBatch,
   type Signal,
   STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
+  type StatementTimeoutOptions,
   validateConfig,
 } from "./health";
 
@@ -58,6 +59,15 @@ const state = (): BatchState => ({
   sleepMs: 1000,
 });
 const clock = () => 100_000;
+/** A timeout of a batch that ran at the size of the state it was admitted from. */
+const timedOutAt = ({
+  state: admittedFrom,
+  ranSize = admittedFrom.size,
+  ...rest
+}: Omit<StatementTimeoutOptions, "admittedFrom" | "ranSize"> & {
+  state: BatchState;
+  ranSize?: number;
+}) => afterStatementTimeout({ ...rest, admittedFrom, ranSize });
 const advance = (kind: HealthSignalKind, duration: number | null = 1000) =>
   nextBatch({
     state: state(),
@@ -306,7 +316,7 @@ describe("adaptive batch bounds and durable hold", () => {
     }
   });
   test("timeouts shrink 0.75 and retry without recording a stable success", () => {
-    const result = afterStatementTimeout({
+    const result = timedOutAt({
       state: { ...state(), stableBatches: 2 },
       verdict: verdict("normal"),
       config: defaultConfig,
@@ -324,7 +334,7 @@ describe("adaptive batch bounds and durable hold", () => {
         const initialSize = Math.max(8, minSize + 1);
         let current = { ...initialBatchState(config), size: initialSize };
         while (current.size > minSize) {
-          const result = afterStatementTimeout({
+          const result = timedOutAt({
             state: current,
             verdict: verdict(kind),
             config,
@@ -335,7 +345,7 @@ describe("adaptive batch bounds and durable hold", () => {
           expect(result.state.size).toBeLessThan(current.size);
           current = result.state;
         }
-        const atMinimum = afterStatementTimeout({
+        const atMinimum = timedOutAt({
           state: current,
           verdict: verdict(kind),
           config,
@@ -375,7 +385,7 @@ describe("adaptive batch bounds and durable hold", () => {
       // state the batch was admitted from, which keeps the count.
       expect(admitted.action).toBe("run");
       expect(admitted.state.holdCount).toBe(0);
-      const held = afterStatementTimeout({
+      const held = timedOutAt({
         state: current,
         verdict: verdict("normal"),
         config,
@@ -396,7 +406,7 @@ describe("adaptive batch bounds and durable hold", () => {
       current = held.state;
     }
     expect(holds).toEqual([30_000, 60_000, 120_000, 240_000, 480_000]);
-    const stopped = afterStatementTimeout({
+    const stopped = timedOutAt({
       state: current,
       verdict: verdict("normal"),
       config,
@@ -420,7 +430,7 @@ describe("adaptive batch bounds and durable hold", () => {
     // it times out, and a completed one clears everything.
     const later = now + config.holdBackoffCapMs;
     expect(
-      afterStatementTimeout({
+      timedOutAt({
         state: stopped.state,
         verdict: verdict("normal"),
         config,
@@ -442,7 +452,7 @@ describe("adaptive batch bounds and durable hold", () => {
   });
   test("a completed batch clears the timeout count; a load hold comes first", () => {
     const config = { ...defaultConfig, minSize: 100 };
-    const held = afterStatementTimeout({
+    const held = timedOutAt({
       state: { ...initialBatchState(config), size: 100 },
       verdict: verdict("normal"),
       config,
@@ -463,7 +473,7 @@ describe("adaptive batch bounds and durable hold", () => {
       minSizeTimeouts: 0,
     });
     expect(
-      afterStatementTimeout({
+      timedOutAt({
         state: completed.state,
         verdict: verdict("normal"),
         config,
@@ -471,25 +481,109 @@ describe("adaptive batch bounds and durable hold", () => {
       }).state.minSizeTimeouts,
     ).toBe(1);
     for (const kind of ["stop", "unknown"] as const) {
-      const loadHold = afterStatementTimeout({
+      // A verdict that holds as well never shortens the timeout's hold.
+      const bothHold = timedOutAt({
         state: held,
         verdict: verdict(kind),
         config,
         clock,
       });
-      expect(loadHold.action).toBe("hold");
-      expect(loadHold.state.holdCause).not.toBe("statement_timeout");
-      expect(loadHold.state.minSizeTimeouts).toBe(2);
+      expect(bothHold.action).toBe("hold");
+      expect(bothHold.state.holdCause).toBe("statement_timeout");
+      expect(bothHold.state.minSizeTimeouts).toBe(2);
+      expect(bothHold.state.holdUntil).toBeGreaterThanOrEqual(
+        clock() + 2 * config.holdBackoffMs,
+      );
       // A load hold on its own keeps the count.
       const stillHeld = nextBatch({
-        state: loadHold.state,
+        state: bothHold.state,
         verdict: verdict(kind),
         lastDurationMs: null,
         config,
         clock,
       });
+      expect(stillHeld.action).toBe("hold");
       expect(stillHeld.state.minSizeTimeouts).toBe(2);
     }
+  });
+  test("a smallest batch admitted out of a load hold whose reading aged holds for its timeout, not the load", () => {
+    const config = {
+      ...defaultConfig,
+      minSize: 100,
+      resumeFloor: 60,
+      maxStalenessMs: 60_000,
+    };
+    const admittedAt = 100_000;
+    const loadHeld: BatchState = {
+      ...initialBatchState(config),
+      size: 100,
+      holdCount: 3,
+      heldSince: admittedAt - 600_000,
+      holdCause: "load",
+      holdUntil: admittedAt,
+      minSizeTimeouts: 1,
+    };
+    const fresh = {
+      kind: "normal" as const,
+      signals: [
+        { ...reading(80), observedAt: new Date(admittedAt).toISOString() },
+      ],
+    };
+    const admitted = nextBatch({
+      state: loadHeld,
+      verdict: fresh,
+      lastDurationMs: null,
+      config,
+      clock: () => admittedAt,
+    });
+    expect(admitted.action).toBe("run");
+    // The batch runs past the reading's freshness and times out.
+    const timedOut = admittedAt + 2 * config.maxStalenessMs;
+    const judged = timedOutAt({
+      state: loadHeld,
+      verdict: fresh,
+      config,
+      clock: () => timedOut,
+    });
+    // The aged reading's load hold runs longer than the second timeout's
+    // backoff here; the hold takes the longer one and names the timeout, so
+    // the next turn cannot skip it on a fresh reading.
+    expect(judged).toMatchObject({
+      action: "hold",
+      holdUntil: timedOut + 8 * config.holdBackoffMs,
+      state: { holdCause: "statement_timeout", minSizeTimeouts: 2 },
+    });
+    expect(judged.holdUntil).toBeGreaterThan(
+      timedOut + 2 * config.holdBackoffMs,
+    );
+  });
+  test("a batch the admission cut to the smallest size holds when it times out", () => {
+    const config = { ...defaultConfig, minSize: 100 };
+    const admittedFrom: BatchState = {
+      ...initialBatchState(config),
+      size: 150,
+    };
+    const admitted = nextBatch({
+      state: admittedFrom,
+      verdict: verdict("degraded"),
+      lastDurationMs: null,
+      config,
+      clock,
+    });
+    expect(admitted).toMatchObject({ action: "run", size: 100 });
+    expect(
+      timedOutAt({
+        state: admittedFrom,
+        ranSize: admitted.size,
+        verdict: verdict("degraded"),
+        config,
+        clock,
+      }),
+    ).toMatchObject({
+      action: "hold",
+      holdUntil: clock() + config.holdBackoffMs,
+      state: { size: 100, holdCause: "statement_timeout", minSizeTimeouts: 1 },
+    });
   });
   test("a batch that times out on every try stops after a bounded number of timeouts from any size", () => {
     assertProperty(
@@ -530,15 +624,22 @@ describe("adaptive batch bounds and durable hold", () => {
               continue;
             }
             timeouts += 1;
-            if (current.size === minSize) {
+            if (admitted.size === minSize) {
               timeoutsAtMinimum += 1;
             }
-            const judged = afterStatementTimeout({
+            const judged = timedOutAt({
               state: current,
+              ranSize: admitted.size,
               verdict: verdict(kind),
               config,
               clock: () => at,
             });
+            // The smallest batch never retries without a hold.
+            if (admitted.size === minSize && judged.action !== "stop") {
+              expect(judged.action).toBe("hold");
+              expect(judged.state.holdCause).toBe("statement_timeout");
+              expect(judged.state.holdUntil ?? at).toBeGreaterThan(at);
+            }
             // Each try at a larger size shrinks the batch by at least a row.
             expect(timeouts).toBeLessThanOrEqual(
               extra + STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
@@ -597,7 +698,7 @@ describe("adaptive batch bounds and durable hold", () => {
           size: initialSize,
         };
         const timeOut = () =>
-          afterStatementTimeout({
+          timedOutAt({
             state: current,
             verdict: verdict(kind),
             config,
@@ -693,7 +794,7 @@ describe("adaptive batch bounds and durable hold", () => {
           let current = initialBatchState(config);
           for (const input of sequence) {
             const result = input.timeout
-              ? afterStatementTimeout({
+              ? timedOutAt({
                   state: current,
                   verdict: verdict(input.kind),
                   config,
@@ -768,7 +869,7 @@ describe("adaptive batch bounds and durable hold", () => {
             }).size,
           ).toBe(500);
           expect(
-            afterStatementTimeout({
+            timedOutAt({
               state: current,
               verdict: verdict("normal"),
               config: defaultConfig,

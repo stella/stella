@@ -8,6 +8,7 @@ import {
 } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
 
+import { decodeHoldCause } from "@/api/db/backfill-runtime";
 import { databaseBackfillStates, schedulerJobs } from "@/api/db/schema";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { pgErrorFields } from "@/api/lib/pg-error";
@@ -89,7 +90,11 @@ type PersistedBackfill = {
   /** Set while the job is parked; its last failure is when it parked. */
   parkedReason: SchedulerJobParkReason | null;
   lastFailureAt: Date | null;
-  batch: Pick<BatchState, "heldSince" | "holdCause"> | null;
+  /**
+   * The stored checkpoint as read, undecoded: an older row has no cause and a
+   * newer build may write one this build does not know.
+   */
+  batch: (Pick<BatchState, "heldSince"> & { holdCause?: unknown }) | null;
 };
 
 type PublishBackfillHeartbeatsOptions = {
@@ -161,7 +166,9 @@ export const publishBackfillHeartbeats = ({
         return `Scheduler job parked (${parkedReason}); the next release runs it again`;
       }
       if (batch !== null && batch.heldSince !== null) {
-        const cause = batch.holdCause;
+        // The stored row is read raw: decode its cause as the runtime does,
+        // so an older or unknown cause names a hold and never throws here.
+        const cause = decodeHoldCause(batch.holdCause, batch.heldSince);
         switch (cause) {
           case "load":
             return "Durable backfill load hold";

@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 
 // JSON so that tooling outside TypeScript (the journey canary) reads the same windows.
 import defaultBusyWindows from "./default-busy-windows.json" with { type: "json" };
+import { nextBackoff } from "./work-outcome";
 
 export type VerdictKind = "normal" | "degraded" | "stop" | "unknown";
 export type HealthSignalKind = VerdictKind | "not_configured";
@@ -334,29 +335,60 @@ const isAwaitingLoadResume = ({
 export const nextBatch = (options: NextBatchOptions) =>
   planBatch(options, "success");
 
+export type StatementTimeoutOptions = Omit<
+  NextBatchOptions,
+  "lastDurationMs" | "state"
+> & {
+  /**
+   * The state the timed-out batch was admitted from: the last state that
+   * lasted, never the admission's own, which clears the count.
+   */
+  admittedFrom: BatchState;
+  /** The size the timed-out batch ran at, which the admission may have cut. */
+  ranSize: number;
+};
+
 /**
- * The next step after a batch that hit its statement timeout, judged from
- * the state that batch was admitted from. A larger batch shrinks and runs; a
- * batch at the minimum size holds with a growing backoff, and once it has
- * timed out `STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP` times in a row past those
- * holds, the governor stops it and quarantines it for the backoff cap:
+ * The next step after a batch that hit its statement timeout. A batch larger
+ * than the minimum shrinks and runs; one at the minimum size holds with a
+ * growing backoff, at least as long as the verdict's own hold, and once it
+ * has timed out `STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP` times in a row past
+ * those holds, the governor stops it and quarantines it for the backoff cap:
  * retrying the same statement cannot finish.
  */
-export const afterStatementTimeout = (
-  options: Omit<NextBatchOptions, "lastDurationMs">,
-) => {
+export const afterStatementTimeout = ({
+  admittedFrom,
+  ranSize,
+  ...options
+}: StatementTimeoutOptions) => {
+  // A failed batch leaves the state it was admitted from, at the size it
+  // ran: a load hold it came out of still asks for a fresh reading, and a
+  // smallest batch's own hold below is never shorter than that.
+  const state: BatchState = { ...admittedFrom, size: ranSize };
   const planned = planBatch(
-    { ...options, lastDurationMs: null },
+    { ...options, state, lastDurationMs: null },
     "statement_timeout",
   );
-  const { state, config, verdict } = options;
+  const { config, verdict } = options;
   // A larger batch can still shrink.
   if (state.size > config.minSize) {
     return planned;
   }
-  const timeouts = state.minSizeTimeouts + 1;
   const now = options.clock();
-  if (timeouts > STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP) {
+  const failure = nextBackoff({
+    reason: "statement_timeout",
+    attempts: state.minSizeTimeouts + 1,
+    baseMs: config.holdBackoffMs,
+    capMs: config.holdBackoffCapMs,
+    backoffsBeforeQuarantine: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
+    quarantine: "timed",
+    now: new Date(now),
+  });
+  const timeouts = failure.attempts;
+  const retryAt =
+    failure.retryNotBefore?.getTime() ??
+    panic("A timed quarantine always has a retry time");
+  if (failure.type === "quarantine") {
     // Quarantine: a durable hold of the full backoff cap. The count stays, so
     // the one batch tried after it clears everything if it completes and
     // quarantines again at once if it times out.
@@ -366,33 +398,25 @@ export const afterStatementTimeout = (
       holdCount: state.holdCount + 1,
       heldSince: state.heldSince ?? now,
       holdCause: "statement_timeout",
-      holdUntil: now + config.holdBackoffCapMs,
+      holdUntil: retryAt,
       minSizeTimeouts: timeouts,
     };
     return {
       action: "stop" as const,
       reason: "statement_timeout_at_min_size" as const,
       timeouts,
-      holdUntil: now + config.holdBackoffCapMs,
+      holdUntil: retryAt,
       state: quarantined,
       verdict,
       config,
       outcome: "statement_timeout" as const,
     };
   }
-  // A load hold comes first and keeps the count for the next timeout.
-  if (planned.action === "hold") {
-    return {
-      ...planned,
-      state: { ...planned.state, minSizeTimeouts: timeouts },
-    };
-  }
-  const holdUntil =
-    now +
-    backoffDelay(timeouts - 1, {
-      baseMs: config.holdBackoffMs,
-      maxMs: config.holdBackoffCapMs,
-    });
+  // A verdict that holds too never shortens the timeout's own backoff.
+  const holdUntil = Math.max(
+    retryAt,
+    planned.action === "hold" ? planned.holdUntil : now,
+  );
   const held: BatchState = {
     ...state,
     stableBatches: 0,

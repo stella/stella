@@ -187,6 +187,25 @@ const seedCheckpoint = async (
   await q(BACKFILL_SEED_SQL, backfillSeedParams(seed));
 };
 
+/**
+ * A stored hold cause. Older checkpoints recorded none, and a cause this
+ * build does not know reads the same way: a held one as `other`, a runnable
+ * one as none. Every reader of a stored checkpoint's cause goes through here.
+ */
+export const decodeHoldCause = (
+  holdCause: unknown,
+  heldSince: unknown,
+): BatchState["holdCause"] => {
+  switch (holdCause) {
+    case "load":
+    case "other":
+    case "statement_timeout":
+      return holdCause;
+    default:
+      return heldSince === null || heldSince === undefined ? null : "other";
+  }
+};
+
 export const decodeCheckpoint = (row: unknown) => {
   if (!isRecord(row) || !isRecord(row["batch"])) {
     return panic("Invalid backfill checkpoint");
@@ -217,14 +236,7 @@ export const decodeCheckpoint = (row: unknown) => {
   ) {
     return panic("Invalid backfill batch state");
   }
-  // Older checkpoints recorded no cause; unknown causes use that same policy.
-  const legacyCause = b["heldSince"] === null ? null : "other";
-  const decodedCause =
-    holdCause === "load" ||
-    holdCause === "other" ||
-    holdCause === "statement_timeout"
-      ? holdCause
-      : legacyCause;
+  const decodedCause = decodeHoldCause(holdCause, b["heldSince"]);
   return {
     cursor,
     batch: {

@@ -10,7 +10,8 @@
     "./health": "./src/health.ts",
     "./backfill-pass": "./src/backfill-pass.ts",
     "./indicators": "./src/indicators.ts",
-    "./slot": "./src/heavy-work-slot.ts"
+    "./slot": "./src/heavy-work-slot.ts",
+    "./work-outcome": "./src/work-outcome.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",

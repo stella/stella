@@ -618,7 +618,6 @@ export const createCitationAuthoritySweep = ({
         heldTooLong: isHeldTooLong(state, clock(), config),
       };
     }
-    const admittedFrom = state;
     const decision = nextBatch({
       state,
       verdict,
@@ -626,8 +625,8 @@ export const createCitationAuthoritySweep = ({
       config,
       clock,
     });
-    state = decision.state;
     if (decision.action === "hold") {
+      state = decision.state;
       // A hold sizes nothing, so the last batch's duration stays for the
       // batch that runs once the hold ends.
       return {
@@ -652,13 +651,16 @@ export const createCitationAuthoritySweep = ({
           }),
       );
     });
+    // A run decision lasts only once its batch completes, as a backfill's
+    // does with its transaction: a failed batch leaves the state it was
+    // admitted from, so no failure clears the timeout count.
     if (Result.isError(ran)) {
       const cause = ran.error.cause;
       if (isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
-        // Judged from the state and verdict the batch was admitted under: a
-        // larger batch shrinks, the smallest one holds, then stops.
+        // A larger batch shrinks, the smallest one holds, then stops.
         const judged = afterStatementTimeout({
-          state: admittedFrom,
+          admittedFrom: state,
+          ranSize: decision.size,
           verdict,
           config,
           clock,
@@ -676,6 +678,7 @@ export const createCitationAuthoritySweep = ({
       }
       return { type: "failed", cause };
     }
+    state = decision.state;
     // Only a batch that scanned measures the batch; a poll between passes or
     // a lost lock says nothing about its cost.
     if (ran.value?.type === "advanced") {

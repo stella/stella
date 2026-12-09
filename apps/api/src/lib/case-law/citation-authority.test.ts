@@ -828,6 +828,50 @@ test("a sweep whose smallest batch keeps timing out holds between tries, then st
   });
 });
 
+test("another failure between timeouts never clears the sweep's timeout count", async () => {
+  await withSweepFixture(async () => {
+    let now = GOVERNOR_NOW;
+    let batches = 0;
+    let timeouts = 0;
+    const advance = governedSweep({
+      intervalMs: 0,
+      initialSize: TEST_GOVERNOR.minSize,
+      clock: () => now,
+      runBatch: async (work) =>
+        await db.transaction(async (tx) => {
+          batches += 1;
+          // Every other batch fails some other way first.
+          if (batches % 2 === 1) {
+            await tx.execute(
+              sql`DO $$ BEGIN RAISE EXCEPTION 'could not obtain lock' USING ERRCODE = 'lock_not_available'; END $$`,
+            );
+          }
+          timeouts += 1;
+          await tx.execute(
+            sql`DO $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout' USING ERRCODE = 'query_canceled'; END $$`,
+          );
+          return await work(tx);
+        }),
+    });
+    let last = await advance(loadSeedEntries);
+    for (let turn = 0; turn < 8 * STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP; turn++) {
+      if (last.type === "stopped") {
+        break;
+      }
+      if (last.type === "held") {
+        now = last.holdUntil;
+      }
+      // db-await-in-loop: each turn's decision depends on the last one
+      last = await advance(loadSeedEntries);
+    }
+    expect(last).toMatchObject({
+      type: "stopped",
+      timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+    });
+    expect(timeouts).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
+  });
+});
+
 test("the contribution weight is a seam the aggregate reads through", async () => {
   // The ranking's open question — whether a citation that overrules should
   // count for less than one that follows — has to be answerable by changing
