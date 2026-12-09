@@ -17,7 +17,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withdrawHostAttachmentIdentifiersTx } from "@/api/lib/case-law/attachment-identifier-claims";
 import {
-  type CitationGraphTransaction,
+  type ExclusiveCitationGraphTransaction,
   tryCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
@@ -141,7 +141,7 @@ type DeclarationWithdrawal = {
  * none is left.
  */
 const withdrawWithheldSourceDeclarationsTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   { walkedSourceId, size }: { walkedSourceId: string; size: number },
 ): Promise<DeclarationWithdrawal> => {
   const none = {

@@ -203,6 +203,8 @@ export type CaseLawProjectionCanonicalInput = {
   documentType: string | null;
   contentHash: string | null;
   redactedAt: Date | null;
+  /** Set by the decision alias triggers only; see `retired` on the input. */
+  retiredAt: Date | null;
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
   /** Every identifier the decision stores, in any order. */
@@ -254,6 +256,7 @@ export const caseLawProjectionInputFromCanonical = ({
   documentType,
   contentHash,
   redactedAt,
+  retiredAt,
   caseNumber,
   caseNumberType,
   identifiers,
@@ -270,6 +273,7 @@ export const caseLawProjectionInputFromCanonical = ({
   ...caseLawProjectionErasureGate({
     contentHash,
     redactedAt,
+    retiredAt,
     metadata,
     vacatedFrom,
     sourceDescriptor,
@@ -303,12 +307,18 @@ export const caseLawProjectionInputFromCanonical = ({
 const caseLawProjectionErasureGate = ({
   contentHash,
   redactedAt,
+  retiredAt,
   metadata,
   vacatedFrom,
   sourceDescriptor,
 }: Pick<
   CaseLawProjectionCanonicalInput,
-  "contentHash" | "redactedAt" | "metadata" | "vacatedFrom" | "sourceDescriptor"
+  | "contentHash"
+  | "redactedAt"
+  | "retiredAt"
+  | "metadata"
+  | "vacatedFrom"
+  | "sourceDescriptor"
 >) =>
   ({
     family: "case_law",
@@ -318,6 +328,7 @@ const caseLawProjectionErasureGate = ({
     listingOnly:
       partialObservationFromMetadata(metadata).detail ===
       OBSERVATION_DETAIL.LISTING_ONLY,
+    retired: retiredAt !== null,
     vacatedFrom,
   }) as const;
 
@@ -1766,6 +1777,7 @@ const writeDesiredStates = async (
           workStatus: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.workStatus} ELSE 'eligible' END`,
           retryNotBefore: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.retryNotBefore} ELSE NULL END`,
           failureAttempts: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.failureAttempts} ELSE 0 END`,
+          noProgressAttempts: sql`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.noProgressAttempts} ELSE 0 END`,
           appendMode: sql<
             "batchable" | "single"
           >`CASE WHEN ${workUnchanged} THEN ${corpusIndexProjectionStates.appendMode} ELSE 'batchable' END`,
@@ -2651,47 +2663,6 @@ export const synchronizeAfterStalledCleanupRequeueTx = async <R>(
   }
   await synchronizeCorpusProjectionDesiredStateTx(tx, subject);
   return { outcome: "rederived", requeued };
-};
-
-/**
- * Retire a canonical row from every active projection without deleting its
- * database record. Decision aliases use this to keep old UUIDs resolvable
- * while ensuring only the survivor remains searchable.
- */
-export const synchronizeRetiredCaseLawProjectionDesiredStateTx = async (
-  tx: Transaction,
-  {
-    lock,
-    subject,
-  }: {
-    lock: ActiveCorpusProjectionSourceLock;
-    subject: Extract<CorpusIndexProjectionSubject, { family: "case_law" }>;
-  },
-): Promise<void> => {
-  if (lock.family !== subject.family) {
-    return panic(
-      `Corpus projection source lock family ${lock.family} cannot retire ${subject.family}`,
-    );
-  }
-  const locked = await lockProjectionInput(tx, subject);
-  const manifests = await projectionManifests(tx, subject.family);
-  if (manifests.length === 0) {
-    return;
-  }
-  const epoch = locked.epoch + 1n;
-  await setCanonicalProjectionEpoch(tx, projectionEpochUpdate(subject, epoch));
-  await writeDesiredStates(
-    tx,
-    manifests.map(({ generation }) =>
-      buildCorpusIndexProjectionDesiredStateValues({
-        subject,
-        generation,
-        epoch,
-        descriptor: { action: "erase" },
-      }),
-    ),
-    "canonical",
-  );
 };
 
 /** Seed one newly registered generation without invalidating existing ones. */

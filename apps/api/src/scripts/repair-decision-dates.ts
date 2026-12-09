@@ -70,7 +70,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  */
 
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -183,7 +183,7 @@ await runScriptWithErrorOutput(async () => {
   };
 
   const repairBatch = async (size: number): Promise<DecisionDateRepairBatch> =>
-    await runCitationGraphTransaction(
+    await runExclusiveCitationGraphTransaction(
       rootDb.transaction.bind(rootDb),
       async (tx) => {
         const batch = await repairDecisionDateBatch(tx, size, {

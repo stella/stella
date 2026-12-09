@@ -374,6 +374,7 @@ const readCaseLawMaterials = async ({
       documentType: caseLawDecisions.decisionType,
       contentHash: caseLawDecisions.contentHash,
       redactedAt: caseLawDecisions.redactedAt,
+      retiredAt: caseLawDecisions.retiredAt,
       caseNumber: caseLawDecisions.caseNumber,
       caseNumberType: caseLawDecisions.caseNumberType,
       court: caseLawDecisions.court,

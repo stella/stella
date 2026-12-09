@@ -40,6 +40,7 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { resolveWorkspaceMemberAuthority } from "@/api/lib/db/member-authority";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -355,17 +356,19 @@ export type UpdateWorkspaceHandlerProps = {
 
 /** Repairs the matter's search projection after the response, off the request. */
 const flushUpdatedWorkspaceSearch = (workspaceId: SafeId<"workspace">) => {
-  detached(
-    async () =>
-      flushWorkspaceSearchRepairs([workspaceId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushWorkspaceSearchRepairs([workspaceId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "workspaces-update.flush-workspace-search-repairs",
-  );
+      "workspaces-update.flush-workspace-search-repairs",
+    );
+  });
 };
 
 type HeldClientOptions = {

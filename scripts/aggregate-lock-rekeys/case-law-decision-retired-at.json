@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
+    "to": "1f1a849c2139debb245a042f3c5d9176f48c45ad6ee1783e444ad9247e7a24f5",
+    "reason": "The bootstrap canonical row read adds the retirement time to its selected fields while retaining the same shared lock, predicates, ordering and row bound."
+  }
+]

@@ -108,13 +108,10 @@ const regionalBudejovice = createSafeId<"caseLawDecision">();
 const courtHintedCitation = createSafeId<"caseLawCitation">();
 const courtMissedCitation = createSafeId<"caseLawCitation">();
 
-// The pglite handle stands in for a transaction, matching the pattern the
-// other case-law database tests use for their fakes.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const asTx = () => db as unknown as Transaction;
-
+// Each unit of work runs in a transaction of its own, as a scoped handle's
+// does: the graph gate waits in a savepoint, which needs one.
 const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await fn(asTx());
+  await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx)));
 
 const base = {
   sourceId,
@@ -1857,7 +1854,7 @@ test("a host cited past the write's budget is hidden from readers until the drai
     ).at(0)?.count;
   // What a recount gives with every citation decided; zeroed, so only the
   // drain's own recount can restore it.
-  await recomputeCitationAuthorityBatch(asTx(), {
+  await recomputeCitationAuthorityBatch(asTestRaw<Transaction>(db), {
     after: null,
     limit: 1,
     decisionIds: [host],

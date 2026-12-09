@@ -51,7 +51,7 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import type { OwnsWithdrawnRow } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   reopenCitationsForKeys,
   settleReopenedCitations,
@@ -553,91 +553,96 @@ export const absorbStandaloneSupplementRow = async ({
     });
   }
 
-  const written = await runCitationGraphTransaction(scopedDb, async (tx) => {
-    const locked = (
+  const written = await runExclusiveCitationGraphTransaction(
+    scopedDb,
+    async (tx) => {
+      const locked = (
+        await tx
+          .select({
+            citationKey: caseLawDecisions.citationKey,
+            sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, row.id))
+          .for("update")
+          .limit(1)
+      ).at(0);
+      if (locked === undefined) {
+        return "written";
+      }
+      // The row is locked above, so this read is the mark the write lands on.
+      const mark = (
+        await tx
+          .select({
+            withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, row.id))
+          .limit(1)
+      ).at(0);
+      // The absorption completes only over the mark its hold names.
+      if (
+        !observationStillOwns(locked, observationOrder) ||
+        mark?.withdrawn !== since
+      ) {
+        return "superseded";
+      }
+      // audit: skip — background case-law ingestion; public case-law data
       await tx
-        .select({
-          citationKey: caseLawDecisions.citationKey,
-          sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, row.id))
-        .for("update")
-        .limit(1)
-    ).at(0);
-    if (locked === undefined) {
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, row.id));
+      const incoming = await reopenCitationsResolvedTo(tx, [row.id], {
+        reason: "supplement-absorbed",
+        recordReopened: recordCitationReopenRun,
+      });
+      // audit: skip — background case-law ingestion; public case-law data
+      await tx
+        .delete(caseLawDecisionIdentifiers)
+        .where(eq(caseLawDecisionIdentifiers.decisionId, row.id));
+      await replaceDecisionJudges(tx, { decisionId: row.id, judges: [] });
+      // audit: skip — background case-law ingestion; public case-law data
+      const write = replayWrite(
+        caseLawDecisions,
+        {
+          citationKey: null,
+          docketFamilyKey: null,
+          sourceHash: null,
+          sourceObservationOrder: observationOrder,
+          sourceRawS3Key: null,
+          sourceRawContentType: null,
+          metadata: metadataWithDecisionAbsorption(
+            metadataMarkedListingOnly(caseLawDecisions.metadata),
+            { decisionId: judgmentId, kind, sourceDocumentId },
+          ),
+        },
+        {
+          modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() },
+        },
+      );
+      await tx
+        .update(caseLawDecisions)
+        .set(write.set)
+        .where(and(write.setWhere, eq(caseLawDecisions.id, row.id)));
+      // The hold is the record the revert reads; an absorption into another
+      // judgment the supplement left holds the row no longer.
+      const hold = {
+        decisionId: row.id,
+        ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+        ownerDecisionId: judgmentId,
+      };
+      await markAbsorptionHoldAbsorbedTx(tx, hold);
+      await releaseOtherAbsorptionHoldsTx(tx, hold);
+      // Leaving the docket is what can make the judgment its only holder:
+      // citations that gave up on the key as ambiguous are asked again.
+      if (locked.citationKey !== null) {
+        await reopenCitationsForKeys(tx, [locked.citationKey]);
+      }
+      // The absorbed row is stored, so the edges reopened inline are decided
+      // now; the rest wait, hidden, for the host reopen drain.
+      await settleReopenedCitations(tx, [incoming]);
       return "written";
-    }
-    // The row is locked above, so this read is the mark the write lands on.
-    const mark = (
-      await tx
-        .select({
-          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, row.id))
-        .limit(1)
-    ).at(0);
-    // The absorption completes only over the mark its hold names.
-    if (
-      !observationStillOwns(locked, observationOrder) ||
-      mark?.withdrawn !== since
-    ) {
-      return "superseded";
-    }
-    // audit: skip — background case-law ingestion; public case-law data
-    await tx
-      .delete(caseLawCitations)
-      .where(eq(caseLawCitations.citingDecisionId, row.id));
-    const incoming = await reopenCitationsResolvedTo(tx, [row.id], {
-      reason: "supplement-absorbed",
-      recordReopened: recordCitationReopenRun,
-    });
-    // audit: skip — background case-law ingestion; public case-law data
-    await tx
-      .delete(caseLawDecisionIdentifiers)
-      .where(eq(caseLawDecisionIdentifiers.decisionId, row.id));
-    await replaceDecisionJudges(tx, { decisionId: row.id, judges: [] });
-    // audit: skip — background case-law ingestion; public case-law data
-    const write = replayWrite(
-      caseLawDecisions,
-      {
-        citationKey: null,
-        docketFamilyKey: null,
-        sourceHash: null,
-        sourceObservationOrder: observationOrder,
-        sourceRawS3Key: null,
-        sourceRawContentType: null,
-        metadata: metadataWithDecisionAbsorption(
-          metadataMarkedListingOnly(caseLawDecisions.metadata),
-          { decisionId: judgmentId, kind, sourceDocumentId },
-        ),
-      },
-      { modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() } },
-    );
-    await tx
-      .update(caseLawDecisions)
-      .set(write.set)
-      .where(and(write.setWhere, eq(caseLawDecisions.id, row.id)));
-    // The hold is the record the revert reads; an absorption into another
-    // judgment the supplement left holds the row no longer.
-    const hold = {
-      decisionId: row.id,
-      ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
-      ownerDecisionId: judgmentId,
-    };
-    await markAbsorptionHoldAbsorbedTx(tx, hold);
-    await releaseOtherAbsorptionHoldsTx(tx, hold);
-    // Leaving the docket is what can make the judgment its only holder:
-    // citations that gave up on the key as ambiguous are asked again.
-    if (locked.citationKey !== null) {
-      await reopenCitationsForKeys(tx, [locked.citationKey]);
-    }
-    // The absorbed row is stored, so the edges reopened inline are decided
-    // now; the rest wait, hidden, for the host reopen drain.
-    await settleReopenedCitations(tx, [incoming]);
-    return "written";
-  });
+    },
+  );
   if (written === "superseded") {
     return Result.ok({ type: "superseded", decisionId: row.id });
   }

@@ -57,6 +57,7 @@ const CASE_LAW_INPUT = {
   redistributionEligible: true,
   redacted: false,
   listingOnly: false,
+  retired: false,
   provisionKeys: [],
   rankingSignals: {
     citationAuthorityBucket: 0,

@@ -6,6 +6,9 @@ import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-ma
 export const CORPUS_FAMILIES = ["case_law", "legislation"] as const;
 export type CorpusFamily = (typeof CORPUS_FAMILIES)[number];
 
+/** What one change-log row asks a projection to do with its decision. */
+export const CORPUS_CHANGE_LOG_OPS = ["upsert", "erase", "scrub"] as const;
+
 export const QUICKWIT_CLUSTERS = ["q09"] as const;
 export type QuickwitCluster = (typeof QUICKWIT_CLUSTERS)[number];
 
@@ -67,6 +70,7 @@ const CORPUS_GENERATIONS = {
     "case_law_v10",
     "case_law_v11",
     "case_law_v12",
+    "case_law_v13",
   ],
   legislation: ["legislation_v2", "legislation_v3"],
 } as const satisfies {

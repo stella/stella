@@ -53,10 +53,11 @@ import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index
 import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   abandonCorpusProjectionAppendTx,
-  cancelCorpusProjectionReservationsTx,
+  CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
   type CorpusProjectionIntentLease,
   reserveCorpusProjectionIntentsTx,
   reserveCorpusProjectionRoutePageTx,
+  settleCorpusProjectionReservationsTx,
   startCorpusProjectionAppendBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -543,12 +544,21 @@ test("a route page takes only entities at the full request cap", async () => {
   expect(
     await runInTransaction(
       async (tx) =>
-        await cancelCorpusProjectionReservationsTx(tx, {
+        await settleCorpusProjectionReservationsTx(tx, {
           leases: page.leases,
-          errorMessage: "route page fixture handed back",
+          disposition: {
+            type: "handed_back",
+            reason: "cycle_exit",
+            message: "route page fixture handed back",
+          },
         }),
     ),
-  ).toEqual({ cancelled: page.leases.length, leaseLost: 0 });
+  ).toEqual({
+    cancelled: page.leases.length,
+    leaseLost: 0,
+    backedOff: page.leases.length,
+    notSuperseded: 0,
+  });
 });
 
 test("an append starts only while its lease covers the start margin", async () => {
@@ -704,7 +714,8 @@ test("a cycle starts nothing on a lease inside the start margin and hands the re
   const waiting = (await states(entityIds)).filter(
     ({ appliedRevision }) => appliedRevision === null,
   );
-  // Uncharged and still at their place in the queue.
+  // Uncharged, and backed off for one hand-back before the queue offers
+  // them again.
   expect(
     waiting.map(({ workStatus, failureAttempts }) => ({
       workStatus,
@@ -712,16 +723,24 @@ test("a cycle starts nothing on a lease inside the start margin and hands the re
     })),
   ).toEqual(
     Array.from({ length: 4 }, () => ({
-      workStatus: "eligible",
+      workStatus: "retry_scheduled",
       failureAttempts: 0,
     })),
   );
   const waitingIds = new Set(waiting.map(({ entityId }) => entityId));
+  const waitingEntityIds = entityIds.filter((id) => waitingIds.has(id));
   expect(
-    await reserve(
-      entityIds.filter((id) => waitingIds.has(id)),
-      { leaseMs: FULL_LEASE_MS },
-    ),
+    await reserve(waitingEntityIds, { leaseMs: FULL_LEASE_MS }),
+  ).toHaveLength(0);
+  const backedOffUntil = new Date(
+    (await readDatabaseClock()).getTime() +
+      CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+  );
+  expect(
+    await reserve(waitingEntityIds, {
+      leaseMs: FULL_LEASE_MS,
+      testNow: backedOffUntil,
+    }),
   ).toHaveLength(4);
 });
 

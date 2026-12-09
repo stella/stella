@@ -420,7 +420,10 @@ if (!databaseUrl || !runPostgresTests) {
         textS3Key: reservedKeys.textKey,
         normalizedS3Key: reservedKeys.sectionsKey,
         astS3Key: reservedKeys.astKey,
-        leaseExpiresAt: new Date("2032-01-01T00:00:00Z"),
+        // A writer that stopped: its lease ended, so nothing it started can
+        // still land and the removal may finish its cleanup at once. A live
+        // one is kept until its lease ends (corpus-pack-batch.db.test.ts).
+        leaseExpiresAt: new Date("2020-01-01T00:00:00Z"),
       });
       await db.insert(caseLawReconciliationItems).values({
         sourceId,

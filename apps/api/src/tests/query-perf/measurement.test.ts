@@ -13,6 +13,7 @@ import {
   scheduledJobBudgetProblems,
   shapeViolations,
   sharedBlockSampleProblem,
+  statementScaleViolations,
   summarize,
   sumMetrics,
   writeScaleViolations,
@@ -742,6 +743,14 @@ test("a run that reads the same pages at twice the corpus passes; one that grows
   expect(scaleViolations({ size: 20, double: 84 })).toEqual([]);
   expect(scaleViolations({ size: 5000, double: 9800 })).toEqual([
     "reads grow with the corpus: 5000 pages at one size, 9800 at twice the size (at most 5564)",
+  ]);
+});
+
+test("a run issues no more statements at the larger corpus than at one size", () => {
+  expect(statementScaleViolations({ size: 34, double: 34 })).toEqual([]);
+  expect(statementScaleViolations({ size: 9, double: 8 })).toEqual([]);
+  expect(statementScaleViolations({ size: 5008, double: 5009 })).toEqual([
+    "statements grow with the corpus: 5008 per run at one size, 5009 at the larger size",
   ]);
 });
 

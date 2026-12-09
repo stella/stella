@@ -55,6 +55,9 @@ import {
   seedQueryPlanData,
 } from "@/api/tests/query-plans/seed";
 
+import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
+import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
+import { isPendingRowRepair } from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -192,7 +195,12 @@ test("every guarded table has the physical seed before statistics injection", as
         SELECT count(*)::integer AS count FROM ${sql.identifier(table)}
       `),
     ).at(0);
-    if (table === "corpus_index_projection_states") {
+    // Projection writes append revision log rows of their own, and the seed
+    // adds erase states past the row count.
+    if (
+      table === "corpus_index_projection_states" ||
+      table === "corpus_index_projection_revisions"
+    ) {
       expect(isRecord(row) ? row["count"] : undefined).toBeGreaterThanOrEqual(
         QUERY_PLAN_ROW_COUNT,
       );
@@ -304,6 +312,71 @@ for (const entry of QUERY_PLAN_REGISTRY) {
   );
 }
 
+/** Every registered pending-row backfill's walk, from the repair registry. */
+const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
+  .map(({ pendingRowWalk }) => pendingRowWalk)
+  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
+const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
+  highVolumeTables.has(tableName),
+);
+
+test("every pending-row walk on a high-volume table names its page index", () => {
+  expect(HIGH_VOLUME_WALKS.length).toBeGreaterThan(0);
+  expect(
+    HIGH_VOLUME_WALKS.filter(({ walk }) => !("pageIndex" in walk)).map(
+      ({ name }) => name,
+    ),
+  ).toEqual([]);
+});
+
+/**
+ * Every read a walk owns on its table: its first page, at the size a batch
+ * starts at, and the completion probe a migrate run or drain runs before it.
+ */
+const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
+  ({ name, tableName, walk, firstPage, probe }) => {
+    const pageIndex =
+      "pageIndex" in walk
+        ? walk.pageIndex
+        : panic(`${name} declares no page index`);
+    return [
+      {
+        read: `${name} first page`,
+        tableName,
+        pageIndex,
+        statement: (
+          firstPage ?? panic(`${name} declares no first page`)
+        ).replaceAll("$1", "500"),
+      },
+      {
+        read: `${name} completion probe`,
+        tableName,
+        pageIndex,
+        statement: probe ?? panic(`${name} declares no completion probe`),
+      },
+    ];
+  },
+);
+
+for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
+  test(`${name} reads through its walk's page index, never the whole key`, async () => {
+    const scans = await explainPhysical("root", () => sql.raw(statement));
+    const onTable = scans.filter(({ relation }) => relation === tableName);
+    expect(onTable.length).toBeGreaterThan(0);
+    assertPlan(
+      onTable.flatMap(({ nodeType, index }) =>
+        index === pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
+          ? []
+          : [
+              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
+            ],
+      ),
+      scans,
+    );
+  });
+}
+
 test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
   const entry =
     QUERY_PLAN_REGISTRY.find(
@@ -356,6 +429,35 @@ const expectCitingSideProbes = (probes: readonly ScanOccurrence[]) => {
     expect(probe.indexCond ?? "").toContain("citing_decision_id");
   }
 };
+
+test("each retired-history window starts at its keyset inside the index and stops at its limit", async () => {
+  // The bound as the plan prints it: a filter would read every row the
+  // earlier pages deleted, as an unbounded page did.
+  const bounds = {
+    "corpus-index.retired-states-window": /\(entity_id > '/u,
+    "corpus-index.retired-intents-window":
+      /ROW\(entity_id, created_at\) >= ROW\(/u,
+    "corpus-index.retired-delete-tasks-window":
+      /ROW\(index_id, delete_opstamp\) > ROW\(/u,
+    "corpus-index.retired-revision-log-window": /\(revision > '/u,
+  } as const;
+  for (const [id, bound] of Object.entries(bounds)) {
+    const entry = QUERY_PLAN_REGISTRY.find((candidate) => candidate.id === id);
+    if (entry === undefined) {
+      panic(`${id} has no query-plan entry`);
+    }
+    const scans = await explainPhysical(
+      entry.role,
+      entry.build,
+      "planMode" in entry ? entry.planMode : undefined,
+    );
+    expect(scans).toHaveLength(1);
+    const [scan] = scans;
+    expect(scan?.indexCond ?? "").toMatch(bound);
+    expect(scan?.filter ?? null).toBeNull();
+    expect(scan?.limitAbove).toBe(true);
+  }
+});
 
 test("citation summary caps both indexed citation scans before joining decisions", async () => {
   const entry = QUERY_PLAN_REGISTRY.find(
@@ -573,6 +675,25 @@ test.each(["case-law.sitemap-month-count", "case-law.sitemap-shard-read"])(
     }
   },
 );
+
+test("a change-log prune page starts at its position inside the key and stops at its limit", async () => {
+  const entry = QUERY_PLAN_REGISTRY.find(
+    (candidate) => candidate.id === "corpus-change-log.prune-window",
+  );
+  if (entry === undefined) {
+    panic("corpus-change-log.prune-window has no query-plan entry");
+  }
+  const scans = await explainPhysical(entry.role, entry.build);
+  expect(scans).toHaveLength(1);
+  const [scan] = scans;
+  // Both bounds as index conditions: as a filter, the page would read every
+  // entry earlier pages deleted.
+  expect(scan?.index).toBe("corpus_change_log_pkey");
+  expect(scan?.indexCond ?? "").toMatch(/\(xid >= '1200'::xid8\)/u);
+  expect(scan?.indexCond ?? "").toMatch(/\(xid < '1800'::xid8\)/u);
+  expect(scan?.filter ?? null).toBeNull();
+  expect(scan?.limitAbove).toBe(true);
+});
 
 test("every shared public-law query has a registered or reasoned disposition", () => {
   expect(Object.keys(planContracts).toSorted()).toEqual(

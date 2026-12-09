@@ -491,7 +491,10 @@ describePostgres("database role privilege census", () => {
         SELECT * FROM public.purge_rebuilding_corpus_index_projection_history('case_law', 'case_law_v999998', 1)
         UNION ALL
         SELECT deleted_state_count, deleted_intent_count
-        FROM public.purge_retired_corpus_index_generation_page('case_law', 'case_law_v999997', NULL, 1)
+        FROM public.purge_retired_corpus_index_generation_entities(
+          'case_law', 'case_law_v999997',
+          ARRAY['00000000-0000-4000-8000-000000000002']::uuid[], ARRAY[]::uuid[]
+        )
       `),
       ).toEqual([
         { deleted_state_count: 1, deleted_intent_count: 0 },

@@ -69,6 +69,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "corpus_index_generation_flips.evidence",
   // A route proof pass's key ranges: corpus keys, cursors and counts.
   "corpus_index_route_proofs.pass_ranges",
+  // A route's winning attempt per retried batch: sequence to attempt number.
+  "corpus_generation_routes.winners",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",
@@ -558,6 +560,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "sharepoint_file_links.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "sharepoint_file_links.sync_user_id":
+    "Names whose connection checks a synced link; each check holds that member's current organization and matter access before its Graph reads and again before each write, and records nothing once it is gone, so this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":

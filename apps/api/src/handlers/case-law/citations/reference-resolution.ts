@@ -64,6 +64,11 @@ export type ReferenceHolder = {
   answersPrintedSheet: boolean;
   /** The holder sits at the court the reference printed. */
   sitsAtPrintedCourt: boolean;
+  /**
+   * The holder's source numbers every document it issues in one register
+   * (`referenceNumberScope`), so its number may name it past the time rule.
+   */
+  numbersAcrossKinds: boolean;
 };
 
 type CitingDecision = {
@@ -230,6 +235,7 @@ export const resolveDecisionReference = ({
           holders.filter(
             (holder) =>
               holder.decisionId !== citing.decisionId &&
+              holder.numbersAcrossKinds &&
               holder.decisionDate !== null &&
               citing.decisionDate !== null &&
               citing.decisionDate < holder.decisionDate &&

@@ -84,9 +84,25 @@ rm -rf "$marker"
 exit "$status"
 `;
 
+// A stalled download. It records its process id, so a test checks that the
+// bound stopped the process rather than timing how long the run took.
 const HANG = `[[ -z "$dir" ]] || echo partial > "$dir/partial.txt"
+echo $$ > "$FAKE_ROOT/stalled-$count"
 exec sleep 20
 `;
+
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    );
+  }
+};
 // The artifact listing a pattern download reads first.
 const list = (...names: string[]) =>
   names.map((name) => `printf '%s\\n' ${$.escape(name)}\n`).join("");
@@ -176,7 +192,6 @@ const runScenario = async ({
     }
   }
   await prepare?.({ root, destination });
-  const started = performance.now();
   const child = Bun.spawn(["bash", SCRIPT, ...args, "--path", destination], {
     env: {
       PATH: `${bin}:${process.env["PATH"] ?? ""}`,
@@ -207,7 +222,13 @@ const runScenario = async ({
     stdout,
     stderr,
     calls,
-    elapsedMs: performance.now() - started,
+    stalledRunning: await Promise.all(
+      readdirSync(root)
+        .filter((entry) => entry.startsWith("stalled-"))
+        .map(async (entry) =>
+          Number((await readFile(path.join(root, entry), "utf-8")).trim()),
+        ),
+    ).then((pids) => pids.filter((pid) => isRunning(pid))),
     destination,
     files: await treeOf(
       destination,
@@ -242,7 +263,8 @@ test("a stalled first attempt is stopped at the bound and the retry's files alon
     "Downloaded artifact 'e2e-web-build' from run 4242 of example/repo: 1 files,",
   );
   expect(result.stdout).toContain("(attempt 2)");
-  expect(result.elapsedMs).toBeLessThan(15_000);
+  // The stalled attempt was stopped, not left running behind the retry.
+  expect(result.stalledRunning).toEqual([]);
   expect(result.leftovers).toEqual([]);
 });
 

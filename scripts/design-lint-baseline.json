@@ -483,7 +483,7 @@
     "apps/api/src/lib/report-export-notification-recovery.ts": 1,
     "apps/api/src/lib/report-export-recovery.ts": 2,
     "apps/api/src/lib/scheduler/runner.ts": 1,
-    "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": 2,
+    "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": 1,
     "apps/api/src/lib/scheduler/tasks/desktop-edit-session-expiry.ts": 1,
     "apps/api/src/lib/scheduler/tasks/memory-curator.ts": 1,
     "apps/api/src/lib/scheduler/tasks/template-deletion-cleanup.ts": 3,

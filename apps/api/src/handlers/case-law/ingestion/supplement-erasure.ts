@@ -64,7 +64,7 @@ import {
   withdrawCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -280,7 +280,7 @@ const withholdHolder = async (
   if (withdrawn.value !== "withdrawn") {
     return Result.ok("incomplete");
   }
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     // audit: skip — GDPR redaction; recorded in case_law_index_jobs by the erasure
     await tx
       .delete(caseLawCitations)

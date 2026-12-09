@@ -478,6 +478,11 @@ const CENSUS: readonly CensusEntry[] = [
     why: "The generated CLI's client transport deadline; the server does not wait on it.",
   },
   {
+    site: "apps/api/src/mcp/capability-tools.ts#entry.requestTimeoutMs",
+    path: "off-request",
+    why: "The caller's capability catalog carries the CLI's client transport deadline; the server does not wait on it.",
+  },
+  {
     site: "apps/api/src/mcp/public-read-continuation.ts#PUBLIC_READ_RUN_BUDGET_MS",
     why: "Bounds a continued read, which runs detached from the call that started it; that call answers at its response deadline.",
     path: "off-request",

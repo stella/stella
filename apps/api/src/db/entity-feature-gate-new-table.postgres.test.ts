@@ -175,6 +175,19 @@ describe.skipIf(!runPostgresTests)(
             WITH CHECK (workspace_id = ANY(COALESCE(NULLIF(current_setting('app.workspace_ids', true), '')::uuid[], ARRAY[]::uuid[])));`);
           await applyStatements(client, generated);
 
+          // The new table's gate checks arrive NOT VALID, so the gate stays
+          // short of complete until the online repair validates them.
+          expect(
+            (
+              await ENTITY_FEATURE_GATE_REPAIR.readCompletion(
+                migrationConnection(client),
+              )
+            ).type,
+          ).not.toBe("complete");
+          await client.unsafe(`ALTER TABLE public.${FIXTURE_TABLE}
+              VALIDATE CONSTRAINT entity_feature_gate_states_check;
+            ALTER TABLE public.${FIXTURE_TABLE}
+              VALIDATE CONSTRAINT entity_feature_gate_ready_check;`);
           expect(
             await ENTITY_FEATURE_GATE_REPAIR.readCompletion(
               migrationConnection(client),

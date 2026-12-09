@@ -3,7 +3,7 @@ import {
   publishedCaseLawDecisionIndexDefinitionPredicateSql,
   publishedCaseLawDecisionIndexPredicateSql,
 } from "@/api/lib/case-law/published-decisions-sql";
-import type { RequiredMigrationIndex } from "@/api/lib/db/migration-history";
+import type { RequiredMigrationIndex } from "@/api/lib/db/required-migration-index";
 
 export const CASE_LAW_PROVISION_SEARCH_INDEX = {
   createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_country_authority_published_idx" ON public."case_law_decisions" USING btree ("country", "citation_authority" DESC, "id" DESC) WHERE ${publishedCaseLawDecisionIndexPredicateSql()}`,

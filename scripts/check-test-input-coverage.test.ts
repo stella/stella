@@ -525,6 +525,44 @@ describe("test input coverage", () => {
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain("no test in apps/alpha reads any more");
   });
+
+  test("an input a root module the test imports reads or imports stays declared", () => {
+    const files = {
+      "apps/alpha/src/guard.test.ts":
+        'import { scopes } from "../../../scripts/scopes.ts";\nexpect(scopes).toBeDefined();\n',
+      "scripts/scopes.ts":
+        'import { readdirSync } from "node:fs";\nimport { policy } from "./scope-policy.ts";\nexport const scopes = [policy, readdirSync("scripts/scope-files")];\n',
+      "scripts/scope-policy.ts": "export const policy = 1;\n",
+      "scripts/scope-files/one.json": "{}\n",
+    };
+    expect(
+      checkTestInputCoverage(
+        createRoot({
+          files,
+          tasks: {
+            "@stll/alpha#test": {
+              inputs: [
+                "$TURBO_DEFAULT$",
+                "$TURBO_ROOT$/scripts/scopes.ts",
+                "$TURBO_ROOT$/scripts/scope-policy.ts",
+                "$TURBO_ROOT$/scripts/scope-files/**",
+              ],
+            },
+          },
+        }),
+      ),
+    ).toEqual([]);
+    // What the root module reaches justifies an input but does not yet
+    // require one; the test's own import still does.
+    const errors = checkTestInputCoverage(
+      createRoot({
+        files,
+        tasks: { "@stll/alpha#test": { inputs: ["$TURBO_DEFAULT$"] } },
+      }),
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("(scripts/scopes.ts)");
+  });
 });
 
 describe("test scope filters", () => {

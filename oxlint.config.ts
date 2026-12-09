@@ -11,6 +11,10 @@ import {
 } from "./.oxlint-plugins/no-native-ui-registry.ts";
 import { GLOBALLY_MOUNTED_UI } from "./.oxlint-plugins/no-route-context-in-panel-tabs.ts";
 import { PUBLIC_LAW_MIXED_MODULES } from "./.oxlint-plugins/public-law-decision-surface-modules.ts";
+import {
+  RAW_HASH_ADAPTER_EXCLUDES,
+  RAW_HASH_ADAPTER_FILES,
+} from "./.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
 import auditMutationLedger from "./.oxlint-plugins/require-audit-on-mutation-ledger.json" with { type: "json" };
 import { factoriesWhere } from "./apps/api/src/lib/safe-handler-factories.ts";
 import { SYSTEM_AUDIT_MODULES } from "./apps/api/src/lib/system-audit/modules.ts";
@@ -7824,15 +7828,10 @@ const config = defineConfig({
       // Files that predate the owner are listed, shrink-only, in
       // scripts/source-fingerprint-baseline.json.
       files: [
-        "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
-        "packages/case-law-adapters/src/**/*.ts",
+        ...RAW_HASH_ADAPTER_FILES,
         ".oxlint-plugins/__fixtures__/raw-hash-from-source-fingerprint.fixture.ts",
       ],
-      excludeFiles: [
-        "apps/api/src/**/*.test.ts",
-        "packages/case-law-adapters/src/**/*.test.ts",
-        "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
-      ],
+      excludeFiles: RAW_HASH_ADAPTER_EXCLUDES,
       rules: {
         "raw-hash-from-source-fingerprint/raw-hash-from-source-fingerprint": [
           "error",

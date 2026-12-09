@@ -6,54 +6,28 @@
  * when a source API changes its response format.
  *
  * Run after `update-adapter-fixtures.ts` to verify the new
- * fixtures are valid. Also runs in CI to catch stale
- * fixtures that no longer parse correctly.
+ * fixtures are valid. Also runs in CI to catch fixtures that
+ * no longer parse correctly. How old they are is not checked
+ * here: the nightly run reports that
+ * (`src/tests/case-law/page-fixtures.ts`).
  */
 
-import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
 
 import {
   type RawIngestionResult,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertReaderAcceptsAst } from "@stll/case-law-parsers/parser-reader-guard";
+import { DAY_IN_MS } from "@stll/time";
 
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
-import { readGzipJson } from "@/api/lib/gzip-json";
+import {
+  loadPageFixtures,
+  PAGE_FIXTURE_MAX_AGE_DAYS,
+  stalePageFixtures,
+} from "@/api/tests/case-law/page-fixtures";
 import { ukFclFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
-
-const FIXTURES_DIR = new URL("__fixtures__/", import.meta.url);
-
-type FixtureRecord = {
-  adapter: string;
-  recordedAt: string;
-  page: {
-    decisions: RawIngestionResult[];
-    nextCursor: string | null;
-  };
-};
-
-/** Load all *-page.json.gz fixtures from __fixtures__/. */
-const loadPageFixtures = async (): Promise<
-  { filename: string; data: FixtureRecord }[]
-> => {
-  const results: {
-    filename: string;
-    data: FixtureRecord;
-  }[] = [];
-
-  const glob = new Glob("*-page.json.gz");
-  for await (const filename of glob.scan(fileURLToPath(FIXTURES_DIR))) {
-    const path = new URL(filename, FIXTURES_DIR);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- committed fixture JSON; the assertions below are the shape validation
-    const data = (await readGzipJson(path)) as FixtureRecord;
-    results.push({ filename, data });
-  }
-
-  return results;
-};
 
 /** Validate a single IngestionResult has required fields. */
 const validateDecision = (
@@ -139,25 +113,25 @@ describe("fixture validation", () => {
     }
   });
 
-  test("fixtures are not stale (< 90 days)", async () => {
+  test("a fixture turns due for re-recording on its maximum age, not a day before", async () => {
     const fixtures = await loadPageFixtures();
+    expect(fixtures.length).toBeGreaterThan(0);
 
-    expect(
-      fixtures.length,
-      "No page fixtures found. Run update-adapter-fixtures.ts first.",
-    ).toBeGreaterThan(0);
-
-    const now = Date.now();
-    const NINETY_DAYS = 90 * 24 * 60 * 60 * 1000;
-
-    for (const { filename, data } of fixtures) {
-      const recorded = new Date(data.recordedAt).getTime();
-      const age = now - recorded;
-
+    for (const fixture of fixtures) {
+      const recorded = new Date(fixture.data.recordedAt).getTime();
+      const at = (days: number) => new Date(recorded + days * DAY_IN_MS);
       expect(
-        age,
-        `${filename} is stale (${Math.round(age / (24 * 60 * 60 * 1000))} days old)`,
-      ).toBeLessThan(NINETY_DAYS);
+        stalePageFixtures([fixture], at(PAGE_FIXTURE_MAX_AGE_DAYS - 1)),
+      ).toEqual([]);
+      expect(
+        stalePageFixtures([fixture], at(PAGE_FIXTURE_MAX_AGE_DAYS)),
+      ).toEqual([
+        {
+          filename: fixture.filename,
+          adapter: fixture.data.adapter,
+          ageDays: PAGE_FIXTURE_MAX_AGE_DAYS,
+        },
+      ]);
     }
   });
 });

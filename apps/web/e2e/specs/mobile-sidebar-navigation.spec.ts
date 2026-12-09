@@ -16,7 +16,7 @@ test("phone sidebar closes once a matter it opened has loaded", async ({
 }, testInfo) => {
   const label = "mobile-sidebar-navigation";
   const workspace = await createTestWorkspace(request, label);
-  const workspaceName = `${label}-${workspace.id.slice(0, 8)}`;
+  const workspaceName = workspace.name;
 
   try {
     // Visit the matter once so it is listed among the sidebar's recents.

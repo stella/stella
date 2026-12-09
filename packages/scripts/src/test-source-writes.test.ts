@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,18 +23,21 @@ import {
 
 const repositoryRoot = path.resolve(import.meta.dir, "../../..");
 
-// CI measured 6.83s on the failing runner and 3.86s on a passing runner.
-// Round twice the slower measurement up to 15s; the outer test gets twice
-// that budget so only the child deadline diagnoses a slow census.
-const CENSUS_BUDGET_MS = 15_000;
-
-test(
-  "tests keep generated files outside application and package source trees",
-  () => {
-    expect(runSourceWriteCensus({ budgetMs: CENSUS_BUDGET_MS })).toEqual([]);
-  },
-  CENSUS_BUDGET_MS * 2,
-);
+// timeout: the census parses every test file under apps and packages in a
+// child process; this limit only stops a hang, the work counts bound its cost.
+test("tests keep generated files outside application and package source trees", () => {
+  const { issues, work } = runSourceWriteCensus();
+  expect(issues).toEqual([]);
+  const files = filesToInspect(repositoryRoot);
+  // Its budget is work: each selected test file read once, nothing else.
+  expect(work).toEqual({
+    files: files.length,
+    bytes: files.reduce(
+      (total, file) => total + statSync(path.join(repositoryRoot, file)).size,
+      0,
+    ),
+  });
+}, 30_000);
 
 test("ledger failures report termination even when Git emits no stderr", () => {
   for (const command of ["merge-base", "ls-tree", "show"]) {

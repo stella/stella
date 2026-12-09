@@ -57,10 +57,13 @@ RUN turbo prune @stll/web --docker
 
 FROM build-base AS deps
 COPY --from=install-inputs /json/ .
-# A BuildKit cache mount is not part of the resulting layer. Materialize the
-# isolated store in /app so node_modules never points into the detached mount.
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    BUN_INSTALL_GLOBAL_STORE=0 bun install --filter @stll/web --frozen-lockfile --ignore-scripts --network-concurrency=8
+# The workspace installs keep their download cache inside their own step and
+# drop it there, so no layer carries it (Railway rejects cache mounts without
+# a service-specific id, which a template cannot know). Materialize the
+# isolated store in /app so node_modules never points into the dropped cache.
+RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache \
+    BUN_INSTALL_GLOBAL_STORE=0 bun install --filter @stll/web --frozen-lockfile --ignore-scripts --network-concurrency=8 && \
+    rm -rf /tmp/bun-install-cache
 
 # Runtime install: the SSR server bundle (dist/server/server.js) externalises
 # its imports, so they must resolve from `dependencies` alone with
@@ -70,14 +73,14 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 FROM build-base AS deps-prod
 ARG TARGETARCH
 COPY --from=install-inputs /json/ .
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    case "${TARGETARCH}" in \
+RUN case "${TARGETARCH}" in \
       amd64) target_cpu=x64 ;; \
       arm64) target_cpu=arm64 ;; \
       *) echo "unsupported web runtime architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac && \
-    BUN_INSTALL_GLOBAL_STORE=0 bun install --filter @stll/web --production --frozen-lockfile --ignore-scripts \
-      --network-concurrency=8 --cpu="${target_cpu}" --os=linux
+    BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 bun install --filter @stll/web --production --frozen-lockfile --ignore-scripts \
+      --network-concurrency=8 --cpu="${target_cpu}" --os=linux && \
+    rm -rf /tmp/bun-install-cache
 
 FROM deps AS builder
 ARG STELLA_VERSION=dev
@@ -185,8 +188,9 @@ RUN find apps/web/dist/client -type f -printf '%P\n' | LC_ALL=C sort \
 # but this install must never depend on that staying true.
 COPY --from=install-inputs /json/bun.lock /json/package.json ./
 COPY --from=pruner /app/scripts/publish-manifest.ts /app/scripts/stage-web-runtime.ts /app/scripts/web-runtime-closure.ts ./scripts/
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun scripts/stage-web-runtime.ts /app/web-runtime-stage --install-build-deps
+RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 \
+    bun scripts/stage-web-runtime.ts /app/web-runtime-stage --install-build-deps && \
+    rm -rf /tmp/bun-install-cache
 
 FROM runtime-base AS runner
 ENV NODE_ENV=production

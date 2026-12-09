@@ -80,7 +80,10 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { withSharedTransactionTimeoutRestoration } from "@/api/db/shared-pool-timeouts";
+import {
+  setSharedLockTimeout,
+  withSharedTransactionTimeoutRestoration,
+} from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -211,6 +214,12 @@ type PendingRowRepairPickOptions = {
   pending: string;
   /** Continue after the id bound as `$2`. */
   after: boolean;
+  /**
+   * Columns fixed to one value by `pending` that lead the page index, read
+   * before `id` in the page's order so the page index alone yields it
+   * (`["source_id"]` for one source's `(source_id, id)` range).
+   */
+  leading?: readonly string[];
 };
 
 /**
@@ -223,13 +232,41 @@ export const pendingRowRepairPickSql = ({
   relation,
   pending,
   after,
+  leading = [],
 }: PendingRowRepairPickOptions): string =>
   `SELECT id
       FROM ${relation}
      WHERE ${pending}${after ? "\n       AND id > $2::uuid" : ""}
-     ORDER BY id
+     ORDER BY ${[...leading, "id"].join(", ")}
      LIMIT $1
        FOR UPDATE SKIP LOCKED`;
+
+/**
+ * The decision retirement repair's pick: up to `$1` aliased decisions that
+ * carry no mark, in the alias table's key order after the id bound as `$2`,
+ * each with its alias's registration time, locked through the batch's update.
+ * The alias is held too, after its decision as the redaction fence takes
+ * them, so a removal waits for the batch and its unretire trigger then sees
+ * the mark.
+ * With `skipLocked`, a row a writer holds is passed over and the repair
+ * comes back for it; without it, the pick waits for that row.
+ */
+export const aliasedDecisionRetirementPickSql = ({
+  after,
+  skipLocked,
+}: {
+  after: boolean;
+  skipLocked: boolean;
+}): string =>
+  `SELECT decision.id, alias.created_at
+      FROM public.case_law_decisions AS decision
+      JOIN public.case_law_decision_aliases AS alias
+        ON alias.retired_decision_id = decision.id
+     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
+     ORDER BY alias.retired_decision_id
+     LIMIT $1
+       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
+       FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
 
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
@@ -4751,6 +4788,44 @@ export const tryLockCitationGraphGate = async (
 };
 
 /**
+ * Admit a transaction to the citation graph exclusive, waiting in the server's
+ * lock queue for at most `waitMs`; false when the wait ran out. A queued
+ * exclusive request goes ahead of shared requests made after it, so
+ * overlapping writers cannot starve it the way they starve a single try. The
+ * wait runs in a savepoint, so a timeout leaves the transaction usable, and
+ * its lock timeout is restored either way.
+ */
+export const lockCitationGraphGateWithin = async ({
+  tx,
+  waitMs,
+}: {
+  tx: { execute: (statement: SQL) => Promise<unknown> };
+  waitMs: number;
+}): Promise<boolean> => {
+  const admitted = await withExecutorSavepoint(tx, async () => {
+    await setSharedLockTimeout(tx, waitMs);
+    const locked = await Result.tryPromise({
+      try: async () =>
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_GATE})`,
+        ),
+      catch: (cause) => cause,
+    });
+    if (locked.isOk()) {
+      return { type: "commit", value: true };
+    }
+    return getPgErrorCode(locked.error) === PG_ERROR.LOCK_NOT_AVAILABLE
+      ? { type: "rollback", value: false }
+      : abortTransaction(locked.error);
+  });
+  if (admitted.isErr()) {
+    // The database's own error, so a caller's retry rules read its code.
+    return abortTransaction(admitted.error.cause);
+  }
+  return admitted.value;
+};
+
+/**
  * Take every key of one scheme in one statement: each distinct encoded key
  * once, in encoded order. Every holder of overlapping sets waits in that one
  * order, so two key texts that share an encoding cannot deadlock.
@@ -5203,6 +5278,7 @@ const caseLawProjectionCanonicalColumns = (
   documentType: decisions.decisionType,
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
   caseNumber: decisions.caseNumber,
   caseNumberType: decisions.caseNumberType,
   court: decisions.court,
@@ -6331,6 +6407,48 @@ export const corpusProjectionStateNamesStalledCopy = sql`EXISTS (
       WHERE stalled_copy.id = ${corpusIndexProjectionStates.appliedRevision}
         AND stalled_copy.status = 'cleanup_stalled'
     )`;
+
+/**
+ * Lock one generation's states of `entityIds`, in entity order, before the
+ * intents a reservation settlement cancels: what each state still wants, its
+ * wait, and whether it names a copy whose cleanup stalled
+ * (`settleCorpusProjectionReservationsTx`).
+ */
+export const lockCorpusProjectionSettlementStates = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    entityIds,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    entityIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      entityId: corpusIndexProjectionStates.entityId,
+      desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+      workStatus: corpusIndexProjectionStates.workStatus,
+      retryNotBefore: corpusIndexProjectionStates.retryNotBefore,
+      noProgressAttempts: corpusIndexProjectionStates.noProgressAttempts,
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionStates.entityId))
+    .limit(entityIds.length)
+    .for("update");
 
 /**
  * Lock, in the repair batches' entity-then-generation order, the states
