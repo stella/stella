@@ -212,6 +212,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId",
     },
   ],
+  deleteInvoice: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/invoices/:workspaceId/:invoiceId",
+    },
+  ],
+  correctInvoice: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/corrections",
+    },
+  ],
   createAdvanceInvoice: [
     {
       type: "handler-route",
