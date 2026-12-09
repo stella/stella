@@ -794,7 +794,8 @@ export const lapsedProbeSelection = (
   if (lapsed.length <= perRun) {
     return new Set(lapsed);
   }
-  const cursor = (Math.floor(now.getTime() / DAY_MS) * GOLDEN_STEP) % 1;
+  const step = Math.floor(now.getTime() / DAY_MS) * GOLDEN_STEP;
+  const cursor = step - Math.floor(step);
   const first = Math.floor(cursor * lapsed.length);
   return new Set(
     Array.from(

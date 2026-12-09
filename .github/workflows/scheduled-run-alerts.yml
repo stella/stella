@@ -231,7 +231,7 @@ jobs:
           # The failed steps of a run, one "job / step" per line.
           failed_steps() {
             bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" |
-              jq -r 'if (.jobs | type) != "array" then error("no job list") else . end
+              jq -rs 'if length != 1 or (.[0].jobs | type) != "array" then error("no job list") else .[0] end
                 | [.jobs[]
                 | select(.conclusion == "failure" or .conclusion == "timed_out")
                 | . as $job
