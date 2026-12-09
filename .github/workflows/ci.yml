@@ -2396,6 +2396,25 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
         run: bun scripts/prove-unchanged-parser-output.ts
 
+      # A source's fixture fingerprint follows its parser, its fixtures and
+      # its registration, so the whole baseline is checked on every change
+      # this job checks; the census is cheaper than deciding its reach.
+      - name: "source-fingerprint-guard: Check source fingerprint baseline"
+        # Runs where parser-output-proof runs: a change against its base.
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (inputs.pr_depth_only != true && needs.ci-plan.outputs.package_checks_required == 'true') }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+        run: |
+          # The parser-version guard's own base: the queue entry's base in a
+          # merge group, the test merge's base on a pull request, the
+          # canonical branch on a dispatch.
+          base="$(bun scripts/check-parser-versions.ts --print-comparison-base)"
+          : "${base:?source-fingerprint-guard could not resolve the comparison base}"
+          bun scripts/source-fingerprint-baseline.ts --check --base "$base"
+
       - name: Load merge base measurement
         timeout-minutes: 6
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}

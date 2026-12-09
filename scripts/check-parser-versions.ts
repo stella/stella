@@ -2394,6 +2394,11 @@ const main = (): number => {
     return 1;
   }
   const { before, after } = read.comparison;
+  // The base this guard compares against, for checks that must agree with it.
+  if (Bun.argv.includes("--print-comparison-base")) {
+    console.log(read.comparison.base);
+    return 0;
+  }
   if (Bun.argv.includes("--print-shared-rule-consumers")) {
     const tree = new StaticTree(after, {
       boundaries: PARSER_OUTPUT_BOUNDARIES,
