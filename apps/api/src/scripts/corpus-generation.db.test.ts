@@ -1198,9 +1198,8 @@ describe("retire", () => {
     expect(await historyOf("case_law_v7")).toEqual(keptBefore);
     const audited = await retireAuditCounts();
     // Every revision log row it held, and the one each purge page appended.
-    expect(audited.at(1)?.["deletedRevisions"]).toBeGreaterThanOrEqual(
-      before.revisions,
-    );
+    const deletedRevisions = audited.at(1)?.["deletedRevisions"];
+    expect(deletedRevisions).toBeGreaterThanOrEqual(before.revisions);
     expect(audited).toEqual([
       {
         retired: 1,
@@ -1216,7 +1215,7 @@ describe("retire", () => {
         deletedStates: 1,
         deletedIntents: 1,
         deletedDeleteTasks: 1,
-        deletedRevisions: audited.at(1)?.["deletedRevisions"],
+        deletedRevisions: expect.any(Number),
       },
     ]);
 
