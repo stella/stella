@@ -2786,7 +2786,12 @@ export const synchronizeAfterStalledCleanupRequeueTx = async <R>(
   return { outcome: "rederived", requeued };
 };
 
-/** Seed one newly registered generation without invalidating existing ones. */
+/**
+ * Seed one newly registered generation without invalidating existing ones.
+ * The generation comes from the owner's read, as for every writer; one that
+ * is erase-only for the row's jurisdiction is refused, since it takes no new
+ * content and keeps only what it already holds.
+ */
 export const ensureCorpusProjectionDesiredStateTx = async (
   tx: Transaction,
   subject: CorpusIndexProjectionSubject,
@@ -2794,27 +2799,26 @@ export const ensureCorpusProjectionDesiredStateTx = async (
 ): Promise<{ epoch: bigint; created: boolean }> => {
   const locked = await lockProjectionInput(tx, subject);
   await lockCorpusIndexProjectionWriterTx(tx);
-  const generationRows = await tx
-    .select()
-    .from(corpusIndexGenerations)
-    .where(
-      and(
-        eq(corpusIndexGenerations.family, subject.family),
-        eq(corpusIndexGenerations.generation, generation),
-        inArray(
-          corpusIndexGenerations.status,
-          CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
-        ),
-      ),
-    )
-    .limit(1);
-  const generationRow = generationRows.at(0);
-  if (generationRow === undefined) {
+  const projected = (await projectionManifests(tx, subject.family)).find(
+    (candidate) => candidate.generation === generation,
+  );
+  if (
+    projected === undefined ||
+    !corpusIndexGenerationTakesContent(projected)
+  ) {
     return panic(
       `Active corpus generation is not registered: ${subject.family}/${generation}`,
     );
   }
-  const manifest = requireRegisteredCorpusIndexManifest(generationRow);
+  if (
+    corpusIndexGenerationAccepts(projected, locked.row.jurisdiction) ===
+    "erase-only"
+  ) {
+    return panic(
+      `${subject.family}/${generation} is erase-only for ${locked.row.jurisdiction}; it takes no seeded state`,
+    );
+  }
+  const { manifest } = projected;
   const outcome = deriveCorpusProjectionRow(manifest, locked.row);
   if (outcome.type === "invalid") {
     return refuseInvalidSubject(subject, outcome.invalid);
