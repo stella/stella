@@ -6506,6 +6506,7 @@ export const lockCorpusProjectionSubjectStates = async (
       desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
       workStatus: corpusIndexProjectionStates.workStatus,
       lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
     })
     .from(corpusIndexProjectionStates)
     .where(
@@ -6525,7 +6526,10 @@ export const lockCorpusProjectionRepairStates = async (
   { family, entityIds, generations }: CorpusProjectionRepairStatesOptions,
 ) =>
   await tx
-    .select()
+    .select({
+      ...getColumns(corpusIndexProjectionStates),
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
+    })
     .from(corpusIndexProjectionStates)
     .where(
       and(

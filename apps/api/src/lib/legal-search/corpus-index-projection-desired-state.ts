@@ -2310,7 +2310,26 @@ type ReconcileProjectionPlanOptions = {
    * written beside the projections at the same epoch; a repair owes none.
    */
   seeds?: readonly GenerationRefusal[];
+  /**
+   * Generations whose state names a copy whose cleanup stalled: a canonical
+   * write passes their upserts by (`holdStalledCleanupStatesTx`). Every
+   * canonical plan reads them from its locked states (`stalledGenerationsOf`);
+   * a repair, held whole on such a state before it writes, passes none.
+   */
+  passedBy: ReadonlySet<string>;
 };
+
+const PASSES_NONE: ReadonlySet<string> = new Set();
+
+/** The generations among a subject's locked states that name a stalled copy. */
+const stalledGenerationsOf = (
+  existing: readonly { generation: string; namesStalledCopy: boolean }[],
+): ReadonlySet<string> =>
+  new Set(
+    existing.flatMap(({ generation, namesStalledCopy }) =>
+      namesStalledCopy ? [generation] : [],
+    ),
+  );
 
 const reconcileProjectionPlan = ({
   subject,
@@ -2318,10 +2337,17 @@ const reconcileProjectionPlan = ({
   existing,
   projections,
   seeds = [],
+  passedBy,
 }: ReconcileProjectionPlanOptions) => {
   const byGeneration = new Map(
     existing.map((state) => [state.generation, state]),
   );
+  // A state the write will pass by keeps its old tuple, so it reads as drift
+  // on every write until its cleanup is requeued. Counted, that drift would
+  // move every other generation to a new epoch on each canonical write, and
+  // each move resets that generation's work: a new revision, a new append and
+  // a delete of the copy it replaces, for content that did not change. It
+  // moves nothing: only drift the write can apply moves the epoch.
   const existingDrifted = [
     ...projections,
     ...seeds.map(({ generation, seed }) => ({ generation, descriptor: seed })),
@@ -2329,6 +2355,7 @@ const reconcileProjectionPlan = ({
     const state = byGeneration.get(generation);
     return (
       state !== undefined &&
+      !(passedBy.has(generation) && descriptor.action !== "erase") &&
       !corpusProjectionDesiredStateHolds(state, currentEpoch, descriptor)
     );
   });
@@ -2421,12 +2448,17 @@ const planSubjectReconciliationTx = async (
   if (projections.length === 0 && seeds.length === 0) {
     return unwritten;
   }
+  // A canonical write passes by a state naming a stalled copy
+  // (`holdStalledCleanupStatesTx`); a repair is held whole on one before it
+  // writes (`readNamedCopiesTx`), so only the canonical plan reads them.
+  const passedBy = quarantine ? stalledGenerationsOf(existing) : PASSES_NONE;
   const { epoch, values } = reconcileProjectionPlan({
     subject,
     currentEpoch: locked.epoch,
     existing,
     projections,
     seeds,
+    passedBy,
   });
   return {
     locked,
@@ -2962,6 +2994,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
       existing,
       projections,
       seeds,
+      passedBy: stalledGenerationsOf(existing),
     });
     if (plan.epoch !== row.projectionEpoch) {
       advanced.push({ id: row.documentId, epoch: plan.epoch });
@@ -3272,6 +3305,7 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
       currentEpoch,
       existing,
       projections,
+      passedBy: PASSES_NONE,
     });
     return {
       subject,
