@@ -131,6 +131,27 @@ describe("case-law corpus upload intents", () => {
     expect(source).toContain("row.leaseExpiresAt.getTime() > now");
   });
 
+  test("asks whether a pack is live in one statement, so one snapshot", () => {
+    // A settle records its pack reference and drops its reservation in one
+    // commit. Two reads could fall either side of it and each miss the pack,
+    // which cleanup would then delete under a committed row.
+    const reconcile = source.slice(
+      source.indexOf("export const reconcileCaseLawCorpusUploadIntents"),
+    );
+    const liveness = reconcile.slice(
+      reconcile.indexOf("const referencedPackKeys"),
+      reconcile.indexOf("const currentKeys"),
+    );
+    expect(liveness).toMatch(
+      /await unionAll\(\s*tx\s*\.select\(\{ packKey: caseLawCorpusPackRefs\.packKey \}\)/u,
+    );
+    expect(liveness).toContain("CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE");
+    expect(liveness.match(/await /gu)).toHaveLength(1);
+    expect(reconcile.match(/\.from\(caseLawCorpusPackRefs\)/gu)).toHaveLength(
+      1,
+    );
+  });
+
   test("keeps rollout tombstones synchronous and historical repair bounded", () => {
     expect(redactionMigration).toContain(
       "CREATE TRIGGER case_law_decisions_legacy_redaction_fence",
