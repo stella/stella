@@ -37,10 +37,7 @@ import {
 } from "@/api/db/case-law-decision-trigger-inputs";
 import { stellaIngestion } from "@/api/db/rls";
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
-import {
-  setSharedStatementTimeout,
-  withSharedTransactionTimeoutRestoration,
-} from "@/api/db/shared-pool-timeouts";
+import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import {
@@ -241,18 +238,12 @@ const readStates = async (
   // The read runs in the writer's transaction under the snapshot's own
   // deadline, or the writer's when that is tighter, and hands the writer's
   // back for the statements after it.
-  const read = await withSharedTransactionTimeoutRestoration(
+  const read = await withTightenedSharedStatementTimeout(
     tx,
-    async ({ statementTimeoutMs }) => {
-      await setSharedStatementTimeout(
-        tx,
-        statementTimeoutMs > 0
-          ? Math.min(statementTimeoutMs, SNAPSHOT_STATEMENT_DEADLINE_MS)
-          : SNAPSHOT_STATEMENT_DEADLINE_MS,
-      );
+    SNAPSHOT_STATEMENT_DEADLINE_MS,
+    async () =>
       // audit: skip — reads public case-law decisions
-      return await tx.execute(decisionResolutionSnapshotSql(decisionIds));
-    },
+      await tx.execute(decisionResolutionSnapshotSql(decisionIds)),
   );
   const rows = executedRows(read).map((row) =>
     isRecord(row) &&
