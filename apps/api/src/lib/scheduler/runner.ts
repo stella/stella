@@ -1163,7 +1163,7 @@ type FinishRunDeclinedOptions = FinishRunSuccessOptions & {
  * scheduled as after a success, so the job neither retries at once nor backs
  * off.
  */
-export const finishRunDeclined = async ({
+const finishRunDeclined = async ({
   db,
   job,
   leaseToken,
