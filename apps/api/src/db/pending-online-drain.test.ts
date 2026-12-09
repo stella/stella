@@ -147,4 +147,22 @@ describe("pending online drain", () => {
       PENDING_ONLINE_YIELD_MS,
     ]);
   });
+
+  // A repair whose completion could not be read is named with the blocked
+  // ones, and the units after it still build.
+  test("sets a repair with an unreadable completion aside and names it", async () => {
+    const unread = {
+      type: "unread",
+      reason: "Online repair a: its completion could not be read (57014)",
+      code: "57014",
+    } as const;
+    const result = await drain([
+      ran("a", unread),
+      ran("c", COMPLETE),
+      { type: "idle" },
+    ]);
+    expect(result.units).toBe(2);
+    expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
+    expect(result.blocked).toEqual([{ step: step("a"), outcome: unread }]);
+  });
 });

@@ -423,6 +423,7 @@ export const TAGGED_FAILURE_REASON = {
   OcrSearchablePdfError: "tagged_failure",
   OcrSearchablePdfWorkerError: "tagged_failure",
   OfficeEvidenceXlsxError: "tagged_failure",
+  OnlineCompletionReadError: "tagged_failure",
   OnlineConstraintViolatedError: "tagged_failure",
   OnlineIndexCancelledError: "tagged_failure",
   OnlineIndexMonitoringError: "tagged_failure",

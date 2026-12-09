@@ -214,6 +214,12 @@ type PendingRowRepairPickOptions = {
   pending: string;
   /** Continue after the id bound as `$2`. */
   after: boolean;
+  /**
+   * Columns fixed to one value by `pending` that lead the page index, read
+   * before `id` in the page's order so the page index alone yields it
+   * (`["source_id"]` for one source's `(source_id, id)` range).
+   */
+  leading?: readonly string[];
 };
 
 /**
@@ -226,11 +232,12 @@ export const pendingRowRepairPickSql = ({
   relation,
   pending,
   after,
+  leading = [],
 }: PendingRowRepairPickOptions): string =>
   `SELECT id
       FROM ${relation}
      WHERE ${pending}${after ? "\n       AND id > $2::uuid" : ""}
-     ORDER BY id
+     ORDER BY ${[...leading, "id"].join(", ")}
      LIMIT $1
        FOR UPDATE SKIP LOCKED`;
 
