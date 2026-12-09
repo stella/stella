@@ -8,7 +8,7 @@ import type { OnlineRepair } from "./online-migration-connection";
  * 20261119180000_corpus_projection_document_language_failure first replaced
  * NOT VALID, and 20261124100000_corpus_projection_canonical_mismatch_failure
  * 20261208061432_corpus_projection_canonical_invalid_failure and
- * 20261209105206_corpus_projection_no_progress_backoff replaced again: the
+ * 20261209124702_corpus_projection_no_progress_backoff replaced again: the
  * table grows with the corpus, and a validating scan does not fit a
  * migration's statement budget. Each replacement admits every kind the check
  * it replaces admitted, so every row satisfies it already and there is no
@@ -23,18 +23,18 @@ export const CORPUS_PROJECTION_DOCUMENT_LANGUAGE_CONSTRAINTS = [
   {
     tableName: "corpus_index_projection_states",
     constraintName: "corpus_index_projection_states_failure_kind_values",
-    introducedBy: "20261209105206_corpus_projection_no_progress_backoff",
+    introducedBy: "20261209124702_corpus_projection_no_progress_backoff",
   },
   {
     tableName: "corpus_index_projection_states",
     constraintName:
       "corpus_index_projection_states_no_progress_attempts_nonnegative",
-    introducedBy: "20261209105206_corpus_projection_no_progress_backoff",
+    introducedBy: "20261209124702_corpus_projection_no_progress_backoff",
   },
   {
     tableName: "corpus_index_projection_states",
     constraintName: "corpus_index_projection_states_work_shape",
-    introducedBy: "20261209105206_corpus_projection_no_progress_backoff",
+    introducedBy: "20261209124702_corpus_projection_no_progress_backoff",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;
