@@ -14,7 +14,7 @@ import type { caseLawDecisions } from "@/api/db/schema";
 /** A column of `case_law_decisions`, by its Drizzle name. */
 export type CaseLawDecisionColumn = keyof typeof caseLawDecisions.$inferSelect;
 
-export const CASE_LAW_DECISION_INPUT_PURPOSES = [
+const CASE_LAW_DECISION_INPUT_PURPOSES = [
   /** Resolution reads it on the decision a citation may resolve to. */
   "resolution-holder",
   /** Resolution reads it on the decision that cites. */
@@ -31,7 +31,7 @@ type ResolutionPurpose = Extract<
   `resolution-${string}`
 >;
 
-export type CaseLawDecisionInputRead =
+type CaseLawDecisionInputRead =
   | { kind: "value" }
   | { kind: "json-field"; field: string }
   | { kind: "presence" };

@@ -378,9 +378,7 @@ const enqueueStateArrivals = async (
 };
 
 /** Reports a stored country with no resolution policy; its arrivals stay unqueued. */
-export type ReportUndeclaredJurisdiction = (
-  country: string,
-) => void | Promise<void>;
+type ReportUndeclaredJurisdiction = (country: string) => void | Promise<void>;
 
 const reportUndeclaredToLogger: ReportUndeclaredJurisdiction = async (
   country,
@@ -406,7 +404,7 @@ const NOTHING_REOPENED: ReopenedCitations = {
  * pending, each keeping its link until the walk answers again (a page of
  * decisions, where most links still hold and hiding them would blank them).
  */
-export type HolderReopen = "settle" | "keep-links";
+type HolderReopen = "settle" | "keep-links";
 
 const invalidate = async <TTx extends CitationGraphTransaction>(
   tx: TTx,
