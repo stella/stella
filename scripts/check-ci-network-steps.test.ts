@@ -783,14 +783,34 @@ describe("retry budgets", () => {
   });
 
   test("a docker flag of the same name is not the image script", () => {
-    const report = check({
-      [WORKFLOW]: workflow(`      - name: Build
+    for (const run of [
+      "docker buildx build --pull --tag app .",
+      'docker buildx build --tag "$IMAGE" --pull .',
+    ]) {
+      const report = check({
+        [WORKFLOW]: workflow(`      - name: Build
         timeout-minutes: 1
-        run: docker buildx build --pull --tag app .
+        run: ${run}
+`),
+      });
+
+      expect(report.errors, run).toEqual([]);
+    }
+  });
+
+  test("a variable bun runs with options before it is still the image script", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: 1
+        run: bun --no-install "\${IMAGES_SCRIPT}" --pull-images "$IMAGE"
 `),
     });
 
-    expect(report.errors).toEqual([]);
+    expect(report.errors).toEqual([
+      expect.stringContaining(
+        "Start services: pinned image work (--pull-images)",
+      ),
+    ]);
   });
 
   test("an expression deadline cannot be checked, so a budgeted step needs a number", () => {

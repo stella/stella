@@ -841,11 +841,12 @@ export const artifactDownloadBudgetMs = (
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
 
-// The image script by name, or through a variable that holds its path.
+// The image script by name, or through a variable that holds its path as the
+// script `bun` runs (not any variable before a flag: `--tag "$IMAGE" --pull`).
 const imageModeCall = (mode: string, budgetMs: number): BudgetedCall => ({
   kind: `pinned image work (${mode})`,
   pattern: new RegExp(
-    String.raw`(?:ci-service-images\.ts|\$\{?\w+\}?)["']?\s+${escaped(mode)}(?![\w=-])`,
+    String.raw`(?:ci-service-images\.ts|\bbun(?:\s+--[\w-]+)*\s+["']?\$\{?\w+\}?)["']?\s+${escaped(mode)}(?![\w=-])`,
     "u",
   ),
   budgetMs: (_repo, segment) =>
