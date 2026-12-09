@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "p. ej., asunto",
       "auditLogsSentenceAccess": "Se abrió {resource}.",
       "auditLogsSentenceActivity": "Se registró actividad de {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Se creó una cuenta mediante la conexión automática.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Se dejó de confiar en una organización de Claude para la conexión automática.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Se marcó una organización de Claude como de confianza para la conexión automática.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Se añadió un miembro mediante la conexión automática.",
       "auditLogsSentenceAutoConnectTokenIssued": "Se conectó Claude mediante la conexión automática.",
       "auditLogsSentenceCancel": "Se canceló {resource}.",
       "auditLogsSentenceConfirmationShown": "Se mostró la confirmación de {resource}.",
@@ -750,12 +752,12 @@
         "description": "Los miembros de su organización de Claude conectan Claude a stella sin iniciar sesión. Introduzca el ID de inquilino en la configuración de administración de Claude y, después, pegue aquí la URL del emisor que muestra Claude.",
         "issuerLabel": "URL del emisor",
         "listTitle": "Organizaciones de Claude de confianza",
-        "removeDescription": "Sus miembros ya no podrán conectar Claude a stella sin iniciar sesión. Las conexiones abiertas terminarán en pocos minutos.",
+        "removeDescription": "Sus miembros ya no podrán conectar Claude a stella sin iniciar sesión. Las conexiones abiertas terminarán en un máximo de 15 minutos.",
         "removeTitle": "¿Dejar de confiar en esta organización de Claude?",
         "removed": "Ya no confía en la organización de Claude",
         "tenantId": "ID de inquilino",
         "title": "Conexión automática de Claude",
-        "warning": "Claude solo comprueba la pertenencia a su organización de Claude, no sus reglas de inicio de sesión de stella, como el SSO o la autenticación en dos pasos."
+        "warning": "Si confía en una organización de Claude, sus miembros acceden a stella sin las comprobaciones de SSO y de autenticación en dos pasos de stella. Claude solo comprueba que pertenecen a su organización de Claude."
       },
       "billingDrafts": {
         "description": "Redacte descripciones a partir de las actividades seleccionadas y los archivos de conocimiento del despacho o del cliente. Cada usuario también da su consentimiento. Una vez adjuntas las directrices del despacho, los borradores se comprueban con ellas.",

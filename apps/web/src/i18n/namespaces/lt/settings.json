@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "pvz., byla",
       "auditLogsSentenceAccess": "{resource} atidarytas.",
       "auditLogsSentenceActivity": "Įrašyta {resource} veikla.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Paskyra sukurta automatiniu prijungimu.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organizacija nebėra patikima automatiniam prijungimui.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organizacija pažymėta kaip patikima automatiniam prijungimui.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Narys pridėtas automatiniu prijungimu.",
       "auditLogsSentenceAutoConnectTokenIssued": "Claude prijungtas automatiniu prijungimu.",
       "auditLogsSentenceCancel": "{resource} atšauktas.",
       "auditLogsSentenceConfirmationShown": "Parodytas {resource} patvirtinimas.",
@@ -750,12 +752,12 @@
         "description": "Jūsų Claude organizacijos nariai prijungia Claude prie programos stella neprisijungę. Claude administratoriaus nustatymuose įveskite nuomininko ID, tada įklijuokite čia išdavėjo URL, kurį rodo Claude.",
         "issuerLabel": "Išdavėjo URL",
         "listTitle": "Patikimos Claude organizacijos",
-        "removeDescription": "Jos nariai nebegalės prijungti Claude prie programos stella neprisijungę. Atviri ryšiai baigsis per kelias minutes.",
+        "removeDescription": "Jos nariai nebegalės prijungti Claude prie programos stella neprisijungę. Atviri ryšiai baigsis ne vėliau kaip per 15 minučių.",
         "removeTitle": "Nebepasitikėti šia Claude organizacija?",
         "removed": "Claude organizacija nebėra patikima",
         "tenantId": "Nuomininko ID",
         "title": "Automatinis Claude prijungimas",
-        "warning": "Claude tikrina tik narystę jūsų Claude organizacijoje, o ne jūsų programos stella prisijungimo taisykles, pavyzdžiui, SSO ar dviejų veiksnių autentifikavimą."
+        "warning": "Jei pasitikite Claude organizacija, jos nariai patenka į programą stella be programos stella SSO ir dviejų veiksnių autentifikavimo patikrų. Claude tikrina tik tai, ar jie priklauso jūsų Claude organizacijai."
       },
       "billingDrafts": {
         "description": "Kurkite darbo aprašymus iš pasirinktų veiklų ir kontoros arba kliento žinių failų. Kiekvienas naudotojas taip pat duoda savo sutikimą. Pridėjus kontoros gaires, juodraščiai tikrinami pagal jas.",

@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "p. ex. dossier",
       "auditLogsSentenceAccess": "{resource} ouvert.",
       "auditLogsSentenceActivity": "Activité enregistrée pour {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Compte créé via la connexion automatique.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Organisation Claude retirée de la connexion automatique.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Organisation Claude approuvée pour la connexion automatique.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Membre ajouté via la connexion automatique.",
       "auditLogsSentenceAutoConnectTokenIssued": "Claude connecté via la connexion automatique.",
       "auditLogsSentenceCancel": "{resource} annulé.",
       "auditLogsSentenceConfirmationShown": "Confirmation affichée pour {resource}.",
@@ -750,12 +752,12 @@
         "description": "Les membres de votre organisation Claude relient Claude à stella sans écran de connexion. Saisissez l'ID de locataire dans les paramètres d'administration de Claude, puis collez ici l'URL de l'émetteur affichée par Claude.",
         "issuerLabel": "URL de l'émetteur",
         "listTitle": "Organisations Claude approuvées",
-        "removeDescription": "Ses membres ne pourront plus relier Claude à stella sans écran de connexion. Les connexions ouvertes prennent fin d'ici quelques minutes.",
+        "removeDescription": "Ses membres ne pourront plus relier Claude à stella sans écran de connexion. Les connexions ouvertes prennent fin dans un délai de 15 minutes.",
         "removeTitle": "Ne plus approuver cette organisation Claude ?",
         "removed": "Organisation Claude retirée",
         "tenantId": "ID de locataire",
         "title": "Connexion automatique de Claude",
-        "warning": "Claude vérifie uniquement l'appartenance à votre organisation Claude, pas vos règles de connexion à stella comme le SSO ou l'authentification à deux facteurs."
+        "warning": "Si vous faites confiance à une organisation Claude, ses membres accèdent à stella sans les vérifications SSO et d'authentification à deux facteurs de stella. Claude vérifie seulement qu'ils appartiennent à votre organisation Claude."
       },
       "billingDrafts": {
         "description": "Rédigez les descriptions à partir des activités sélectionnées et des fichiers de connaissances du cabinet ou du client. Chaque utilisateur donne aussi son consentement. Les brouillons sont vérifiés au regard des directives dès que celles du cabinet sont jointes.",

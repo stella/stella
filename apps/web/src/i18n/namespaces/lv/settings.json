@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "piem., lieta",
       "auditLogsSentenceAccess": "{resource} atvērts.",
       "auditLogsSentenceActivity": "Reģistrēta {resource} darbība.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Konts izveidots, izmantojot automātisko savienošanu.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organizācija vairs nav uzticama automātiskajai savienošanai.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organizācija atzīmēta kā uzticama automātiskajai savienošanai.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Dalībnieks pievienots, izmantojot automātisko savienošanu.",
       "auditLogsSentenceAutoConnectTokenIssued": "Claude savienots, izmantojot automātisko savienošanu.",
       "auditLogsSentenceCancel": "{resource} atcelts.",
       "auditLogsSentenceConfirmationShown": "Parādīts {resource} apstiprinājums.",
@@ -750,12 +752,12 @@
         "description": "Jūsu Claude organizācijas dalībnieki savieno Claude ar lietotni stella bez pierakstīšanās. Claude administratora iestatījumos ievadiet nomnieka ID, pēc tam ielīmējiet šeit izdevēja URL, ko rāda Claude.",
         "issuerLabel": "Izdevēja URL",
         "listTitle": "Uzticamās Claude organizācijas",
-        "removeDescription": "Tās dalībnieki vairs nevarēs savienot Claude ar lietotni stella bez pierakstīšanās. Atvērtie savienojumi beigsies dažu minūšu laikā.",
+        "removeDescription": "Tās dalībnieki vairs nevarēs savienot Claude ar lietotni stella bez pierakstīšanās. Atvērtie savienojumi beigsies ne vēlāk kā 15 minūšu laikā.",
         "removeTitle": "Vairs neuzticēties šai Claude organizācijai?",
         "removed": "Claude organizācija vairs nav uzticama",
         "tenantId": "Nomnieka ID",
         "title": "Claude automātiskā savienošana",
-        "warning": "Claude pārbauda tikai dalību jūsu Claude organizācijā, nevis jūsu lietotnes stella pierakstīšanās noteikumus, piemēram, SSO vai divu faktoru autentifikāciju."
+        "warning": "Ja uzticaties Claude organizācijai, tās dalībnieki piekļūst lietotnei stella bez lietotnes stella SSO un divu faktoru autentifikācijas pārbaudēm. Claude pārbauda tikai to, vai viņi pieder jūsu Claude organizācijai."
       },
       "billingDrafts": {
         "description": "Veidojiet darba aprakstus no atlasītajām darbībām un biroja vai klienta zināšanu failiem. Katrs lietotājs arī dod savu piekrišanu. Kad biroja vadlīnijas ir pievienotas, melnraksti tiek pārbaudīti atbilstoši tām.",

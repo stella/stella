@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "pl. ügy",
       "auditLogsSentenceAccess": "{resource} megnyitva.",
       "auditLogsSentenceActivity": "Tevékenység rögzítve ehhez: {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Fiók létrehozva automatikus csatlakoztatással.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude-szervezet megbízhatósága visszavonva az automatikus csatlakoztatáshoz.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude-szervezet megbízhatónak jelölve az automatikus csatlakoztatáshoz.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Tag hozzáadva automatikus csatlakoztatással.",
       "auditLogsSentenceAutoConnectTokenIssued": "Claude csatlakoztatva automatikus csatlakoztatással.",
       "auditLogsSentenceCancel": "{resource} megszakítva.",
       "auditLogsSentenceConfirmationShown": "A(z) {resource} megerősítése megjelent.",
@@ -750,12 +752,12 @@
         "description": "A Claude-szervezete tagjai bejelentkezés nélkül csatlakoztatják a Claude-ot a stella alkalmazáshoz. Adja meg a bérlőazonosítót a Claude adminisztrátori beállításaiban, majd illessze be ide a Claude által mutatott kiállítói URL-t.",
         "issuerLabel": "Kiállítói URL",
         "listTitle": "Megbízható Claude-szervezetek",
-        "removeDescription": "A tagjai ezután nem tudják bejelentkezés nélkül csatlakoztatni a Claude-ot a stella alkalmazáshoz. A megnyitott kapcsolatok néhány percen belül megszűnnek.",
+        "removeDescription": "A tagjai ezután nem tudják bejelentkezés nélkül csatlakoztatni a Claude-ot a stella alkalmazáshoz. A megnyitott kapcsolatok legfeljebb 15 percen belül megszűnnek.",
         "removeTitle": "Visszavonja ennek a Claude-szervezetnek a megbízhatóságát?",
         "removed": "Claude-szervezet már nem megbízható",
         "tenantId": "Bérlőazonosító",
         "title": "Claude automatikus csatlakoztatása",
-        "warning": "A Claude csak a Claude-szervezetbeli tagságot ellenőrzi, a stella alkalmazás bejelentkezési szabályait, például az SSO-t vagy a kétlépcsős hitelesítést, nem."
+        "warning": "Ha megbízik egy Claude-szervezetben, annak tagjai a stella alkalmazás SSO- és kétlépcsős hitelesítési ellenőrzése nélkül lépnek be a stella alkalmazásba. A Claude csak azt ellenőrzi, hogy a Claude-szervezetéhez tartoznak-e."
       },
       "billingDrafts": {
         "description": "Készítsen munkaleírásokat a kiválasztott tevékenységekből és az iroda vagy az ügyfél tudásfájljaiból. Minden felhasználó külön hozzájárulást ad. Az iroda irányelveinek csatolása után a vázlatokat ezek alapján ellenőrzi a rendszer.",

@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "e.g. matter",
       "auditLogsSentenceAccess": "Opened {resource}.",
       "auditLogsSentenceActivity": "Recorded activity for {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Account created through auto-connect.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organization no longer trusted for auto-connect.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organization trusted for auto-connect.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Member added through auto-connect.",
       "auditLogsSentenceAutoConnectTokenIssued": "Claude connected through auto-connect.",
       "auditLogsSentenceCancel": "Cancelled {resource}.",
       "auditLogsSentenceConfirmationShown": "Showed confirmation for {resource}.",
@@ -750,12 +752,12 @@
         "description": "Members of your Claude organization connect Claude to stella without signing in. Enter the tenant ID in Claude's admin settings, then paste here the issuer URL Claude shows.",
         "issuerLabel": "Issuer URL",
         "listTitle": "Trusted Claude organizations",
-        "removeDescription": "Its members can no longer connect Claude to stella without signing in. Connections already open end within a few minutes.",
+        "removeDescription": "Its members can no longer connect Claude to stella without signing in. Connections already open end within 15 minutes.",
         "removeTitle": "Stop trusting this Claude organization?",
         "removed": "Claude organization no longer trusted",
         "tenantId": "Tenant ID",
         "title": "Claude auto-connect",
-        "warning": "Claude checks only membership in your Claude organization, not your stella sign-in rules such as SSO or two-factor."
+        "warning": "Trusting a Claude organization lets its members into stella without stella's SSO and two-factor checks. Claude checks only that they belong to your Claude organization."
       },
       "billingDrafts": {
         "description": "Draft billing narratives from selected activity and firm or client knowledge files. Each user also gives consent. Drafts are checked against the guidelines once firm guidelines are attached.",

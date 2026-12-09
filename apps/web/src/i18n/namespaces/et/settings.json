@@ -628,8 +628,10 @@
       "auditLogsResourceTypePlaceholder": "nt toimik",
       "auditLogsSentenceAccess": "{resource} avati.",
       "auditLogsSentenceActivity": "Ressursi {resource} tegevus salvestati.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Konto loodi automaatse ühendamise kaudu.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude'i organisatsiooni usaldamine automaatseks ühendamiseks lõpetati.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude'i organisatsioon usaldati automaatseks ühendamiseks.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Liige lisati automaatse ühendamise kaudu.",
       "auditLogsSentenceAutoConnectTokenIssued": "Claude ühendati automaatse ühendamise kaudu.",
       "auditLogsSentenceCancel": "{resource} tühistati.",
       "auditLogsSentenceConfirmationShown": "Kuvati ressursi {resource} kinnitus.",
@@ -750,12 +752,12 @@
         "description": "Teie Claude'i organisatsiooni liikmed ühendavad Claude'i rakendusega stella ilma sisse logimata. Sisestage rentniku ID Claude'i administraatori seadetes ja kleepige siia väljaandja URL, mida Claude näitab.",
         "issuerLabel": "Väljaandja URL",
         "listTitle": "Usaldatud Claude'i organisatsioonid",
-        "removeDescription": "Selle liikmed ei saa enam Claude'i rakendusega stella ilma sisse logimata ühendada. Avatud ühendused lõpevad mõne minuti jooksul.",
+        "removeDescription": "Selle liikmed ei saa enam Claude'i rakendusega stella ilma sisse logimata ühendada. Avatud ühendused lõpevad hiljemalt 15 minuti jooksul.",
         "removeTitle": "Kas lõpetada selle Claude'i organisatsiooni usaldamine?",
         "removed": "Claude'i organisatsiooni enam ei usaldata",
         "tenantId": "Rentniku ID",
         "title": "Claude'i automaatne ühendamine",
-        "warning": "Claude kontrollib ainult liikmesust teie Claude'i organisatsioonis, mitte teie rakenduse stella sisselogimisreegleid, nagu SSO või kaheastmeline autentimine."
+        "warning": "Kui usaldate Claude'i organisatsiooni, pääsevad selle liikmed rakendusse stella ilma rakenduse stella SSO ja kaheastmelise autentimise kontrollita. Claude kontrollib ainult, et nad kuuluvad teie Claude'i organisatsiooni."
       },
       "billingDrafts": {
         "description": "Koostage töö kirjeldused valitud tegevustest ning büroo või kliendi teadmiste failidest. Iga kasutaja annab ka oma nõusoleku. Kui büroo juhised on lisatud, kontrollitakse mustandeid nende alusel.",
