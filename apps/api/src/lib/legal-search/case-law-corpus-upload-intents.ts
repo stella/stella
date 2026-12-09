@@ -638,18 +638,22 @@ export type CancelledCaseLawCorpusUploadIntent = CorpusUploadKeys & {
 };
 
 /**
- * Must run in redaction's decision-row `FOR UPDATE` transaction. It retains
+ * Release the active reservations of these decisions; must run in the
+ * transaction that holds their decision rows `FOR UPDATE`. It retains
  * the exact keys until an immediate delete or the durable sweeper confirms
  * deletion, so a late or abandoned PUT remains owned by erasure: the sweeper
  * confirms only once the cancelled transfer can no longer land.
  */
 export const cancelCaseLawCorpusUploadIntents = async ({
-  decisionId,
+  decisionIds,
   tx,
 }: {
-  decisionId: SafeId<"caseLawDecision">;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
   tx: Transaction;
 }): Promise<CancelledCaseLawCorpusUploadIntent[]> => {
+  if (decisionIds.length === 0) {
+    return [];
+  }
   const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
   return await tx
     .update(caseLawCorpusUploadIntents)
@@ -658,7 +662,7 @@ export const cancelCaseLawCorpusUploadIntents = async ({
       and(
         write.setWhere,
         and(
-          eq(caseLawCorpusUploadIntents.decisionId, decisionId),
+          inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
           eq(
             caseLawCorpusUploadIntents.status,
             CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
@@ -741,39 +745,6 @@ export const completeCaseLawCorpusUploadIntentCleanups = async ({
         ),
       );
   });
-};
-
-/**
- * Release every active reservation of these decisions for cleanup, under the
- * caller's lock on their rows. A transfer may still be writing for one of
- * them, so cleanup waits for its lease.
- */
-export const releaseActiveCaseLawCorpusUploadIntentsTx = async ({
-  tx,
-  decisionIds,
-}: {
-  tx: Transaction;
-  decisionIds: readonly SafeId<"caseLawDecision">[];
-}): Promise<void> => {
-  if (decisionIds.length === 0) {
-    return;
-  }
-  const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
-  // audit: skip — storage bookkeeping inside the caller's audited redaction
-  // repair; it changes when cleanup runs, not any user-visible state.
-  await tx
-    .update(caseLawCorpusUploadIntents)
-    .set(write.set)
-    .where(
-      and(
-        write.setWhere,
-        inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
-        eq(
-          caseLawCorpusUploadIntents.status,
-          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-        ),
-      ),
-    );
 };
 
 /**

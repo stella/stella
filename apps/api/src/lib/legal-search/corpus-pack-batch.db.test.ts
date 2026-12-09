@@ -615,7 +615,7 @@ test("a reservation withdrawn while its transfer runs is cleaned once that trans
         const cancelled = await db.transaction(
           async (tx) =>
             await cancelCaseLawCorpusUploadIntents({
-              decisionId: FIRST_DECISION_ID,
+              decisionIds: [FIRST_DECISION_ID],
               tx: asTestRaw(tx),
             }),
         );

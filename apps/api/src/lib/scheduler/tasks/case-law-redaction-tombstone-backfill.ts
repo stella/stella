@@ -16,8 +16,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
+  cancelCaseLawCorpusUploadIntents,
   enqueueStoredCaseLawCorpusKeyCleanupsTx,
-  releaseActiveCaseLawCorpusUploadIntentsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   lockCaseLawProjectabilitySourcesTx,
@@ -142,10 +142,7 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
     if (repairIds.length > 0) {
       // Any upload that reserved before this row lock becomes cleanup work;
       // settlement rechecks the tombstone after acquiring the same lock.
-      await releaseActiveCaseLawCorpusUploadIntentsTx({
-        tx,
-        decisionIds: repairIds,
-      });
+      await cancelCaseLawCorpusUploadIntents({ tx, decisionIds: repairIds });
       await enqueueStoredCaseLawCorpusKeyCleanupsTx({
         tx,
         stored: repairRows.flatMap(({ astKey, id, sectionsKey, textKey }) => {
