@@ -480,8 +480,6 @@ export const TEMPLATE_COLUMNS = {
   languages: "export",
   whenToUse: "export",
   whenNotToUse: "export",
-  useCount: "export",
-  lastUsedAt: "export",
   originType: "export",
   origin: "export",
   createdBy: "export",
