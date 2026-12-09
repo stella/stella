@@ -10,7 +10,7 @@
  * which the recount moves on only after counting every use of the row. The
  * templates' former lifetime counters, which a companion repair moved into
  * the same counts, are dropped by migration
- * 20261209080000_drop_template_use_columns once it finds them empty.
+ * 20261209074349_drop_template_use_columns once it finds them empty.
  */
 import {
   createPendingRowBackfill,
