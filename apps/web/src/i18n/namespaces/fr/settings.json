@@ -628,6 +628,9 @@
       "auditLogsResourceTypePlaceholder": "p. ex. dossier",
       "auditLogsSentenceAccess": "{resource} ouvert.",
       "auditLogsSentenceActivity": "Activité enregistrée pour {resource}.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Organisation Claude retirée de la connexion automatique.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Organisation Claude approuvée pour la connexion automatique.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude connecté via la connexion automatique.",
       "auditLogsSentenceCancel": "{resource} annulé.",
       "auditLogsSentenceConfirmationShown": "Confirmation affichée pour {resource}.",
       "auditLogsSentenceCreate": "{resource} créé.",
@@ -738,6 +741,21 @@
         "work_obligation": "obligation de travail",
         "workspace_contact": "contact du dossier",
         "workspace_member": "membre du dossier"
+      },
+      "autoConnect": {
+        "add": "Approuver",
+        "added": "Organisation Claude approuvée",
+        "addedByOn": "Ajoutée par {name} le {date}",
+        "addedOn": "Ajoutée le {date}",
+        "description": "Les membres de votre organisation Claude relient Claude à stella sans écran de connexion. Saisissez l'ID de locataire dans les paramètres d'administration de Claude, puis collez ici l'URL de l'émetteur affichée par Claude.",
+        "issuerLabel": "URL de l'émetteur",
+        "listTitle": "Organisations Claude approuvées",
+        "removeDescription": "Ses membres ne pourront plus relier Claude à stella sans écran de connexion. Les connexions ouvertes prennent fin d'ici quelques minutes.",
+        "removeTitle": "Ne plus approuver cette organisation Claude ?",
+        "removed": "Organisation Claude retirée",
+        "tenantId": "ID de locataire",
+        "title": "Connexion automatique de Claude",
+        "warning": "Claude vérifie uniquement l'appartenance à votre organisation Claude, pas vos règles de connexion à stella comme le SSO ou l'authentification à deux facteurs."
       },
       "billingDrafts": {
         "description": "Rédigez les descriptions à partir des activités sélectionnées et des fichiers de connaissances du cabinet ou du client. Chaque utilisateur donne aussi son consentement. Les brouillons sont vérifiés au regard des directives dès que celles du cabinet sont jointes.",

@@ -628,6 +628,9 @@
       "auditLogsResourceTypePlaceholder": "nt toimik",
       "auditLogsSentenceAccess": "{resource} avati.",
       "auditLogsSentenceActivity": "Ressursi {resource} tegevus salvestati.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Claude'i organisatsiooni usaldamine automaatseks ühendamiseks lõpetati.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Claude'i organisatsioon usaldati automaatseks ühendamiseks.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude ühendati automaatse ühendamise kaudu.",
       "auditLogsSentenceCancel": "{resource} tühistati.",
       "auditLogsSentenceConfirmationShown": "Kuvati ressursi {resource} kinnitus.",
       "auditLogsSentenceCreate": "{resource} loodi.",
@@ -738,6 +741,21 @@
         "work_obligation": "töökohustus",
         "workspace_contact": "toimiku kontakt",
         "workspace_member": "toimiku liige"
+      },
+      "autoConnect": {
+        "add": "Usalda",
+        "added": "Claude'i organisatsioon on usaldatud",
+        "addedByOn": "Lisas {name}, {date}",
+        "addedOn": "Lisatud {date}",
+        "description": "Teie Claude'i organisatsiooni liikmed ühendavad Claude'i rakendusega stella ilma sisse logimata. Sisestage rentniku ID Claude'i administraatori seadetes ja kleepige siia väljaandja URL, mida Claude näitab.",
+        "issuerLabel": "Väljaandja URL",
+        "listTitle": "Usaldatud Claude'i organisatsioonid",
+        "removeDescription": "Selle liikmed ei saa enam Claude'i rakendusega stella ilma sisse logimata ühendada. Avatud ühendused lõpevad mõne minuti jooksul.",
+        "removeTitle": "Kas lõpetada selle Claude'i organisatsiooni usaldamine?",
+        "removed": "Claude'i organisatsiooni enam ei usaldata",
+        "tenantId": "Rentniku ID",
+        "title": "Claude'i automaatne ühendamine",
+        "warning": "Claude kontrollib ainult liikmesust teie Claude'i organisatsioonis, mitte teie rakenduse stella sisselogimisreegleid, nagu SSO või kaheastmeline autentimine."
       },
       "billingDrafts": {
         "description": "Koostage töö kirjeldused valitud tegevustest ning büroo või kliendi teadmiste failidest. Iga kasutaja annab ka oma nõusoleku. Kui büroo juhised on lisatud, kontrollitakse mustandeid nende alusel.",

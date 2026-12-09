@@ -628,6 +628,9 @@
       "auditLogsResourceTypePlaceholder": "např. spis",
       "auditLogsSentenceAccess": "Otevřeno: {resource}.",
       "auditLogsSentenceActivity": "Zaznamenána aktivita pro {resource}.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Odebrána důvěryhodná organizace v Claude pro automatické připojení.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Přidána důvěryhodná organizace v Claude pro automatické připojení.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude připojen přes automatické připojení.",
       "auditLogsSentenceCancel": "Zrušeno: {resource}.",
       "auditLogsSentenceConfirmationShown": "Zobrazeno potvrzení pro {resource}.",
       "auditLogsSentenceCreate": "Vytvořeno: {resource}.",
@@ -738,6 +741,21 @@
         "work_obligation": "pracovní povinnost",
         "workspace_contact": "kontakt spisu",
         "workspace_member": "člen spisu"
+      },
+      "autoConnect": {
+        "add": "Důvěřovat",
+        "added": "Organizaci v Claude nyní důvěřujete",
+        "addedByOn": "Přidáno: {name}, {date}",
+        "addedOn": "Přidáno: {date}",
+        "description": "Členové vaší organizace v Claude připojí Claude k aplikaci stella bez přihlašování. V nastavení správce v Claude zadejte ID tenanta a pak sem vložte URL vydavatele, kterou Claude zobrazí.",
+        "issuerLabel": "URL vydavatele",
+        "listTitle": "Důvěryhodné organizace v Claude",
+        "removeDescription": "Její členové už nepřipojí Claude k aplikaci stella bez přihlašování. Otevřená připojení skončí během několika minut.",
+        "removeTitle": "Přestat důvěřovat této organizaci v Claude?",
+        "removed": "Organizaci v Claude už nedůvěřujete",
+        "tenantId": "ID tenanta",
+        "title": "Automatické připojení Claude",
+        "warning": "Claude ověřuje jen členství ve vaší organizaci v Claude, ne vaše pravidla přihlašování v aplikaci stella, jako je SSO nebo dvoufaktorové ověřování."
       },
       "billingDrafts": {
         "description": "Navrhujte popisy práce z vybrané aktivity a znalostních souborů kanceláře nebo klienta. Každý uživatel také uděluje souhlas. Po připojení pravidel kanceláře se návrhy kontrolují podle nich.",

@@ -628,6 +628,9 @@
       "auditLogsResourceTypePlaceholder": "ex.: caso",
       "auditLogsSentenceAccess": "{resource} foi aberto.",
       "auditLogsSentenceActivity": "Uma atividade foi registrada para {resource}.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Uma organização do Claude deixou de ser confiável para a conexão automática.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Uma organização do Claude foi marcada como confiável para a conexão automática.",
+      "auditLogsSentenceAutoConnectTokenIssued": "O Claude foi conectado pela conexão automática.",
       "auditLogsSentenceCancel": "{resource} foi cancelado.",
       "auditLogsSentenceConfirmationShown": "A confirmação de {resource} foi exibida.",
       "auditLogsSentenceCreate": "{resource} foi criado.",
@@ -738,6 +741,21 @@
         "work_obligation": "obrigação de trabalho",
         "workspace_contact": "contato do caso",
         "workspace_member": "membro do caso"
+      },
+      "autoConnect": {
+        "add": "Confiar",
+        "added": "A organização do Claude agora é confiável",
+        "addedByOn": "Adicionada por {name} em {date}",
+        "addedOn": "Adicionada em {date}",
+        "description": "Os membros da sua organização do Claude conectam o Claude ao stella sem fazer login. Informe o ID do locatário nas configurações de administrador do Claude e cole aqui a URL do emissor que o Claude mostra.",
+        "issuerLabel": "URL do emissor",
+        "listTitle": "Organizações do Claude confiáveis",
+        "removeDescription": "Os membros dela não poderão mais conectar o Claude ao stella sem fazer login. As conexões abertas terminam em poucos minutos.",
+        "removeTitle": "Deixar de confiar nesta organização do Claude?",
+        "removed": "A organização do Claude deixou de ser confiável",
+        "tenantId": "ID do locatário",
+        "title": "Conexão automática do Claude",
+        "warning": "O Claude verifica apenas a participação na sua organização do Claude, não as suas regras de login do stella, como SSO ou autenticação em dois fatores."
       },
       "billingDrafts": {
         "description": "Redija descrições com base nas atividades selecionadas e nos arquivos de conhecimento do escritório ou do cliente. Cada usuário também dá seu consentimento. Depois que as diretrizes do escritório forem anexadas, os rascunhos são verificados com base nelas.",

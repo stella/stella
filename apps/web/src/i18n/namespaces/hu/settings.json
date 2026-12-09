@@ -628,6 +628,9 @@
       "auditLogsResourceTypePlaceholder": "pl. ügy",
       "auditLogsSentenceAccess": "{resource} megnyitva.",
       "auditLogsSentenceActivity": "Tevékenység rögzítve ehhez: {resource}.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Claude-szervezet megbízhatósága visszavonva az automatikus csatlakoztatáshoz.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Claude-szervezet megbízhatónak jelölve az automatikus csatlakoztatáshoz.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude csatlakoztatva automatikus csatlakoztatással.",
       "auditLogsSentenceCancel": "{resource} megszakítva.",
       "auditLogsSentenceConfirmationShown": "A(z) {resource} megerősítése megjelent.",
       "auditLogsSentenceCreate": "{resource} létrehozva.",
@@ -738,6 +741,21 @@
         "work_obligation": "munkakötelezettség",
         "workspace_contact": "ügy kapcsolattartója",
         "workspace_member": "ügy tagja"
+      },
+      "autoConnect": {
+        "add": "Megbízhatónak jelölés",
+        "added": "Claude-szervezet megbízhatónak jelölve",
+        "addedByOn": "Hozzáadta: {name}, {date}",
+        "addedOn": "Hozzáadva: {date}",
+        "description": "A Claude-szervezete tagjai bejelentkezés nélkül csatlakoztatják a Claude-ot a stella alkalmazáshoz. Adja meg a bérlőazonosítót a Claude adminisztrátori beállításaiban, majd illessze be ide a Claude által mutatott kiállítói URL-t.",
+        "issuerLabel": "Kiállítói URL",
+        "listTitle": "Megbízható Claude-szervezetek",
+        "removeDescription": "A tagjai ezután nem tudják bejelentkezés nélkül csatlakoztatni a Claude-ot a stella alkalmazáshoz. A megnyitott kapcsolatok néhány percen belül megszűnnek.",
+        "removeTitle": "Visszavonja ennek a Claude-szervezetnek a megbízhatóságát?",
+        "removed": "Claude-szervezet már nem megbízható",
+        "tenantId": "Bérlőazonosító",
+        "title": "Claude automatikus csatlakoztatása",
+        "warning": "A Claude csak a Claude-szervezetbeli tagságot ellenőrzi, a stella alkalmazás bejelentkezési szabályait, például az SSO-t vagy a kétlépcsős hitelesítést, nem."
       },
       "billingDrafts": {
         "description": "Készítsen munkaleírásokat a kiválasztott tevékenységekből és az iroda vagy az ügyfél tudásfájljaiból. Minden felhasználó külön hozzájárulást ad. Az iroda irányelveinek csatolása után a vázlatokat ezek alapján ellenőrzi a rendszer.",

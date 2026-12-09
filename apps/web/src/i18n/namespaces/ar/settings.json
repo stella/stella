@@ -628,6 +628,9 @@
       "auditLogsResourceTypePlaceholder": "مثال: ملف قانوني",
       "auditLogsSentenceAccess": "تم فتح {resource}.",
       "auditLogsSentenceActivity": "تم تسجيل نشاط لـ {resource}.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "تم إيقاف الوثوق بمؤسسة Claude للاتصال التلقائي.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "تم الوثوق بمؤسسة Claude للاتصال التلقائي.",
+      "auditLogsSentenceAutoConnectTokenIssued": "تم ربط Claude عبر الاتصال التلقائي.",
       "auditLogsSentenceCancel": "تم إلغاء {resource}.",
       "auditLogsSentenceConfirmationShown": "تم عرض التأكيد لـ {resource}.",
       "auditLogsSentenceCreate": "تم إنشاء {resource}.",
@@ -738,6 +741,21 @@
         "work_obligation": "التزام العمل",
         "workspace_contact": "جهة اتصال الملف القانوني",
         "workspace_member": "عضو الملف القانوني"
+      },
+      "autoConnect": {
+        "add": "الوثوق",
+        "added": "أصبحت مؤسسة Claude موثوقة",
+        "addedByOn": "أضافها {name} في {date}",
+        "addedOn": "أُضيفت في {date}",
+        "description": "يربط أعضاء مؤسستك في Claude تطبيق Claude بـ stella دون تسجيل الدخول. أدخل معرّف المستأجر في إعدادات المسؤول في Claude، ثم الصق هنا عنوان URL للجهة المُصدِرة الذي يعرضه Claude.",
+        "issuerLabel": "عنوان URL للجهة المُصدِرة",
+        "listTitle": "مؤسسات Claude الموثوقة",
+        "removeDescription": "لن يتمكن أعضاؤها بعد الآن من ربط Claude بـ stella دون تسجيل الدخول. تنتهي الاتصالات المفتوحة خلال دقائق.",
+        "removeTitle": "هل تريد إيقاف الوثوق بمؤسسة Claude هذه؟",
+        "removed": "لم تعد مؤسسة Claude موثوقة",
+        "tenantId": "معرّف المستأجر",
+        "title": "الاتصال التلقائي بـ Claude",
+        "warning": "يتحقق Claude فقط من العضوية في مؤسستك في Claude، وليس من قواعد تسجيل الدخول في stella مثل SSO أو المصادقة الثنائية."
       },
       "billingDrafts": {
         "description": "أنشئ أوصاف العمل من الأنشطة المحددة وملفات المعرفة الخاصة بالمكتب أو العميل. يمنح كل مستخدم موافقته أيضًا. تُراجَع المسودات وفق الإرشادات بمجرد إرفاق إرشادات المكتب.",

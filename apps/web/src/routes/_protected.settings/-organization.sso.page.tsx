@@ -9,6 +9,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { AutoConnectSection } from "@/routes/_protected.settings/organization/-components/sso/auto-connect-section";
 import { SsoActive } from "@/routes/_protected.settings/organization/-components/sso/sso-active";
 import { SsoOverview } from "@/routes/_protected.settings/organization/-components/sso/sso-overview";
 import { SsoProviderPicker } from "@/routes/_protected.settings/organization/-components/sso/sso-provider-picker";
@@ -108,6 +109,7 @@ export const OrganizationSsoPage = () => {
       ) : (
         <SsoActive onChanged={invalidate} settings={settings} />
       )}
+      <AutoConnectSection />
     </OrganizationSsoPageShell>
   );
 };
