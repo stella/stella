@@ -55,13 +55,14 @@ export const findOAuthGrantIdentity = async ({
 /**
  * Records the session a grant was just authorized from, so a token refreshed
  * after that session expired is still decided by the session that granted it.
+ * Returns the grant's identity, as {@link findOAuthGrantIdentity} would.
  */
 export const recordOAuthGrantingSession = async ({
   clientId,
   userId,
   referenceId,
   sessionId,
-}: FindOAuthGrantIdentityOptions & { sessionId: string }): Promise<void> => {
+}: FindOAuthGrantIdentityOptions & { sessionId: string }) =>
   // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
   await rootDb
     .update(oauthConsent)
@@ -72,8 +73,9 @@ export const recordOAuthGrantingSession = async ({
         eq(oauthConsent.userId, userId),
         eq(oauthConsent.referenceId, referenceId),
       ),
-    );
-};
+    )
+    .returning({ id: oauthConsent.id })
+    .then((rows) => rows.at(0));
 
 export type OAuthConnectionSummary = {
   id: string;
