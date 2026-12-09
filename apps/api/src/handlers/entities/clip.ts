@@ -15,11 +15,11 @@ import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 
 const clipBodySchema = v.object({
   title: defaultVarcharSchema,
@@ -175,7 +175,7 @@ export default createSafeHandler(
       );
     }
 
-    flushSearchAfterCommit(() => {
+    afterCommit(() => {
       detached(
         async () =>
           flushEntitySearchRepairs([entityId]).catch(

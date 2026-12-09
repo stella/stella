@@ -21,11 +21,11 @@ import { resolveSiblingNameForInsert } from "@/api/lib/entities/sibling-name-ins
 import { validateParentIdForInsert } from "@/api/lib/entities/validate-parent-id";
 import { insertEntityBatch } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
 import { DESCENDANT_MOVE_MESSAGE, moveEntities } from "../move";
@@ -166,7 +166,7 @@ export const createFolderFromSelectionHandler = async function* ({
   }
   const entityId = yield* attempt;
 
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () => flushSearchRepairs([entityId]),
       "folder-from-selection.flush-search-repairs",

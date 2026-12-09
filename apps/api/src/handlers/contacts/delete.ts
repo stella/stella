@@ -12,12 +12,12 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -168,7 +168,7 @@ export const deleteContactHandler = async function* ({
   }
 
   const flushedWorkspaceIds = txResult.value.affectedWorkspaceIds;
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         flushDeletedContactSearchRepairs(flushedWorkspaceIds).catch(

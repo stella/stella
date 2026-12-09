@@ -20,6 +20,7 @@ import {
   logServerDevError,
   safeErrorTelemetryFields,
 } from "@/api/lib/errors/utils";
+import { afterTransactionsEnd } from "@/api/lib/idempotency/commit-effects";
 import type {
   CaptureErrorInput,
   ErrorTelemetryContext,
@@ -520,18 +521,24 @@ const captureDetachedRejection = createDetached((error, context) => {
  *
  * `onRejection` replaces the default capture for a site that owns its failure
  * reporting (a typed failure sink, a dropped-count metric).
+ *
+ * Requested inside an open transaction or request receipt, the work starts
+ * once that ends, committed or not (`afterTransactionsEnd`), so it never runs
+ * beside writes it cannot see yet.
  */
 export const detached = (
   work: () => unknown,
   context: `${string}.${string}`,
   onRejection?: (error: unknown) => void,
 ): void => {
-  const started = runOutsideQueryCounter(async () => Promise.try(work));
-  if (onRejection === undefined) {
-    captureDetachedRejection(started, context);
-    return;
-  }
-  createDetached((error) => {
-    onRejection(error);
-  })(started, context);
+  afterTransactionsEnd(() => {
+    const started = runOutsideQueryCounter(async () => Promise.try(work));
+    if (onRejection === undefined) {
+      captureDetachedRejection(started, context);
+      return;
+    }
+    createDetached((error) => {
+      onRejection(error);
+    })(started, context);
+  });
 };

@@ -13,6 +13,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { selfServeDependants } from "@/api/lib/feature-access/self-serve";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
 const config = {
@@ -74,14 +75,16 @@ export default createSafeRootHandler(
         );
       }),
     );
-    detached(
-      async () =>
-        await publishMcpToolProjectionChange({
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-        }),
-      "mcp.feature-unenrolment-tool-projection",
-    );
+    afterCommit(() => {
+      detached(
+        async () =>
+          await publishMcpToolProjectionChange({
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+          }),
+        "mcp.feature-unenrolment-tool-projection",
+      );
+    });
     return Result.ok({ featureId: params.featureId, enrolled: false });
   },
 );

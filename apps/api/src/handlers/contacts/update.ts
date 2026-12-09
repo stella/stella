@@ -23,6 +23,7 @@ import { patchContactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.lo
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { cents } from "@/api/lib/money";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
@@ -31,7 +32,6 @@ import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 const updateContactParamsSchema = v.object({
@@ -350,7 +350,7 @@ export const updateContactHandler = async function* ({
     return Result.ok(outcome.row);
   }
 
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         flushContactSearchRepairs([contactId]).catch(
