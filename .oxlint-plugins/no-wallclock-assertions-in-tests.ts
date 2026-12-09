@@ -7,6 +7,8 @@ import {
 import { createTestDeterminismRule } from "./test-determinism-rule.ts";
 import { createTimeResolver } from "./test-time-resolver.ts";
 import {
+  type AstNode,
+  isAstNode,
   isIdentifierReference,
   memberPropertyName,
   resolveImport,
@@ -91,8 +93,8 @@ const keyName = (key: unknown): string | null => {
 // property or a member assignment. A destructuring pattern's properties read
 // values, they do not assign them, so `parentType` must be an object literal.
 type AssignedNameOptions = {
-  node: Record<string, unknown>;
-  parentType: unknown;
+  node: AstNode;
+  parentType: string | null;
   timing: (node: unknown) => Timing;
 };
 const elapsedNameAssigned = ({
@@ -101,20 +103,20 @@ const elapsedNameAssigned = ({
   timing,
 }: AssignedNameOptions): string | null => {
   if (
-    node["type"] === "Property" &&
+    node.type === "Property" &&
     parentType === "ObjectExpression" &&
-    node["computed"] !== true &&
-    timing(node["value"]) === "elapsed"
+    node.computed !== true &&
+    timing(node.value) === "elapsed"
   ) {
-    return keyName(node["key"]);
+    return keyName(node.key);
   }
-  if (node["type"] !== "AssignmentExpression") {
+  if (node.type !== "AssignmentExpression") {
     return null;
   }
-  const target = unwrapExpression(node["left"]);
+  const target = unwrapExpression(node.left);
   const name =
     target?.type === "MemberExpression" ? memberPropertyName(target) : null;
-  return name !== null && timing(node["right"]) === "elapsed" ? name : null;
+  return name !== null && timing(node.right) === "elapsed" ? name : null;
 };
 
 type CollectElapsedNamesOptions = {
@@ -127,26 +129,26 @@ const collectElapsedNames = ({
   names,
   timing,
 }: CollectElapsedNamesOptions) => {
-  const pending: [unknown, unknown][] = [[root, null]];
+  const pending: [unknown, string | null][] = [[root, null]];
   while (pending.length > 0) {
     const [current, parentType] = pending.pop() ?? [null, null];
-    if (typeof current !== "object" || current === null) {
-      continue;
-    }
     if (Array.isArray(current)) {
       for (const item of current) {
         pending.push([item, parentType]);
       }
       continue;
     }
-    const node = current as Record<string, unknown>;
-    const name = elapsedNameAssigned({ node, parentType, timing });
+    // Syntax nodes nest only in nodes and arrays of them.
+    if (!isAstNode(current)) {
+      continue;
+    }
+    const name = elapsedNameAssigned({ node: current, parentType, timing });
     if (name !== null) {
       names.add(name);
     }
-    for (const [key, value] of Object.entries(node)) {
+    for (const [key, value] of Object.entries(current)) {
       if (key !== "parent" && typeof value === "object") {
-        pending.push([value, node["type"]]);
+        pending.push([value, current.type]);
       }
     }
   }
@@ -253,10 +255,7 @@ const rule = createTestDeterminismRule({
     );
     // A Temporal epoch property of an instant is an instant; a property the
     // file assigned an elapsed time to is elapsed.
-    const memberTiming = (
-      node: { object: unknown },
-      seen: Set<Variable>,
-    ): Timing => {
+    const memberTiming = (node: AstNode, seen: Set<Variable>): Timing => {
       const name = memberPropertyName(node) ?? "";
       if (
         EPOCH_PROPERTIES.has(name) &&
