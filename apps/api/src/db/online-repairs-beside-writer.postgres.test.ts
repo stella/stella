@@ -885,10 +885,10 @@ const SEEDS = {
   },
   // A grant made before its session was recorded, whose refresh token names
   // the session that authorized it.
-  oauth_consent_granting_session: {
+  "oauth-consent-granting-session": {
     kind: "row-work",
     ...repairedWhen(
-      "oauth_consent_granting_session",
+      "oauth-consent-granting-session",
       "SELECT granting_session_id IS NOT DISTINCT FROM 'session' AS repaired FROM oauth_consent WHERE id = $1",
     ),
     seed: async (client) => {

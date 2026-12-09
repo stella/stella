@@ -310,6 +310,34 @@ describe("complete CourtListener import mapping", () => {
     }
     expect(mapped).toBeGreaterThan(0);
   });
+  test("recorded clusters are dated by one choice, and date_filed is kept beside it", () => {
+    const sources: string[] = [];
+    for (const record of recordedClusters()) {
+      const outcome = mapCourtListenerRecord(record);
+      if (Result.isError(outcome)) {
+        continue;
+      }
+      const { decisionDate, documentAst, metadata } = outcome.value;
+      const source = metadata["decisionDateSource"];
+      expect(source).toMatchObject({ date: decisionDate });
+      expect(documentAst.metadata).toMatchObject({
+        decisionDate: decisionDate ?? null,
+      });
+      expect(metadata["dateFiled"]).toMatchObject({
+        value: record.cluster.date_filed,
+      });
+      sources.push(`${record.cluster.id}:${JSON.stringify(source)}`);
+    }
+    // United States v. Saylor: CourtListener files it on 1944-05-29, a week
+    // after the day its front matter prints.
+    expect(sources).toContainEqual(
+      `103998:${JSON.stringify({
+        source: "printed-line",
+        date: "1944-05-22",
+        line: "Decided May 22, 1944.",
+      })}`,
+    );
+  });
   test("unclassified page chrome yields a typed cluster rejection", () => {
     const result = mapCourtListenerRecord(
       courtListenerRecord({

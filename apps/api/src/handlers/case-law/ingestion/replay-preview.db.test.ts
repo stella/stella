@@ -473,6 +473,7 @@ const NOT_DESCRIBED_COLUMNS = {
   sourceObservationOrder: true,
   sourceObservationHash: true,
   redactedAt: false,
+  textWithdrawnAt: false,
   sourceRedistribution: false,
   corpusMirrorStatus: true,
   citationAuthority: false,
@@ -482,6 +483,8 @@ const NOT_DESCRIBED_COLUMNS = {
   normalizedS3Key: true,
   astS3Key: true,
   contentHash: true,
+  // The full text's size, covered by the text flag.
+  fulltextBytes: true,
   indexedHash: false,
   indexedGeneration: false,
   indexedAt: false,

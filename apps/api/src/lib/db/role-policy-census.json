@@ -1111,6 +1111,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_calendar_counts",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "(EXISTS ( SELECT 1\n   FROM case_law_sources s\n  WHERE ((s.id = case_law_calendar_counts.source_id) AND ((s.descriptor IS NULL) OR ((s.descriptor ->> 'allowsRedistribution'::text) = 'true'::text)))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "case_law_calendar_deltas",
     "policy": "case_law_calendar_delta_owner_access",
     "command": "ALL",
@@ -1118,6 +1128,16 @@
     "permissive": "PERMISSIVE",
     "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_deltas'::regclass)::oid)))",
     "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_deltas'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_calendar_deltas",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "(EXISTS ( SELECT 1\n   FROM case_law_sources s\n  WHERE ((s.id = case_law_calendar_deltas.source_id) AND ((s.descriptor IS NULL) OR ((s.descriptor ->> 'allowsRedistribution'::text) = 'true'::text)))))",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -3132,6 +3152,26 @@
   {
     "schema": "public",
     "table": "case_law_whole_source_rollover_charges",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_withdrawal_holds",
+    "policy": "case_law_global_access",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_withdrawal_holds",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
     "roles": ["stella_ingestion"],

@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 2,
+  "reason": "The withdrawal hold store compares a hold's instant with the decision's withdrawal instant column to column in Postgres, at full precision with no JS Date bound, from one helper; and selects due retries against the scheduler's clock cutoff, where a truncated boundary only moves a retry by under a millisecond."
+}

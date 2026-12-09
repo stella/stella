@@ -794,7 +794,7 @@
     },
     "packages/agent-input": {
       "name": "@stll/agent-input",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "dependencies": {
         "@stll/country-codes": "workspace:^",
         "@stll/fuzzy-search": "catalog:",
@@ -945,7 +945,7 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.16.2",
+      "version": "0.16.3",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -1084,7 +1084,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.36",
+      "version": "0.6.37",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1133,7 +1133,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "8.17.1",
+      "version": "8.17.4",
       "bin": {
         "stella": "./dist/cli.js",
       },

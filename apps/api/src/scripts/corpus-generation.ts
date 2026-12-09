@@ -158,6 +158,7 @@ import {
   runCorpusIndexGenerationFlip,
 } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import {
+  type BoundedHistoryCount,
   corpusIndexBelongsToGeneration,
   type CorpusIndexGenerationRetireRefusedError,
   type CorpusIndexRetireDecision,
@@ -171,6 +172,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-generation-retire";
 import {
   lockCorpusIndexGenerationActivationTx,
+  purgeRetiredCorpusIndexGenerationBookkeepingPageTx,
   purgeRetiredCorpusIndexGenerationPageTx,
   registerCorpusIndexGenerationTx,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
@@ -2561,8 +2563,10 @@ const retireHistoryLine = async (
   if (history.value.isErr()) {
     return `${label}: unavailable (${history.value.error.message})`;
   }
-  const { states, intents } = history.value.value;
-  return `${label}: ${String(states)} projection states, ${String(intents)} revisions`;
+  const { states, intents, deleteTasks, revisions } = history.value.value;
+  const shown = ({ count, capped }: BoundedHistoryCount) =>
+    capped ? `${String(count)}+` : String(count);
+  return `${label}: ${shown(states)} projection states, ${shown(intents)} revisions, ${shown(deleteTasks)} delete tasks, ${shown(revisions)} revision log rows`;
 };
 
 /** The fenced transition, on the bounded lane; null when it went through. */
@@ -2623,10 +2627,25 @@ const applyRetireTransition = async (
   return Result.ok(null);
 };
 
+type RetirePassEnd =
+  | { kind: "finished" }
+  | { kind: "paused" }
+  | { kind: "busy"; lockWait: BackfillLockWaitError };
+
+type RetirePurgeStep<Value> = (page: {
+  tx: Transaction;
+  limit: number;
+  cursor: string | null;
+}) => Promise<{ cursor: string | null; done: boolean; value: Value }>;
+
 /**
  * Delete the projection history of a retired generation page by page under
- * the database-load brake, then record what the run deleted. The page
- * runtime keeps the cursor, so a run that stops resumes where it stopped.
+ * the database-load brake, then record what the run deleted: first every
+ * entity's states and revisions, then the delete tasks and revision log rows
+ * left behind. The bookkeeping page that finds nothing left records the
+ * history as cleared, which ends the cleanup the generation is owed. Each
+ * page runtime keeps its cursor, so a run that stops resumes where it
+ * stopped; progress is the run's own page totals, never a full count.
  */
 const purgeRetiredHistory = async (
   context: CommandContext,
@@ -2635,59 +2654,114 @@ const purgeRetiredHistory = async (
 ): Promise<Result<number, CorpusGenerationRefusal>> => {
   const { withSeedingDatabase, seedingBrake, write, writeError } = context;
   return await withSeedingDatabase(async (rootDb) => {
-    const runtime = seedingBrake.createRuntime({
-      name: `corpus-retire:${target.family}:${target.generation}`,
-      tableName: "corpus_index_projection_states",
-      initialSize: RETIRE_PAGE_LIMIT,
-      db: rootDb,
-    });
-    const deleted = { pages: 0, states: 0, intents: 0 };
-    const ran: { paused: boolean; lockWait: BackfillLockWaitError | null } = {
-      paused: false,
-      lockWait: null,
+    const deleted = {
+      pages: 0,
+      states: 0,
+      intents: 0,
+      deleteTasks: 0,
+      revisions: 0,
     };
+    const progress = (through: string) => {
+      deleted.pages += 1;
+      if (deleted.pages % RETIRE_PROGRESS_EVERY_PAGES === 0) {
+        write(
+          `  page ${String(deleted.pages)}: ${String(deleted.states)} states, ${String(deleted.intents)} revisions, ${String(deleted.deleteTasks)} delete tasks, ${String(deleted.revisions)} revision log rows deleted, through ${through}`,
+        );
+      }
+    };
+    /** One paged pass, and how it ended. */
+    const runPass = async <Value>(
+      { name, tableName }: { name: string; tableName: string },
+      page: RetirePurgeStep<Value>,
+      onPage: (value: Value) => void,
+    ): Promise<RetirePassEnd> => {
+      const runtime = seedingBrake.createRuntime({
+        name,
+        tableName,
+        initialSize: RETIRE_PAGE_LIMIT,
+        db: rootDb,
+      });
+      try {
+        const pass = await runBackfillPass({
+          step: async () =>
+            await runtime.step(
+              async ({ tx, size, cursor }) =>
+                await page({
+                  tx,
+                  limit: Math.max(1, Math.min(size, RETIRE_PAGE_LIMIT)),
+                  cursor,
+                }),
+            ),
+          onBatch: ({ value }) => onPage(value),
+          sleep: Bun.sleep,
+          maxWaitMs: seedingBrake.maxWaitMs,
+          maxLockWaitMs: seedingBrake.maxLockWaitMs,
+          log: pageWaitLog(write),
+        });
+        if (pass.isErr()) {
+          if (!(pass.error instanceof BackfillLockWaitError)) {
+            throw pass.error;
+          }
+          return { kind: "busy", lockWait: pass.error };
+        }
+        return pass.value.status === "paused"
+          ? { kind: "paused" }
+          : { kind: "finished" };
+      } finally {
+        await runtime.close();
+      }
+    };
+    // Set by the passes below before any read; a throw skips every read.
+    let end: RetirePassEnd = { kind: "paused" };
     try {
-      const pass = await runBackfillPass({
-        step: async () =>
-          await runtime.step(async ({ tx, size, cursor }) => {
-            const page = await purgeRetiredCorpusIndexGenerationPageTx(
-              tx,
-              target,
-              {
-                after: cursor,
-                limit: Math.max(1, Math.min(size, RETIRE_PAGE_LIMIT)),
-              },
-            );
-            return { cursor: page.last, done: page.last === null, value: page };
-          }),
-        onBatch: ({ value }) => {
-          if (value.last === null) {
+      end = await runPass(
+        {
+          name: `corpus-retire:${target.family}:${target.generation}`,
+          tableName: "corpus_index_projection_states",
+        },
+        async ({ tx, limit, cursor }) => {
+          const page = await purgeRetiredCorpusIndexGenerationPageTx(
+            tx,
+            target,
+            { after: cursor, limit },
+          );
+          return { cursor: page.last, done: page.last === null, value: page };
+        },
+        (page) => {
+          if (page.last === null) {
             return;
           }
-          deleted.pages += 1;
-          deleted.states += value.deletedStates;
-          deleted.intents += value.deletedIntents;
-          if (deleted.pages % RETIRE_PROGRESS_EVERY_PAGES === 0) {
-            write(
-              `  page ${String(deleted.pages)}: ${String(deleted.states)} states, ${String(deleted.intents)} revisions deleted, through ${value.last}`,
-            );
-          }
+          deleted.states += page.deletedStates;
+          deleted.intents += page.deletedIntents;
+          progress(page.last);
         },
-        sleep: Bun.sleep,
-        maxWaitMs: seedingBrake.maxWaitMs,
-        maxLockWaitMs: seedingBrake.maxLockWaitMs,
-        log: pageWaitLog(write),
-      });
-      if (pass.isErr()) {
-        if (!(pass.error instanceof BackfillLockWaitError)) {
-          throw pass.error;
-        }
-        ran.lockWait = pass.error;
-      } else {
-        ran.paused = pass.value.status === "paused";
+      );
+      if (end.kind === "finished") {
+        end = await runPass(
+          {
+            name: `corpus-retire-bookkeeping:${target.family}:${target.generation}`,
+            tableName: "corpus_index_projection_revisions",
+          },
+          async ({ tx, limit }) => {
+            const page =
+              await purgeRetiredCorpusIndexGenerationBookkeepingPageTx(
+                tx,
+                target,
+                { limit },
+              );
+            return { cursor: null, done: page.cleared, value: page };
+          },
+          (page) => {
+            if (page.cleared) {
+              return;
+            }
+            deleted.deleteTasks += page.deletedDeleteTasks;
+            deleted.revisions += page.deletedRevisions;
+            progress("bookkeeping");
+          },
+        );
       }
     } finally {
-      await runtime.close();
       await withAggregateTransaction(
         rootDb,
         async (tx) =>
@@ -2695,20 +2769,22 @@ const purgeRetiredHistory = async (
             indexes: deletedIndexes,
             states: deleted.states,
             intents: deleted.intents,
+            deleteTasks: deleted.deleteTasks,
+            revisions: deleted.revisions,
           }),
       );
     }
     write(
-      `deleted this run: ${String(deleted.states)} projection states, ${String(deleted.intents)} revisions in ${String(deleted.pages)} pages`,
+      `deleted this run: ${String(deleted.states)} projection states, ${String(deleted.intents)} revisions, ${String(deleted.deleteTasks)} delete tasks, ${String(deleted.revisions)} revision log rows in ${String(deleted.pages)} pages`,
     );
     write(await retireHistoryLine(context, target, "left"));
-    if (ran.lockWait !== null) {
+    if (end.kind === "busy") {
       writeError(
-        `busy: ${lockWaitStopLine(ran.lockWait, seedingBrake.maxLockWaitMs)}`,
+        `busy: ${lockWaitStopLine(end.lockWait, seedingBrake.maxLockWaitMs)}`,
       );
       return Result.ok(RETIRE_EXIT.busy);
     }
-    if (ran.paused) {
+    if (end.kind === "paused") {
       writeError(
         "paused: the database-load brake held the cleanup; run retire again to resume",
       );
@@ -2745,13 +2821,15 @@ const deferRetiredHistory = async (
               indexes: deletedIndexes,
               states: 0,
               intents: 0,
+              deleteTasks: 0,
+              revisions: 0,
             }),
         ),
     );
   }
   context.write(await retireHistoryLine(context, target, "left"));
   context.write(
-    `Deferred: history cleanup of ${target.family}/${target.generation} is left for a later run; run retire again without --defer-cleanup to delete it.`,
+    `Deferred: the history cleanup of ${target.family}/${target.generation} stays owed (its history is not recorded as cleared) until a later run finishes it; run retire again without --defer-cleanup to delete it.`,
   );
   if (engineFailure !== null) {
     context.writeError(`refused (engine): ${engineFailure}; run retire again`);

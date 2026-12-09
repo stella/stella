@@ -59,6 +59,7 @@ const decisionColumns = {
   contentHash: caseLawDecisions.contentHash,
   analysis: caseLawDecisions.analysis,
   redactedAt: caseLawDecisions.redactedAt,
+  textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
   sourceRowId: caseLawSources.id,
   descriptor: caseLawSources.descriptor,
 } as const;
@@ -74,6 +75,7 @@ type DecisionSelection = {
   contentHash: string | null;
   analysis: unknown;
   redactedAt: Date | null;
+  textWithdrawnAt: Date | null;
   sourceRowId: SafeId<"caseLawSource"> | null;
   descriptor: CorpusSourceDescriptor | null;
 };
@@ -98,6 +100,7 @@ const toRow = (row: DecisionSelection): DecisionAnalysisRow => ({
   contentHash: row.contentHash,
   analysis: row.analysis,
   redactedAt: row.redactedAt,
+  textWithdrawnAt: row.textWithdrawnAt,
   source: sourceOf(row),
 });
 
@@ -138,6 +141,7 @@ export type CandidateRow = {
   astS3Key: string | null;
   contentHash: string | null;
   redactedAt: Date | null;
+  textWithdrawnAt: Date | null;
   source: DecisionAnalysisRow["source"];
 };
 
@@ -180,6 +184,7 @@ export const listCandidateRows = async (
 ): Promise<CandidateRow[]> => {
   const filters: SqlFragment[] = [
     isNull(caseLawDecisions.redactedAt),
+    isNull(caseLawDecisions.textWithdrawnAt),
     sql`${caseLawDecisions.citationCount} >= ${minCitations}`,
   ];
   if (country !== undefined) {
@@ -229,6 +234,7 @@ export const listCandidateRows = async (
     astS3Key: row.astS3Key,
     contentHash: row.contentHash,
     redactedAt: row.redactedAt,
+    textWithdrawnAt: row.textWithdrawnAt,
     source: sourceOf(row),
   }));
 };
@@ -244,5 +250,6 @@ export const candidateAsRow = (row: CandidateRow): DecisionAnalysisRow => ({
   contentHash: row.contentHash,
   analysis: row.analysis,
   redactedAt: row.redactedAt,
+  textWithdrawnAt: row.textWithdrawnAt,
   source: row.source,
 });

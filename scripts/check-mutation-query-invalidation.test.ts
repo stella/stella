@@ -24,9 +24,16 @@ export const useResourceQuery = (options: { queryKey: unknown; queryFn?: () => u
 export const resourceQueryOptions = (options: unknown) => options;
 export const RESOURCE_MUTATION_CONTRACTS = {
   renameEntity: {
-    writes: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
     resources: [RESOURCE_TYPE.ENTITY],
   },
+} as const;
+`,
+  },
+  {
+    file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
+    text: `
+export const RESOURCE_MUTATION_WRITES = {
+  renameEntity: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
 } as const;
 `,
   },
@@ -126,6 +133,24 @@ test("the canonical mutation and reader helpers satisfy the AST guard", () => {
   expect(violations(validSources)).toEqual([]);
 });
 
+test("a contract without its writes, or writes without a contract, reads as no contracts", () => {
+  const WRITES_FILE = "apps/web/src/lib/workspaces/realtime-mutation-writes.ts";
+  const withWrites = (text: string) =>
+    validSources.map((source) =>
+      source.file === WRITES_FILE ? { ...source, text } : source,
+    );
+  for (const sources of [
+    withWrites("export const RESOURCE_MUTATION_WRITES = {} as const;"),
+    withWrites(`export const RESOURCE_MUTATION_WRITES = {
+  renameEntity: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
+  archiveEntity: [{ method: "POST", route: "/entities/:workspaceId/archive" }],
+} as const;`),
+    validSources.filter(({ file }) => file !== WRITES_FILE),
+  ]) {
+    assertInvalidCannotBeBaselined(violations(sources));
+  }
+});
+
 const organizationWrites = [
   {
     type: "auth-plugin-endpoint",
@@ -160,18 +185,23 @@ const authPluginSources = ({
   imported?: string;
   parameter?: string;
 }) => [
-  ...validSources.slice(0, 2).map((source) => ({
+  ...validSources.slice(0, 3).map((source) => ({
     ...source,
     text: source.file.endsWith("resource-ref.ts")
       ? source.text.replace(
           'WORKSPACE: "workspace",',
           'ORGANIZATION: "organization", WORKSPACE: "workspace",',
         )
-      : source.text.replace(
-          "export const RESOURCE_MUTATION_CONTRACTS = {",
-          () =>
-            `export const RESOURCE_MUTATION_CONTRACTS = { deleteOrganization: { writes: ${JSON.stringify(writes)}, resources: [RESOURCE_TYPE.ORGANIZATION] },`,
-        ),
+      : source.text
+          .replace(
+            "export const RESOURCE_MUTATION_CONTRACTS = {",
+            "export const RESOURCE_MUTATION_CONTRACTS = { deleteOrganization: { resources: [RESOURCE_TYPE.ORGANIZATION] },",
+          )
+          .replace(
+            "export const RESOURCE_MUTATION_WRITES = {",
+            () =>
+              `export const RESOURCE_MUTATION_WRITES = { deleteOrganization: ${JSON.stringify(writes)},`,
+          ),
   })),
   {
     file: "apps/web/src/features.ts",
@@ -214,6 +244,37 @@ test("auth plugin mutations use both actual RPC paths and their typed endpoint m
       }),
     ),
   ).toEqual([]);
+});
+
+test("the census reads auth routes from a revision with the writes registry and from one that predates it", () => {
+  const WRITES_FILE = "apps/web/src/lib/workspaces/realtime-mutation-writes.ts";
+  const registry = authPluginSources({
+    operation:
+      'action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId })',
+  });
+  // Before the registry, each contract carried its own writes.
+  const embedded = registry
+    .filter(({ file }) => file !== WRITES_FILE)
+    .map((source) => ({
+      ...source,
+      text: source.text.replace(
+        "deleteOrganization: { resources: [RESOURCE_TYPE.ORGANIZATION] },",
+        () =>
+          `deleteOrganization: { resources: [RESOURCE_TYPE.ORGANIZATION], writes: ${JSON.stringify(organizationWrites)} },`,
+      ),
+    }));
+  expect(embedded.some(({ text }) => text.includes("writes: ["))).toBe(true);
+  const writesOf = (sources: typeof registry) =>
+    inspectMutationQuerySources(sources)
+      .mutations.flatMap(({ writes }) =>
+        writes.map(({ method, route }) => `${method} ${route}`),
+      )
+      .toSorted();
+  expect(writesOf(registry)).toEqual([
+    "post /organization/delete",
+    "post /organization/leave",
+  ]);
+  expect(writesOf(embedded)).toEqual(writesOf(registry));
 });
 
 test("auth plugin contracts cannot hide a missing conditional write or unknown receiver", () => {
@@ -341,7 +402,7 @@ test("chained query receivers preserve the executing reader call", () => {
   ]) {
     for (const method of ["fetchQuery", "ensureQueryData", "prefetchQuery"]) {
       const sources = [
-        ...validSources.slice(0, 2),
+        ...validSources.slice(0, 3),
         {
           file: "apps/web/src/features.ts",
           text: `
@@ -374,7 +435,7 @@ test("resource-independent readers require an explicit closed declaration", () =
     },
   ]) {
     const sources = [
-      ...validSources.slice(0, 2),
+      ...validSources.slice(0, 3),
       {
         file: "apps/web/src/features.ts",
         text: `
@@ -393,7 +454,7 @@ export const options = resourceQueryOptions(queryOptions({ queryKey: ["immutable
 
 test("an unwrapped mutation fails the guard", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -412,7 +473,7 @@ export const saveWorkspace = () => useMutation({ mutationFn: () => api.workspace
 
 test("an unknown resource member and a direct query factory fail the guard", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -440,7 +501,7 @@ export const workspacesQuery = () => queryOptions({ queryKey: ["workspaces"], qu
 
 test("a known contract cannot bless a different observed write route", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -464,7 +525,7 @@ export const rename = () => useMutation({ mutationFn: resourceMutation({
 
 test("every query reader kind must consume tagged options", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -487,7 +548,7 @@ export const factoryRead = () => useQuery(returnedOptions());
 
 test("a new custom query wrapper cannot inherit an untagged reader definition", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -506,7 +567,7 @@ export const plainWrapperRead = () => usePlainQuery({ queryKey: ["plain"], query
 
 test("custom query wrapper coverage requires tagged options to reach every reader", () => {
   const fixture = (wrapper: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -541,7 +602,7 @@ export const wrappedRead = () => useWrappedQuery(tagged);
 
 test("query wrappers lose coverage when their options parameter or aliases are mutated", () => {
   const fixture = (mutation: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -575,7 +636,7 @@ export const wrappedRead = () => useWrappedQuery(tagged);
 
 test("query wrappers require every nested wrapper to forward tagged options", () => {
   const sources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -603,7 +664,7 @@ export const wrappedRead = () => useBothQueries(tagged);
 
 test("invalid resource reader metadata cannot be seeded into the baseline", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -628,7 +689,7 @@ export const invalidQuery = () => useQuery(resourceQueryOptions(
 
 test("a reader is kept current in place only by registered writes it names literally", () => {
   const keptCurrent = (kept: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -669,7 +730,7 @@ export const runQuery = () => useQuery(resourceQueryOptions(
 
 test("conditional reader scope is accepted only when both branches are valid", () => {
   const invalidFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -693,7 +754,7 @@ export const invalidQuery = () => resourceQueryOptions(
 
 test("mutable helper aliases and caller-selected mutation scopes fail closed", () => {
   const wrongFixture = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -734,7 +795,7 @@ export const spreadOptions = () => useMutation({ mutationFn: resourceMutation({
 test("only the executed mutationFn can satisfy the mutation contract", () => {
   const rawRequest = `import { api } from "@/lib/api";\nconst renameEntityRequest = () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" });`;
   const fixture = (body: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `\nimport { resourceMutation } from "@/lib/workspace-realtime";\nimport { useMutation } from "@tanstack/react-query";\n${rawRequest}\n${body}\n`,
@@ -777,7 +838,7 @@ test("only the executed mutationFn can satisfy the mutation contract", () => {
 
 test("mutation wrappers require empty owned writes and valid nested mutations", () => {
   const sources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/wrappers.ts",
       text: `
@@ -924,7 +985,7 @@ test("check mode fails for new and stale entries", () => {
 
 test("reader options retain coverage only while every alias is untouched", () => {
   const fixture = (mutation: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -963,7 +1024,7 @@ export const readEntities = () => useQuery(alias);
 
 test("tagged reader spreads allow only explicit non-computed overrides", () => {
   const fixture = (overrides: string, declarations = "") => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -1036,7 +1097,7 @@ export const readEntities = () => useQuery({ ...options, ${overrides} });
 
 test("tagged mutation spreads use the same closed override rule", () => {
   const fixture = (overrides: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -1100,7 +1161,7 @@ test("frozen migration targets may gain a contract but never change or lose one"
 
 test("bound scope adapters must return their sole resource mutation promise", () => {
   const fixture = (adapter: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `import { api } from "@/lib/api";
@@ -1150,7 +1211,7 @@ test("bound scope adapters must return their sole resource mutation promise", ()
 
 test("a parameter factory shadows its function expression's tagged return", () => {
   const sources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `import { useQuery } from "@tanstack/react-query";
@@ -1275,7 +1336,7 @@ const mutationFactorySources = ({
   parameter?: string;
   prelude?: string;
 } = {}) => [
-  ...validSources.slice(0, 2),
+  ...validSources.slice(0, 3),
   {
     file: "apps/web/src/lib/rename.ts",
     text: `
@@ -1364,7 +1425,7 @@ const mixedOwnedMutationSources = ({
   factoryBody?: string;
   factoryParameters?: string;
 } = {}) => [
-  ...validSources.slice(0, 2),
+  ...validSources.slice(0, 3),
   {
     file: "apps/web/src/account.ts",
     text: `
@@ -1504,7 +1565,7 @@ export const verify = () => useMutation({ mutationFn: createRename(renameRequest
 
 test("the post-sign-in timezone closure retains its actual user owner and refusal boundary", () => {
   const sources = [
-    ...validSources.slice(0, 2).map((source) => ({
+    ...validSources.slice(0, 3).map((source) => ({
       ...source,
       text: source.file.endsWith("resource-ref.ts")
         ? source.text.replace(
@@ -1514,8 +1575,8 @@ test("the post-sign-in timezone closure retains its actual user owner and refusa
         : source.text
             .replace("renameEntity:", "updateUser:")
             .replace(
-              'writes: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }]',
-              'writes: [{ type: "auth-core-endpoint", endpoint: "updateUser", method: "POST", route: "/update-user" }]',
+              '[{ method: "PATCH", route: "/entities/:workspaceId/rename" }]',
+              '[{ type: "auth-core-endpoint", endpoint: "updateUser", method: "POST", route: "/update-user" }]',
             )
             .replace(
               "resources: [RESOURCE_TYPE.ENTITY]",
@@ -1608,7 +1669,7 @@ test("calling a factory without invoking its returned callback gives no nested e
 
 test("task action closures preserve their eager registered mutation boundary", () => {
   const sources = [
-    ...validSources.slice(0, 2).map((source) => ({
+    ...validSources.slice(0, 3).map((source) => ({
       ...source,
       text: source.text
         .replace("renameEntity:", "updateTask:")
@@ -1645,7 +1706,7 @@ export const useTaskConsumer = () => useTaskStatusAction("workspace");`,
 
 test("workspace-set reader scopes require their exact identity without becoming mutation scopes", () => {
   const readerSources = (scope: string) => [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/batch-reader.ts",
       text: `
@@ -1680,7 +1741,7 @@ test("workspace-set reader scopes require their exact identity without becoming 
     ).toBe(true);
   }
   const mutationSources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/batch-mutation.ts",
       text: `
@@ -1721,13 +1782,20 @@ export const resourceMutation = (options: { mutationFn: () => unknown }) => opti
 export const resourceQueryOptions = (options: unknown) => options;
 export const RESOURCE_MUTATION_CONTRACTS = {
   renameEntity: {
-    writes: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
     resources: [RESOURCE_TYPE.ENTITY],
   },
   openLinkFile: {
-    writes: [{ method: "POST", route: "/public/links/download" }],
     resources: [RESOURCE_TYPE.ENTITY],
   },
+} as const;
+`,
+    },
+    {
+      file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
+      text: `
+export const RESOURCE_MUTATION_WRITES = {
+  renameEntity: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
+  openLinkFile: [{ method: "POST", route: "/public/links/download" }],
 } as const;
 `,
     },
@@ -1837,7 +1905,7 @@ const importedAuthReaderSources = ({
   consumerBefore?: string;
   consumer?: string;
 } = {}) => [
-  ...validSources.slice(0, 2),
+  ...validSources.slice(0, 3),
   {
     file: "apps/web/src/lib/auth-queries.ts",
     text: `
@@ -1951,7 +2019,7 @@ test("reader identity domains do not extend mutation scope declarations", () => 
 
 test("useResourceMutation validates resource contracts and explicit opt-outs natively", () => {
   const sources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -2002,7 +2070,7 @@ test("useResourceMutation rejects missing, malformed, or mismatched resource dec
     });`,
   ]) {
     const sources = [
-      ...validSources.slice(0, 2),
+      ...validSources.slice(0, 3),
       {
         file: "apps/web/src/features.ts",
         text: `
@@ -2019,7 +2087,7 @@ ${body}
 
 test("useResourceQuery validates resourceReads metadata and independent declarations natively", () => {
   const sources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -2084,7 +2152,7 @@ test("useResourceQuery rejects missing, malformed, unknown-contract, or nested r
     });`,
   ]) {
     const sources = [
-      ...validSources.slice(0, 2),
+      ...validSources.slice(0, 3),
       {
         file: "apps/web/src/features.ts",
         text: `
@@ -2101,7 +2169,7 @@ ${body}
 
 test("useResourceQuery rejects mutated resourceReads aliases while accepting untouched aliases", () => {
   const validAliasSources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -2125,7 +2193,7 @@ export const useEntities = (workspaceId: string) => {
   expect(violations(validAliasSources)).toEqual([]);
 
   const mutatedAliasSources = [
-    ...validSources.slice(0, 2),
+    ...validSources.slice(0, 3),
     {
       file: "apps/web/src/features.ts",
       text: `
@@ -2162,15 +2230,23 @@ export const useResourceQuery = ({ resourceReads, ...options }: { queryKey: unkn
   useQuery(resourceQueryOptions(options, resourceReads));
 export const RESOURCE_MUTATION_CONTRACTS = {
   renameEntity: {
-    writes: [{ type: "handler-route", method: "PATCH", route: "/entities/:workspaceId/rename" }],
     resources: [RESOURCE_TYPE.ENTITY],
   },
+};
+`,
+  };
+  const writesModule = {
+    file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
+    text: `
+export const RESOURCE_MUTATION_WRITES = {
+  renameEntity: [{ type: "handler-route", method: "PATCH", route: "/entities/:workspaceId/rename" }],
 };
 `,
   };
   const sources = [
     ...validSources.slice(0, 1),
     realtimeWithRealHook,
+    writesModule,
     {
       file: "apps/web/src/features.ts",
       text: `

@@ -662,6 +662,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/fetch-public-documents.ts",
   ],
   "ci-checks-rest/Test migration identity logic": [
+    "packages/property-testing/src/pinned-seeds.ts",
     "scripts/check-migration-order.test.ts",
     "scripts/check-migration-order.ts",
     "scripts/migration-stamps.ts",

@@ -3,14 +3,16 @@ import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
 
 import {
   caseLawDecisions,
-  caseLawSources,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCaseLawProjectionRepairIdentifiers } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawBootstrapCandidateSources,
+  lockCaseLawProjectionRepairIdentifiers,
+} from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -588,32 +590,14 @@ const bootstrapCaseLaw = async ({
     seedLimit,
     afterEntityId,
     selectCandidates: async () =>
-      await tx
-        .select({
-          documentId: caseLawDecisions.id,
-          sourceId: caseLawDecisions.sourceId,
-          sourceDescriptor: caseLawSources.descriptor,
-        })
-        .from(caseLawDecisions)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, caseLawDecisions.sourceId),
-        )
-        .where(
-          and(
-            afterEntityId === undefined
-              ? undefined
-              : gt(caseLawDecisions.id, afterEntityId),
-            // A partial generation holds some jurisdictions only; the walk
-            // never visits (or seeds) a decision it owes nothing for.
-            scope === null
-              ? undefined
-              : inArray(caseLawDecisions.country, [...scope]),
-          ),
-        )
-        .orderBy(asc(caseLawDecisions.id))
-        .limit(limit)
-        .for("key share", { of: caseLawSources }),
+      await lockCaseLawBootstrapCandidateSources(tx, {
+        decisions: caseLawDecisions,
+        afterId: afterEntityId,
+        // A partial generation holds some jurisdictions only; the walk
+        // never visits (or seeds) a decision it owes nothing for.
+        countries: scope === null ? null : [...scope],
+        limit,
+      }),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({

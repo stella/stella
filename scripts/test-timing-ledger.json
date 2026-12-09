@@ -3181,7 +3181,7 @@
   },
   {
     "id": "no-unreasoned-timeout::scripts/api-test-impact.test.ts::<module>::test timeout",
-    "count": 2,
+    "count": 1,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
   {

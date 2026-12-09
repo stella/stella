@@ -52,6 +52,8 @@ import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations
 import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
+import { DocumentRestStatus } from "@/components/legal-reader/document-rest-status";
+import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import { ReaderScrollViewport } from "@/components/legal-reader/legal-reader-controls.pending";
@@ -195,6 +197,11 @@ type DecisionWorkspaceBaseProps = {
   initialAnchorId?: string | undefined;
   /** A repeated citation is a fresh landing on the same passage. */
   landingSessionId?: string | undefined;
+  /**
+   * How the rest of the decision is coming in. While only its head is on
+   * screen, a paragraph past the head is not missing: it has not arrived.
+   */
+  rest: DocumentRest;
 };
 
 /**
@@ -247,6 +254,8 @@ type WorkspaceHeldAnchorsOptions = {
   decisionId: string;
   fragment: string | undefined;
   answerParagraphIds: readonly string[];
+  /** False while only the decision's head is on screen. */
+  wholeShown: boolean;
   blocks: DocumentAst["blocks"];
 };
 
@@ -260,13 +269,15 @@ const useWorkspaceHeldAnchors = ({
   fragment,
   answerParagraphIds,
   blocks,
+  wholeShown,
 }: WorkspaceHeldAnchorsOptions) => {
   const fragmentAnchorId = fragmentBlockAnchor(fragment);
   const resolve = useHeldDecisionAnchors({
     decisionId,
     anchors: [
       ...(fragmentAnchorId === undefined ? [] : [fragmentAnchorId]),
-      ...answerParagraphIds,
+      // A paragraph past the head has not moved: it has not arrived yet.
+      ...(wholeShown ? answerParagraphIds : []),
     ],
     currentAnchors: new Set(blocks.map(({ anchorId }) => anchorId)),
   });
@@ -279,6 +290,72 @@ const useWorkspaceHeldAnchors = ({
     answerStartAnchor: (paragraphId: string) =>
       heldAnchorTarget(resolve(paragraphId)) ?? paragraphId,
   };
+};
+
+/**
+ * The paragraphs of this decision its answers cite, checked against the text
+ * once the whole decision is on screen: a paragraph past its head is not
+ * missing, it has not arrived.
+ */
+const ownCitationRanges = ({
+  answerCitations,
+  decisionId,
+  wholeShown,
+}: {
+  answerCitations: readonly { decisionId: string; paragraphId: string }[];
+  decisionId: string;
+  wholeShown: boolean;
+}) =>
+  wholeShown
+    ? answerCitations
+        .filter((citation) => citation.decisionId === decisionId)
+        .map(({ paragraphId }) => ({
+          startAnchorId: paragraphId,
+          endAnchorId: paragraphId,
+        }))
+    : [];
+
+/**
+ * Marks whose words the text does not hold. A mark past the head of a
+ * decision has not lost its words: they have not arrived yet.
+ */
+const shownOrphans = <TOrphan,>(
+  orphaned: readonly TOrphan[],
+  wholeShown: boolean,
+): readonly TOrphan[] => (wholeShown ? orphaned : []);
+
+/**
+ * The AST a landing is keyed on. A new AST is a new landing, except the rest
+ * of a decision arriving below the head the landing was made on: that is the
+ * same document, so the landing stays made rather than pulling a reader who
+ * has moved on back to it.
+ */
+const useLandingDocumentAst = ({
+  documentAst,
+  landingRoute,
+  wholeShown,
+}: {
+  documentAst: unknown;
+  landingRoute: string;
+  wholeShown: boolean;
+}) => {
+  const [route, setRoute] = useState(landingRoute);
+  const [shownAst, setShownAst] = useState(documentAst);
+  const [shownWhole, setShownWhole] = useState(wholeShown);
+  const [landingAst, setLandingAst] = useState(documentAst);
+  if (route !== landingRoute) {
+    setRoute(landingRoute);
+    setLandingAst(documentAst);
+  }
+  if (shownAst !== documentAst) {
+    setShownAst(documentAst);
+    setShownWhole(wholeShown);
+    const restArrived = !shownWhole && wholeShown;
+    if (!restArrived || route !== landingRoute) {
+      setLandingAst(documentAst);
+    }
+  }
+  return landingAst;
 };
 
 const MARKS_FOR_NOTES_FILTER = {
@@ -504,6 +581,9 @@ const answerLanguageBlockerKey = ({
 
 const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const { decision, decisionId, initialAnchorId, landingSessionId } = props;
+  // Paragraphs past a head are resolved and checked once the whole
+  // decision is on screen, never against the head alone.
+  const wholeShown = props.rest.type === "complete";
   const signedIn = useMaybeAuthenticatedUser() !== null;
   // The citation strip's own summary, already cached for this decision: a
   // later-treatment note is drawn only once it shows a later citing decision.
@@ -580,6 +660,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     answerParagraphIds: visibleAnswers.map(
       (answer) => answer.anchor.spans[0].paragraphId,
     ),
+    wholeShown,
     blocks: astBlocks,
   });
   // Answers sit in the notes column while it has room, and inline once the
@@ -664,12 +745,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   );
   useUnresolvedCitationTelemetry({
     blocks: astBlocks,
-    ranges: answerCitations
-      .filter((citation) => citation.decisionId === decisionId)
-      .map(({ paragraphId }) => ({
-        startAnchorId: paragraphId,
-        endAnchorId: paragraphId,
-      })),
+    ranges: ownCitationRanges({ answerCitations, decisionId, wholeShown }),
     source: decisionId,
   });
   const answerNotes: AnswerMarginItem[] = visibleAnswers.map((answer) => {
@@ -890,7 +966,11 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
 
   useDecisionParagraphLanding({
     containerRef: mainRef,
-    documentAst: decision.documentAst,
+    documentAst: useLandingDocumentAst({
+      documentAst: decision.documentAst,
+      landingRoute,
+      wholeShown,
+    }),
     fragment: initialAnchorId,
     fragmentAnchor: heldAnchors.fragmentAnchor,
     sessionId: landingSessionId,
@@ -1104,7 +1184,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       <GuestAnnotationPrompt count={annotations.guestCount} />
       <OrphanedAnnotationsNotice
         onRemove={annotations.removeOrphaned}
-        orphaned={annotations.orphaned}
+        orphaned={shownOrphans(annotations.orphaned, wholeShown)}
       />
       <h1 className="sr-only" data-slot="decision-title">
         <BidiText as="span">{decision.caseNumber}</BidiText>
@@ -1403,6 +1483,11 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                     externalProvisionAnchors={externalProvisionAnchors}
                     sectionMap={showAiNotes ? sectionMap : undefined}
                     statuteCitationAnchors={statuteCitationAnchors}
+                  />
+                  <DocumentRestStatus
+                    failedMessage={t("caseLaw.restFailed")}
+                    loadingMessage={t("caseLaw.restLoading")}
+                    rest={props.rest}
                   />
                 </main>
               </div>

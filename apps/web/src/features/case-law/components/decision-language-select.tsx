@@ -14,7 +14,7 @@ import {
   createCaseDecisionViewTab,
   navigateToCaseDecisionMain,
 } from "@/components/inspector/case-decision-view";
-import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import type { PublicCaseLawDecisionHeader } from "@/features/case-law/public-decision";
 import { useMainCaseLawDecision } from "@/features/case-law/use-main-decision";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -35,7 +35,7 @@ export const DecisionLanguageSelect = () => {
 const DecisionLanguageSelectFor = ({
   decision,
 }: {
-  decision: PublicCaseLawDecision;
+  decision: PublicCaseLawDecisionHeader;
 }) => {
   const t = useTranslations();
   const format = useFormatter();

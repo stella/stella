@@ -12,6 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
+import { readImageHeader } from "@/api/lib/files/image-header";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -212,8 +213,28 @@ export const readSellerLogo = async (
         cause,
       }),
   });
-  return read.map((bytes) => ({
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
+  const bytes = new Uint8Array(read.value);
+  const header = readImageHeader(
+    bytes,
+    SELLER_LOGO_FORMAT_MIME_TYPE[logoFormat],
+  );
+  if (header === null || header.width <= 0 || header.height <= 0) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: SELLER_LOGO_REFUSAL_CODE.unreadable,
+        message: "The issuer logo could not be read.",
+        hint: "The stored logo is damaged: upload the logo again or remove it from the issuer profile in the organization settings.",
+      }),
+    );
+  }
+  return Result.ok({
     format: logoFormat,
-    bytes: new Uint8Array(bytes),
-  }));
+    bytes,
+    widthPx: header.width,
+    heightPx: header.height,
+  });
 };
