@@ -390,6 +390,7 @@
         "./capabilities/sharepoint.imports.create.json",
         "./capabilities/sharepoint.links.delete.json",
         "./capabilities/sharepoint.links.get.json",
+        "./capabilities/sharepoint.links.push.json",
         "./capabilities/sharepoint.links.sync.json",
         "./capabilities/sharepoint.links.update.json",
         "./capabilities/sharepoint.sites.list.json",

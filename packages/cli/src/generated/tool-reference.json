@@ -3265,6 +3265,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "sharepoint", "links-push"],
+    "description": "Write a linked document's current version to its SharePoint or OneDrive file with the caller's own Microsoft account, which must have granted file write access. The write only lands on the file as the document last took it: a file changed in SharePoint is never overwritten. pushed means the file now holds the version, in_sync that it already did; superseded means another write or push moved the link first.",
+    "name": "capability:sharepoint.links.push",
+    "title": "sharepoint.links.push"
+  },
+  {
+    "access": "write",
     "command": ["capability", "sharepoint", "links-sync"],
     "description": "Bring a document imported from SharePoint up to date now, reading the file with the caller's own Microsoft account: a new document version when the file's content changed (result pulled), nothing when it did not (in_sync). While the document is open for editing nothing is written (deferred); superseded means another update landed first. Works for snapshot and synced documents.",
     "name": "capability:sharepoint.links.sync",

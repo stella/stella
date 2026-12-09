@@ -156,6 +156,16 @@ export const SHAREPOINT_SYNC_AVAILABILITY = {
 export type SharepointSyncAvailability =
   (typeof SHAREPOINT_SYNC_AVAILABILITY)[keyof typeof SHAREPOINT_SYNC_AVAILABILITY];
 
+/** What pushing a document to its linked file did. */
+export const SHAREPOINT_LINK_PUSH_RESULT = {
+  /** The file now holds the document's current version. */
+  pushed: "pushed",
+  /** The link already names the current version; nothing was written. */
+  inSync: "in_sync",
+  /** Another write or push moved the link first; its record stands. */
+  superseded: "superseded",
+} as const;
+
 /** How many files one SharePoint import request may name. */
 export const SHAREPOINT_IMPORT_MAX_ITEMS = 10;
 

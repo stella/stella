@@ -1,0 +1,565 @@
+import { panic } from "better-result";
+/**
+ * Pushing a document to its linked file against a real (PGlite) database,
+ * object storage and a fake Graph: the write grant, the `if-match` write,
+ * refusals the link records, and attempts whose answer never came.
+ */
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_REFUSAL_CODE,
+} from "@stll/api-contract/sharepoint";
+import { createTestClock } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
+
+import {
+  entities,
+  organizationSettings,
+  SHAREPOINT_PUSH_ATTEMPT_STATUS,
+  sharepointConnections,
+  sharepointFileLinks,
+  sharepointPushAttempts,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
+import {
+  PUSH_ORIGIN,
+  pushLinkedDocument,
+  readPushableLink,
+  type RecognisePush,
+  recognisePushConservatively,
+} from "@/api/handlers/sharepoint/sync/push-link";
+import { HttpStatusResponse } from "@/api/http/status";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { secretSchema } from "@/api/lib/secret-brands";
+import {
+  createFakeGraph,
+  FAKE_GRAPH_REQUEST,
+  type FakeGraph,
+  fakeGraphBytes,
+} from "@/api/tests/helpers/fake-graph";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  connectSharepointMember,
+  currentDocumentFile,
+  importSharepointDocument,
+  SHAREPOINT_TEST_ACCESS_TOKEN,
+} from "@/api/tests/helpers/sharepoint-documents";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// timeout: each test imports a document into a migrated embedded PostgreSQL with forced row-level security.
+setDefaultTimeout(120_000);
+
+const testState = createTestState({ file: import.meta.path, config: env });
+const testClock = createTestClock();
+let testDb: TestDatabase;
+let ids: TestIds;
+let fixture: { testDb: TestDatabase; ids: TestIds };
+const s3 = startFakeS3();
+
+const DRIVE_ID = "b!engagementLetters";
+const ITEM_ID = "01LETTER";
+const TAGS = {
+  original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
+  edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
+} as const;
+const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
+const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
+
+let graph: FakeGraph;
+let events: AuditEvent[];
+const documents: SafeId<"entity">[] = [];
+
+const recordAuditEvent: AuditRecorder = async (_tx, event) => {
+  events.push(...(Array.isArray(event) ? event : [event]));
+  await Promise.resolve();
+};
+
+const operations = () =>
+  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+
+testState.beforeAll(async () => {
+  fixture = await getRlsFixture();
+  testDb = fixture.testDb;
+  ids = fixture.ids;
+});
+
+/**
+ * A synced document whose current version its file does not hold yet: the
+ * link names no synced version.
+ */
+const seedUnpushedDocument = async (): Promise<SafeId<"entity">> => {
+  graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
+  const imported = (
+    await importSharepointDocument(fixture, {
+      graph,
+      driveId: DRIVE_ID,
+      itemId: ITEM_ID,
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    })
+  ).unwrap();
+  if (imported.status !== "created") {
+    return panic(`Seeding imported nothing: ${JSON.stringify(imported)}`);
+  }
+  documents.push(imported.entityId);
+  await testDb
+    .update(sharepointFileLinks)
+    .set({ syncedVersionId: null })
+    .where(eq(sharepointFileLinks.entityId, imported.entityId));
+  graph.requests.length = 0;
+  return imported.entityId;
+};
+
+/** Member A1 grants file writes and the organization allows them. */
+const grantWrite = async () => {
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointFileWriteEnabled: true })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await testDb
+    .update(sharepointConnections)
+    .set({ scope: `${delegatedReadScopes(["files.read"])} ${WRITE_SCOPE}` })
+    .where(
+      and(
+        eq(sharepointConnections.organizationId, ids.orgA),
+        eq(sharepointConnections.userId, ids.userA1),
+      ),
+    );
+};
+
+const safeDbOf = () =>
+  executeRowsSafeDb(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
+const push = async (
+  entityId: SafeId<"entity">,
+  fetch: typeof globalThis.fetch = graph.fetch,
+) =>
+  await withTestFetch(
+    fetch,
+    async () =>
+      await pushSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof pushSharepointLink.handler>[0]
+        >({
+          workspaceId: ids.wsA1,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          safeDb: safeDbOf(),
+          scopedDb: executeRowsScopedDb(
+            createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+          ),
+          audit: recordAuditEvent,
+          getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
+            await Promise.resolve(
+              workspaceId === ids.wsA1
+                ? { id: workspaceId, status: "active" as const }
+                : null,
+            ),
+          params: { workspaceId: ids.wsA1, entityId },
+        }),
+      ),
+  );
+
+/** The push library call, with the given way of recognising a write. */
+const pushWith = async (
+  entityId: SafeId<"entity">,
+  recognise: RecognisePush,
+) => {
+  const safeDb = safeDbOf();
+  const link =
+    (
+      await safeDb(
+        async (tx) =>
+          await readPushableLink(tx, { workspaceId: ids.wsA1, entityId }),
+      )
+    ).unwrap() ?? panic("The document has no link");
+  const { versionId } = await currentDocumentFile(fixture, entityId);
+  return (
+    await withTestFetch(
+      graph.fetch,
+      async () =>
+        await pushLinkedDocument({
+          accessToken: ACCESS_TOKEN,
+          link,
+          version: { id: versionId, bytes: fakeGraphBytes(TAGS.original.cTag) },
+          writer: {
+            safeDb,
+            organizationId: ids.orgA,
+            workspaceId: ids.wsA1,
+            userId: ids.userA1,
+            recordAuditEvent,
+          },
+          recognise,
+          now: new Date(testClock.now()),
+        }),
+    )
+  ).unwrap();
+};
+
+const refusalOf = (answer: unknown) => {
+  if (!(answer instanceof HttpStatusResponse)) {
+    return panic("The call should have been refused", { answer });
+  }
+  return { status: answer.code, body: answer.response };
+};
+
+const storedLink = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select({
+        status: sharepointFileLinks.status,
+        syncedVersionId: sharepointFileLinks.syncedVersionId,
+        remoteEtag: sharepointFileLinks.remoteEtag,
+        generation: sharepointFileLinks.generation,
+      })
+      .from(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.entityId, entityId))
+  ).at(0) ?? panic("The document has no link");
+
+const attemptsOf = async (entityId: SafeId<"entity">) =>
+  await testDb
+    .select({
+      status: sharepointPushAttempts.status,
+      baseEtag: sharepointPushAttempts.baseEtag,
+      pushedEtag: sharepointPushAttempts.pushedEtag,
+      errorCode: sharepointPushAttempts.errorCode,
+    })
+    .from(sharepointPushAttempts)
+    .innerJoin(
+      sharepointFileLinks,
+      eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
+    )
+    .where(eq(sharepointFileLinks.entityId, entityId));
+
+const uploadSessions = () =>
+  graph.requests.filter(({ kind }) => kind === FAKE_GRAPH_REQUEST.uploadSession)
+    .length;
+
+const sameBytes = (left: Uint8Array, right: Uint8Array) =>
+  left.byteLength === right.byteLength &&
+  left.every((byte, index) => byte === right[index]);
+
+beforeEach(async () => {
+  testState.setConfig("FEATURE_SHAREPOINT", true);
+  testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
+  await testDb
+    .delete(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+  await testDb
+    .delete(sharepointConnections)
+    .where(eq(sharepointConnections.organizationId, ids.orgA));
+  await testDb
+    .delete(entities)
+    .where(inArray(entities.id, documents.splice(0)));
+  await testDb
+    .update(organizationSettings)
+    .set({
+      sharepointConnectionEnabled: true,
+      sharepointFileWriteEnabled: false,
+    })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await connectSharepointMember(fixture, ids.userA1);
+  graph = createFakeGraph();
+  events = [];
+});
+
+afterAll(async () => {
+  await testDb
+    .delete(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+  await testDb
+    .delete(sharepointConnections)
+    .where(eq(sharepointConnections.organizationId, ids.orgA));
+  await testDb.delete(entities).where(inArray(entities.id, documents));
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointFileWriteEnabled: false })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  s3.stop();
+  await releaseRlsFixture();
+});
+
+describe("pushing a document to its file", () => {
+  test("without a write grant it is refused before any Graph call, with the step that allows it", async () => {
+    const entityId = await seedUnpushedDocument();
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.status).toBe(403);
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.writeNotGranted,
+      hint: expect.any(String),
+    });
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
+  });
+
+  test("writes the current version once and records it; a second push writes nothing", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+
+    expect(await push(entityId)).toMatchObject({
+      result: "pushed",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+    expect(await push(entityId)).toMatchObject({ result: "in_sync" });
+
+    const item = graph.item(DRIVE_ID, ITEM_ID);
+    expect(sameBytes(item.bytes, fakeGraphBytes(TAGS.original.cTag))).toBe(
+      true,
+    );
+    expect(uploadSessions()).toBe(1);
+    expect(
+      graph.requests.find(
+        ({ kind }) => kind === FAKE_GRAPH_REQUEST.uploadSession,
+      ),
+    ).toMatchObject({ ifMatch: TAGS.original.eTag });
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: versionId,
+      remoteEtag: item.eTag,
+    });
+    expect(await attemptsOf(entityId)).toEqual([
+      {
+        status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+        baseEtag: TAGS.original.eTag,
+        pushedEtag: item.eTag,
+        errorCode: null,
+      },
+    ]);
+    expect(operations()).toContain("sharepoint_file_pushed");
+  });
+
+  test("a file changed in SharePoint is never overwritten; the link keeps its status", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.status).toBe(409);
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(TAGS.edited.eTag);
+    expect(graph.writes()).toBe(0);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: before.syncedVersionId,
+    });
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
+    ]);
+  });
+
+  test("a locked file refuses the push; once it is closed the push writes it", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.status).toBe(409);
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.inSync,
+    );
+
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    expect(await push(entityId)).toMatchObject({
+      result: "pushed",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+  });
+
+  test("a full library refuses the write and leaves the link as it was", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 507 });
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.quotaExceeded,
+    });
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: before.syncedVersionId,
+    });
+  });
+
+  test("two pushes at once write the file once", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+
+    const answers = await Promise.all([push(entityId), push(entityId)]);
+
+    expect(uploadSessions()).toBe(1);
+    expect(
+      answers.filter(
+        (answer) => "result" in answer && answer.result === "pushed",
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("a push whose link moved meanwhile does not mark its version synced", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    // Another write moves the link while the bytes are on their way.
+    const racing: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname.endsWith("/createUploadSession")) {
+          await testDb
+            .update(sharepointFileLinks)
+            .set({ generation: sql`${sharepointFileLinks.generation} + 1` })
+            .where(eq(sharepointFileLinks.entityId, entityId));
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    expect(await push(entityId, racing)).toMatchObject({
+      result: "superseded",
+    });
+    expect((await storedLink(entityId)).syncedVersionId).toBeNull();
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
+    ]);
+  });
+});
+
+describe("a write whose answer never came", () => {
+  test("a lost commit answer is not claimed as the write until a rule recognises it", async () => {
+    const entityId = await seedUnpushedDocument();
+    graph.failFragments({ type: "lose_answer" });
+
+    const outcome = await pushWith(entityId, recognisePushConservatively);
+
+    expect(graph.writes()).toBe(1);
+    expect(outcome).toMatchObject({ type: "refused" });
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
+    ]);
+  });
+
+  test("a lost commit answer recognised as the write settles the link on the file's tags", async () => {
+    const entityId = await seedUnpushedDocument();
+    graph.failFragments({ type: "lose_answer" });
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+
+    const outcome = await pushWith(entityId, () => PUSH_ORIGIN.ours);
+
+    expect(outcome).toEqual({ type: "pushed" });
+    expect(graph.writes()).toBe(1);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: versionId,
+      remoteEtag: graph.item(DRIVE_ID, ITEM_ID).eTag,
+    });
+  });
+
+  /**
+   * A started attempt for the current version, conditioned on the original
+   * tags, last touched at `updatedAt`.
+   */
+  const seedStartedAttempt = async (
+    entityId: SafeId<"entity">,
+    updatedAt: Date,
+  ) => {
+    const link =
+      (
+        await testDb
+          .select({ id: sharepointFileLinks.id })
+          .from(sharepointFileLinks)
+          .where(eq(sharepointFileLinks.entityId, entityId))
+      ).at(0) ?? panic("The document has no link");
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb.insert(sharepointPushAttempts).values({
+      id: createSafeId<"sharepointPushAttempt">(),
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      linkId: link.id,
+      entityVersionId: versionId,
+      baseEtag: TAGS.original.eTag,
+      actorUserId: ids.userA1,
+      updatedAt,
+    });
+  };
+  const anHourAgo = () => new Date(testClock.now() - 60 * 60_000);
+
+  test("after a crash before the upload, the next push writes the file", async () => {
+    const entityId = await seedUnpushedDocument();
+    await seedStartedAttempt(entityId, anHourAgo());
+
+    const outcome = await pushWith(entityId, recognisePushConservatively);
+
+    expect(outcome).toEqual({ type: "pushed" });
+    expect(graph.writes()).toBe(1);
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
+    ]);
+  });
+
+  test("after a crash past the upload, a recognised write converges without writing again", async () => {
+    const entityId = await seedUnpushedDocument();
+    await seedStartedAttempt(entityId, anHourAgo());
+    // The crashed attempt's bytes landed: the file moved on from its base.
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+
+    const outcome = await pushWith(entityId, () => PUSH_ORIGIN.ours);
+
+    expect(outcome).toEqual({ type: "in_sync" });
+    expect(uploadSessions()).toBe(0);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: versionId,
+      remoteEtag: TAGS.edited.eTag,
+    });
+  });
+
+  test("a push while another is still uploading writes nothing", async () => {
+    const entityId = await seedUnpushedDocument();
+    await seedStartedAttempt(entityId, new Date(testClock.now()));
+
+    const outcome = await pushWith(entityId, () => PUSH_ORIGIN.ours);
+
+    expect(outcome).toEqual({ type: "superseded" });
+    expect(graph.requests).toEqual([]);
+  });
+});
