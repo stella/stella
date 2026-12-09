@@ -69,7 +69,7 @@ jobs:
   measure:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 51
     permissions:
       contents: read
       packages: read
@@ -96,9 +96,10 @@ jobs:
           NPM_TOKEN: ""
 
       # The same stack, build artifact, seed and browser as the pull-request
-      # route smoke.
+      # route smoke. Its nested browser check makes the job's first browser
+      # image pull.
       - name: Setup production browser stack
-        timeout-minutes: 12
+        timeout-minutes: 18
         id: stack
         uses: ./.github/actions/setup-production-e2e
         with:

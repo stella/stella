@@ -5171,7 +5171,7 @@ jobs:
       matrix:
         mode: [network-baseline-1, network-baseline-2, phone-layouts]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 26
     permissions:
       contents: read
       packages: read
@@ -5192,8 +5192,9 @@ jobs:
       - *ci_install_frozen_no_scripts
 
       # The recorder uses this exact setup, build artifact, seed and browser.
+      # Its nested browser check makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 12
+        timeout-minutes: 18
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5317,11 +5318,11 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: 24m setup (incl. 1m budget resolution and the 12m production
-    # stack, whose image pulls retry within their budget) + 21m tests + 4m uploads
-    # + 2m cancellation/post hooks. Playwright uses measured p95/max plus the
-    # task registry margin.
-    timeout-minutes: 51
+    # Longest leg: 30m setup (incl. 1m budget resolution and the 18m production
+    # stack, whose service, browser and artifact pulls retry within their
+    # budget) + 21m tests + 4m uploads + 2m cancellation/post hooks. Playwright
+    # uses measured p95/max plus the task registry margin.
+    timeout-minutes: 57
     permissions:
       contents: read
       packages: read
@@ -5380,9 +5381,10 @@ jobs:
       # The recorder uses this exact setup, build artifact, seed and browser.
       # Setup measures 106 to 135 s; one cold service-image pull alone can
       # take over two minutes, so the deadline leaves room for that while
-      # still stopping a stack that never comes up.
+      # still stopping a stack that never comes up. Its nested browser check
+      # makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 12
+        timeout-minutes: 18
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:

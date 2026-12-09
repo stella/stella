@@ -906,6 +906,27 @@ const dockerfileArgument = (
     : path.posix.normalize(argument);
 };
 
+/** The browser image helper, whose pull a job makes once. */
+const BROWSER_IMAGE_KIND = "run-in-image.sh";
+
+const isBrowserImageUse = ({ kind }: { kind: string }): boolean =>
+  kind === BROWSER_IMAGE_KIND;
+
+/**
+ * The budgeted calls a step pays for. The job's first browser image call
+ * pulls it; later ones, in the same step or after it, find it in the local
+ * store.
+ */
+const payableUses = <Use extends { kind: string }>(
+  budgeted: readonly Use[],
+  browserImagePulled: boolean,
+): readonly Use[] => {
+  const first = browserImagePulled ? -1 : budgeted.findIndex(isBrowserImageUse);
+  return budgeted.filter(
+    (use, index) => !isBrowserImageUse(use) || index === first,
+  );
+};
+
 const scriptCall = (script: string): RegExp =>
   new RegExp(
     String.raw`${escaped(path.posix.basename(script))}(?=["'\s]|$)`,
@@ -948,11 +969,11 @@ export const BUDGETED_CALLS: readonly BudgetedCall[] = [
     reason: "its pull runs only outside CI; CI steps prepare the images first",
   },
   {
-    // Only --prepare is budgeted: later calls in the job find the image it
-    // pulled in the local store, and a step that runs the browser image
-    // without a prepare step before it pulls under its own test timeout.
-    kind: "run-in-image.sh --prepare",
-    pattern: /run-in-image\.sh["']?\s+--prepare(?![\w-])/u,
+    // Every call pulls the browser image (`--offline` only cuts the network
+    // after the pull), but only the first in a job pays for it: later calls
+    // find the image in the local store (`networkViolations`).
+    kind: BROWSER_IMAGE_KIND,
+    pattern: /run-in-image\.sh(?=["'\s]|$)/u,
     script: ".github/actions/setup-playwright/run-in-image.sh",
     derived: true,
   },
@@ -1156,6 +1177,7 @@ export const networkViolations = (
       if (!record(rawJob) || rawJob["steps"] === undefined) {
         continue;
       }
+      let browserImagePulled = false;
       for (const [index, step] of flattenWorkflowSteps(
         rawJob["steps"],
       ).entries()) {
@@ -1203,7 +1225,9 @@ export const networkViolations = (
           fetches.push(...summary.fetches);
           budgeted.push(...summary.budgeted);
         }
-        const message = budgetMessage(budgeted, step, rawJob);
+        const counted = payableUses(budgeted, browserImagePulled);
+        browserImagePulled ||= budgeted.some(isBrowserImageUse);
+        const message = budgetMessage(counted, step, rawJob);
         if (message !== undefined) {
           add({
             id: violationId(file, job, name, "budget"),

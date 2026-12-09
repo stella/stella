@@ -852,7 +852,7 @@ jobs:
       expect(report.errors).toHaveLength(count);
       for (const error of report.errors) {
         expect(error).toStartWith(
-          `${WORKFLOW}: build: Pull browser image: run-in-image.sh --prepare`,
+          `${WORKFLOW}: build: Pull browser image: run-in-image.sh (${WORKFLOW})`,
         );
         expect(error).toContain(
           `up to ${String(Math.round(browserImage / 1000))} s`,
@@ -890,6 +890,51 @@ runs:
     expect(report.errors).toEqual([
       `${WORKFLOW}: build: Setup stack: pinned image work (--pull-compose) (.github/actions/stack/action.yml), run artifact download (.github/actions/stack/action.yml) retries for up to ${String(Math.round(budget / 1000))} s; declare a numeric timeout-minutes of at least ${String(minutes(budget))} (the retries plus a minute of its own work) so a retry is never cut short`,
     ]);
+  });
+
+  test("the job's first browser image call pulls it, even nested and offline", () => {
+    const files = {
+      [RUN_IN_IMAGE]: runInImage,
+      ".github/actions/browsers/action.yml": `name: Browsers
+runs:
+  using: composite
+  steps:
+    - name: Verify
+      shell: bash
+      run: |
+        bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --offline \\
+          bash verify.sh
+`,
+    };
+    const steps = (first: string, second: string) => `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: First
+        timeout-minutes: ${first}
+        uses: ./.github/actions/browsers
+      - name: Second
+        timeout-minutes: ${second}
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+`;
+
+    expect(
+      check({
+        ...files,
+        [WORKFLOW]: steps(String(minutes(browserImage) - 1), "1"),
+      }).errors,
+    ).toEqual([
+      expect.stringContaining(
+        `${WORKFLOW}: build: First: run-in-image.sh (.github/actions/browsers/action.yml)`,
+      ),
+    ]);
+    // A later call finds the image the first one pulled.
+    expect(
+      check({ ...files, [WORKFLOW]: steps(String(minutes(browserImage)), "1") })
+        .errors,
+    ).toEqual([]);
   });
 
   test("a step deadline never extends a shorter job deadline", () => {
