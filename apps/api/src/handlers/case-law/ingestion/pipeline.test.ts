@@ -15,6 +15,11 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  storedDecisionInstanceOf,
+} from "@stll/api-contract/decision-instance";
 import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -259,6 +264,52 @@ describe("publisher document role persistence", () => {
         ...splitStoredDecisionTextMetadata(stored.metadata),
       }).unwrap(),
     ).toEqual(stored);
+  });
+});
+
+describe("publisher decision instance persistence", () => {
+  test.each(Object.values(DECISION_INSTANCE))(
+    "projects the typed %s instance over adapter metadata and converges",
+    (instance) => {
+      const input = {
+        ...baseResult(EMPTY_AST),
+        instance,
+        metadata: {
+          [DECISION_INSTANCE_METADATA_KEY]: "untrusted",
+          instance: ["publisher code list entry"],
+        },
+      };
+      const stored = sanitizeResult(input).unwrap();
+      expect(stored.metadata[DECISION_INSTANCE_METADATA_KEY] === instance).toBe(
+        true,
+      );
+      expect(storedDecisionInstanceOf(stored.metadata)).toBe(instance);
+      expect(stored.instance).toBe(instance);
+      expect(JSON.stringify(stored.metadata["instance"])).toBe(
+        JSON.stringify(["publisher code list entry"]),
+      );
+      expect(input.metadata[DECISION_INSTANCE_METADATA_KEY]).toBe("untrusted");
+      expect(
+        sanitizeResult({
+          ...stored,
+          ...splitStoredDecisionTextMetadata(stored.metadata),
+        }).unwrap(),
+      ).toEqual(stored);
+    },
+  );
+
+  test("omission is unstated even when raw metadata claims an instance", () => {
+    const stored = sanitizeResult({
+      ...baseResult(EMPTY_AST),
+      metadata: {
+        [DECISION_INSTANCE_METADATA_KEY]: DECISION_INSTANCE.SECOND,
+      },
+    }).unwrap();
+    expect(stored.instance).toBeUndefined();
+    expect(Object.hasOwn(stored.metadata, DECISION_INSTANCE_METADATA_KEY)).toBe(
+      false,
+    );
+    expect(storedDecisionInstanceOf(stored.metadata)).toBeNull();
   });
 });
 

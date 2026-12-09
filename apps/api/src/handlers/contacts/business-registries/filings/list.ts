@@ -1,14 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { businessRegistryQuerySchema } from "@stll/api-contract/domain-schemas";
+import { counterpartyIdentifierSchema } from "@stll/api-contract/domain-schemas";
 import {
   arrayFromQuery,
   numberFromString,
 } from "@stll/api-contract/http-input";
 import {
-  isSbirkaFilingId,
   normalizeIco,
+  SBIRKA_FILING_ID_PATTERN,
   validateIco,
 } from "@stll/business-registries/sbirka";
 
@@ -30,12 +30,15 @@ import { LIMITS } from "@/api/lib/limits";
 const filingIdSchema = v.pipe(
   v.string(),
   v.maxLength(LIMITS.mcpRegistryFilingIdMaxChars),
-  v.check(isSbirkaFilingId, "Use a filing id from the company's filing list."),
+  v.regex(
+    SBIRKA_FILING_ID_PATTERN,
+    "Use a filing id from the company's filing list.",
+  ),
 );
 
 const querySchema = v.strictObject({
   query: v.pipe(
-    businessRegistryQuerySchema,
+    counterpartyIdentifierSchema,
     v.description("Czech company number (IČO), including any leading zero."),
     v.transform(normalizeIco),
     v.check(validateIco, "Enter a valid Czech IČO."),
@@ -44,6 +47,7 @@ const querySchema = v.strictObject({
     v.pipe(
       v.string(),
       v.maxLength(LIMITS.mcpRegistryFilingTypeMaxChars),
+      v.maxBytes(LIMITS.mcpRegistryFilingTypeMaxChars),
       v.description(
         "Filter by a Czech filing type label or part of one, for example účetní závěrka.",
       ),

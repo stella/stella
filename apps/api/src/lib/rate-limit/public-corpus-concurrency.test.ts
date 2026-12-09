@@ -26,14 +26,14 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const corpusState = testState.forConfig(envPublicCorpus);
 
 const searchPaths = [
-  { method: "GET", path: "/v1/law/statutes/search" },
+  { method: "POST", path: "/v1/law/statutes/search" },
   { method: "POST", path: "/v1/case/decisions/search" },
 ] as const;
 const aggregatePaths = [
   { method: "GET", path: "/v1/law/statutes/facets" },
   { method: "GET", path: "/v1/case/decisions/facets" },
   { method: "GET", path: "/v1/case/provisions/citation-counts" },
-  { method: "GET", path: "/v1/case/provisions/citing-decisions" },
+  { method: "POST", path: "/v1/case/provisions/citing-decisions" },
   { method: "POST", path: "/v1/law/statutes/resolve" },
 ] as const;
 
@@ -169,13 +169,14 @@ const createCapacityApp = (before: readonly Middleware[] = []) => {
   const server = serveCapacity(
     middleware,
     {
-      "/v1/law/statutes/search": { GET: working },
+      "/v1/law/statutes/search": { POST: working },
       "/v1/case/decisions": { GET: answering("browse") },
       "/v1/case/decisions/search": { POST: working },
+      "/v1/case/decisions/filter-validation": { GET: working },
       "/v1/law/statutes/facets": { GET: working },
       "/v1/case/decisions/facets": { GET: working },
       "/v1/case/provisions/citation-counts": { GET: working },
-      "/v1/case/provisions/citing-decisions": { GET: working },
+      "/v1/case/provisions/citing-decisions": { POST: working },
       "/v1/law/statutes/resolve": { POST: working },
       "/v1/case/sitemap/shards": { GET: working },
       "/v1/case/sitemap/decisions/shard": { GET: working },
@@ -374,7 +375,10 @@ describe("public corpus active request capacity", () => {
         expect(pending).toHaveLength(capacity);
         if (routeClass === "search") {
           const head = await server.fetch(
-            probeRequest({ method: "HEAD", path: "/v1/law/statutes/search/" }),
+            probeRequest({
+              method: "HEAD",
+              path: "/v1/case/decisions/filter-validation/",
+            }),
           );
           expect(head.status).toBe(503);
           expect(head.headers.get("retry-after")).toBe("1");

@@ -9,7 +9,8 @@ import { usCourtDirectoryRankRows } from "@/api/lib/case-law/court-ranks";
 import {
   courtTierSqlFromMap,
   courtWeightFromMap,
-  decisionCourtWeight,
+  decisionCourtTier,
+  NO_DECISION_INSTANCE_SQL,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import {
@@ -220,7 +221,7 @@ test("the Postgres blend equals the TypeScript blend for the same decision", asy
   const usaTiers: number[] = [];
   for (const fixture of BLEND_FIXTURES) {
     const { authority, country, court, courtId, lexical } = fixture;
-    const { tier } = decisionCourtWeight(map, { court, country, courtId });
+    const { tier } = decisionCourtTier(map, { court, country, courtId });
     if (country === "USA") {
       usaTiers.push(tier);
     }
@@ -261,6 +262,7 @@ test("Postgres resolves an overlapping court to the tier the lookup does", async
         {
           country: "XBB",
           pattern: /shared court/iu,
+          instance: null,
           tier: 2,
           tierLabel: "regional",
           weight: 4,
@@ -273,6 +275,7 @@ test("Postgres resolves an overlapping court to the tier the lookup does", async
         {
           country: "XAA",
           pattern: /shared court/iu,
+          instance: null,
           tier: 4,
           tierLabel: "constitutional",
           weight: 10,
@@ -296,7 +299,11 @@ test("Postgres resolves an overlapping court to the tier the lookup does", async
     );
 
   expect(Number(row?.v)).toBe(
-    courtWeightFromMap(overlapping, "Shared Court", "XZZ").tier,
+    courtWeightFromMap(overlapping, {
+      court: "Shared Court",
+      country: "XZZ",
+      instance: null,
+    }).tier,
   );
   // The higher rank wins in both, though the map holds the lower one first.
   expect(Number(row?.v)).toBe(4);
@@ -319,6 +326,7 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
     countryColumn: "d.country",
     courtColumn: "d.court",
     courtIdColumn: "d.court_id",
+    instanceColumn: NO_DECISION_INSTANCE_SQL,
     entries: [],
   });
 
@@ -339,10 +347,15 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
 
   // The same default the TypeScript lookup falls back to for a court no row
   // ranks, which is every court while the registry is empty.
+  const constitutional = {
+    court: "Ústavní soud",
+    country: "CZE",
+    instance: null,
+  };
   expect(Number(row?.tier)).toBe(
-    courtWeightFromMap(empty, "Ústavní soud", "CZE").tier,
+    courtWeightFromMap(empty, constitutional).tier,
   );
-  expect(Number(row?.weight)).toBe(courtWeight("Ústavní soud", empty));
+  expect(Number(row?.weight)).toBe(courtWeight(constitutional, empty));
   expect(Number(row?.blended)).toBeCloseTo(
     0.5 + DEFAULT_AUTHORITY_WEIGHT * saturateAuthority(2),
     12,
@@ -350,7 +363,7 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
   // Not vacuous: the seeded registry ranks this court above that default, so
   // the assertions above cannot pass on a registry that ranked it after all.
   expect(
-    courtWeightFromMap(courtWeightMapFromSeed(), "Ústavní soud", "CZE").tier,
+    courtWeightFromMap(courtWeightMapFromSeed(), constitutional).tier,
   ).toBeGreaterThan(Number(row?.tier));
 });
 

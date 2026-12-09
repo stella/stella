@@ -1,9 +1,12 @@
 import { panic } from "better-result";
+import type { SQL } from "drizzle-orm";
 
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 
+import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import type { CorpusPackBatchOutcome } from "@/api/lib/legal-search/corpus-pack-batch";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -78,6 +81,32 @@ export type DerivedOutputVersions = {
   reviewExtractionVersion: number | null;
 };
 
+type StoredRederivationTransaction = CitationGraphTransaction<Transaction>;
+
+/**
+ * A row's citations and reviews derived again from its stored document,
+ * planned before the write that moves its observation. That write applies
+ * it, in its own transaction, only while the row still holds the document
+ * it was planned from and its derivations are still behind.
+ */
+export type StoredRederivation = {
+  /**
+   * Whether the row is still the version the plan read its document from,
+   * asked of the row the observation's update returns.
+   */
+  asPlanned: SQL<boolean>;
+  /** Whether the row's derivations are behind what a complete write derives. */
+  behind: (versions: DerivedOutputVersions) => boolean;
+  /**
+   * Write the planned derivations under the citation-graph lock the
+   * transaction holds, and answer the versions the row then holds.
+   */
+  write: (
+    tx: StoredRederivationTransaction,
+    options: { observedAt: Date },
+  ) => Promise<DerivedOutputVersions>;
+};
+
 export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
@@ -91,10 +120,15 @@ export type ProcessResult =
       /** Whether the observation write changed the row's metadata. */
       changed: boolean;
       /**
-       * The derivations the row held as the write moved its observation,
-       * read from the write itself: that write derives neither.
+       * The derivations the row holds once the write moved its observation,
+       * read from the write itself.
        */
       derived: DerivedOutputVersions;
+      /**
+       * Whether the write derived them again from the row's stored document
+       * (a replay's stored re-derivation). Otherwise it derived neither.
+       */
+      rederived: boolean;
       searchVectorFailed: boolean;
     }
   | {

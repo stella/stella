@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 import { CONTACT_TYPES } from "@stll/api-contract/workspace-contacts";
 import type { ContactType } from "@stll/api-contract/workspace-contacts";
 
@@ -39,7 +40,7 @@ export const searchContacts = async ({
   readonly query: string;
   readonly source: AccessTokenSource;
 }): Promise<Result<ContactChoice[], ApiError>> => {
-  const needle = query.trim();
+  const needle = clampSearchQueryParam(query.trim());
   if (needle === "") {
     return Result.ok([]);
   }

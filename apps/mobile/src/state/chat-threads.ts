@@ -11,6 +11,7 @@ import type {
   ChatThreadPinState,
   ChatThreadReadState,
 } from "@stll/api-contract/chat-thread-state";
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -137,7 +138,7 @@ export const threadsQuery = ({
   readonly pinState: ChatThreadPinState | undefined;
   readonly search?: string | undefined;
 }): string => {
-  const text = search?.trim() ?? "";
+  const text = clampSearchQueryParam(search?.trim() ?? "");
   const params = [
     ...(pinState === undefined ? [] : [`pinState=${pinState}`]),
     ...(text === "" ? [] : [`search=${encodeURIComponent(text)}`]),

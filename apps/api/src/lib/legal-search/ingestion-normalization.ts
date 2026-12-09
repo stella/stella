@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 
 import { storedDecisionDocketOf } from "@stll/api-contract/decision-docket-grammar";
 import { DECISION_DOCUMENT_ROLE_METADATA_KEY } from "@stll/api-contract/decision-document-role";
+import { DECISION_INSTANCE_METADATA_KEY } from "@stll/api-contract/decision-instance";
 import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   EMPTY_AST,
@@ -305,6 +306,16 @@ const isPreparedDocumentAst = (
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
 
 /**
+ * Metadata keys only the pipeline writes, from the typed result: whatever an
+ * adapter's own metadata holds under them is dropped first.
+ */
+const PIPELINE_OWNED_METADATA_KEYS: ReadonlySet<string> = new Set([
+  PARTIAL_OBSERVATION_KEY,
+  DECISION_DOCUMENT_ROLE_METADATA_KEY,
+  DECISION_INSTANCE_METADATA_KEY,
+]);
+
+/**
  * Sanitize text fields before DB insertion. Postgres rejects null bytes in
  * text columns. Keeping this at the ingestion boundary means adapters and
  * backfill jobs produce the same canonical representation.
@@ -424,15 +435,16 @@ export const sanitizeResult = (
   const metadata = storeDecisionIdentifiersInMetadata(
     Object.fromEntries(
       Object.entries(sanitizeMetadata(storedMetadata)).filter(
-        ([key]) =>
-          key !== PARTIAL_OBSERVATION_KEY &&
-          key !== DECISION_DOCUMENT_ROLE_METADATA_KEY,
+        ([key]) => !PIPELINE_OWNED_METADATA_KEYS.has(key),
       ),
     ),
     identifiers,
   );
   if (result.documentRole !== undefined) {
     metadata[DECISION_DOCUMENT_ROLE_METADATA_KEY] = result.documentRole;
+  }
+  if (result.instance !== undefined) {
+    metadata[DECISION_INSTANCE_METADATA_KEY] = result.instance;
   }
   // Adapter metadata describes the publisher. Keep ingestion quality in a
   // reserved pipeline-owned marker so every court gets the same partial-row

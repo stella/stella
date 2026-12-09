@@ -106,6 +106,7 @@
         "@stll/conditions": "workspace:*",
         "@stll/country-codes": "workspace:*",
         "@stll/db-load-gate": "workspace:*",
+        "@stll/deadlines": "workspace:*",
         "@stll/decision-reader": "workspace:*",
         "@stll/docx-authoring": "workspace:*",
         "@stll/docx-core": "catalog:",
