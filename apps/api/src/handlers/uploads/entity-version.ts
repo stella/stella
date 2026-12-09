@@ -48,7 +48,10 @@ import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
@@ -384,13 +387,17 @@ export const finalizeEntityVersion = async function* ({
     const finalizedResult =
       finalized ??
       panic("Entity version write completed without finalize result");
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(handlerErrorContext("entityVersion.flushSearch")),
-        ),
-      "entity-version.flush-entity-search-repairs",
-    );
+    flushSearchAfterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("entityVersion.flushSearch"),
+            ),
+          ),
+        "entity-version.flush-entity-search-repairs",
+      );
+    });
     const afterPromote = () => {
       startVersionFollowUpWork({
         encrypted: encryption.encrypted,

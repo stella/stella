@@ -38,7 +38,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   agendaFieldsBodySchema,
@@ -545,6 +548,8 @@ export const createTaskEntityHandler = async function* ({
   if (props.tx === undefined) {
     afterCommit(() => {
       fileNotifications(txResult.notifications);
+    });
+    flushSearchAfterCommit(() => {
       detached(
         async () =>
           flushEntitySearchRepairs([txResult.entityId]).catch(

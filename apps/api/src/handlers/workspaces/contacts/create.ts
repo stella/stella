@@ -20,7 +20,10 @@ import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -211,19 +214,21 @@ export const createWorkspaceContactHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      dependencies
-        .flushWorkspaceSearchRepairs([workspaceId])
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createWorkspaceContactHandler.dependencies_flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushWorkspaceSearchRepairs([workspaceId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "createWorkspaceContactHandler.dependencies_flushWorkspaceSearchRepairs",
+              ),
             ),
           ),
-        ),
-    "contacts-create.flush-workspace-search-repairs",
-  );
+      "contacts-create.flush-workspace-search-repairs",
+    );
+  });
 
   const created = txResult.value.created;
   if (!created) {

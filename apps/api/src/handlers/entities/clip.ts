@@ -17,7 +17,10 @@ import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-ver
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 const clipBodySchema = v.object({
@@ -174,15 +177,17 @@ export default createSafeHandler(
       );
     }
 
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(
-            handlerErrorContext("clip.flushEntitySearchRepairs"),
+    flushSearchAfterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("clip.flushEntitySearchRepairs"),
+            ),
           ),
-        ),
-      "entities-clip.flush-entity-search-repairs",
-    );
+        "entities-clip.flush-entity-search-repairs",
+      );
+    });
 
     return Result.ok({ entityId });
   },

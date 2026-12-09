@@ -13,7 +13,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -112,17 +115,19 @@ export const deleteWorkspaceContactHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      flushWorkspaceSearchRepairs([workspaceId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "deleteWorkspaceContactHandler.flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushWorkspaceSearchRepairs([workspaceId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "deleteWorkspaceContactHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "contacts-delete.flush-workspace-search-repairs",
-  );
+      "contacts-delete.flush-workspace-search-repairs",
+    );
+  });
 
   return Result.ok({ id: deleted.id });
 };

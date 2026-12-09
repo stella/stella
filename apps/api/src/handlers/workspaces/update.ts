@@ -50,7 +50,10 @@ import {
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { pickDefined } from "@/api/lib/pick-defined";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -355,17 +358,19 @@ export type UpdateWorkspaceHandlerProps = {
 
 /** Repairs the matter's search projection after the response, off the request. */
 const flushUpdatedWorkspaceSearch = (workspaceId: SafeId<"workspace">) => {
-  detached(
-    async () =>
-      flushWorkspaceSearchRepairs([workspaceId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushWorkspaceSearchRepairs([workspaceId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "updateWorkspaceHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "workspaces-update.flush-workspace-search-repairs",
-  );
+      "workspaces-update.flush-workspace-search-repairs",
+    );
+  });
 };
 
 type HeldClientOptions = {

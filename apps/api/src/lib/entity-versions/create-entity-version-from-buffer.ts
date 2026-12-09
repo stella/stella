@@ -53,7 +53,10 @@ import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -457,17 +460,19 @@ export const createEntityVersionFromBuffer = async ({
         }),
     "create-entity-version-from-buffer.process-extraction",
   );
-  detached(
-    async () =>
-      dependencies
-        .flushEntitySearchRepairs([entityId])
-        .catch(
-          createErrorCapture(
-            handlerErrorContext("entityVersionBuffer.flushSearch"),
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushEntitySearchRepairs([entityId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext("entityVersionBuffer.flushSearch"),
+            ),
           ),
-        ),
-    "create-entity-version-from-buffer.flush-entity-search-repairs",
-  );
+      "create-entity-version-from-buffer.flush-entity-search-repairs",
+    );
+  });
   detached(
     async () =>
       dependencies

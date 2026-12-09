@@ -20,7 +20,10 @@ import { validateParentId } from "@/api/lib/entities/validate-parent-id";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
@@ -154,15 +157,19 @@ export const createEntitiesHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      flushEntitySearchRepairs([txResult.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext("createEntitiesHandler.flushEntitySearchRepairs"),
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushEntitySearchRepairs([txResult.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "createEntitiesHandler.flushEntitySearchRepairs",
+            ),
+          ),
         ),
-      ),
-    "entities-create.flush-entity-search-repairs",
-  );
+      "entities-create.flush-entity-search-repairs",
+    );
+  });
 
   return Result.ok({ entityId: txResult.entityId });
 };

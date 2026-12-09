@@ -15,7 +15,10 @@ import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -42,7 +45,7 @@ export const deleteContactHandler = async function* ({
   organizationId,
   contactId,
   recordAuditEvent,
-  flushWorkspaceSearchRepairs: flushRepairs,
+  flushWorkspaceSearchRepairs: flushDeletedContactSearchRepairs,
 }: DeleteContactHandlerProps) {
   const txResult = await safeDb(async (tx) => {
     const hold = await requireNoHold({
@@ -167,17 +170,19 @@ export const deleteContactHandler = async function* ({
   }
 
   const flushedWorkspaceIds = txResult.value.affectedWorkspaceIds;
-  detached(
-    async () =>
-      flushRepairs(flushedWorkspaceIds).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "deleteContactHandler.flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushDeletedContactSearchRepairs(flushedWorkspaceIds).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "deleteContactHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "contacts-delete.flush-workspace-search-repairs",
-  );
+      "contacts-delete.flush-workspace-search-repairs",
+    );
+  });
 
   announceContactSetChanged(organizationId);
   return Result.ok({});

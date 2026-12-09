@@ -39,7 +39,10 @@ import {
 } from "@/api/lib/matter-reference";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { buildDefaultViewRows } from "@/api/lib/views";
 import { parseViewLayoutSafe } from "@/api/lib/views-schema";
@@ -111,17 +114,19 @@ export type CreateWorkspaceHandlerProps = {
 const flushCreatedWorkspaceSearch = (
   workspaceId: Parameters<typeof flushWorkspaceSearchRepairs>[0][number],
 ) => {
-  detached(
-    async () =>
-      flushWorkspaceSearchRepairs([workspaceId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "createWorkspaceHandler.flushWorkspaceSearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushWorkspaceSearchRepairs([workspaceId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "createWorkspaceHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "workspaces-create.flush-workspace-search-repairs",
-  );
+      "workspaces-create.flush-workspace-search-repairs",
+    );
+  });
 };
 
 // Shared matter-creation logic reused by the HTTP handler and the

@@ -34,7 +34,10 @@ import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   checkEntityCreateCapacityForInsert,
@@ -697,15 +700,17 @@ const entityCreateTree = createSafeHandler(
       );
     }
 
-    detached(
-      async () =>
-        flushEntitySearchRepairs(writeResult.indexedDirectoryIds).catch(
-          createErrorCapture(
-            handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
+    flushSearchAfterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs(writeResult.indexedDirectoryIds).catch(
+            createErrorCapture(
+              handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
+            ),
           ),
-        ),
-      "entity-create-tree.flush-entity-search-repairs",
-    );
+        "entity-create-tree.flush-entity-search-repairs",
+      );
+    });
 
     return Result.ok({
       directories: writeResult.directories,

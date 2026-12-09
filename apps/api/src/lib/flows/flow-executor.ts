@@ -98,7 +98,10 @@ import { readWorkspaceOrganizationTimeZone } from "@/api/lib/organization-time-z
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { brandPersistedFlowRunId } from "@/api/lib/safe-id-boundaries";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
@@ -1240,15 +1243,17 @@ const pauseAtReviewGate = async ({
   }
   broadcastUpdate(workspaceId, payload);
   pingNotificationRecipients(pings);
-  detached(
-    async () =>
-      flushSearchRepairs([task.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext("pauseAtReviewGate.flushSearchRepairs"),
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushSearchRepairs([task.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext("pauseAtReviewGate.flushSearchRepairs"),
+          ),
         ),
-      ),
-    "flow-executor.flush-search-repairs",
-  );
+      "flow-executor.flush-search-repairs",
+    );
+  });
 };
 
 const readRunProgress = async (
