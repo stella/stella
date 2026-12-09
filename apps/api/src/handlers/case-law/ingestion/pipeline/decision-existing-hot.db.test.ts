@@ -66,11 +66,13 @@ test("recording the outcome a row already holds is a heap-only update", async ()
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ adapterKey: "hot", id: sourceId, name: "hot" }));
-  // Large enough that Postgres stores it out of line (TOAST).
-  const filler = Array.from(
-    { length: 4000 },
-    (_, index) => `${index}-${Math.random().toString(36)}`,
-  ).join(" ");
+  // Large and incompressible enough that Postgres stores it out of line
+  // (TOAST); a fixed linear congruential sequence keeps it reproducible.
+  let state = 1;
+  const filler = Array.from({ length: 4000 }, (_, index) => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return `${index}-${state.toString(36)}`;
+  }).join(" ");
   await db.insert(caseLawDecisions).values({
     id: decisionId,
     sourceId,
@@ -122,6 +124,8 @@ test("recording the outcome a row already holds is a heap-only update", async ()
 
   // A different outcome is a real change, and it is stored.
   const next = { kind: "unavailable", cycles: 4 };
-  expect((await advance(next, 3n)).updated).toBe(1);
+  // Not heap-only: shows the indexes really read the rebuilt value, so the
+  // heap-only update above is the guard's doing.
+  expect(await advance(next, 3n)).toEqual({ updated: 1, hot: 0 });
   expect(await stored()).toEqual(next);
 });

@@ -1090,6 +1090,26 @@ test.each([
     "a bare column of the UPDATE target",
     "sql`UPDATE case_law_decisions AS d SET metadata = jsonb_set(COALESCE(d.metadata, '{}'::jsonb), '{court}', to_jsonb(${court}::text)) WHERE d.id = ${id}`",
   ],
+  [
+    "a coalesced column concatenated with jsonb",
+    "sql`coalesce(${caseLawDecisions.metadata}, '{}'::jsonb) || jsonb_build_object('k', ${value})`",
+  ],
+  [
+    "an interpolated UPDATE target",
+    "sql`UPDATE ${caseLawDecisions} SET metadata = metadata - 'k'::text WHERE id = ${id}`",
+  ],
+  [
+    "the second UPDATE of a statement",
+    "sql`WITH a AS (UPDATE workspaces SET name = ${name} RETURNING id) UPDATE case_law_decisions SET metadata = metadata #- '{k}' WHERE id = ${id}`",
+  ],
+  [
+    "a rewrite whose template compares another column",
+    "sql`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id} AND source_hash IS NOT DISTINCT FROM ${hash}`",
+  ],
+  [
+    "a plain-string UPDATE",
+    "db.execute(`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', '1') WHERE id = $1`)",
+  ],
 ])("flags %s rebuilt from itself on a high-volume table", (_, source) => {
   expect(kinds(source)).toEqual(["json-self-rewrite"]);
 });
@@ -1116,6 +1136,14 @@ test.each([
     "sql`${caseLawDecisions.caseNumber} || ' ' || ${suffix}`",
   ],
   [
+    "a CASE that keeps the column after a key test",
+    "sql`UPDATE case_law_decisions AS d SET metadata = CASE WHEN d.metadata ? 'court' THEN d.metadata ELSE jsonb_set(COALESCE(d.metadata, '{}'::jsonb), '{court}', to_jsonb(${from}::text)) END WHERE d.id = ${id}`",
+  ],
+  [
+    "a text column concatenated in an UPDATE that filters on jsonb",
+    "sql`UPDATE case_law_decisions SET case_number = case_number || ' (copy)' WHERE id = ${id} AND metadata @> '{}'::jsonb`",
+  ],
+  [
     "a new value that only reads the column",
     "sql`jsonb_build_object('k', ${caseLawDecisions.metadata} -> 'k')`",
   ],
@@ -1131,4 +1159,23 @@ test("a json self-rewrite takes a changes reason", () => {
   const result = analyzeSqlPerf(source, "apps/api/src/handlers/example.ts");
   expect(result.hits).toEqual([]);
   expect(result.commentErrors).toEqual([]);
+});
+
+test("a changes reason bounds no scan, and a scan reason answers no self-rewrite", () => {
+  const scan = analyzeSqlPerf(
+    [
+      "// sql-perf-allow: changes every row it writes.",
+      "sql`name LIKE '%x%'`;",
+    ].join("\n"),
+    "apps/api/src/handlers/example.ts",
+  );
+  expect(scan.hits.map((hit) => hit.kind)).toEqual(["leading-wildcard"]);
+  const rewrite = analyzeSqlPerf(
+    [
+      "// sql-perf-allow: bounded by one row per id",
+      "sql`${caseLawDecisions.metadata} - ${KEY}::text`;",
+    ].join("\n"),
+    "apps/api/src/handlers/example.ts",
+  );
+  expect(rewrite.hits.map((hit) => hit.kind)).toEqual(["json-self-rewrite"]);
 });
