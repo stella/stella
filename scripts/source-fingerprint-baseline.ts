@@ -65,26 +65,32 @@ const GUARD_TEST =
 const CENSUS_OUT_ENV = "SOURCE_FINGERPRINT_CENSUS_OUT";
 
 const REASONED = v.record(v.string(), v.pipe(v.string(), v.nonEmpty()));
-const BASELINE_SCHEMA = v.object({
-  comment: v.string(),
-  drivers: REASONED,
-  fingerprints: v.optional(
-    v.record(
-      v.string(),
-      v.object({
-        fingerprint: v.string(),
-        storedInputIdentity: v.optional(v.string(), ""),
-        version: v.number(),
-        // A row recorded before parser versions were kept reads as 0.
-        parserVersion: v.optional(v.number(), 0),
-      }),
-    ),
-    {},
-  ),
-  files: REASONED,
-  writers: REASONED,
-});
+const FINGERPRINT_ROW = {
+  fingerprint: v.string(),
+  storedInputIdentity: v.optional(v.string(), ""),
+  version: v.number(),
+};
+const baselineSchema = <TRow extends v.GenericSchema>(row: TRow) =>
+  v.object({
+    comment: v.string(),
+    drivers: REASONED,
+    fingerprints: v.optional(v.record(v.string(), row), {}),
+    files: REASONED,
+    writers: REASONED,
+  });
+/** The tree's baseline: every row records the parser version it was taken at. */
+const BASELINE_SCHEMA = baselineSchema(
+  v.object({ ...FINGERPRINT_ROW, parserVersion: v.number() }),
+);
+/**
+ * A base revision's baseline, which may predate recorded parser versions;
+ * such a row leaves `parserVersion` undefined.
+ */
+const BASE_BASELINE_SCHEMA = baselineSchema(
+  v.object({ ...FINGERPRINT_ROW, parserVersion: v.optional(v.number()) }),
+);
 type Baseline = v.InferOutput<typeof BASELINE_SCHEMA>;
+type BaseBaseline = v.InferOutput<typeof BASE_BASELINE_SCHEMA>;
 const SECTIONS = ["drivers", "files", "writers"] as const;
 type Section = (typeof SECTIONS)[number];
 
@@ -135,17 +141,25 @@ export const WRITER_REASONS = {
 } as const;
 type WriterKind = keyof typeof WRITER_REASONS;
 
-export const parseBaseline = (text: string, label: string): Baseline => {
-  const parsed = v.safeParse(BASELINE_SCHEMA, JSON.parse(text));
+const parsedWith = <TSchema extends v.GenericSchema>(
+  schema: TSchema,
+  text: string,
+  label: string,
+): v.InferOutput<TSchema> => {
+  const parsed = v.safeParse(schema, JSON.parse(text));
   return parsed.success
     ? parsed.output
     : panic(
-        `${label} must hold fingerprints and reasoned drivers, files and writers`,
+        `${label} must hold fingerprints with parser versions and reasoned drivers, files and writers`,
       );
 };
 
+/** A base revision's baseline, read as that revision wrote it. */
+export const parseBaseline = (text: string, label: string): BaseBaseline =>
+  parsedWith(BASE_BASELINE_SCHEMA, text, label);
+
 /** Membership keys across sections, prefixed so sections cannot trade rows. */
-export const ledgerKeys = (baseline: Baseline): string[] =>
+export const ledgerKeys = (baseline: BaseBaseline): string[] =>
   SECTIONS.flatMap((section) =>
     Object.keys(baseline[section]).map((key) => `${section}:${key}`),
   );
@@ -473,8 +487,12 @@ export const sectionDifference = (
   };
 };
 
-const readBaseline = (): Baseline =>
-  parseBaseline(readFileSync(path.join(ROOT, BASELINE), "utf-8"), BASELINE);
+const baselineText = (): string =>
+  readFileSync(path.join(ROOT, BASELINE), "utf-8");
+
+/** The tree's baseline, which must record every row's parser version. */
+export const readBaseline = (): Baseline =>
+  parsedWith(BASELINE_SCHEMA, baselineText(), BASELINE);
 
 const reasoned = (
   rows: readonly { key: string; reason: string }[],
@@ -499,7 +517,8 @@ const recordedFingerprints = (
   );
 
 const write = (): number => {
-  const previous = readBaseline();
+  // Only the reasons are kept, so an older baseline is read as it was written.
+  const previous = parseBaseline(baselineText(), BASELINE);
   const census = driverCensus();
   const next: Baseline = {
     comment: previous.comment,
@@ -528,18 +547,31 @@ const write = (): number => {
 };
 
 type RecordedFingerprint = Baseline["fingerprints"][string];
+type BaseFingerprint = BaseBaseline["fingerprints"][string];
+
+/**
+ * Whether new parser output may account for a driver's moved fingerprint: its
+ * parser version advanced, or the base row predates recorded parser versions
+ * (the one migration that records them; every later base row carries one).
+ */
+const parserVersionAdvanced = (
+  recorded: RecordedFingerprint,
+  previous: BaseFingerprint,
+): boolean =>
+  previous.parserVersion === undefined ||
+  recorded.parserVersion > previous.parserVersion;
 
 /**
  * A fingerprint that moves over the same stored bytes needs a fingerprint
  * version bump, so stored rows re-derive their hash instead of reading as
- * changed. A listed driver is the exception when its parser version
- * advanced: its hash covers parsed fields (the `drivers` section), so new
- * parser output moves it by design, and a fingerprint bump would only send
- * every stored row through the changed write.
+ * changed. A driver the census observes is the exception when its parser
+ * version advanced: its hash covers parsed fields, so new parser output moves
+ * it by design, and a fingerprint bump would only send every stored row
+ * through the changed write.
  */
 export const fingerprintEvolutionFailures = (
   current: Readonly<Record<string, RecordedFingerprint>>,
-  base: Readonly<Record<string, RecordedFingerprint>>,
+  base: Readonly<Record<string, BaseFingerprint>>,
   drivers: ReadonlySet<string>,
 ): string[] => {
   const failures: string[] = [];
@@ -552,7 +584,10 @@ export const fingerprintEvolutionFailures = (
       failures.push(`${key}: fingerprint version decreased`);
       continue;
     }
-    if (recorded.parserVersion < previous.parserVersion) {
+    if (
+      previous.parserVersion !== undefined &&
+      recorded.parserVersion < previous.parserVersion
+    ) {
       failures.push(`${key}: parser version decreased`);
       continue;
     }
@@ -560,7 +595,7 @@ export const fingerprintEvolutionFailures = (
       recorded.storedInputIdentity === previous.storedInputIdentity &&
       recorded.fingerprint !== previous.fingerprint &&
       recorded.version <= previous.version &&
-      !(drivers.has(key) && recorded.parserVersion > previous.parserVersion)
+      !(drivers.has(key) && parserVersionAdvanced(recorded, previous))
     ) {
       failures.push(
         `${key}: fixture fingerprint changed without a version bump`,
@@ -570,7 +605,7 @@ export const fingerprintEvolutionFailures = (
   return failures;
 };
 
-const baselineAt = (args: readonly string[]): Baseline | null => {
+const baselineAt = (args: readonly string[]): BaseBaseline | null => {
   const baseIndex = args.indexOf("--base");
   const baseRef = baseIndex === -1 ? "origin/main" : args[baseIndex + 1];
   if (baseRef === undefined || baseRef === "") {
@@ -630,15 +665,17 @@ const check = (args: readonly string[]): number => {
       ...fingerprintEvolutionFailures(
         baseline.fingerprints,
         base.fingerprints,
-        new Set(Object.keys(baseline.drivers)),
+        // The drivers the census observes now, not the rows the file lists.
+        new Set(census.misses.map(({ key }) => key)),
       ),
     );
   }
-  const observed: Record<Exclude<Section, "drivers">, string[]> = {
+  const observed: Record<Section, string[]> = {
+    drivers: census.misses.map(({ key }) => key),
     files: fileCensus(),
     writers: writerCensus().map(({ key }) => key),
   };
-  for (const section of ["files", "writers"] as const) {
+  for (const section of SECTIONS) {
     const { added, stale } = sectionDifference(
       observed[section],
       Object.keys(baseline[section]),

@@ -5,6 +5,7 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import {
   fingerprintEvolutionFailures,
+  readBaseline,
   scanExternalIdentity,
 } from "./source-fingerprint-baseline";
 
@@ -95,6 +96,46 @@ test("rejects a conforming source's hash change over unchanged stored bytes even
   ).toEqual([
     "cz-ns::decision: fixture fingerprint changed without a version bump",
   ]);
+});
+
+test("a base row from before parser versions were recorded lets only a driver's hash move over the same stored bytes", () => {
+  const unrecorded = {
+    fingerprint: "old",
+    storedInputIdentity: "same-input",
+    version: 0,
+  };
+  expect(
+    fingerprintEvolutionFailures(
+      {
+        "pl-courts::search": fingerprint("new", "same-input", 0, 39),
+        "cz-ns::decision": fingerprint("new", "same-input", 0, 40),
+      },
+      { "pl-courts::search": unrecorded, "cz-ns::decision": unrecorded },
+      DRIVERS,
+    ),
+  ).toEqual([
+    "cz-ns::decision: fixture fingerprint changed without a version bump",
+  ]);
+});
+
+test("a driver whose parser version stayed still needs a version bump", () => {
+  expect(
+    fingerprintEvolutionFailures(
+      { "pl-courts::search": fingerprint("new", "same-input", 0, 39) },
+      { "pl-courts::search": fingerprint("old", "same-input", 0, 39) },
+      DRIVERS,
+    ),
+  ).toEqual([
+    "pl-courts::search: fixture fingerprint changed without a version bump",
+  ]);
+});
+
+test("the tree's baseline records every row's parser version", () => {
+  expect(
+    Object.values(readBaseline().fingerprints).every(
+      ({ parserVersion }) => parserVersion > 0,
+    ),
+  ).toBe(true);
 });
 
 test("rejects a fingerprint version decrease", () => {
