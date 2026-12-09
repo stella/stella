@@ -8,6 +8,7 @@ import {
   isTransientRedisConnectionError,
   isTransientRedisReplyError,
 } from "@/api/lib/redis-error-classification";
+import { REDIS_REPLY_BACKOFF_MAX_MS } from "@/api/lib/redis-reply-backoff";
 
 /**
  * A BullMQ worker's `error` event fires once per failed blocking poll, and a
@@ -36,6 +37,14 @@ const TRANSIENT_LOG_INTERVAL_MS = 60 * 1000;
  * The price is that a genuine outage is graded ERROR this much after it starts.
  */
 const TRANSIENT_GRACE_MS = 180 * 1000;
+
+/**
+ * The longest quiet spell that still belongs to the same episode. A worker
+ * whose fetches keep failing retries once per backoff window, so at the cap
+ * consecutive failures are a full window apart plus the command's latency.
+ * Twice the cap keeps such a run one episode, so it crosses the grace.
+ */
+const EPISODE_GAP_MS = 2 * REDIS_REPLY_BACKOFF_MAX_MS;
 
 const isTransientRedisError = (error: unknown): boolean =>
   isTransientRedisConnectionError(error) ||
@@ -99,11 +108,11 @@ const createEpisodeTally = (
     lastSuppressedError = error;
     const nowMs = Temporal.Now.instant().epochMilliseconds;
     // There is no "recovered" event, so an episode is a run of transients with
-    // no gap longer than the log interval: a worker that stopped reporting for
+    // no gap longer than `EPISODE_GAP_MS`: a worker that stopped reporting for
     // that long was polling successfully again, and the next failure is a new
     // disruption entitled to its own grace. The first ever call starts an
     // episode for free, because `lastSuppressedAtMs` starts at 0.
-    if (nowMs - lastSuppressedAtMs > TRANSIENT_LOG_INTERVAL_MS) {
+    if (nowMs - lastSuppressedAtMs > EPISODE_GAP_MS) {
       episodeStartedAtMs = nowMs;
     }
     lastSuppressedAtMs = nowMs;

@@ -1,6 +1,11 @@
 import { Panic, TaggedError, UnhandledException } from "better-result";
-import { DelayedError, Queue, UnrecoverableError } from "bullmq";
-import type { WorkerListener } from "bullmq";
+import {
+  DelayedError,
+  getDefaultBackendFactory,
+  Queue,
+  UnrecoverableError,
+} from "bullmq";
+import type { BackendFactory, RedisQueueBackend, WorkerListener } from "bullmq";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -14,6 +19,7 @@ import {
   createBullMqWorkerHost,
 } from "@/api/lib/bullmq-queue";
 import { createBullMqConnection } from "@/api/lib/redis-client";
+import { REDIS_REPLY_BACKOFF_INITIAL_MS } from "@/api/lib/redis-reply-backoff";
 
 class QueueProbeError extends TaggedError("QueueProbeError")<{
   message: string;
@@ -302,6 +308,97 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
       expect(stored?.failedReason).toBeUndefined();
       expect(failed).toEqual([]);
       expect(errors).toEqual([]);
+    } finally {
+      await worker.close();
+      await queue.obliterate({ force: true });
+      await queue.close();
+      queueConnection.disconnect();
+      workerConnection.disconnect();
+    }
+  });
+
+  test("a job handed over on completion starts without waiting out a fetch backoff", async () => {
+    const prefix = `queue-handover-probe-${Bun.randomUUIDv7()}`;
+    const queueConnection = createBullMqConnection({
+      storeClass: "durable-coordination",
+    });
+    const workerConnection = createBullMqConnection({
+      storeClass: "durable-coordination",
+    });
+    const queue = new Queue("flow-run", {
+      connection: queueConnection,
+      prefix,
+    });
+    // The fetch for the free slot, sent while the first job is active, gets
+    // the error reply Bun's Valkey client raises for a refused grant. Every
+    // other command reaches Valkey.
+    const refused = Promise.withResolvers<undefined>();
+    let fetches = 0;
+    const defaultFactory = getDefaultBackendFactory<RedisQueueBackend>();
+    const refusingFactory: BackendFactory<RedisQueueBackend> = (
+      name,
+      opts,
+      options,
+    ) => {
+      const backend = defaultFactory(name, opts, options);
+      const moveToActive = backend.moveToActive.bind(backend);
+      backend.moveToActive = async (
+        token: string,
+        jobName?: string,
+      ): Promise<unknown[]> => {
+        fetches += 1;
+        if (fetches === 2) {
+          refused.resolve(undefined);
+          throw Object.assign(
+            new Error("NOPERM No permissions to access a key"),
+            { code: "ERR_REDIS_SERVER_ERROR" },
+          );
+        }
+        return await moveToActive(token, jobName);
+      };
+      return backend;
+    };
+    const secondStarted = Promise.withResolvers<undefined>();
+    await queue.addBulk([
+      { name: "first", data: {} },
+      { name: "second", data: {} },
+    ]);
+    const worker = new BullMqWorker(
+      queue.name,
+      async (job) => {
+        if (job.name === "first") {
+          await refused.promise;
+          return;
+        }
+        secondStarted.resolve(undefined);
+      },
+      {
+        errorLog: { event: "test.worker_error" },
+        connection: workerConnection,
+        prefix,
+        concurrency: 2,
+      },
+      refusingFactory,
+    );
+    const errors: Error[] = [];
+    worker.on("error", (error) => {
+      errors.push(error);
+    });
+    try {
+      await withTimeout(async () => await refused.promise, {
+        label: "refused fetch",
+        timeoutMs: SETTLE_TIMEOUT_MS,
+      });
+      // Completing the first job hands the second over. It starts at once,
+      // well inside the window the refusal opened, rather than when that
+      // window ends.
+      await withTimeout(async () => await secondStarted.promise, {
+        label: "handed-over job",
+        timeoutMs: REDIS_REPLY_BACKOFF_INITIAL_MS / 2,
+      });
+      expect(errors.map((error) => error.message)).toEqual([
+        "NOPERM No permissions to access a key",
+      ]);
     } finally {
       await worker.close();
       await queue.obliterate({ force: true });

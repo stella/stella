@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 
 import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
+import { redisReplyBackoffMs } from "@/api/lib/redis-reply-backoff";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
@@ -90,7 +91,7 @@ describe("createQueueWorkerErrorLogger", () => {
     (code) => {
       const log = createQueueWorkerErrorLogger("file_derivative.worker_error");
 
-      // The storm this guards against: one event per failed poll.
+      // One event per failed poll, every poll failing.
       for (let i = 0; i < 50_000; i += 1) {
         log(withCode(code));
       }
@@ -234,7 +235,7 @@ describe("createQueueWorkerErrorLogger", () => {
     streamTransients(log, { fromMs: 0, toMs: 210_000 });
     expect(logs.at("ERROR")).toHaveLength(1);
 
-    // Quiet for longer than the log interval: the worker was polling
+    // Quiet for longer than the episode gap: the worker was polling
     // successfully again, so this failure opens a new episode rather than
     // inheriting the escalated one.
     at(400_000);
@@ -307,14 +308,49 @@ describe("createQueueWorkerErrorLogger", () => {
     });
   });
 
+  test("keeps a loading server one episode while the worker backs off to the cap", () => {
+    const log = createQueueWorkerErrorLogger("workflow.worker_error");
+
+    // The worker retries a refused fetch after each backoff window, and each
+    // fetch adds a few milliseconds on top, so at the cap the failures are
+    // slightly more than a window apart.
+    let elapsed = 0;
+    log(reply(LOADING));
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      elapsed += redisReplyBackoffMs(attempt) + 5;
+      at(elapsed);
+      log(reply(LOADING));
+    }
+
+    // One episode from the first failure: past the grace it is an error.
+    expect(
+      logs.records.map((record) => [
+        record.severityText,
+        record.attributes?.["episodeAgeMs"],
+      ]),
+    ).toEqual([
+      ["WARN", "0"],
+      ["WARN", "63030"],
+      ["WARN", "123035"],
+      ["ERROR", "183040"],
+      ["ERROR", "243045"],
+      ["ERROR", "303050"],
+      ["ERROR", "363055"],
+      ["ERROR", "423060"],
+    ]);
+  });
+
   test("reports a refused ACL user as an error once per interval with the tally", () => {
     const log = createQueueWorkerErrorLogger(
       "list_fact_extraction_run.worker_error",
     );
 
-    // The storm this guards against: a refused grant on every fetch.
+    // Every fetch refused for the same missing grant. One error object stands
+    // for them all: the tally is under test here, and grading a fresh error
+    // 50,000 times would only time the grader.
+    const refused = reply(NOPERM);
     for (let i = 0; i < 50_000; i += 1) {
-      log(reply(NOPERM));
+      log(refused);
     }
     at(60_000);
     log(reply(NOPERM));

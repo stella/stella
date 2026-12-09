@@ -1,15 +1,15 @@
 import type { BackendFactory, RedisQueueBackend } from "bullmq";
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
+import { BullMqWorker } from "@/api/lib/bullmq-queue";
+import type { BullMqWorkerErrorLog } from "@/api/lib/bullmq-queue";
 import {
-  BullMqWorker,
   REDIS_REPLY_BACKOFF_INITIAL_MS,
   REDIS_REPLY_BACKOFF_MAX_MS,
-} from "@/api/lib/bullmq-queue";
-import type { BullMqWorkerErrorLog } from "@/api/lib/bullmq-queue";
+} from "@/api/lib/redis-reply-backoff";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
-const START_MS = Date.parse("2026-12-07T12:38:00.000Z");
+const START_MS = Date.UTC(2026, 0, 1);
 
 /** What Bun's Valkey client raises for an error reply. */
 const reply = (message: string): Error =>
@@ -109,6 +109,14 @@ const fakeBackend = (): FakeBackend => {
           return () => backend;
         }
         return async () => undefined;
+      },
+      // The worker wraps the marker wait to see its failures.
+      set: (_target, key, value) => {
+        if (typeof key !== "string") {
+          return false;
+        }
+        handlers[key] = value;
+        return true;
       },
     },
   ) as RedisQueueBackend;
@@ -254,7 +262,68 @@ describe("BullMqWorker reply backoff", () => {
     await worker.close();
     await running;
 
-    expect(backend.fetches - fetchesBeforeClose).toBeLessThanOrEqual(1);
+    expect(backend.fetches - fetchesBeforeClose).toBe(0);
+  });
+
+  test("pausing ends a pending backoff and fetches nothing", async () => {
+    const backend = fakeBackend();
+    const { worker, running } = await startWorker(backend);
+    await expectCallsAfter(() => backend.fetches, LADDER);
+    const fetchesBeforePause = backend.fetches;
+
+    // As with close, the clock stands still: a pause that waited for the
+    // window would never return.
+    await worker.pause();
+    await advance(2 * REDIS_REPLY_BACKOFF_MAX_MS);
+    expect(backend.fetches - fetchesBeforePause).toBe(0);
+
+    await worker.close();
+    await running;
+  });
+
+  test("errors from outside the fetch path do not defer a fetch", async () => {
+    const backend = fakeBackend();
+    const { worker, running } = await startWorker(backend);
+
+    // Lock renewal, the stalled check and job completion report through the
+    // same event. However many there are, the ladder only counts fetches.
+    for (const waitMs of LADDER.slice(0, 4)) {
+      for (let sideError = 0; sideError < 5; sideError += 1) {
+        worker.emit("error", reply(NOPERM));
+      }
+      await expectCallsAfter(() => backend.fetches, [waitMs]);
+    }
+
+    await worker.close();
+    await running;
+  });
+
+  test("a refusal long after the previous window starts the ladder over", async () => {
+    const backend = fakeBackend();
+    backend.fetch = "empty";
+    backend.markerWait = "refuse";
+    const { worker, running } = await startWorker(backend);
+    expect(backend.markerWaits).toBe(1);
+
+    // The next marker wait holds without a fetch: nothing clears the count.
+    backend.markerWait = "empty";
+    await expectCallsAfter(
+      () => backend.markerWaits,
+      [REDIS_REPLY_BACKOFF_INITIAL_MS],
+    );
+    await advance(2 * REDIS_REPLY_BACKOFF_MAX_MS);
+
+    // A job's marker wakes the worker into a refused fetch and a refused
+    // marker wait. Without the decay these would be the second and third
+    // refusals of one run.
+    backend.fetch = "refuse";
+    backend.markerWait = "refuse";
+    backend.releaseMarkerWait();
+    await settle();
+    await expectCallsAfter(() => backend.markerWaits, [2000, 4000]);
+
+    await worker.close();
+    await running;
   });
 });
 
