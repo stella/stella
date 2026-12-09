@@ -10,7 +10,7 @@ export const WITHDRAWN_DECISION_SOURCE_INDEX = {
   createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_withdrawn_source_idx" ON public."case_law_decisions" USING btree ("source_id", "id") WHERE "text_withdrawn_at" IS NOT NULL`,
   definitionBody:
     "ON public.case_law_decisions USING btree (source_id, id) WHERE (text_withdrawn_at IS NOT NULL)",
-  introducedBy: "20261209021037_case_law_decisions_withdrawn_source_idx",
+  introducedBy: "20261209044830_case_law_decisions_withdrawn_source_idx",
   isUnique: false,
   name: "case_law_decisions_withdrawn_source_idx",
   tableName: "case_law_decisions",
