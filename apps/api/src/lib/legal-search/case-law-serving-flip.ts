@@ -849,9 +849,9 @@ export const restoreUnflippedJurisdictionBatch = async (
   let held = 0;
   for (const { id } of decisions) {
     const subject = { family: "case_law", entityId: id } as const;
-    // db-await-in-loop: one transaction per decision, so no lock outlives its decision
     const attempted = await Result.tryPromise({
       try: async () =>
+        // db-await-in-loop: one transaction per decision, so no lock outlives its decision
         await runInTransaction(async (tx) => {
           const lock = await lockActiveCorpusProjectionSourceTx(tx, subject);
           return lock === null
