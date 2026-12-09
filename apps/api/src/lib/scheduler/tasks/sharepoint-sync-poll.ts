@@ -5,16 +5,7 @@
  * document. Off unless `FEATURE_SHAREPOINT_SYNC` is set.
  */
 import { panic, Result } from "better-result";
-import {
-  and,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  lte,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -61,12 +52,6 @@ export const SHAREPOINT_SYNC_POLL = {
   /** Due links one run checks for one organization, so none starves the rest. */
   perOrganizationLimit: 50,
   /**
-   * Due links one run looks at to fill the batch fairly. The scan is oldest
-   * first, so an organization with more due links than this ahead of
-   * another's delays that one until its backlog fits the scan.
-   */
-  scanLimit: 800,
-  /**
    * The longest a link waits after checks in a row that could not read it.
    * The first such check keeps the interval; each next one doubles the wait
    * up to this.
@@ -86,33 +71,77 @@ type ClaimedLink = {
   syncUserId: SafeId<"user">;
 };
 
+const SYNCED = sql.raw(`'${SHAREPOINT_FILE_LINK_MODE.synced}'`);
+
 /**
- * Up to {@link SHAREPOINT_SYNC_POLL.perOrganizationLimit} of `due` per
- * organization, oldest first, at most {@link SHAREPOINT_SYNC_POLL.batchLimit}.
+ * The links one run may claim: each member's oldest due links (a member
+ * Graph throttled has none until their connection's resume time), up to
+ * {@link SHAREPOINT_SYNC_POLL.perOrganizationLimit} per organization, taken
+ * in turns: every organization's oldest link before any organization's
+ * second. The walk visits every member who checks synced links, one index
+ * probe each, and reads at most that many due links per member, so no
+ * organization's backlog lengthens another's wait or the walk.
  */
-const pickFairly = <T extends { organizationId: string }>(
-  due: readonly T[],
-): T[] => {
-  const perOrganization = new Map<string, number>();
-  const picked: T[] = [];
-  for (const link of due) {
-    if (picked.length === SHAREPOINT_SYNC_POLL.batchLimit) {
-      break;
-    }
-    const taken = perOrganization.get(link.organizationId) ?? 0;
-    if (taken < SHAREPOINT_SYNC_POLL.perOrganizationLimit) {
-      perOrganization.set(link.organizationId, taken + 1);
-      picked.push(link);
-    }
-  }
-  return picked;
+const claimableLinks = (now: Date) => {
+  const at = sql`${now.toISOString()}::timestamptz`;
+  const perOrganization = SHAREPOINT_SYNC_POLL.perOrganizationLimit;
+  return sql`WITH RECURSIVE members (organization_id, sync_user_id) AS (
+      (
+        SELECT l.organization_id, l.sync_user_id
+        FROM ${sharepointFileLinks} l
+        WHERE l.mode = ${SYNCED} AND l.sync_user_id IS NOT NULL
+        ORDER BY l.organization_id, l.sync_user_id
+        LIMIT 1
+      )
+      UNION ALL
+      SELECT following.organization_id, following.sync_user_id
+      FROM members m
+      CROSS JOIN LATERAL (
+        SELECT l.organization_id, l.sync_user_id
+        FROM ${sharepointFileLinks} l
+        WHERE l.mode = ${SYNCED} AND l.sync_user_id IS NOT NULL
+          AND (l.organization_id, l.sync_user_id) > (m.organization_id, m.sync_user_id)
+        ORDER BY l.organization_id, l.sync_user_id
+        LIMIT 1
+      ) following
+    ),
+    due AS (
+      SELECT oldest.id, m.organization_id, oldest.next_check_at
+      FROM members m
+      CROSS JOIN LATERAL (
+        SELECT l.id, l.next_check_at
+        FROM ${sharepointFileLinks} l
+        WHERE l.mode = ${SYNCED} AND l.sync_user_id IS NOT NULL
+          AND l.organization_id = m.organization_id
+          AND l.sync_user_id = m.sync_user_id
+          AND l.next_check_at <= ${at}
+        ORDER BY l.next_check_at, l.id
+        LIMIT ${perOrganization}
+      ) oldest
+      WHERE NOT EXISTS (
+        SELECT FROM ${sharepointConnections} c
+        WHERE c.organization_id = m.organization_id
+          AND c.user_id = m.sync_user_id
+          AND c.link_checks_resume_at > ${at}
+      )
+    )
+    SELECT ranked.id
+    FROM (
+      SELECT due.id, due.next_check_at, row_number() OVER (
+        PARTITION BY due.organization_id
+        ORDER BY due.next_check_at, due.id
+      ) AS place
+      FROM due
+    ) ranked
+    WHERE ranked.place <= ${perOrganization}
+    ORDER BY ranked.place, ranked.next_check_at, ranked.id
+    LIMIT ${SHAREPOINT_SYNC_POLL.batchLimit}`;
 };
 
 /**
  * Claims due synced links by moving their next check one interval on, so a
  * run that dies leaves them due again at the next interval and two runs never
- * check one link at once. A member Graph throttled is left out until their
- * connection's resume time.
+ * check one link at once.
  */
 const claimDueLinks = async (
   db: SchedulerDb,
@@ -120,7 +149,7 @@ const claimDueLinks = async (
 ): Promise<ClaimedLink[]> =>
   await withSkipLockedBatch({
     database: db,
-    limit: SHAREPOINT_SYNC_POLL.scanLimit,
+    limit: SHAREPOINT_SYNC_POLL.batchLimit,
     order: sql`${sharepointFileLinks.nextCheckAt}, ${sharepointFileLinks.id}`,
     select: (tx) =>
       tx
@@ -133,39 +162,20 @@ const claimDueLinks = async (
         .from(sharepointFileLinks)
         .where(
           and(
+            // The claimable set was read without locks; a link another run
+            // claimed since is no longer due.
             eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
             isNotNull(sharepointFileLinks.syncUserId),
             lte(
               sharepointFileLinks.nextCheckAt,
               sql`${now.toISOString()}::timestamptz`,
             ),
-            notExists(
-              tx
-                .select({ id: sharepointConnections.id })
-                .from(sharepointConnections)
-                .where(
-                  and(
-                    eq(
-                      sharepointConnections.organizationId,
-                      sharepointFileLinks.organizationId,
-                    ),
-                    eq(
-                      sharepointConnections.userId,
-                      sharepointFileLinks.syncUserId,
-                    ),
-                    gt(
-                      sharepointConnections.linkChecksResumeAt,
-                      sql`${now.toISOString()}::timestamptz`,
-                    ),
-                  ),
-                ),
-            ),
+            sql`${sharepointFileLinks.id} IN (${claimableLinks(now)})`,
           ),
         )
         .$dynamic(),
     run: async (tx, due) => {
-      const picked = pickFairly(due);
-      if (picked.length === 0) {
+      if (due.length === 0) {
         return [];
       }
       // audit: skip - schedules the link's next check; what the check finds is audited
@@ -179,10 +189,10 @@ const claimDueLinks = async (
         .where(
           inArray(
             sharepointFileLinks.id,
-            picked.map(({ id }) => id),
+            due.map(({ id }) => id),
           ),
         );
-      return picked.map((link) => ({
+      return due.map((link) => ({
         id: link.id,
         organizationId: brandPersistedOrganizationId(link.organizationId),
         workspaceId: brandPersistedWorkspaceId(link.workspaceId),
