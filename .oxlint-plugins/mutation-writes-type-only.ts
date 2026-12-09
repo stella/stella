@@ -14,7 +14,9 @@ export default eslintCompatPlugin({
     "mutation-writes-type-only": {
       meta: restrictedImportMeta("mutation-writes-type-only"),
       createOnce(context) {
-        return restrictedImportVisitors(context, "mutation-writes-type-only");
+        return restrictedImportVisitors(context, "mutation-writes-type-only", {
+          rollout: "mutation-writes-type-only",
+        });
       },
     },
   },
