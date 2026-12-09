@@ -14,9 +14,7 @@ import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/deci
 declare const where: Parameters<
   ReturnType<Transaction["delete"]>["where"]
 >[0];
-declare const rows: Parameters<
-  ReturnType<Transaction["insert"]>["values"]
->[0];
+declare const rows: (typeof caseLawDecisionIdentifiers.$inferInsert)[];
 
 // MUST flag: an identifier write on a plain transaction invalidates nothing.
 export const plainIdentifierWrite = async (tx: Transaction) =>
