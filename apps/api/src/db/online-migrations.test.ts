@@ -3479,6 +3479,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.oauth_consent",
   // No library item is left with uses its all-time count has not taken.
   "SELECT 1 FROM public.library_usage_items",
+  // No redaction audit is left for the tombstone backfill.
+  "SELECT 1 FROM public.case_law_index_jobs",
 ] as const;
 
 const createHarness = ({
@@ -3915,6 +3917,10 @@ const createHarness = ({
           // The erased-account repair's probe: no erased row still holds a
           // delivery-failure record, so its completion holds.
           if (query.includes("email_undeliverable_address")) {
+            return [];
+          }
+          // The redaction tombstone backfill's job: not created yet.
+          if (query.includes("FROM public.scheduler_jobs")) {
             return [];
           }
           if (query.includes("starts_with")) {

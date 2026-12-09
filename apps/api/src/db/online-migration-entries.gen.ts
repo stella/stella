@@ -61,6 +61,7 @@ export { default as constraints_organization_ai_instructions_constraints } from 
 export { default as constraints_rate_card_owner_constraints } from "./online-migration-entries/constraints-rate-card-owner-constraints";
 export { default as constraints_reader_annotation_constraints } from "./online-migration-entries/constraints-reader-annotation-constraints";
 export { default as constraints_reader_answer_constraints } from "./online-migration-entries/constraints-reader-answer-constraints";
+export { default as constraints_redaction_tombstone_constraints } from "./online-migration-entries/constraints-redaction-tombstone-constraints";
 export { default as constraints_sanctions_monitoring_constraints } from "./online-migration-entries/constraints-sanctions-monitoring-constraints";
 export { default as constraints_search_history_country_constraints } from "./online-migration-entries/constraints-search-history-country-constraints";
 export { default as constraints_seller_profile_invoice_layout_constraints } from "./online-migration-entries/constraints-seller-profile-invoice-layout-constraints";
@@ -305,6 +306,7 @@ export { default as repairs_organization_ai_instructions_constraint_validations 
 export { default as repairs_rate_card_owner_constraint_validations } from "./online-migration-entries/repairs-rate-card-owner-constraint-validations";
 export { default as repairs_reader_annotation_constraint_validations } from "./online-migration-entries/repairs-reader-annotation-constraint-validations";
 export { default as repairs_reader_answer_constraint_validation } from "./online-migration-entries/repairs-reader-answer-constraint-validation";
+export { default as repairs_redaction_tombstone_constraint_validation } from "./online-migration-entries/repairs-redaction-tombstone-constraint-validation";
 export { default as repairs_sanctions_monitoring_constraint_validations } from "./online-migration-entries/repairs-sanctions-monitoring-constraint-validations";
 export { default as repairs_search_history_country_constraint_validation } from "./online-migration-entries/repairs-search-history-country-constraint-validation";
 export { default as repairs_search_history_country_repair } from "./online-migration-entries/repairs-search-history-country-repair";
