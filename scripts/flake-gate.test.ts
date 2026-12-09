@@ -73,6 +73,7 @@ test("CI repeats changed tests only on pull requests in one existing test shard"
     [
       "          bun --cwd=packages/cli run codegen:runtime\n",
       "          bun --cwd=apps/api run generate:capability-runtime\n",
+      "          bun --cwd=apps/web run generate:web-sources\n",
       `          cat > "$RUNNER_TEMP/changed-files.json"`,
     ].join(""),
   );
