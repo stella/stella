@@ -15,6 +15,15 @@ import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 const withCode = (code: string): Error =>
   Object.assign(new Error("Connection closed"), { code });
 
+/** What Bun's Valkey client raises for an error reply. */
+const reply = (message: string): Error =>
+  Object.assign(new Error(message), { code: "ERR_REDIS_SERVER_ERROR" });
+
+const LOADING = "LOADING Valkey is loading the dataset in memory";
+const NOPERM = "NOPERM No permissions to access a key";
+const WRONGPASS =
+  "WRONGPASS invalid username-password pair or user is disabled.";
+
 const TRANSIENT = "ERR_REDIS_CONNECTION_CLOSED";
 const CONNECT_TIMEOUT = "ERR_REDIS_CONNECTION_TIMEOUT";
 const POLL_BLIP = "ERR_REDIS_INVALID_RESPONSE";
@@ -273,6 +282,95 @@ describe("createQueueWorkerErrorLogger", () => {
       "flow.worker_error",
       "bilingual_run.worker_error",
     ]);
+  });
+
+  test("grades a loading server as a transient, an error only once it outlasts the grace", () => {
+    const log = createQueueWorkerErrorLogger("workflow.worker_error");
+
+    for (let elapsed = 0; elapsed <= 210_000; elapsed += 10_000) {
+      at(elapsed);
+      log(reply(LOADING));
+    }
+
+    // A host replacement that finishes loading inside the grace never reaches
+    // the error-rate signal; one that is still loading past it does.
+    expect(logs.records.map((record) => record.severityText)).toEqual([
+      "WARN",
+      "WARN",
+      "WARN",
+      "ERROR",
+    ]);
+    expect(logs.records.at(0)?.attributes).toMatchObject({
+      "error.code": "ERR_REDIS_SERVER_ERROR",
+      "failure.shadow_grade": "transient",
+      "failure.shadow_reason": "redis_loading",
+    });
+  });
+
+  test("reports a refused ACL user as an error once per interval with the tally", () => {
+    const log = createQueueWorkerErrorLogger(
+      "list_fact_extraction_run.worker_error",
+    );
+
+    // The storm this guards against: a refused grant on every fetch.
+    for (let i = 0; i < 50_000; i += 1) {
+      log(reply(NOPERM));
+    }
+    at(60_000);
+    log(reply(NOPERM));
+
+    // A refused grant never heals by itself, so it is an error from the first
+    // line, but one line per interval rather than one per fetch.
+    expect(logs.records.map((record) => record.severityText)).toEqual([
+      "ERROR",
+      "ERROR",
+    ]);
+    expect(
+      logs.records.map(
+        (record) => record.attributes?.["occurrencesSinceLastLog"],
+      ),
+    ).toEqual(["1", "50000"]);
+    expect(logs.records.at(0)?.attributes).toMatchObject({
+      "failure.shadow_grade": "defect",
+      "failure.shadow_reason": "redis_access_denied",
+    });
+  });
+
+  test.each(["NOAUTH Authentication required.", WRONGPASS])(
+    "tallies %s as a refused ACL user",
+    (message) => {
+      const log = createQueueWorkerErrorLogger("flow.worker_error");
+
+      log(reply(message));
+      log(reply(message));
+
+      expect(logs.records.map((record) => record.severityText)).toEqual([
+        "ERROR",
+      ]);
+    },
+  );
+
+  test("keeps transients and refusals in separate tallies", () => {
+    const log = createQueueWorkerErrorLogger("flow.worker_error");
+
+    log(withCode(TRANSIENT));
+    log(reply(NOPERM));
+
+    // A transient's interval must not swallow the first refusal, or a grant
+    // that went missing during a reconnect would surface a minute late.
+    expect(logs.records.map((record) => record.severityText)).toEqual([
+      "WARN",
+      "ERROR",
+    ]);
+  });
+
+  test("reports any other server reply on every occurrence", () => {
+    const log = createQueueWorkerErrorLogger("flow.worker_error");
+
+    log(reply("ERR Error running script"));
+    log(reply("ERR Error running script"));
+
+    expect(logs.at("ERROR")).toHaveLength(2);
   });
 
   test("still reports a defect raised during a suppressed transient episode", () => {

@@ -2,6 +2,9 @@ import { Result, TaggedError } from "better-result";
 import { Job, Queue, UnrecoverableError, Worker } from "bullmq";
 import type { JobProgress, QueueOptions, WorkerListener } from "bullmq";
 
+import { sleep } from "@stll/concurrency/sleep";
+import { Temporal } from "@stll/time";
+
 import { BULLMQ_QUEUE_HOSTS } from "@/api/bullmq-queue-hosts";
 import type {
   BullMqQueueName,
@@ -16,6 +19,7 @@ import {
   createBullMqConnection,
   type RedisClientOverrides,
 } from "@/api/lib/redis-client";
+import { isRedisServerReplyError } from "@/api/lib/redis-error-classification";
 
 export { BULLMQ_QUEUE_HOSTS };
 export type { BullMqQueueName, BullMqWorkerHost };
@@ -69,14 +73,105 @@ class QueueFailureJob<
 }
 
 /**
+ * How long a worker waits before its next poll after Valkey answered one of
+ * its commands with an error reply: the first wait, doubled per consecutive
+ * reply up to the cap. The cap bounds how long a worker stays idle after the
+ * cause is fixed (a grant added, the dataset loaded).
+ */
+export const REDIS_REPLY_BACKOFF_INITIAL_MS = 1000;
+export const REDIS_REPLY_BACKOFF_MAX_MS = 60 * 1000;
+
+const nowMs = (): number => Temporal.Now.instant().epochMilliseconds;
+
+const replyBackoffMs = (consecutiveReplies: number): number =>
+  Math.min(
+    REDIS_REPLY_BACKOFF_MAX_MS,
+    REDIS_REPLY_BACKOFF_INITIAL_MS *
+      2 ** Math.min(Math.max(consecutiveReplies - 1, 0), 30),
+  );
+
+/**
  * Job failure records carry a fixed message and no stack. Worker events retain
  * the original error, so failure observation and finalization keep their evidence.
+ *
+ * BullMQ's fetch loop waits before retrying only when the connection failed.
+ * When the server answers a fetch with an error reply instead (NOPERM for a
+ * missing ACL grant, LOADING while a replaced host reads its dataset) it emits
+ * the error and fetches again at once, so one refused grant becomes a tight
+ * loop of commands and `error` events on every worker. This class owns the
+ * wait for every worker: an error reply defers the next fetch by an
+ * exponential backoff, and a fetch that succeeds clears it.
  */
 export class BullMqWorker<
   DataType = unknown,
   ResultType = void,
   NameType extends string = string,
 > extends Worker<DataType, ResultType, NameType> {
+  #consecutiveReplies = 0;
+  #nextFetchAtMs = 0;
+  // Ends a backoff wait as soon as the worker starts closing, so shutdown
+  // never waits out a window.
+  readonly #closing = new AbortController();
+
+  #noteError(error: unknown): void {
+    if (!isRedisServerReplyError(error)) {
+      return;
+    }
+    this.#consecutiveReplies += 1;
+    this.#nextFetchAtMs = nowMs() + replyBackoffMs(this.#consecutiveReplies);
+  }
+
+  #backoffRemainingMs(): number {
+    return this.#closing.signal.aborted
+      ? 0
+      : Math.max(this.#nextFetchAtMs - nowMs(), 0);
+  }
+
+  /** Wait out the pending backoff; closing ends the wait at once. */
+  async #waitOutBackoff(remainingMs: number): Promise<void> {
+    const { signal } = this.#closing;
+    await sleep(remainingMs, { signal }).catch((error: unknown) => {
+      if (!signal.aborted) {
+        throw error;
+      }
+    });
+  }
+
+  // Both fetch paths end here: the non-blocking fetch directly, the blocking
+  // one once its marker wait returns.
+  protected override async moveToActive(
+    token: string,
+    name?: string,
+  ): Promise<Job<DataType, ResultType, NameType>> {
+    const remainingMs = this.#backoffRemainingMs();
+    if (remainingMs > 0) {
+      await this.#waitOutBackoff(remainingMs);
+    }
+    const job = await super.moveToActive(token, name);
+    this.#consecutiveReplies = 0;
+    this.#nextFetchAtMs = 0;
+    return job;
+  }
+
+  // The blocking marker wait does not reach `moveToActive` when it fails: it
+  // emits, reconnects and pauses here before waiting again. A pending backoff
+  // stretches that pause, so a refused marker wait is held to the same window.
+  override async delay(
+    milliseconds?: number,
+    abortController?: Parameters<Worker["delay"]>[1],
+  ): Promise<void> {
+    const remainingMs = this.#backoffRemainingMs();
+    if (remainingMs <= (milliseconds ?? 0)) {
+      await super.delay(milliseconds, abortController);
+      return;
+    }
+    if (abortController === undefined) {
+      await this.#waitOutBackoff(remainingMs);
+      return;
+    }
+    await super.delay(remainingMs, abortController);
+  }
+
   protected override async callProcessJob(
     job: Job<DataType, ResultType, NameType>,
     token: string,
@@ -111,6 +206,15 @@ export class BullMqWorker<
     event: TEvent,
     ...args: Parameters<WorkerListener<DataType, ResultType, NameType>[TEvent]>
   ): boolean {
+    // The base constructor may emit before this class's fields exist; the
+    // backoff starts with the first event after them.
+    if (#closing in this) {
+      if (event === "error") {
+        this.#noteError(args.at(0));
+      } else if (event === "closing") {
+        this.#closing.abort();
+      }
+    }
     return withExceptionScope(
       { type: "job", jobId: this.name, task: this.name },
       () => super.emit(event, ...args),

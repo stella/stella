@@ -4,7 +4,9 @@ import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import {
   isRecoverableRedisPollError,
+  isRedisAccessDeniedError,
   isTransientRedisConnectionError,
+  isTransientRedisReplyError,
 } from "@/api/lib/redis-error-classification";
 
 /**
@@ -15,9 +17,9 @@ import {
  * needs to read it, and make the error-rate metric report the retry rate
  * rather than the number of faults.
  *
- * Every code suppressed here is one this codebase already classifies as an
- * expected operational transient rather than a defect (`redis-client.ts`), so
- * the tally, not the occurrence, is the signal. Severity grades the episode by
+ * Every error suppressed as a transient here is one the failure grader
+ * already grades transient rather than a defect (`failure.ts`), so the tally,
+ * not the occurrence, is the signal. Severity grades the episode by
  * how long it has lasted: reports inside the grace window below are WARN,
  * because a Redis instance being replaced fails every poll on every worker
  * until it comes back and then heals itself; an episode still reporting past
@@ -35,19 +37,29 @@ const TRANSIENT_LOG_INTERVAL_MS = 60 * 1000;
  */
 const TRANSIENT_GRACE_MS = 180 * 1000;
 
-const isSuppressibleRedisError = (error: unknown): boolean =>
-  isTransientRedisConnectionError(error) || isRecoverableRedisPollError(error);
+const isTransientRedisError = (error: unknown): boolean =>
+  isTransientRedisConnectionError(error) ||
+  isRecoverableRedisPollError(error) ||
+  isTransientRedisReplyError(error);
+
+type TallySeverity = (episodeAgeMs: number) => "warn" | "error";
+
+const transientSeverity: TallySeverity = (episodeAgeMs) =>
+  episodeAgeMs < TRANSIENT_GRACE_MS ? "warn" : "error";
+
+// A refused ACL user does not heal on its own, so it is an error from the
+// first line. It is still tallied: the worker retries it after every backoff
+// window (`BullMqWorker`), and each retry is the same fault, not a new one.
+const accessDeniedSeverity: TallySeverity = () => "error";
 
 /**
- * Build the `worker.on("error")` handler for one queue worker.
- *
- * Each worker gets its own counters: they describe that worker's connection,
- * and sharing them across queues would let a busy worker's interval silence a
- * quiet one's first report.
+ * One kind of repeated worker error, reported once per interval with the
+ * count of occurrences since the previous line.
  */
-export const createQueueWorkerErrorLogger = (
+const createEpisodeTally = (
   event: string,
-  fields: Record<string, string> = {},
+  fields: Record<string, string>,
+  severityFor: TallySeverity,
 ): ((error: unknown) => void) => {
   let suppressedSinceLastLog = 0;
   let lastLoggedAtMs = 0;
@@ -75,7 +87,7 @@ export const createQueueWorkerErrorLogger = (
       // line that follows it in the same episode are readable as one run.
       episodeAgeMs: String(episodeAgeMs),
     };
-    if (episodeAgeMs < TRANSIENT_GRACE_MS) {
+    if (severityFor(episodeAgeMs) === "warn") {
       logger.warn(event, attributes);
       return;
     }
@@ -83,10 +95,6 @@ export const createQueueWorkerErrorLogger = (
   };
 
   return (error: unknown): void => {
-    if (!isSuppressibleRedisError(error)) {
-      logger.error(event, { ...connectionErrorFields(error), ...fields });
-      return;
-    }
     suppressedSinceLastLog += 1;
     lastSuppressedError = error;
     const nowMs = Temporal.Now.instant().epochMilliseconds;
@@ -127,5 +135,32 @@ export const createQueueWorkerErrorLogger = (
       report(lastSuppressedError, Temporal.Now.instant().epochMilliseconds);
     }, TRANSIENT_LOG_INTERVAL_MS - sinceLastLog);
     pendingFlush.unref();
+  };
+};
+
+/**
+ * Build the `worker.on("error")` handler for one queue worker.
+ *
+ * Each worker gets its own counters: they describe that worker's connection,
+ * and sharing them across queues would let a busy worker's interval silence a
+ * quiet one's first report. Transients and access refusals keep separate
+ * tallies, so one kind's interval never swallows the other's first line.
+ */
+export const createQueueWorkerErrorLogger = (
+  event: string,
+  fields: Record<string, string> = {},
+): ((error: unknown) => void) => {
+  const transients = createEpisodeTally(event, fields, transientSeverity);
+  const accessDenials = createEpisodeTally(event, fields, accessDeniedSeverity);
+  return (error: unknown): void => {
+    if (isTransientRedisError(error)) {
+      transients(error);
+      return;
+    }
+    if (isRedisAccessDeniedError(error)) {
+      accessDenials(error);
+      return;
+    }
+    logger.error(event, { ...connectionErrorFields(error), ...fields });
   };
 };
