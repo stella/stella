@@ -1534,10 +1534,11 @@ type RetireReplacedQueryOnlyCopiesOptions = {
  * deliver its replacement until it is unparked. A generation whose hits carry
  * their revision appends the replacement beside the named copy, so this
  * retires nothing there. At most `limit` states per call, under the grant of
- * the erasure turn that runs it (`advanceCorpusProjectionErasuresTx`): each
- * desired index of the backlog takes an even share of it, walking its own
- * queue oldest first, so a turn costs its share per index and never the
- * whole backlog, and no index waits behind another's.
+ * the erasure turn that runs it (`advanceCorpusProjectionErasuresTx`): the
+ * desired indexes of the backlog split it exactly, the remainder going to
+ * those whose oldest state waited longest, each walking its own queue oldest
+ * first. A turn costs its share per index and never the whole backlog, and
+ * no index waits behind another's.
  */
 export const retireReplacedQueryOnlyCopiesTx = async (
   tx: Transaction,

@@ -840,8 +840,8 @@ export const QUERY_PLAN_REGISTRY = [
   {
     // The erasure turn's walk of the named copies query_only replacements
     // wait behind, one desired index at a time: the partial replacement
-    // index in its own order, stopping at each index's share, never the
-    // generation.
+    // index in its own order, once for each index's head to rank it and once
+    // stopping at its share, never the generation.
     id: "corpus-index.projection-query-only-replacement-claim",
     class: "page",
     role: "root",

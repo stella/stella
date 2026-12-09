@@ -190,10 +190,17 @@ export const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
 
 /**
  * Projection loop turns a replacement's gap spends beside the engine's own
- * time: the turn that retires the copy and issues its delete, the turn whose
- * settlement pass first finds it applied, a second pass that confirms it on
- * a stable split listing and appends the replacement, and the turn that
- * proves the replacement past its publish barrier.
+ * time and the read grace. The gap starts at the retirement, so the retiring
+ * turn costs none; each of these is the wait for the next turn to reach a
+ * fence that has passed:
+ *
+ * - the cleanup pass that issues the delete, the first at or after the
+ *   copy's cleanup fence: the retiring turn's own pass when there is no read
+ *   grace, the first turn after the grace when there is one;
+ * - the settlement pass that first finds the delete applied;
+ * - a second settlement pass that confirms it on a stable split listing,
+ *   wakes the state and appends the replacement;
+ * - the turn that proves the replacement past its publish barrier.
  */
 export const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
 

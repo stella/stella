@@ -5452,14 +5452,21 @@ type CorpusProjectionQueryOnlyReplacementOptions = {
 /**
  * The states whose `applied` named copy a replacement waits behind, skipping
  * any another transaction holds: each desires an upsert at a newer epoch
- * than the copy it names, and its work is not blocked. Each desired index
- * takes an even share of `limit`, oldest queue position first, so no index
- * waits behind another's backlog. With the index id fixed, each walk reads
+ * than the copy it names, and its work is not blocked.
+ *
+ * `limit` is split exactly across the desired indexes with a claimable
+ * state. Each takes `floor(limit / n)`; the `limit % n` whose oldest
+ * claimable state waited longest take one more. When `limit` is below `n`,
+ * those are the only indexes served that turn. A served index's head leaves
+ * the backlog, and states that join later queue behind every waiting head,
+ * so each index's turn comes: no index waits behind another's backlog.
+ *
+ * With the index id fixed, each walk reads
  * `corpus_index_projection_states_replacement_route_idx` in its own order
- * and stops at its share: no sort, never the whole backlog
- * (`corpus-index.projection-query-only-replacement-claim` in the query-plan
- * contracts). A blocked state stays in that index and is read and passed
- * over while it sits ahead of the states taken. For the erasure turn's
+ * and stops at its share. The only sort is of one head per index, never the
+ * backlog (`corpus-index.projection-query-only-replacement-claim` in the
+ * query-plan contracts). A blocked state stays in that index and is read and
+ * passed over while it sits ahead of the states taken. For the erasure turn's
  * retirement of such copies (`retireReplacedQueryOnlyCopiesTx`), which locks
  * the copies after these. Rows: `family`, `generation`, `entityId`.
  */
@@ -5473,38 +5480,88 @@ export const corpusProjectionQueryOnlyReplacementClaimQuery = (
     scopedEntityIds,
   }: CorpusProjectionQueryOnlyReplacementOptions,
 ): SQL => {
-  const share = Math.ceil(limit / Math.max(desiredIndexIds.length, 1));
-  const walk = queryOnlyReplacementIndexWalk(tx, {
-    family,
-    generation,
-    desiredIndexId: sql`backlog_index.index_id`,
-    limit: share,
-    scopedEntityIds,
-  });
+  const walk = (bound: SQL, lock: SQL) =>
+    queryOnlyReplacementIndexWalk(tx, {
+      family,
+      generation,
+      desiredIndexId: sql`backlog_index.index_id`,
+      scopedEntityIds,
+      limit: bound,
+      lock,
+    });
+  const batch = sql`${limit}::integer`;
+  // The head is read without a lock, only to rank the index; the claim's own
+  // walk locks what it takes and skips what another transaction holds.
   return sql`
+    WITH backlog_head AS (
+      SELECT
+        backlog_index.index_id,
+        row_number() OVER (
+          ORDER BY head.updated_at, head.entity_id, backlog_index.index_id
+        ) AS ord,
+        count(*) OVER () AS indexes
+      FROM unnest(ARRAY[${sql.join(
+        desiredIndexIds.map((indexId) => sql`${indexId}`),
+        sql`, `,
+      )}]::text[]) AS backlog_index(index_id)
+      CROSS JOIN LATERAL (${walk(sql`1`, sql.empty())}) AS head
+    )
     SELECT claimed.family, claimed.generation, claimed.entity_id AS "entityId"
-    FROM unnest(ARRAY[${sql.join(
-      desiredIndexIds.map((indexId) => sql`${indexId}`),
-      sql`, `,
-    )}]::text[]) AS backlog_index(index_id)
-    CROSS JOIN LATERAL (${walk.getSQL()}) AS claimed
-    LIMIT ${limit}`;
+    FROM backlog_head AS backlog_index
+    CROSS JOIN LATERAL (${walk(
+      sql`${batch} / backlog_index.indexes
+        + CASE WHEN backlog_index.ord <= ${batch} % backlog_index.indexes
+            THEN 1 ELSE 0 END`,
+      sql`FOR UPDATE OF ${corpusIndexProjectionStates} SKIP LOCKED`,
+    )}) AS claimed
+    LIMIT ${batch}`;
 };
 
-/** One desired index's walk of the replacement backlog, up to `limit`. */
+/**
+ * One desired index's walk of the replacement backlog, oldest queue position
+ * first, up to `limit` (an expression that may read the lateral
+ * `backlog_index` row), then `lock`.
+ */
 const queryOnlyReplacementIndexWalk = (
   tx: Transaction,
   {
     family,
     generation,
     desiredIndexId,
+    scopedEntityIds,
     limit,
+    lock,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    desiredIndexId: SQL;
+    scopedEntityIds: readonly string[] | null;
+    limit: SQL;
+    lock: SQL;
+  },
+): SQL => sql`${queryOnlyReplacementIndexRows(tx, {
+  family,
+  generation,
+  desiredIndexId,
+  scopedEntityIds,
+}).getSQL()}
+    ORDER BY ${corpusIndexProjectionStates.updatedAt},
+      ${corpusIndexProjectionStates.entityId}
+    LIMIT ${limit}
+    ${lock}`;
+
+/** The states of one desired index's replacement backlog, in no order. */
+const queryOnlyReplacementIndexRows = (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    desiredIndexId,
     scopedEntityIds,
   }: {
     family: CorpusFamily;
     generation: string;
     desiredIndexId: SQL;
-    limit: number;
     scopedEntityIds: readonly string[] | null;
   },
 ) =>
@@ -5513,6 +5570,7 @@ const queryOnlyReplacementIndexWalk = (
       family: corpusIndexProjectionStates.family,
       generation: corpusIndexProjectionStates.generation,
       entityId: corpusIndexProjectionStates.entityId,
+      updatedAt: corpusIndexProjectionStates.updatedAt,
     })
     .from(corpusIndexProjectionStates)
     .where(
@@ -5540,13 +5598,7 @@ const queryOnlyReplacementIndexWalk = (
           OFFSET 0
         )`,
       ),
-    )
-    .orderBy(
-      asc(corpusIndexProjectionStates.updatedAt),
-      asc(corpusIndexProjectionStates.entityId),
-    )
-    .limit(limit)
-    .for("update", { of: corpusIndexProjectionStates, skipLocked: true });
+    );
 
 /**
  * One generation's states by entity, in entity order, waiting for any another
