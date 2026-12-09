@@ -840,7 +840,8 @@ export const QUERY_PLAN_REGISTRY = [
   {
     // The erasure turn's walk of the named copies query_only replacements
     // wait behind, one desired index at a time: the partial replacement
-    // index in its own order, stopping at the limit, never the generation.
+    // index in its own order, stopping at each index's share, never the
+    // generation.
     id: "corpus-index.projection-query-only-replacement-claim",
     class: "page",
     role: "root",
@@ -848,7 +849,10 @@ export const QUERY_PLAN_REGISTRY = [
       corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
         family: "case_law",
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
-        desiredIndexId: `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+        desiredIndexIds: [
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_svk`,
+        ],
         limit: 64,
         scopedEntityIds: null,
       }),

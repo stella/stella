@@ -1561,26 +1561,34 @@ export const retireReplacedQueryOnlyCopiesTx = async (
   if (limit <= 0) {
     return [];
   }
-  const indexIds = await readQueryOnlyReplacementIndexIdsTx(tx, manifest);
-  const share = Math.ceil(limit / Math.max(indexIds.length, 1));
-  const claimed: DesiredStateKey[] = [];
-  for (const desiredIndexId of indexIds) {
-    const take = Math.min(share, limit - claimed.length);
-    if (take <= 0) {
-      break;
-    }
-    // db-await-in-loop: one ordered, limited walk per desired index; a
-    // generation has a few
-    claimed.push(
-      ...(await corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
-        family: manifest.family,
-        generation: manifest.generation,
-        desiredIndexId,
-        limit: take,
-        scopedEntityIds,
-      })),
-    );
+  const desiredIndexIds = await readQueryOnlyReplacementIndexIdsTx(
+    tx,
+    manifest,
+  );
+  if (desiredIndexIds.length === 0) {
+    return [];
   }
+  const result: unknown = await tx.execute(
+    corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+      family: manifest.family,
+      generation: manifest.generation,
+      desiredIndexIds,
+      limit,
+      scopedEntityIds,
+    }),
+  );
+  const claimed = executedRows(result).map((row): DesiredStateKey =>
+    isRecord(row) &&
+    row["family"] === manifest.family &&
+    row["generation"] === manifest.generation &&
+    typeof row["entityId"] === "string"
+      ? {
+          family: manifest.family,
+          generation: manifest.generation,
+          entityId: row["entityId"],
+        }
+      : panic("Replacement claim returned a malformed row"),
+  );
   await retireServedCopiesTx(tx, claimed, {
     reason: SERVED_COPY_RETIREMENT_REASONS.queryOnlyReplacement,
     readGrace: true,

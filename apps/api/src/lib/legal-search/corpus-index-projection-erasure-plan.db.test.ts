@@ -286,22 +286,6 @@ test("the replacement claim walks one desired index in order and stops at the li
           sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${statement}`,
         ),
       ).join("\n");
-    const claims = new Map<string, string>();
-    for (const desiredIndexId of REPLACEMENT_INDEXES) {
-      claims.set(
-        desiredIndexId,
-        // db-await-in-loop: one plan per desired index, on one connection
-        await explain(
-          corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
-            family: "case_law",
-            generation: ERASING,
-            desiredIndexId,
-            limit: LIMIT,
-            scopedEntityIds: null,
-          }).getSQL(),
-        ),
-      );
-    }
     return {
       ids: await explain(
         corpusProjectionQueryOnlyReplacementIndexIdsQuery({
@@ -309,28 +293,32 @@ test("the replacement claim walks one desired index in order and stops at the li
           generation: ERASING,
         }),
       ),
-      claims,
+      claim: await explain(
+        corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+          family: "case_law",
+          generation: ERASING,
+          desiredIndexIds: REPLACEMENT_INDEXES,
+          limit: LIMIT,
+          scopedEntityIds: null,
+        }),
+      ),
     };
   });
-  const claimPlan = (desiredIndexId: string) =>
-    plans.claims.get(desiredIndexId) ?? panic("No plan for the index");
-  for (const desiredIndexId of REPLACEMENT_INDEXES) {
-    const plan = claimPlan(desiredIndexId);
-    expect(/^Limit .*rows=(\d+)/mu.exec(plan)?.[1]).toBe(String(LIMIT));
-    expect(plan).toContain(
-      "corpus_index_projection_states_replacement_route_idx",
-    );
-    expect(plan).not.toContain("Seq Scan");
-    expect(plan).not.toContain("Sort");
-    expect(plan).not.toContain("corpus_index_projection_states_pkey");
-  }
-  // The blocked head is read and passed over, once per claim: the cost of
-  // blocked states staying in the index.
-  expect(claimPlan(REPLACEMENT_INDEXES[0])).toContain(
-    `Rows Removed by Filter: ${String(BLOCKED_REPLACEMENTS)}`,
+  // Each index's walk takes its share, in index order, and stops.
+  expect(/^Limit .*rows=(\d+)/mu.exec(plans.claim)?.[1]).toBe(String(LIMIT));
+  expect(plans.claim).toContain(
+    "corpus_index_projection_states_replacement_route_idx",
   );
-  expect(claimPlan(REPLACEMENT_INDEXES[1])).not.toContain(
-    "Rows Removed by Filter",
+  expect(plans.claim).toContain(
+    `rows=${String(LIMIT / REPLACEMENT_INDEXES.length)}.00 loops=${String(REPLACEMENT_INDEXES.length)}`,
+  );
+  expect(plans.claim).not.toContain("Seq Scan");
+  expect(plans.claim).not.toContain("Sort");
+  expect(plans.claim).not.toContain("corpus_index_projection_states_pkey");
+  // The blocked head of the first index is read and passed over, once per
+  // claim: the cost of blocked states staying in the index.
+  expect(plans.claim).toContain(
+    `Rows Removed by Filter: ${String(BLOCKED_REPLACEMENTS / REPLACEMENT_INDEXES.length)}`,
   );
   // One probe per distinct index id, never the backlog.
   expect(plans.ids).toContain(
