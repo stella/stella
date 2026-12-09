@@ -764,6 +764,25 @@ if (!databaseUrl || !runPostgresTests) {
             type: 19,
           },
         ]);
+        // Fail closed: every before-row trigger function that so much as
+        // names either column is one reviewed to read them and never write
+        // them. A new one fails here until it is reviewed and listed.
+        const readers = await db.execute<{ name: string }>(sql`
+          SELECT DISTINCT p.proname::text AS name
+          FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE t.tgrelid = 'public.case_law_decisions'::regclass
+            AND NOT t.tgisinternal
+            AND (t.tgtype & 1) = 1
+            AND (t.tgtype & 2) = 2
+            AND p.prosrc ~ '(sections|document_ast)'
+          ORDER BY 1`);
+        expect(readers.map(({ name }) => name)).toEqual([
+          // Refuses to restore a redacted payload; returns NEW as it came.
+          "fence_legacy_case_law_redaction",
+          // Clears the parse proof only.
+          "invalidate_case_law_parsed_source",
+          CASE_LAW_STRUCTURE_CHANGE_FUNCTION,
+        ]);
         const writers = await db.execute<{ name: string }>(sql`
           SELECT t.tgname AS name
           FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
