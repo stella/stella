@@ -59,6 +59,7 @@ const row = (caseNumber = "3 Afs 41/2008 - 98") =>
     courtAbbreviation: "NSS",
     decisionDate: "2008-10-30",
     decisionType: "rozsudek",
+    decisionTypeKind: "judgment",
     ecli: "ECLI:CZ:NSS:2008:3.AFS.41.2008.98",
     identifiers: [],
     language: "cs",
@@ -445,7 +446,7 @@ describe("decision legal resolution", () => {
     });
   });
 
-  test("tells a judgment from the opinion on the same docket", async () => {
+  test("tells a judgment from the order on the same docket", async () => {
     // One CJEU docket holds both, from the same court; before the kind was
     // in the label the two candidates differed only by date.
     const eu = {
@@ -455,11 +456,12 @@ describe("decision legal resolution", () => {
       courtAbbreviation: null,
       language: "en",
     };
-    const opinion = {
+    const order = {
       ...eu,
       id: createSafeId<"caseLawDecision">(),
       decisionDate: "2005-06-30",
-      decisionType: "opinion",
+      decisionType: "order",
+      decisionTypeKind: "order" as const,
       ecli: "ECLI:EU:C:2005:420",
     };
     const judgment = {
@@ -475,15 +477,15 @@ describe("decision legal resolution", () => {
         country: "EU",
         identifier: "C-144/04",
         dependencies: {
-          lookup: lookupRows([opinion, judgment]),
+          lookup: lookupRows([order, judgment]),
         },
       }),
     ).toMatchObject({
       status: "ambiguous",
       candidates: [
         {
-          decisionId: opinion.id,
-          label: "Court of Justice, opinion, 2005-06-30",
+          decisionId: order.id,
+          label: "Court of Justice, order, 2005-06-30",
         },
         {
           decisionId: judgment.id,
@@ -499,6 +501,7 @@ describe("decision legal resolution", () => {
       ...row(docket),
       ecli: null,
       decisionType: "usnesení",
+      decisionTypeKind: "order" as const,
       decisionDate: "2015-04-01",
       publishedCaseNumber: `${docket}-22`,
     };
@@ -506,6 +509,7 @@ describe("decision legal resolution", () => {
       ...row(docket),
       ecli: null,
       decisionType: "usnesení",
+      decisionTypeKind: "order" as const,
       decisionDate: "2016-11-16",
       senate: "rozšířený senát",
       publishedCaseNumber: `${docket}-46`,
@@ -631,22 +635,27 @@ describe("decision legal resolution", () => {
   });
 
   test("reads a Court of Justice number without its letter under every case it can name", async () => {
-    const eu = (caseNumber: string, ecli: string, decisionType: string) => ({
+    const eu = (
+      caseNumber: string,
+      ecli: string,
+      decisionType: "judgment" | "order",
+    ) => ({
       ...row(caseNumber),
       id: createSafeId<"caseLawDecision">(),
       country: "EU",
       court: caseNumber.startsWith("T-") ? "General Court" : "Court of Justice",
       courtAbbreviation: null,
       decisionType,
+      decisionTypeKind: decisionType,
       ecli,
       language: "en",
     });
     // Stored under either spelling, as the corpus holds a case of the 1980s.
-    const opinion = eu("C-905/86", "ECLI:EU:C:1987:902", "opinion");
+    const order = eu("C-905/86", "ECLI:EU:C:1987:902", "order");
     const judgment = eu("905/86", "ECLI:EU:C:1988:901", "judgment");
     const courtOfJustice = eu("C-812/95", "ECLI:EU:C:1996:905", "judgment");
     const generalCourt = eu("T-812/95", "ECLI:EU:T:1996:904", "judgment");
-    const corpus = [opinion, judgment, courtOfJustice, generalCourt];
+    const corpus = [order, judgment, courtOfJustice, generalCourt];
     // Only the rows the lookup reads under the reference's keys.
     const lookupIn =
       (
@@ -683,7 +692,7 @@ describe("decision legal resolution", () => {
     for (const identifier of ["905/86", "C-905/86", "Case 905/86"]) {
       expect([identifier, idsOf(await resolve(identifier))]).toEqual([
         identifier,
-        [opinion.id, judgment.id],
+        [order.id, judgment.id],
       ]);
     }
     expect(await resolve("905/86", [judgment])).toMatchObject({
@@ -1482,5 +1491,155 @@ describe("a Supreme Court collection citation", () => {
       },
     });
     expect(result.status).toBe("ambiguous");
+  });
+});
+
+describe("the kind a citation names", () => {
+  // A Court of Justice case whose Advocate General delivered an opinion
+  // before the judgment: both are stored under the case's number.
+  const ofCase = (
+    kind: "judgment" | "opinion" | "order",
+    decisionDate: string,
+    exactIdentityRead: "complete" | "truncated" = "complete",
+  ): DecisionIdentityRow => ({
+    ...row("C-131/12"),
+    id: createSafeId<"caseLawDecision">(),
+    country: "EU",
+    court: "Court of Justice",
+    courtAbbreviation: null,
+    decisionDate,
+    decisionType: kind,
+    decisionTypeKind: kind,
+    ecli: null,
+    exactIdentityRead,
+    language: "en",
+  });
+  const resolve = async (
+    identifier: string,
+    rows: readonly DecisionIdentityRow[],
+  ) =>
+    await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "EU",
+      identifier,
+      dependencies: {
+        lookup: async () => [...rows],
+        read: readableDecision,
+        readCoverage: async () => null,
+      },
+    });
+
+  test("a bare number is the judgment, never the Advocate General's opinion", async () => {
+    const opinion = ofCase("opinion", "2013-06-25");
+    const judgment = ofCase("judgment", "2014-05-13");
+    expect(await resolve("C-131/12", [opinion, judgment])).toMatchObject({
+      status: "resolved",
+      document: { decisionId: judgment.id },
+    });
+  });
+
+  test("a citation naming the opinion is the opinion", async () => {
+    const opinion = ofCase("opinion", "2013-06-25");
+    const judgment = ofCase("judgment", "2014-05-13");
+    expect(
+      await resolve("Opinion of Advocate General Jääskinen in C-131/12", [
+        opinion,
+        judgment,
+      ]),
+    ).toMatchObject({
+      status: "resolved",
+      document: { decisionId: opinion.id },
+    });
+  });
+
+  test("a number holding only the opinion answers a judgment with what it holds", async () => {
+    const opinion = ofCase("opinion", "2013-06-25");
+    expect(
+      await resolve("judgment of 13 May 2014 in C-131/12", [opinion]),
+    ).toMatchObject({
+      status: "not_found",
+      reason: "other_kind_held",
+      heldDecisions: [
+        {
+          decisionId: opinion.id,
+          kind: "opinion",
+          decisionDate: "2013-06-25",
+        },
+      ],
+    });
+  });
+
+  test("the court's decision of another kind than named is still the court's decision", async () => {
+    const judgment = ofCase("judgment", "2014-05-13");
+    expect(await resolve("order in C-131/12", [judgment])).toMatchObject({
+      status: "resolved",
+      document: { decisionId: judgment.id },
+    });
+  });
+
+  test("a cut read offers what it read of the kind named", async () => {
+    const opinion = ofCase("opinion", "2013-06-25", "truncated");
+    const judgment = ofCase("judgment", "2014-05-13", "truncated");
+    const answer = await resolve("C-131/12", [opinion, judgment]);
+    expect(answer).toMatchObject({
+      status: "ambiguous",
+      candidateSet: "truncated",
+    });
+    expect(
+      answer.status === "ambiguous"
+        ? answer.candidates.map(({ decisionId }) => decisionId)
+        : [],
+    ).toEqual([judgment.id]);
+  });
+
+  test("a cut read with nothing at the court named offers nothing", async () => {
+    const elsewhere = {
+      ...regionalRow("Krajský soud v Českých Budějovicích", "226"),
+      exactIdentityRead: "truncated" as const,
+    };
+    const answer = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "65 A 3/2025 Krajský soud v Ostravě",
+      dependencies: {
+        lookup: async () => [elsewhere],
+        read: readableDecision,
+        readCoverage: async () => null,
+      },
+    });
+    expect(answer).toMatchObject({
+      status: "not_found",
+      reason: "no_exact_identity",
+      otherCourtCandidates: [{ decisionId: elsewhere.id }],
+    });
+  });
+
+  test("a cut read at the court named still says what other courts hold", async () => {
+    const [budejovice, olomouc] = regionalHolders().map((holder) => ({
+      ...holder,
+      exactIdentityRead: "truncated" as const,
+    }));
+    if (budejovice === undefined || olomouc === undefined) {
+      panic("Missing regional fixture");
+    }
+    const answer = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "65 A 3/2025 Krajský soud v Českých Budějovicích",
+      dependencies: {
+        lookup: async () => [budejovice, olomouc],
+        read: readableDecision,
+        readCoverage: async () => null,
+      },
+    });
+    expect(answer).toMatchObject({
+      status: "ambiguous",
+      candidateSet: "truncated",
+      candidates: [{ decisionId: budejovice.id }],
+      otherCourtCandidates: [{ decisionId: olomouc.id }],
+    });
   });
 });
