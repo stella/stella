@@ -1061,7 +1061,9 @@
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/apps/web/public/prepaint-init.js",
-        "$TURBO_ROOT$/scripts/guard-rollouts.ts"
+        "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**"
       ]
     },
     "@stll/cli#codegen:runtime": {
@@ -2359,6 +2361,8 @@
         "$TURBO_ROOT$/scripts/outbound-transport-ownership.ts",
         "$TURBO_ROOT$/scripts/ownership.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/ownership/**",
         "$TURBO_ROOT$/scripts/parser-output-fixtures.ts",
         "$TURBO_ROOT$/scripts/plan-output-codec.ts",
@@ -2415,6 +2419,8 @@
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/network-baseline-scope.ts"
       ]
     },
