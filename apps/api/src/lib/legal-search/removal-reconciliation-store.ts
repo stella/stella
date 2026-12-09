@@ -222,8 +222,9 @@ export const retainClaimedErasureTx = async (
  * putting settled erasure work back as due. Under the lock the delete either
  * comes first (the worker finds no item and stops) or after the worker's
  * write (the revision moved on, so the delete matches nothing and the
- * worker's revision stands). Taken after any decision rows the caller holds,
- * the order a redaction takes it in (`retainClaimedErasureTx`).
+ * worker's revision stands). A caller that also locks decision rows takes
+ * the source first, before them, as projection writers lock a source and
+ * its decisions; here it is then already held.
  */
 export const clearOwnedErasureRecoveryTx = async (
   tx: Transaction,

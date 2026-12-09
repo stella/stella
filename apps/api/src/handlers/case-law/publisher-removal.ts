@@ -16,7 +16,10 @@ import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-t
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { invalidateCaseLawRemovalSnapshotsTx } from "@/api/lib/case-law/removal-snapshots";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawRemovalSource,
+} from "@/api/lib/db/aggregate-lock";
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
@@ -72,6 +75,13 @@ export const removePublisherDecision = async ({
         .from(caseLawDecisionAliases)
         .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId));
       const ids = [canonicalId, ...aliases.map(({ id }) => id)];
+      // The removal source before its decision rows, the order projection
+      // writers lock a source and its decisions in; the recovery's clear
+      // below finds it already held.
+      const recovery = redacted.value.ownedRecovery;
+      if (recovery !== undefined) {
+        await lockCaseLawRemovalSource({ tx, sourceId: recovery.sourceId });
+      }
       await lockCaseLawDecisionRows({ tx, decisionIds: ids });
       const rows = await tx
         .select({
