@@ -65,6 +65,18 @@ it before closing the connection.
   and a non-audited live control prove the work happened. The standalone
   `redaction-tombstones.test.ts` uses an independent clone name; the same
   scenarios are registered in the corpus gate.
+- Bounded reads (`bounded-reads.test.ts`): reads that must touch the rows of
+  their page however large the set they walk, measured by rows touched
+  rather than pages or time. The work meter (`work-meter.ts`) runs a read in
+  a rolled-back transaction and reads PostgreSQL's per-transaction counters
+  per relation (tuples read by sequential scans, fetched through indexes,
+  inserted, updated and deleted, and index entries read), so it also counts
+  what runs inside a SQL function. The skewed fixture (`skewed-fixture.ts`)
+  holds one large parent, a few medium ones, many small ones and an empty
+  one, with about 30 % dead tuples and production planner statistics, at 1x
+  and 4x. Each read stays within four rows per row of its page at both
+  scales, and touches at 4x no more than 1.2 times what it touched at 1x
+  (plus 16 rows).
 
 The corpus fixture uses 60,000-row generations and a 120,000-row twin (a 2x
 scale factor); equal reads at both sizes establish the bound independently of

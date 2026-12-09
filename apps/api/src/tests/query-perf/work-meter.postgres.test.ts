@@ -1,0 +1,151 @@
+import { panic } from "better-result";
+import { describe, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { indexedAccessPaths } from "@/api/tests/query-plans/plan-walker";
+
+import { measureWork } from "./work-meter";
+
+const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+const ROWS = 1000;
+
+const PlanNode = v.record(v.string(), v.unknown());
+
+describe.skipIf(!enabled)("work meter (postgres)", () => {
+  // One session, so the temporary tables outlive each statement.
+  const { db } = openGatedTestDatabase(
+    process.env["DATABASE_URL"] ?? panic("PostgreSQL URL required"),
+    { max: 1 },
+  );
+
+  test("counts a sequential scan run inside a plpgsql function", async () => {
+    await db.execute(
+      sql`CREATE TEMP TABLE work_meter_rows (id integer PRIMARY KEY, label text NOT NULL)`,
+    );
+    await db.execute(
+      sql`INSERT INTO work_meter_rows SELECT n, 'row ' || n FROM generate_series(1, ${ROWS}) n`,
+    );
+    await db.execute(sql`CREATE FUNCTION pg_temp.work_meter_labelled(wanted text)
+      RETURNS bigint LANGUAGE plpgsql AS $$
+      DECLARE found bigint;
+      BEGIN
+        SELECT count(*) INTO found FROM work_meter_rows WHERE label = wanted;
+        RETURN found;
+      END $$`);
+    const measured = await measureWork(db, async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_indexscan = off`);
+      await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+      return executedRows(
+        await tx.execute(
+          sql`SELECT pg_temp.work_meter_labelled('row 7')::int AS found`,
+        ),
+      );
+    });
+    // Seen from the client, the statement is one Function Scan; the meter
+    // sees the whole table the function read.
+    expect(measured.value).toEqual([{ found: 1 }]);
+    expect(measured.relations).toEqual([
+      {
+        kind: "table",
+        relation: expect.stringMatching(/\.work_meter_rows$/u),
+        seqTupRead: ROWS,
+        idxTupFetch: 0,
+        inserted: 0,
+        updated: 0,
+        deleted: 0,
+        touched: ROWS,
+      },
+    ]);
+    expect(measured.touched).toBe(ROWS);
+  });
+
+  test("counts an index-only scan by the index entries it read", async () => {
+    await db.execute(
+      sql`CREATE TEMP TABLE work_meter_keys (id integer PRIMARY KEY)`,
+    );
+    await db.execute(
+      sql`INSERT INTO work_meter_keys SELECT n FROM generate_series(1, ${ROWS}) n`,
+    );
+    // All visible: the scan answers from the index and fetches no tuple.
+    await db.execute(sql`VACUUM (ANALYZE) work_meter_keys`);
+    const measured = await measureWork(db, async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+      await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+      const [explained] = v.parse(
+        v.tuple([v.object({ "QUERY PLAN": v.array(v.unknown()) })]),
+        executedRows(
+          await tx.execute(
+            sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM work_meter_keys WHERE id BETWEEN 101 AND 300`,
+          ),
+        ),
+      );
+      return v.parse(
+        v.tuple([v.object({ Plan: PlanNode })]),
+        explained["QUERY PLAN"],
+      )[0].Plan;
+    });
+    const [scan, ...others] = indexedAccessPaths(
+      measured.value,
+      "work_meter_keys",
+    );
+    expect(others).toEqual([]);
+    expect(scan?.accessKind).toBe("index-only");
+    expect(scan?.actualRows).toBe(200);
+    expect(scan?.node["Heap Fetches"]).toBe(0);
+    // The table's own counters stay at zero; only the index entries show it.
+    expect(measured.relations).toEqual([
+      {
+        kind: "index",
+        relation: expect.stringMatching(/\.work_meter_keys_pkey$/u),
+        entriesRead: 200,
+        touched: 200,
+      },
+    ]);
+    expect(measured.touched).toBe(200);
+  });
+
+  test("counts writes and rolls every one of them back", async () => {
+    await db.execute(
+      sql`CREATE TEMP TABLE work_meter_writes (id integer PRIMARY KEY, label text NOT NULL)`,
+    );
+    await db.execute(
+      sql`INSERT INTO work_meter_writes SELECT n, 'kept' FROM generate_series(1, 10) n`,
+    );
+    const measured = await measureWork(db, async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_indexscan = off`);
+      await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+      await tx.execute(
+        sql`INSERT INTO work_meter_writes SELECT n, 'new' FROM generate_series(11, 15) n`,
+      );
+      await tx.execute(
+        sql`UPDATE work_meter_writes SET label = 'changed' WHERE id <= 3`,
+      );
+      await tx.execute(sql`DELETE FROM work_meter_writes WHERE id >= 14`);
+    });
+    // Each statement scans the table as it stands: 15 rows for the update
+    // and, after it, 15 live rows again for the delete.
+    expect(measured.relations).toEqual([
+      {
+        kind: "table",
+        relation: expect.stringMatching(/\.work_meter_writes$/u),
+        seqTupRead: 30,
+        idxTupFetch: 0,
+        inserted: 5,
+        updated: 3,
+        deleted: 2,
+        touched: 40,
+      },
+    ]);
+    expect(
+      executedRows(
+        await db.execute(
+          sql`SELECT count(*)::int AS kept FROM work_meter_writes WHERE label = 'kept'`,
+        ),
+      ),
+    ).toEqual([{ kept: 10 }]);
+  });
+});
