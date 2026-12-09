@@ -30,8 +30,8 @@ import {
   projectMcpFeatureInput,
 } from "@/api/mcp/feature-access";
 import {
-  hiddenMcpDescriptorIds,
-  scopeMcpDescriptorProse,
+  hiddenMcpDescriptors,
+  scopeStaticMcpDescriptorProse,
 } from "@/api/mcp/feature-access-prose";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
@@ -122,10 +122,7 @@ export const buildChatWriteTools = (
     ...contextDeps
   } = props;
   const context = buildMcpContextFromChat(contextDeps);
-  const hiddenIds = hiddenMcpDescriptorIds(
-    context,
-    DEFAULT_MCP_TOOL_DEFINITIONS,
-  );
+  const hidden = hiddenMcpDescriptors(context, DEFAULT_MCP_TOOL_DEFINITIONS);
 
   const toolEntries = new Map<string, ChatToolMap[string]>();
   for (const toolName of projectedWriteToolNames()) {
@@ -168,7 +165,8 @@ export const buildChatWriteTools = (
       toolName,
       toolDefinition({
         name: toolName,
-        description: scopeMcpDescriptorProse(description, hiddenIds),
+        // Registry text or its shipped chat wording.
+        description: scopeStaticMcpDescriptorProse(description, hidden),
         inputSchema,
       }).server(async (args: unknown) => {
         const toolArgs = isRecord(args) ? args : {};
