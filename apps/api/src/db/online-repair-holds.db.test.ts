@@ -171,8 +171,10 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       caseLawSources.adapterKey,
     ]);
     // The repair writes through the resolution owner, which reads every
-    // input resolution reads about a decision and queues arrivals: the
-    // decision, identifier and arrival tables carry all their columns.
+    // input resolution reads about a decision, requeues and reopens the
+    // citations it answers differently, and queues arrivals: the decision,
+    // identifier, citation and arrival tables carry all their columns. The
+    // sources table carries what the snapshot's retype read joins on.
     await createTable(
       getTableName(caseLawDecisions),
       getTableConfig(caseLawDecisions).columns,
@@ -185,13 +187,10 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       getTableName(caseLawCitationArrivals),
       getTableConfig(caseLawCitationArrivals).columns,
     );
-    await createTable(getTableName(caseLawCitations), [
-      caseLawCitations.id,
-      caseLawCitations.citingDecisionId,
-      caseLawCitations.citedDecisionId,
-      caseLawCitations.resolutionRuleId,
-      caseLawCitations.resolutionStatus,
-    ]);
+    await createTable(
+      getTableName(caseLawCitations),
+      getTableConfig(caseLawCitations).columns,
+    );
     // The repair reopens citations as the ingestion role, as in production,
     // and queues each host cited past the write's budget.
     const hostReopens = getTableName(caseLawCitationHostReopens);
