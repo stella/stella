@@ -44,7 +44,11 @@ export const SHAREPOINT_SYNC_POLL = {
   batchLimit: 200,
   /** Due links one run checks for one organization, so none starves the rest. */
   perOrganizationLimit: 50,
-  /** Due links one run looks at to fill the batch fairly. */
+  /**
+   * Due links one run looks at to fill the batch fairly. The scan is oldest
+   * first, so an organization with more due links than this ahead of
+   * another's delays that one until its backlog fits the scan.
+   */
   scanLimit: 800,
 } as const;
 
@@ -205,6 +209,8 @@ type CheckGroupOptions = {
   database: RlsDatabase<Transaction> | undefined;
   group: CheckGroup;
   now: Date;
+  /** The wall-clock time, for a delay Graph counts from its answer. */
+  wallClock: () => Date;
   context: Pick<SchedulerTaskContext, "logger" | "runId" | "signal">;
 };
 
@@ -214,6 +220,7 @@ const checkGroup = async ({
   database,
   group,
   now,
+  wallClock,
   context: { logger, runId, signal },
 }: CheckGroupOptions): Promise<{
   tally: LinkCheckTally;
@@ -253,7 +260,7 @@ const checkGroup = async ({
       await deferOrganization({
         db,
         organizationId: group.organizationId,
-        until: new Date(now.getTime() + end.retryAfterMs),
+        until: new Date(wallClock().getTime() + end.retryAfterMs),
       });
       return { tally, end: end.type };
     default:
@@ -265,15 +272,26 @@ const checkGroup = async ({
 type SharepointSyncPollTaskOptions = {
   /** The RLS database each member's run actor opens; defaults to the app's. */
   database?: RlsDatabase<Transaction>;
+  /** A monotonic clock in milliseconds; defaults to `performance.now()`. */
+  clock?: () => number;
 };
 
 export const createSharepointSyncPollTask =
-  ({ database }: SharepointSyncPollTaskOptions): SchedulerTask =>
+  ({
+    database,
+    clock = () => performance.now(),
+  }: SharepointSyncPollTaskOptions): SchedulerTask =>
   async ({ db, dueAt, logger, runId, signal }) => {
     if (!isDeploymentFeatureEnabled("FEATURE_SHAREPOINT_SYNC")) {
       return;
     }
     const now = dueAt.toDate();
+    const startedAt = clock();
+    // The slot decides what is due. A `Retry-After` counts from Graph's
+    // answer, which a late run gets after its slot: the claim plus the time
+    // this run has spent.
+    const wallClock = () =>
+      new Date(dueAt.claimedAtDate().getTime() + (clock() - startedAt));
     const claimed = await claimDueLinks(db, now);
     const counts: PollCounts = {
       claimed: claimed.length,
@@ -298,6 +316,7 @@ export const createSharepointSyncPollTask =
         database,
         group,
         now,
+        wallClock,
         context: { logger, runId, signal },
       });
       counts.unchanged += tally.unchanged;

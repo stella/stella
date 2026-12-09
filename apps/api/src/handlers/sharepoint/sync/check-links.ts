@@ -308,7 +308,7 @@ export const checkMemberLinks = async ({
   };
   const read = await readHeldLinks(actor, linkIds);
   if (read.type === "access-lost") {
-    tally.paused += 1;
+    tally.paused += linkIds.length;
     logger.warn("sharepoint.link_check_member_access_lost", {
       "organization.id": actor.organizationId,
       "workspace.id": actor.workspaceId,
@@ -341,7 +341,7 @@ export const checkMemberLinks = async ({
   });
   if (Result.isError(batch)) {
     if (isPausedConnection(batch.error)) {
-      tally.paused += 1;
+      tally.paused += read.links.length;
       return { tally, end: DONE };
     }
     tally.failed += read.links.length;
@@ -367,6 +367,7 @@ export const checkMemberLinks = async ({
       continue;
     }
     const written = await Result.tryPromise(
+      // db-await-in-loop: each changed link commits in its own fenced transaction, so one refused write keeps the others; a member's batch bounds the loop.
       async () => await writeChange({ actor, execution, link, change, now }),
     );
     if (Result.isError(written)) {

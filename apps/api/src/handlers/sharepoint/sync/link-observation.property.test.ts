@@ -120,7 +120,7 @@ const remoteItemArbitrary: fc.Arbitrary<RemoteItem> = fc.oneof(
 describe("observing a linked item", () => {
   test("checking again while SharePoint is unchanged changes nothing", () => {
     assertProperty(
-      "sharepoint-link-observation-fixed-point",
+      "checking again while SharePoint is unchanged changes nothing",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const once = applyLinkChange(
           link,
@@ -136,7 +136,7 @@ describe("observing a linked item", () => {
   test("every recorded change is an edge of the link's lifecycle", () => {
     const { edges } = TRANSITIONS.sharepointFileLinks;
     assertProperty(
-      "sharepoint-link-observation-lifecycle-edges",
+      "every recorded change is an edge of the link's lifecycle",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const change = observeLink(link, readItem(item, link));
         if (change.type !== LINK_CHANGE.unchanged) {
@@ -148,7 +148,7 @@ describe("observing a linked item", () => {
 
   test("the link ends in the state SharePoint's item calls for", () => {
     assertProperty(
-      "sharepoint-link-observation-target-state",
+      "the link ends in the state SharePoint's item calls for",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const { status } = applyLinkChange(
           link,

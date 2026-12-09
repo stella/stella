@@ -4,7 +4,7 @@ const INTRODUCED_BY = "20261209020433_sharepoint_file_link_sync";
 
 export default {
   id: "indexes-sharepoint-file-link-sync-idx",
-  revision: 1659,
+  introducedBy: INTRODUCED_BY,
   lifecycle: "pending",
   type: "indexes",
   values: [

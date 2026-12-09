@@ -7,10 +7,13 @@ import { panic } from "better-result";
  */
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
+  mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -56,14 +59,37 @@ import {
   getRlsFixture,
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: each test runs the poll against a migrated embedded PostgreSQL with forced row-level security.
 setDefaultTimeout(120_000);
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const { testDb, ids } = await getRlsFixture();
-const poll = createSharepointSyncPollTask({
-  database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+let testDb: TestDatabase;
+let ids: TestIds;
+let poll: ReturnType<typeof createSharepointSyncPollTask>;
+let connectionEnabledBefore: boolean;
+
+testState.beforeAll(async () => {
+  const fixture = await getRlsFixture();
+  testDb = fixture.testDb;
+  ids = fixture.ids;
+  poll = createSharepointSyncPollTask({
+    database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+    // A run that takes no time, so a delay counts from the claim exactly.
+    clock: () => 0,
+  });
+  const settings = await testDb
+    .select({
+      sharepointConnectionEnabled:
+        organizationSettings.sharepointConnectionEnabled,
+    })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ids.orgA))
+    .limit(1);
+  connectionEnabledBefore =
+    settings.at(0)?.sharepointConnectionEnabled ?? false;
 });
 
 const DRIVE_ID = "b!leaseDisputeDocuments";
@@ -80,21 +106,21 @@ const TAGS = {
   renamed: { eTag: '"{5E1A07C3},3"', cTag: '"c:{5E1A07C3},1"' },
 } as const;
 
-const originalSettings = await testDb
-  .select({
-    sharepointConnectionEnabled:
-      organizationSettings.sharepointConnectionEnabled,
-  })
-  .from(organizationSettings)
-  .where(eq(organizationSettings.organizationId, ids.orgA))
-  .limit(1);
+type RunPollOptions = {
+  /** When the runner got to the slot; the slot itself when on time. */
+  claimedAt?: Date;
+};
 
-const runPoll = async (fetch: typeof globalThis.fetch, due: Date) => {
+const runPoll = async (
+  fetch: typeof globalThis.fetch,
+  due: Date,
+  { claimedAt = due }: RunPollOptions = {},
+) => {
   await withTestFetch(fetch, async () => {
     await poll(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
-        dueAt: DueSlot.of({ nextRunAt: due }),
+        dueAt: DueSlot.of({ nextRunAt: due, lockedAt: claimedAt }),
         logger,
         runId: createSafeId<"schedulerJobRun">(),
         signal: new AbortController().signal,
@@ -220,6 +246,10 @@ beforeEach(async () => {
   graph = createFakeGraph();
 });
 
+afterEach(() => {
+  mock.restore();
+});
+
 afterAll(async () => {
   await testDb
     .delete(sharepointFileLinks)
@@ -229,10 +259,7 @@ afterAll(async () => {
     .where(eq(sharepointConnections.organizationId, ids.orgA));
   await testDb
     .update(organizationSettings)
-    .set({
-      sharepointConnectionEnabled:
-        originalSettings.at(0)?.sharepointConnectionEnabled ?? false,
-    })
+    .set({ sharepointConnectionEnabled: connectionEnabledBefore })
     .where(eq(organizationSettings.organizationId, ids.orgA));
   await releaseRlsFixture();
 });
@@ -474,6 +501,19 @@ describe.each([429, 503])("throttling with %d", (status) => {
     );
   });
 
+  test("a late run counts the Retry-After from when it ran", async () => {
+    const linkId = await seedLink({ itemId: "01A" });
+    graph.put(DRIVE_ID, "01A", TAGS.edited);
+    graph.refuseAll({ status, retryAfter: "900" });
+    const claimedAt = new Date(at(0).getTime() + 10 * 60_000);
+
+    await runPoll(graph.fetch, at(0), { claimedAt });
+
+    expect((await readLink(linkId)).nextCheckAt).toEqual(
+      new Date(claimedAt.getTime() + 900_000),
+    );
+  });
+
   test("without Retry-After the links are due at the next interval", async () => {
     const linkId = await seedLink({ itemId: "01A" });
     graph.put(DRIVE_ID, "01A", TAGS.edited);
@@ -491,15 +531,21 @@ describe.each([429, 503])("throttling with %d", (status) => {
 describe("who checks", () => {
   test("a member whose connection lapsed sends nothing to Graph", async () => {
     const linkId = await seedLink({ itemId: "01LEASE" });
+    await seedLink({ itemId: "01RENEWAL" });
     graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
     await testDb
       .update(sharepointConnections)
       .set({ status: "reconnect_required" })
       .where(eq(sharepointConnections.userId, ids.userA1));
+    const info = spyOn(logger, "info");
 
     await runPoll(graph.fetch, at(0));
 
     expect(graph.requests).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      "scheduler.sharepoint_sync_poll",
+      expect.objectContaining({ claimed: 2, paused: 2 }),
+    );
     expect((await readLink(linkId)).status).toBe(
       SHAREPOINT_FILE_LINK_STATUS.inSync,
     );
@@ -512,11 +558,17 @@ describe("who checks", () => {
       itemId: "01LEASE",
       syncUserId: ids.userA2,
     });
+    await seedLink({ itemId: "01RENEWAL", syncUserId: ids.userA2 });
     graph.put(DRIVE_ID, "01LEASE", TAGS.edited);
+    const info = spyOn(logger, "info");
 
     await runPoll(graph.fetch, at(0));
 
     expect(graph.requests).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      "scheduler.sharepoint_sync_poll",
+      expect.objectContaining({ claimed: 2, paused: 2 }),
+    );
     expect((await readLink(linkId)).status).toBe(
       SHAREPOINT_FILE_LINK_STATUS.inSync,
     );
