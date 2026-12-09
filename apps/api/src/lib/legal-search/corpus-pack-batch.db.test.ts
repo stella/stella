@@ -18,14 +18,22 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { zstdDecompressToString } from "@/api/lib/compression";
-import { reconcileCaseLawCorpusUploadIntents } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  cancelCaseLawCorpusUploadIntents,
+  completeCaseLawCorpusUploadIntentCleanups,
+  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
+  reconcileCaseLawCorpusUploadIntents,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   CorpusPackError,
   decodePackFooter,
 } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
-import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
+import {
+  openCorpusPackBatch,
+  reservedTransferSignal,
+} from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatch,
   CorpusPackBatchEntry,
@@ -315,6 +323,21 @@ test("one decision that cannot settle leaves the rest of the page settled", asyn
  * A settlement that records the pointer and its pack reference the way the
  * fenced one does, so the liveness question below has something to answer.
  */
+/**
+ * The test's clock: every reservation's lease has ended, and so has the wait
+ * of every one released for cleanup.
+ */
+const endEveryLease = async () => {
+  const past = new Date("2020-01-01T00:00:00.000Z");
+  await db
+    .update(caseLawCorpusUploadIntents)
+    .set({
+      leaseExpiresAt: past,
+      nextCleanupAt: sql`CASE WHEN ${caseLawCorpusUploadIntents.nextCleanupAt} IS NULL THEN NULL ELSE ${past.toISOString()}::timestamptz END`,
+    })
+    .where(sql`true`);
+};
+
 const recordingSettle =
   (decisionId: SafeId<"caseLawDecision">): CorpusPackBatchEntry["settle"] =>
   async ({ intentId, written }) => {
@@ -490,20 +513,25 @@ test("a failed transfer is reclaimed without denying the addresses its retry reu
     .unwrap();
   unwrapOutcomes(await failing.flush());
 
-  // Cleanup owns the reservations of a transfer that never landed.
+  // Cleanup owns the reservations of a transfer that never landed, once
+  // their lease ends: until then a write the transfer started may still land.
   const released: string[] = [];
-  await reconcileCaseLawCorpusUploadIntents({
-    reclaim: async (options) =>
-      await realReclaimCorpusUpload({
-        ...options,
-        deleteObject: async (key) => {
-          released.push(key);
-          await Promise.resolve();
-        },
-      }),
-    limit: 10,
-    safeDb,
-  });
+  const reclaimRecorded = async () =>
+    await reconcileCaseLawCorpusUploadIntents({
+      reclaim: async (options) =>
+        await realReclaimCorpusUpload({
+          ...options,
+          deleteObject: async (key) => {
+            released.push(key);
+            await Promise.resolve();
+          },
+        }),
+      limit: 10,
+      safeDb,
+    });
+  expect((await reclaimRecorded()).claimed).toBe(0);
+  await endEveryLease();
+  expect((await reclaimRecorded()).claimed).toBe(2);
 
   // The page is retried: the same payloads derive the same addresses.
   const retried: SettledWrite[] = [];
@@ -572,6 +600,218 @@ test("a failed transfer is reclaimed without denying the addresses its retry reu
   // The reclaim reaches object storage for the pack nothing references, and
   // leaves no denial behind.
   expect(released).not.toEqual([]);
+});
+
+test("a reservation withdrawn while its transfer runs is cleaned once that transfer can no longer land", async () => {
+  const settled: SettledWrite[] = [];
+  const batch = openCorpusPackBatch({
+    scopedDb,
+    transfer: {
+      layout: "packs",
+      putPacks: async () => {
+        // The decision is withdrawn while its pack is on the wire: the
+        // withdrawal cancels the reservation, deletes what it names, and
+        // completes the cleanup of what it deleted.
+        const cancelled = await db.transaction(
+          async (tx) =>
+            await cancelCaseLawCorpusUploadIntents({
+              decisionIds: [FIRST_DECISION_ID],
+              tx: asTestRaw(tx),
+            }),
+        );
+        await completeCaseLawCorpusUploadIntentCleanups({
+          intentIds: cancelled.map(({ id }) => id),
+          scopedDb,
+        });
+        return Result.ok(undefined);
+      },
+    },
+  });
+  batch
+    .enqueue(
+      entryFor(FIRST_DECISION_ID, "Rozsudek 0.", settled, async () => {
+        await Promise.resolve();
+        return { type: "redacted-or-missing" };
+      }),
+    )
+    .unwrap();
+  unwrapOutcomes(await batch.flush());
+
+  const reclaimed: string[] = [];
+  const reclaimRecorded = async () =>
+    await reconcileCaseLawCorpusUploadIntents({
+      reclaim: async (options) =>
+        await realReclaimCorpusUpload({
+          ...options,
+          deleteObject: async (key) => {
+            reclaimed.push(key);
+            await Promise.resolve();
+          },
+        }),
+      limit: 10,
+      safeDb,
+    });
+  // A sweep before the lease ends would confirm a deletion the landing
+  // write then undoes, and drop the only record of those bytes.
+  expect((await reclaimRecorded()).claimed).toBe(0);
+  expect(reclaimed).toEqual([]);
+  await endEveryLease();
+  expect((await reclaimRecorded()).claimed).toBe(1);
+  expect(reclaimed).not.toEqual([]);
+});
+
+/** Another writer is transferring for these decisions, its lease still live. */
+const heldByAnotherWriter = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) => {
+  await db.insert(caseLawCorpusUploadIntents).values(
+    decisionIds.map((decisionId) => ({
+      decisionId,
+      textS3Key: `other-writer/${decisionId}/text`,
+      normalizedS3Key: `other-writer/${decisionId}/sections`,
+      astS3Key: `other-writer/${decisionId}/ast`,
+      leaseExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
+    })),
+  );
+};
+
+test("a pack none of whose decisions this batch reserved is never transferred", async () => {
+  await heldByAnotherWriter([FIRST_DECISION_ID, SECOND_DECISION_ID]);
+  const { transferred, transfer } = recordingTransfer();
+  const batch = openCorpusPackBatch({ scopedDb, transfer });
+  batch.enqueue(entryFor(FIRST_DECISION_ID, "Rozsudek 0.", [])).unwrap();
+  batch.enqueue(entryFor(SECOND_DECISION_ID, "Rozsudek 1.", [])).unwrap();
+
+  const outcomes = unwrapOutcomes(await batch.flush());
+
+  // Its bytes would land with no reservation naming them, so no cleanup
+  // could ever find them.
+  expect(transferred).toEqual([]);
+  expect(outcomes.get(FIRST_DECISION_ID)).toEqual({ type: "busy" });
+  expect(outcomes.get(SECOND_DECISION_ID)).toEqual({ type: "busy" });
+});
+
+test("in the object layout a decision this batch did not reserve writes nothing", async () => {
+  await heldByAnotherWriter([THIRD_DECISION_ID]);
+  const wroteFor: string[] = [];
+  const batch = openCorpusPackBatch({
+    scopedDb,
+    transfer: {
+      layout: "objects",
+      writeObjects: async (input) => {
+        wroteFor.push(input.documentId);
+        const planned = planCorpusDocumentWrite(input);
+        return await Promise.resolve(
+          Result.ok(
+            planned.type === "put"
+              ? { type: "written" as const, written: planned.written }
+              : planned,
+          ),
+        );
+      },
+    },
+  });
+  for (const [decisionId, text] of [
+    [FIRST_DECISION_ID, "Rozsudek 0."],
+    [THIRD_DECISION_ID, "Rozsudek 2."],
+  ] as const) {
+    batch
+      .enqueue({
+        ...entryFor(decisionId, text, []),
+        settle: recordingSettle(decisionId),
+      })
+      .unwrap();
+  }
+
+  const outcomes = unwrapOutcomes(await batch.flush());
+
+  expect(wroteFor).toEqual([FIRST_DECISION_ID]);
+  expect(outcomes.get(FIRST_DECISION_ID)).toEqual({ type: "settled" });
+  expect(outcomes.get(THIRD_DECISION_ID)).toEqual({ type: "busy" });
+});
+
+test("a transfer runs under its reservations' deadline, before their lease ends", async () => {
+  const seen: (AbortSignal | undefined)[] = [];
+  const batch = openCorpusPackBatch({
+    scopedDb,
+    transfer: {
+      layout: "packs",
+      putPacks: async ({ signal }) => {
+        seen.push(signal);
+        return await Promise.resolve(Result.ok(undefined));
+      },
+    },
+  });
+  batch
+    .enqueue({
+      ...entryFor(FIRST_DECISION_ID, "Rozsudek 0.", []),
+      settle: recordingSettle(FIRST_DECISION_ID),
+    })
+    .unwrap();
+  unwrapOutcomes(await batch.flush());
+
+  // The batch was given no signal of its own; the transfer still has one.
+  const [signal] = seen;
+  expect(signal).toBeInstanceOf(AbortSignal);
+  expect(signal?.aborted).toBe(false);
+
+  // The deadline is read against the clock the caller passes.
+  const now = new Date("2026-06-01T12:00:00.000Z").getTime();
+  const reservedUntil = (leaseExpiresAt: Date) =>
+    new Map([
+      [
+        FIRST_DECISION_ID,
+        {
+          type: "reserved" as const,
+          intentId: toSafeId<"caseLawCorpusUploadIntent">(
+            "0198e331-e578-7000-8000-0000000003b1",
+          ),
+          written: {
+            textKey: "t",
+            sectionsKey: "n",
+            astKey: "a",
+            contentHash: "h",
+          },
+          leaseExpiresAt,
+        },
+      ],
+    ]);
+  // Inside the margin: the transfer must not start.
+  const lapsed = reservedTransferSignal({
+    reserved: reservedUntil(
+      new Date(now + CORPUS_UPLOAD_TRANSFER_MARGIN_MS - 1),
+    ),
+    signal: undefined,
+    nowMs: now,
+  });
+  expect(lapsed?.aborted).toBe(true);
+  expect(lapsed?.reason).toBeInstanceOf(DOMException);
+  // Just outside it: running, then stopped at the deadline.
+  const closing = reservedTransferSignal({
+    reserved: reservedUntil(
+      new Date(now + CORPUS_UPLOAD_TRANSFER_MARGIN_MS + 50),
+    ),
+    signal: undefined,
+    nowMs: now,
+  });
+  expect(closing?.aborted).toBe(false);
+  await new Promise<undefined>((resolve) => {
+    closing?.addEventListener("abort", () => resolve(undefined), {
+      once: true,
+    });
+  });
+  expect(closing?.aborted).toBe(true);
+  // The batch's own signal still stops it.
+  const caller = new AbortController();
+  const joined = reservedTransferSignal({
+    reserved: reservedUntil(
+      new Date(now + 10 * CORPUS_UPLOAD_TRANSFER_MARGIN_MS),
+    ),
+    signal: caller.signal,
+    nowMs: now,
+  });
+  caller.abort();
+  expect(joined?.aborted).toBe(true);
 });
 
 test("the object layout writes one object per payload and settles the same rows", async () => {
