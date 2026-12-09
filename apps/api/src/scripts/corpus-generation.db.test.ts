@@ -1219,6 +1219,27 @@ describe("retire", () => {
       },
     ]);
 
+    // A finished pass resets its runtime's cursor, so a walk after it would
+    // start at the range start: a rerun walks no part recorded cleared, and
+    // leaves both runtimes' checkpoints as they were.
+    const checkpointsOf = async () =>
+      await db
+        .select({
+          name: databaseBackfillStates.name,
+          cursor: databaseBackfillStates.cursor,
+          updatedAt: databaseBackfillStates.updatedAt,
+        })
+        .from(databaseBackfillStates)
+        .where(
+          sql`${databaseBackfillStates.name} LIKE 'corpus-retire%:case_law:case_law_v6'`,
+        )
+        .orderBy(databaseBackfillStates.name);
+    const finished = await checkpointsOf();
+    expect(finished.map(({ name, cursor }) => ({ name, cursor }))).toEqual([
+      { name: "corpus-retire-bookkeeping:case_law:case_law_v6", cursor: null },
+      { name: "corpus-retire:case_law:case_law_v6", cursor: null },
+    ]);
+
     const rerun = await run({
       args: caseLaw("retire", "case_law_v6", ...APPLY),
       retireEngine: engine,
@@ -1226,6 +1247,7 @@ describe("retire", () => {
     expect(rerun.code).toBe(0);
     expect(rerun.out).toContain("checked: already retired at");
     expect(rerun.out).toContain("by operator:test (never serves)");
+    expect(await checkpointsOf()).toEqual(finished);
     // A run that deleted nothing records nothing.
     expect(await retireAuditCounts()).toHaveLength(2);
   });

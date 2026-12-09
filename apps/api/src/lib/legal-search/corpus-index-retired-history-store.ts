@@ -16,6 +16,7 @@ import { panic } from "better-result";
 import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 
 import {
+  corpusIndexGenerations,
   corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
   corpusIndexProjectionRevisions,
@@ -571,25 +572,71 @@ export const countRetiredHistoryTx = async (
       ? { count: CORPUS_INDEX_RETIRED_HISTORY_COUNT_CAP, capped: true }
       : { count, capped: false };
   };
+  // A part recorded cleared holds nothing (the database refuses writes to a
+  // retired generation), and its page runtime no longer keeps a keyset.
+  const cleared = await readRetiredHistoryClearedTx(tx, target);
+  const none: BoundedHistoryCount = { count: 0, capped: false };
   return {
-    states: await bounded(
-      retiredStatesWindowQuery(tx, target, { after: entities.state, limit }),
-    ),
-    intents: await bounded(
-      retiredIntentsWindowQuery(tx, target, { after: entities.intent, limit }),
-    ),
-    deleteTasks: await bounded(
-      retiredDeleteTasksWindowQuery(tx, target, {
-        after: bookkeeping.task,
-        limit,
-      }),
-    ),
-    revisions: await bounded(
-      retiredRevisionLogWindowQuery(tx, target, {
-        after: bookkeeping.revision,
-        limit,
-      }),
-    ),
+    states: cleared.entities
+      ? none
+      : await bounded(
+          retiredStatesWindowQuery(tx, target, {
+            after: entities.state,
+            limit,
+          }),
+        ),
+    intents: cleared.entities
+      ? none
+      : await bounded(
+          retiredIntentsWindowQuery(tx, target, {
+            after: entities.intent,
+            limit,
+          }),
+        ),
+    deleteTasks: cleared.history
+      ? none
+      : await bounded(
+          retiredDeleteTasksWindowQuery(tx, target, {
+            after: bookkeeping.task,
+            limit,
+          }),
+        ),
+    revisions: cleared.history
+      ? none
+      : await bounded(
+          retiredRevisionLogWindowQuery(tx, target, {
+            after: bookkeeping.revision,
+            limit,
+          }),
+        ),
+  };
+};
+
+/**
+ * Which parts of the retired generation's history are recorded cleared. A
+ * cleared part is never walked or counted again: its page runtime resets
+ * its cursor when it finishes, so a walk would start at the range start and
+ * read every index entry the pages deleted and vacuum has not reclaimed.
+ */
+export const readRetiredHistoryClearedTx = async (
+  tx: Pick<Transaction, "select">,
+  target: RetiredTarget,
+): Promise<{ entities: boolean; history: boolean }> => {
+  const [row] = await tx
+    .select({
+      entities: corpusIndexGenerations.entityHistoryClearedAt,
+      history: corpusIndexGenerations.historyClearedAt,
+    })
+    .from(corpusIndexGenerations)
+    .where(
+      and(
+        eq(corpusIndexGenerations.family, target.family),
+        eq(corpusIndexGenerations.generation, target.generation),
+      ),
+    );
+  return {
+    entities: row?.entities instanceof Date,
+    history: row?.history instanceof Date,
   };
 };
 

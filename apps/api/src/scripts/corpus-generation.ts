@@ -204,6 +204,7 @@ import {
   parseRetiredEntityKeyset,
   purgeRetiredBookkeepingPageTx,
   purgeRetiredEntityPageTx,
+  readRetiredHistoryClearedTx,
   retiredHistoryCheckpointNames,
 } from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import {
@@ -2720,32 +2721,43 @@ const purgeRetiredHistory = async (
       }
     };
     const names = retiredHistoryCheckpointNames(target);
+    // A part recorded cleared is not walked again: its runtime reset its
+    // cursor when it finished, so a walk would start at the range start.
+    const cleared = await withAggregateTransaction(
+      rootDb,
+      async (tx) => await readRetiredHistoryClearedTx(tx, target),
+    );
     // Set by the passes below before any read; a throw skips every read.
     let end: RetirePassEnd = { kind: "paused" };
     try {
-      end = await runPass(
-        { name: names.entities, tableName: "corpus_index_projection_states" },
-        async ({ tx, limit, cursor }) => {
-          const page = await purgeRetiredEntityPageTx(tx, target, {
-            keyset: parseRetiredEntityKeyset(cursor),
-            limit,
-          });
-          return {
-            cursor: formatRetiredEntityKeyset(page.keyset),
-            done: page.cleared,
-            value: page,
-          };
-        },
-        (page) => {
-          if (page.cleared) {
-            return;
-          }
-          deleted.states += page.deletedStates;
-          deleted.intents += page.deletedIntents;
-          progress(page.keyset.intent?.entityId ?? page.keyset.state ?? "");
-        },
-      );
-      if (end.kind === "finished") {
+      end = cleared.entities
+        ? { kind: "finished" }
+        : await runPass(
+            {
+              name: names.entities,
+              tableName: "corpus_index_projection_states",
+            },
+            async ({ tx, limit, cursor }) => {
+              const page = await purgeRetiredEntityPageTx(tx, target, {
+                keyset: parseRetiredEntityKeyset(cursor),
+                limit,
+              });
+              return {
+                cursor: formatRetiredEntityKeyset(page.keyset),
+                done: page.cleared,
+                value: page,
+              };
+            },
+            (page) => {
+              if (page.cleared) {
+                return;
+              }
+              deleted.states += page.deletedStates;
+              deleted.intents += page.deletedIntents;
+              progress(page.keyset.intent?.entityId ?? page.keyset.state ?? "");
+            },
+          );
+      if (end.kind === "finished" && !cleared.history) {
         end = await runPass(
           {
             name: names.bookkeeping,
