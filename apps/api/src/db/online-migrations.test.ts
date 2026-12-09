@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { SQL } from "bun";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { getTableName } from "drizzle-orm";
@@ -8,8 +9,12 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { PREVIOUS_FALLBACK_DECISION_INDEX } from "@/api/lib/case-law/fallback-decision-identity-constants";
 import { PROVISION_STATE_BACKFILL_STEPS } from "@/api/lib/case-law/provision-state-backfill/backfill";
 
-import { readOnlineIndexConfig } from "../env-online-index";
+import {
+  loadGateHealthConfig,
+  readOnlineIndexConfig,
+} from "../env-online-index";
 import { REWRITTEN_MIGRATION_INDEXES } from "../lib/db/migration-history";
+import { PG_ERROR } from "../lib/pg-error";
 import { ACCOUNT_AUDIT_CONSTRAINT_VALIDATION } from "./account-audit-constraint-validation";
 import { BackfillHeldError } from "./backfill-runtime";
 import {
@@ -20,6 +25,7 @@ import {
   CASE_LAW_SITEMAP_PACKING_ENROLLMENT,
   CASE_LAW_SITEMAP_RANGE_ENROLLMENT,
 } from "./case-law-sitemap-packing-enrollment";
+import { CASE_LAW_UOHS_INSTANCE_BACKFILL } from "./case-law-uohs-instance-backfill";
 import {
   CLIENT_INVOICE_TENANT_KEY,
   INVOICE_TENANT_KEY,
@@ -46,6 +52,7 @@ import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import type {
   OnlineMigrationConnection,
+  OnlineMigrationPool,
   OnlineRepair,
   OnlineRepairCompletion,
 } from "./online-migration-connection";
@@ -63,10 +70,10 @@ import {
   type OnlineMigrationStartupReport,
   type OnlineRepairOptions,
   pendingOnlineUnitKey,
-  type RegressedOnlineRepair,
   reportOnlineMigrations as reportOnlineMigrationsWithOwnership,
   runNextPendingOnlineUnit,
   runOnlineMigrations as runOnlineMigrationsWithGate,
+  SETTLED_REPAIRS_STATE,
 } from "./online-migrations";
 import { ONLINE_SCOPE, onlineStepLifecycle } from "./online-step-lifecycle";
 import {
@@ -77,6 +84,7 @@ import {
   onlineUniqueIndexDefinition,
 } from "./online-unique-indexes";
 import { ORGANIZATION_AI_INSTRUCTIONS_CONSTRAINT_VALIDATIONS } from "./organization-ai-instructions-constraint-validation";
+import { drainPendingOnlineUnits } from "./pending-online-drain";
 import { SANCTIONS_MONITORING_CONSTRAINT_VALIDATIONS } from "./sanctions-monitoring-constraint-validation";
 import { caseLawPolarityRules } from "./schema/case-law";
 import { USER_LOCALE_CONSTRAINT_VALIDATION } from "./user-locale-constraint-validation";
@@ -148,21 +156,13 @@ const runOnlineMigrations = async (
     reserveObserver: reserveHealthyObserver,
   });
 
-/** A startup report; `regressed` is present only when something regressed. */
-type StartupReport = Omit<OnlineMigrationStartupReport, "regressed"> & {
-  regressed?: RegressedOnlineRepair[];
-};
-
 const reportOnlineMigrations = async (
   ...args: Parameters<typeof reportOnlineMigrationsWithOwnership>
-): Promise<StartupReport> => {
+): Promise<OnlineMigrationStartupReport> => {
   const outcome = await reportOnlineMigrationsWithOwnership(...args);
   switch (outcome.type) {
-    case "validated": {
-      // Most cases expect no regression; the ones that do assert it whole.
-      const { regressed, ...report } = outcome.report;
-      return regressed.length === 0 ? report : outcome.report;
-    }
+    case "validated":
+      return outcome.report;
     case "migrator_active":
       throw new TypeError("Expected startup validation ownership");
     default:
@@ -171,15 +171,126 @@ const reportOnlineMigrations = async (
   }
 };
 
-/** The repairs a startup report says regressed, none when it says nothing. */
 /** Every tenant key a registered repair installs. */
 const TENANT_KEYS: readonly TenantKey[] = [
   INVOICE_TENANT_KEY,
   ...LIBRARY_USAGE_ORGANIZATION_KEYS,
 ];
 
-const regressedOf = (report: StartupReport): readonly RegressedOnlineRepair[] =>
-  report.regressed ?? [];
+/** PostgreSQL's error for a statement that ran past `statement_timeout`. */
+const statementTimeout = () =>
+  new SQL.PostgresError("canceling statement due to statement timeout", {
+    code: "ERR_POSTGRES_SERVER_ERROR",
+    errno: PG_ERROR.QUERY_CANCELED,
+    detail: "",
+    hint: "",
+    severity: "ERROR",
+  });
+
+/** The budget a repair's completion probe runs under before a walk. */
+const PROBE_BUDGET_SQL = `SET statement_timeout = '${String(loadGateHealthConfig().readTimeoutMs)}ms'`;
+
+/** Relations a catalog statement may read. */
+const CATALOG_RELATION = /^(?:pg_catalog\.\w+|drizzle\.__drizzle_migrations)$/u;
+/**
+ * Whole statements that read no relation: session settings and the online
+ * lock, with their literals emptied.
+ */
+const SESSION_STATEMENT =
+  /^(?:SET\s+\w+\s*(?:=|TO)\s*(?:''|\w+)|SHOW\s+\w+|SELECT\s+(?:pg_try_advisory_lock\(hashtext\(''\)\)\s+AS\s+\w+|pg_advisory_unlock\(hashtext\(''\)\)|current_setting\(''\)\s+AS\s+\w+|set_config\('',\s*\$\d+,\s*(?:true|false)\)))$/iu;
+/** Where a FROM list ends at its own depth. */
+const FROM_LIST_END =
+  /^(?:WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|ON|USING|GROUP|ORDER|LIMIT|OFFSET|HAVING|WINDOW|UNION|EXCEPT|INTERSECT|FOR|RETURNING)\b/iu;
+
+/** The items of every FROM list, split on the list's own commas. */
+const fromItems = (text: string): string[] =>
+  [...text.matchAll(/\bFROM\b/giu)].flatMap(({ index }) => {
+    const items = [""];
+    let depth = 0;
+    for (let at = index + "FROM".length; at < text.length; at += 1) {
+      const char = text.charAt(at);
+      if (depth === 0) {
+        if (char === ")" || char === ";") {
+          break;
+        }
+        if (char === ",") {
+          items.push("");
+          continue;
+        }
+        if (
+          /\s/u.test(char) &&
+          FROM_LIST_END.test(text.slice(at).trimStart())
+        ) {
+          break;
+        }
+      }
+      if (char === "(") {
+        depth += 1;
+      }
+      if (char === ")") {
+        depth -= 1;
+      }
+      items[items.length - 1] += char;
+    }
+    return items.map((item) => item.trim());
+  });
+
+/**
+ * Whether a statement reads the catalog or the session only. It is one
+ * statement; every FROM item and JOIN target is a catalog relation (or a
+ * subquery, which this check reads too); every function it calls with a
+ * schema is a catalog one; and every other qualified name is a catalog one
+ * or a column of an alias the statement defines. A statement that names no
+ * relation must be a whole session statement.
+ */
+const isCatalogStatement = (statement: string): boolean => {
+  // A literal names a relation only as text, as a regclass cast does.
+  const text = statement.replaceAll(/'(?:[^']|'')*'/gu, "''").trim();
+  if (/;\s*\S/u.test(text)) {
+    return false;
+  }
+  const relations = [
+    ...fromItems(text),
+    ...[...text.matchAll(/\bJOIN\s+([^\s()]+)/giu)].map(
+      ([, relation]) => relation ?? "",
+    ),
+  ].filter((item) => !item.startsWith("("));
+  if (relations.length === 0) {
+    return SESSION_STATEMENT.test(text);
+  }
+  const aliases = new Set(
+    [
+      ...text.matchAll(
+        /(?:\b(?:FROM|JOIN)\s+[\w.]+|\))\s+(?:AS\s+)?(?!(?:WHERE|ON|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|GROUP|ORDER|LIMIT|UNION|AND|OR)\b)(\w+)/giu,
+      ),
+    ].map(([, alias]) => alias ?? ""),
+  );
+  return (
+    relations.every((relation) =>
+      CATALOG_RELATION.test(relation.split(/\s/u).at(0) ?? ""),
+    ) &&
+    [...text.matchAll(/\b(\w+)\.(\w+)\s*(\()?/gu)].every(
+      ([qualified, schema, , call]) =>
+        schema === "pg_catalog" ||
+        (call === undefined &&
+          (aliases.has(schema ?? "") ||
+            CATALOG_RELATION.test(qualified.trim()))),
+    )
+  );
+};
+
+/** A repair's completion as the harness's database reads it. */
+const completionOf = async (
+  harness: ReturnType<typeof createHarness>,
+  repair: OnlineRepair,
+): Promise<OnlineRepairCompletion> => {
+  const connection = await harness.pool.reserve();
+  try {
+    return await repair.readCompletion(connection);
+  } finally {
+    connection.release();
+  }
+};
 
 const CREATE_INDEX_FRAGMENT = "CREATE INDEX CONCURRENTLY";
 const DROP_INDEX_FRAGMENT = "DROP INDEX CONCURRENTLY";
@@ -335,9 +446,7 @@ describe("online migrations", () => {
         newestAppliedMigration: startupMigration,
         indexStates: { [startupIndex.name]: [state] },
       });
-      expect(
-        await reportOnlineMigrations(pendingNewest.pool, { repairs: [] }),
-      ).toEqual({
+      expect(await reportOnlineMigrations(pendingNewest.pool)).toEqual({
         newestAppliedMigration: startupMigration,
         pending: [
           {
@@ -364,9 +473,7 @@ describe("online migrations", () => {
         indexStates: { [startupIndex.name]: [state] },
       });
       expect(
-        await rejectionOf(
-          reportOnlineMigrations(pendingOlder.pool, { repairs: [] }),
-        ),
+        await rejectionOf(reportOnlineMigrations(pendingOlder.pool)),
       ).toMatchObject({
         message: expect.stringContaining(
           `Online index ${startupIndex.name} introduced by ${startupMigration} is not complete`,
@@ -390,9 +497,7 @@ describe("online migrations", () => {
         },
       });
       expect(
-        await rejectionOf(
-          reportOnlineMigrations(harness.pool, { repairs: [] }),
-        ),
+        await rejectionOf(reportOnlineMigrations(harness.pool)),
       ).toMatchObject({
         message: expect.stringContaining(
           `Required migration index ${startupIndex.name} has an unexpected definition`,
@@ -414,7 +519,7 @@ describe("online migrations", () => {
       },
     });
     expect(
-      await rejectionOf(reportOnlineMigrations(harness.pool, { repairs: [] })),
+      await rejectionOf(reportOnlineMigrations(harness.pool)),
     ).toMatchObject({
       message: `Required migration index ${index.name} owned by ${index.introducedBy.owner} has a valid reindex artifact`,
     });
@@ -432,16 +537,12 @@ describe("online migrations", () => {
       });
       if (isValid) {
         expect(
-          await rejectionOf(
-            reportOnlineMigrations(newest.pool, { repairs: [] }),
-          ),
+          await rejectionOf(reportOnlineMigrations(newest.pool)),
         ).toMatchObject({
           message: expect.stringContaining("has a valid reindex artifact"),
         });
       } else {
-        expect(
-          (await reportOnlineMigrations(newest.pool, { repairs: [] })).pending,
-        ).toEqual([
+        expect((await reportOnlineMigrations(newest.pool)).pending).toEqual([
           {
             kind: "index",
             name: startupIndex.name,
@@ -451,7 +552,7 @@ describe("online migrations", () => {
       }
       const older = createHarness({ artifacts });
       expect(
-        await rejectionOf(reportOnlineMigrations(older.pool, { repairs: [] })),
+        await rejectionOf(reportOnlineMigrations(older.pool)),
       ).toMatchObject({
         message: expect.stringContaining(
           isValid
@@ -462,267 +563,114 @@ describe("online migrations", () => {
     },
   );
 
-  test("boots beside an older repair's durable pending checkpoint", async () => {
-    const introducedBy = startupMigration;
-    const repair = {
-      name: "older-pending-fixture",
-      introducedBy,
-      readCompletion: async () =>
-        ({
-          type: "pending",
-          reason: "checkpoint remains",
-          cursor: "0190",
-          holdUntil: null,
-          heldSince: null,
-        }) as const,
-      repair: async () => {
-        throw new TypeError("Startup must never repair");
-      },
-    } satisfies OnlineRepair;
-    const newer = createHarness();
+  /**
+   * The class guard. A repair's completion reads shared rows that every
+   * running task already serves, and its cost grows with them, so startup
+   * reads none: on a busy database such a read outlasts the boot budget and the task
+   * never starts. Every statement outside an allowlist of catalog and
+   * session statements is cancelled here as that budget cancels it, however
+   * it names its table; startup validates anyway, having sent none.
+   */
+  test("startup reads only the catalog, so no repair's rows can stop boot", async () => {
+    expectTypeOf(reportOnlineMigrationsWithOwnership).parameters.toEqualTypeOf<
+      [OnlineMigrationPool]
+    >();
+    const harness = createHarness();
+    const cancelled: string[] = [];
+    const cancelTableReads = (
+      connection: OnlineMigrationConnection,
+    ): OnlineMigrationConnection => {
+      const cancel = (query: string) => {
+        if (!isCatalogStatement(query)) {
+          cancelled.push(query);
+          throw Object.assign(
+            new Error("canceling statement due to statement timeout"),
+            { code: PG_ERROR.QUERY_CANCELED },
+          );
+        }
+      };
+      return {
+        ...connection,
+        execute: async (query, params) => {
+          cancel(query);
+          await connection.execute(query, params);
+        },
+        query: async (query, params) => {
+          cancel(query);
+          return await connection.query(query, params);
+        },
+      };
+    };
     expect(
-      await reportOnlineMigrations(newer.pool, { repairs: [repair] }),
+      await reportOnlineMigrations({
+        reserve: async () => cancelTableReads(await harness.pool.reserve()),
+      }),
     ).toEqual({
       newestAppliedMigration: "99999999999999_later_release",
-      pending: [{ kind: "repair", name: repair.name, introducedBy }],
+      pending: [],
     });
-    expect(newer.released()).toBe(true);
-    const codeOwned = {
-      ...repair,
-      introducedBy: {
-        type: "code",
-        owner: "src/db/better-auth-oauth-resource-repair.ts",
-      },
-    } satisfies OnlineRepair;
-    // A code-owned repair has no deploy window, so any checkpoint left at
-    // boot is reported; the API still boots beside it.
-    expect(
-      regressedOf(
-        await reportOnlineMigrations(createHarness().pool, {
-          repairs: [codeOwned],
-        }),
-      ),
-    ).toEqual([
-      {
-        name: codeOwned.name,
-        introducedBy: codeOwned.introducedBy,
-        reason: "checkpoint remains",
-      },
-    ]);
-  });
-
-  test.each(["pending", "incomplete"] as const)(
-    "reports newest-set repair %s; an older one boots, an incomplete one as regressed",
-    async (type) => {
-      const introducedBy = startupMigration;
-      const completion: OnlineRepairCompletion =
-        type === "pending"
-          ? {
-              type,
-              reason: "checkpoint remains",
-              cursor: null,
-              holdUntil: null,
-              heldSince: null,
-            }
-          : { type, reason: "postcondition remains" };
-      const repair = {
-        name: "startup-fixture",
-        introducedBy,
-        readCompletion: async () => completion,
-        repair: async () => {
-          throw new TypeError("Startup must never repair");
-        },
-      } satisfies OnlineRepair;
-      const newest = createHarness({ newestAppliedMigration: introducedBy });
-      expect(
-        (await reportOnlineMigrations(newest.pool, { repairs: [repair] }))
-          .pending,
-      ).toEqual([{ kind: "repair", name: repair.name, introducedBy }]);
-      if (type === "pending") {
-        expect(
-          (
-            await reportOnlineMigrations(createHarness().pool, {
-              repairs: [repair],
-            })
-          ).pending,
-        ).toEqual([{ kind: "repair", name: repair.name, introducedBy }]);
-        return;
-      }
-      // A newer migration's migrate run asserted this repair complete, so
-      // live writes broke it (or that run stopped mid-walk). Tasks already
-      // running serve the same rows: refusing this one would only remove
-      // capacity, so it boots and reports the regression.
-      expect(
-        await reportOnlineMigrations(createHarness().pool, {
-          repairs: [repair],
-        }),
-      ).toEqual({
-        newestAppliedMigration: "99999999999999_later_release",
-        pending: [{ kind: "repair", name: repair.name, introducedBy }],
-        regressed: [
-          {
-            name: repair.name,
-            introducedBy,
-            reason: "postcondition remains",
-          },
-        ],
+    expect(cancelled).toEqual([]);
+    expect(harness.released()).toBe(true);
+    // The same cancellation stops the registered repairs that read rows, so
+    // the check above is not vacuous.
+    const connection = cancelTableReads(await harness.pool.reserve());
+    const stopped = (
+      await Promise.all(
+        ONLINE_MIGRATION_REPAIRS.map(async (repair) =>
+          (await Result.tryPromise(
+            async () => await repair.readCompletion(connection),
+          ).then((read) => read.isErr()))
+            ? [repair.name]
+            : [],
+        ),
+      )
+    ).flat();
+    expect(stopped).toContain(CASE_LAW_UOHS_INSTANCE_BACKFILL.name);
+    // A table read is outside the allowlist however the statement names it.
+    for (const statement of [
+      "SELECT 1 FROM case_law_decisions LIMIT 1",
+      "SELECT name FROM drizzle.__drizzle_migrations JOIN chat_turns ON true",
+      "SELECT 1 FROM pg_catalog.pg_class c, public.case_law_decisions d",
+      "SELECT 1 FROM pg_catalog.pg_class c, case_law_decisions",
+      "SELECT 1 FROM pg_catalog.pg_class WHERE relname IN (SELECT name FROM chat_turns)",
+      "SELECT public.read_every_row() AS rows",
+      "SELECT public.read_every_row() FROM pg_catalog.pg_class public",
+      "SET statement_timeout = '5s'; SELECT 1 FROM case_law_decisions",
+      "SELECT current_setting('statement_timeout') AS timeout; DELETE FROM chat_turns",
+      "SHOW statement_timeout, (SELECT 1 FROM chat_turns)",
+    ]) {
+      expect({ statement, catalog: isCatalogStatement(statement) }).toEqual({
+        statement,
+        catalog: false,
       });
-    },
-  );
-
-  test("code-owned repair completion is reported independently of the newest migration", async () => {
-    const introducedBy = {
-      type: "code",
-      owner: "src/db/better-auth-oauth-resource-repair.ts",
-    } as const;
-    const repair = {
-      name: "code-owned-fixture",
-      introducedBy,
-      readCompletion: async () => ({ type: "complete" }) as const,
-      repair: async () => {
-        throw new TypeError("Startup must never repair");
-      },
-    } satisfies OnlineRepair;
-    const complete = createHarness();
-    expect(
-      (await reportOnlineMigrations(complete.pool, { repairs: [repair] }))
-        .pending,
-    ).toEqual([]);
-    const incomplete = {
-      ...repair,
-      readCompletion: async () =>
-        ({ type: "incomplete", reason: "live postcondition remains" }) as const,
-    } satisfies OnlineRepair;
-    expect(
-      regressedOf(
-        await reportOnlineMigrations(createHarness().pool, {
-          repairs: [incomplete],
-        }),
-      ),
-    ).toEqual([
-      {
-        name: incomplete.name,
-        introducedBy,
-        reason: "live postcondition remains",
-      },
-    ]);
-    // The same postcondition owned by a migration instead boots and reports.
-    const migrationOwned = {
-      ...incomplete,
-      introducedBy: "missing-migration",
-    } satisfies OnlineRepair;
-    expect(
-      regressedOf(
-        await reportOnlineMigrations(createHarness().pool, {
-          repairs: [migrationOwned],
-        }),
-      ),
-    ).toEqual([
-      {
-        name: migrationOwned.name,
-        introducedBy: "missing-migration",
-        reason: "live postcondition remains",
-      },
-    ]);
+    }
+    for (const statement of [
+      "SET statement_timeout = '5s'",
+      "SHOW statement_timeout",
+      "SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = 'public.chat_turns'::regclass",
+    ]) {
+      expect({ statement, catalog: isCatalogStatement(statement) }).toEqual({
+        statement,
+        catalog: true,
+      });
+    }
   });
-
-  /**
-   * The class guard. A repair's completion is a live read of shared rows that
-   * tasks already running keep serving, so no registered repair, in any state
-   * short of complete, may refuse boot: that only takes capacity away, and a
-   * Spot replacement then cannot come back. A new repair, or a new startup
-   * panic over repair state, fails here instead of in production.
-   */
-  test.each(ONLINE_MIGRATION_REPAIRS.map((repair) => [repair.name, repair]))(
-    "registered repair %s never refuses boot, in any state",
-    async (_name, registered) => {
-      const states: readonly Exclude<
-        OnlineRepairCompletion,
-        { type: "complete" }
-      >[] = [
-        {
-          type: "pending",
-          reason: "fixture checkpoint",
-          cursor: null,
-          holdUntil: null,
-          heldSince: null,
-        },
-        { type: "incomplete", reason: "fixture postcondition" },
-      ];
-      for (const completion of states) {
-        const repair = {
-          ...registered,
-          readCompletion: async () => completion,
-          repair: async () => {
-            throw new TypeError("Startup must never repair");
-          },
-        } satisfies OnlineRepair;
-        // The default harness has a newer migration applied than any repair's
-        // own: the state that refused boot before this rule.
-        const report = await reportOnlineMigrations(createHarness().pool, {
-          repairs: [repair],
-        });
-        expect(report.pending).toContainEqual(
-          expect.objectContaining({ kind: "repair", name: registered.name }),
-        );
-        if (
-          completion.type === "incomplete" ||
-          typeof registered.introducedBy !== "string"
-        ) {
-          expect(regressedOf(report).map(({ name }) => name)).toEqual([
-            registered.name,
-          ]);
-        }
-      }
-    },
-  );
 
   test("walks only the repairs it is passed, never the registry", async () => {
     const { name } = ACCOUNT_AUDIT_CONSTRAINT_VALIDATION;
     expect(ONLINE_MIGRATION_REPAIRS).toContain(
       ACCOUNT_AUDIT_CONSTRAINT_VALIDATION,
     );
-    // An older newest revision: any incomplete repair walked here reports
-    // as regressed.
     const harness = createHarness({
       newestAppliedMigration: startupMigration,
       unvalidatedConstraints: [name],
     });
-    expect(await reportOnlineMigrations(harness.pool, { repairs: [] })).toEqual(
-      {
-        newestAppliedMigration: startupMigration,
-        pending: [],
-      },
-    );
     expect(await runOnlineMigrations(harness.pool, { repairs: [] })).toEqual({
       type: "complete",
     });
     expect(
       indexOfStatement(harness.statements, `VALIDATE CONSTRAINT "${name}"`),
     ).toBe(-1);
-    const unregistered = {
-      name: "unregistered-fixture",
-      introducedBy: "20260101000000_unregistered_fixture",
-      readCompletion: async () =>
-        ({ type: "incomplete", reason: "fixture postcondition" }) as const,
-      repair: async () => {
-        throw new TypeError("Startup must never repair");
-      },
-    } satisfies OnlineRepair;
-    expect(ONLINE_MIGRATION_REPAIRS.map((repair) => repair.name)).not.toContain(
-      unregistered.name,
-    );
-    expect(
-      regressedOf(
-        await reportOnlineMigrations(harness.pool, { repairs: [unregistered] }),
-      ),
-    ).toEqual([
-      {
-        name: unregistered.name,
-        introducedBy: unregistered.introducedBy,
-        reason: "fixture postcondition",
-      },
-    ]);
   });
 
   test("reports a newest-set cutover and rejects its older pending state", async () => {
@@ -734,9 +682,7 @@ describe("online migrations", () => {
         [cutover.staged.name]: [true],
       },
     });
-    expect(
-      (await reportOnlineMigrations(newest.pool, { repairs: [] })).pending,
-    ).toEqual([
+    expect((await reportOnlineMigrations(newest.pool)).pending).toEqual([
       {
         kind: "cutover",
         name: cutover.final.name,
@@ -748,7 +694,6 @@ describe("online migrations", () => {
         reportOnlineMigrations(
           createHarness({ indexStates: { [cutover.final.name]: [undefined] } })
             .pool,
-          { repairs: [] },
         ),
       ),
     ).toMatchObject({
@@ -773,18 +718,16 @@ describe("online migrations", () => {
       },
     });
 
-    expect(await reportOnlineMigrations(harness.pool, { repairs: [] })).toEqual(
-      {
-        newestAppliedMigration: cutover.introducedBy,
-        pending: [
-          {
-            kind: "cutover",
-            name: cutover.final.name,
-            introducedBy: cutover.introducedBy,
-          },
-        ],
-      },
-    );
+    expect(await reportOnlineMigrations(harness.pool)).toEqual({
+      newestAppliedMigration: cutover.introducedBy,
+      pending: [
+        {
+          kind: "cutover",
+          name: cutover.final.name,
+          introducedBy: cutover.introducedBy,
+        },
+      ],
+    });
   });
 
   test("rejects an unexpected final index definition during a newest-set cutover", async () => {
@@ -804,7 +747,7 @@ describe("online migrations", () => {
     });
 
     expect(
-      await rejectionOf(reportOnlineMigrations(harness.pool, { repairs: [] })),
+      await rejectionOf(reportOnlineMigrations(harness.pool)),
     ).toMatchObject({
       message: expect.stringContaining(
         `Required migration index ${cutover.final.name} has an unexpected definition`,
@@ -822,12 +765,10 @@ describe("online migrations", () => {
       },
     });
 
-    expect(await reportOnlineMigrations(harness.pool, { repairs: [] })).toEqual(
-      {
-        newestAppliedMigration: cutover.introducedBy,
-        pending: [],
-      },
-    );
+    expect(await reportOnlineMigrations(harness.pool)).toEqual({
+      newestAppliedMigration: cutover.introducedBy,
+      pending: [],
+    });
   });
 
   test("reports publisher identity indexes and their legacy retirements as newest-set work", async () => {
@@ -850,23 +791,21 @@ describe("online migrations", () => {
       ),
     });
 
-    expect(await reportOnlineMigrations(harness.pool, { repairs: [] })).toEqual(
-      {
-        newestAppliedMigration: introducedBy,
-        pending: [
-          ...missingIndexes.map((name) => ({
-            kind: "index" as const,
-            name,
-            introducedBy,
-          })),
-          ...legacyNames.map((name) => ({
-            kind: "replacement_drop" as const,
-            name,
-            introducedBy,
-          })),
-        ],
-      },
-    );
+    expect(await reportOnlineMigrations(harness.pool)).toEqual({
+      newestAppliedMigration: introducedBy,
+      pending: [
+        ...missingIndexes.map((name) => ({
+          kind: "index" as const,
+          name,
+          introducedBy,
+        })),
+        ...legacyNames.map((name) => ({
+          kind: "replacement_drop" as const,
+          name,
+          introducedBy,
+        })),
+      ],
+    });
   });
 
   test("reports newest-set retirement work and rejects an older leftover", async () => {
@@ -881,9 +820,7 @@ describe("online migrations", () => {
       newestAppliedMigration: replacement.introducedBy,
       indexStates: states,
     });
-    expect(
-      (await reportOnlineMigrations(newest.pool, { repairs: [] })).pending,
-    ).toEqual([
+    expect((await reportOnlineMigrations(newest.pool)).pending).toEqual([
       {
         kind: "replacement_drop",
         name: replacement.legacyName,
@@ -892,9 +829,7 @@ describe("online migrations", () => {
     ]);
     expect(
       await rejectionOf(
-        reportOnlineMigrations(createHarness({ indexStates: states }).pool, {
-          repairs: [],
-        }),
+        reportOnlineMigrations(createHarness({ indexStates: states }).pool),
       ),
     ).toMatchObject({
       message: expect.stringContaining(
@@ -929,12 +864,10 @@ describe("online migrations", () => {
 
   test("startup validation never waits on the online lock and bounds its own statements", async () => {
     const harness = createHarness();
-    expect(await reportOnlineMigrations(harness.pool, { repairs: [] })).toEqual(
-      {
-        newestAppliedMigration: "99999999999999_later_release",
-        pending: [],
-      },
-    );
+    expect(await reportOnlineMigrations(harness.pool)).toEqual({
+      newestAppliedMigration: "99999999999999_later_release",
+      pending: [],
+    });
     expect(harness.statements.at(1)).toBe("SET statement_timeout = '5s'");
     expect(harness.statements.at(-1)).toBe(RESTORED_SESSION_TIMEOUT);
     expect(
@@ -950,9 +883,7 @@ describe("online migrations", () => {
       missingIndexes: ONLINE_MIGRATION_INDEXES.map(({ name }) => name),
       onlineLockHeld: true,
     });
-    expect(
-      await reportOnlineMigrationsWithOwnership(harness.pool, { repairs: [] }),
-    ).toEqual({
+    expect(await reportOnlineMigrationsWithOwnership(harness.pool)).toEqual({
       type: "migrator_active",
     });
     expect(
@@ -972,20 +903,18 @@ describe("online migrations", () => {
     ...ORGANIZATION_AI_INSTRUCTIONS_CONSTRAINT_VALIDATIONS,
     USER_LOCALE_CONSTRAINT_VALIDATION,
   ])(
-    "validates registered constraint $name once and reports incomplete startup",
+    "validates registered constraint $name once and reads it incomplete until then",
     async (validation) => {
       const { name } = validation;
       const harness = createHarness({ unvalidatedConstraints: [name] });
-      const reported = await reportOnlineMigrations(harness.pool, {
-        repairs: [validation],
+      // Not validated yet still enforces new writes.
+      expect(await completionOf(harness, validation)).toMatchObject({
+        type: "incomplete",
+        reason: `constraint ${name} is not validated`,
       });
-      // Not validated yet still enforces new writes: startup boots and reports.
-      expect(regressedOf(reported).map(({ reason }) => reason)).toEqual([
-        `constraint ${name} is not validated`,
-      ]);
       const beforeRepair = harness.statements.length;
       await runOnlineMigrations(harness.pool, { repairs: [validation] });
-      await reportOnlineMigrations(harness.pool, { repairs: [validation] });
+      await reportOnlineMigrations(harness.pool);
       await runOnlineMigrations(harness.pool, { repairs: [validation] });
       const validations = harness.statements
         .slice(beforeRepair)
@@ -1004,7 +933,7 @@ describe("online migrations", () => {
       key: LIBRARY_USAGE_ORGANIZATION_KEYS[offset],
     })),
   ])(
-    "installs tenant key $key.foreignKey.name once from its catalog state and reports startup incomplete until then",
+    "installs tenant key $key.foreignKey.name once from its catalog state and reads incomplete until then",
     async ({ repair, key }) => {
       if (key === undefined) {
         throw new TypeError("Every library usage repair has its key");
@@ -1016,12 +945,7 @@ describe("online migrations", () => {
         uninstalledTenantKeys: [name],
         unvalidatedConstraints: validatesItself ? [name] : [],
       });
-      const reported = await reportOnlineMigrations(harness.pool, {
-        repairs: [repair],
-      });
-      expect(regressedOf(reported).map((regressed) => regressed.name)).toEqual([
-        repair.name,
-      ]);
+      expect((await completionOf(harness, repair)).type).toBe("incomplete");
       await runOnlineMigrations(harness.pool, { repairs: [repair] });
       await runOnlineMigrations(harness.pool, { repairs: [repair] });
       expect(
@@ -1034,32 +958,28 @@ describe("online migrations", () => {
           statement.includes(`VALIDATE CONSTRAINT "${name}"`),
         ),
       ).toHaveLength(validatesItself ? 1 : 0);
-      expect(
-        regressedOf(
-          await reportOnlineMigrations(harness.pool, { repairs: [repair] }),
-        ),
-      ).toEqual([]);
+      expect(await completionOf(harness, repair)).toEqual({
+        type: "complete",
+      });
       expect(harness.released()).toBe(true);
     },
   );
 
-  test("validates the account audit event check once and reports incomplete startup", async () => {
+  test("validates the account audit event check once and reads it incomplete until then", async () => {
     const { name } = ACCOUNT_AUDIT_CONSTRAINT_VALIDATION;
     const harness = createHarness({ unvalidatedConstraints: [name] });
-    const reported = await reportOnlineMigrations(harness.pool, {
-      repairs: [ACCOUNT_AUDIT_CONSTRAINT_VALIDATION],
+    // Not validated yet still enforces new writes.
+    expect(
+      await completionOf(harness, ACCOUNT_AUDIT_CONSTRAINT_VALIDATION),
+    ).toMatchObject({
+      type: "incomplete",
+      reason: `constraint ${name} is not validated`,
     });
-    // Not validated yet still enforces new writes: startup boots and reports.
-    expect(regressedOf(reported).map(({ reason }) => reason)).toEqual([
-      `constraint ${name} is not validated`,
-    ]);
     const beforeRepair = harness.statements.length;
     await runOnlineMigrations(harness.pool, {
       repairs: [ACCOUNT_AUDIT_CONSTRAINT_VALIDATION],
     });
-    await reportOnlineMigrations(harness.pool, {
-      repairs: [ACCOUNT_AUDIT_CONSTRAINT_VALIDATION],
-    });
+    await reportOnlineMigrations(harness.pool);
     await runOnlineMigrations(harness.pool, {
       repairs: [ACCOUNT_AUDIT_CONSTRAINT_VALIDATION],
     });
@@ -1098,9 +1018,7 @@ describe("online migrations", () => {
     ).toEqual({
       type: "complete",
     });
-    await reportOnlineMigrations(harness.pool, {
-      repairs: ONLINE_MIGRATION_REPAIRS,
-    });
+    await reportOnlineMigrations(harness.pool);
     expect(
       harness.statements
         .filter((statement) => statement.includes("VALIDATE CONSTRAINT"))
@@ -1221,18 +1139,16 @@ describe("online migrations", () => {
       newestAppliedMigration,
       missingIndexes: [pendingIndex.name],
     });
-    expect(await reportOnlineMigrations(harness.pool, { repairs: [] })).toEqual(
-      {
-        newestAppliedMigration,
-        pending: [
-          {
-            kind: "index",
-            name: pendingIndex.name,
-            introducedBy: pendingIndex.introducedBy,
-          },
-        ],
-      },
-    );
+    expect(await reportOnlineMigrations(harness.pool)).toEqual({
+      newestAppliedMigration,
+      pending: [
+        {
+          kind: "index",
+          name: pendingIndex.name,
+          introducedBy: pendingIndex.introducedBy,
+        },
+      ],
+    });
     const finalizedIndex = ONLINE_MIGRATION_INDEXES.find(
       ({ name, introducedBy }) =>
         typeof introducedBy === "string" &&
@@ -1248,7 +1164,6 @@ describe("online migrations", () => {
             newestAppliedMigration,
             missingIndexes: [finalizedIndex.name],
           }).pool,
-          { repairs: [] },
         ),
       ),
     ).toMatchObject({
@@ -1279,6 +1194,10 @@ describe("online migrations", () => {
       statements.filter((statement) =>
         statement.includes("INDEX CONCURRENTLY"),
       );
+    const pendingRepairKeys = ONLINE_MIGRATION_REPAIRS.filter(
+      ({ name }) =>
+        onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+    ).map(({ name }) => pendingOnlineUnitKey({ kind: "repair", name }));
 
     test("reports busy and reads nothing while the online lock is held", async () => {
       const harness = createHarness({
@@ -1294,9 +1213,13 @@ describe("online migrations", () => {
       expect(harness.released()).toBe(true);
     });
 
-    test("is idle once every pending unit is complete", async () => {
+    test("is idle once every pending unit is complete, naming the repairs it read complete", async () => {
       const harness = createHarness();
-      expect(await runPending(harness.pool)).toEqual({ type: "idle" });
+      expect(pendingRepairKeys.length).toBeGreaterThan(0);
+      expect(await runPending(harness.pool)).toEqual({
+        type: "idle",
+        proven: pendingRepairKeys,
+      });
       expect(builds(harness.statements)).toEqual([]);
       expect(harness.released()).toBe(true);
     });
@@ -1317,6 +1240,7 @@ describe("online migrations", () => {
           introducedBy: first.introducedBy,
         },
         outcome: { type: "complete" },
+        proven: [],
       });
       const built = builds(harness.statements);
       expect(built.length).toBeGreaterThan(0);
@@ -1366,8 +1290,8 @@ describe("online migrations", () => {
         type: "incomplete",
         reason: "fixture rows remain",
       } as const;
+      // The walk reuses the read that chose the unit, then reads once after.
       const completions: OnlineRepairCompletion[] = [
-        incomplete,
         incomplete,
         {
           type: "pending",
@@ -1404,8 +1328,262 @@ describe("online migrations", () => {
           introducedBy: pendingRepair.introducedBy,
         },
         outcome: { type: "held", reason: "fixture hold" },
+        proven: [],
       });
       expect(completions).toEqual([]);
+    });
+
+    test("probes a pending repair under the online gate's reading budget, then restores the walk's", async () => {
+      const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
+        ({ name }) =>
+          onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+      );
+      if (!pendingRepair) {
+        throw new TypeError("Expected a pending repair");
+      }
+      const harness = createHarness();
+      const budgets: (string | undefined)[] = [];
+      const probed = {
+        ...pendingRepair,
+        readCompletion: async () => {
+          budgets.push(
+            harness.statements.findLast((statement) =>
+              statement.startsWith("SET statement_timeout"),
+            ),
+          );
+          return await Promise.resolve({ type: "complete" } as const);
+        },
+      } satisfies OnlineRepair;
+      expect(
+        await runNextPendingOnlineUnit(harness.pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [probed],
+          reserveObserver: reserveHealthyObserver,
+        }),
+      ).toEqual({
+        type: "idle",
+        proven: [pendingOnlineUnitKey({ kind: "repair", name: probed.name })],
+      });
+      expect(budgets).toEqual([PROBE_BUDGET_SQL]);
+      expect(
+        harness.statements.at(harness.statements.indexOf(PROBE_BUDGET_SQL) + 1),
+      ).toBe("SET statement_timeout = '0'");
+      expect(harness.statements).toContain(RESTORED_SESSION_TIMEOUT);
+      expect(harness.released()).toBe(true);
+    });
+
+    describe("a repair whose probe runs out of its budget", () => {
+      const pendingRepairs = ONLINE_MIGRATION_REPAIRS.filter(
+        ({ name }) =>
+          onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+      );
+      const [pendingRepair, laterRepair] = pendingRepairs;
+      if (!pendingRepair || !laterRepair) {
+        throw new TypeError("Expected two pending repairs");
+      }
+      /** Every bounded read times out; an unbounded one answers `answer`. */
+      const slowRepair = (
+        base: OnlineRepair,
+        harness: ReturnType<typeof createHarness>,
+        answer: () => OnlineRepairCompletion,
+        reads: string[],
+      ) =>
+        ({
+          ...base,
+          readCompletion: async () => {
+            const budget = harness.statements.findLast((statement) =>
+              statement.startsWith("SET statement_timeout"),
+            );
+            if (budget === PROBE_BUDGET_SQL) {
+              reads.push(`${base.name} bounded`);
+              throw statementTimeout();
+            }
+            reads.push(`${base.name} unbounded`);
+            return await Promise.resolve(answer());
+          },
+        }) satisfies OnlineRepair;
+      const run = async (
+        harness: ReturnType<typeof createHarness>,
+        repairs: readonly OnlineRepair[],
+        options: Partial<Parameters<typeof runNextPendingOnlineUnit>[1]> = {},
+      ) =>
+        await runNextPendingOnlineUnit(harness.pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs,
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+          ...options,
+        });
+
+      test("reads it once more without a budget and walks it on that read alone", async () => {
+        const harness = createHarness();
+        const reads: string[] = [];
+        const records: unknown[] = [];
+        let walks = 0;
+        const answers: OnlineRepairCompletion[] = [
+          { type: "incomplete", reason: "fixture rows remain" },
+          { type: "complete" },
+        ];
+        const slow = {
+          ...slowRepair(
+            pendingRepair,
+            harness,
+            () => answers.shift() ?? { type: "complete" },
+            reads,
+          ),
+          repair: async () => {
+            walks += 1;
+            return await Promise.resolve({ type: "complete" } as const);
+          },
+        } satisfies OnlineRepair;
+        expect(
+          await run(harness, [slow], {
+            log: (record) => {
+              records.push(record);
+            },
+          }),
+        ).toEqual({
+          type: "ran",
+          step: {
+            kind: "repair",
+            name: pendingRepair.name,
+            introducedBy: pendingRepair.introducedBy,
+          },
+          outcome: { type: "complete" },
+          proven: [],
+        });
+        expect({ reads, walks }).toEqual({
+          reads: [
+            `${pendingRepair.name} bounded`,
+            `${pendingRepair.name} unbounded`,
+            `${pendingRepair.name} unbounded`,
+          ],
+          walks: 1,
+        });
+        expect(records).toEqual([
+          {
+            event: "migrate.online_repair_probe_timed_out",
+            repair: pendingRepair.name,
+            budgetMs: loadGateHealthConfig().readTimeoutMs,
+          },
+        ]);
+        expect(harness.statements).toContain("ROLLBACK");
+        expect(harness.released()).toBe(true);
+      });
+
+      test("passes over it, proven, when the unbounded read finds it complete", async () => {
+        const harness = createHarness();
+        const reads: string[] = [];
+        const slow = {
+          ...slowRepair(
+            pendingRepair,
+            harness,
+            () => ({ type: "complete" }),
+            reads,
+          ),
+          repair: async () =>
+            await Promise.reject(new Error("A complete repair is not walked")),
+        } satisfies OnlineRepair;
+        expect(await run(harness, [slow])).toEqual({
+          type: "idle",
+          proven: [
+            pendingOnlineUnitKey({ kind: "repair", name: pendingRepair.name }),
+          ],
+        });
+        expect(reads).toEqual([
+          `${pendingRepair.name} bounded`,
+          `${pendingRepair.name} unbounded`,
+        ]);
+      });
+
+      test("reports it unread while the disk balance holds, reading its rows no further", async () => {
+        const harness = createHarness();
+        const reads: string[] = [];
+        const slow = slowRepair(
+          pendingRepair,
+          harness,
+          () => ({ type: "complete" }),
+          reads,
+        );
+        expect(
+          await run(harness, [slow], { indexGate: heldIndexGate }),
+        ).toEqual({
+          type: "unread",
+          step: {
+            kind: "repair",
+            name: pendingRepair.name,
+            introducedBy: pendingRepair.introducedBy,
+          },
+          reason: "the disk balance holds a completion read past its budget",
+          proven: [],
+        });
+        expect(reads).toEqual([`${pendingRepair.name} bounded`]);
+        expect(harness.released()).toBe(true);
+      });
+
+      test("a drain over it reaches idle, reading a complete slow repair once while a held one is retried", async () => {
+        const harness = createHarness();
+        const reads: string[] = [];
+        const slow = {
+          ...slowRepair(
+            pendingRepair,
+            harness,
+            () => ({ type: "complete" }),
+            reads,
+          ),
+          repair: async () =>
+            await Promise.reject(new Error("A complete repair is not walked")),
+        } satisfies OnlineRepair;
+        // Held at its checkpoint once, then complete.
+        const laterAnswers: OnlineRepairCompletion[] = [
+          { type: "incomplete", reason: "fixture rows remain" },
+          {
+            type: "pending",
+            reason: "fixture hold",
+            cursor: null,
+            holdUntil: null,
+            heldSince: null,
+          },
+        ];
+        const later = {
+          ...laterRepair,
+          readCompletion: async () => {
+            reads.push(`${laterRepair.name} read`);
+            return await Promise.resolve(
+              laterAnswers.shift() ?? { type: "complete" },
+            );
+          },
+          repair: async () =>
+            await Promise.resolve({ type: "complete" } as const),
+        } satisfies OnlineRepair;
+        const outcomes: string[] = [];
+        expect(
+          await drainPendingOnlineUnits({
+            runUnit: async (skip) =>
+              await run(harness, [slow, later], { skip }),
+            sleep: async () => {
+              await Promise.resolve();
+            },
+            emit: (outcome) => {
+              outcomes.push(
+                outcome.type === "ran"
+                  ? `${outcome.step.name} ${outcome.outcome.type}`
+                  : outcome.type,
+              );
+            },
+          }),
+        ).toEqual({ units: 1, blocked: [] });
+        expect(outcomes).toEqual([`${laterRepair.name} held`, "idle", "idle"]);
+        expect(reads).toEqual([
+          `${pendingRepair.name} bounded`,
+          `${pendingRepair.name} unbounded`,
+          `${laterRepair.name} read`,
+          `${laterRepair.name} read`,
+          `${laterRepair.name} read`,
+        ]);
+      });
     });
 
     test("sets a repair blocked on its rows aside, typed, so the next call reaches the units after it", async () => {
@@ -1467,6 +1645,7 @@ describe("online migrations", () => {
           constraintName: skillKey.name,
           blockingKey,
         },
+        proven: [],
       });
       expect(laterRepaired).toBe(false);
       const blocked = pendingOnlineUnitKey({
@@ -1500,7 +1679,7 @@ describe("online migrations", () => {
       ).toMatchObject({ message: "fixture failure" });
     });
 
-    test("names a repair whose completion read fails at boot, typed, and sets it aside", async () => {
+    test("names a repair whose completion read fails, typed, and sets it aside", async () => {
       const [skillKey, styleSetKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
       if (skillKey === undefined || styleSetKey === undefined) {
         throw new TypeError("Expected both library item key repairs");
@@ -1554,6 +1733,7 @@ describe("online migrations", () => {
           reason: `Online repair ${skillKey.name}: its completion could not be read (57014)`,
           code: "57014",
         },
+        proven: [],
       });
       // The session goes back with the timeout it came with.
       expect(harness.statements).toContain(RESTORED_SESSION_TIMEOUT);
@@ -1577,7 +1757,10 @@ describe("online migrations", () => {
       const harness = createHarness({
         missingIndexes: [finalizedIndex.name],
       });
-      expect(await runPending(harness.pool)).toEqual({ type: "idle" });
+      expect(await runPending(harness.pool)).toEqual({
+        type: "idle",
+        proven: pendingRepairKeys,
+      });
       expect(builds(harness.statements)).toEqual([]);
     });
   });
@@ -2027,9 +2210,7 @@ describe("online migrations", () => {
       indexStates: { [CREDENTIAL_INDEX]: [false] },
     });
 
-    const rejection: unknown = await reportOnlineMigrations(harness.pool, {
-      repairs: [],
-    }).then(
+    const rejection: unknown = await reportOnlineMigrations(harness.pool).then(
       () => null,
       (error: unknown) => error,
     );
@@ -2053,7 +2234,7 @@ describe("online migrations", () => {
       ).filter((name) => name !== retirementName),
     });
     expect(
-      await rejectionOf(reportOnlineMigrations(harness.pool, { repairs: [] })),
+      await rejectionOf(reportOnlineMigrations(harness.pool)),
     ).toMatchObject({
       message: `Online replacement_drop ${retirementName} owned by src/db/online-migrations.ts is not complete: retired index remains`,
     });
@@ -2313,20 +2494,15 @@ describe("online migrations", () => {
         indexOfStatement(harness.statements, `VALIDATE CONSTRAINT "${name}"`),
       ).toBe(-1);
       // Deferred, not deployable: the migrate run still owes the validation.
-      // Startup boots beside the NOT VALID check, which already enforces new
-      // writes, and reports it as regressed.
-      expect(
-        regressedOf(
-          await reportOnlineMigrations(harness.pool, { repairs: [validation] }),
-        ).map((repair) => repair.name),
-      ).toEqual([name]);
+      // The NOT VALID check already enforces new writes.
+      expect((await completionOf(harness, validation)).type).toBe("incomplete");
 
       expect(
         await runOnlineMigrations(harness.pool, { repairs: [validation] }),
       ).toEqual({
         type: "complete",
       });
-      await reportOnlineMigrations(harness.pool, { repairs: [validation] });
+      await reportOnlineMigrations(harness.pool);
       const validated = harness.statements.length;
       // A validated constraint costs one catalog read, so a held gate never
       // defers over it again.
@@ -2501,19 +2677,9 @@ describe("online migrations", () => {
         pending.push(record);
       },
     });
-    const startup = await reportOnlineMigrations(harness.pool, {
-      repairs: [DECISION_DATE_CEILING_REPAIR],
-      log: (record) => {
-        pending.push(record);
-      },
-    });
-    expect(startup.pending).toEqual([
-      {
-        kind: "repair",
-        name: DECISION_DATE_CEILING_REPAIR.name,
-        introducedBy: DECISION_DATE_CEILING_REPAIR.introducedBy,
-      },
-    ]);
+    expect(
+      (await completionOf(harness, DECISION_DATE_CEILING_REPAIR)).type,
+    ).toBe("pending");
     expect(pending).toHaveLength(1);
     expect(pending).toEqual(
       expect.arrayContaining([
@@ -2544,9 +2710,7 @@ describe("online migrations", () => {
     await runOnlineMigrations(harness.pool, {
       repairs: [CORPUS_PROJECTION_CLEANUP_STALL_REPAIR],
     });
-    await reportOnlineMigrations(harness.pool, {
-      repairs: [CORPUS_PROJECTION_CLEANUP_STALL_REPAIR],
-    });
+    await reportOnlineMigrations(harness.pool);
 
     for (const constraint of CLEANUP_STALL_CONSTRAINTS) {
       expect(
@@ -2565,18 +2729,17 @@ describe("online migrations", () => {
     expect(harness.released()).toBe(true);
   });
 
-  test("startup validation reports an unvalidated cleanup-stall check without repairing", async () => {
+  test("reads an unvalidated cleanup-stall check incomplete without repairing", async () => {
     const [constraint] = CLEANUP_STALL_CONSTRAINTS;
     const harness = createHarness({ unvalidatedConstraints: [constraint] });
 
-    const reported = await reportOnlineMigrations(harness.pool, {
-      repairs: [CORPUS_PROJECTION_CLEANUP_STALL_REPAIR],
+    // Not validated yet still enforces new writes.
+    expect(
+      await completionOf(harness, CORPUS_PROJECTION_CLEANUP_STALL_REPAIR),
+    ).toMatchObject({
+      type: "incomplete",
+      reason: `constraint ${constraint} is not validated`,
     });
-
-    // Not validated yet still enforces new writes: startup boots and reports.
-    expect(regressedOf(reported).map(({ reason }) => reason)).toEqual([
-      `constraint ${constraint} is not validated`,
-    ]);
     expect(
       indexOfStatement(
         harness.statements,
@@ -2599,19 +2762,10 @@ describe("online migrations", () => {
         pending.push(record);
       },
     });
-    const startup = await reportOnlineMigrations(harness.pool, {
-      repairs: [CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR],
-      log: (record) => {
-        pending.push(record);
-      },
-    });
-    expect(startup.pending).toEqual([
-      {
-        kind: "repair",
-        name: CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR.name,
-        introducedBy: CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR.introducedBy,
-      },
-    ]);
+    expect(
+      (await completionOf(harness, CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR))
+        .type,
+    ).toBe("pending");
     expect(pending).toHaveLength(1);
     expect(pending).toEqual(
       expect.arrayContaining([
@@ -2696,19 +2850,7 @@ describe("online migrations", () => {
         pending.push(record);
       },
     });
-    const startup = await reportOnlineMigrations(harness.pool, {
-      repairs: [repair],
-      log: (record) => {
-        pending.push(record);
-      },
-    });
-    expect(startup.pending).toEqual([
-      {
-        kind: "repair",
-        name: DECISION_DATE_CEILING_REPAIR.name,
-        introducedBy: DECISION_DATE_CEILING_REPAIR.introducedBy,
-      },
-    ]);
+    expect((await completionOf(harness, repair)).type).toBe("pending");
     expect(pending).toHaveLength(1);
     expect(pending).toEqual(
       expect.arrayContaining([
@@ -2825,6 +2967,381 @@ describe("online migrations", () => {
     expect(harness.released()).toBe(true);
   });
 
+  test.each([
+    {
+      label: "an earlier run read it complete",
+      settledRepairs: ["regression-fixture"],
+      regressed: true,
+    },
+    // A repair merged with an older migration after the record, or one an
+    // older bundle's overlapping run never walked: other names only.
+    {
+      label: "earlier runs read only other repairs complete",
+      settledRepairs: ["other-repair"],
+      regressed: false,
+    },
+    {
+      label: "nothing is recorded",
+      settledRepairs: undefined,
+      regressed: false,
+    },
+  ])(
+    "reports a finalized repair that reads incomplete when $label as regressed: $regressed",
+    async ({ settledRepairs, regressed }) => {
+      const completions: OnlineRepairCompletion[] = [
+        { type: "incomplete", reason: "fixture rows remain" },
+        { type: "complete" },
+      ];
+      const repair = {
+        name: "regression-fixture",
+        // Older than any migration a record could have been taken at.
+        introducedBy: "20200101000000_regression_fixture",
+        readCompletion: async () =>
+          await Promise.resolve(completions.shift() ?? { type: "complete" }),
+        repair: async () =>
+          await Promise.resolve({ type: "complete" } as const),
+      } satisfies OnlineRepair;
+      const records: unknown[] = [];
+      expect(
+        await runOnlineMigrations(
+          createHarness(settledRepairs === undefined ? {} : { settledRepairs })
+            .pool,
+          {
+            repairs: [repair],
+            settlement: "tracked",
+            log: (record) => {
+              records.push(record);
+            },
+          },
+        ),
+      ).toEqual({ type: "complete" });
+      expect(records).toEqual(
+        regressed
+          ? [
+              {
+                event: "migrate.online_repair_regressed",
+                severity: "ERROR",
+                repairs: [
+                  {
+                    name: repair.name,
+                    introducedBy: repair.introducedBy,
+                    reason: "fixture rows remain",
+                  },
+                ],
+              },
+            ]
+          : [],
+      );
+    },
+  );
+
+  test.each([
+    { label: "malformed JSON", settledCursor: '["regression-fixture"' },
+    { label: "NULL", settledCursor: null },
+    { label: "an object", settledCursor: '{"regression-fixture":true}' },
+  ])(
+    "reads a settled record holding $label as empty, warns, and still completes",
+    async ({ settledCursor }) => {
+      const completions: OnlineRepairCompletion[] = [
+        { type: "incomplete", reason: "fixture rows remain" },
+        { type: "complete" },
+      ];
+      const repair = {
+        name: "regression-fixture",
+        introducedBy: "20200101000000_regression_fixture",
+        readCompletion: async () =>
+          await Promise.resolve(completions.shift() ?? { type: "complete" }),
+        repair: async () =>
+          await Promise.resolve({ type: "complete" } as const),
+      } satisfies OnlineRepair;
+      const records: unknown[] = [];
+      expect(
+        await runOnlineMigrations(createHarness({ settledCursor }).pool, {
+          repairs: [repair],
+          settlement: "tracked",
+          log: (record) => {
+            records.push(record);
+          },
+        }),
+      ).toEqual({ type: "complete" });
+      expect(records).toEqual([
+        {
+          event: "migrate.online_repair_settled_record_unreadable",
+          severity: "WARN",
+        },
+      ]);
+    },
+  );
+
+  test("reports no regression for a held checkpoint, rows a pass has yet to read, a timed-out probe, or outside the migrator", async () => {
+    const records: unknown[] = [];
+    const log = (record: unknown) => {
+      records.push(record);
+    };
+    const fixture = (
+      ...completions: (OnlineRepairCompletion | "timeout")[]
+    ): OnlineRepair => ({
+      name: "regression-fixture",
+      introducedBy: "20260101000000_regression_fixture",
+      readCompletion: async () => {
+        const next = completions.shift() ?? { type: "complete" };
+        if (next === "timeout") {
+          throw statementTimeout();
+        }
+        return await Promise.resolve(next);
+      },
+      repair: async () => await Promise.resolve({ type: "complete" } as const),
+    });
+    const rowsRemain = {
+      type: "incomplete",
+      reason: "fixture rows remain",
+    } as const;
+    for (const [repair, settlement] of [
+      [
+        fixture({
+          type: "pending",
+          reason: "fixture hold",
+          cursor: null,
+          holdUntil: null,
+          heldSince: null,
+        }),
+        "tracked",
+      ],
+      [fixture("timeout", { type: "complete" }), "tracked"],
+      [fixture(rowsRemain, { type: "complete" }), undefined],
+    ] as const) {
+      expect(
+        await runOnlineMigrations(
+          createHarness({ settledRepairs: ["regression-fixture"] }).pool,
+          { repairs: [repair], settlement, log },
+        ),
+      ).toEqual({ type: "complete" });
+    }
+    expect(
+      records.filter(
+        (record) =>
+          typeof record === "object" &&
+          record !== null &&
+          "event" in record &&
+          record.event === "migrate.online_repair_regressed",
+      ),
+    ).toEqual([]);
+  });
+
+  test("records the finalized repairs a migrate run reads complete, and no others", async () => {
+    const complete = (name: string): OnlineRepair => ({
+      name,
+      introducedBy: "20260101000000_regression_fixture",
+      readCompletion: async () =>
+        await Promise.resolve({ type: "complete" } as const),
+      repair: async () => await Promise.resolve({ type: "complete" } as const),
+    });
+    const deferring = {
+      ...complete("deferring-fixture"),
+      readCompletion: async () =>
+        await Promise.resolve({
+          type: "incomplete",
+          reason: "fixture rows remain",
+        } as const),
+      repair: async () =>
+        await Promise.resolve({
+          type: "deferred",
+          step: "deferring-fixture",
+          retryAfterMs: 1,
+        } as const),
+    } satisfies OnlineRepair;
+    const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
+      ({ name }) =>
+        onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+    );
+    if (!pendingRepair) {
+      throw new TypeError("Expected a pending repair");
+    }
+    /** The names each run adds to the record, read from its write. */
+    const run = async (
+      repairs: readonly OnlineRepair[],
+      options: Partial<OnlineRepairOptions>,
+    ) => {
+      const harness = createHarness();
+      const recorded: unknown[] = [];
+      const outcome = await runOnlineMigrations(
+        {
+          reserve: async () => {
+            const connection: OnlineMigrationConnection =
+              await harness.pool.reserve();
+            return {
+              ...connection,
+              execute: async (query, params) => {
+                if (params?.at(0) === SETTLED_REPAIRS_STATE) {
+                  recorded.push(JSON.parse(String(params.at(1))));
+                }
+                await connection.execute(query, params);
+              },
+            };
+          },
+        },
+        { repairs, log: () => undefined, ...options },
+      );
+      return { type: outcome.type, recorded };
+    };
+    expect(
+      await run([complete("b-fixture"), complete("a-fixture")], {
+        settlement: "tracked",
+      }),
+    ).toEqual({ type: "complete", recorded: [["a-fixture", "b-fixture"]] });
+    // A deferred run still records what it read complete before stopping.
+    expect(
+      await run([complete("a-fixture"), deferring], { settlement: "tracked" }),
+    ).toEqual({ type: "deferred", recorded: [["a-fixture"]] });
+    expect(await run([deferring], { settlement: "tracked" })).toEqual({
+      type: "deferred",
+      recorded: [],
+    });
+    // A pending repair is the drain's: reading it complete records nothing.
+    expect(
+      await run(
+        [
+          {
+            ...pendingRepair,
+            readCompletion: async () =>
+              await Promise.resolve({ type: "complete" } as const),
+          },
+        ],
+        { settlement: "tracked" },
+      ),
+    ).toEqual({ type: "complete", recorded: [] });
+    expect(await run([complete("a-fixture")], {})).toEqual({
+      type: "complete",
+      recorded: [],
+    });
+  });
+
+  test("a deploy passes when its repair's probe times out, the gate holds the walk, and its rows read complete after", async () => {
+    const records: unknown[] = [];
+    const reads: string[] = [];
+    let walks = 0;
+    const repair = {
+      name: "regression-fixture",
+      introducedBy: "20260101000000_regression_fixture",
+      readCompletion: async () => {
+        reads.push(`read ${String(reads.length + 1)}`);
+        if (reads.length === 1) {
+          throw statementTimeout();
+        }
+        return await Promise.resolve(
+          reads.length === 2
+            ? ({ type: "incomplete", reason: "fixture rows remain" } as const)
+            : ({ type: "complete" } as const),
+        );
+      },
+      recordComplete: async () => {
+        reads.push("recorded");
+        await Promise.resolve();
+      },
+      repair: async () => {
+        walks += 1;
+        // Another writer finished the rows while the gate held the batch.
+        return await Promise.reject(
+          new BackfillHeldError({
+            message: "held",
+            holdUntil: 1,
+            heldSince: 0,
+          }),
+        );
+      },
+    } satisfies OnlineRepair;
+    const harness = createHarness();
+    expect(
+      await runOnlineMigrations(harness.pool, {
+        repairs: [repair],
+        settlement: "tracked",
+        log: (record) => {
+          records.push(record);
+        },
+      }),
+    ).toEqual({ type: "complete" });
+    expect({ reads, walks }).toEqual({
+      reads: ["read 1", "read 2", "read 3", "recorded"],
+      walks: 1,
+    });
+    expect(records).toEqual([
+      {
+        event: "migrate.online_repair_probe_timed_out",
+        repair: repair.name,
+        budgetMs: loadGateHealthConfig().readTimeoutMs,
+      },
+    ]);
+    expect(harness.statements).toContain("ROLLBACK");
+    expect(harness.released()).toBe(true);
+  });
+
+  test("defers a repair whose probe timed out while the disk balance holds, without reading its rows again", async () => {
+    let reads = 0;
+    const repair = {
+      name: "regression-fixture",
+      introducedBy: "20260101000000_regression_fixture",
+      readCompletion: async () => {
+        reads += 1;
+        return await Promise.reject(statementTimeout());
+      },
+      repair: async () => await Promise.resolve({ type: "complete" } as const),
+    } satisfies OnlineRepair;
+    const harness = createHarness();
+    expect(
+      await runOnlineMigrations(harness.pool, {
+        repairs: [repair],
+        indexGate: heldIndexGate,
+        settlement: "tracked",
+        log: () => undefined,
+      }),
+    ).toEqual({
+      type: "deferred",
+      step: repair.name,
+      retryAfterMs: heldIndexGate.config.retryMs,
+      reason: "the disk balance holds a completion read past its budget",
+    });
+    expect(reads).toBe(1);
+    expect(harness.released()).toBe(true);
+  });
+
+  // The busy window paces walks, not one read: a repair that is already
+  // complete is read and passed inside it instead of deferring the deploy.
+  test("reads a timed-out repair again inside the busy window while the disk balance is healthy", async () => {
+    const busyIndexGate = {
+      ...healthyIndexGate,
+      config: {
+        ...healthyIndexGate.config,
+        health: {
+          ...healthyIndexGate.config.health,
+          busyWindows: [{ start: "11:00", end: "13:00", timeZone: "UTC" }],
+        },
+      },
+    } satisfies OnlineIndexGateOptions;
+    const reads: string[] = [];
+    const repair = {
+      name: "regression-fixture",
+      introducedBy: "20260101000000_regression_fixture",
+      readCompletion: async () => {
+        reads.push(reads.length === 0 ? "bounded" : "unbounded");
+        if (reads.length === 1) {
+          throw statementTimeout();
+        }
+        return await Promise.resolve({ type: "complete" } as const);
+      },
+      repair: async () =>
+        await Promise.reject(new Error("A complete repair is not walked")),
+    } satisfies OnlineRepair;
+    expect(
+      await runOnlineMigrations(createHarness().pool, {
+        repairs: [repair],
+        indexGate: busyIndexGate,
+        settlement: "tracked",
+        log: () => undefined,
+      }),
+    ).toEqual({ type: "complete" });
+    expect(reads).toEqual(["bounded", "unbounded"]);
+  });
+
   test("skips a repair whose completion already holds", async () => {
     const harness = createHarness();
 
@@ -2854,38 +3371,36 @@ describe("online migrations", () => {
     expect(harness.released()).toBe(true);
   });
 
-  test("startup validation reports an unvalidated delete-receipt constraint without repairing", async () => {
+  test("reads an unvalidated delete-receipt constraint incomplete without repairing", async () => {
     const harness = createHarness({
       unvalidatedConstraints: [DELETE_RECEIPT_CONSTRAINT],
     });
 
-    const reported = await reportOnlineMigrations(harness.pool, {
-      repairs: [CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR],
+    // Not validated yet still enforces new writes.
+    expect(
+      await completionOf(harness, CORPUS_PROJECTION_DELETE_RECEIPT_REPAIR),
+    ).toMatchObject({
+      type: "incomplete",
+      reason: `constraint ${DELETE_RECEIPT_CONSTRAINT} is not validated`,
     });
-
-    // Not validated yet still enforces new writes: startup boots and reports.
-    expect(regressedOf(reported).map(({ reason }) => reason)).toEqual([
-      `constraint ${DELETE_RECEIPT_CONSTRAINT} is not validated`,
-    ]);
     expect(
       indexOfStatement(harness.statements, VALIDATE_DELETE_RECEIPT_FRAGMENT),
     ).toBe(-1);
     expect(harness.released()).toBe(true);
   });
 
-  test("startup validation reports an unvalidated decision-date constraint without repairing", async () => {
+  test("reads an unvalidated decision-date constraint incomplete without repairing", async () => {
     const harness = createHarness({
       unvalidatedConstraints: [DECISION_DATE_CONSTRAINT],
     });
 
-    const reported = await reportOnlineMigrations(harness.pool, {
-      repairs: [DECISION_DATE_CEILING_REPAIR],
+    // Not validated yet still enforces new writes.
+    expect(
+      await completionOf(harness, DECISION_DATE_CEILING_REPAIR),
+    ).toMatchObject({
+      type: "incomplete",
+      reason: `constraint ${DECISION_DATE_CONSTRAINT} is not validated`,
     });
-
-    // Not validated yet still enforces new writes: startup boots and reports.
-    expect(regressedOf(reported).map(({ reason }) => reason)).toEqual([
-      `constraint ${DECISION_DATE_CONSTRAINT} is not validated`,
-    ]);
     expect(
       indexOfStatement(harness.statements, VALIDATE_CONSTRAINT_FRAGMENT),
     ).toBe(-1);
@@ -2929,6 +3444,10 @@ type HarnessOptions = {
   }[];
   /** Another session (a migrate run) holds the online lock. */
   onlineLockHeld?: boolean;
+  /** The finalized repairs earlier migrate runs recorded as read complete. */
+  settledRepairs?: readonly string[];
+  /** The record's raw stored cursor, in place of `settledRepairs`. */
+  settledCursor?: unknown;
 };
 
 const POSTGRES_IDENTIFIER_MAX_LENGTH = 63;
@@ -2976,6 +3495,10 @@ const createHarness = ({
   ),
   onlineLockHeld = false,
   expressionIndexesWithoutStatistics = [],
+  settledRepairs,
+  settledCursor = settledRepairs === undefined
+    ? undefined
+    : JSON.stringify(settledRepairs),
 }: HarnessOptions = {}) => {
   const statements: string[] = [];
   const legacyIndexes = new Set(
@@ -2996,6 +3519,12 @@ const createHarness = ({
       },
     ]),
   );
+  if (settledCursor !== undefined) {
+    backfillStates.set(SETTLED_REPAIRS_STATE, {
+      cursor: settledCursor,
+      batch: initialBatchState(),
+    });
+  }
   const pendingConstraints = new Set(unvalidatedConstraints);
   const uninstalledKeys = new Set(uninstalledTenantKeys);
   const indexOffsets = new Map<string, number>();
@@ -3290,6 +3819,11 @@ const createHarness = ({
             return [{ installed: false }];
           }
           if (query.includes("database_backfill_states")) {
+            // Every watermarked backfill has been seen complete once, so its
+            // probe reads only the rows changed since.
+            if (query.includes(" AS at")) {
+              return [{ at: "2026-10-01T11:00:00.000000Z" }];
+            }
             if (
               params.at(0) === CASE_LAW_SITEMAP_PACKING_ENROLLMENT.name ||
               params.at(0) === CASE_LAW_SITEMAP_RANGE_ENROLLMENT.name
@@ -3533,28 +4067,6 @@ describe("online repair observations", () => {
       { type: "checked", name: "later", completion: "complete" },
     ]);
     expect(attempts).toBe(2);
-  });
-
-  test("startup validation never supplies repair execution observations", async () => {
-    const records: OnlineRepairRehearsalRecord[] = [];
-    let calls = 0;
-    const repair = {
-      name: "historical",
-      introducedBy: "20260101000000_rehearsal_fixture",
-      readCompletion: async () => ({ type: "complete" }) as const,
-      repair: async () => {
-        calls += 1;
-        return { type: "complete" } as const;
-      },
-    } satisfies OnlineRepair;
-    await reportOnlineMigrations(createHarness().pool, {
-      repairs: [repair],
-      observeRepair: (record: OnlineRepairRehearsalRecord) => {
-        records.push(record);
-      },
-    });
-    expect(records).toEqual([]);
-    expect(calls).toBe(0);
   });
 
   test("observations preserve postcondition failures and lock release", async () => {

@@ -54,7 +54,9 @@ type PendingOnlineDrainOptions = {
  * operator, so trying it again would only repeat its scan. The next drain
  * tries it once more. A repair whose completion could not be read is set
  * aside the same way and named with the blocked ones, so one failing read
- * never hides the units after it.
+ * never hides the units after it. A repair a call read complete is passed
+ * over for the rest of the run too, so a slow completion read is not
+ * repeated per unit.
  */
 export const drainPendingOnlineUnits = async ({
   runUnit,
@@ -67,9 +69,18 @@ export const drainPendingOnlineUnits = async ({
   let units = 0;
   let held = new Set<string>();
   const blocked = new Map<string, PendingOnlineBlockedUnit>();
+  // A repair read complete stays passed over, so its rows are read once.
+  const proven = new Set<string>();
   for (;;) {
-    const outcome = await runUnit(new Set([...held, ...blocked.keys()]));
+    const outcome = await runUnit(
+      new Set([...held, ...blocked.keys(), ...proven]),
+    );
     emit(outcome);
+    if (outcome.type !== "busy") {
+      for (const key of outcome.proven) {
+        proven.add(key);
+      }
+    }
     switch (outcome.type) {
       case "busy":
         await sleep(PENDING_ONLINE_RETRY_MS);
@@ -80,6 +91,12 @@ export const drainPendingOnlineUnits = async ({
         }
         await sleep(PENDING_ONLINE_HELD_RETRY_MS);
         held = new Set();
+        break;
+      // Nothing was walked, so no unit is counted; the repair waits with the
+      // held ones while the units after it build.
+      case "unread":
+        held.add(pendingOnlineUnitKey(outcome.step));
+        await sleep(PENDING_ONLINE_YIELD_MS);
         break;
       case "ran": {
         units += 1;

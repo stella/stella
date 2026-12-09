@@ -332,7 +332,7 @@ test("every pending-row walk on a high-volume table names its page index", () =>
 
 /**
  * Every read a walk owns on its table: its first page, at the size a batch
- * starts at, and the completion probe every boot and drain runs before it.
+ * starts at, and the completion probe a migrate run or drain runs before it.
  */
 const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
   ({ name, tableName, walk, firstPage, probe }) => {
