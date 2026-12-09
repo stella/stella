@@ -1,7 +1,8 @@
 // The one place a database transaction opens its commit-effect scope.
 //
-// `createSqlClient` passes every Bun SQL client through `scopeTransactions`,
-// and lint (`sql-client-owner`) refuses a client built anywhere else. So
+// `createSqlClient` passes every Bun SQL client through `scopeTransactions`;
+// lint (`sql-client-owner`) refuses a `SQL` client built anywhere else, and
+// `transaction-entry.census.test.ts` refuses Bun's default client. So
 // every transaction, on a pool, a reserved session, a dedicated maintenance
 // connection or a script's client, and every savepoint inside one, defers
 // the effects requested in it (`afterCommit`) until its COMMIT and drops them

@@ -1170,18 +1170,6 @@
     "reason": "builder-for in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5808fd64a8d24f3db65c5e7095bd02b497407fda4983431eb951f70cf896962f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "c828828606d68979324005b5e9099d9282a9901b45be6e317e26b67de15607ad",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
     "file": "apps/api/src/handlers/invoices/lines/create.ts",
     "fingerprint": "0f2e8449ee672932545b6ae451a31fe87d20c2d7a96156856238a37a7efaf197",
     "count": 1,

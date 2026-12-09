@@ -35,6 +35,8 @@ type RawTransactionOptions = {
  * such a transaction keeps the guarantee every driver transaction has
  * (`scopeTransactions`): effects requested inside it wait for its COMMIT and
  * drop with its ROLLBACK. `work` throwing, or COMMIT failing, rolls back.
+ * `work` must let a failed statement throw: PostgreSQL answers COMMIT of an
+ * aborted transaction with a ROLLBACK, not an error.
  */
 export const runRawTransaction = async <T>(
   session: RawTransactionSession,
