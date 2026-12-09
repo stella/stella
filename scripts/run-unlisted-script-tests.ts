@@ -311,6 +311,8 @@ const SCRIPT_TEST_ALL_RULES = {
   manifest: /(?:^|\/)package\.json$/u,
   lockfile: /(?:^|\/)bun\.lockb?$/u,
   typescript: /(?:^|\/)tsconfig[^/]*\.json$/u,
+  typescriptConfig:
+    /(?:^|\/)(?:packages\/typescript-config|@stll\/typescript-config)\/[^/]+\.json$/u,
   bun: /(?:^|\/)bunfig\.toml$/u,
 } as const;
 
@@ -898,6 +900,45 @@ const repositoryScan = (
   return { absolute, relative: relative === "." ? "" : relative };
 };
 
+const patternStaticPrefix = (pattern: string | undefined): string => {
+  if (pattern === undefined) {
+    return "";
+  }
+  const prefix: string[] = [];
+  for (const segment of pattern.split("/")) {
+    if (segment === "" || /[*?[\]{}()!]/u.test(segment)) {
+      break;
+    }
+    prefix.push(segment);
+  }
+  return prefix.join("/");
+};
+
+const closureDirectories = (
+  closure: ReadonlySet<string> | undefined,
+  root: string,
+): ReadonlySet<string> => {
+  const directories = new Set<string>();
+  if (closure === undefined || closure.size === 0) {
+    return directories;
+  }
+  const resolvedRoot = path.resolve(root);
+  const rootPrefix = resolvedRoot + path.sep;
+  directories.add(resolvedRoot);
+  for (const file of closure) {
+    let current = path.dirname(path.resolve(resolvedRoot, file));
+    while (current === resolvedRoot || current.startsWith(rootPrefix)) {
+      directories.add(current);
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+      current = parent;
+    }
+  }
+  return directories;
+};
+
 const scanCovered = ({
   record,
   declared,
@@ -907,7 +948,11 @@ const scanCovered = ({
   readonly declared: readonly string[];
   readonly root: string;
 }): boolean => {
-  const repository = repositoryScan(record.directory, root);
+  const effectiveDirectory = path.resolve(
+    record.directory,
+    patternStaticPrefix(record.pattern),
+  );
+  const repository = repositoryScan(effectiveDirectory, root);
   if (repository === undefined) {
     return true;
   }
@@ -1272,6 +1317,7 @@ const commandScans = ({
 export const uncoveredScans = ({
   scanLog,
   trace = "",
+  closure,
   declared,
   tracked,
   root = REPO_ROOT,
@@ -1279,6 +1325,7 @@ export const uncoveredScans = ({
 }: {
   readonly scanLog: string;
   readonly trace?: string;
+  readonly closure?: ReadonlySet<string>;
   readonly declared: readonly string[];
   readonly tracked: ReadonlySet<string>;
   readonly root?: string;
@@ -1316,10 +1363,16 @@ export const uncoveredScans = ({
   };
   const records = scanLog.split("\n").filter(Boolean).map(parseRecord);
   const commandRecords = commandScans({ trace, root, testFile });
-  // A syscall trace cannot attribute a listing to the module resolver or
-  // test code, so either requires structural coverage of the directory.
+  const resolverDirectories = closureDirectories(closure, root);
+  // Bun module resolution issues getdents64 on directories along the static
+  // import closure; JS-level scans (scanLog) and child-process scans (execve)
+  // never set listing: true and still require structural coverage everywhere.
   return [...records, ...commandRecords].filter(
-    (record) => !scanCovered({ record, declared, root }),
+    (record) =>
+      !(
+        record.listing === true &&
+        resolverDirectories.has(path.resolve(root, record.directory))
+      ) && !scanCovered({ record, declared, root }),
   );
 };
 
@@ -1399,9 +1452,10 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     }
     const { testFile, graph, tracked } = verification;
     const traceText = readFileSync(tracePath, "utf-8");
+    const closure = tracedAllowance((file) => graph.closure(file), testFile);
     const undeclared = undeclaredTracedFiles({
       trace: traceText,
-      closure: tracedAllowance((file) => graph.closure(file), testFile),
+      closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
     });
@@ -1414,6 +1468,7 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     const scans = uncoveredScans({
       scanLog: readFileSync(scanLogPath, "utf-8"),
       trace: traceText,
+      closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
       testFile,
