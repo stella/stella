@@ -60,6 +60,7 @@ import {
   type CorpusIndexAppendHold,
   type CorpusIndexIntentStatus,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   deleteCorpusProjectionRevisions,
   proveCorpusProjectionRevisionsPresent,
@@ -200,7 +201,7 @@ const engine = {
         sum_other_doc_count: 0,
       },
     }),
-  deleteByQuery: async (_indexId: string, query: string) => {
+  deleteByQuery: async ({ query }: { query: string }) => {
     acceptedDeletes.push(query);
     const opstamp = nextOpstamp;
     nextOpstamp += 1;
@@ -375,8 +376,7 @@ const issueDelete = async (
     panic(`Expected the cleanup of ${id} to be claimed`);
   const task = await deleteCorpusProjectionRevisions({
     client: engine,
-    indexId: routeOf(generation),
-    revisions: [id],
+    request: coalescedCorpusProjectionDeleteBatch(routeOf(generation), [id]),
   });
   if (task.isErr()) {
     panic("The fake engine refused a delete");

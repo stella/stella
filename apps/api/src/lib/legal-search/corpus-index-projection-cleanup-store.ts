@@ -52,6 +52,14 @@ import {
   corpusIndexProjectionHalvedAppendRequestCap,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
+  coalescedCorpusProjectionDeleteBatch,
+  corpusProjectionDeleteCoalesceWindowMs,
+  type CorpusProjectionDeleteDispatch,
+  corpusProjectionDeleteDispatch,
+  type CorpusProjectionDeleteRequest,
+  erasureCorpusProjectionDelete,
+} from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
+import {
   type CorpusIndexProjectionSubject,
   lockRegisteredCorpusProjectionManifestForMutation,
   type StalledCleanupRequeueOutcome,
@@ -59,6 +67,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+  CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
   countCorpusProjectionRevisions,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { corpusProjectionErasureIsExcluded } from "@/api/lib/legal-search/corpus-index-projection-erasure-evidence";
@@ -86,11 +95,13 @@ import {
 import {
   corpusIndexProjectionAppendRequestCap,
   corpusIndexProjectionCleanupIsDue,
+  corpusIndexProjectionErasureIsPending,
   corpusIndexProjectionIntentIsOutstanding,
   corpusIndexProjectionRevisionIsRestorable,
   corpusIndexProjectionRevisionKeepsServing,
   corpusIndexProjectionStateServesRevision,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { readPostgresClock } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,
@@ -138,6 +149,20 @@ const validateCleanupBatchSize = (limit: number): number => {
   ) {
     return panic(
       `Corpus projection cleanup batch size must be an integer from 1 to ${CORPUS_PROJECTION_DELETE_MAX_REVISIONS}`,
+    );
+  }
+  return limit;
+};
+
+/** A cleanup claim's revisions become one delete task. */
+const validateCleanupClaimSize = (limit: number): number => {
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS
+  ) {
+    return panic(
+      `Corpus projection cleanup claim size must be an integer from 1 to ${CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS}`,
     );
   }
   return limit;
@@ -567,7 +592,7 @@ export const claimCorpusProjectionCleanupTx = async <
     newLeaseToken = () => Bun.randomUUIDv7(),
   }: ClaimCorpusProjectionCleanupOptions<Family>,
 ): Promise<CorpusProjectionCleanupClaim> => {
-  const limit = validateCleanupBatchSize(requestedLimit);
+  const limit = validateCleanupClaimSize(requestedLimit);
   const leaseMs = validateLeaseMs(requestedLeaseMs);
   const scopedEntityIds = entityIdsForCorpusProjectionWorkScope(scope);
   await lockRegisteredCorpusProjectionManifestForMutation(
@@ -670,6 +695,203 @@ export const claimCorpusProjectionCleanupTx = async <
   };
 };
 
+type CorpusProjectionDueCleanupOptions = {
+  family: CorpusFamily;
+  generation: string;
+  indexId: string;
+  scopedEntityIds: readonly string[] | null;
+};
+
+const dueCleanupScope = ({
+  family,
+  generation,
+  indexId,
+  scopedEntityIds,
+}: CorpusProjectionDueCleanupOptions) =>
+  and(
+    eq(corpusIndexProjectionIntents.family, family),
+    eq(corpusIndexProjectionIntents.generation, generation),
+    eq(corpusIndexProjectionIntents.indexId, indexId),
+    scopedEntityIds === null
+      ? undefined
+      : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
+    eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+  );
+
+/**
+ * The first due cleanup of an index in claim order, and when it became due.
+ * Exported, like the reads below, so the plan guard explains the exact
+ * statement each turn issues.
+ */
+export const corpusProjectionOldestDueCleanupQuery = (
+  tx: Transaction,
+  options: CorpusProjectionDueCleanupOptions,
+) =>
+  tx
+    .select({ cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      and(
+        dueCleanupScope(options),
+        corpusIndexProjectionCleanupIsDue({
+          cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
+          leaseExpiresAt: corpusIndexProjectionIntents.leaseExpiresAt,
+        }),
+      ),
+    )
+    .orderBy(
+      asc(corpusIndexProjectionIntents.cleanupNotBefore),
+      asc(corpusIndexProjectionIntents.createdAt),
+    )
+    .limit(1);
+
+/**
+ * A due cleanup of the index whose entity desires an erasure. Few states owe
+ * one at a time, so the read starts from them.
+ */
+export const corpusProjectionDueErasureCleanupQuery = (
+  tx: Transaction,
+  options: CorpusProjectionDueCleanupOptions,
+) =>
+  tx
+    .select({ entityId: corpusIndexProjectionStates.entityId })
+    .from(corpusIndexProjectionStates)
+    .innerJoin(
+      corpusIndexProjectionIntents,
+      and(
+        eq(
+          corpusIndexProjectionIntents.family,
+          corpusIndexProjectionStates.family,
+        ),
+        eq(
+          corpusIndexProjectionIntents.generation,
+          corpusIndexProjectionStates.generation,
+        ),
+        eq(
+          corpusIndexProjectionIntents.entityId,
+          corpusIndexProjectionStates.entityId,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, options.family),
+        eq(corpusIndexProjectionStates.generation, options.generation),
+        corpusIndexProjectionErasureIsPending(corpusIndexProjectionStates),
+        dueCleanupScope(options),
+        corpusIndexProjectionCleanupIsDue({
+          cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
+          leaseExpiresAt: corpusIndexProjectionIntents.leaseExpiresAt,
+        }),
+      ),
+    )
+    .limit(1);
+
+/**
+ * Whether a whole delete task is queued: the task's last revision in claim
+ * order, read from the claim index alone. It counts queued revisions whose
+ * fence has passed and ignores leases, so it can only send a task early.
+ */
+export const corpusProjectionFullDeleteTaskQuery = (
+  tx: Transaction,
+  options: CorpusProjectionDueCleanupOptions,
+) =>
+  tx
+    .select({ cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      and(
+        dueCleanupScope(options),
+        sql`${corpusIndexProjectionIntents.cleanupNotBefore} <= clock_timestamp()`,
+      ),
+    )
+    .orderBy(
+      asc(corpusIndexProjectionIntents.cleanupNotBefore),
+      asc(corpusIndexProjectionIntents.createdAt),
+    )
+    .offset(CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS - 1)
+    .limit(1);
+
+type ClaimCoalescedCorpusProjectionCleanupOptions<Family extends CorpusFamily> =
+  Omit<ClaimCorpusProjectionCleanupOptions<Family>, "limit">;
+
+export type CoalescedCorpusProjectionCleanupClaim =
+  CorpusProjectionCleanupClaim & {
+    dispatch: CorpusProjectionDeleteDispatch;
+    /** The delete task to send for `leases`; null when nothing was claimed. */
+    request: CorpusProjectionDeleteRequest | null;
+  };
+
+/**
+ * The cleanup claim every engine delete comes from. An index's due cleanups
+ * wait for one another under its generation's coalescing
+ * (`CORPUS_PROJECTION_DELETE_COALESCING`) and go out as one task of up to
+ * `CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS` revisions: the engine's
+ * delete planner costs a search per open task on every split it may reach,
+ * each minute, so many small tasks cost it what few large ones do not. An
+ * erasure's revision never waits.
+ */
+export const claimCoalescedCorpusProjectionCleanupTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  options: ClaimCoalescedCorpusProjectionCleanupOptions<Family>,
+): Promise<CoalescedCorpusProjectionCleanupClaim> => {
+  const { family, generation, indexId, testNow } = options;
+  const manifest = await lockRegisteredCorpusProjectionManifestForMutation(
+    tx,
+    family,
+    generation,
+  );
+  const dueOptions: CorpusProjectionDueCleanupOptions = {
+    family,
+    generation,
+    indexId,
+    scopedEntityIds: entityIdsForCorpusProjectionWorkScope(
+      options.scope ?? CORPUS_PROJECTION_GENERATION_SCOPE,
+    ),
+  };
+  const [oldest] = await corpusProjectionOldestDueCleanupQuery(tx, dueOptions);
+  const dispatch = await corpusProjectionDeleteDispatch({
+    dueCleanups: {
+      oldestDueAt: oldest?.cleanupNotBefore ?? null,
+      erasureDue: async () =>
+        (await corpusProjectionDueErasureCleanupQuery(tx, dueOptions)).length >
+        0,
+      fullTaskDue: async () =>
+        (await corpusProjectionFullDeleteTaskQuery(tx, dueOptions)).length > 0,
+    },
+    windowMs: corpusProjectionDeleteCoalesceWindowMs(manifest),
+    now: testNow ?? (await readPostgresClock(tx)),
+  });
+  if (dispatch.type !== "dispatch") {
+    return {
+      leases: [],
+      claimed: noCleanupClaims(),
+      restoredIntentIds: [],
+      skippedLocked: 0,
+      dispatch,
+      request: null,
+    };
+  }
+  const claim = await claimCorpusProjectionCleanupTx(tx, {
+    ...options,
+    limit: CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+  });
+  const revisions = claim.leases.map(({ intentId }) => intentId);
+  if (revisions.length === 0) {
+    return { ...claim, dispatch, request: null };
+  }
+  return {
+    ...claim,
+    dispatch,
+    request:
+      dispatch.reason === "erasure"
+        ? erasureCorpusProjectionDelete(indexId, revisions)
+        : coalescedCorpusProjectionDeleteBatch(indexId, revisions),
+  };
+};
+
 type RecordCorpusProjectionDeleteOptions = {
   intentIds: readonly ProjectionIntentId[];
   indexId: string;
@@ -693,7 +915,7 @@ export const recordCorpusProjectionDeleteTx = async (
 ): Promise<number> => {
   if (
     intentIds.length === 0 ||
-    intentIds.length > CORPUS_PROJECTION_DELETE_MAX_REVISIONS ||
+    intentIds.length > CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS ||
     !Number.isSafeInteger(deleteOpstamp) ||
     deleteOpstamp < 0
   ) {

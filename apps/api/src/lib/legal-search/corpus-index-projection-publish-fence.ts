@@ -11,6 +11,7 @@ import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { corpusProjectionDeleteCoalesceWindowMs } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
@@ -380,6 +381,7 @@ export const corpusProjectionReplacementGapBoundMs = (
     // The retirement holds the copy's delete for this grace
     // (`retireReplacedQueryOnlyCopiesTx`).
     readGraceMs: CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS,
+    deleteCoalesceWindowMs: corpusProjectionDeleteCoalesceWindowMs(manifest),
     maturationMs: corpusIndexMaturationPeriodMs(
       manifest.engine.indexConfig.indexing_settings.merge_policy
         .maturation_period,

@@ -20,8 +20,12 @@ import {
 import {
   corpusProjectionCleanupClaimPage,
   corpusProjectionCleanupDecisionQuery,
+  corpusProjectionDueErasureCleanupQuery,
+  corpusProjectionFullDeleteTaskQuery,
+  corpusProjectionOldestDueCleanupQuery,
   corpusProjectionSettlementTaskWalk,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { legacyServedCopyRetirePageQuery } from "@/api/lib/legal-search/corpus-index-projection-legacy-retire";
 import {
   CASE_LAW_UNSETTLED_DELETE_SCAN_CAP,
@@ -453,6 +457,93 @@ test("the settlement claim plans one page of tasks, however long the committed b
   expectTaskWalk(large);
   expect(large.buffers).toBeLessThanOrEqual(Math.round(small.buffers * 1.25));
   expect(large.buffers / large.rows).toBeLessThanOrEqual(3);
+}, 600_000);
+
+const dueOptions = {
+  family: "case_law",
+  generation: GENERATION,
+  indexId: INDEX_ID,
+  scopedEntityIds: null,
+} as const;
+
+/** Entities of the generation that desire an erasure, none of them queued. */
+const seedPendingErasures = async (first: number, count: number) => {
+  await db.execute(
+    sql.raw(`
+      INSERT INTO corpus_index_projection_states
+        (family, generation, entity_id, desired_action, desired_epoch,
+         work_status, created_at, updated_at)
+      SELECT 'case_law', '${GENERATION}', ${entity("i")}, 'erase', 2,
+        'eligible', '2026-07-01'::timestamptz, '2026-07-01'::timestamptz
+      FROM generate_series(${first}, ${first + count - 1}) AS i
+    `),
+  );
+};
+
+// timeout: seeds and vacuums tens of thousands of rows in PGlite, with no signal to await.
+test("each cleanup turn's coalescing reads cost the same, however long the queue", async () => {
+  await seedServed({
+    first: 1,
+    count: CONVERGED,
+    waiting: false,
+    queuedAt: null,
+  });
+  const PENDING_ERASURES = 20;
+  await seedPendingErasures(CONVERGED + 1, PENDING_ERASURES);
+  const QUEUE = CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS + 1000;
+  await seedUnserved(100_000, QUEUE);
+  await analyze();
+
+  const oldest = (tx: Transaction) =>
+    corpusProjectionOldestDueCleanupQuery(tx, dueOptions).getSQL();
+  const erasure = (tx: Transaction) =>
+    corpusProjectionDueErasureCleanupQuery(tx, dueOptions).getSQL();
+  const full = (tx: Transaction) =>
+    corpusProjectionFullDeleteTaskQuery(tx, dueOptions).getSQL();
+  const measure = async () => ({
+    oldest: await explain(oldest),
+    erasure: await explain(erasure),
+    full: await explain(full),
+  });
+  const expectShape = (plans: Awaited<ReturnType<typeof measure>>) => {
+    for (const plan of Object.values(plans)) {
+      expect(plan.lines.join("\n")).not.toContain("Seq Scan");
+    }
+    // The head of the queue, off its claim index.
+    expect(plans.oldest.rows).toBe(1);
+    expect(plans.oldest.lines.join("\n")).toContain(
+      "corpus_index_projection_intents_cleanup_claim_idx",
+    );
+    // From the few states that owe an erasure to their revisions.
+    expect(plans.erasure.rows).toBe(0);
+    expect(plans.erasure.lines.join("\n")).toContain(
+      "corpus_index_projection_states_erase_pending_idx",
+    );
+    // A whole task's last revision, read from the claim index alone.
+    expect(plans.full.rows).toBe(1);
+    expect(plans.full.lines.join("\n")).toContain(
+      "Index Only Scan using corpus_index_projection_intents_cleanup_claim_idx",
+    );
+  };
+  const small = await measure();
+  expectShape(small);
+
+  // Four times the queue costs no read more: each stops at its bound.
+  await seedUnserved(200_000, 4 * QUEUE);
+  await analyze();
+  const large = await measure();
+  expectShape(large);
+  for (const key of ["oldest", "full"] as const) {
+    expect(large[key].buffers).toBeLessThanOrEqual(
+      Math.round(small[key].buffers * 1.25),
+    );
+  }
+  // The erasure read is one probe of the revision index per state that owes
+  // an erasure, whatever the queue holds: its cost follows those states, and
+  // only the probe's depth follows the table.
+  for (const plans of [small, large]) {
+    expect(plans.erasure.buffers / PENDING_ERASURES).toBeLessThanOrEqual(4);
+  }
 }, 600_000);
 
 // timeout: seeds and vacuums thousands of rows in PGlite, with no signal to await.
