@@ -607,7 +607,7 @@ const loaderFactoryBindings = (program: Node) => {
   for (const statement of program.body) {
     if (
       statement.type !== "ImportDeclaration" ||
-      !LOADER_FACTORY_MODULES.has(String(statement.source.value))
+      !LOADER_FACTORY_MODULES.has(statement.source.value)
     ) {
       continue;
     }
