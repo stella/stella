@@ -84,8 +84,9 @@ const decision = async ({
 }: DecisionOptions = {}): Promise<SafeId<"caseLawDecision">> => {
   const id = createSafeId<"caseLawDecision">();
   await run(sql`INSERT INTO case_law_decisions
-    (id, source_id, country, language, court, case_number, content_hash, redacted_at)
+    (id, source_id, country, language, court, case_number, fulltext, content_hash, redacted_at)
     VALUES (${id}, ${SOURCE_ID}, ${country}, ${language}, 'Court', ${id},
+      ${redacted ? null : "Synthetic decision text."},
       ${redacted ? null : contentHash},
       ${redacted ? "2026-01-01T00:00:00Z" : null}::timestamptz)`);
   return id;
@@ -266,6 +267,29 @@ test("pre-grant reader serves legacy links and picks up status grants without a 
   } finally {
     await setStatusGrants("grant");
   }
+});
+
+test("a pre-grant reader reports a decision whose text is withdrawn as withheld", async () => {
+  const shown = await decision();
+  const withdrawn = await decision();
+  await citation({ decisionId: withdrawn, spanStart: 10, anchor: "a" });
+  await run(sql`UPDATE case_law_decisions
+    SET text_withdrawn_at = '2026-01-01T00:00:00Z'::timestamptz
+    WHERE id = ${withdrawn}`);
+  await setStatusGrants("revoke");
+  try {
+    expect(await page(withdrawn)).toMatchObject({
+      items: [],
+      status: { type: "withheld" },
+    });
+    expect(await page(shown)).toMatchObject({ status: { type: "pending" } });
+  } finally {
+    await setStatusGrants("grant");
+  }
+  expect(await page(withdrawn)).toMatchObject({
+    items: [],
+    status: { type: "withheld" },
+  });
 });
 
 test("status precedence uses the decision, scope, and current payload before publication", async () => {

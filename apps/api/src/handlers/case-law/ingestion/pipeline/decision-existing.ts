@@ -30,10 +30,12 @@ import {
   DECISION_REFRESH,
   FOREIGN_OWNER,
   RECONCILE_CONTENTION,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
   DecisionRefresh,
+  OwnWithdrawalEnd,
   ProcessDecisionAttemptOptions,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
@@ -43,6 +45,7 @@ import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-t
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
+import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
@@ -184,6 +187,19 @@ type WatermarkOptions = {
   observedAt: Date;
   observationOrder: bigint;
 };
+
+/**
+ * The row's withdrawal as the attempt read it. A mark written since then
+ * leaves a watermark unwritten; the attempt then reads the row again, and
+ * input rebuilt from stored bytes writes nothing onto a withdrawn row.
+ */
+const withdrawalAsRead = (existing: ExistingDecision) =>
+  existing.textWithdrawnToken === null
+    ? isNull(caseLawDecisions.textWithdrawnAt)
+    : timestampMatchesCasToken(
+        caseLawDecisions.textWithdrawnAt,
+        existing.textWithdrawnToken,
+      );
 
 /** Write an unread item's typed outcome under its metadata key. */
 const recordReadOutcome = (outcome: PlainTextMetadataValue) =>
@@ -363,6 +379,7 @@ const advancePartialObservationWatermarkTx = async (
           eq(caseLawDecisions.sourceId, sourceId),
           storedObservationPrecedes({ order: observationOrder }),
           isNull(caseLawDecisions.redactedAt),
+          withdrawalAsRead(existing),
           eq(
             caseLawDecisions.corpusMirrorStatus,
             CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -451,6 +468,7 @@ const advanceUnchangedObservationWatermark = async ({
             eq(caseLawDecisions.sourceId, sourceId),
             storedObservationPrecedes({ order: observationOrder }),
             isNull(caseLawDecisions.redactedAt),
+            withdrawalAsRead(existing),
             sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
             eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
             // The reference the skip compared, so a concurrent correction of
@@ -617,6 +635,8 @@ type ResolveExistingDecisionPolicyOptions = Omit<
     refresh: DecisionRefresh;
     sourceFingerprintVersion: number;
     sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+    /** See `OwnWithdrawalEnd`. */
+    endsWithdrawal?: OwnWithdrawalEnd | undefined;
   };
 
 /**
@@ -635,6 +655,7 @@ export const resolveExistingDecisionPolicy = async ({
   refresh,
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
+  endsWithdrawal,
   datePolicyBasis,
   retainedEvidenceClaim,
   graphTurn,
@@ -677,6 +698,11 @@ export const resolveExistingDecisionPolicy = async ({
     existing !== undefined &&
     existing.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED &&
     refresh === DECISION_REFRESH.WHEN_SOURCE_CHANGED &&
+    // A matching publisher hash cannot settle a withdrawn row its owner's
+    // end reached: only the row write that stores the document again ends
+    // that withdrawal. Any other attempt leaves the row withdrawn either way.
+    (existing.textWithdrawnToken === null ||
+      withdrawalEndFor(endsWithdrawal, existing.id).type === "none") &&
     publisherDetailsMatch({ existing, result, shape });
   if (!couldSkip) {
     return null;

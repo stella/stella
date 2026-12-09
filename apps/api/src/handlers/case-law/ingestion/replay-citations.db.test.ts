@@ -898,6 +898,49 @@ test("a stale row taken down as its write starts reads not written, not rederive
   );
 });
 
+test("a stale row withdrawn as its write starts is not derived again from its stored document", async () => {
+  const fixture = await storeDecision(CZECH_DECISION);
+  const parser = czechAppealParser(5);
+  expect(
+    (await replay(fixture, { adapter: parser, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await db
+    .update(caseLawDecisions)
+    .set({ reviewExtractionVersion: null })
+    .where(eq(caseLawDecisions.id, fixture.id));
+
+  // The mark lands after the walk planned the re-derivation, with the row's
+  // update time kept, so the plan's own version check does not refuse it.
+  let marks = 0;
+  const withdrawn = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                textWithdrawnAt: new Date("2026-01-01T00:00:00Z"),
+                updatedAt: sql`${caseLawDecisions.updatedAt}`,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: parser, apply: true },
+  );
+  expect(marks).toBeGreaterThan(0);
+  expect(withdrawn.row.outcome).not.toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
+    null,
+  );
+});
+
 /**
  * The same reading of the stored raw, with only a placeholder case number;
  * `unsegmented` also drops its sections, leaving the fulltext to segment.
@@ -1175,6 +1218,57 @@ test("a held row's citations are derived again from its stored document, equal t
   );
   expect(objectGets()).toBe(gets);
   expect(counts.getsInside).toBe(0);
+});
+
+test("a held row withdrawn as its write starts keeps its watermark and its derivations", async () => {
+  const fixture = await storeDecision();
+  const complete = parserReading(BOTH_REFERENCES, 5);
+  expect(
+    (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
+  ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+  await ageStoredCitations(fixture.id);
+  const watermark = async () =>
+    (
+      await db
+        .select({
+          order: caseLawDecisions.sourceObservationOrder,
+          hash: caseLawDecisions.sourceObservationHash,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, fixture.id))
+    ).at(0);
+  const before = await watermark();
+
+  // The mark lands as the kept observation's write starts, with the row's
+  // update time kept: neither the watermark nor a derivation reaches it.
+  let marks = 0;
+  const run = await replay(
+    {
+      ...fixture,
+      sourceLease: {
+        ...fixture.sourceLease,
+        beforeDatabaseMark: async () => {
+          marks += 1;
+          if (marks === 1) {
+            await db
+              .update(caseLawDecisions)
+              .set({
+                textWithdrawnAt: new Date("2026-01-01T00:00:00Z"),
+                updatedAt: sql`${caseLawDecisions.updatedAt}`,
+              })
+              .where(eq(caseLawDecisions.id, fixture.id));
+          }
+          await fixture.sourceLease.beforeDatabaseMark();
+        },
+      },
+    },
+    { adapter: placeholderReading(complete), apply: true },
+  );
+  expect(marks).toBeGreaterThan(0);
+  expect(run.row.outcome).not.toBe(REPLAY_ROW_OUTCOME.REDERIVED);
+  expect(run.report.keptObservation).toBe(0);
+  expect(await watermark()).toEqual(before);
+  expect(await storedCitationRows(fixture.id)).toEqual([]);
 });
 
 test("a row derived again from its stored document does not cite itself by the stored identity its reading lacks", async () => {
