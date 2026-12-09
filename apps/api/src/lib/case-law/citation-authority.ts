@@ -556,10 +556,15 @@ export type CitationAuthoritySweepTurn =
     };
 
 type CitationAuthoritySweepOptions = {
-  /** Runs one batch in a transaction of its own. */
-  runBatch: <Value>(
-    work: (tx: CitationAuthorityTx) => Promise<Value>,
-  ) => Promise<Value>;
+  /**
+   * Runs one batch in a transaction of its own; null when another replica
+   * holds the sweep's lock.
+   */
+  runBatch: (
+    work: (
+      tx: CitationAuthorityTx,
+    ) => Promise<CitationAuthoritySweepStep | null>,
+  ) => Promise<CitationAuthoritySweepStep | null>;
   /** The shared load governor's verdict, read before every batch. */
   readVerdict: () => Promise<Verdict>;
   config: HealthConfig;

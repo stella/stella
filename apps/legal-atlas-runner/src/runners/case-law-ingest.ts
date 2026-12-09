@@ -1202,13 +1202,13 @@ export const runCaseLawIngest = async (
       intervalMs: CITATION_AUTHORITY_INTERVAL_MS,
     },
   );
-  const logCitationAuthorityFailure = (error: unknown): void => {
-    logError(
-      isTransientConnectionError(error)
-        ? "[citation-authority] DB connection error (will retry):"
-        : "[citation-authority] Recompute error:",
-      error,
-    );
+  const logCitationAuthorityFailure = (
+    error: unknown,
+    message = isTransientConnectionError(error)
+      ? "[citation-authority] DB connection error (will retry):"
+      : "[citation-authority] Recompute error:",
+  ): void => {
+    logError(message, error);
   };
   const citationAuthorityLoop = (async () => {
     await Bun.sleep(CITATION_AUTHORITY_STARTUP_DELAY_MS);
@@ -1255,9 +1255,9 @@ export const runCaseLawIngest = async (
           case "stopped":
             // The governor stopped the sweep for this process; a release
             // that fixes the query starts it again.
-            logError(
-              `[citation-authority] Stopped by the load governor: its smallest batch timed out ${String(turn.timeouts)} times in a row; fix the query or its index`,
+            logCitationAuthorityFailure(
               turn.cause,
+              `[citation-authority] Stopped by the load governor: its smallest batch timed out ${String(turn.timeouts)} times in a row; fix the query or its index`,
             );
             return;
           case "ran": {

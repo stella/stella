@@ -65,7 +65,6 @@ export {
   BackfillFailedError,
   BackfillHeldError,
   BackfillLockWaitError,
-  BackfillStoppedError,
 } from "@stll/db-load-gate/backfill-pass";
 
 type Query = IndicatorQuery;
