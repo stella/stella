@@ -16,10 +16,11 @@ import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockActiveCaseLawCorpusUploadIntent,
-  shareExistingCaseLawDecisions,
+  lockCaseLawKeys,
 } from "@/api/lib/db/aggregate-lock";
 import {
   type ActiveCorpusProjectionSourceLock,
@@ -58,6 +59,24 @@ type CorpusUploadKeys = Pick<
   WriteCorpusResult,
   "astKey" | "sectionsKey" | "textKey"
 >;
+
+const corpusUploadKeys = ({
+  astKey,
+  sectionsKey,
+  textKey,
+}: CorpusUploadKeys): CorpusUploadKeys => ({ astKey, sectionsKey, textKey });
+
+/**
+ * The object-store addresses a reservation names, as `corpusAddress` lock
+ * keys: its pack, or its standalone objects when it has none.
+ */
+const corpusAddresses = ({
+  packKey,
+  astKey,
+  sectionsKey,
+  textKey,
+}: CorpusUploadKeys & { packKey: string | null }): string[] =>
+  packKey === null ? [textKey, sectionsKey, astKey] : [packKey];
 
 type CorpusUploadIntentCleanupPlan =
   /** Another reservation claims these addresses; ask again later. */
@@ -440,39 +459,63 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
   const decisionIds = [...byDecision.keys()].toSorted((left, right) =>
     left < right ? -1 : 1,
   );
-  return await scopedDb(async (tx) => {
-    const stored = await shareExistingCaseLawDecisions({
-      tx,
-      decisions: caseLawDecisions,
-      decisionIds,
-    });
-    const fresh = decisionIds.filter((decisionId) => !stored.has(decisionId));
-    if (fresh.length === 0) {
-      return reserved;
-    }
-    const leaseExpiresAt = leaseExpiry();
-    // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
-    const inserted = await tx
-      .insert(caseLawCorpusUploadIntents)
-      .values(
-        fresh.map((decisionId) =>
-          intentValues(
-            byDecision.get(decisionId) ?? panic("Reservation lost"),
-            createSafeId<"caseLawCorpusUploadIntent">(),
-            leaseExpiresAt,
-          ),
+  // Under its addresses first: a cleanup deleting them commits before this
+  // looks, and its liveness check then sees this reservation or nothing to
+  // delete. Then under the graph exclusive: every row insert runs admitted
+  // to the graph, so none is in flight while the rows are read below, and a
+  // decision is never reserved beside its row. The read takes no row lock:
+  // a decision that has a row is not reserved, so there is nothing to hold,
+  // and the graph is never held waiting on a row.
+  return await runExclusiveCitationGraphTransactionAfter(
+    scopedDb,
+    async (tx) => {
+      await lockCaseLawKeys({
+        tx,
+        namespace: "corpusAddress",
+        keys: reservations.flatMap(({ packKey, written }) =>
+          corpusAddresses({ packKey, ...corpusUploadKeys(written) }),
         ),
-      )
-      .onConflictDoNothing()
-      .returning({
-        id: caseLawCorpusUploadIntents.id,
-        decisionId: caseLawCorpusUploadIntents.decisionId,
       });
-    for (const { id, decisionId } of inserted) {
-      reserved.set(decisionId, id);
-    }
-    return reserved;
-  });
+    },
+    async (tx) => {
+      const stored = new Set(
+        (
+          await tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(inArray(caseLawDecisions.id, decisionIds))
+            // SAFETY: at most one row per id asked for, one pack's decisions.
+            .limit(decisionIds.length)
+        ).map(({ id }) => id),
+      );
+      const fresh = decisionIds.filter((decisionId) => !stored.has(decisionId));
+      if (fresh.length === 0) {
+        return reserved;
+      }
+      const leaseExpiresAt = leaseExpiry();
+      // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
+      const inserted = await tx
+        .insert(caseLawCorpusUploadIntents)
+        .values(
+          fresh.map((decisionId) =>
+            intentValues(
+              byDecision.get(decisionId) ?? panic("Reservation lost"),
+              createSafeId<"caseLawCorpusUploadIntent">(),
+              leaseExpiresAt,
+            ),
+          ),
+        )
+        .onConflictDoNothing()
+        .returning({
+          id: caseLawCorpusUploadIntents.id,
+          decisionId: caseLawCorpusUploadIntents.decisionId,
+        });
+      for (const { id, decisionId } of inserted) {
+        reserved.set(decisionId, id);
+      }
+      return reserved;
+    },
+  );
 };
 
 /**
@@ -1028,6 +1071,14 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
 
   const cleanupResult = await safeDb(async (tx) => {
     signal?.throwIfAborted();
+    // The claimed addresses first, held until the deletes below commit: a
+    // stage reserving any of them waits, so it cannot reserve between the
+    // liveness check and the delete (`CASE_LAW_CORPUS_LOCK_ORDER`).
+    await lockCaseLawKeys({
+      tx,
+      namespace: "corpusAddress",
+      keys: claimedResult.value.flatMap(corpusAddresses),
+    });
     const decisionIds = claimedResult.value.map(({ decisionId }) => decisionId);
     const claimedPackKeys = [
       ...new Set(
