@@ -1092,7 +1092,6 @@ const pathModuleNames = (sourceFile: ts.SourceFile): ReadonlySet<string> => {
       names.add(node.name.text);
     } else if (
       ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
       node.initializer !== undefined
     ) {
       const value = ts.isAwaitExpression(node.initializer)
@@ -1104,7 +1103,21 @@ const pathModuleNames = (sourceFile: ts.SourceFile): ReadonlySet<string> => {
         ts.isStringLiteralLike(specifier) &&
         PATH_MODULES.has(specifier.text)
       ) {
-        names.add(node.name.text);
+        if (ts.isIdentifier(node.name)) {
+          names.add(node.name.text);
+        } else if (ts.isObjectBindingPattern(node.name)) {
+          // `const { posix: paths } = require("node:path")`
+          for (const element of node.name.elements) {
+            const imported = element.propertyName ?? element.name;
+            if (
+              ts.isIdentifier(imported) &&
+              ts.isIdentifier(element.name) &&
+              PATH_FLAVOURS.has(imported.text)
+            ) {
+              names.add(element.name.text);
+            }
+          }
+        }
       }
     }
     ts.forEachChild(node, visit);

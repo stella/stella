@@ -740,6 +740,7 @@ describe("test input coverage", () => {
       'import { readdirSync } from "node:fs";\nimport path from "node:path";\nexport const scopes = readdirSync(path.join(process.cwd(), "scripts/scope-files"));\n',
       'import { readdirSync } from "node:fs";\nimport nodePath from "node:path";\nexport const scopes = readdirSync(nodePath.posix.join(process.cwd(), "scripts/scope-files"));\n',
       'import { readdirSync } from "node:fs";\nimport { posix as paths } from "node:path";\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
+      'import { readdirSync } from "node:fs";\nconst { posix: paths } = require("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
       'import { readdirSync } from "node:fs";\nimport paths = require("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
       'import { readdirSync } from "node:fs";\nconst paths = await import("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
     ]) {
