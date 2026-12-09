@@ -175,8 +175,14 @@ describe("Railway web build variables", () => {
     VITE_DOCUMENTS_BUCKET: "S3_BUCKET",
     VITE_SELFHOST: "VITE_SELFHOST",
   };
-  const dockerfile =
-    "ARG PUBLIC_API_URL\nARG S3_BUCKET\nARG VITE_SELFHOST=true\n";
+  const dockerfile = [
+    "FROM deps AS web-build",
+    "ARG PUBLIC_API_URL",
+    "ARG S3_BUCKET",
+    "ARG VITE_SELFHOST=true",
+    "RUN bun --filter @stll/web build",
+    "",
+  ].join("\n");
 
   test("flags a required client variable whose build argument is never set", () => {
     // The template's web service set only its two URLs, so the built server
@@ -194,6 +200,33 @@ describe("Railway web build variables", () => {
       }),
     ).toEqual([
       "web template variables must set S3_BUCKET: the web build requires VITE_DOCUMENTS_BUCKET from it",
+    ]);
+  });
+
+  test("an empty value or a default outside the build stage sets nothing", () => {
+    const defaults = [
+      "ARG S3_BUCKET=shared",
+      "FROM deps AS web-build",
+      'ARG PUBLIC_API_URL=""',
+      "ARG VITE_SELFHOST=$SELFHOST",
+      "RUN bun --filter @stll/web build",
+      "",
+    ].join("\n");
+    expect(
+      railwayWebBuildVariableViolations({
+        requiredClientVariables: [
+          "VITE_API_URL",
+          "VITE_DOCUMENTS_BUCKET",
+          "VITE_SELFHOST",
+        ],
+        contract,
+        templateVariables: { S3_BUCKET: "" },
+        dockerfile: defaults,
+      }),
+    ).toEqual([
+      "web template variables must set PUBLIC_API_URL: the web build requires VITE_API_URL from it",
+      "web template variables must set S3_BUCKET: the web build requires VITE_DOCUMENTS_BUCKET from it",
+      "web template variables must set VITE_SELFHOST: the web build requires VITE_SELFHOST from it",
     ]);
   });
 

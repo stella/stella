@@ -725,6 +725,7 @@ for (const [serviceName, variables] of templateVariableSets) {
   }
 }
 
+const webBuildEnvContract = readJson(WEB_BUILD_ENV_CONTRACT_PATH);
 failures.push(
   ...railwayDockerfileMountViolations(".", readJson(TEMPLATE_MANIFEST_PATH)),
   ...checkoutTemplatePacksPinViolations("."),
@@ -740,7 +741,7 @@ failures.push(
       },
     ),
     contract: getStringRecord(
-      readJson(WEB_BUILD_ENV_CONTRACT_PATH),
+      isRecord(webBuildEnvContract) ? webBuildEnvContract : {},
       "variables",
     ),
     templateVariables: webTemplateVariables,

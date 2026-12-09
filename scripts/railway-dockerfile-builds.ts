@@ -72,10 +72,6 @@ export const railwayDockerfileMountViolations = (
 };
 
 /**
- * The submodule commit `git ls-files --stage` records for the template-pack
- * content, or undefined when the path is not a submodule.
- */
-/**
  * Build arguments a Railway web build must receive: each client variable the
  * web schema requires comes from the argument the build contract names, which
  * the template sets or the Dockerfile defaults to a value.
@@ -91,10 +87,16 @@ export const railwayWebBuildVariableViolations = ({
   templateVariables: Readonly<Record<string, string>>;
   dockerfile: string;
 }) => {
+  // Only the stage that runs the web build sees its own ARG defaults; an
+  // empty, quoted-empty or expanded default can still leave the value empty.
+  const buildStage =
+    dockerfile
+      .split(/^(?=FROM\s)/mu)
+      .find((stage) => stage.includes("bun --filter @stll/web build")) ?? "";
   const defaulted = new Set(
-    [...dockerfile.matchAll(/^ARG ([A-Z0-9_]+)=\S/gmu)].flatMap(
-      (match) => match[1] ?? [],
-    ),
+    [
+      ...buildStage.matchAll(/^ARG ([A-Z0-9_]+)=(?!""|''|\$)[^\s"'$]/gmu),
+    ].flatMap((match) => match[1] ?? []),
   );
   return requiredClientVariables.flatMap((variable) => {
     const argument = contract[variable];
@@ -103,7 +105,7 @@ export const railwayWebBuildVariableViolations = ({
         `web client variable ${variable} has no build argument in the build contract`,
       ];
     }
-    return argument in templateVariables || defaulted.has(argument)
+    return (templateVariables[argument] ?? "") !== "" || defaulted.has(argument)
       ? []
       : [
           `web template variables must set ${argument}: the web build requires ${variable} from it`,
@@ -111,6 +113,10 @@ export const railwayWebBuildVariableViolations = ({
   });
 };
 
+/**
+ * The submodule commit `git ls-files --stage` records for the template-pack
+ * content, or undefined when the path is not a submodule.
+ */
 export const gitlinkCommit = (stageLine: string) => {
   const match = /^160000 ([0-9a-f]{40}) 0\t(.+)$/u.exec(stageLine.trim());
   return match?.[2] === TEMPLATE_PACKS_CONTENT_PATH ? match[1] : undefined;
