@@ -256,6 +256,24 @@ export const stageNewCorpusPayloads = async ({
   return staged;
 };
 
+/**
+ * The transfer of packs whose upload reservations are already made. A
+ * transfer that throws (an abort, a store fault) did not land any more than
+ * one that answers with an error, so both come back as an error with the
+ * cause kept: the caller hands the reservations to cleanup on either, or
+ * they would hold their decisions for the lease and refuse the next write.
+ */
+const transferReserved = async (
+  putPacks: typeof putCorpusPacks,
+  options: Parameters<typeof putCorpusPacks>[0],
+): Promise<Result<void, unknown>> => {
+  const attempt = await Result.tryPromise({
+    try: async () => await putPacks(options),
+    catch: (cause) => cause,
+  });
+  return Result.isError(attempt) ? attempt : attempt.value;
+};
+
 /** A staged pack that did not land; its decisions were written pending. */
 const stagedPackNotLanded = failureSink({
   event: "case_law.ingestion.staged_pack_not_landed",
@@ -368,7 +386,7 @@ const stagePack = async ({
   if (reserved.size === 0) {
     return Result.ok(landed);
   }
-  const transferred = await putPacks({
+  const transferred = await transferReserved(putPacks, {
     packs: packed.value.packs,
     ...(s3Policy === undefined ? {} : { s3Policy }),
     ...(signal === undefined ? {} : { signal }),
@@ -725,7 +743,7 @@ export const openCorpusPackBatch = ({
       signal,
       nowMs: Temporal.Now.instant().epochMilliseconds,
     });
-    const transferred = await putPacks({
+    const transferred = await transferReserved(putPacks, {
       packs: packed.value.packs,
       ...(s3Policy === undefined ? {} : { s3Policy }),
       ...(transferSignal === undefined ? {} : { signal: transferSignal }),
