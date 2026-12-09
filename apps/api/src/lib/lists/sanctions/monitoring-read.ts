@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { isCountryCode } from "@stll/country-codes";
 import { SANCTIONS_SOURCES } from "@stll/sanctions";
+import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import {
   contacts,
@@ -34,6 +35,7 @@ import {
   isUuidPaginationCursorPart,
   parseDateTimePaginationCursorPart,
 } from "@/api/lib/pagination";
+import { brandPersistedContactId } from "@/api/lib/safe-id-boundaries";
 
 export const SANCTIONS_MONITORING_PAGE_SIZE = 100;
 
@@ -88,6 +90,53 @@ const invalidCursor = (
     }),
   );
 
+/**
+ * A page boundary names a match by its contact, list and the SHA-256 of its
+ * list entry id. An entry id is the list's own key, which on a list without
+ * ids is a person's name and birth date of any length, so the cursor carries
+ * its fixed-width hash and the read takes the id itself from the row.
+ */
+const SHA256_HEX = /^[0-9a-f]{64}$/u;
+
+const entryIdHash = (sourceEntryId: string): string =>
+  hashSha256Hex(sourceEntryId);
+
+const isEntryIdHash = (value: unknown): value is string =>
+  typeof value === "string" && SHA256_HEX.test(value);
+
+/** The boundary match's entry id, or null when that match is gone. */
+const boundaryEntryId = async (
+  tx: Transaction,
+  {
+    organizationId,
+    contactId,
+    sourceId,
+    entryHash,
+  }: {
+    organizationId: SafeId<"organization">;
+    contactId: string;
+    sourceId: string;
+    entryHash: string;
+  },
+): Promise<string | null> =>
+  (
+    await tx
+      .select({ sourceEntryId: sanctionsContactMatches.sourceEntryId })
+      .from(sanctionsContactMatches)
+      .where(
+        and(
+          eq(sanctionsContactMatches.organizationId, organizationId),
+          eq(
+            sanctionsContactMatches.contactId,
+            brandPersistedContactId(contactId),
+          ),
+          eq(sanctionsContactMatches.sourceId, sourceId),
+          sql`encode(sha256(convert_to(${sanctionsContactMatches.sourceEntryId}, 'UTF8')), 'hex') = ${entryHash}`,
+        ),
+      )
+      .limit(1)
+  ).at(0)?.sourceEntryId ?? null;
+
 export const readContactSanctions = async (
   tx: Transaction,
   {
@@ -111,12 +160,24 @@ export const readContactSanctions = async (
       position.at(0) !== organizationId ||
       position.at(1) !== contactId ||
       typeof position.at(2) !== "string" ||
-      typeof position.at(3) !== "string")
+      !isEntryIdHash(position.at(3)))
   ) {
     return invalidCursor("contacts.sanctions.get");
   }
   const afterSource = position?.at(2);
-  const afterEntry = position?.at(3);
+  const afterEntryHash = position?.at(3);
+  const afterEntry =
+    typeof afterSource === "string" && isEntryIdHash(afterEntryHash)
+      ? await boundaryEntryId(tx, {
+          organizationId,
+          contactId,
+          sourceId: afterSource,
+          entryHash: afterEntryHash,
+        })
+      : undefined;
+  if (afterEntry === null) {
+    return invalidCursor("contacts.sanctions.get");
+  }
   const contact = (
     await tx
       .select()
@@ -224,7 +285,7 @@ export const readContactSanctions = async (
         organizationId,
         contactId,
         row.sourceId,
-        row.sourceEntryId,
+        entryIdHash(row.sourceEntryId),
       ]),
   });
   return Result.ok({
@@ -288,13 +349,27 @@ export const listOpenSanctionsMatches = async (
       position.at(0) !== organizationId ||
       !isUuidPaginationCursorPart(position.at(1)) ||
       typeof position.at(2) !== "string" ||
-      typeof position.at(3) !== "string")
+      !isEntryIdHash(position.at(3)))
   ) {
     return invalidCursor("contacts.sanctions.matches.list");
   }
   const contactId = position?.at(1);
   const sourceId = position?.at(2);
-  const sourceEntryId = position?.at(3);
+  const entryHash = position?.at(3);
+  const sourceEntryId =
+    isUuidPaginationCursorPart(contactId) &&
+    typeof sourceId === "string" &&
+    isEntryIdHash(entryHash)
+      ? await boundaryEntryId(tx, {
+          organizationId,
+          contactId,
+          sourceId,
+          entryHash,
+        })
+      : undefined;
+  if (sourceEntryId === null) {
+    return invalidCursor("contacts.sanctions.matches.list");
+  }
   const freshness = await readSanctionsFreshness({
     db: async (read) => await read(tx),
     now,
@@ -405,7 +480,7 @@ export const listOpenSanctionsMatches = async (
           organizationId,
           row.contactId,
           row.source,
-          row.sourceEntryId,
+          entryIdHash(row.sourceEntryId),
         ]),
     }),
   );

@@ -21,6 +21,7 @@ import {
   chatMessageContentFromMessage,
   toPersistableChatMessage,
 } from "./chat-message-parts";
+import { ResumedAnswers } from "./resumed-answers";
 import { ChatSendLifecycle } from "./send-message";
 import { createLazyExternalMcpToolsLoader } from "./tools/external-mcp-tools";
 
@@ -30,6 +31,7 @@ describe("send lifecycle checkpoint indexing", () => {
     for (const turn of ["turn-a", "turn-b"]) {
       const db = createScopedDbMock({});
       const lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
         indexThread: async () => undefined,
@@ -77,6 +79,7 @@ describe("send lifecycle checkpoint indexing", () => {
       expect(lifecycle.isClientConnectionAborted(viewer.signal)).toBe(true);
       lifecycle.claimTurn(
         { id: toSafeId<"chatTurn">(turn), executionId: turn },
+        undefined,
         undefined,
       );
       expect(lifecycle.isClientConnectionAborted(viewer.signal)).toBe(false);
@@ -171,6 +174,7 @@ describe("send lifecycle checkpoint indexing", () => {
       const indexedThreads: string[] = [];
       const threadId = toSafeId<"chatThread">("thread_lifecycle");
       const lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
         indexThread: async (indexedThreadId) => {
@@ -221,6 +225,7 @@ describe("send lifecycle checkpoint indexing", () => {
           executionId: "execution_lifecycle",
         },
         checkpoint,
+        undefined,
       );
       const acquired = await lifecycle.admitExecution({
         organizationId: toSafeId<"organization">("organization_lifecycle"),

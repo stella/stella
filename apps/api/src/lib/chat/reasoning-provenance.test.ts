@@ -7,7 +7,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { ReasoningProvenance } from "@stll/ai-catalog";
-import { isUnsupportedChatPart } from "@stll/api-contract/chat";
+import { isUnsupportedChatPart } from "@stll/api-contract/chat-unsupported-part";
 
 import { encodeStoredChatContent } from "@/api/db/stored-chat-part-codec";
 import {

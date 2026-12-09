@@ -29,7 +29,14 @@ const config = {
         "Decorative icons use a bundled fallback when bytes are unavailable.",
     },
   },
-  query: v.object({
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads a public icon through the shared cache; writes no tenant data.",
+  },
+  // An icon URL runs to 2048 characters, more than a query string carries
+  // through the edge, so it travels in the body.
+  body: v.object({
     url: v.pipe(v.string(), v.maxLength(ICON_URL_MAX_LENGTH)),
   }),
 } satisfies HandlerConfig;
@@ -41,7 +48,7 @@ const readOrigin = createExactIconOrigin();
 export const createGetExactIconHandler = (readCache = getLinkIconCache) =>
   createSafeRootHandler(
     config,
-    async function* ({ query: { url }, user, request, set }) {
+    async function* ({ body: { url }, user, request, set }) {
       const target = toExactIconUrl(url);
       if (target === null) {
         return Result.ok(linkIconBody({ type: "no-icon" }, set));

@@ -97,6 +97,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/chat/link-icons/exact": {
+    type: "non-replay",
+    reason: "read",
+  },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/chat/skill-availability": {
+    type: "non-replay",
+    reason: "read",
+  },
   // A queued message's id is its client-minted idempotency key: a repeated
   // enqueue answers the stored row or "already sent". A replacement names the
   // revision it read, and the queue's other changes answer its current state.
@@ -644,6 +654,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/clauses/export": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/clauses/import": {
     type: "non-replay",
     reason: "external-effect",
@@ -762,6 +777,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/external-preview": {
+    type: "non-replay",
+    reason: "read",
+  },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/external-preview/file": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/feedback": {
     type: "non-replay",
     reason: "external-effect",
@@ -872,6 +897,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/local-runs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/local-runs/network": {
     type: "non-replay",
     reason: "current-state",
   },

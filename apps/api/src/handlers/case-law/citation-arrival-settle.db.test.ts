@@ -154,7 +154,11 @@ test("a citation is linked by the write that stores the decision it names", asyn
     decisionDate: "2017-08-17",
   });
 
-  expect(reopened).toEqual({ reopened: 1, citationIds: [citation.id] });
+  expect(reopened).toEqual({
+    reopened: 1,
+    citationIds: [citation.id],
+    queuedHosts: 0,
+  });
   expect(settled).toMatchObject({ scanned: 1, resolved: 1 });
   expect(await rowOf(citation.id)).toEqual({
     cited: target,

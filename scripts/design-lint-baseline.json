@@ -468,7 +468,7 @@
     "apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts": 11,
     "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts": 1,
     "apps/api/src/lib/legal-search/corpus-index-projection-erasure-store.ts": 3,
-    "apps/api/src/lib/legal-search/corpus-index-projection-store.ts": 14,
+    "apps/api/src/lib/legal-search/corpus-index-projection-store.ts": 13,
     "apps/api/src/lib/legal-search/reconciliation-store.ts": 3,
     "apps/api/src/lib/legal-search/sk-document-backfill.ts": 2,
     "apps/api/src/lib/legal-search/soft-law-ingestion-store.ts": 11,
@@ -626,7 +626,6 @@
     "packages/scripts/src/model-catalog-capabilities-gen.ts": 1,
     "packages/scripts/src/property-timeout-convention.ts": 1,
     "scripts/check-marketing-content.ts": 1,
-    "scripts/check-migration-safety.ts": 1,
     "scripts/ratchet.ts": 2,
     "scripts/root-connection-shapes.ts": 1,
     "scripts/typecheck-baseline.ts": 1

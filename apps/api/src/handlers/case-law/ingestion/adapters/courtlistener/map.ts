@@ -38,7 +38,7 @@ import { admitCourtListenerRecord } from "./record";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;
-export const COURTLISTENER_PARSER_VERSION = 25;
+export const COURTLISTENER_PARSER_VERSION = 27;
 
 const textField = (value: string) =>
   hasVisibleText(value)

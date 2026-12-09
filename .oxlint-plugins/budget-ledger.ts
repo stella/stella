@@ -74,6 +74,39 @@ export const enclosingScopeName = (node: AstNode): string => {
   return "<module>";
 };
 
+/**
+ * Every named function around `node`, outermost first, joined with dots
+ * (`createStore.release`), or `<module>`. Unlike the nearest name alone, it
+ * tells apart same-named functions nested in different owners.
+ */
+export const enclosingScopePath = (node: AstNode): string => {
+  const names: string[] = [];
+  let current: unknown = node.parent;
+  while (isAstNode(current)) {
+    if (FUNCTION_TYPES.has(current.type)) {
+      const name = functionName(current);
+      if (name !== null) {
+        names.unshift(name);
+      }
+    }
+    current = current.parent;
+  }
+  return names.length === 0 ? "<module>" : names.join(".");
+};
+
+/** The scope path a named function gives the code inside it, or null. */
+export const functionScopePath = (node: AstNode): string | null => {
+  if (!FUNCTION_TYPES.has(node.type)) {
+    return null;
+  }
+  const name = functionName(node);
+  if (name === null) {
+    return null;
+  }
+  const outer = enclosingScopePath(node);
+  return outer === "<module>" ? name : `${outer}.${name}`;
+};
+
 /** rule -> file -> "scope::pattern" -> count, from validated ledger rows. */
 const parseBudgets = (
   ledgerPath: string,

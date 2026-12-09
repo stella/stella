@@ -167,7 +167,6 @@ const PUBLIC_CASE_LAW_ROUTES = [
   "GET /case/coverage",
   "GET /case/decisions",
   "GET /case/decisions/:decisionId",
-  "GET /case/decisions/:decisionId/anchor-redirects",
   "GET /case/decisions/:decisionId/citations",
   "GET /case/decisions/:decisionId/citations/leading",
   "GET /case/decisions/:decisionId/citations/summary",
@@ -180,12 +179,13 @@ const PUBLIC_CASE_LAW_ROUTES = [
   "GET /case/decisions/status",
   "GET /case/judges/:judgeId/portrait",
   "GET /case/provisions/citation-counts",
-  "GET /case/provisions/citing-decisions",
   "GET /case/sitemap/decisions/shard",
   "GET /case/sitemap/shards",
+  "POST /case/decisions/:decisionId/anchor-redirects",
   "POST /case/decisions/quotes/verify",
   "POST /case/decisions/search",
   "POST /case/decisions/search/facets",
+  "POST /case/provisions/citing-decisions",
 ] as const;
 
 const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");
@@ -343,10 +343,16 @@ const publicCursorRouteRequests: Record<string, () => Request> = {
     new Request(
       `http://localhost/case/decisions/${TEST_DECISION_ID}/provisions?cursor=not-a-cursor`,
     ),
-  "GET /case/provisions/citing-decisions#cursor": () =>
-    new Request(
-      "http://localhost/case/provisions/citing-decisions?jurisdiction=CZE&work=test&cursor=not-a-cursor",
-    ),
+  "POST /case/provisions/citing-decisions#cursor": () =>
+    new Request("http://localhost/case/provisions/citing-decisions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jurisdiction: "CZE",
+        work: "test",
+        cursor: "not-a-cursor",
+      }),
+    }),
   "POST /case/decisions/search#cursor": () =>
     new Request("http://localhost/case/decisions/search", {
       method: "POST",
@@ -361,10 +367,16 @@ const publicCursorRouteRequests: Record<string, () => Request> = {
     new Request(
       "http://localhost/law/statutes?country=CZE&cursor=not-a-cursor",
     ),
-  "GET /law/statutes/search#cursor": () =>
-    new Request(
-      "http://localhost/law/statutes/search?country=CZE&query=test&cursor=not-a-cursor",
-    ),
+  "POST /law/statutes/search#cursor": () =>
+    new Request("http://localhost/law/statutes/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        country: "CZE",
+        query: "test",
+        cursor: "not-a-cursor",
+      }),
+    }),
   "GET /law/statutes/:documentId/versions#cursor": () =>
     new Request(
       `http://localhost/law/statutes/${TEST_DOCUMENT_ID}/versions?cursor=not-a-cursor`,
@@ -398,7 +410,7 @@ describe("public case-law route boundary", () => {
         "/case/decisions",
         "/case/decisions/status",
         "/law/statutes",
-        "/law/statutes/search?q=zakon",
+        "/law/statutes/facets?country=CZE",
       ]) {
         const response = await publicLawServer.fetch(`http://localhost${path}`);
 

@@ -28,6 +28,7 @@ import {
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
+  bareCitationKey,
   CZ_US_REPORT_SOURCE,
   CZECH_REPORTER_CITATION_SOURCE,
   hungarianCitationForm,
@@ -548,3 +549,16 @@ export const proceduralKeysFromMetadata = (
   }
   return keys;
 };
+
+/**
+ * The publisher's own statement of the case's procedural history, where it
+ * supplies one, as the keys citation classification consults before any
+ * heuristic. The writer and a replay's reading derive them here alike; the
+ * keys are compared, never stored.
+ */
+export const decisionProceduralKeys = (
+  metadata: Record<string, unknown> | null | undefined,
+): ProceduralKeys =>
+  proceduralKeysFromMetadata(metadata, (caseNumber) =>
+    bareCitationKey(caseNumber),
+  );

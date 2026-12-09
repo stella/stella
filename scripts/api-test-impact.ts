@@ -78,8 +78,9 @@ export const API_SECURITY_BOUNDARY_RULES = {
 
 const API_SECURITY_TEST_PREFIX = "apps/api/src/tests/security/";
 
-// Turbo owns cross-workspace test inputs. Matching one must widen before
-// the import graph, which cannot observe arbitrary root-level file readers.
+// Turbo owns cross-workspace test inputs. Matching one widens before the
+// import graph, which cannot observe arbitrary root-level file readers,
+// unless the input lies under another app: see `declaredAppChanges`.
 const apiExternalInputs = (root: string): string[] => {
   const turbo = v.parse(
     v.object({
@@ -105,6 +106,41 @@ const apiExternalInputs = (root: string): string[] => {
     }
   }
   return external;
+};
+
+// The app a path lies under, other than the API itself.
+const appOf = (file: string): string | undefined => {
+  const app = /^apps\/([^/]+)\//u.exec(file)?.[1];
+  return app === "api" ? undefined : app;
+};
+
+/**
+ * The changed files that match a declared external input only under their
+ * own app (`apps/web/**`), or undefined when one matches any other input.
+ * The graph sees another app's files: an API test imports its modules, or
+ * reads them through a reader whose paths reach the app. So such a change
+ * selects the tests that reach it, and widens only when none does.
+ */
+const declaredAppChanges = (
+  changed: readonly string[],
+  inputs: readonly string[],
+): { file: string; app: string }[] | undefined => {
+  const changes: { file: string; app: string }[] = [];
+  for (const file of changed) {
+    const matched = inputs.filter((input) => new Bun.Glob(input).match(file));
+    if (matched.length === 0) {
+      continue;
+    }
+    const app = appOf(file);
+    if (
+      app === undefined ||
+      !matched.every((input) => input.startsWith(`apps/${app}/`))
+    ) {
+      return undefined;
+    }
+    changes.push({ file, app });
+  }
+  return changes;
 };
 
 export type ApiTestImpact = {
@@ -176,8 +212,21 @@ const transpilers = {
   js: new Bun.Transpiler({ loader: "jsx" }),
 };
 
-const READER_PATTERN =
-  /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|Glob)\b|\bBun\s*\.\s*file\b/u;
+// A spawned process runs files the import graph never visits (a helper that
+// runs a script with `cwd` under another app), so starting one counts as a
+// read: its reach is the paths the module names, like any other reader. The
+// shell is `Bun.$` or a `$` imported from "bun".
+const READER_CALL_PATTERN =
+  /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|Glob|child_process)\b|\bBun\s*\.\s*(?:(?:file|spawn(?:Sync)?)\b|\$)|\bspawn(?:Sync)?\s*\(/u;
+const BUN_NAMED_IMPORTS = /\{([^{}]*)\}\s*from\s*["']bun["']/gu;
+const SHELL_SPECIFIER = /(?:^|[^\w$])\$(?![\w$])/u;
+const READER_PATTERN = {
+  test: (source: string): boolean =>
+    READER_CALL_PATTERN.test(source) ||
+    [...source.matchAll(BUN_NAMED_IMPORTS)].some(([, names = ""]) =>
+      SHELL_SPECIFIER.test(names),
+    ),
+};
 // Computed imports cannot appear in scanImports; directory scanners and
 // computed module loaders therefore run whenever source files change.
 const SCANNER_PATTERN =
@@ -775,12 +824,11 @@ export const selectApiTestImpact = ({
     ) {
       return allApiTests();
     }
-    const externalInputs = apiExternalInputs(root);
-    if (
-      changed.some((file) =>
-        externalInputs.some((input) => new Bun.Glob(input).match(file)),
-      )
-    ) {
+    const appInputChanges = declaredAppChanges(
+      changed,
+      apiExternalInputs(root),
+    );
+    if (appInputChanges === undefined) {
       return allApiTests();
     }
     const realRoot = realpathSync(root);
@@ -833,8 +881,8 @@ export const selectApiTestImpact = ({
     );
     const changedApps = new Set(
       changed.flatMap((file) => {
-        const match = /^apps\/([^/]+)\//u.exec(file);
-        return match?.[1] === undefined || match[1] === "api" ? [] : [match[1]];
+        const app = appOf(file);
+        return app === undefined ? [] : [app];
       }),
     );
     const changedSet = new Set(changed);
@@ -856,15 +904,60 @@ export const selectApiTestImpact = ({
         }
       }
     }
+    // Whether a test's closure may read one of `apps`' files. A module that
+    // failed analysis or resolution hides what it imports or reads, so it
+    // counts on its own. Otherwise the closure needs a reader or scanner, and
+    // a module naming one of the apps or a root path ("all") a reader uses.
+    const readsApps = (
+      closure: ReadonlySet<string>,
+      apps: ReadonlySet<string>,
+    ) =>
+      [...closure].some((file) => graph.failed.has(file)) ||
+      ([...closure].some(isFileReader) &&
+        [...closure].some((file) => {
+          const reach = graph.reaches.get(file);
+          // "all" is a text match (`process.cwd()` in a stack trace counts),
+          // so it counts only where a path is plausibly read: in a reader or
+          // scanner, in what one of them imports directly, or in a module
+          // that imports one directly (and hands it a path it built). App
+          // names count anywhere in the closure.
+          return (
+            (reach === "all" &&
+              (isFileReader(file) ||
+                (importingReaders.get(file) ?? []).some((reader) =>
+                  closure.has(reader),
+                ) ||
+                graph.dependencies(file).some(isFileReader))) ||
+            (reach !== undefined &&
+              reach !== "all" &&
+              [...apps].some((app) => reach.has(app)))
+          );
+        }));
+    // A declared app input no test imports or reads cannot be attributed.
+    const unreached = new Map(
+      appInputChanges.map(({ file, app }) => [file, app] as const),
+    );
     const files = tests
       .filter((test) => {
+        const closure = graph.closure(test);
+        if (unreached.size > 0) {
+          const read = new Set(
+            [...new Set(unreached.values())].filter((app) =>
+              readsApps(closure, new Set([app])),
+            ),
+          );
+          for (const [file, app] of unreached) {
+            if (closure.has(file) || read.has(app)) {
+              unreached.delete(file);
+            }
+          }
+        }
         if (
           touchesSecurityBoundary &&
           test.startsWith(API_SECURITY_TEST_PREFIX)
         ) {
           return true;
         }
-        const closure = graph.closure(test);
         return (
           [...closure].some((file) => changedSet.has(file)) ||
           (touchesApiOrPackages &&
@@ -874,31 +967,13 @@ export const selectApiTestImpact = ({
                 graph.scanners.has(file) ||
                 graph.failed.has(file),
             )) ||
-          (changedApps.size > 0 &&
-            [...closure].some(
-              (file) => graph.readers.has(file) || graph.scanners.has(file),
-            ) &&
-            ([...closure].some((file) => graph.failed.has(file)) ||
-              [...closure].some((file) => {
-                const reach = graph.reaches.get(file);
-                // A root path can be built in one module and read in the
-                // module that imports it: "all" counts in a reader or
-                // scanner and in what one of them imports directly. App
-                // names count anywhere in the closure.
-                return (
-                  (reach === "all" &&
-                    (isFileReader(file) ||
-                      (importingReaders.get(file) ?? []).some((reader) =>
-                        closure.has(reader),
-                      ))) ||
-                  (reach !== undefined &&
-                    reach !== "all" &&
-                    [...changedApps].some((app) => reach.has(app)))
-                );
-              })))
+          (changedApps.size > 0 && readsApps(closure, changedApps))
         );
       })
       .map((file) => file.slice("apps/api/".length));
+    if (unreached.size > 0) {
+      return allApiTests();
+    }
     if (files.length === 0) {
       return { mode: "none", files: [], shards: 0 };
     }

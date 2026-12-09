@@ -3395,6 +3395,10 @@ jobs:
           path: ${{ runner.temp }}/postgres-test-durations.json
           key: postgres-test-durations-${{ github.run_id }}
 
+      # Last, so every refreshed weight is saved either way.
+      - name: Check API test file durations against the process budget
+        run: bun --preload ./scripts/offline-network-preload.ts apps/api/scripts/refresh-test-durations.ts --within-process-budget "$RUNNER_TEMP/api-test-durations.json"
+
   # Browser-backed suites (shared Playwright container).
   ci-browser:
     needs: [ci-plan, pr-heavy-gate]
@@ -4893,6 +4897,12 @@ jobs:
         # Blocking: a chunk that repeats a large block of identical content
         # is a build defect.
         run: bun scripts/bundle-baseline.ts --check-duplicates
+
+      - name: Supported browser API check
+        # Blocking: the build lowers syntax only, so a built-in API newer than
+        # the supported browser range (apps/web/scripts/browser-range.ts)
+        # ships as written and throws in those browsers.
+        run: bun scripts/web-browser-api-check.ts
 
       - name: Prod-deps web boot smoke
         # apps/web/Dockerfile's runner installs --production (deps-prod stage).

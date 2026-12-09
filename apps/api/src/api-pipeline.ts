@@ -1,10 +1,8 @@
-import {
-  REQUEST_ID_HEADER,
-  RESOURCE_MUTATION_ID_HEADER,
-} from "@stll/api-contract";
+import { RESOURCE_MUTATION_ID_HEADER } from "@stll/api-contract";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import { SIGN_IN_ATTEMPT_HEADER } from "@stll/api-contract/email-delivery";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 
 import { env } from "@/api/env";
 import { mcpTransportMethodRefusal } from "@/api/handlers/mcp/routes-core";

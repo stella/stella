@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { MODEL_OVERRIDE_GROUPS } from "@stll/ai-catalog";
-import { CHAT_TOOL_DECLINED_ERROR } from "@stll/api-contract/chat";
+import { CHAT_TOOL_DECLINED_ERROR } from "@stll/api-contract/chat-declined-call";
 
 import type { ApiRouteKey } from "@/api/http/api-route-types";
 import { createSafeId } from "@/api/lib/branded-types";

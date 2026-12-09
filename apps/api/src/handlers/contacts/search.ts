@@ -7,17 +7,13 @@ import { arabicNormalize } from "@stll/text-normalize";
 import { contacts } from "@/api/db/schema";
 import { contactTypeSchema } from "@/api/handlers/contacts/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { searchQueryParamSchema } from "@/api/lib/custom-schema";
 import { escapeLike } from "@/api/lib/escape-like";
-import { LIMITS } from "@/api/lib/limits";
 
 const SEARCH_LIMIT = 20;
 
 const searchContactsQuerySchema = v.object({
-  q: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(LIMITS.searchQueryMaxLength),
-  ),
+  q: v.pipe(searchQueryParamSchema, v.minLength(1)),
   type: v.optional(contactTypeSchema),
 });
 

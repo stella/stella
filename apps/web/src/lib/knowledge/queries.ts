@@ -11,6 +11,7 @@ import { fetchWithTimeout } from "@stll/fetch";
 
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import {
   APIError,
@@ -951,13 +952,13 @@ export const chatUnavailableSkillsOptions = (
       userId,
       chat,
     ),
-    queryFn: async ({ signal }) => {
-      const response = await api.chat["skill-availability"].get({
-        fetch: { signal },
-        ...(chat === undefined ? {} : { query: chat }),
-      });
-      return unwrapApiResponse(response);
-    },
+    queryFn: async ({ signal }) =>
+      await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
+        const response = await api.chat["skill-availability"].post(chat ?? {}, {
+          fetch: { signal },
+        });
+        return unwrapApiResponse(response);
+      }),
     staleTime: STALE_TIME.FIVE.MINUTES,
   });
 

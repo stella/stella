@@ -576,6 +576,10 @@ describe("local harness chunks", () => {
         type: "actions_unchecked",
         message: "Auto could not check some actions, so they did not run.",
       },
+      network_policy_unavailable: {
+        type: "network_policy_unavailable",
+        message: "The harness cannot keep to the organization's network limit.",
+      },
     } as const satisfies {
       [Type in HarnessFailure["type"]]: Extract<HarnessFailure, { type: Type }>;
     };

@@ -128,7 +128,7 @@ const camelCase = (name: string) =>
   name.replaceAll(/-(\w)/gu, (_dash, letter: string) => letter.toUpperCase());
 
 /** Tailwind's palette, which it declares once, inside `@layer theme`. */
-const paletteOf = (tailwindCss: string): Scope =>
+export const paletteOf = (tailwindCss: string): Scope =>
   new Map(
     [
       ...tailwindCss.matchAll(

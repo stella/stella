@@ -244,15 +244,15 @@ test("verified sitemap readers retain shared capacity and interactive search quo
     await using server = serveVersioned(
       {
         "/case/sitemap/shards": { GET: answering("sitemap") },
-        "/law/statutes/search": { GET: answering("search") },
+        "/law/statutes/search": { POST: answering("search") },
       },
       createPublicCorpusRateLimitComposition({
         createRedisBinding: bindings.binding,
         verifyCrawlerAddress: async () => true,
       }),
     );
-    const incoming = (path: string) =>
-      new Request(request(path), {
+    const incoming = (path: string, method = "GET") =>
+      new Request(request(path, method), {
         headers: { "user-agent": "Bingbot" },
       });
     expect((await server.fetch(incoming("/case/sitemap/shards"))).status).toBe(
@@ -268,7 +268,7 @@ test("verified sitemap readers retain shared capacity and interactive search quo
     expect(bindings.increments.get("public-corpus-global-sitemap")).toBe(3);
     for (const expected of [200, 200, 200, 429]) {
       expect(
-        (await server.fetch(incoming("/law/statutes/search"))).status,
+        (await server.fetch(incoming("/law/statutes/search", "POST"))).status,
       ).toBe(expected);
     }
     expect(bindings.increments.get("public-corpus-search")).toBe(4);
@@ -392,7 +392,7 @@ const admissionCount = ({
 
 describe("public corpus fleet request budgets", () => {
   for (const refused of [
-    { path: "/law/statutes/search/", method: "HEAD" },
+    { path: "/law/statutes/search/", method: "POST" },
     { path: "/case/decisions/search/", method: "POST" },
   ] as const) {
     test(`statute and case-law searches from one address share one budget: refuses ${refused.method} ${refused.path}`, async () => {
@@ -400,9 +400,9 @@ describe("public corpus fleet request budgets", () => {
       await using server = createApp(bindings.binding);
       const { max } = getPublicCorpusClassPolicy().classes.search.address;
       const alternating = [
-        { path: "/law/statutes/search", method: "GET" },
+        { path: "/law/statutes/search", method: "POST" },
         { path: "/case/decisions/search", method: "POST" },
-        { path: "/law/statutes/search/", method: "HEAD" },
+        { path: "/law/statutes/search/", method: "POST" },
         { path: "/case/decisions/search/", method: "POST" },
       ] as const;
       try {
@@ -457,14 +457,14 @@ describe("public corpus fleet request budgets", () => {
       corpusState.setConfig("PUBLIC_CORPUS_SITEMAP_GLOBAL_MAX", 100);
       corpusState.setConfig("PUBLIC_CORPUS_AGGREGATE_GLOBAL_MAX", 120);
       await using server = createApp(bindings.binding);
-      for (const { path, limit } of [
-        { path: "/law/statutes/search", limit: 30 },
-        { path: "/law/statutes/facets", limit: 60 },
-        { path: "/law/sitemap/shards", limit: 99 },
+      for (const { path, method, limit } of [
+        { path: "/law/statutes/search", method: "POST", limit: 30 },
+        { path: "/law/statutes/facets", method: "GET", limit: 60 },
+        { path: "/law/sitemap/shards", method: "GET", limit: 99 },
       ]) {
         const response = await bindings.send({
           server,
-          incoming: request(path),
+          incoming: request(path, method),
           address: "192.0.2.1",
         });
         expect(response.status).toBe(200);
@@ -479,7 +479,7 @@ describe("public corpus fleet request budgets", () => {
   });
 
   for (const { path, method, routeClass } of [
-    { path: "/law/statutes/search", method: "GET", routeClass: "search" },
+    { path: "/law/statutes/search", method: "POST", routeClass: "search" },
     { path: "/case/decisions/search", method: "POST", routeClass: "search" },
     { path: "/law/statutes/facets", method: "GET", routeClass: "aggregate" },
     { path: "/law/sitemap/shards", method: "GET", routeClass: "sitemap" },
@@ -510,7 +510,7 @@ describe("public corpus fleet request budgets", () => {
       const working = defineEndpoint.public({ effect: "read" }, work);
       await using server = serveVersioned(
         {
-          "/law/statutes/search": { GET: working },
+          "/law/statutes/search": { POST: working },
           "/case/decisions/search": { POST: working },
           "/law/statutes/facets": { GET: working },
           "/law/sitemap/shards": { GET: working },
@@ -655,7 +655,7 @@ describe("public corpus fleet request budgets", () => {
       await using server = createApp(bindings.binding);
       for (const classRoutes of [
         [
-          { path: "/law/statutes/search", method: "GET" },
+          { path: "/law/statutes/search", method: "POST" },
           { path: "/case/decisions/search", method: "POST" },
         ],
         [
@@ -741,7 +741,7 @@ describe("public corpus fleet request budgets", () => {
           routeClass,
           bindings.binding,
         );
-        const incoming = request("/law/statutes/search");
+        const incoming = request("/law/statutes/search", "POST");
         expect(
           await options.generator(incoming, {
             requestIP: () => ({ address: "192.0.2.1" }),

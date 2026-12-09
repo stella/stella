@@ -19,6 +19,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   payloadChangedSql,
@@ -577,10 +578,21 @@ export const describeDecisionRow = ({
   // Which parser read the observation: provenance, not what the decision
   // says. Replay's input proof, not its comparison, answers for it. A
   // result that states no version leaves the row's in place.
-  const provenance =
-    preservesExistingDetail || result.parserVersion === undefined
+  // A write that rewrites the row's citation graph from its document
+  // (`finishRefreshedRowTx`) also records which derivation did; one that
+  // leaves the graph leaves its version.
+  const citationExtractionVersion = citationExtractionVersionOf({
+    country: result.country,
+    incomingCarriesDocument,
+  });
+  const provenance = {
+    ...(preservesExistingDetail || result.parserVersion === undefined
       ? {}
-      : { parserVersion: result.parserVersion };
+      : { parserVersion: result.parserVersion }),
+    ...(citationExtractionVersion === null
+      ? {}
+      : { citationExtractionVersion }),
+  };
   const metadata = preservesExistingDetail
     ? undefined
     : preserveStoredTextAfterParseFailure({
@@ -850,11 +862,10 @@ const reopenMovedIdentityTx = async (
   // against the identity this decision no longer has, and the announce
   // path deliberately excludes its own links, so nothing else would
   // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(
-    tx,
-    [existing.id],
-    recordCitationReopenRun,
-  );
+  const incoming = await reopenCitationsResolvedTo(tx, [existing.id], {
+    reason: "identity-moved",
+    recordReopened: recordCitationReopenRun,
+  });
   // And, when this source writes graph rows, the edges this decision
   // *makes*. Its jurisdiction and date are the resolver's policy and time
   // filters, so moving either changes what those citations may match.
@@ -893,6 +904,42 @@ const reopenMovedIdentityTx = async (
     affectedIdentifiers,
   );
   await settleReopenedCitations(tx, [incoming, keyed]);
+};
+
+/**
+ * Rewrite a stored row's citations from its document's plan: its graph rows
+ * where its country keeps them there, nothing where the document's own
+ * annotations hold them. The one owner of that rewrite: a refresh that
+ * replaces the document and a stored re-derivation both write through it.
+ */
+export const rewriteStoredDecisionCitationsTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  {
+    decisionId,
+    citations,
+    observedAt,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    citations: DecisionWritePlan["citations"];
+    observedAt: Date;
+  },
+): Promise<void> => {
+  switch (citations.disposition) {
+    case "annotation-only":
+      return;
+    case "legacy-graph":
+      // The row writer owns the graph before any decision or citation rows.
+      await writeDecisionCitations(tx, {
+        decisionId,
+        citations,
+        observedAt,
+        stored: true,
+      });
+      return;
+    default:
+      citations satisfies never;
+      panic("Unhandled citation disposition");
+  }
 };
 
 type FinishRefreshedRowOptions = {
@@ -961,22 +1008,11 @@ export const finishRefreshedRowTx = async ({
     });
   }
 
-  switch (citations.disposition) {
-    case "annotation-only":
-      break;
-    case "legacy-graph":
-      // The row writer owns the graph before any decision or citation rows.
-      await writeDecisionCitations(tx, {
-        decisionId: existing.id,
-        citations,
-        observedAt,
-        stored: true,
-      });
-      break;
-    default:
-      citations satisfies never;
-      panic("Unhandled citation disposition");
-  }
+  await rewriteStoredDecisionCitationsTx(tx, {
+    decisionId: existing.id,
+    citations,
+    observedAt,
+  });
 
   await runDecisionWriteExtension(tx, existing.id, {
     payload: {

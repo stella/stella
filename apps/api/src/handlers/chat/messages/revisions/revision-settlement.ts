@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 
 import type { NormalizedChatMessageParts } from "@/api/handlers/chat/chat-message-parts";

@@ -8,8 +8,6 @@ import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   BROWSER_CONTROL_PROTOCOL_VERSION,
   CHAT_INPUT_REFUSAL_CODE,
-  CHAT_TURN_ID_HEADER,
-  CHAT_TURN_INTENT,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import {
@@ -21,6 +19,7 @@ import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
@@ -30,6 +29,7 @@ import {
   CHAT_MESSAGE_REWRITE_KIND,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -74,6 +74,7 @@ import {
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
+import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
 import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildChatPromptCacheKey,
@@ -91,6 +92,7 @@ import type {
 } from "@/api/handlers/chat/chat-prompt";
 import { resolveChatSandboxPlan } from "@/api/handlers/chat/chat-sandbox-plan";
 import type {
+  AnsweredInterrupts,
   ChatSendRequest,
   IncomingActiveDecision,
   IncomingActiveDraft,
@@ -187,6 +189,7 @@ import {
   loadRequestedSkillsPrompt,
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
   markChatCompactionDue,
@@ -339,6 +342,7 @@ import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -413,6 +417,12 @@ import { isLocalDevOpen } from "@/api/runtime-mode";
 
 const COMPLETED_TURN_FOLLOW_UPS_FAILED = failureSink({
   event: "chat.turn.completed_follow_ups_failed",
+  expected: [],
+});
+
+/** The audit of a turn refused under the network policy was not written. */
+const NETWORK_REFUSAL_AUDIT_FAILED = failureSink({
+  event: "chat.local_run.network_refusal_audit_failed",
   expected: [],
 });
 
@@ -628,6 +638,8 @@ type ChatSendLifecycleOptions = {
   mode: ChatTurnObservation["mode"];
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
+  /** What the response says of the answers a continuation resumed with. */
+  resumedAnswers: ResumedAnswers;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   threadId: SafeId<"chatThread">;
@@ -776,6 +788,7 @@ export class ChatSendLifecycle {
   claimTurn(
     execution: ChatTurnExecution,
     owningAssistantMessage: PersistableChatMessage | undefined,
+    storedAnswers: StoredContinuationAnswers | undefined,
   ): void {
     this.claimedTurn = {
       status: "preflight",
@@ -788,6 +801,11 @@ export class ChatSendLifecycle {
       execution,
       safeDb: this.options.safeDb,
     });
+    // Accepting a continuation stored the member's answers: from here every
+    // answer to the request, a refusal included, says they are kept.
+    if (storedAnswers !== undefined) {
+      this.options.resumedAnswers.kept(storedAnswers);
+    }
   }
 
   async admitExecution({
@@ -878,17 +896,22 @@ export class ChatSendLifecycle {
     }
     // No tools have executed before handoff. Restore only this original
     // awaiting snapshot, through the same execution fence as normal settlement.
-    const restored = await persistTerminalAssistantTurn({
-      indexThread: this.options.indexThread,
-      execution: this.claimedTurn.execution,
-      outcome: { type: "awaiting-user", interaction },
-      owningAssistantMessage: this.checkpoint,
-      recordAuditEvent: this.options.recordAuditEvent,
-      safeDb: this.options.safeDb,
-      threadId: this.options.threadId,
-      userId: this.options.userId,
-      workspaceId: this.options.workspaceId,
-    });
+    const restored = await ResumedAnswers.restoreAwaitingCheckpoint(
+      this.options.resumedAnswers,
+      {
+        checkpoint: this.checkpoint,
+        interaction,
+        owner: {
+          execution: this.claimedTurn.execution,
+          indexThread: this.options.indexThread,
+          recordAuditEvent: this.options.recordAuditEvent,
+          safeDb: this.options.safeDb,
+          threadId: this.options.threadId,
+          userId: this.options.userId,
+          workspaceId: this.options.workspaceId,
+        },
+      },
+    );
     if (Result.isError(restored)) {
       observeFailure(restored.error, {
         sink: CHECKPOINT_RESTORATION_FAILED,
@@ -919,7 +942,13 @@ export class ChatSendLifecycle {
     const run = new ChatTurnRun({
       ownership: this.ownership,
       admission: this.admission,
-      checkpoint: this.checkpoint,
+      continuation:
+        this.checkpoint === undefined
+          ? undefined
+          : {
+              answers: this.options.resumedAnswers,
+              checkpoint: this.checkpoint,
+            },
       connectors,
       bound: chatTurnRunBoundOf(runsOn),
       mode: this.options.mode,
@@ -959,6 +988,7 @@ export class ChatSendLifecycle {
       owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
     });
@@ -1019,6 +1049,7 @@ export class ChatSendLifecycle {
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
       indexThread: this.options.indexThread,
@@ -1048,6 +1079,7 @@ export class ChatSendLifecycle {
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
     });
@@ -1072,6 +1104,7 @@ export class ChatSendLifecycle {
       recordAuditEvent: this.options.recordAuditEvent,
       safeDb: this.options.safeDb,
       threadId: this.options.threadId,
+      unstarted: this.options.resumedAnswers.unstarted(),
       userId: this.options.userId,
       workspaceId: this.options.workspaceId,
     });
@@ -1123,6 +1156,7 @@ export class ChatSendLifecycle {
           retryable: failureToPersist.failure.retryable,
           safeDb: this.options.safeDb,
           threadId: this.options.threadId,
+          unstarted: this.options.resumedAnswers.unstarted(),
           userId: this.options.userId,
           workspaceId: this.options.workspaceId,
         });
@@ -1526,6 +1560,8 @@ type AcceptIncomingTurnOptions = {
   organizationId: SafeId<"organization">;
   managedAIResidency: ManagedAIResidency;
   recordAuditEvent: AuditRecorder;
+  /** The interrupts a continuation answers (`validateMessage`). */
+  answeredInterrupts: AnsweredInterrupts;
   safeDb: SafeDb;
   thread: ChatThreadState;
   uploadedMessage: PersistableChatMessage;
@@ -1548,6 +1584,7 @@ const acceptIncomingTurn = async ({
   organizationId,
   managedAIResidency,
   recordAuditEvent,
+  answeredInterrupts,
   safeDb,
   thread,
   uploadedMessage,
@@ -1791,6 +1828,7 @@ const acceptIncomingTurn = async ({
     } as const;
 
     let turnExecution: ChatTurnExecution | null;
+    let storedAnswers: StoredContinuationAnswers | undefined;
     let superseded: PersistableTerminalAssistantMessage | undefined;
     if (parsedMessage.message.role === "assistant") {
       if (latestMessagePlan.persistencePlan.type !== "update") {
@@ -1804,6 +1842,7 @@ const acceptIncomingTurn = async ({
       const replayResult = await persistClaimedReplayMessage({
         ...persistenceProps,
         command,
+        answeredInterrupts,
         claim: {
           acceptedTurnId: null,
           continuationInteraction:
@@ -1831,7 +1870,8 @@ const acceptIncomingTurn = async ({
       if (Result.isError(replayResult)) {
         return Result.err(replayResult.error);
       }
-      turnExecution = replayResult.value;
+      ({ answers: storedAnswers, execution: turnExecution } =
+        replayResult.value);
       if (turnExecution !== null) {
         lifecycle.releaseSideEffects();
       }
@@ -1911,7 +1951,7 @@ const acceptIncomingTurn = async ({
       parsedMessage.message.role === "assistant"
         ? parsedMessage.message
         : undefined;
-    lifecycle.claimTurn(turnExecution, owningAssistantMessage);
+    lifecycle.claimTurn(turnExecution, owningAssistantMessage, storedAnswers);
     const supersededMessage = superseded;
     return Result.ok({
       dataScopeAfterIncomingMessage,
@@ -2467,6 +2507,7 @@ const prepareValidatedIncomingMessage = async ({
       chatReasoningEffort,
       effectiveContextMatterIds,
       initialThreadTitle,
+      answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
       turnLane,
@@ -2998,6 +3039,7 @@ export const createSendMessage = (
         mode: CHAT_TURN_BOUNDARY_MODE[body.sendMode],
         organizationId: session.activeOrganizationId,
         recordAuditEvent,
+        resumedAnswers: new ResumedAnswers({ headers: set.headers }),
         safeDb,
         scopedDb,
         threadId: body.threadId,
@@ -3076,6 +3118,7 @@ export const createSendMessage = (
           chatReasoningEffort,
           effectiveContextMatterIds,
           initialThreadTitle,
+          answeredInterrupts,
           thirdPartyBoundary,
           thread,
           turnLane,
@@ -3123,6 +3166,32 @@ export const createSendMessage = (
                     })
                   ).map((grants) => grants.map(({ origin }) => origin))
                 : Result.ok([]),
+            readNetworkPolicy: async () =>
+              await readLocalRunNetworkPolicy(
+                safeDb,
+                session.activeOrganizationId,
+              ),
+            auditNetworkRefusal: async ({ harness, network }) => {
+              const recorded = await safeDb(
+                async (tx) =>
+                  await recordAuditEvent(tx, {
+                    action: AUDIT_ACTION.LOCAL_RUN_NETWORK_POLICY_REFUSED,
+                    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+                    resourceId: session.activeOrganizationId,
+                    metadata: {
+                      harness,
+                      localRunNetworkMode: network,
+                      chatThreadId: body.threadId,
+                    },
+                  }),
+              );
+              if (recorded.isErr()) {
+                observeFailure(recorded.error, {
+                  sink: NETWORK_REFUSAL_AUDIT_FAILED,
+                  ctx: { threadId: body.threadId },
+                });
+              }
+            },
             steeredQueue: createSteeredQueue({
               organizationId: session.activeOrganizationId,
               recordAuditEvent,
@@ -3185,6 +3254,7 @@ export const createSendMessage = (
           organizationId: session.activeOrganizationId,
           recordAuditEvent,
           safeDb,
+          answeredInterrupts,
           thread,
           uploadedMessage,
           userId: user.id,
@@ -3215,7 +3285,7 @@ export const createSendMessage = (
         // from the response alone that the thread holds what it sent. A
         // stream refused before it opens (`ChatTurnFailureResponse`) gets the
         // header from here too.
-        set.headers[CHAT_TURN_ID_HEADER] = turnExecution.id;
+        set.headers[CHAT_RESPONSE_HEADER.turnId] = turnExecution.id;
 
         const skillBindingScope = yield* Result.await(
           settleInternalPreflight(

@@ -15,6 +15,7 @@ import {
   toMetadataUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import { declareFingerprintFields } from "@stll/errors";
+import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 
 import { isIngestionRecord } from "./internal-helpers";
 import {
@@ -83,13 +84,29 @@ export const normalizePlainTextInput = (
   let text = raw;
   // Every changed pass consumes an encoding or markup layer, so this terminates.
   for (;;) {
+    // Word's hyphen codes are text, read before the controls are refused.
+    // A value that is not text at run time fails typed, as decoding would.
+    const source = text;
+    const read = Result.try({
+      try: () => normalizeWordHyphens(source),
+      catch: () =>
+        new PlainTextError({
+          message: "A plain-text field held a value that is not text",
+          reason: "entity-decode-failed",
+        }),
+    });
+    if (read.isErr()) {
+      return read;
+    }
+    text = read.value;
     const controls = validatePlainTextControls(text);
     if (controls.isErr()) {
       return controls;
     }
     const encoded = text;
     const decoded = Result.try({
-      try: () => decodeHTMLStrict(encoded),
+      // An entity can spell one of Word's hyphen codes (`&#30;`).
+      try: () => normalizeWordHyphens(decodeHTMLStrict(encoded)),
       catch: () =>
         new PlainTextError({
           message: "HTML entity decoding failed for a plain-text field",

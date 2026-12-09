@@ -33,6 +33,7 @@ import {
   USER_STOP_OUTCOME,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnExecution } from "@/api/handlers/chat/chat-turn-persistence";
+import { NO_UNSTARTED_APPROVALS } from "@/api/handlers/chat/chat-turn-settlement";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import type { ChatPart, ChatTurnOutcome } from "@/api/handlers/chat/types";
@@ -422,6 +423,7 @@ describe("chat run status pings", () => {
 
     unwrap(
       await persistFailedChatTurn({
+        unstarted: NO_UNSTARTED_APPROVALS,
         code: "provider-error",
         execution,
         indexThread: async () => await Promise.resolve(),

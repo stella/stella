@@ -18,6 +18,10 @@ import {
   DECISION_REVIEW_SOURCES,
 } from "@stll/api-contract/case-law-reviews";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
+import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import {
   APPLIED_VERSION_BASES,
@@ -74,6 +78,10 @@ import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-coun
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
 import { citationEvidenceWindowsValidSql } from "@/api/lib/case-law/citation-evidence";
 import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import {
+  CITATION_HOST_REOPEN_FAILURES,
+  CITATION_HOST_REOPEN_REASONS,
+} from "@/api/lib/case-law/citation-host-reopen-consts";
 import { citationIdentifierMatchKeyPendingSql } from "@/api/lib/case-law/citation-identifier-match-key";
 import {
   CITATION_RESOLUTION_RULES,
@@ -190,6 +198,7 @@ import {
   caseLawAnalysisWriterPolicies,
   caseLawAnalysisWriterReadPolicies,
   caseLawIngestionOnlyPolicies,
+  citationHostReopenOwnerReadPolicy,
   corpusSampleReaderDecisionPolicies,
   corpusSampleReaderPolicies,
   globalCaseLawPolicies,
@@ -1161,6 +1170,11 @@ export const caseLawDecisions = p.pgTable(
     /** Version of the header/holding appeal extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
     /**
+     * Version of the derivation the stored outgoing citations came from,
+     * stamped by the write that rewrote them; null means none recorded.
+     */
+    citationExtractionVersion: p.smallint("citation_extraction_version"),
+    /**
      * Raw source HTML/JSON from the court website, stored
      * verbatim for future re-parsing without re-downloading.
      * Compressed at the application level if needed.
@@ -1675,6 +1689,7 @@ const {
   sharedTextRuleEpoch: _sharedTextRuleEpoch,
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
+  citationExtractionVersion: _citationExtractionVersion,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 
@@ -2355,6 +2370,12 @@ export const caseLawHeldDecisionAttachments = p.pgTable(
       .index("case_law_held_decision_attachments_host_idx")
       .on(t.hostDecisionId)
       .where(isNotNull(t.hostDecisionId)),
+    // The redistribution mirror's sweep for a withheld source that still
+    // declares identifiers on a host; built online.
+    p
+      .index("case_law_held_decision_attachments_declaring_idx")
+      .on(t.sourceId, t.sourceDocumentId)
+      .where(sql`${t.declaredIdentifiers} <> '[]'::jsonb`),
     p.check(
       "case_law_held_decision_attachments_basis_values",
       sql`${t.matchBasis} IN (${sql.join(
@@ -3017,6 +3038,7 @@ export const caseLawReconciliationItems = p.pgTable(
       sql`${t.status} <> ${RECONCILIATION_ITEM_STATUS.PARKED} OR ${t.nextAttemptAt} IS NOT NULL`,
     ),
     ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -3603,6 +3625,69 @@ export const caseLawCitationArrivals = p.pgTable(
   (t) => [
     p.index("case_law_citation_arrivals_decision_idx").on(t.decisionId),
     ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/**
+ * Decisions whose resolved citations are still being decided again, past the
+ * one page the write that changed the decision settled itself. The drain
+ * walks each host's citations from `cursorCitationId` in pages and deletes
+ * the row with the last one. While a host is listed, readers see none of the
+ * citations resolved to it (`citedHostNotQueuedSql`), so a citation never
+ * shows a link the decision no longer supports.
+ */
+export const caseLawCitationHostReopens = p.pgTable(
+  "case_law_citation_host_reopens",
+  {
+    id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id").notNull(),
+    reason: p.text("reason", { enum: CITATION_HOST_REOPEN_REASONS }).notNull(),
+    /** The last citation decided again; the drain continues after it. */
+    cursorCitationId:
+      safeUuid<"caseLawCitation">("cursor_citation_id").notNull(),
+    attempts: p.integer("attempts").default(0).notNull(),
+    lastFailure: p.text("last_failure", {
+      enum: CITATION_HOST_REOPEN_FAILURES,
+    }),
+    nextAttemptAt: timestamptz("next_attempt_at").defaultNow().notNull(),
+    /** When the drain last took a page; hosts rotate by it. */
+    lastSteppedAt: timestamptz("last_stepped_at"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        columns: [t.hostDecisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_citation_host_reopens_host_decision_id_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .uniqueIndex("case_law_citation_host_reopens_host_uidx")
+      .on(t.hostDecisionId),
+    p
+      .index("case_law_citation_host_reopens_due_idx")
+      .on(t.nextAttemptAt, t.lastSteppedAt),
+    p.check(
+      "case_law_citation_host_reopens_reason_values",
+      sql`${t.reason} IN (${sql.join(
+        CITATION_HOST_REOPEN_REASONS.map((reason) => sql`${reason}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_host_reopens_failure_values",
+      sql`${t.lastFailure} IS NULL OR ${t.lastFailure} IN (${sql.join(
+        CITATION_HOST_REOPEN_FAILURES.map((failure) => sql`${failure}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_host_reopens_attempts_nonnegative",
+      sql`${t.attempts} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+    citationHostReopenOwnerReadPolicy(),
   ],
 );
 
@@ -5185,6 +5270,10 @@ export const caseLawResearchAnswers = p.pgTable(
 // Case Law — Search index (global, no tenant column)
 // ---------------------------------------------------------------------------
 
+const COURT_WEIGHT_INSTANCE_SQL_VALUES = Object.values(DECISION_INSTANCE).map(
+  (instance) => sql.raw(`'${instance}'`),
+);
+
 export const caseLawCourtWeights = p.pgTable(
   "case_law_court_weights",
   {
@@ -5195,15 +5284,24 @@ export const caseLawCourtWeights = p.pgTable(
       .primaryKey(),
     country: p.varchar({ length: 3 }).notNull(),
     courtPattern: p.varchar("court_pattern", { length: 512 }).notNull(),
+    // The decision instance the row ranks; NULL ranks a matching court at
+    // any instance, stated or not.
+    instance: p.varchar({ length: 16 }).$type<DecisionInstance>(),
     tier: p.integer().notNull(),
     tierLabel: p.varchar("tier_label", { length: 64 }).notNull(),
     weight: p.doublePrecision().notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
+    // One row per pattern and instance, NULL (any instance) counted as one.
     p
-      .uniqueIndex("case_law_court_weights_country_pattern_idx")
-      .on(t.country, t.courtPattern),
+      .unique("case_law_court_weights_country_pattern_instance_key")
+      .on(t.country, t.courtPattern, t.instance)
+      .nullsNotDistinct(),
+    p.check(
+      "case_law_court_weights_instance_check",
+      sql`${t.instance} IS NULL OR ${t.instance} IN (${sql.join(COURT_WEIGHT_INSTANCE_SQL_VALUES, sql`, `)})`,
+    ),
     p.index("case_law_court_weights_country_idx").on(t.country),
     ...globalCaseLawPolicies(),
     ...caseLawAnalysisReaderPolicies(),
@@ -5588,6 +5686,7 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
       AND (${t.retryState} = ${sql.raw(`'${EVIDENCE_RETRY_STATE.HELD}'`)}) = (${t.retryHoldReason} IS NOT NULL)`,
     ),
     ...caseLawIngestionOnlyPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -5662,6 +5761,7 @@ export const caseLawIngestionFailures = p.pgTable(
       .on(t.sourceId, t.recordIdentity)
       .where(isNotNull(t.recordIdentity)),
     ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 

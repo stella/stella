@@ -227,15 +227,17 @@ for (const definition of [searchTool, noDefaultsTool, saveMatterTool]) {
         ),
       };
       const interrupt = client.getInterrupts().at(0);
-      if (interrupt?.kind !== "generic") {
+      // The browser has no definition of a dynamically registered server
+      // tool, so its payloadless approval binds as a server tool approval.
+      if (interrupt?.kind !== "server-tool-approval") {
         panic(
-          "The dynamically registered server tool must expose a native interrupt",
+          "The dynamically registered server tool must expose a server tool approval",
         );
       }
       const interruptedRunId =
         client.getResumeState()?.runId ?? panic("Missing interrupted run");
       expect(executions).toHaveLength(0);
-      interrupt.resolveInterrupt({ approved });
+      interrupt.resolveInterrupt(approved);
       const request = await submitted.promise;
       const incomingCall = request.message.parts.find(
         (part) =>

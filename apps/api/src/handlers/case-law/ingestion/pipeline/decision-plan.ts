@@ -35,15 +35,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import {
-  type ProceduralKeys,
-  proceduralKeysFromMetadata,
-} from "@/api/handlers/case-law/citation-kind";
-import {
-  bareCitationKey,
   decisionIdentifiersFromMetadata,
   extractDecisionCitations,
-  isSelfCitation,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type {
@@ -57,6 +52,7 @@ import {
 import {
   annotationOnlyCitationPlan,
   planDecisionCitations,
+  withoutSelfCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   caseLawCanonicalPayload,
@@ -708,6 +704,43 @@ const preparedCitationMetadata = (
 };
 
 /**
+ * The citations a document makes, read out of its sections the way its
+ * country cites, with its AST where it has a usable one. The one owner of
+ * the extraction step: a write reads an observation's document through it,
+ * and a stored re-derivation the row's stored document.
+ */
+export const readDocumentCitations = ({
+  citationScopes,
+  country,
+  documentAst,
+  language,
+  sections,
+}: Pick<IngestionResult, "citationScopes" | "country" | "language"> & {
+  documentAst: IngestionResult["documentAst"] | null;
+  sections: ReturnType<typeof decisionSections>;
+}): Result<DecisionCitationExtraction, DecisionCitationRejection> => {
+  if (citationScopes && !hasPreparedUsableAst(documentAst)) {
+    return Result.err(
+      new CitationScopesRejectedError({
+        message: "Citation scopes require a document AST",
+        defect: "invalid-envelope",
+        opinionId: "",
+      }),
+    );
+  }
+  return extractDecisionCitations({
+    country,
+    language,
+    sections: sections.map(({ index, text }) => ({
+      index,
+      text,
+    })),
+    documentAst: hasPreparedUsableAst(documentAst) ? documentAst : undefined,
+    citationScopes,
+  });
+};
+
+/**
  * The result as a write stores it: its citations read out of its document,
  * that document annotated with them, and its metadata in plain text with
  * the scope envelope of that document. The one owner of this step: replay
@@ -727,26 +760,12 @@ const prepareDecisionResult = ({
   },
   DecisionCitationRejection | PlainTextError
 > => {
-  if (result.citationScopes && !hasPreparedUsableAst(result.documentAst)) {
-    return Result.err(
-      new CitationScopesRejectedError({
-        message: "Citation scopes require a document AST",
-        defect: "invalid-envelope",
-        opinionId: "",
-      }),
-    );
-  }
   const sections = decisionSections(result);
-  const extraction = extractDecisionCitations({
+  const extraction = readDocumentCitations({
     country: result.country,
     language: result.language,
-    sections: sections.map(({ index, text }) => ({
-      index,
-      text,
-    })),
-    documentAst: hasPreparedUsableAst(result.documentAst)
-      ? result.documentAst
-      : undefined,
+    sections,
+    documentAst: result.documentAst,
     citationScopes: result.citationScopes,
   });
   if (Result.isError(extraction)) {
@@ -814,8 +833,9 @@ export const planDecisionProjection = ({
     result,
     caseNumberType,
   );
-  const citations = extractedCitations.filter(
-    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
+  const citations = withoutSelfCitations(
+    extractedCitations,
+    decisionIdentifiers,
   );
   onCitations?.(citations);
 
@@ -888,18 +908,6 @@ export const plannedIdentifiers = (
     })),
   };
 };
-
-/**
- * The publisher's own statement of the case's procedural history, where it
- * supplies one, as the keys citation classification consults before any
- * heuristic. The writer and a replay's reading derive them here alike.
- */
-export const decisionProceduralKeys = (
-  metadata: Record<string, unknown> | null | undefined,
-): ProceduralKeys =>
-  proceduralKeysFromMetadata(metadata, (caseNumber) =>
-    bareCitationKey(caseNumber),
-  );
 
 /**
  * What a write derives from its projection besides the decision's own row:

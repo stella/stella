@@ -18,6 +18,7 @@ import {
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import type { DecisionDocumentRole } from "@stll/api-contract/decision-document-role";
+import type { DecisionInstance } from "@stll/api-contract/decision-instance";
 import { withExceptionScope } from "@stll/errors/exception-scope-context";
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 import type {
@@ -28,6 +29,7 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
+import { normalizeWordHyphensInDecision } from "@stll/legal-ast/word-hyphens";
 import type {
   DocumentStage,
   DocumentStageObserver,
@@ -275,6 +277,11 @@ export type RawIngestionResult = {
   decisionType?: string | undefined;
   /** Declared publisher enum only; omission means unknown, never ruling. */
   documentRole?: DecisionDocumentRole | undefined;
+  /**
+   * The instance the publisher states the decision was given at, mapped from
+   * its own code list. Omission means unstated, never first instance.
+   */
+  instance?: DecisionInstance | undefined;
   fulltext?: string | undefined;
   sourceUrl?: string | undefined;
   documentUrl?: string | undefined;
@@ -543,6 +550,16 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     }
     const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
     const identifiers = raw.identifiers;
+    // Word's hyphen codes are text in every reader's output: a result that
+    // holds them crosses the boundary as it reads, keeping the evidence its
+    // codes left. Any other control still refuses the decision.
+    const decision = normalizeWordHyphensInDecision(raw);
+    if (decision !== raw) {
+      return toPlainTextIngestionResult<T>(
+        { ...decision, sharedTextRuleEvidence },
+        metadataUrlSchema,
+      );
+    }
     yield* validatePlainTextControls(raw.fulltext);
     if ("blocks" in raw.documentAst) {
       for (const block of raw.documentAst.blocks) {

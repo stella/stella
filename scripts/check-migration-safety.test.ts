@@ -9,9 +9,9 @@ import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
 import {
   checkMigrationSources,
-  parseMigrationStatements,
   reviewedMigrationStatements,
 } from "./check-migration-safety";
+import { parseMigrationStatements } from "./migration-statements";
 
 type CheckerResult = {
   exitCode: number | null;

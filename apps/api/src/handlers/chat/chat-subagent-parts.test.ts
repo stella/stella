@@ -6,10 +6,8 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { browserControlRetainedResultSchema } from "@stll/api-contract/browser-control";
-import {
-  CHAT_TOOL_EXECUTOR_METADATA_KEY,
-  isUnsupportedChatPart,
-} from "@stll/api-contract/chat";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { isUnsupportedChatPart } from "@stll/api-contract/chat-unsupported-part";
 
 import {
   decodeStoredChatContent,

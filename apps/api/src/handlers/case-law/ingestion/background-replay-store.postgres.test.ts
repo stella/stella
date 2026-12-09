@@ -39,6 +39,7 @@ import {
   caseLawReplaySourceProgress,
   caseLawSources,
   databaseBackfillStates,
+  REPLAY_KEPT_OBSERVATION_REASON,
   systemAuditRuns,
 } from "@/api/db/schema";
 import {
@@ -53,6 +54,7 @@ import { createBackgroundReplayRunner } from "@/api/handlers/case-law/ingestion/
 import {
   buildReplayRetirementQuery,
   createBackgroundReplayStore,
+  readSharedRuleReplayProgress,
 } from "@/api/handlers/case-law/ingestion/background-replay-store";
 import { encodeIngestionFailureEvidence } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
 import {
@@ -810,6 +812,187 @@ if (!databaseUrl || !enabled) {
       }
     });
 
+    test("a spent daily budget is not reopened by a row its kept-observation receipt ends", async () => {
+      const fixed = await fixture(1);
+      const { store } = fixed;
+      // The generation the scheduler probes for this adapter.
+      const source = {
+        ...fixed.source,
+        currentParserVersion: PARSER_VERSIONS[fixed.source.adapterKey],
+      };
+      const day = "2026-10-01";
+      const reserved = await store.reserveBatch(source, day, verdict());
+      if (reserved.type !== "reserved") {
+        throw new TypeError("Expected the budget's one claim");
+      }
+      // The write kept the observation over the decision: its parser
+      // provenance stays behind, so only the receipt ends the row.
+      expect(
+        await store.completeBatch(reserved.batch, {
+          ...applied(reserved.batch),
+          report: {
+            ...applied(reserved.batch).report,
+            keptObservation: true,
+          },
+        }),
+      ).toBe("applied");
+      expect(
+        await db
+          .select({
+            outcome: caseLawReplayBlocked.outcome,
+            reason: caseLawReplayBlocked.reason,
+          })
+          .from(caseLawReplayBlocked)
+          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+      ).toEqual([
+        { outcome: "rejected", reason: REPLAY_KEPT_OBSERVATION_REASON },
+      ]);
+      expect(
+        (
+          await db
+            .select({ parserVersion: caseLawDecisions.parserVersion })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, reserved.batch.decisionId))
+        ).at(0)?.parserVersion,
+      ).toBe(1);
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: source.adapterKey })
+        .where(eq(caseLawSources.id, source.id));
+      try {
+        const exhausted: string[] = [];
+        const scheduler = createBackgroundReplayStore({
+          db,
+          now: () => Date.UTC(2026, 9, 1),
+          enrolment: {
+            ...OFF_REPLAY_ENROLMENT_FIXTURE,
+            [source.adapterKey]: {
+              mode: "enrolled",
+              dailyBudget: 1,
+              reviewedDryRun: "fixture",
+            },
+          },
+          onBudgetExhausted: (candidate) => {
+            exhausted.push(candidate.id);
+          },
+        });
+        // The source still lags (two rows behind), but its one row today is
+        // done: the allowance probe counts it no recoverable work.
+        expect(await scheduler.chooseSource()).toBeNull();
+        expect(exhausted).toEqual([source.id]);
+      } finally {
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: `store-${source.id}` })
+          .where(eq(caseLawSources.id, source.id));
+      }
+    });
+
+    test("a spent daily budget is not reopened by a row held today", async () => {
+      const fixed = await fixture(1);
+      const { store } = fixed;
+      const source = {
+        ...fixed.source,
+        currentParserVersion: PARSER_VERSIONS[fixed.source.adapterKey],
+      };
+      const reserved = await store.reserveBatch(
+        source,
+        "2026-10-01",
+        verdict(),
+      );
+      if (reserved.type !== "reserved") {
+        throw new TypeError("Expected the budget's one claim");
+      }
+      expect(
+        await store.completeBatch(reserved.batch, {
+          ...applied(reserved.batch),
+          report: {
+            ...applied(reserved.batch).report,
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+          },
+        }),
+      ).toBe("blocked");
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: source.adapterKey })
+        .where(eq(caseLawSources.id, source.id));
+      try {
+        const exhausted: string[] = [];
+        const scheduler = createBackgroundReplayStore({
+          db,
+          now: () => Date.UTC(2026, 9, 1),
+          enrolment: {
+            ...OFF_REPLAY_ENROLMENT_FIXTURE,
+            [source.adapterKey]: {
+              mode: "enrolled",
+              dailyBudget: 1,
+              reviewedDryRun: "fixture",
+            },
+          },
+          onBudgetExhausted: (candidate) => {
+            exhausted.push(candidate.id);
+          },
+        });
+        // Two rows still lag past the held one, and today's budget is spent:
+        // the held row's one readmission waits for the sweep, not this tick.
+        expect(await scheduler.chooseSource()).toBeNull();
+        expect(exhausted).toEqual([source.id]);
+      } finally {
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: `store-${source.id}` })
+          .where(eq(caseLawSources.id, source.id));
+      }
+    });
+
+    test("replay progress counts a kept observation on its own, never as a refusal", async () => {
+      const { source, ids } = await fixture(1);
+      const targetParserVersion = PARSER_VERSIONS[source.adapterKey];
+      const keys = await db
+        .select({
+          id: caseLawDecisions.id,
+          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, [ids[0], ids[1]]));
+      const keyOf = (id: SafeId<"caseLawDecision">) =>
+        keys.find((key) => key.id === id)?.sourceRawS3Key ??
+        panic("Expected the fixture's raw key");
+      const receipt = {
+        sourceId: source.id,
+        parserVersionFrom: 1,
+        parserVersionTo: targetParserVersion,
+        outcome: "rejected",
+      } as const;
+      await db.insert(caseLawReplayBlocked).values([
+        {
+          ...receipt,
+          decisionId: ids[0],
+          sourceRawS3Key: keyOf(ids[0]),
+          reason: REPLAY_KEPT_OBSERVATION_REASON,
+          detail: "kept observation",
+        },
+        {
+          ...receipt,
+          decisionId: ids[1],
+          sourceRawS3Key: keyOf(ids[1]),
+          reason: "missing-payload",
+          detail: "missing-payload",
+        },
+      ]);
+      const progress = await db.transaction(
+        async (tx) =>
+          await readSharedRuleReplayProgress(tx, {
+            sourceId: source.id,
+            sourceKey: source.adapterKey,
+          }),
+      );
+      expect({
+        blocked: progress.blocked,
+        keptObservation: progress.keptObservation,
+      }).toEqual({ blocked: "1", keptObservation: "1" });
+    });
+
     test("a configured rule target schedules and dispatches its retained refusal", async () => {
       const { source } = await fixture(1);
       const utcDay = "2026-10-01";
@@ -1410,6 +1593,7 @@ if (!databaseUrl || !enabled) {
                 throw new TypeError("Missing heavy-slot backend identity");
               }
               let reads = 0;
+              let reparses = 0;
               let fenceChecks = 0;
               const cleanupState = { killed: false };
               try {
@@ -1421,17 +1605,27 @@ if (!databaseUrl || !enabled) {
                   getLease: () => lease,
                   store,
                   log: () => {},
-                  adapterFor: () => adapter,
+                  // The session is lost after the preview, as the write
+                  // parses the bytes the preview read.
+                  adapterFor: () => ({
+                    ...adapter,
+                    reparseStoredRaw: async (
+                      stored: Parameters<typeof adapter.reparseStoredRaw>[0],
+                    ) => {
+                      reparses += 1;
+                      if (reparses === 2) {
+                        const terminated = await admin<
+                          { terminated: boolean }[]
+                        >`SELECT pg_terminate_backend(${pid}, 5000) AS terminated`;
+                        expect(terminated.at(0)?.terminated).toBe(true);
+                        cleanupState.killed = true;
+                        await expectAcquisition(rivalSlot, true);
+                      }
+                      return adapter.reparseStoredRaw(stored);
+                    },
+                  }),
                   readStoredRaw: async () => {
                     reads += 1;
-                    if (reads === 2) {
-                      const terminated = await admin<
-                        { terminated: boolean }[]
-                      >`SELECT pg_terminate_backend(${pid}, 5000) AS terminated`;
-                      expect(terminated.at(0)?.terminated).toBe(true);
-                      cleanupState.killed = true;
-                      await expectAcquisition(rivalSlot, true);
-                    }
                     return raw;
                   },
                   assertSlot: async () => {
@@ -1449,7 +1643,9 @@ if (!databaseUrl || !enabled) {
                 const replayed = await runner.replay(reserved.batch, {
                   apply: true,
                 });
-                expect(reads).toBe(2);
+                // The preview and its write read the object once.
+                expect(reads).toBe(1);
+                expect(reparses).toBe(2);
                 expect(cleanupState.killed).toBe(true);
                 expect(fenceChecks).toBeGreaterThan(0);
                 expect(replayed.outcomes.applied).toBe(0);
@@ -2293,6 +2489,61 @@ if (!databaseUrl || !enabled) {
           (await store.reserveBatch(source, "2026-10-01", verdict())).type,
         ).toBe("empty");
       }
+    });
+
+    test("a row whose citations or reviews were derived again completes as applied, with a changed receipt", async () => {
+      const { source, store } = await fixture(1);
+      const reserved = await store.reserveBatch(
+        source,
+        "2026-10-01",
+        verdict(),
+      );
+      if (reserved.type !== "reserved") {
+        throw new TypeError("Expected a rederived reservation");
+      }
+      // The canonical writer's complete proof, as for any successful parse.
+      await persistParsedFixture(reserved.batch);
+      const completion = {
+        ...applied(reserved.batch),
+        report: {
+          ...applied(reserved.batch).report,
+          outcome: REPLAY_ROW_OUTCOME.REDERIVED,
+        } satisfies ReplayRowReport,
+      };
+      expect(await store.completeBatch(reserved.batch, completion)).toBe(
+        "applied",
+      );
+      // Completed again, it reads the stored receipt and says the same.
+      expect(await store.completeBatch(reserved.batch, completion)).toBe(
+        "applied",
+      );
+      expect(
+        (
+          await db
+            .select()
+            .from(caseLawReplayBatches)
+            .where(eq(caseLawReplayBatches.id, reserved.batch.id))
+        ).at(0),
+      ).toMatchObject({
+        status: "completed",
+        outcome: REPLAY_ROW_OUTCOME.APPLIED,
+        applied: 1,
+        blocked: 0,
+      });
+      expect(
+        await db
+          .select()
+          .from(caseLawReplayBlocked)
+          .where(
+            eq(caseLawReplayBlocked.decisionId, reserved.batch.decisionId),
+          ),
+      ).toMatchObject([
+        {
+          decisionId: reserved.batch.decisionId,
+          outcome: "changed",
+          reason: null,
+        },
+      ]);
     });
 
     test("rejected completion is idempotent and removes only the current blocked generation from selection", async () => {

@@ -298,6 +298,86 @@ test("a root helper in another module and segment-built app paths reach another 
   });
 });
 
+test("a helper that runs a process in another app reaches that app", () => {
+  withRepository((root, write) => {
+    const helpers = {
+      "bun-spawn":
+        'import path from "node:path"; export const run = () => Bun.spawn([process.execPath, "fixture.tsx"], { cwd: path.resolve(import.meta.dir, "../../../../web") });',
+      "child-process":
+        'import { spawnSync } from "node:child_process"; export const run = () => spawnSync(process.execPath, ["fixture.ts"], { cwd: "apps/web" });',
+      shell:
+        'import { $ } from "bun"; export const run = () => $`bun fixture.ts`.cwd("apps/web");',
+    };
+    for (const [name, source] of Object.entries(helpers)) {
+      write(`apps/api/src/tests/helpers/${name}.ts`, source);
+      write(
+        `apps/api/src/${name}.test.ts`,
+        `import { run } from "./tests/helpers/${name}"; run();`,
+      );
+    }
+    write(
+      "apps/api/src/tests/helpers/mobile-spawn.ts",
+      'import path from "node:path"; export const run = () => Bun.spawn([process.execPath, "fixture.ts"], { cwd: path.resolve(import.meta.dir, "../../../../mobile") });',
+    );
+    write(
+      "apps/api/src/mobile-spawn.test.ts",
+      'import { run } from "./tests/helpers/mobile-spawn"; run();',
+    );
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/x.tsx"] }).files,
+    ).toEqual([
+      "src/bun-spawn.test.ts",
+      "src/child-process.test.ts",
+      "src/shell.test.ts",
+    ]);
+    // A declared input under the app is reached through the process too, so
+    // it selects instead of widening.
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/mobile/**"],
+          },
+        },
+      }),
+    );
+    write("apps/mobile/fixture.ts", "export const fixture = true;");
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/mobile/fixture.ts"] }),
+    ).toMatchObject({ mode: "selected", files: ["src/mobile-spawn.test.ts"] });
+  });
+});
+
+test("a root path built by a caller and handed to a reader it imports reaches another app", () => {
+  withRepository((root, write) => {
+    write(
+      "apps/api/src/read-text.ts",
+      'import { readFileSync } from "node:fs"; export const readText = (target: string) => readFileSync(target, "utf-8");',
+    );
+    write(
+      "apps/api/src/root-caller.ts",
+      'import path from "node:path"; import { readText } from "./read-text"; export const text = () => readText(path.join(process.cwd(), "x.tsx"));',
+    );
+    write("apps/api/src/root-caller.test.ts", 'import "./root-caller";');
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/x.tsx"] }).files,
+    ).toEqual(["src/root-caller.test.ts"]);
+  });
+});
+
+test("an import of another app that cannot be resolved reaches every app", () => {
+  withRepository((root, write) => {
+    write(
+      "apps/api/src/web-import.test.ts",
+      'import { missing } from "../../web/missing"; export const value = missing;',
+    );
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/x.tsx"] }).files,
+    ).toEqual(["src/web-import.test.ts"]);
+  });
+});
+
 test("a quoted app directory reaches that app", () => {
   withRepository((root, write) => {
     write(
@@ -708,7 +788,11 @@ test("a real web change selects only tests with a web-reaching reader", () => {
     expect(
       [...graph.closure(testPath)].some((file) => {
         const reach = graph.reaches.get(file);
-        return reach === "all" || reach?.has("web") === true;
+        return (
+          graph.failed.has(file) ||
+          reach === "all" ||
+          reach?.has("web") === true
+        );
       }),
       testPath,
     ).toBe(true);
@@ -785,7 +869,7 @@ test("workspace fallback honors conditional export declaration order", () => {
   });
 });
 
-test("every declared external API test input widens a readable graph", () => {
+test("every declared external API test input widens a readable graph that reaches none of its files", () => {
   const repositoryRoot = path.resolve(import.meta.dir, "..");
   const turbo = v.parse(
     v.object({
@@ -829,6 +913,69 @@ test("every declared external API test input widens a readable graph", () => {
         ).toBe("all");
       }
     }
+  });
+});
+
+test("a declared input under another app selects the tests that reach the change and widens when none does", () => {
+  withRepository((root, write) => {
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/**"],
+          },
+        },
+      }),
+    );
+    write("apps/web/reader.tsx", "export const reader = true;");
+    write("apps/web/unused.tsx", "export const unused = true;");
+    write(
+      "apps/api/src/web-response.test.ts",
+      'import { reader } from "../../web/reader"; export const ok = reader;',
+    );
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/reader.tsx"] }),
+    ).toEqual({
+      mode: "selected",
+      files: ["src/web-response.test.ts"],
+      shards: 1,
+    });
+    // No test imports it and nothing reads the app's files.
+    for (const changed of [
+      ["apps/web/unused.tsx"],
+      ["apps/web/reader.tsx", "apps/web/unused.tsx"],
+    ]) {
+      expect(selectApiTestImpact({ root, changed }).mode, String(changed)).toBe(
+        "all",
+      );
+    }
+    // A test that reads the app's files reaches every one of them.
+    write(
+      "apps/api/src/web-files.ts",
+      'import { readFileSync } from "node:fs"; export const data = readFileSync("apps/web/unused.tsx");',
+    );
+    write("apps/api/src/web-files.test.ts", 'import "./web-files";');
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/unused.tsx"] }).files,
+    ).toEqual(["src/web-files.test.ts"]);
+    // A parse failure in a reached app module still widens.
+    write("apps/web/reader.tsx", "export const = ;");
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/reader.tsx"] }).mode,
+    ).toBe("all");
+    // An input that names no single app stays a root input.
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": { inputs: ["$TURBO_ROOT$/apps/**/*.tsx"] },
+        },
+      }),
+    );
+    expect(
+      selectApiTestImpact({ root, changed: ["apps/web/reader.tsx"] }).mode,
+    ).toBe("all");
   });
 });
 

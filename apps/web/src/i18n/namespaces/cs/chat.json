@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "Programovací agent ve vašem počítači vyčerpal svůj limit využití. Znovu to můžete zkusit po {time}.",
       "errorLost": "Váš počítač tuto odpověď převzal a pak přestal reagovat. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
       "errorNeedsLogin": "Programovací agent ve vašem počítači vyžaduje nové přihlášení. Přihlaste se přes stella desktop a zkuste to znovu.",
+      "errorNetworkPolicyUnavailable": "Vaše organizace omezuje, kam se programovací agent smí na internetu připojit, a agent ve vašem počítači toto omezení dodržet neumí, takže se nespustil. Aktualizujte Claude Code na Macu a zvolte ho pro tento chat, nebo se na omezení zeptejte správce, a pošlete to znovu.",
       "errorNotReached": "Váš počítač tuto odpověď nepřevzal. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
       "errorRelinked": "stella desktop byl ve vašem počítači znovu propojen, takže se tato odpověď zastavila. Odešlete ji znovu.",
       "errorRestoring": "Váš počítač ještě vrací změny souborů. Odešlete to znovu za chvíli.",
@@ -1089,6 +1090,7 @@
         "runBudgetReached": "Neuloženo: tento běh už uložil tolik, kolik jeden běh smí"
       },
       "lookupCount": "{count, plural, one {# dotaz} few {# dotazy} many {# dotazu} other {# dotazů}}",
+      "notStarted": "Tento krok neproběhl.",
       "output": "Výstup",
       "patternInPath": "{pattern} v {path}",
       "proposedPlan": "Návrh plánu",

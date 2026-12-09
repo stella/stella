@@ -4,6 +4,7 @@ import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import {
   CHAT_THREAD_ORIGIN,
   CHAT_THREAD_PIN_STATE,
@@ -11,8 +12,7 @@ import {
   type ChatThreadOrigin,
   type ChatThreadPinState,
   type ChatThreadReadState,
-} from "@stll/api-contract/chat";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
+} from "@stll/api-contract/chat-thread-state";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 
@@ -55,6 +55,7 @@ import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-pr
 import {
   paginationCursorSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
@@ -162,9 +163,7 @@ const config = {
   },
   query: v.object({
     cursor: v.optional(paginationCursorSchema()),
-    search: v.optional(
-      v.pipe(v.string(), v.maxLength(LIMITS.searchQueryMaxLength)),
-    ),
+    search: v.optional(searchQueryParamSchema),
     workspaceId: v.optional(resourceIdSchema("workspace")),
     pinState: v.optional(v.picklist(Object.values(CHAT_THREAD_PIN_STATE))),
     limit: v.optional(

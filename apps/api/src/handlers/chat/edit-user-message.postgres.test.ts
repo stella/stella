@@ -3,10 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import {
-  CHAT_MESSAGE_EDIT_ERROR_CODE,
-  CHAT_TURN_INTENT,
-} from "@stll/api-contract";
+import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";

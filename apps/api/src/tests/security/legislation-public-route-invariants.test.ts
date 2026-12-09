@@ -23,9 +23,9 @@ const PUBLIC_LEGISLATION_ROUTES = [
   "GET /law/statutes/by-eli",
   "GET /law/statutes/by-slug/:slug",
   "GET /law/statutes/facets",
-  "GET /law/statutes/search",
   "GET /law/statutes/shelf",
   "POST /law/statutes/resolve",
+  "POST /law/statutes/search",
 ] as const;
 
 /** The safe factory's handler a definition carries, when a factory built it. */

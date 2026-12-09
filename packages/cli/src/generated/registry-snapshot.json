@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26936,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -4463,7 +4463,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -4835,7 +4835,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -9419,7 +9419,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4154,
+          "maxLength": 512,
           "description": "Opaque cursor from the previous page"
         },
         "limit": {

@@ -15,10 +15,7 @@ import { useTranslations } from "use-intl";
 
 import { isThirdPartyBoundaryRefusalError } from "@stll/anonymize-chat";
 import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
-import {
-  isChatPastedTextPart,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
+import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import { unansweredLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
@@ -51,6 +48,7 @@ import {
 } from "@stll/api-contract/chat-tool-activity";
 import type { ProcessSummaryPiece } from "@stll/api-contract/chat-tool-activity";
 import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
+import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { Temporal } from "@stll/time";
@@ -220,6 +218,7 @@ import {
   ToolApprovalCard,
 } from "@/components/chat/tool-approval-card";
 import {
+  TOOL_FAILURE_TREATMENT,
   ToolCallCard,
   toolFailureLabelKey,
 } from "@/components/chat/tool-call-card";
@@ -3233,6 +3232,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     workspaceId,
   } = props;
   const label = useTranslations()("knowledge.playbooks.openInPane");
+  const [runDisclosures, setRunDisclosures] = useState<RunDisclosures>(
+    () => new Map(),
+  );
   const questionPause = useLocalRunQuestionPause(isAwaitingUser, message);
   const restorationPairs = collectAnonRestorations(message);
   const firstThinkingPartIndex = getFirstThinkingPartIndex(message.parts);
@@ -3477,9 +3479,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
           isLatestAssistantMessage &&
           group.startIndex + group.items.length === renderEntries.length;
         const lastVisibleEntry = visibleEntries.at(-1);
+        const disclosureIds = runDisclosureIds(group, intentEntry);
         return (
           <AssistantProcessGroup
-            defaultOpen={shouldShowToolCalls}
             intent={
               intentEntry?.type === "standard" &&
               intentEntry.part.type === "text" &&
@@ -3492,8 +3494,21 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
               ) : null
             }
             isLive={isLiveGroup}
+            isOpen={
+              chosenRunDisclosure(runDisclosures, disclosureIds) ??
+              shouldShowToolCalls
+            }
+            onOpenChange={(open) => {
+              setRunDisclosures((chosen) =>
+                withRunDisclosure(chosen, disclosureIds, open),
+              );
+            }}
             turnStatus={turnStatus}
-            key={`${message.id}-process-${group.startIndex}`}
+            // Keyed by its place (`runDisclosureIds`), so a run its intent
+            // joins keeps its state.
+            key={`${message.id}-process-${String(
+              disclosureIds.find((id) => id.startsWith("at:")),
+            )}`}
             liveStep={
               isLiveGroup && lastVisibleEntry
                 ? getProcessStepTitle(lastVisibleEntry)
@@ -3574,14 +3589,68 @@ const renderRunStep = ({
   );
 };
 
+/**
+ * The member's open or closed choice for runs of steps, by the ids of the
+ * calls each run held when they chose, and by the run's place. A run's place
+ * moves when the parts around it change (a stored answer replacing the
+ * streamed one draws a step as a card of its own); its calls stay, so they
+ * decide first. The place decides for a run with no call its choice was kept
+ * under: one that was reasoning alone when the member chose, until its first
+ * call streams in.
+ */
+type RunDisclosures = ReadonlyMap<string, boolean>;
+
+/** The ids a run's disclosure is read and kept under, its calls first. A
+ *  run holds plain parts only (`isProcessRenderEntry`). A tool result is not
+ *  one: it can sit in another run than its call. The places are where the
+ *  runs it is made of began, the first one first: a text becomes the
+ *  narrated intent only once a call follows it, and then joins the run
+ *  before it and the run after it, each keeping the place it had. */
+const runDisclosureIds = (
+  group: Extract<
+    ReturnType<typeof toAssistantPartRenderGroups>[number],
+    { kind: "process" }
+  >,
+  intent: AssistantPartRenderEntry | undefined,
+): readonly string[] => {
+  const places = group.items.flatMap((entry, index) =>
+    entry !== intent && (index === 0 || group.items[index - 1] === intent)
+      ? [`at:${String(group.startIndex + index)}`]
+      : [],
+  );
+  return [
+    ...group.items.flatMap((entry) =>
+      entry.type === "standard" && entry.part.type === "tool-call"
+        ? [`call:${entry.part.id}`]
+        : [],
+    ),
+    ...(places.length > 0 ? places : [`at:${String(group.startIndex)}`]),
+  ];
+};
+
+const chosenRunDisclosure = (
+  chosen: RunDisclosures,
+  ids: readonly string[],
+): boolean | undefined =>
+  ids.map((id) => chosen.get(id)).find((open) => open !== undefined);
+
+const withRunDisclosure = (
+  chosen: RunDisclosures,
+  ids: readonly string[],
+  open: boolean,
+): RunDisclosures =>
+  new Map([...chosen, ...ids.map((id) => [id, open] as const)]);
+
 type AssistantProcessGroupProps = {
   children: ReactNode;
-  /** Open the step list initially on development surfaces. */
-  defaultOpen: boolean;
   /** The plan the model wrote for this run, read above its line. */
   intent: ReactNode;
   /** The run is still receiving parts at the end of a streaming message. */
   isLive: boolean;
+  /** The member's choice for the run's steps (`RunDisclosures`), else open
+   *  on development surfaces. */
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
   /** Title of the run's current step while it is still streaming. */
   liveStep: ProcessStepTitle | null;
   turnStatus: "running" | "finished";
@@ -3593,15 +3662,15 @@ const LIVE_STEP_MIN_DWELL_MS = 1500;
 
 const AssistantProcessGroup = ({
   children,
-  defaultOpen,
   intent,
   isLive,
+  isOpen,
   liveStep,
+  onOpenChange,
   summary,
   turnStatus,
 }: AssistantProcessGroupProps) => {
   const t = useTranslations();
-  const [isOpen, setIsOpen] = useState(defaultOpen);
   const format = useFormatter();
   const turnLiveStatus = use(LiveTurnStatusContext);
   const timing = useToolCallTiming({
@@ -3633,7 +3702,7 @@ const AssistantProcessGroup = ({
       className={cn(appearedLive && "motion-safe:animate-text-fade")}
     >
       {intent}
-      <Collapsible onOpenChange={setIsOpen} open={isOpen}>
+      <Collapsible onOpenChange={onOpenChange} open={isOpen}>
         <CollapsibleTrigger
           render={<Button className="max-w-full" variant="plain" />}
         >
@@ -3902,15 +3971,19 @@ const getReasoningTokenCount = (
  */
 const endedAtFailedStep = (parts: readonly ChatPart[]): boolean =>
   !hasAssistantAnswerContent(parts) &&
-  parts.some(
-    (part) =>
-      part.type === "tool-call" &&
-      toolFailureLabelKey({
-        name: part.name,
-        output: part.output,
-        state: part.state,
-      }) === "chat.toolCall.failed",
-  );
+  parts.some((part) => {
+    if (part.type !== "tool-call") {
+      return false;
+    }
+    const failure = toolFailureLabelKey({
+      name: part.name,
+      output: part.output,
+      state: part.state,
+    });
+    return (
+      failure !== undefined && TOOL_FAILURE_TREATMENT[failure] === "failed"
+    );
+  });
 
 const hasAssistantAnswerContent = (parts: readonly ChatPart[]): boolean => {
   // The plan written before the steps is not the answer.
