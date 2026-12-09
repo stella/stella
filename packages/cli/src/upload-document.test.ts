@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { respondToMcpLifecycle } from "../tests/mcp-test-lifecycle.js";
+import { bindCapabilityCatalog } from "./capability-catalog-session.js";
 import { DOCUMENT_VERSION_UPLOAD_TRANSPORT } from "./generated/document-version-upload-transport.js";
+import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import type {
   UploadDocumentDependencies,
   UploadDocumentInput,
@@ -71,7 +73,16 @@ test("upload timeout covers a maximum-size file at the supported slow rate", () 
 });
 
 test("upload transport routes property discovery to reads and every lifecycle step to writes", async () => {
-  const calls: { name: string; capability: string }[] = [];
+  const digest = "e".repeat(64);
+  bindCapabilityCatalog({
+    status: "bound",
+    digest,
+    discard: async () => {
+      await Promise.resolve();
+    },
+  });
+  const calls: { name: string; capability: string; digest: string | null }[] =
+    [];
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -100,6 +111,7 @@ test("upload transport routes property discovery to reads and every lifecycle st
       calls.push({
         name: params.name,
         capability: params.arguments.capability,
+        digest: request.headers.get(MCP_CAPABILITY_CATALOG.digestHeader),
       });
       return Response.json({
         jsonrpc: "2.0",
@@ -129,18 +141,21 @@ test("upload transport routes property discovery to reads and every lifecycle st
   }
   await server.stop(true);
   expect(calls).toEqual([
-    { name: "read_capability", capability: "properties.list" },
+    { name: "read_capability", capability: "properties.list", digest },
     {
       name: "write_capability",
       capability: DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.reserve,
+      digest,
     },
     {
       name: "write_capability",
       capability: DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.finalize,
+      digest,
     },
     {
       name: "write_capability",
       capability: DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.abort,
+      digest,
     },
   ]);
 });

@@ -24,7 +24,7 @@ import type { RouteNode } from "./route-types.js";
 import { sha256Hex } from "./sha256.js";
 
 /** A catalog is client configuration read from the network: bound its size. */
-export const MAX_CAPABILITY_CATALOG_BYTES: number = 32 * 1024 * 1024;
+const MAX_CAPABILITY_CATALOG_BYTES: number = 32 * 1024 * 1024;
 const MAX_CAPABILITY_CATALOG_ENTRIES = 5000;
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
 

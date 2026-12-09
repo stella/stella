@@ -552,21 +552,21 @@ export const listMcpResources = async (
 /**
  * The caller's capability catalog in one read, for a session whose surface
  * describes capabilities. Unlisted: it is client configuration, not a
- * document for a model to browse.
+ * document for a model to browse. `null` for a session without one, which
+ * then reads it as any unknown resource.
  */
 const readCapabilityCatalogResource = async (
   mode: McpMode,
   context: ResourceContext | undefined,
-): Promise<ReadResourceResult> => {
+): Promise<ReadResourceResult | null> => {
+  if (context === undefined) {
+    return null;
+  }
   if (
-    context === undefined ||
     context.grantedScopes === undefined ||
     !listedToolNames(mode, context).has("describe_capability")
   ) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      `Unknown resource: ${MCP_CAPABILITY_CATALOG.resourceUri}`,
-    );
+    return null;
   }
   const { readCallerCapabilityCatalog } =
     await import("@/api/mcp/capability-tools");
@@ -588,8 +588,12 @@ export const readMcpResource = async (
   mode: McpMode,
   context?: ResourceContext,
 ): Promise<ReadResourceResult> => {
-  if (uri === MCP_CAPABILITY_CATALOG.resourceUri) {
-    return await readCapabilityCatalogResource(mode, context);
+  const catalog =
+    uri === MCP_CAPABILITY_CATALOG.resourceUri
+      ? await readCapabilityCatalogResource(mode, context)
+      : null;
+  if (catalog !== null) {
+    return catalog;
   }
   const resource = (await resourcesFor(context)).find(
     (entry) => entry.uri === uri,
