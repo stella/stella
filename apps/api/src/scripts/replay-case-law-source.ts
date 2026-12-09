@@ -55,7 +55,6 @@ import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
   countReplayability,
-  HELD_UNTIL_COMPLETE_DETAIL,
   REPLAY_ROW_OUTCOME,
   replayCapability,
   replayCaseLawSource,
@@ -116,6 +115,9 @@ const printReplayReport = ({
   for (const [outcome, count] of Object.entries(report.outcomes)) {
     console.log(`${outcome.padEnd(20)} ${count}`);
   }
+  // Within the outcomes above, never a rejection: the decision is kept and
+  // only its observation recorded, its parser provenance unchanged.
+  console.log(`${"kept observation".padEnd(20)} ${report.keptObservation}`);
   // Counted for a withdrawn row too: the reason it was withdrawn is the
   // rejection its re-parse reported.
   if (Object.values(report.rejections).some((count) => count > 0)) {
@@ -132,7 +134,7 @@ const printReplayReport = ({
   }
   if (report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE] > 0) {
     console.log(
-      `${REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE}: ${HELD_UNTIL_COMPLETE_DETAIL}`,
+      `${REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE}: citations or reviews whose stored document cannot derive them again (each row's detail says why); a complete observation of the decision clears them`,
     );
   }
   for (const problem of report.problems) {
