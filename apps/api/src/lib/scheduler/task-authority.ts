@@ -199,6 +199,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "corpus-index-job-detail-backfill.ts",
     "Public legal corpus index bookkeeping.",
   ),
+  "corpusIndex.pruneChangeLog": platform(
+    "corpus-change-log-prune.ts",
+    "Public legal corpus change log retention.",
+  ),
   "corpusIndex.sweepSupersededRevisions": platform(
     "corpus-projection-revision-sweep.ts",
     "Public legal corpus index bookkeeping retention.",

@@ -124,6 +124,10 @@ import {
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import {
+  PRUNE_CORPUS_CHANGE_LOG_TASK,
+  pruneCorpusChangeLogTask,
+} from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
+import {
   BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK,
   backfillCorpusIndexJobDetail,
 } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
@@ -358,6 +362,7 @@ const SCHEDULER_TASKS = {
   [FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK]: foldCaseLawSitemapTouchesTask,
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
   [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
+  [PRUNE_CORPUS_CHANGE_LOG_TASK]: pruneCorpusChangeLogTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
   [MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK]:
     mirrorCaseLawSourceRedistributionTask,

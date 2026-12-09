@@ -281,6 +281,8 @@ const TABLE_CLASSIFICATIONS = {
   contactSearchDocumentPreviewPassages: FORMAT_SCOPE_EXCLUSION,
   contactSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   contacts: "included",
+  corpusChangeLog: RESEARCH_CORPUS_EXCLUSION,
+  corpusGenerationRoutes: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerationFlips: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerationSeedingPasses: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerations: RESEARCH_CORPUS_EXCLUSION,
