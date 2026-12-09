@@ -623,6 +623,7 @@
       "sharepointNotConnected": "Lai izmantotu SharePoint un OneDrive, pievienojiet savu Microsoft kontu.",
       "sharepointNotFound": "Šīs vietnes, bibliotēkas vai faila vairs nav, vai arī tas netiek koplietots ar jums.",
       "sharepointNotLinked": "Šis dokuments nav saistīts ne ar vienu SharePoint vai OneDrive failu.",
+      "sharepointNotSynced": "SharePoint vai OneDrive failā var saglabāt tikai dokumentu, kas tiek uzturēts aktuāls ar šo failu.",
       "sharepointQuotaExceeded": "Pakalpojumā SharePoint vai OneDrive vairs nav vietas šim failam. Nekas netika saglabāts.",
       "sharepointReconnectRequired": "Jūsu Microsoft pieslēgšanās termiņš ir beidzies. Pievienojiet SharePoint un OneDrive vēlreiz.",
       "sharepointRemoteChanged": "Fails pakalpojumā SharePoint vai OneDrive ir mainīts kopš brīža, kad šis dokuments pēdējo reizi tika atjaunināts no tā. Nekas netika saglabāts.",

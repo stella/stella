@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { SHAREPOINT_LINK_PUSH_RESULT } from "@stll/api-contract/sharepoint";
+import {
+  type SHAREPOINT_LINK_PUSH_RESULT,
+  SHAREPOINT_REFUSAL_CODE,
+} from "@stll/api-contract/sharepoint";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import { entities, fields } from "@/api/db/schema";
@@ -21,6 +24,7 @@ import {
   pushLinkedDocument,
   readPushableLink,
   recognisePushConservatively,
+  syncedPushableLink,
 } from "@/api/handlers/sharepoint/sync/push-link";
 import {
   ACCOUNT_ACCESS,
@@ -37,6 +41,7 @@ import {
   readEntityVersionFile,
   resolveEntityVersionFile,
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type SharepointLinkPushResult =
   (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT];
@@ -51,7 +56,8 @@ const config = {
     "document last took it: a file changed in SharePoint is never " +
     "overwritten. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
-    "first. Refused while the matter is archived.",
+    "first. Only a synced link is pushed; refused while the matter is " +
+    "archived.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityRealtimeUpdates,
@@ -141,13 +147,25 @@ const pushSharepointLink = createSafeHandler(
           ? Result.err(notLinkedError())
           : Result.ok({ result, link: documentLinkView(after) }),
       );
-    const link = yield* Result.await(
+    const found = yield* Result.await(
       safeDb(
         async (tx) => await readPushableLink(tx, { workspaceId, entityId }),
       ),
     );
-    if (link === null) {
+    if (found === null) {
       return Result.err(notLinkedError());
+    }
+    const link = syncedPushableLink(found);
+    if (link === null) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: SHAREPOINT_REFUSAL_CODE.notSynced,
+          message:
+            "Only a document kept up to date with its SharePoint file is written back to it",
+          hint: "Keep the document up to date with sharepoint.links.update (mode synced), then push it.",
+        }),
+      );
     }
     const current = yield* Result.await(
       safeDb(

@@ -623,6 +623,7 @@
       "sharepointNotConnected": "Norėdami naudoti SharePoint ir OneDrive, prijunkite savo Microsoft paskyrą.",
       "sharepointNotFound": "Šios svetainės, bibliotekos ar failo nebėra arba jis su jumis nebendrinamas.",
       "sharepointNotLinked": "Šis dokumentas nesusietas su jokiu SharePoint ar OneDrive failu.",
+      "sharepointNotSynced": "Į SharePoint ar OneDrive failą galima įrašyti tik dokumentą, kuris nuolat atnaujinamas pagal tą failą.",
       "sharepointQuotaExceeded": "SharePoint arba OneDrive nebeturi vietos šiam failui. Niekas neišsaugota.",
       "sharepointReconnectRequired": "Jūsų Microsoft prisijungimas nebegalioja. Iš naujo prijunkite SharePoint ir OneDrive.",
       "sharepointRemoteChanged": "Failas buvo pakeistas SharePoint arba OneDrive po to, kai šis dokumentas paskutinį kartą buvo pagal jį atnaujintas. Niekas neišsaugota.",

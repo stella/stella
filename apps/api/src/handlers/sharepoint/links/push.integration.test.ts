@@ -19,6 +19,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
+  type SharepointFileLinkMode,
 } from "@stll/api-contract/sharepoint";
 import {
   WORKSPACE_STATUS,
@@ -44,6 +45,7 @@ import {
   readPushableLink,
   type RecognisePush,
   recognisePushConservatively,
+  syncedPushableLink,
 } from "@/api/handlers/sharepoint/sync/push-link";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
@@ -114,17 +116,19 @@ testState.beforeAll(async () => {
 });
 
 /**
- * A synced document whose current version its file does not hold yet: the
- * link names no synced version.
+ * A linked document (synced unless told otherwise) whose current version its
+ * file does not hold yet: the link names no synced version.
  */
-const seedUnpushedDocument = async (): Promise<SafeId<"entity">> => {
+const seedUnpushedDocument = async (
+  mode: SharepointFileLinkMode = SHAREPOINT_FILE_LINK_MODE.synced,
+): Promise<SafeId<"entity">> => {
   graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
   const imported = (
     await importSharepointDocument(fixture, {
       graph,
       driveId: DRIVE_ID,
       itemId: ITEM_ID,
-      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      mode,
     })
   ).unwrap();
   if (imported.status !== "created") {
@@ -203,13 +207,15 @@ const pushWith = async (
   recognise: RecognisePush,
 ) => {
   const safeDb = safeDbOf();
-  const link =
+  const found =
     (
       await safeDb(
         async (tx) =>
           await readPushableLink(tx, { workspaceId: ids.wsA1, entityId }),
       )
     ).unwrap() ?? panic("The document has no link");
+  const link =
+    syncedPushableLink(found) ?? panic("The document's link is not synced");
   const { versionId } = await currentDocumentFile(fixture, entityId);
   return (
     await withTestFetch(
@@ -341,6 +347,25 @@ describe("pushing a document to its file", () => {
     );
 
     expect(refusal.status).toBe(409);
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
+    expect(await storedLink(entityId)).toEqual(before);
+  });
+
+  test("a snapshot link is refused before any Graph call, with the step that allows it", async () => {
+    const entityId = await seedUnpushedDocument(
+      SHAREPOINT_FILE_LINK_MODE.snapshot,
+    );
+    await grantWrite();
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.status).toBe(409);
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.notSynced,
+      hint: expect.any(String),
+    });
     expect(graph.requests).toEqual([]);
     expect(await attemptsOf(entityId)).toEqual([]);
     expect(await storedLink(entityId)).toEqual(before);

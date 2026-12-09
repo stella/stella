@@ -623,6 +623,7 @@
       "sharepointNotConnected": "Połącz swoje konto Microsoft, aby korzystać z SharePoint i OneDrive.",
       "sharepointNotFound": "Ta witryna, biblioteka lub ten plik już nie istnieje albo nie jest Ci udostępniony.",
       "sharepointNotLinked": "Ten dokument nie jest powiązany z żadnym plikiem w SharePoint ani OneDrive.",
+      "sharepointNotSynced": "Do pliku w SharePoint lub OneDrive można zapisać tylko dokument, który jest z nim aktualizowany na bieżąco.",
       "sharepointQuotaExceeded": "W SharePoint lub OneDrive nie ma już miejsca na ten plik. Nic nie zostało zapisane.",
       "sharepointReconnectRequired": "Twoje logowanie do Microsoft wygasło. Połącz ponownie SharePoint i OneDrive.",
       "sharepointRemoteChanged": "Plik zmienił się w SharePoint lub OneDrive od ostatniej aktualizacji tego dokumentu na jego podstawie. Nic nie zostało zapisane.",

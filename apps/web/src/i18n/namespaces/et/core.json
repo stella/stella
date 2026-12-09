@@ -623,6 +623,7 @@
       "sharepointNotConnected": "SharePointi ja OneDrive'i kasutamiseks ühendage oma Microsofti konto.",
       "sharepointNotFound": "See sait, teek või fail ei ole enam olemas või seda ei ole teiega jagatud.",
       "sharepointNotLinked": "See dokument ei ole seotud ühegi SharePointi ega OneDrive'i failiga.",
+      "sharepointNotSynced": "SharePointi või OneDrive'i faili saab salvestada ainult dokumendi, mida hoitakse selle failiga ajakohasena.",
       "sharepointQuotaExceeded": "SharePointis või OneDrive'is pole selle faili jaoks enam salvestusruumi. Midagi ei salvestatud.",
       "sharepointReconnectRequired": "Teie Microsofti sisselogimine on aegunud. Ühendage SharePoint ja OneDrive uuesti.",
       "sharepointRemoteChanged": "Fail on SharePointis või OneDrive'is muutunud pärast seda, kui seda dokumenti viimati selle põhjal värskendati. Midagi ei salvestatud.",

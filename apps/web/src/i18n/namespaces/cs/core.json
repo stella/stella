@@ -623,6 +623,7 @@
       "sharepointNotConnected": "Pro použití SharePoint a OneDrive připojte svůj účet Microsoft.",
       "sharepointNotFound": "Tento web, knihovna nebo soubor již neexistuje nebo s vámi není sdílen.",
       "sharepointNotLinked": "Tento dokument není propojen s žádným souborem v SharePointu ani OneDrivu.",
+      "sharepointNotSynced": "Do souboru v SharePointu nebo OneDrivu lze uložit jen dokument, který se s ním udržuje aktuální.",
       "sharepointQuotaExceeded": "V SharePointu nebo OneDrivu už pro tento soubor není místo. Nic nebylo uloženo.",
       "sharepointReconnectRequired": "Platnost vašeho přihlášení k Microsoftu vypršela. Připojte SharePoint a OneDrive znovu.",
       "sharepointRemoteChanged": "Soubor se v SharePointu nebo OneDrivu změnil od chvíle, kdy byl tento dokument naposledy aktualizován podle něj. Nic nebylo uloženo.",

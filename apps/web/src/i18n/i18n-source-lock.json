@@ -3637,6 +3637,7 @@
   "errors.apiCodes.sharepointNotConnected": "Connect your Microsoft account to use SharePoint and OneDrive.",
   "errors.apiCodes.sharepointNotFound": "This site, library or file no longer exists or is not shared with you.",
   "errors.apiCodes.sharepointNotLinked": "This document is not linked to a SharePoint or OneDrive file.",
+  "errors.apiCodes.sharepointNotSynced": "Only a document kept up to date with its SharePoint or OneDrive file can be saved back to it.",
   "errors.apiCodes.sharepointQuotaExceeded": "SharePoint or OneDrive has no storage left for this file. Nothing was saved.",
   "errors.apiCodes.sharepointReconnectRequired": "Your Microsoft sign-in has expired. Reconnect SharePoint and OneDrive.",
   "errors.apiCodes.sharepointRemoteChanged": "The file changed in SharePoint or OneDrive since this document was last updated from it. Nothing was saved.",

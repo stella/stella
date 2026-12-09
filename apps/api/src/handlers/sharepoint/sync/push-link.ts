@@ -10,6 +10,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import {
+  SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_WRITE_REFUSAL,
@@ -93,6 +94,29 @@ export const readPushableLink = async (
   return rows.at(0) ?? null;
 };
 
+/**
+ * A link a push may write through. Only a synced link is written back; a
+ * snapshot link only records where an import came from.
+ */
+export type SyncedPushableLink = Omit<PushableLink, "mode"> & {
+  mode: typeof SHAREPOINT_FILE_LINK_MODE.synced;
+};
+
+export const syncedPushableLink = (
+  link: PushableLink,
+): SyncedPushableLink | null => {
+  const { mode } = link;
+  switch (mode) {
+    case SHAREPOINT_FILE_LINK_MODE.synced:
+      return { ...link, mode };
+    case SHAREPOINT_FILE_LINK_MODE.snapshot:
+      return null;
+    default:
+      mode satisfies never;
+      return panic("Unhandled SharePoint link mode");
+  }
+};
+
 /** Who writes, on whose Microsoft grant, with the audit trail. */
 export type PushWriter = {
   safeDb: SafeDb;
@@ -149,7 +173,7 @@ const refused = (refusal: SharepointWriteRefusal): PushOutcome => ({
 });
 
 /** A link a push writes through: in sync with its file. */
-type PushingLink = Omit<PushableLink, "status"> & {
+type PushingLink = Omit<SyncedPushableLink, "status"> & {
   status: typeof SHAREPOINT_FILE_LINK_STATUS.inSync;
 };
 
@@ -158,7 +182,7 @@ type PushingLink = Omit<PushableLink, "status"> & {
  * unreadable, is resolved by a pull or a person before a push.
  */
 const pushingLink = (
-  link: PushableLink,
+  link: SyncedPushableLink,
 ): Result<PushingLink, SharepointWriteRefusal> => {
   const { status } = link;
   switch (status) {
@@ -549,7 +573,7 @@ const resolveUnknownOutcome = async ({
 
 type PushLinkedDocumentOptions = {
   accessToken: AccessToken;
-  link: PushableLink;
+  link: SyncedPushableLink;
   version: { id: SafeId<"entityVersion">; bytes: Uint8Array };
   writer: PushWriter;
   recognise: RecognisePush;
@@ -602,10 +626,13 @@ export const pushLinkedDocument = async (
   if (Result.isError(again)) {
     return again;
   }
-  if (again.value === null) {
+  // A link removed or switched to snapshot meanwhile has moved on.
+  const relinked =
+    again.value === null ? null : syncedPushableLink(again.value);
+  if (relinked === null) {
     return Result.ok(SUPERSEDED);
   }
-  const second = await pushOnce({ ...options, link: again.value });
+  const second = await pushOnce({ ...options, link: relinked });
   return second.map(settledOutcome);
 };
 

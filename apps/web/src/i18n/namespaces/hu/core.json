@@ -623,6 +623,7 @@
       "sharepointNotConnected": "A SharePoint és a OneDrive használatához csatlakoztassa Microsoft-fiókját.",
       "sharepointNotFound": "Ez a webhely, dokumentumtár vagy fájl már nem létezik, vagy nincs megosztva Önnel.",
       "sharepointNotLinked": "Ez a dokumentum nincs SharePoint- vagy OneDrive-fájlhoz kapcsolva.",
+      "sharepointNotSynced": "Csak az a dokumentum menthető vissza a SharePoint- vagy OneDrive-fájljába, amelyet naprakészen tartanak vele.",
       "sharepointQuotaExceeded": "A SharePointban vagy a OneDrive-on nincs több tárhely ehhez a fájlhoz. Nem történt mentés.",
       "sharepointReconnectRequired": "A Microsoft-bejelentkezése lejárt. Csatlakoztassa újra a SharePointot és a OneDrive-ot.",
       "sharepointRemoteChanged": "A fájl megváltozott a SharePointban vagy a OneDrive-on azóta, hogy ez a dokumentum utoljára frissült belőle. Nem történt mentés.",

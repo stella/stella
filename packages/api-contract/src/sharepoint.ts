@@ -33,6 +33,8 @@ export const SHAREPOINT_REFUSAL_CODE = {
   syncUnavailable: "sharepoint_sync_unavailable",
   /** The document was not imported from SharePoint, or was unlinked. */
   notLinked: "sharepoint_not_linked",
+  /** Only a document kept up to date with its file (a synced link) is written back to it. */
+  notSynced: "sharepoint_not_synced",
   /** The linked file was deleted in SharePoint, or the caller can no longer see it. */
   remoteDeleted: "sharepoint_remote_deleted",
   /** The link changed while the request ran; read it and send it again. */
