@@ -113,15 +113,26 @@ export const earlyFlushes = (file: string, sourceText: string): Offender[] => {
   const report = (node: Node, reason: string) => {
     offenders.push({ file, line: parsed.locate(node.start).line, reason });
   };
-  // Top-level functions that start the owner: a call to one inside a
-  // transaction starts the owner there too.
-  const starters = new Set<string>([OWNER]);
+  // Top-level functions that start the owner, directly or through another
+  // such function: a call to one inside a transaction starts the owner there.
+  const calls = new Map<string, Set<string>>();
   walk(parsed.program, (node, ancestors) => {
     const name = topLevelName(ancestors);
-    if (calleeName(node) === OWNER && name !== undefined) {
-      starters.add(name);
+    const callee = calleeName(node);
+    if (name !== undefined && callee !== undefined) {
+      calls.set(name, (calls.get(name) ?? new Set()).add(callee));
     }
   });
+  const starters = new Set<string>([OWNER]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, callees] of calls) {
+      if (!starters.has(name) && [...callees].some((c) => starters.has(c))) {
+        starters.add(name);
+        grew = true;
+      }
+    }
+  }
   walk(parsed.program, (node, ancestors) => {
     // A dependency renamed on the way in would hide its calls from this census.
     if (
@@ -229,6 +240,17 @@ describe("search flush after commit census", () => {
         });`,
       ),
     ).toEqual([`flushCreated starts ${OWNER} inside a transaction callback`]);
+    expect(
+      reasons(
+        `const flushCreated = (id) => {
+          flushSearchAfterCommit(() => detached(async () => flushEntitySearchRepairs([id]), "a.b"));
+        };
+        const flushLater = (id) => flushCreated(id);
+        await safeDb(async (tx) => {
+          flushLater(id);
+        });`,
+      ),
+    ).toEqual([`flushLater starts ${OWNER} inside a transaction callback`]);
     expect(
       reasons(
         `await safeDb(async (tx) => write(tx));
