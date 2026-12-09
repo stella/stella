@@ -48,14 +48,15 @@ export const citationArrivalsOf = ({
 
 /**
  * Record a decision write's arrivals, in the write's own transaction, for the
- * next drain. Nothing is reopened here: the write commits without touching a
- * citation it does not own.
+ * next drain; one statement for every decision the write moved. Nothing is
+ * reopened here: the write commits without touching a citation it does not
+ * own.
  */
 export const enqueueCitationArrivals = async (
   tx: CitationGraphTransaction,
-  arrival: DecisionIdentifiersArrival,
+  decisions: readonly DecisionIdentifiersArrival[],
 ): Promise<number> => {
-  const arrivals = citationArrivalsOf(arrival);
+  const arrivals = decisions.flatMap(citationArrivalsOf);
   if (arrivals.length === 0) {
     return 0;
   }

@@ -5,6 +5,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import {
   citingChanged,
   holderChanged,
+  identifiersChanged,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
 
@@ -91,6 +92,10 @@ describe("decision resolution diff", () => {
     const keyedOnly = stored({ identifiers: [ecli] });
     expect(holderChanged(keyedOnly, stored())).toBe(false);
     expect(holderChanged(stored(), keyedOnly)).toBe(false);
+    // The stated identifier still arrives: it may answer a citation left
+    // unmatched, and an arrival contests no resolved edge.
+    expect(identifiersChanged(keyedOnly, stored())).toBe(true);
+    expect(identifiersChanged(stored(), stored())).toBe(false);
     // In either year form: the resolver compares match keys.
     expect(
       holderChanged(

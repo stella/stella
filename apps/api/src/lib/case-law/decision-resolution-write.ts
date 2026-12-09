@@ -47,7 +47,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-mode";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
-import { enqueueCitationArrivals } from "@/api/lib/case-law/citation-arrival-queue";
+import {
+  type DecisionIdentifiersArrival,
+  enqueueCitationArrivals,
+} from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
 import {
@@ -286,38 +289,63 @@ const SPELLING_READ: ReadonlySet<DecisionIdentifierType> = new Set([
 type PresentState = Extract<DecisionResolutionState, { present: true }>;
 
 /**
- * The identities resolution answers a decision under. Each identifier by its
- * type and match key: the resolver compares keys by match key, whatever year
- * form each side printed (`case-number-match-key.ts`). An ECLI also by its
- * spelling. And the citation key, under which the decision answers as a case
- * number with or without an identifier row stating it, so recording the
- * docket it already answers under answers nobody differently.
+ * A decision's stored identifiers as resolution compares them: by type and
+ * match key, whatever year form each side printed
+ * (`case-number-match-key.ts`), and an ECLI also by its spelling.
  */
-const answeredIdentities = (state: PresentState): ReadonlySet<string> =>
-  new Set([
-    ...state.identifiers.map(({ type, value, normalizedValue }) =>
-      JSON.stringify([
-        type,
-        caseNumberMatchKey(normalizedValue),
-        SPELLING_READ.has(type) ? value : null,
-      ]),
-    ),
-    ...(state.citationKey === null
-      ? []
-      : [
-          JSON.stringify([
-            DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-            caseNumberMatchKey(state.citationKey),
-            null,
-          ]),
-        ]),
-  ]);
+const identifierKeys = (state: PresentState): string[] =>
+  state.identifiers.map(({ type, value, normalizedValue }) =>
+    JSON.stringify([
+      type,
+      caseNumberMatchKey(normalizedValue),
+      SPELLING_READ.has(type) ? value : null,
+    ]),
+  );
 
-const sameIdentities = (before: PresentState, after: PresentState): boolean => {
-  const left = answeredIdentities(before);
-  const right = answeredIdentities(after);
+/**
+ * The identities resolution answers a decision under: its identifiers, and
+ * its citation key, under which it answers as a case number with or without
+ * an identifier row stating it. Recording the docket it already answers under
+ * answers nobody differently.
+ */
+const answeredIdentities = (state: PresentState): string[] => [
+  ...identifierKeys(state),
+  ...(state.citationKey === null
+    ? []
+    : [
+        JSON.stringify([
+          DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          caseNumberMatchKey(state.citationKey),
+          null,
+        ]),
+      ]),
+];
+
+const sameKeys = (
+  before: readonly string[],
+  after: readonly string[],
+): boolean => {
+  const left = new Set(before);
+  const right = new Set(after);
   return left.size === right.size && [...left].every((key) => right.has(key));
 };
+
+const sameIdentities = (before: PresentState, after: PresentState): boolean =>
+  sameKeys(answeredIdentities(before), answeredIdentities(after));
+
+/**
+ * Whether the decision's stored identifiers changed. Each one queues as an
+ * arrival even when the decision already answered under it by its citation
+ * key: the arrival revives only citations left unmatched or ambiguous, which
+ * the stated identifier may now answer, and contests no resolved edge.
+ */
+export const identifiersChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present &&
+  after.present &&
+  !sameKeys(identifierKeys(before), identifierKeys(after));
 
 /** Whether a citation resolving to the decision could be answered differently. */
 export const holderChanged = (
@@ -348,33 +376,46 @@ export const citingChanged = (
   !sameStrings(before.citing, after.citing);
 
 /**
- * Queue a state's identifiers as arrivals. A decision the write removed
- * queues its old identifiers without a decision: nothing holds them now.
- * A country without a declared resolution policy has no citations to
- * answer, so it queues nothing.
+ * Queue the changed decisions' identifiers as arrivals, before and after, in
+ * one statement. A decision the write removed queues its old identifiers
+ * without a decision: nothing holds them now. A country without a declared
+ * resolution policy has no citations to answer, so it queues nothing.
  */
-const enqueueStateArrivals = async (
+const enqueueHolderArrivals = async (
   tx: CitationGraphTransaction,
-  decisionId: SafeId<"caseLawDecision"> | null,
-  state: DecisionResolutionState,
+  changed: readonly {
+    id: SafeId<"caseLawDecision">;
+    before: DecisionResolutionState;
+    after: DecisionResolutionState;
+  }[],
   reportUndeclared: ReportUndeclaredJurisdiction,
 ): Promise<void> => {
-  if (!state.present) {
-    return;
+  const queued = changed.flatMap(({ id, before, after }) => [
+    { decisionId: after.present ? id : null, state: before },
+    { decisionId: id, state: after },
+  ]);
+  const arrivals: DecisionIdentifiersArrival[] = [];
+  const undeclared = new Set<string>();
+  for (const { decisionId, state } of queued) {
+    if (!state.present) {
+      continue;
+    }
+    if (!isCaseLawJurisdiction(state.country)) {
+      undeclared.add(state.country);
+      continue;
+    }
+    arrivals.push({
+      decisionId,
+      jurisdiction: state.country,
+      decisionDate: state.decisionDate,
+      identifiers: state.identifiers,
+    });
   }
-  if (!isCaseLawJurisdiction(state.country)) {
-    // A stored country nobody declares a resolution policy for. Loud rather
-    // than defaulted: guessing a reach would write cross-border edges on an
-    // assumption, and the fix is a declaration, not a fallback.
-    await reportUndeclared(state.country);
-    return;
-  }
-  await enqueueCitationArrivals(tx, {
-    decisionId,
-    jurisdiction: state.country,
-    decisionDate: state.decisionDate,
-    identifiers: state.identifiers,
-  });
+  // A stored country nobody declares a resolution policy for. Loud rather
+  // than defaulted: guessing a reach would write cross-border edges on an
+  // assumption, and the fix is a declaration, not a fallback.
+  await Promise.all([...undeclared].map(reportUndeclared));
+  await enqueueCitationArrivals(tx, arrivals);
 };
 
 /** Reports a stored country with no resolution policy; its arrivals stay unqueued. */
@@ -461,15 +502,6 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
         ),
       ),
     ]);
-    for (const { id, before, after } of movedHolders) {
-      await enqueueStateArrivals(
-        tx,
-        after.present ? id : null,
-        before,
-        reportUndeclared,
-      );
-      await enqueueStateArrivals(tx, id, after, reportUndeclared);
-    }
     await settleReopenedCitations(tx, [incoming, keyed]);
     reopened = {
       reopened: incoming.reopened + keyed.reopened,
@@ -477,11 +509,20 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
       queuedHosts: incoming.queuedHosts + keyed.queuedHosts,
     };
   }
-  for (const { id, before, after } of states) {
-    if (citingChanged(before, after)) {
-      await reopenCitationsFrom(tx, id);
-    }
-  }
+  await enqueueHolderArrivals(
+    tx,
+    states.filter(
+      ({ before, after }) =>
+        holderChanged(before, after) || identifiersChanged(before, after),
+    ),
+    reportUndeclared,
+  );
+  await reopenCitationsFrom(
+    tx,
+    states.flatMap(({ id, before, after }) =>
+      citingChanged(before, after) ? [id] : [],
+    ),
+  );
   return reopened;
 };
 

@@ -1349,7 +1349,7 @@ test("a decision whose identity changes re-queues the edges drawn to it and keep
   // The citing side is put back the same way.
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsFrom(tx, movedCiting),
+      reopenCitationsFrom(tx, [movedCiting]),
     ),
   ).toBe(1);
   expect(await rowOf(movedCitation)).toMatchObject({
@@ -1586,7 +1586,7 @@ test("every resolution transition keeps a rule only on a resolved citation", asy
 
   // resolved | unmatched | ambiguous -> pending
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-    reopenCitationsFrom(tx, citer),
+    reopenCitationsFrom(tx, [citer]),
   );
   for (const id of [toHeld, toAlsoHeld, toNobody, toTwo]) {
     expect(await stateOf(id)).toEqual(

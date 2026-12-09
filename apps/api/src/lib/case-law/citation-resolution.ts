@@ -2296,8 +2296,8 @@ export const reopenCitationsForKeys = async (
 };
 
 /**
- * Re-adjudicate every citation a decision *makes*, after its own identity
- * changed.
+ * Re-adjudicate every citation the given decisions *make*, after their own
+ * identity changed; one statement for the whole set.
  *
  * The outgoing direction, and the one that is easiest to forget because the
  * decision is the subject rather than the object. A citing decision's
@@ -2313,19 +2313,25 @@ export const reopenCitationsForKeys = async (
  * redoing the adjudication that the resolver owns. A `resolved` row keeps its
  * link until that answer, as in `reopenCitationsResolvedTo`.
  *
- * Bounded by the citing index, so the cost is this decision's own citations.
+ * Bounded by the citing index, so the cost is these decisions' own citations.
  */
 export const reopenCitationsFrom = async (
   tx: CitationGraphTransaction,
-  decisionId: SafeId<"caseLawDecision">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
 ): Promise<number> => {
+  if (decisionIds.length === 0) {
+    return 0;
+  }
   // audit: skip — derived citation graph, not a user action
   const result: unknown = await tx.execute(sql`
     WITH requeued AS (
       UPDATE ${caseLawCitations}
          SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}::text,
              resolution_rule_id = NULL
-       WHERE citing_decision_id = ${decisionId}::uuid
+       WHERE citing_decision_id = ANY (ARRAY[${sql.join(
+         decisionIds.map((id) => sql`${id}`),
+         sql`, `,
+       )}]::uuid[])
          AND resolution_status <> ${CITATION_RESOLUTION_STATUS.PENDING}
       RETURNING id
     )

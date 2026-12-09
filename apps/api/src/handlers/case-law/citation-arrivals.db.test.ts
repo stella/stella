@@ -995,12 +995,14 @@ const enqueue = async (decision: StoredDecision) =>
   await runCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      await enqueueCitationArrivals(tx, {
-        decisionId: decision.id,
-        jurisdiction: decision.jurisdiction,
-        decisionDate: decision.decisionDate,
-        identifiers: decision.identifiers,
-      }),
+      await enqueueCitationArrivals(tx, [
+        {
+          decisionId: decision.id,
+          jurisdiction: decision.jurisdiction,
+          decisionDate: decision.decisionDate,
+          identifiers: decision.identifiers,
+        },
+      ]),
   );
 
 type DrainTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
