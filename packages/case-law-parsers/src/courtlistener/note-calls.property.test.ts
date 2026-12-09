@@ -17,7 +17,7 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
  * by its printed mark names the notes printed with that mark, and links only
  * when exactly one is. Every other call keeps its words, unlinked.
  */
-const MARKS = ["1", "2", "3", "*", "†"] as const;
+const MARKS: readonly string[] = ["1", "2", "3", "*", "†"];
 const document = fc.record({
   marks: fc.array(fc.constantFrom(...MARKS), { minLength: 1, maxLength: 5 }),
   calls: fc.array(
@@ -40,9 +40,7 @@ const expected = ({ marks, calls }: Generated): Expected => {
   const words: string[] = ["Held"];
   for (const [index, call] of calls.entries()) {
     const note =
-      call.kind === "id"
-        ? call.note % marks.length
-        : marks.indexOf(call.mark as (typeof MARKS)[number]);
+      call.kind === "id" ? call.note % marks.length : marks.indexOf(call.mark);
     const mark = call.kind === "id" ? (marks[note] ?? "") : call.mark;
     const unique =
       call.kind === "id" ||
@@ -62,7 +60,7 @@ const xmlOf = ({ marks, calls }: Generated): string => {
         return ` w${index}<footnotemark>${call.mark}</footnotemark>`;
       }
       const note = call.note % marks.length;
-      return ` w${index}<a class="footnote" href="#fn${note + 1}" id="fn${note + 1}_ref">${marks[note]}</a>`;
+      return ` w${index}<a class="footnote" href="#fn${note + 1}" id="fn${note + 1}_ref">${marks[note] ?? ""}</a>`;
     })
     .join("");
   const notes = marks
@@ -81,7 +79,7 @@ const htmlOf = ({ marks, calls }: Generated): string => {
         return ` w${index}<footnotemark>${call.mark}</footnotemark>`;
       }
       const note = call.note % marks.length;
-      return ` w${index}<sup id="r${index}"><a href="#n${note + 1}">${marks[note]}</a></sup>`;
+      return ` w${index}<sup id="r${index}"><a href="#n${note + 1}">${marks[note] ?? ""}</a></sup>`;
     })
     .join("");
   const notes = marks
