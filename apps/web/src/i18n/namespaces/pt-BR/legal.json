@@ -880,8 +880,8 @@
       "newLabel": "Novo item",
       "searchPlaceholder": "Pesquisar na biblioteca",
       "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} por {people, plural, one {# pessoa} many {# pessoas} other {# pessoas}} nos últimos 90 dias",
-      "usageAllTime": "{uses, plural, one {# uso} other {# usos}} no total",
-      "usageAllTimeLast": "{uses, plural, one {# uso} other {# usos}} no total, o último em {date}",
+      "usageAllTime": "{uses, plural, one {# uso} many {# usos} other {# usos}} no total",
+      "usageAllTimeLast": "{uses, plural, one {# uso} many {# usos} other {# usos}} no total, o último em {date}",
       "usageNone": "Sem uso nos últimos 90 dias",
       "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Ver todos ({count})"
