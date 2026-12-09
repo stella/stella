@@ -83,7 +83,7 @@ describe("parseLiveCapabilityCatalog", () => {
         typeof entry.id === "string",
     );
     if (first === undefined) {
-      return panic("Expected a catalog entry");
+      panic("Expected a catalog entry");
     }
     // `a.b-c` and `a.b.c` both become `capability a b-c`.
     const [domain = "", ...action] = first.id.split(".");
@@ -157,7 +157,7 @@ describe("capability commands without a catalog", () => {
         signedIn,
       });
       if (cause === undefined) {
-        return panic("Expected a capability command without a catalog to stop");
+        panic("Expected a capability command without a catalog to stop");
       }
       expect(commandUnavailableMessage(cause)).toContain(
         "the server is offline",

@@ -1241,7 +1241,7 @@ describe("the caller's capability catalog", () => {
       readCatalog: serveCatalog(text),
     });
     if (outcome.status !== "refreshed") {
-      return panic("Expected a refreshed registry");
+      panic("Expected a refreshed registry");
     }
     expect(outcome.registry.capabilityCatalog).toEqual({
       status: "unavailable",
