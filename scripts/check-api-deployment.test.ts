@@ -128,7 +128,7 @@ describe("API deployment health receipt", () => {
       conclusion: runConclusion,
     }));
     // A later recovery cannot reset the outage for an older run's alert.
-    workflowRuns.push({ run_number: 999, conclusion: "success" });
+    workflowRuns.push({ id: 1999, run_number: 999, conclusion: "success" });
     const outputDir = mkdtempSync(path.join(tmpdir(), "scheduled-alert-test-"));
     const outputPath = path.join(outputDir, "github-output");
     const callsPath = path.join(outputDir, "gh-calls");
@@ -515,6 +515,23 @@ describe("API deployment health receipt", () => {
       previousJobs: failedJobs("Check every dated waiver"),
     });
     expect(sameStep.send).toBe(false);
+    // A previous run without failed jobs (a startup failure) is readable, so
+    // every failed step of this run is new.
+    const afterStartupFailure = await detectOutage({
+      conclusion: "failure",
+      history: ["startup_failure"],
+      jobs: failedJobs("Check every dated waiver"),
+      previousJobs: { total_count: 0, jobs: [] },
+    });
+    expect(afterStartupFailure.send).toBe(true);
+    // An unreadable job list keeps the continuing outage reading.
+    const unreadable = await detectOutage({
+      conclusion: "failure",
+      history: ["failure"],
+      jobs: failedJobs("Check every dated waiver"),
+      previousJobs: { total_count: 0 },
+    });
+    expect(unreadable.send).toBe(false);
     // An unverified cancel during a continuing outage stays suppressed.
     const continuing = await detectOutage({
       conclusion: "cancelled",

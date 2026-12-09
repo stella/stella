@@ -209,11 +209,14 @@ const healEntry = async ({
     }
   };
   const lapsed = now.getTime() >= at;
-  // A lapsed entry this run did not probe may only use an existing task.
-  if (
-    lapsed &&
-    (outcome.status === "expired" || outcome.status === "unavailable")
-  ) {
+  // A lapsed entry outside this run's probes may only use an existing task. A
+  // removal an earlier run opened from green evidence stays open: no new
+  // evidence contradicts it.
+  if (lapsed && outcome.status === "expired") {
+    await findAndAlert();
+    return;
+  }
+  if (lapsed && outcome.status === "unavailable") {
     await findAndAlert();
     await effect("retireRemoval", async () => actions.retireRemoval(entry));
     return;
@@ -759,16 +762,25 @@ const probeEntry = async ({
 };
 
 /**
- * Lapsed entries probed per run. Each probe checks out the tree, so the
- * lapsed backlog is probed in a daily rotation rather than all at once; every
- * lapsed entry is probed again within ceil(lapsed / this) days.
+ * Lapsed entries probed per run. They share the probe phase's one time budget
+ * with the entries still before their date, so the lapsed backlog is probed a
+ * few at a time.
  */
-export const LAPSED_PROBES_PER_RUN = 12;
+export const LAPSED_PROBES_PER_RUN = 6;
 
 const isLapsed = (entry: DatedWaiver, now: Date) =>
   now.getTime() >= Date.parse(expiryInstant(entry.expiresAt));
 
-/** The lapsed entries this run probes: a window that moves one step a day. */
+/** The golden ratio's fractional part: the cursor's daily step. */
+const GOLDEN_STEP = (Math.sqrt(5) - 1) / 2;
+
+/**
+ * The lapsed entries this run probes: a run of perRun entries, in key order,
+ * starting where a daily cursor falls. A golden-ratio step
+ * spreads the cursor evenly, so every lapsed entry comes up within twice
+ * lapsed / perRun days, and an entry lapsing or leaving shifts the others by
+ * one place instead of reshuffling the rotation.
+ */
 export const lapsedProbeSelection = (
   due: readonly DatedWaiver[],
   now: Date,
@@ -777,15 +789,17 @@ export const lapsedProbeSelection = (
   const lapsed = due
     .filter((entry) => isLapsed(entry, now))
     .map((entry) => waiverKey(entry))
+    // A waiver key is a hash prefix, so key order is a fixed hashed order.
     .toSorted();
   if (lapsed.length <= perRun) {
     return new Set(lapsed);
   }
-  const start = (Math.floor(now.getTime() / DAY_MS) * perRun) % lapsed.length;
+  const cursor = (Math.floor(now.getTime() / DAY_MS) * GOLDEN_STEP) % 1;
+  const first = Math.floor(cursor * lapsed.length);
   return new Set(
     Array.from(
       { length: perRun },
-      (_, offset) => lapsed[(start + offset) % lapsed.length] ?? "",
+      (_, offset) => lapsed[(first + offset) % lapsed.length] ?? "",
     ),
   );
 };

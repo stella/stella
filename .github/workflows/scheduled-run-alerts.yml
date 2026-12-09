@@ -231,7 +231,8 @@ jobs:
           # The failed steps of a run, one "job / step" per line.
           failed_steps() {
             bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" |
-              jq -er '[.jobs[]
+              jq -r 'if (.jobs | type) != "array" then error("no job list") else . end
+                | [.jobs[]
                 | select(.conclusion == "failure" or .conclusion == "timed_out")
                 | . as $job
                 | ([$job.steps // [] | .[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "\($job.name) / \(.name)"]
@@ -242,17 +243,21 @@ jobs:
             failure|startup_failure|timed_out)
               # Only the same failure continues an outage. A step that did not
               # fail in the previous run is a new failure behind the old one,
-              # and alerts.
-              if current_failed=$(failed_steps "$RUN_ID") && previous_failed=$(failed_steps "$previous_id"); then
-                new_failures=$(comm -23 <(printf '%s\n' "$current_failed" | sort -u) <(printf '%s\n' "$previous_failed" | sort -u) | paste -sd ';' -)
-                if [[ -n "$new_failures" ]]; then
-                  echo "send=true" >> "$GITHUB_OUTPUT"
-                  echo "::notice::A step that passed in the previous run failed: ${new_failures}"
-                  exit 0
-                fi
-              else
-                echo "::warning::Failed steps were unavailable; treating the failure as the continuing outage."
-              fi
+              # and alerts. A cancelled run keeps the outage reading above.
+              case "$RUN_CONCLUSION" in
+                failure|timed_out)
+                  if current_failed=$(failed_steps "$RUN_ID") && previous_failed=$(failed_steps "$previous_id"); then
+                    new_failures=$(comm -23 <(printf '%s\n' "$current_failed" | sort -u) <(printf '%s\n' "$previous_failed" | sort -u) | paste -sd ';' -)
+                    if [[ -n "$new_failures" ]]; then
+                      echo "send=true" >> "$GITHUB_OUTPUT"
+                      echo "::notice::A step that passed in the previous run failed: ${new_failures}"
+                      exit 0
+                    fi
+                  else
+                    echo "::warning::Failed steps were unavailable; treating the failure as the continuing outage."
+                  fi
+                  ;;
+              esac
               echo "send=false" >> "$GITHUB_OUTPUT"
               echo "::notice::Suppressing repeated workflow failure during a continuing outage."
               ;;

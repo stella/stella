@@ -8,7 +8,7 @@ import * as v from "valibot";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { waiverKey } from "./dated-waiver-core";
+import { DAY_MS, waiverKey } from "./dated-waiver-core";
 import {
   createPrivateTaskSink,
   DATED_WAIVER_AUTOFIX_LABEL,
@@ -524,26 +524,45 @@ test("a probed lapsed entry heals by removal or a fix task, never by renewal", a
 });
 
 test("lapsed entries are probed in a daily rotation that covers them all", () => {
-  const lapsedEntries = Array.from({ length: 5 }, (_, index) => ({
+  const lapsedEntries = Array.from({ length: 60 }, (_, index) => ({
     ...entry,
     id: `lapsed-${index}`,
   }));
-  const current = { ...entry, id: "current", expiresAt: "2026-11-01" };
+  const current = { ...entry, id: "current", expiresAt: "2027-06-01" };
   const due = [...lapsedEntries, current];
   const keys = new Set(lapsedEntries.map((item) => waiverKey(item)));
+  const day = (offset: number) =>
+    new Date(Date.parse("2026-10-20T05:00:00Z") + offset * DAY_MS);
+  // Within twice lapsed / perRun days every lapsed entry comes up once.
   const seen = new Set<string>();
-  for (const day of ["2026-10-20", "2026-10-21", "2026-10-22"]) {
-    const selected = lapsedProbeSelection(due, new Date(`${day}T05:00:00Z`), 2);
-    expect(selected.size).toBe(2);
+  for (let offset = 0; offset < 2 * (60 / 6); offset += 1) {
+    const selected = lapsedProbeSelection(due, day(offset), 6);
+    expect(selected.size).toBe(6);
     for (const key of selected) {
       expect(keys.has(key)).toBe(true);
       seen.add(key);
     }
   }
   expect(seen).toEqual(keys);
+  // One more lapsed entry leaves the rest of the day's selection in place.
+  const extra = { ...entry, id: "lapsed-extra" };
+  const before = lapsedProbeSelection(due, day(4), 6);
+  const after = lapsedProbeSelection([...due, extra], day(4), 6);
   expect(
-    lapsedProbeSelection(due, new Date("2026-10-20T05:00:00Z"), 10),
-  ).toEqual(keys);
+    [...before].filter((key) => after.has(key)).length,
+  ).toBeGreaterThanOrEqual(5);
+  expect(lapsedProbeSelection(due, day(0), 100)).toEqual(keys);
+  expect(lapsedProbeSelection([current], day(0), 6).size).toBe(0);
+});
+
+test("an unprobed lapsed entry keeps a removal opened from earlier evidence", async () => {
+  let retired = false;
+  const expired = scenario([{ entry, outcome: { status: "expired" } }]);
+  expired.actions.retireRemoval = async () => {
+    retired = true;
+  };
+  await expired.run("2026-10-15T00:00:00Z");
+  expect(retired).toBe(false);
 });
 
 test("premature expired evidence cannot alert before the owner deadline", async () => {
@@ -1894,7 +1913,7 @@ test(GREEN_FAILURE_PROPERTY, async () => {
   );
 });
 
-test("blocked and lapsed entries still alert and retire independently", async () => {
+test("blocked and lapsed entries still alert; only the blocked one retires its removal", async () => {
   const blocked = { ...entry, id: "blocked" };
   const expired = {
     ...entry,
@@ -1935,11 +1954,11 @@ test("blocked and lapsed entries still alert and retire independently", async ()
     }),
   );
   expect(alerts).toEqual([1, 2]);
-  expect(retired).toEqual(["expired", "blocked"]);
+  // The unprobed lapsed entry keeps any removal earlier green evidence opened.
+  expect(retired).toEqual(["blocked"]);
   expect(error).toMatchObject({
     failures: [
       { key: waiverKey(expired), stage: "alertExpiry" },
-      { key: waiverKey(expired), stage: "retireRemoval" },
       { key: waiverKey(blocked), stage: "alertExpiry" },
       { key: waiverKey(blocked), stage: "retireRemoval" },
     ],
@@ -2235,7 +2254,7 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
   const error = await rejectionOf(
     applyHealing({ report, actions, now: new Date("2026-10-12") }),
   );
-  expect(retired).toEqual(["expired", "failed"]);
+  expect(retired).toEqual(["failed"]);
   expect(error).toMatchObject({
     failures: [
       { key: waiverKey(failed), stage: "probe" },
