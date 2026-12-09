@@ -5,10 +5,20 @@
  * document. Off unless `FEATURE_SHAREPOINT_SYNC` is set.
  */
 import { panic } from "better-result";
-import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  notExists,
+  sql,
+} from "drizzle-orm";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
+  sharepointConnections,
   sharepointFileLinks,
 } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
@@ -17,6 +27,7 @@ import {
   checkMemberLinks,
   LINK_CHECK_END,
   type LinkCheckEnd,
+  type LinkCheckResults,
   type LinkCheckTally,
 } from "@/api/handlers/sharepoint/sync/check-links";
 import type { AuditExecutionContext } from "@/api/lib/audit-log";
@@ -50,7 +61,18 @@ export const SHAREPOINT_SYNC_POLL = {
    * another's delays that one until its backlog fits the scan.
    */
   scanLimit: 800,
+  /**
+   * The longest a link waits after checks in a row that could not read it.
+   * The first such check keeps the interval; each next one doubles the wait
+   * up to this.
+   */
+  retryMaxMs: 60 * 60_000,
 } as const;
+
+/** Doublings of the interval after which the wait stays at its cap. */
+const RETRY_DOUBLINGS_MAX = Math.ceil(
+  Math.log2(SHAREPOINT_SYNC_POLL.retryMaxMs / SHAREPOINT_SYNC_POLL.intervalMs),
+);
 
 type ClaimedLink = {
   id: SafeId<"sharepointFileLink">;
@@ -84,7 +106,8 @@ const pickFairly = <T extends { organizationId: string }>(
 /**
  * Claims due synced links by moving their next check one interval on, so a
  * run that dies leaves them due again at the next interval and two runs never
- * check one link at once.
+ * check one link at once. A member Graph throttled is left out until their
+ * connection's resume time.
  */
 const claimDueLinks = async (
   db: SchedulerDb,
@@ -110,6 +133,27 @@ const claimDueLinks = async (
             lte(
               sharepointFileLinks.nextCheckAt,
               sql`${now.toISOString()}::timestamptz`,
+            ),
+            notExists(
+              tx
+                .select({ id: sharepointConnections.id })
+                .from(sharepointConnections)
+                .where(
+                  and(
+                    eq(
+                      sharepointConnections.organizationId,
+                      sharepointFileLinks.organizationId,
+                    ),
+                    eq(
+                      sharepointConnections.userId,
+                      sharepointFileLinks.syncUserId,
+                    ),
+                    gt(
+                      sharepointConnections.linkChecksResumeAt,
+                      sql`${now.toISOString()}::timestamptz`,
+                    ),
+                  ),
+                ),
             ),
           ),
         )
@@ -145,29 +189,82 @@ const claimDueLinks = async (
   });
 
 /**
- * Holds off an organization's synced links until Graph's `Retry-After` has
- * passed. Throttling applies to the tenant, so the other members' links wait
- * too.
+ * Holds off the member's synced links until Graph's `Retry-After` has
+ * passed: one write on their connection, which the claim reads.
  */
-const deferOrganization = async ({
+const deferMember = async ({
   db,
   organizationId,
+  userId,
   until,
 }: {
   db: SchedulerDb;
   organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
   until: Date;
 }): Promise<void> => {
   // audit: skip - reschedules checks after Graph throttling; nothing is observed
   await db
-    .update(sharepointFileLinks)
+    .update(sharepointConnections)
     .set({
-      nextCheckAt: sql`greatest(${sharepointFileLinks.nextCheckAt}, ${until})`,
+      linkChecksResumeAt: sql`greatest(${sharepointConnections.linkChecksResumeAt}, ${until.toISOString()}::timestamptz)`,
     })
     .where(
       and(
-        eq(sharepointFileLinks.organizationId, organizationId),
+        eq(sharepointConnections.organizationId, organizationId),
+        eq(sharepointConnections.userId, userId),
+      ),
+    );
+};
+
+/**
+ * Schedules the checked links' next check: a link the check could not read,
+ * or held off for its member, waits twice as long as after its last such
+ * check, up to {@link SHAREPOINT_SYNC_POLL.retryMaxMs}; a link it read keeps
+ * the claim's one interval and its count starts over. One statement per
+ * member's group.
+ */
+const scheduleNextChecks = async ({
+  db,
+  userId,
+  results: { checked, failed, paused },
+  now,
+}: {
+  db: SchedulerDb;
+  /** The member who checked them. */
+  userId: SafeId<"user">;
+  results: LinkCheckResults;
+  now: Date;
+}): Promise<void> => {
+  const missed = [...failed, ...paused];
+  if (missed.length === 0 && checked.length === 0) {
+    return;
+  }
+  const isMissed =
+    missed.length === 0 ? sql`false` : inArray(sharepointFileLinks.id, missed);
+  const failures = sharepointFileLinks.checkFailures;
+  const waitMs = sql`least(
+    ${SHAREPOINT_SYNC_POLL.intervalMs}::double precision
+      * power(2, least(${failures}, ${RETRY_DOUBLINGS_MAX})),
+    ${SHAREPOINT_SYNC_POLL.retryMaxMs}::double precision
+  )`;
+  // audit: skip - schedules the link's next check; what the check finds is audited
+  await db
+    .update(sharepointFileLinks)
+    .set({
+      checkFailures: sql`case when ${isMissed} then ${failures} + 1 else 0 end`,
+      nextCheckAt: sql`case when ${isMissed}
+        then ${now.toISOString()}::timestamptz + ${waitMs} * interval '1 millisecond'
+        else ${sharepointFileLinks.nextCheckAt} end`,
+    })
+    .where(
+      and(
+        inArray(sharepointFileLinks.id, [...missed, ...checked]),
+        // A link made a snapshot, or handed to another member, since the
+        // claim is not this check's to schedule.
         eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
+        eq(sharepointFileLinks.syncUserId, userId),
+        sql`(${isMissed} or ${failures} > 0)`,
       ),
     );
 };
@@ -245,7 +342,7 @@ const checkGroup = async ({
     },
     runId,
   };
-  const { tally, end } = await checkMemberLinks({
+  const { tally, results, end } = await checkMemberLinks({
     actor,
     linkIds: group.linkIds,
     now,
@@ -253,13 +350,15 @@ const checkGroup = async ({
     logger,
     signal,
   });
+  await scheduleNextChecks({ db, userId: group.userId, results, now });
   switch (end.type) {
     case LINK_CHECK_END.done:
       return { tally, end: end.type };
     case LINK_CHECK_END.throttled:
-      await deferOrganization({
+      await deferMember({
         db,
         organizationId: group.organizationId,
+        userId: group.userId,
         until: new Date(wallClock().getTime() + end.retryAfterMs),
       });
       return { tally, end: end.type };
@@ -307,6 +406,8 @@ export const createSharepointSyncPollTask =
       if (signal.aborted) {
         break;
       }
+      // Graph may throttle the whole tenant: the organization's other
+      // members wait for the next run, which checks them again.
       if (throttled.has(group.organizationId)) {
         continue;
       }

@@ -68,6 +68,11 @@ export const sharepointConnections = p.pgTable(
       .notNull()
       .$type<SharepointConnectionStatus>(),
     lastUsedAt: timestamptz("last_used_at"),
+    /**
+     * Until when the background check leaves this member's synced links
+     * alone: Graph answered their last check with `Retry-After`.
+     */
+    linkChecksResumeAt: timestamptz("link_checks_resume_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -149,8 +154,12 @@ export const SHAREPOINT_FILE_LINK_STATUS = {
   inSync: "in_sync",
   /** SharePoint holds a newer file than the document. */
   remoteAhead: "remote_ahead",
-  /** Graph reports the file gone. */
-  remoteDeleted: "remote_deleted",
+  /**
+   * Graph answers that the checking member has no such file: it was deleted,
+   * moved out of their reach, or no longer shared with them. One answer cannot
+   * tell which, so nothing may treat it as a deletion.
+   */
+  remoteUnavailable: "remote_unavailable",
   /** The checking member can no longer read the file. */
   accessLost: "access_lost",
 } as const;
@@ -159,7 +168,7 @@ export type SharepointFileLinkStatus =
 const SHAREPOINT_FILE_LINK_STATUSES = [
   SHAREPOINT_FILE_LINK_STATUS.inSync,
   SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-  SHAREPOINT_FILE_LINK_STATUS.remoteDeleted,
+  SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
   SHAREPOINT_FILE_LINK_STATUS.accessLost,
 ] as const;
 
@@ -236,13 +245,19 @@ export const sharepointFileLinks = p.pgTable(
     /** `remote_ahead`: the ETag of the newer file, and when it was seen. */
     seenEtag: p.text("seen_etag"),
     seenAt: timestamptz("seen_at"),
-    /** `remote_deleted` and `access_lost`: when the check found it. */
+    /** `remote_unavailable` and `access_lost`: when the check found it. */
     observedAt: timestamptz("observed_at"),
     /**
      * Advances with every write of the link's remote record, so a check
      * that read an older record cannot overwrite a newer one.
      */
     generation: p.integer("generation").notNull().default(0),
+    /**
+     * Checks in a row that could not read or record the link, or found its
+     * member unable to check it; each one waits longer for the next. Reset
+     * by a check that reads it.
+     */
+    checkFailures: p.integer("check_failures").notNull().default(0),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -325,7 +340,7 @@ export const sharepointFileLinks = p.pgTable(
           required: [table.seenEtag, table.seenAt],
           absent: [table.observedAt],
         },
-        remote_deleted: {
+        remote_unavailable: {
           required: [table.observedAt],
           absent: [table.seenEtag, table.seenAt],
         },

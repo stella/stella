@@ -130,6 +130,121 @@ export const linkStatusAuditEvent = ({
   },
 });
 
+type ReturnLinkToSyncOptions = {
+  link: {
+    id: SafeId<"sharepointFileLink">;
+    status: SharepointFileLinkStatus;
+    generation: number;
+  };
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Moves a link that had seen SharePoint move on back in sync with the bytes
+ * its document holds. Call it in the transaction that just wrote the link's
+ * remote record: that write holds the row and set the generation it fences.
+ */
+const returnLinkToSync = async (
+  tx: Transaction,
+  { link, workspaceId, entityId, recordAuditEvent }: ReturnLinkToSyncOptions,
+): Promise<void> => {
+  const moved = await transition({
+    tx,
+    spec: TRANSITIONS.sharepointFileLinks,
+    id: link.id,
+    options: {
+      from: [link.status],
+      to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      fence: link.generation,
+      nextFence: link.generation + 1,
+      set: { seenEtag: null, seenAt: null, observedAt: null },
+    },
+    recordTransitionAuditEvent: async (auditTx) => {
+      await recordAuditEvent(
+        auditTx,
+        linkStatusAuditEvent({
+          workspaceId,
+          entityId,
+          linkId: link.id,
+          from: link.status,
+          to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        }),
+      );
+    },
+  });
+  // The write before this one holds the row's lock in this transaction.
+  if (moved.type === "stale") {
+    panic("A SharePoint link moved under its own transaction");
+  }
+};
+
+type RecordUnchangedCopyOptions = Pick<
+  RecordLinkedVersionOptions,
+  "workspaceId" | "entityId" | "source" | "remoteCtag" | "recordAuditEvent"
+>;
+
+/**
+ * Records that the document already holds the bytes the item carries now, at
+ * the tags SharePoint reports for them: a re-import that found nothing new.
+ * A link that had seen SharePoint move on (a rename, or an ETag it could not
+ * tell from new content) is back in sync, so the check stops reporting it
+ * ahead. Writes nothing when the link records all of this already.
+ */
+export const recordUnchangedLinkedCopy = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+    source,
+    remoteCtag,
+    recordAuditEvent,
+  }: RecordUnchangedCopyOptions,
+): Promise<void> => {
+  // audit: skip - records the tags of bytes the document already holds; a status move is audited by the transition below
+  const updated = await tx
+    .update(sharepointFileLinks)
+    .set({
+      webUrl: source.webUrl,
+      remoteEtag: source.eTag,
+      remoteCtag,
+      generation: sql`${sharepointFileLinks.generation} + 1`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.driveId, source.driveId),
+        eq(sharepointFileLinks.itemId, source.itemId),
+        eq(sharepointFileLinks.entityId, entityId),
+        // An import of newer bytes since this one read the item keeps its tags.
+        eq(sharepointFileLinks.remoteContentHash, source.contentHash),
+        sql`(${sharepointFileLinks.remoteEtag} is distinct from ${source.eTag}
+          or ${sharepointFileLinks.remoteCtag} is distinct from ${remoteCtag}
+          or ${sharepointFileLinks.webUrl} is distinct from ${source.webUrl}
+          or ${sharepointFileLinks.status} <> ${SHAREPOINT_FILE_LINK_STATUS.inSync})`,
+      ),
+    )
+    .returning({
+      id: sharepointFileLinks.id,
+      status: sharepointFileLinks.status,
+      generation: sharepointFileLinks.generation,
+    });
+  const link = updated.at(0);
+  if (
+    link !== undefined &&
+    link.status !== SHAREPOINT_FILE_LINK_STATUS.inSync
+  ) {
+    await returnLinkToSync(tx, {
+      link,
+      workspaceId,
+      entityId,
+      recordAuditEvent,
+    });
+  }
+};
+
 /**
  * Records that `entityVersionId` holds the item's bytes, creating the link or
  * moving it to that version. Call it inside the transaction that writes the
@@ -196,34 +311,12 @@ export const recordLinkedVersion = async (
     return LINK_RECORD_OUTCOME.heldByAnotherDocument;
   }
   if (link.status !== SHAREPOINT_FILE_LINK_STATUS.inSync) {
-    const moved = await transition({
-      tx,
-      spec: TRANSITIONS.sharepointFileLinks,
-      id: link.id,
-      options: {
-        from: [link.status],
-        to: SHAREPOINT_FILE_LINK_STATUS.inSync,
-        fence: link.generation,
-        nextFence: link.generation + 1,
-        set: { seenEtag: null, seenAt: null, observedAt: null },
-      },
-      recordTransitionAuditEvent: async (auditTx) => {
-        await recordAuditEvent(
-          auditTx,
-          linkStatusAuditEvent({
-            workspaceId,
-            entityId,
-            linkId: link.id,
-            from: link.status,
-            to: SHAREPOINT_FILE_LINK_STATUS.inSync,
-          }),
-        );
-      },
+    await returnLinkToSync(tx, {
+      link,
+      workspaceId,
+      entityId,
+      recordAuditEvent,
     });
-    // The upsert above holds the row's lock in this transaction.
-    if (moved.type === "stale") {
-      panic("A SharePoint link moved under its own transaction");
-    }
   }
   return LINK_RECORD_OUTCOME.recorded;
 };

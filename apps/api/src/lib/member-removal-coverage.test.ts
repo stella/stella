@@ -559,7 +559,7 @@ const RETAINED_MEMBER_COLUMNS = {
   "sharepoint_file_links.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
   "sharepoint_file_links.sync_user_id":
-    "Names whose connection checks a synced link; each check first holds that member's current organization and matter access and stops without a Graph call when it is gone, so this column grants no matter membership.",
+    "Names whose connection checks a synced link; each check holds that member's current organization and matter access before its Graph reads and again before each write, and records nothing once it is gone, so this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":

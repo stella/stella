@@ -30,7 +30,7 @@ type WatchedItem = {
 export const REMOTE_OBSERVATION = {
   notModified: "not_modified",
   current: "current",
-  deleted: "deleted",
+  unavailable: "unavailable",
   accessLost: "access_lost",
 } as const;
 
@@ -45,7 +45,8 @@ export type RemoteItemObservation =
       /** Changes only with the content; absent when Graph omits it. */
       cTag: string | null;
     }
-  | { type: typeof REMOTE_OBSERVATION.deleted }
+  /** Graph has no such item for the member: deleted, moved or unshared. */
+  | { type: typeof REMOTE_OBSERVATION.unavailable }
   /** The checking member can no longer read the item. */
   | { type: typeof REMOTE_OBSERVATION.accessLost };
 
@@ -158,7 +159,7 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
         reads.push({
           type: REMOTE_ITEM_READ.observed,
           linkId,
-          observation: { type: REMOTE_OBSERVATION.deleted },
+          observation: { type: REMOTE_OBSERVATION.unavailable },
         });
         break;
       case SHAREPOINT_REFUSAL_CODE.accessDenied:

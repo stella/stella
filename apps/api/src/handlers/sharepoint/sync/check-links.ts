@@ -143,6 +143,10 @@ const writeChange = async ({
       auditTx: Transaction,
       row: { status: ObservedLink["status"] },
     ) => {
+      // A rename in sync, or a newer ETag while ahead, changes no status.
+      if (row.status === link.status) {
+        return;
+      }
       await recordAuditEvent(
         auditTx,
         linkStatusAuditEvent({
@@ -166,7 +170,7 @@ const writeChange = async ({
               from: [
                 SHAREPOINT_FILE_LINK_STATUS.inSync,
                 SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteDeleted,
+                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
                 SHAREPOINT_FILE_LINK_STATUS.accessLost,
               ],
               to: SHAREPOINT_FILE_LINK_STATUS.inSync,
@@ -190,7 +194,7 @@ const writeChange = async ({
               from: [
                 SHAREPOINT_FILE_LINK_STATUS.inSync,
                 SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteDeleted,
+                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
                 SHAREPOINT_FILE_LINK_STATUS.accessLost,
               ],
               to: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
@@ -199,7 +203,7 @@ const writeChange = async ({
             },
             recordTransitionAuditEvent,
           });
-        case LINK_CHANGE.remoteDeleted:
+        case LINK_CHANGE.remoteUnavailable:
           return await transition({
             tx,
             spec,
@@ -210,7 +214,7 @@ const writeChange = async ({
                 SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
                 SHAREPOINT_FILE_LINK_STATUS.accessLost,
               ],
-              to: SHAREPOINT_FILE_LINK_STATUS.remoteDeleted,
+              to: SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
               ...fence,
               set: { seenEtag: null, seenAt: null, observedAt: now },
             },
@@ -225,7 +229,7 @@ const writeChange = async ({
               from: [
                 SHAREPOINT_FILE_LINK_STATUS.inSync,
                 SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteDeleted,
+                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
               ],
               to: SHAREPOINT_FILE_LINK_STATUS.accessLost,
               ...fence,
@@ -267,7 +271,22 @@ export type LinkCheckEnd =
   | { type: typeof LINK_CHECK_END.done }
   | { type: typeof LINK_CHECK_END.throttled; retryAfterMs: number };
 
-export type MemberLinkCheck = { tally: LinkCheckTally; end: LinkCheckEnd };
+/**
+ * Which links the check read and recorded, and which it could not: those it
+ * failed on, and those it held off because their member cannot check them
+ * now. The caller schedules each link's next check from these.
+ */
+export type LinkCheckResults = {
+  checked: SafeId<"sharepointFileLink">[];
+  failed: SafeId<"sharepointFileLink">[];
+  paused: SafeId<"sharepointFileLink">[];
+};
+
+export type MemberLinkCheck = {
+  tally: LinkCheckTally;
+  results: LinkCheckResults;
+  end: LinkCheckEnd;
+};
 
 /**
  * The member's connection cannot be used now: SharePoint is off for the
@@ -306,15 +325,24 @@ export const checkMemberLinks = async ({
     failed: 0,
     paused: 0,
   };
+  const results: LinkCheckResults = { checked: [], failed: [], paused: [] };
   const read = await readHeldLinks(actor, linkIds);
   if (read.type === "access-lost") {
     tally.paused += linkIds.length;
+    results.paused.push(...linkIds);
     logger.warn("sharepoint.link_check_member_access_lost", {
       "organization.id": actor.organizationId,
       "workspace.id": actor.workspaceId,
     });
-    return { tally, end: DONE };
+    return { tally, results, end: DONE };
   }
+  // A claimed link the read no longer finds moved on since the claim: it is
+  // a snapshot now, or another member checks it.
+  tally.superseded += linkIds.length - read.links.length;
+  if (read.links.length === 0) {
+    return { tally, results, end: DONE };
+  }
+  const readIds = read.links.map(({ id }) => id);
   const byId = new Map(read.links.map((link) => [link.id, link]));
   const batch = await withSharepointGraph({
     organizationId: actor.organizationId,
@@ -342,19 +370,22 @@ export const checkMemberLinks = async ({
   if (Result.isError(batch)) {
     if (isPausedConnection(batch.error)) {
       tally.paused += read.links.length;
-      return { tally, end: DONE };
+      results.paused.push(...readIds);
+      return { tally, results, end: DONE };
     }
     tally.failed += read.links.length;
+    results.failed.push(...readIds);
     observeFailure(batch.error, {
       sink: checkFailed,
       ctx: { organizationId: actor.organizationId, phase: "read_batch" },
     });
-    return { tally, end: DONE };
+    return { tally, results, end: DONE };
   }
   for (const item of batch.value.reads) {
     const link = byId.get(item.linkId) ?? panic("A read names a held link");
     if (item.type === REMOTE_ITEM_READ.failed) {
       tally.failed += 1;
+      results.failed.push(link.id);
       observeFailure(item.error, {
         sink: checkFailed,
         ctx: { entityId: link.entityId, phase: "read_item" },
@@ -364,6 +395,7 @@ export const checkMemberLinks = async ({
     const change = observeLink(link, item.observation);
     if (change.type === LINK_CHANGE.unchanged) {
       tally.unchanged += 1;
+      results.checked.push(link.id);
       continue;
     }
     const written = await Result.tryPromise(
@@ -372,6 +404,7 @@ export const checkMemberLinks = async ({
     );
     if (Result.isError(written)) {
       tally.failed += 1;
+      results.failed.push(link.id);
       observeFailure(written.error, {
         sink: checkFailed,
         ctx: { entityId: link.entityId, phase: "write_link" },
@@ -381,12 +414,15 @@ export const checkMemberLinks = async ({
     switch (written.value) {
       case WRITE_OUTCOME.written:
         tally.written += 1;
+        results.checked.push(link.id);
         break;
       case WRITE_OUTCOME.superseded:
         tally.superseded += 1;
+        results.checked.push(link.id);
         break;
       case WRITE_OUTCOME.accessLost:
         tally.paused += 1;
+        results.paused.push(link.id);
         break;
       default:
         written.value satisfies never;
@@ -397,10 +433,11 @@ export const checkMemberLinks = async ({
   switch (end.type) {
     case REMOTE_READ_END.complete:
     case REMOTE_READ_END.aborted:
-      return { tally, end: DONE };
+      return { tally, results, end: DONE };
     case REMOTE_READ_END.throttled:
       return {
         tally,
+        results,
         end: { type: LINK_CHECK_END.throttled, retryAfterMs: end.retryAfterMs },
       };
     default:

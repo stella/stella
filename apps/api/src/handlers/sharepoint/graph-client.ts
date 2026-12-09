@@ -166,10 +166,10 @@ const RETRY_AFTER_DEFAULT_MS = 5000;
 export const REQUEST_RETRY_AFTER_MAX_MS = 120_000;
 /**
  * The longest wait a background check honours. It reschedules rather than
- * sleeps, so it can follow a long `Retry-After`; the cap only stops a broken
- * value from parking a link for days.
+ * sleeps, so it can follow a long `Retry-After`; the cap keeps one answer
+ * from pausing a member's checks for longer than an hour.
  */
-export const BACKGROUND_RETRY_AFTER_MAX_MS = 6 * 60 * 60 * 1000;
+export const BACKGROUND_RETRY_AFTER_MAX_MS = 60 * 60 * 1000;
 
 export type SharepointGraphError = HandlerError<
   400 | 403 | 404 | 409 | 413 | 429 | 502

@@ -30,6 +30,7 @@ import {
   LINK_RECORD_OUTCOME,
   type LinkRecordOutcome,
   recordLinkedVersion,
+  recordUnchangedLinkedCopy,
   type SharepointLinkedCopy,
   type SharepointSource,
 } from "@/api/handlers/sharepoint/file-links";
@@ -454,6 +455,42 @@ type StoreItemOptions = {
 };
 
 /**
+ * The matter already holds the item's bytes: record the tags SharePoint
+ * reports for them on the link, so a rename or an ETag the check could not
+ * tell from new content stops reading as ahead.
+ */
+const recordUnchanged = async ({
+  target,
+  source,
+  remoteCtag,
+  ref,
+  entityId,
+  name,
+}: {
+  target: ImportTarget;
+  source: SharepointSource;
+  remoteCtag: string | null;
+  ref: { driveId: string; itemId: string };
+  entityId: SafeId<"entity">;
+  name: string;
+}): Promise<Result<SharepointImportResult, SafeDbError>> => {
+  const recorded = await target.safeDb(
+    async (tx) =>
+      await recordUnchangedLinkedCopy(tx, {
+        workspaceId: target.workspaceId,
+        entityId,
+        source,
+        remoteCtag,
+        recordAuditEvent: target.recordAuditEvent,
+      }),
+  );
+  if (Result.isError(recorded)) {
+    return Result.err(recorded.error);
+  }
+  return Result.ok({ ...ref, status: "unchanged", entityId, name });
+};
+
+/**
  * Carries out one plan. The link is written by the document writers' own
  * transaction hooks, so a document or version and its link commit together.
  */
@@ -478,9 +515,11 @@ const storeItem = async ({
   };
   switch (plan.type) {
     case "unchanged":
-      return Result.ok({
-        ...ref,
-        status: "unchanged",
+      return await recordUnchanged({
+        target,
+        source,
+        remoteCtag,
+        ref,
         entityId: plan.entityId,
         name,
       });
@@ -695,10 +734,20 @@ export const importSharepointFile = async ({
     linked: imported.value,
     contentHash,
   });
+  const source = {
+    kind: "sharepoint",
+    driveId: item.value.driveId,
+    itemId: item.value.id,
+    eTag,
+    webUrl,
+    contentHash,
+  } satisfies SharepointSource;
   if (plan.type === "unchanged") {
-    return Result.ok({
-      ...ref,
-      status: "unchanged",
+    return await recordUnchanged({
+      target,
+      source,
+      remoteCtag: item.value.cTag,
+      ref,
       entityId: plan.entityId,
       name,
     });
@@ -715,14 +764,7 @@ export const importSharepointFile = async ({
     target,
     name,
     inspected: inspected.value,
-    source: {
-      kind: "sharepoint",
-      driveId: item.value.driveId,
-      itemId: item.value.id,
-      eTag,
-      webUrl,
-      contentHash,
-    },
+    source,
     remoteCtag: item.value.cTag,
   } satisfies Omit<StoreItemOptions, "plan">;
   const stored = await storeItem({ ...store, plan });

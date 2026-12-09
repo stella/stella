@@ -45,7 +45,7 @@ const readItem = (
             cTag: item.cTag,
           };
     case "deleted":
-      return { type: REMOTE_OBSERVATION.deleted };
+      return { type: REMOTE_OBSERVATION.unavailable };
     case "denied":
       return { type: REMOTE_OBSERVATION.accessLost };
     default:
@@ -71,7 +71,7 @@ const applyLinkChange = (
       };
     case LINK_CHANGE.remoteAhead:
       return { ...link, status: change.type, seenEtag: change.seenEtag };
-    case LINK_CHANGE.remoteDeleted:
+    case LINK_CHANGE.remoteUnavailable:
     case LINK_CHANGE.accessLost:
       return { ...link, status: change.type, seenEtag: null };
     default:
@@ -156,7 +156,7 @@ describe("observing a linked item", () => {
         );
         switch (item.type) {
           case "deleted":
-            expect(status).toBe(SHAREPOINT_FILE_LINK_STATUS.remoteDeleted);
+            expect(status).toBe(SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable);
             return;
           case "denied":
             expect(status).toBe(SHAREPOINT_FILE_LINK_STATUS.accessLost);

@@ -96,10 +96,15 @@ const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
 const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
   sharepointFileLinks,
   {
-    in_sync: ["in_sync", "remote_ahead", "remote_deleted", "access_lost"],
-    remote_ahead: ["in_sync", "remote_ahead", "remote_deleted", "access_lost"],
-    remote_deleted: ["in_sync", "remote_ahead", "access_lost"],
-    access_lost: ["in_sync", "remote_ahead", "remote_deleted"],
+    in_sync: ["in_sync", "remote_ahead", "remote_unavailable", "access_lost"],
+    remote_ahead: [
+      "in_sync",
+      "remote_ahead",
+      "remote_unavailable",
+      "access_lost",
+    ],
+    remote_unavailable: ["in_sync", "remote_ahead", "access_lost"],
+    access_lost: ["in_sync", "remote_ahead", "remote_unavailable"],
   },
   { terminal: [], fence: "generation" },
 );

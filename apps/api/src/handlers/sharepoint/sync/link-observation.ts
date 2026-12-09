@@ -39,7 +39,7 @@ export type LinkChange =
       remoteCtag: string | null;
     }
   | { type: typeof LINK_CHANGE.remoteAhead; seenEtag: string }
-  | { type: typeof LINK_CHANGE.remoteDeleted }
+  | { type: typeof LINK_CHANGE.remoteUnavailable }
   | { type: typeof LINK_CHANGE.accessLost };
 
 /** The ETag the conditional read sends: the newest one the link has seen. */
@@ -59,7 +59,7 @@ export const observeLink = (
         case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
           return UNCHANGED;
         // The item is back, still at the content the document holds.
-        case SHAREPOINT_FILE_LINK_STATUS.remoteDeleted:
+        case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:
         case SHAREPOINT_FILE_LINK_STATUS.accessLost:
           return {
             type: LINK_CHANGE.inSync,
@@ -72,10 +72,10 @@ export const observeLink = (
       }
     case REMOTE_OBSERVATION.current:
       return observeCurrent(link, observation);
-    case REMOTE_OBSERVATION.deleted:
-      return link.status === SHAREPOINT_FILE_LINK_STATUS.remoteDeleted
+    case REMOTE_OBSERVATION.unavailable:
+      return link.status === SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable
         ? UNCHANGED
-        : { type: LINK_CHANGE.remoteDeleted };
+        : { type: LINK_CHANGE.remoteUnavailable };
     case REMOTE_OBSERVATION.accessLost:
       return link.status === SHAREPOINT_FILE_LINK_STATUS.accessLost
         ? UNCHANGED
