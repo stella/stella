@@ -12,6 +12,10 @@ import {
   ManifestValidationError,
   validateManifestFile,
 } from "../scripts/validate-manifest";
+import {
+  OUTLOOK_FEATURE_REQUIREMENTS,
+  OUTLOOK_MAILBOX_FLOOR,
+} from "./lib/office-requirements";
 
 const validateXml = (xml: string): void => {
   const dir = mkdtempSync(path.join(tmpdir(), "stella-manifest-"));
@@ -62,14 +66,37 @@ describe("manifest XSD validation", () => {
     expect(manifest).not.toContain("MobileMessageReadCommandSurface");
   });
 
-  test("requires Mailbox 1.8 for attachment APIs", () => {
+  test("installs on the Mailbox floor on-premises Exchange supports", () => {
+    expect(OUTLOOK_MAILBOX_FLOOR).toBe("1.5");
     for (const environment of ["dev", "prod"] as const) {
       const manifest = renderManifest(environment);
 
-      expect(manifest).toContain('<Set Name="Mailbox" MinVersion="1.8" />');
-      expect(manifest).not.toContain('<Set Name="Mailbox" MinVersion="1.5" />');
-      expect(manifest.match(/DefaultMinVersion="1\.8"/gu)).toHaveLength(2);
-      expect(manifest).not.toContain('DefaultMinVersion="1.5"');
+      // Every Mailbox minimum in the manifest is the floor, and nothing
+      // above it: a higher one hides the add-in on on-premises mailboxes.
+      expect(manifest.match(/MinVersion="[^"]*"/gu)).toEqual([
+        'MinVersion="1.5"',
+        'MinVersion="1.5"',
+        'MinVersion="1.5"',
+      ]);
+      expect(manifest).toContain('<Set Name="Mailbox" MinVersion="1.5" />');
+    }
+  });
+
+  test("checks every feature above the floor at runtime", () => {
+    const [floorMajor, floorMinor] =
+      OUTLOOK_MAILBOX_FLOOR.split(".").map(Number);
+    for (const requirement of Object.values(OUTLOOK_FEATURE_REQUIREMENTS)) {
+      if (requirement.name !== "Mailbox") {
+        continue;
+      }
+      const [major, minor] = requirement.version.split(".").map(Number);
+      // A feature at or below the floor would not need a runtime check;
+      // listing one there means the floor or the table is wrong.
+      expect(
+        (major ?? 0) > (floorMajor ?? 0) ||
+          ((major ?? 0) === (floorMajor ?? 0) &&
+            (minor ?? 0) > (floorMinor ?? 0)),
+      ).toBe(true);
     }
   });
 
