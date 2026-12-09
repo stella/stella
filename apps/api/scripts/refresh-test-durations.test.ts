@@ -12,6 +12,7 @@ import path from "node:path";
 import { listApiTestPaths } from "./api-test-plan";
 import { planPostgresTestShards } from "./postgres-test-shards";
 import {
+  filesNearTheProcessBudget,
   refreshedTestDurations,
   serializeTestDurations,
 } from "./refresh-test-durations";
@@ -140,4 +141,47 @@ test("one outlier run does not change the shard plan", () => {
   ]);
   expect(outlier["a"]?.seconds).toBe(100);
   expect(plan(outlier)).toEqual(plan(calm));
+});
+
+test("a file past half the process budget is named, slowest first, and only it", () => {
+  const weights = {
+    "fast.test.ts": { seconds: 120, source: "measured" as const },
+    "at-half.test.ts": { seconds: 300, source: "measured" as const },
+    "slow.test.ts": { seconds: 301, source: "measured" as const },
+    "slower.test.ts": { seconds: 526, source: "measured" as const },
+  };
+  expect(filesNearTheProcessBudget(weights, 600)).toEqual([
+    { file: "slower.test.ts", seconds: 526 },
+    { file: "slow.test.ts", seconds: 301 },
+  ]);
+});
+
+test("the duration check fails on a file past half the process budget and passes otherwise", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "api-test-durations-"));
+  try {
+    const check = (seconds: number) => {
+      const durations = path.join(root, `durations-${String(seconds)}.json`);
+      writeFileSync(
+        durations,
+        JSON.stringify({ "src/one.test.ts": { seconds, source: "measured" } }),
+      );
+      return Bun.spawnSync(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "refresh-test-durations.ts"),
+          "--check",
+          durations,
+        ],
+        { env: { ...process.env, API_TEST_CHILD_TIMEOUT_MS: "600000" } },
+      );
+    };
+    const failed = check(526);
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stdout.toString()).toContain(
+      "::error file=apps/api/src/one.test.ts::",
+    );
+    expect(check(250).exitCode).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
