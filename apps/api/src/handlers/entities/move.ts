@@ -25,6 +25,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { isRecord } from "@/api/lib/type-guards";
 
 const moveEntityBodySchema = v.object({
@@ -257,15 +258,17 @@ export const moveEntityHandler = async function* ({
   const moved = yield* attempt;
   yield* moved;
 
-  detached(
-    async () =>
-      syncSearchActivity(workspaceId).catch(
-        createErrorCapture(
-          handlerErrorContext("moveEntityHandler.syncSearchActivity"),
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        syncSearchActivity(workspaceId).catch(
+          createErrorCapture(
+            handlerErrorContext("moveEntityHandler.syncSearchActivity"),
+          ),
         ),
-      ),
-    "entities-move.sync-search-activity",
-  );
+      "entities-move.sync-search-activity",
+    );
+  });
 
   return Result.ok({});
 };

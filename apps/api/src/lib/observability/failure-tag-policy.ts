@@ -423,6 +423,7 @@ export const TAGGED_FAILURE_REASON = {
   OcrSearchablePdfError: "tagged_failure",
   OcrSearchablePdfWorkerError: "tagged_failure",
   OfficeEvidenceXlsxError: "tagged_failure",
+  OnlineCompletionReadError: "tagged_failure",
   OnlineConstraintViolatedError: "tagged_failure",
   OnlineIndexCancelledError: "tagged_failure",
   OnlineIndexMonitoringError: "tagged_failure",
@@ -460,6 +461,9 @@ export const TAGGED_FAILURE_REASON = {
   ProviderEventReplayError: "tagged_failure",
   ProvisionBackfillUnitError: "tagged_failure",
   ProvisionWalkIndexNotReadyError: "tagged_failure",
+  // The change-log prune handles statement timeouts before they can escape
+  // as failures.
+  PruneDeleteCanceledError: "tagged_failure",
   PstReadError: "tagged_failure",
   PublicLawStatementError: "tagged_failure",
   PublicReadAdmissionCoordinationError: "tagged_failure",

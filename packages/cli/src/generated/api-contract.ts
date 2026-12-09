@@ -3,6 +3,7 @@
 export const CLI_SUPPORTED_API_PROTOCOLS = [3] as const;
 export const CLI_MINIMUM_SERVER_REVISION = 1;
 export const CLI_REQUIRED_CAPABILITIES = {
+  "capability-catalog": 1,
   "document-version-upload": 1,
   "mcp-v2-transport": 1,
 } as const;

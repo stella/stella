@@ -20,6 +20,7 @@ import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import {
   holdsBlocking,
   lockLegalHoldOrganization,
@@ -207,17 +208,19 @@ const bulkDeleteContacts = createSafeRootHandler(
       }),
     );
 
-    detached(
-      async () =>
-        flushWorkspaceSearchRepairs(txResult.affectedWorkspaceIds).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "bulkDeleteContacts.flushWorkspaceSearchRepairs",
+    flushSearchAfterCommit(() => {
+      detached(
+        async () =>
+          flushWorkspaceSearchRepairs(txResult.affectedWorkspaceIds).catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "bulkDeleteContacts.flushWorkspaceSearchRepairs",
+              ),
             ),
           ),
-        ),
-      "contacts-bulk-delete.flush-workspace-search-repairs",
-    );
+        "contacts-bulk-delete.flush-workspace-search-repairs",
+      );
+    });
     if (txResult.outcomes.some(({ status }) => status === "deleted")) {
       announceContactSetChanged(organizationId);
     }

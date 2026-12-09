@@ -123,6 +123,10 @@ const declaredTables = (): Map<string, string[]> => {
   for (const { tableName } of ONLINE_CONSTRAINT_VALIDATIONS) {
     declare(tableName);
   }
+  // A retirement with no replacement names a table no index above declares.
+  for (const replacement of ONLINE_INDEX_REPLACEMENTS) {
+    declare(replacementTableName(replacement));
+  }
   return tables;
 };
 

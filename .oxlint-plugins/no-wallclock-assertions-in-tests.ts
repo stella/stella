@@ -1,8 +1,14 @@
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import {
+  type Context,
+  eslintCompatPlugin,
+  type Variable,
+} from "@oxlint/plugins";
 
 import { createTestDeterminismRule } from "./test-determinism-rule.ts";
 import { createTimeResolver } from "./test-time-resolver.ts";
 import {
+  type AstNode,
+  isAstNode,
   isIdentifierReference,
   memberPropertyName,
   resolveImport,
@@ -73,6 +79,111 @@ const binaryTiming = ({
   return null;
 };
 
+const keyName = (key: unknown): string | null => {
+  const node = unwrapExpression(key);
+  if (node?.type === "Identifier" && typeof node.name === "string") {
+    return node.name;
+  }
+  return node?.type === "Literal" && typeof node.value === "string"
+    ? node.value
+    : null;
+};
+
+// The property name a node gives an elapsed time to: an object literal's
+// property or a member assignment. A destructuring pattern's properties read
+// values, they do not assign them, so `parentType` must be an object literal.
+type AssignedNameOptions = {
+  node: AstNode;
+  parentType: string | null;
+  timing: (node: unknown) => Timing;
+};
+const elapsedNameAssigned = ({
+  node,
+  parentType,
+  timing,
+}: AssignedNameOptions): string | null => {
+  if (
+    node.type === "Property" &&
+    parentType === "ObjectExpression" &&
+    node.computed !== true &&
+    timing(node.value) === "elapsed"
+  ) {
+    return keyName(node.key);
+  }
+  if (node.type !== "AssignmentExpression") {
+    return null;
+  }
+  const target = unwrapExpression(node.left);
+  const name =
+    target?.type === "MemberExpression" ? memberPropertyName(target) : null;
+  return name !== null && timing(node.right) === "elapsed" ? name : null;
+};
+
+type CollectElapsedNamesOptions = {
+  root: unknown;
+  names: Set<string>;
+  timing: (node: unknown) => Timing;
+};
+const collectElapsedNames = ({
+  root,
+  names,
+  timing,
+}: CollectElapsedNamesOptions) => {
+  const pending: [unknown, string | null][] = [[root, null]];
+  while (pending.length > 0) {
+    const [current, parentType] = pending.pop() ?? [null, null];
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        pending.push([item, parentType]);
+      }
+      continue;
+    }
+    // Syntax nodes nest only in nodes and arrays of them.
+    if (!isAstNode(current)) {
+      continue;
+    }
+    const name = elapsedNameAssigned({ node: current, parentType, timing });
+    if (name !== null) {
+      names.add(name);
+    }
+    for (const [key, value] of Object.entries(current)) {
+      if (key !== "parent" && typeof value === "object") {
+        pending.push([value, current.type]);
+      }
+    }
+  }
+};
+
+/**
+ * Property names a file assigns an elapsed time to:
+ * `{ elapsedMs: performance.now() - t }` returned by a helper and asserted as
+ * `result.elapsedMs` elsewhere. A name counts file-wide, wherever an object
+ * carries it. The detector outlives one file, so names are kept per tree.
+ */
+const createElapsedPropertyNames = (
+  context: Context,
+  timing: (node: unknown) => Timing,
+) => {
+  const namesByTree = new WeakMap<object, Set<string>>();
+  return (): ReadonlySet<string> => {
+    const root = context.sourceCode.ast;
+    const known = namesByTree.get(root);
+    if (known !== undefined) {
+      return known;
+    }
+    // Lookups made while collecting see the names found so far; repeat
+    // until no pass adds one, so `{ total: first.elapsedMs }` counts too.
+    const names = new Set<string>();
+    namesByTree.set(root, names);
+    let size = -1;
+    while (size !== names.size) {
+      size = names.size;
+      collectElapsedNames({ root, names, timing });
+    }
+    return names;
+  };
+};
+
 const rule = createTestDeterminismRule({
   guard: RULE_NAME,
   message:
@@ -126,12 +237,8 @@ const rule = createTestDeterminismRule({
           return "instant";
         }
       }
-      if (
-        node?.type === "MemberExpression" &&
-        EPOCH_PROPERTIES.has(memberPropertyName(node) ?? "") &&
-        timing(node.object, new Set(seen)) === "instant"
-      ) {
-        return "instant";
+      if (node?.type === "MemberExpression") {
+        return memberTiming(node, seen);
       }
       if (node?.type === "UnaryExpression" && node.operator === "+") {
         return timing(node.argument, new Set(seen));
@@ -142,6 +249,21 @@ const rule = createTestDeterminismRule({
       const left = timing(node.left, new Set(seen));
       const right = timing(node.right, new Set(seen));
       return binaryTiming({ left, right, operator: node.operator });
+    };
+    const elapsedPropertyNames = createElapsedPropertyNames(context, (node) =>
+      timing(node),
+    );
+    // A Temporal epoch property of an instant is an instant; a property the
+    // file assigned an elapsed time to is elapsed.
+    const memberTiming = (node: AstNode, seen: Set<Variable>): Timing => {
+      const name = memberPropertyName(node) ?? "";
+      if (
+        EPOCH_PROPERTIES.has(name) &&
+        timing(node.object, new Set(seen)) === "instant"
+      ) {
+        return "instant";
+      }
+      return elapsedPropertyNames().has(name) ? "elapsed" : null;
     };
     // An instant read in place, not one captured earlier: a captured instant
     // (or a pinned fixture clock) is the deterministic form of the same check.

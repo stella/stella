@@ -24,6 +24,7 @@ import { contactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import {
@@ -38,6 +39,7 @@ import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 export const createContactBodySchema = v.strictObject({
@@ -277,17 +279,24 @@ export const createContactHandler = async function* ({
 
   const created = outcome.row ?? panic("Contact insert returned no row");
 
-  detached(
-    async () =>
-      flushContactSearchRepairs([created.id]).catch(
-        createErrorCapture(
-          handlerErrorContext("createContactHandler.flushContactSearchRepairs"),
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushContactSearchRepairs([created.id]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "createContactHandler.flushContactSearchRepairs",
+            ),
+          ),
         ),
-      ),
-    "contacts-create.flush-contact-search-repairs",
-  );
+      "contacts-create.flush-contact-search-repairs",
+    );
+  });
 
-  announceContactSetChanged(organizationId);
+  // Readers refetch on the announcement, so it waits for the same commit.
+  afterCommit(() => {
+    announceContactSetChanged(organizationId);
+  });
   return Result.ok(created);
 };
 

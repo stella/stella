@@ -208,6 +208,7 @@ export const moveCorpusProjectionStatesWorkTx = async (
             set: {
               retryNotBefore: null,
               failureAttempts: 0,
+              noProgressAttempts: 0,
               lastFailureKind: null,
               lastFailureMessage: null,
               updatedAt,

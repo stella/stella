@@ -86,6 +86,20 @@ export const createCaseLawDecisionRetirementBackfill = ({
       pending: OWED,
       reason: "decisions aliased before the retirement mark await it",
       batchSize,
+      // The aliases name the rows: each is reached by its primary key. The
+      // pass has no watermark, so its owed rows are always `OWED`, which the
+      // pick and the probe state in their own terms.
+      walk: {
+        pageIndex: "case_law_decisions_pkey",
+        firstPage: () =>
+          aliasedDecisionRetirementPickSql({ after: false, skipLocked: true }),
+        // Unordered, so nothing invites a walk of the key in its order.
+        probe: () =>
+          `SELECT 1 FROM public.case_law_decisions
+            WHERE id = ANY (ARRAY(SELECT alias.retired_decision_id FROM public.case_law_decision_aliases AS alias))
+              AND retired_at IS NULL
+            LIMIT 1`,
+      },
       batch: async ({ tx, size, cursor }) => {
         const run = async (form: { after: boolean; skipLocked: boolean }) =>
           decodeBatch(

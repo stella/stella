@@ -169,7 +169,9 @@
       "apps/web/vite.config.ts",
       "apps/api/Dockerfile",
       "apps/web/Dockerfile",
-      "scripts/check-railway-template-shape.ts"
+      "docker/postgres/Dockerfile",
+      "scripts/check-railway-template-shape.ts",
+      "scripts/railway-dockerfile-cache-mounts.ts"
     ],
     "Check i18n sync": ["@task/i18n:check", "TERMINOLOGY.md"],
     "Release changelog guard": ["**"],

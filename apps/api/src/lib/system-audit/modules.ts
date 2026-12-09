@@ -30,6 +30,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-population-fold",
   "apps/api/src/lib/scheduler/tasks/corpus-projection-revision-sweep.ts":
     "system:corpus-projection-revision-sweep",
+  "apps/api/src/lib/scheduler/tasks/corpus-change-log-prune.ts":
+    "system:corpus-change-log-prune",
   "apps/api/src/lib/scheduler/tasks/case-law-population-seed.ts":
     "system:case-law-population-seed",
   "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts":

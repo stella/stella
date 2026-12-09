@@ -33,6 +33,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import {
   canTriageSignals,
@@ -244,17 +245,19 @@ export const createAcceptSignal = (
               return outcome.value;
             }),
           );
-          detached(
-            async () =>
-              dependencies
-                .flushEntitySearchRepairs([created.entityId])
-                .catch(
-                  createErrorCapture(
-                    handlerErrorContext("createAcceptSignal.rejection"),
+          flushSearchAfterCommit(() => {
+            detached(
+              async () =>
+                dependencies
+                  .flushEntitySearchRepairs([created.entityId])
+                  .catch(
+                    createErrorCapture(
+                      handlerErrorContext("createAcceptSignal.rejection"),
+                    ),
                   ),
-                ),
-            "acceptances-create.flush-entity-search-repairs",
-          );
+              "acceptances-create.flush-entity-search-repairs",
+            );
+          });
 
           const row = yield* yield* loadVisibleSignal({
             safeDb,

@@ -31,7 +31,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
 
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 
 import { loadGateHealthConfig } from "../env-online-index";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "../lib/decision-date-bounds-sql";
@@ -132,7 +132,7 @@ const repairUntilEmpty = async (
           await tx.execute(
             `SET LOCAL statement_timeout = '${BATCH_STATEMENT_TIMEOUT}'`,
           );
-          const batch = await runCitationGraphTransaction(
+          const batch = await runExclusiveCitationGraphTransaction(
             async (run) => await run(bindTo(tx)),
             async (graphTx) =>
               await repairDecisionDateBatch(graphTx, size, {

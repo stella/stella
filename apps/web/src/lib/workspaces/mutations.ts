@@ -7,7 +7,6 @@ import { useRouter } from "@tanstack/react-router";
 import { panic } from "better-result";
 
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
-import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -51,27 +50,27 @@ export const useCreateWorkspace = () => {
         vars: CreateWorkspaceVars,
         request: IdempotentRequest,
       ) => {
-        const id = request.headers["Idempotency-Key"];
-        const response = await api.workspaces.put({
-          id: toSafeId<"workspace">(id),
-          ...(vars.clientId !== undefined && {
-            clientId: toSafeId<"contact">(vars.clientId),
-          }),
-          ...(vars.memberUserIds && vars.memberUserIds.length > 0
-            ? { memberUserIds: vars.memberUserIds }
-            : {}),
-          ...(vars.visibility === undefined
-            ? {}
-            : { visibility: vars.visibility }),
-          name: vars.name,
-          filePropertyName: DEFAULT_FILE_PROPERTY_NAME,
-        });
+        // The server mints the id; a retry under the same Idempotency-Key
+        // replays the first answer instead of opening a second matter.
+        const created = unwrapApiResponse(
+          await api.workspaces.put(
+            {
+              ...(vars.clientId !== undefined && {
+                clientId: toSafeId<"contact">(vars.clientId),
+              }),
+              ...(vars.memberUserIds && vars.memberUserIds.length > 0
+                ? { memberUserIds: vars.memberUserIds }
+                : {}),
+              ...(vars.visibility === undefined
+                ? {}
+                : { visibility: vars.visibility }),
+              name: vars.name,
+            },
+            request,
+          ),
+        );
 
-        if (response.error) {
-          throw toAPIError(response.error);
-        }
-
-        return { id: toSafeId<"workspace">(id) };
+        return { id: toSafeId<"workspace">(created.id) };
       },
     }),
     onSuccess: async () => {

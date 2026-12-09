@@ -282,6 +282,13 @@ export const ENUM_COLUMN_ROLES = {
   corpus_index_group_withdrawals: {
     family: ATTRIBUTE,
   },
+  corpus_change_log: {
+    family: ATTRIBUTE,
+    op: ATTRIBUTE,
+  },
+  corpus_generation_routes: {
+    family: ATTRIBUTE,
+  },
   corpus_index_jurisdiction_serving: {
     family: ATTRIBUTE,
   },
@@ -767,6 +774,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   sharepoint_file_links: {
     entity_feature_gate: ATTRIBUTE,
+    mode: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

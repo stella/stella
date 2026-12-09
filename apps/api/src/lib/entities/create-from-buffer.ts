@@ -77,6 +77,7 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -699,19 +700,21 @@ const createDocument = async ({
         ),
     "create-from-buffer.process-extraction",
   );
-  detached(
-    async () =>
-      dependencies
-        .flushEntitySearchRepairs([entityId])
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createEntityFromBuffer.flushEntitySearchRepairs",
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushEntitySearchRepairs([entityId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "createEntityFromBuffer.flushEntitySearchRepairs",
+              ),
             ),
           ),
-        ),
-    "create-from-buffer.flush-entity-search-repairs",
-  );
+      "create-from-buffer.flush-entity-search-repairs",
+    );
+  });
 
   detached(
     async () =>

@@ -9,7 +9,10 @@ import { describe, expect, test } from "bun:test";
  * text, and the response is read as a decision rather than as a page.
  */
 
-import { parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml } from "@stll/case-law-parsers/eu-ecj";
+import {
+  ecjDocumentHtml,
+  parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
+} from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { load } from "@stll/html";
 
@@ -53,8 +56,19 @@ describe("an order published only as the Court's HTML", () => {
     expect(parsed.documentAst.blocks.length).toBeGreaterThan(50);
   });
 
+  test("opens with the title, not the template's unset label", () => {
+    // The Court's HTML prints the empty slot above the title as the word
+    // `null`; it is no text of the decision.
+    expect(html).toContain("<P>null</P>");
+    expect(parsed.fulltext.startsWith("USNESENÍ SOUDNÍHO DVORA")).toBe(true);
+    expect(parsed.documentAst.blocks[0]?.plainText).not.toBe("null");
+    expect(ecjDocumentHtml(html).html).not.toContain("<P>null</P>");
+  });
+
   test("keeps every word of the body in order", () => {
-    const body = load(html)("body").text();
+    const $body = load(html)("body");
+    $body.children("p").first().remove();
+    const body = $body.text();
     const stored = words(parsed.fulltext);
     const source = words(body);
     let cursor = 0;

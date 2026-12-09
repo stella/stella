@@ -48,6 +48,7 @@ import {
   orphanRemovalProposals,
   type PublishedRemoval,
   retireRemoval,
+  WaiverPublishError,
 } from "./dated-waiver-publish";
 import {
   collectWaivers,
@@ -1484,7 +1485,11 @@ test("every subset of orphan retirement failures preserves all red tasks and att
           signal: "dated-waiver-failed",
           failures: proposals
             .filter((_, index) => Math.floor(subset / 2 ** index) % 2 === 1)
-            .map(({ key }) => ({ key, stage: "retireRemoval" })),
+            .map(({ key }) => ({
+              key,
+              stage: "retireRemoval",
+              reason: { error: "TypeError" },
+            })),
         });
       }
     }
@@ -2264,11 +2269,23 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
 });
 
 test("the job boundary emits every aggregate failure without private causes", async () => {
-  const failures = ["first", "second"].map((id) => ({
-    key: waiverKey({ ...entry, id }),
-    stage: "retireRemoval" as const,
-    cause: new HealingError({ message: "PRIVATE FAILURE" }),
-  }));
+  const failures = [
+    ...["first", "second"].map((id) => ({
+      key: waiverKey({ ...entry, id }),
+      stage: "retireRemoval" as const,
+      cause: new HealingError({ message: "PRIVATE FAILURE" }),
+    })),
+    // A publishing error's message is authored, and its status is all a
+    // failed response may give away.
+    {
+      key: waiverKey({ ...entry, id: "third" }),
+      stage: "openRemoval" as const,
+      cause: new WaiverPublishError({
+        message: "GitHub request POST pulls failed (1); response withheld.",
+        status: 422,
+      }),
+    },
+  ];
   const completed = await runHealingBoundary(async () => {
     throw new HealingRunError({ message: "PRIVATE FAILURE", failures });
   });
@@ -2285,7 +2302,22 @@ test("the job boundary emits every aggregate failure without private causes", as
   }
   expect(JSON.parse(completed.output)).toEqual({
     signal: "dated-waiver-failed",
-    failures: failures.map(({ key, stage }) => ({ key, stage })),
+    failures: [
+      ...failures.slice(0, 2).map(({ key, stage }) => ({
+        key,
+        stage,
+        reason: { error: "HealingError" },
+      })),
+      {
+        key: waiverKey({ ...entry, id: "third" }),
+        stage: "openRemoval",
+        reason: {
+          error: "WaiverPublishError",
+          message: "GitHub request POST pulls failed (1); response withheld.",
+          status: 422,
+        },
+      },
+    ],
   });
   expect(completed.output).not.toContain("PRIVATE FAILURE");
   expect(await runHealingBoundary(async () => {})).toEqual({

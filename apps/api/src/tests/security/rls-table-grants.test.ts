@@ -324,6 +324,11 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // ingestion role's settlement leases and drops them; request code never
   // reads them.
   "corpus_index_projection_delete_tasks",
+  // The change log: an owner-run trigger appends, the ingestion role's
+  // routes read and prune it; request code never reads the log or the
+  // routes' proved positions.
+  "corpus_change_log",
+  "corpus_generation_routes",
   "case_law_sitemap_refresh_cursor",
   "case_law_sitemap_shard_counts",
   "case_law_sitemap_touches",

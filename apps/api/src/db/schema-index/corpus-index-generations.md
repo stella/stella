@@ -4,122 +4,152 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## corpus_index_generations · `corpusIndexGenerations` · corpus-index-generations.ts:37 · rls
+## corpus_index_generations · `corpusIndexGenerations` · corpus-index-generations.ts:41 · rls
 
 Immutable binding of one corpus generation to the trusted Quickwit cluster that owns it, plus the generation's small serving lifecycle.
 
 ```text
-corpus_index_generations.family                     text         not null          corpus-index-generations.ts:40
-corpus_index_generations.generation                 varchar      not null          corpus-index-generations.ts:41
-corpus_index_generations.cluster                    text         not null          corpus-index-generations.ts:44
-corpus_index_generations.manifest_digest            varchar      not null          corpus-index-generations.ts:45
-corpus_index_generations.status                     text         not null          corpus-index-generations.ts:46
-corpus_index_generations.retired_at                 timestamptz  null              corpus-index-generations.ts:52  When the retire command moved the generation to retired; null for a generation that is not retired, or was retired before the command existed.
-corpus_index_generations.retire_actor               varchar      null              corpus-index-generations.ts:54  Who retired the generation (the operator id the command was given).
-corpus_index_generations.retire_reason              varchar      null              corpus-index-generations.ts:56  Why the generation was retired (the go it rests on).
-corpus_index_generations.entity_history_cleared_at  timestamptz  null              corpus-index-generations.ts:65  When the retired generation's states and revisions were found gone after the entity pages' keyset; the bookkeeping pages wait for it.
-corpus_index_generations.history_cleared_at         timestamptz  null              corpus-index-generations.ts:72  When the retired generation's whole projection history was found gone; null on a retired generation is the cleanup it is still owed.
-corpus_index_generations.created_at                 timestamptz  default,not null  corpus-index-generations.ts:73
-corpus_index_generations.updated_at                 timestamptz  default,not null  corpus-index-generations.ts:74
+corpus_index_generations.family                     text         not null          corpus-index-generations.ts:44
+corpus_index_generations.generation                 varchar      not null          corpus-index-generations.ts:45
+corpus_index_generations.cluster                    text         not null          corpus-index-generations.ts:48
+corpus_index_generations.manifest_digest            varchar      not null          corpus-index-generations.ts:49
+corpus_index_generations.status                     text         not null          corpus-index-generations.ts:50
+corpus_index_generations.retired_at                 timestamptz  null              corpus-index-generations.ts:56  When the retire command moved the generation to retired; null for a generation that is not retired, or was retired before the command existed.
+corpus_index_generations.retire_actor               varchar      null              corpus-index-generations.ts:58  Who retired the generation (the operator id the command was given).
+corpus_index_generations.retire_reason              varchar      null              corpus-index-generations.ts:60  Why the generation was retired (the go it rests on).
+corpus_index_generations.entity_history_cleared_at  timestamptz  null              corpus-index-generations.ts:69  When the retired generation's states and revisions were found gone after the entity pages' keyset; the bookkeeping pages wait for it.
+corpus_index_generations.history_cleared_at         timestamptz  null              corpus-index-generations.ts:76  When the retired generation's whole projection history was found gone; null on a retired generation is the cleanup it is still owed.
+corpus_index_generations.created_at                 timestamptz  default,not null  corpus-index-generations.ts:77
+corpus_index_generations.updated_at                 timestamptz  default,not null  corpus-index-generations.ts:78
 ```
 
-## corpus_index_projection_revisions · `corpusIndexProjectionRevisions` · corpus-index-generations.ts:130 · rls
+## corpus_index_projection_revisions · `corpusIndexProjectionRevisions` · corpus-index-generations.ts:134 · rls
 
 Sequence-ordered revisions for projection mutations.
 
 ```text
-corpus_index_projection_revisions.family          text         fk,not null         corpus-index-generations.ts:133
-corpus_index_projection_revisions.generation      varchar      fk,not null         corpus-index-generations.ts:134
-corpus_index_projection_revisions.revision        bigint       generated,not null  corpus-index-generations.ts:137
-corpus_index_projection_revisions.transaction_id  bigint       not null            corpus-index-generations.ts:141
-corpus_index_projection_revisions.created_at      timestamptz  default,not null    corpus-index-generations.ts:142
+corpus_index_projection_revisions.family          text         fk,not null         corpus-index-generations.ts:137
+corpus_index_projection_revisions.generation      varchar      fk,not null         corpus-index-generations.ts:138
+corpus_index_projection_revisions.revision        bigint       generated,not null  corpus-index-generations.ts:141
+corpus_index_projection_revisions.transaction_id  bigint       not null            corpus-index-generations.ts:145
+corpus_index_projection_revisions.created_at      timestamptz  default,not null    corpus-index-generations.ts:146
 ```
 
-## corpus_index_group_enrollments · `corpusIndexGroupEnrollments` · corpus-index-generations.ts:198 · rls
+## corpus_index_group_enrollments · `corpusIndexGroupEnrollments` · corpus-index-generations.ts:202 · rls
 
 One index group of a generation bound to the contract its physical index is created under, for a group whose index the manifest cannot vouch for: one under a g…
 
 ```text
-corpus_index_group_enrollments.family               text         fk,not null       corpus-index-generations.ts:201
-corpus_index_group_enrollments.generation           varchar      fk,not null       corpus-index-generations.ts:202
-corpus_index_group_enrollments.index_group          varchar      not null          corpus-index-generations.ts:205
-corpus_index_group_enrollments.physical_index_id    varchar      not null          corpus-index-generations.ts:206
-corpus_index_group_enrollments.contract_version     text         not null          corpus-index-generations.ts:209
-corpus_index_group_enrollments.effective_digest     varchar      not null          corpus-index-generations.ts:212
-corpus_index_group_enrollments.provisioning_status  text         not null          corpus-index-generations.ts:213
-corpus_index_group_enrollments.attested_at          timestamptz  null              corpus-index-generations.ts:218
-corpus_index_group_enrollments.created_at           timestamptz  default,not null  corpus-index-generations.ts:219
-corpus_index_group_enrollments.updated_at           timestamptz  default,not null  corpus-index-generations.ts:220
+corpus_index_group_enrollments.family               text         fk,not null       corpus-index-generations.ts:205
+corpus_index_group_enrollments.generation           varchar      fk,not null       corpus-index-generations.ts:206
+corpus_index_group_enrollments.index_group          varchar      not null          corpus-index-generations.ts:209
+corpus_index_group_enrollments.physical_index_id    varchar      not null          corpus-index-generations.ts:210
+corpus_index_group_enrollments.contract_version     text         not null          corpus-index-generations.ts:213
+corpus_index_group_enrollments.effective_digest     varchar      not null          corpus-index-generations.ts:216
+corpus_index_group_enrollments.provisioning_status  text         not null          corpus-index-generations.ts:217
+corpus_index_group_enrollments.attested_at          timestamptz  null              corpus-index-generations.ts:222
+corpus_index_group_enrollments.created_at           timestamptz  default,not null  corpus-index-generations.ts:223
+corpus_index_group_enrollments.updated_at           timestamptz  default,not null  corpus-index-generations.ts:224
 ```
 
-## corpus_index_group_withdrawals · `corpusIndexGroupWithdrawals` · corpus-index-generations.ts:276 · rls
+## corpus_index_group_withdrawals · `corpusIndexGroupWithdrawals` · corpus-index-generations.ts:280 · rls
 
 Append-only trail of index-group attestation withdrawals: which group, the digest it was attested against, who withdrew it and why, written in the withdrawing…
 
 ```text
-corpus_index_group_withdrawals.id                bigint       generated,not null  corpus-index-generations.ts:279
-corpus_index_group_withdrawals.family            text         not null            corpus-index-generations.ts:282
-corpus_index_group_withdrawals.generation        varchar      not null            corpus-index-generations.ts:283
-corpus_index_group_withdrawals.index_group       varchar      not null            corpus-index-generations.ts:286
-corpus_index_group_withdrawals.effective_digest  varchar      not null            corpus-index-generations.ts:287
-corpus_index_group_withdrawals.actor             varchar      not null            corpus-index-generations.ts:288
-corpus_index_group_withdrawals.reason            varchar      not null            corpus-index-generations.ts:289
-corpus_index_group_withdrawals.withdrawn_at      timestamptz  default,not null    corpus-index-generations.ts:290
+corpus_index_group_withdrawals.id                bigint       generated,not null  corpus-index-generations.ts:283
+corpus_index_group_withdrawals.family            text         not null            corpus-index-generations.ts:286
+corpus_index_group_withdrawals.generation        varchar      not null            corpus-index-generations.ts:287
+corpus_index_group_withdrawals.index_group       varchar      not null            corpus-index-generations.ts:290
+corpus_index_group_withdrawals.effective_digest  varchar      not null            corpus-index-generations.ts:291
+corpus_index_group_withdrawals.actor             varchar      not null            corpus-index-generations.ts:292
+corpus_index_group_withdrawals.reason            varchar      not null            corpus-index-generations.ts:293
+corpus_index_group_withdrawals.withdrawn_at      timestamptz  default,not null    corpus-index-generations.ts:294
 ```
 
-## corpus_index_jurisdiction_serving · `corpusIndexJurisdictionServing` · corpus-index-generations.ts:338 · rls
+## corpus_index_jurisdiction_serving · `corpusIndexJurisdictionServing` · corpus-index-generations.ts:342 · rls
 
 The generation that serves one jurisdiction when it is not the family's serving generation.
 
 ```text
-corpus_index_jurisdiction_serving.family           text         fk,not null       corpus-index-generations.ts:341
-corpus_index_jurisdiction_serving.jurisdiction     varchar      not null          corpus-index-generations.ts:342
-corpus_index_jurisdiction_serving.generation       varchar      fk,not null       corpus-index-generations.ts:343
-corpus_index_jurisdiction_serving.from_generation  varchar      not null          corpus-index-generations.ts:350  The generation the jurisdiction was served by until the flip: the one whose copies are erased, and the only one.
-corpus_index_jurisdiction_serving.flipped_at       timestamptz  default,not null  corpus-index-generations.ts:355
+corpus_index_jurisdiction_serving.family           text         fk,not null       corpus-index-generations.ts:345
+corpus_index_jurisdiction_serving.jurisdiction     varchar      not null          corpus-index-generations.ts:346
+corpus_index_jurisdiction_serving.generation       varchar      fk,not null       corpus-index-generations.ts:347
+corpus_index_jurisdiction_serving.from_generation  varchar      not null          corpus-index-generations.ts:354  The generation the jurisdiction was served by until the flip: the one whose copies are erased, and the only one.
+corpus_index_jurisdiction_serving.flipped_at       timestamptz  default,not null  corpus-index-generations.ts:359
 ```
 
-## corpus_index_route_proofs · `corpusIndexRouteProofs` · corpus-index-generations.ts:412 · rls
+## corpus_index_route_proofs · `corpusIndexRouteProofs` · corpus-index-generations.ts:416 · rls
 
 The readiness proof of one physical index (route) of a generation: the census pass walking it, and the last clean pass.
 
 ```text
-corpus_index_route_proofs.family                    text         fk,not null       corpus-index-generations.ts:415
-corpus_index_route_proofs.generation                varchar      fk,not null       corpus-index-generations.ts:416
-corpus_index_route_proofs.index_id                  varchar      not null          corpus-index-generations.ts:419
-corpus_index_route_proofs.pass_number               bigint       default,not null  corpus-index-generations.ts:428  The pass under way, counted from the route's first: every new pass and every revocation takes the next number, so a page recorded against a pass that has since…
-corpus_index_route_proofs.pass_id                   uuid         default,not null  corpus-index-generations.ts:436  A fresh random id per pass: a page read for one pass never matches another, even one a re-registered generation numbers the same.
-corpus_index_route_proofs.pass_started_at           timestamptz  not null          corpus-index-generations.ts:438  When the pass under way started, on the database clock.
-corpus_index_route_proofs.pass_through              uuid         null              corpus-index-generations.ts:444  The last key the current phase walks, taken when the phase began; null when the phase has nothing to walk.
-corpus_index_route_proofs.pass_expectation          text         not null          corpus-index-generations.ts:446  What the pass under way walks (`CORPUS_INDEX_ROUTE_CENSUS_EXPECTATIONS`).
-corpus_index_route_proofs.pass_cursor               uuid         null              corpus-index-generations.ts:452  Where the pass resumes within its phase; null at the phase's start.
-corpus_index_route_proofs.pass_inspected            bigint       default,not null  corpus-index-generations.ts:454  Revisions the pass under way has found exactly as recorded.
-corpus_index_route_proofs.pass_index_incarnation    varchar      null              corpus-index-generations.ts:463  The engine incarnation of the index (`CorpusIndexIncarnation`) the pass under way read first; null until it reads the engine.
-corpus_index_route_proofs.pass_ranges               jsonb        null              corpus-index-generations.ts:477  The key ranges the pass under way is split into, each with its own cursor (`CorpusIndexRouteCensusRange`): `{ passId, carried, ranges }`, void unless `passId`…
-corpus_index_route_proofs.proven_pass_number        bigint       null              corpus-index-generations.ts:479  The number of the last clean pass; null until one completes.
-corpus_index_route_proofs.proven_pass_started_at    timestamptz  null              corpus-index-generations.ts:481  When the last clean pass started: its oldest observation.
-corpus_index_route_proofs.proven_at                 timestamptz  null              corpus-index-generations.ts:483  When the last clean pass completed.
-corpus_index_route_proofs.proven_inspected          bigint       null              corpus-index-generations.ts:485  Revisions the last clean pass inspected.
-corpus_index_route_proofs.proven_index_incarnation  varchar      null              corpus-index-generations.ts:490  The incarnation the last clean pass started and ended on; a reader that finds another one in the engine holds no proof of this index.
-corpus_index_route_proofs.revoked_at                timestamptz  null              corpus-index-generations.ts:494  When a change voiding the proof last revoked it.
-corpus_index_route_proofs.revoked_pass_number       bigint       null              corpus-index-generations.ts:499  The pass the last revocation started: only a pass numbered this or later proves the route again.
-corpus_index_route_proofs.revoke_reason             text         null              corpus-index-generations.ts:501  Which change it was (`CORPUS_INDEX_ROUTE_PROOF_REVOKE_REASONS`).
-corpus_index_route_proofs.created_at                timestamptz  default,not null  corpus-index-generations.ts:504
-corpus_index_route_proofs.updated_at                timestamptz  default,not null  corpus-index-generations.ts:505
+corpus_index_route_proofs.family                    text         fk,not null       corpus-index-generations.ts:419
+corpus_index_route_proofs.generation                varchar      fk,not null       corpus-index-generations.ts:420
+corpus_index_route_proofs.index_id                  varchar      not null          corpus-index-generations.ts:423
+corpus_index_route_proofs.pass_number               bigint       default,not null  corpus-index-generations.ts:432  The pass under way, counted from the route's first: every new pass and every revocation takes the next number, so a page recorded against a pass that has since…
+corpus_index_route_proofs.pass_id                   uuid         default,not null  corpus-index-generations.ts:440  A fresh random id per pass: a page read for one pass never matches another, even one a re-registered generation numbers the same.
+corpus_index_route_proofs.pass_started_at           timestamptz  not null          corpus-index-generations.ts:442  When the pass under way started, on the database clock.
+corpus_index_route_proofs.pass_through              uuid         null              corpus-index-generations.ts:448  The last key the current phase walks, taken when the phase began; null when the phase has nothing to walk.
+corpus_index_route_proofs.pass_expectation          text         not null          corpus-index-generations.ts:450  What the pass under way walks (`CORPUS_INDEX_ROUTE_CENSUS_EXPECTATIONS`).
+corpus_index_route_proofs.pass_cursor               uuid         null              corpus-index-generations.ts:456  Where the pass resumes within its phase; null at the phase's start.
+corpus_index_route_proofs.pass_inspected            bigint       default,not null  corpus-index-generations.ts:458  Revisions the pass under way has found exactly as recorded.
+corpus_index_route_proofs.pass_index_incarnation    varchar      null              corpus-index-generations.ts:467  The engine incarnation of the index (`CorpusIndexIncarnation`) the pass under way read first; null until it reads the engine.
+corpus_index_route_proofs.pass_ranges               jsonb        null              corpus-index-generations.ts:481  The key ranges the pass under way is split into, each with its own cursor (`CorpusIndexRouteCensusRange`): `{ passId, carried, ranges }`, void unless `passId`…
+corpus_index_route_proofs.proven_pass_number        bigint       null              corpus-index-generations.ts:483  The number of the last clean pass; null until one completes.
+corpus_index_route_proofs.proven_pass_started_at    timestamptz  null              corpus-index-generations.ts:485  When the last clean pass started: its oldest observation.
+corpus_index_route_proofs.proven_at                 timestamptz  null              corpus-index-generations.ts:487  When the last clean pass completed.
+corpus_index_route_proofs.proven_inspected          bigint       null              corpus-index-generations.ts:489  Revisions the last clean pass inspected.
+corpus_index_route_proofs.proven_index_incarnation  varchar      null              corpus-index-generations.ts:494  The incarnation the last clean pass started and ended on; a reader that finds another one in the engine holds no proof of this index.
+corpus_index_route_proofs.revoked_at                timestamptz  null              corpus-index-generations.ts:498  When a change voiding the proof last revoked it.
+corpus_index_route_proofs.revoked_pass_number       bigint       null              corpus-index-generations.ts:503  The pass the last revocation started: only a pass numbered this or later proves the route again.
+corpus_index_route_proofs.revoke_reason             text         null              corpus-index-generations.ts:505  Which change it was (`CORPUS_INDEX_ROUTE_PROOF_REVOKE_REASONS`).
+corpus_index_route_proofs.created_at                timestamptz  default,not null  corpus-index-generations.ts:508
+corpus_index_route_proofs.updated_at                timestamptz  default,not null  corpus-index-generations.ts:509
 ```
 
-## corpus_index_generation_flips · `corpusIndexGenerationFlips` · corpus-index-generations.ts:582 · rls
+## corpus_index_generation_flips · `corpusIndexGenerationFlips` · corpus-index-generations.ts:586 · rls
 
 One row per whole-family serving flip: who made it, when, which pair, and the evidence the guarded flip gathered (the registry identities and the parity verdic…
 
 ```text
-corpus_index_generation_flips.id               pUuid        pk,not null       corpus-index-generations.ts:585
-corpus_index_generation_flips.family           text         not null          corpus-index-generations.ts:586
-corpus_index_generation_flips.from_generation  varchar      null              corpus-index-generations.ts:588  The generation that served before; null on a family's first flip.
-corpus_index_generation_flips.to_generation    varchar      not null          corpus-index-generations.ts:591
-corpus_index_generation_flips.actor            varchar      not null          corpus-index-generations.ts:594
-corpus_index_generation_flips.reason           varchar      not null          corpus-index-generations.ts:595
-corpus_index_generation_flips.evidence         jsonb        not null          corpus-index-generations.ts:596
-corpus_index_generation_flips.evidence_digest  varchar      not null          corpus-index-generations.ts:601  SHA-256 (hex) of the row's canonical record: pair, actor, reason, flip instant and evidence (`corpusIndexGenerationFlipReceiptDigest`).
-corpus_index_generation_flips.flipped_at       timestamptz  default,not null  corpus-index-generations.ts:602
+corpus_index_generation_flips.id               pUuid        pk,not null       corpus-index-generations.ts:589
+corpus_index_generation_flips.family           text         not null          corpus-index-generations.ts:590
+corpus_index_generation_flips.from_generation  varchar      null              corpus-index-generations.ts:592  The generation that served before; null on a family's first flip.
+corpus_index_generation_flips.to_generation    varchar      not null          corpus-index-generations.ts:595
+corpus_index_generation_flips.actor            varchar      not null          corpus-index-generations.ts:598
+corpus_index_generation_flips.reason           varchar      not null          corpus-index-generations.ts:599
+corpus_index_generation_flips.evidence         jsonb        not null          corpus-index-generations.ts:600
+corpus_index_generation_flips.evidence_digest  varchar      not null          corpus-index-generations.ts:605  SHA-256 (hex) of the row's canonical record: pair, actor, reason, flip instant and evidence (`corpusIndexGenerationFlipReceiptDigest`).
+corpus_index_generation_flips.flipped_at       timestamptz  default,not null  corpus-index-generations.ts:606
+```
+
+## corpus_change_log · `corpusChangeLog` · corpus-index-generations.ts:665 · rls
+
+One row per projection input change of a decision, appended only by the owner-run trigger on `case_law_decisions` in the writing transaction, with that transac…
+
+```text
+corpus_change_log.seq          bigint  generated,not null  corpus-index-generations.ts:668
+corpus_change_log.xid          xid8    default,not null    corpus-index-generations.ts:669
+corpus_change_log.decision_id  uuid    not null            corpus-index-generations.ts:672
+corpus_change_log.family       text    not null            corpus-index-generations.ts:673
+corpus_change_log.epoch        bigint  not null            corpus-index-generations.ts:674
+corpus_change_log.op           text    not null            corpus-index-generations.ts:675
+```
+
+## corpus_generation_routes · `corpusGenerationRoutes` · corpus-index-generations.ts:712 · rls
+
+How far each serving route of a generation has proved the change log.
+
+```text
+corpus_generation_routes.family            text         fk,not null       corpus-index-generations.ts:715
+corpus_generation_routes.generation        varchar      fk,not null       corpus-index-generations.ts:716
+corpus_generation_routes.route             text         not null          corpus-index-generations.ts:719
+corpus_generation_routes.snapshot_version  bigint       default,not null  corpus-index-generations.ts:720
+corpus_generation_routes.proved_through    bigint       null              corpus-index-generations.ts:725  The highest batch sequence proved; null when none is.
+corpus_generation_routes.proved_xid        xid8         null              corpus-index-generations.ts:727  Every change with a smaller xid is proved; null when none is.
+corpus_generation_routes.winners           jsonb        default,not null  corpus-index-generations.ts:729  Winning attempt by batch sequence, for retried batches only.
+corpus_generation_routes.timeline          bigint       default,not null  corpus-index-generations.ts:733
+corpus_generation_routes.updated_at        timestamptz  default,not null  corpus-index-generations.ts:734
+corpus_generation_routes.created_xid       xid8         default,not null  corpus-index-generations.ts:739  The transaction that inserted the route, stamped by its insert trigger: the first proof waits until it has committed.
 ```

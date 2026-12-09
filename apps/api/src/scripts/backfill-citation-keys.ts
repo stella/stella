@@ -15,7 +15,7 @@ import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { reopenCitationsForKeys } from "@/api/lib/case-law/citation-resolution";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -74,7 +74,7 @@ await runScriptWithErrorOutput(async () => {
       step: async () =>
         await runtime.step(
           async ({ tx: batchTx, size, cursor }) =>
-            await runCitationGraphTransaction(
+            await runExclusiveCitationGraphTransaction(
               async (run) => await run(batchTx),
               async (tx) => {
                 const result: unknown = await tx.execute(sql`

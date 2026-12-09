@@ -114,6 +114,8 @@ const EMAIL_VALUES = `'${ID}', 'org', '${WORKSPACE_ID}', 'in', 'email', 'direct'
 const CORRESPONDENCE_EMAIL = `INSERT INTO correspondence (${EMAIL_COLUMNS}) VALUES (${EMAIL_VALUES})`;
 /** An uploaded data-box message; its source entity is the fixture entity. */
 const CORRESPONDENCE_DATA_BOX = `INSERT INTO correspondence (id, organization_id, workspace_id, channel, source, source_entity_id, message_id, original_signature, data_box_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'data_box', 'upload', '${ENTITY_ID}', 'message', '{"status":"unverified"}', '{"messageId":"message"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
+/** A synced SharePoint link of the fixture entity, checked by the fixture user. */
+const SHAREPOINT_FILE_LINK_INSERT = `INSERT INTO sharepoint_file_links (id, organization_id, workspace_id, entity_id, drive_id, item_id, web_url, remote_etag, remote_content_hash, mode, sync_user_id, next_check_at, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', 'drive', 'item', 'https://example.sharepoint.com/file', 'etag', repeat('c', 64), 'synced', 'user', '2026-12-09T00:00:00Z', 'open')`;
 /** An uploaded certified email; its source entity is the fixture entity. */
 const CORRESPONDENCE_PEC = `INSERT INTO correspondence (id, organization_id, workspace_id, direction, channel, source, source_entity_id, original_signature, certified_email_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'in', 'pec', 'upload', '${ENTITY_ID}', '{"status":"unverified"}', '{"system":"pec"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
 /** A chat turn its owner handed over, waiting for another task to adopt it. */
@@ -396,6 +398,12 @@ const withFixtureEntity = async (client: SQL) => {
   await withoutFixtureGuards(client, ["entities"], async () => {
     await client.unsafe(FIXTURE_ENTITY);
   });
+};
+
+/** The fixture entity and the member its synced link names. */
+const withSyncedLinkParents = async (client: SQL) => {
+  await exec(client, [FIXTURE_USER]);
+  await withFixtureEntity(client);
 };
 
 const invoiceFkSeed = (constraint: string) =>
@@ -1224,6 +1232,16 @@ const SEEDS = {
   corpus_index_projection_states_failure_kind_values: noRowSeed(
     "corpus_index_projection_states",
     "corpus_index_projection_states_failure_kind_values",
+    BLOCKED_PROJECTION_STATE_INSERT,
+  ),
+  corpus_index_projection_states_no_progress_attempts_nonnegative: noRowSeed(
+    "corpus_index_projection_states",
+    "corpus_index_projection_states_no_progress_attempts_nonnegative",
+    BLOCKED_PROJECTION_STATE_INSERT,
+  ),
+  corpus_index_projection_states_work_shape: noRowSeed(
+    "corpus_index_projection_states",
+    "corpus_index_projection_states_work_shape",
     BLOCKED_PROJECTION_STATE_INSERT,
   ),
   corpus_index_projection_states_append_request_cap_values: noRowSeed(
@@ -2181,6 +2199,42 @@ const SEEDS = {
     "document_processing_runs",
     "document_processing_runs_kind_values_check",
     `INSERT INTO document_processing_runs (id, organization_id, workspace_id, entity_id, entity_version_id, field_id, source_file_id, source_sha256_hex, kind, request_source, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', '${ID}', repeat('a', 64), 'description', 'manual', 'open')`,
+  ),
+  sharepoint_file_links_sync_user_id_user_id_fkey: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_sync_user_id_user_id_fkey",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withSyncedLinkParents },
+  ),
+  sharepoint_file_links_mode_check: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_mode_check",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withFixtureEntity },
+  ),
+  sharepoint_file_links_status_check: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_status_check",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withFixtureEntity },
+  ),
+  sharepoint_file_links_mode_fields_check: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_mode_fields_check",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withFixtureEntity },
+  ),
+  sharepoint_file_links_snapshot_status_check: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_snapshot_status_check",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withFixtureEntity },
+  ),
+  sharepoint_file_links_status_fields_check: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_status_fields_check",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withFixtureEntity },
   ),
   document_review_runs_entity_workspace_fk: noRowSeed(
     "document_review_runs",

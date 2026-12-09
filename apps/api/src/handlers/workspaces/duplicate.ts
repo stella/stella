@@ -100,6 +100,7 @@ import {
   enqueueEntitySearchRepairs,
   enqueueWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
@@ -1168,31 +1169,37 @@ export const createDuplicateWorkspace = (
 
       // These post-commit calls only accelerate work the transaction already
       // made durable: projection marks and immutable-source extraction runs.
-      detached(
-        async () =>
-          dependencies
-            .flushWorkspaceSearchRepairs([txResult.value.workspaceId])
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("matterDuplicate.flushMatterSearch"),
+      flushSearchAfterCommit(() => {
+        detached(
+          async () =>
+            dependencies
+              .flushWorkspaceSearchRepairs([txResult.value.workspaceId])
+              .catch(
+                createErrorCapture(
+                  handlerErrorContext("matterDuplicate.flushMatterSearch"),
+                ),
               ),
-            ),
-        "workspaces-duplicate.flush-workspace-search-repairs",
-      );
-      detached(
-        async () =>
-          dependencies
-            .flushEntitySearchRepairs([
-              ...txResult.value.entityIds[SEARCH_INDEX_OWNER.searchMark],
-              ...txResult.value.entityIds[SEARCH_INDEX_OWNER.durableExtraction],
-            ])
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("matterDuplicate.flushEntitySearch"),
+          "workspaces-duplicate.flush-workspace-search-repairs",
+        );
+      });
+      flushSearchAfterCommit(() => {
+        detached(
+          async () =>
+            dependencies
+              .flushEntitySearchRepairs([
+                ...txResult.value.entityIds[SEARCH_INDEX_OWNER.searchMark],
+                ...txResult.value.entityIds[
+                  SEARCH_INDEX_OWNER.durableExtraction
+                ],
+              ])
+              .catch(
+                createErrorCapture(
+                  handlerErrorContext("matterDuplicate.flushEntitySearch"),
+                ),
               ),
-            ),
-        "workspaces-duplicate.flush-entity-search-repairs",
-      );
+          "workspaces-duplicate.flush-entity-search-repairs",
+        );
+      });
 
       detached(
         async () =>

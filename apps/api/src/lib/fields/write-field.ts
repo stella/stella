@@ -36,6 +36,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 
 /**
  * The single writer of a person's own field value (one document cell). Every
@@ -568,15 +569,17 @@ export const writeFieldValue = async function* ({
   }
 
   if (flushSearchRepairs) {
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(
-            handlerErrorContext("writeFieldValue.flushEntitySearchRepairs"),
+    flushSearchAfterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("writeFieldValue.flushEntitySearchRepairs"),
+            ),
           ),
-        ),
-      "write-field.flush-entity-search-repairs",
-    );
+        "write-field.flush-entity-search-repairs",
+      );
+    });
   }
   return Result.ok({});
 };

@@ -218,6 +218,24 @@ const ETAG_EQUALITY_ALLOWLIST: readonly {
     reason:
       "HTTP cache revalidation compares the cached validator with HEAD on the same publisher URL.",
   },
+  {
+    path: "apps/api/src/handlers/sharepoint/sync/remote-item-reader.ts",
+    expression: "eTag === knownEtag",
+    reason:
+      "If-None-Match revalidation of one drive item: a 200 carrying the ETag sent means the item is unchanged.",
+  },
+  {
+    path: "apps/api/src/tests/helpers/fake-graph.ts",
+    expression: "ifNoneMatch === item.eTag",
+    reason:
+      "The fake Graph server answers If-None-Match on one drive item with 304.",
+  },
+  {
+    path: "apps/api/src/handlers/sharepoint/sync/link-observation.property.test.ts",
+    expression: "item.eTag === knownEtagOf(link)",
+    reason:
+      "The property oracle models Graph's If-None-Match answer for one drive item.",
+  },
 ];
 
 const validatorName = (name: string): boolean =>

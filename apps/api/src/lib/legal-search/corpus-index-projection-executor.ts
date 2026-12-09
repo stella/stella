@@ -28,7 +28,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { requeueQuarantinedCorpusProjectionStates } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
-  cancelCorpusProjectionReservations,
   classifyCorpusProjectionReservationFailures,
   type CorpusProjectionPayloadReader,
   type CorpusProjectionReservationFailureOfLease,
@@ -38,6 +37,7 @@ import {
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
   mapSequentially,
+  settleCorpusProjectionReservations,
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
@@ -732,10 +732,14 @@ const holdCycleReservations = ({
     handBack: async () => {
       const rest = [...held.values()];
       held.clear();
-      return await cancelCorpusProjectionReservations({
+      return await settleCorpusProjectionReservations({
         runInTransaction,
         leases: rest,
-        errorMessage: HAND_BACK_MESSAGE,
+        disposition: {
+          type: "handed_back",
+          reason: "cycle_exit",
+          message: HAND_BACK_MESSAGE,
+        },
       });
     },
   };

@@ -19,6 +19,8 @@ import {
   entities,
   entityVersions,
   properties,
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
   sharepointFileLinks,
   workspaceMembers,
   workspaces,
@@ -673,6 +675,74 @@ describe("importing a SharePoint file into a matter (database)", () => {
         contentHash: sha256Hex(revised),
       },
     ]);
+  });
+
+  test("a re-import of the same bytes after a rename brings the link back in sync at the new tags", async () => {
+    const itemId = "01SETTLEMENTDRAFT";
+    // Graph gives no cTag here, so a check cannot tell a rename from an edit.
+    const file = {
+      name: "Settlement draft.txt",
+      eTag: '"{K1},1"',
+      bytes: textBytes("Settlement terms, draft\n"),
+    };
+    const drive: FakeDrive = { files: new Map([[itemId, file]]) };
+    const entityId = entityIdOf(
+      await withFakeDrive(drive, async () => await importItem(itemId)),
+    );
+    const renamed = { ...file, name: "Settlement final.txt", eTag: '"{K1},2"' };
+    drive.files.set(itemId, renamed);
+    // The check saw the new ETag and reported SharePoint ahead.
+    await testDb
+      .update(sharepointFileLinks)
+      .set({
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        syncUserId: ids.userA1,
+        nextCheckAt: new Date("2026-12-07T09:00:00Z"),
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        seenEtag: renamed.eTag,
+        seenAt: new Date("2026-12-07T09:00:00Z"),
+        generation: sql`${sharepointFileLinks.generation} + 1`,
+      })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    const events: AuditEvent[] = [];
+
+    const again = await withFakeDrive(
+      drive,
+      async () =>
+        await importItem(itemId, async (_tx, event) => {
+          events.push(...[event].flat());
+        }),
+    );
+
+    expect(again).toMatchObject({ status: "unchanged", entityId });
+    const [link] = await linksOf(itemId);
+    expect(link).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: renamed.eTag,
+      remoteCtag: null,
+      webUrl: `https://${SHAREPOINT_HOST}/sites/litigation/${encodeURIComponent(renamed.name)}`,
+      seenEtag: null,
+      seenAt: null,
+      remoteContentHash: sha256Hex(file.bytes),
+    });
+    expect(
+      events
+        .filter(
+          ({ metadata }) =>
+            metadata?.["operation"] === "sharepoint_link_status_changed",
+        )
+        .map(({ metadata }) => [metadata?.["from"], metadata?.["to"]]),
+    ).toEqual([
+      [
+        SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        SHAREPOINT_FILE_LINK_STATUS.inSync,
+      ],
+    ]);
+
+    // A re-import that finds nothing new writes nothing.
+    const generation = link?.generation;
+    await withFakeDrive(drive, async () => await importItem(itemId));
+    expect((await linksOf(itemId)).at(0)?.generation).toBe(generation);
   });
 
   test("deleting the document deletes its link", async () => {

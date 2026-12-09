@@ -111,9 +111,6 @@ export const newMatterMembers = ({
 }): string[] =>
   clientId === null ? [] : [...chosen].filter((userId) => userId !== creatorId);
 
-/** The name of a new matter's documents column, as the web and MCP name it. */
-const FILE_PROPERTY_NAME = "Documents";
-
 const createdMatterSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
 });
@@ -127,29 +124,28 @@ const createdMatterSchema = v.object({
 export const createMatter = async ({
   clientId,
   fetch,
-  id,
   memberUserIds,
   name,
+  requestId,
   source,
 }: {
   /** The contact the matter is for; null opens a personal matter. */
   readonly clientId: string | null;
   readonly fetch: Fetch;
-  /**
-   * The new matter's id, which the app names as the web does, so the
-   * request repeated on a fresh token cannot open a second matter.
-   */
-  readonly id: string;
   readonly memberUserIds: readonly string[];
   readonly name: string;
+  /**
+   * The request's Idempotency-Key: the server mints the matter's id, and the
+   * request repeated under this key, even on a fresh token, gets the same
+   * matter back rather than a second one.
+   */
+  readonly requestId: string;
   readonly source: AccessTokenSource;
 }): Promise<Result<string, ApiError>> =>
   await Result.gen(async function* () {
     const created = yield* Result.await(
       requestApi({
         body: {
-          filePropertyName: FILE_PROPERTY_NAME,
-          id,
           name,
           ...(clientId === null
             ? {}
@@ -159,6 +155,7 @@ export const createMatter = async ({
               }),
         },
         fetch,
+        idempotencyKey: requestId,
         method: "PUT",
         path: MATTERS_PATH,
         schema: createdMatterSchema,

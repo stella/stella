@@ -31,6 +31,7 @@ import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 const updateContactParamsSchema = v.object({
@@ -349,13 +350,15 @@ export const updateContactHandler = async function* ({
     return Result.ok(outcome.row);
   }
 
-  detached(
-    async () =>
-      flushContactSearchRepairs([contactId]).catch(
-        createErrorCapture(handlerErrorContext(CONTACT_REPAIR_KEY)),
-      ),
-    "contacts-update.flush-contact-search-repairs",
-  );
+  flushSearchAfterCommit(() => {
+    detached(
+      async () =>
+        flushContactSearchRepairs([contactId]).catch(
+          createErrorCapture(handlerErrorContext(CONTACT_REPAIR_KEY)),
+        ),
+      "contacts-update.flush-contact-search-repairs",
+    );
+  });
 
   announceContactSetChanged(organizationId);
   return Result.ok(outcome.row);

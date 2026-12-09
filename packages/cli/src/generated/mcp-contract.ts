@@ -4,6 +4,11 @@ export const MCP_CAPABILITY_EXECUTORS = {
   read: "read_capability",
   write: "write_capability",
 } as const;
+export const MCP_CAPABILITY_CATALOG = {
+  resourceUri: "stella://capabilities/catalog",
+  digestHeader: "x-stella-capability-catalog",
+  toolsListMetaKey: "capabilityCatalog",
+} as const;
 export const MCP_HTTP_PATH = "/mcp/advanced" as const;
 export const MCP_API_CONTRACT_HEADER = "x-stella-api-contract-version" as const;
 export const MCP_DISCOVERY_PATH =
@@ -87,6 +92,8 @@ export const MCP_ERROR_CODES = [
   "continuation_expired",
   "public_read_unfinished",
   "unknown_tool",
+  "capability_catalog_stale",
+  "client_too_old",
   "internal_error",
 ] as const;
 export type McpErrorCode = (typeof MCP_ERROR_CODES)[number];
