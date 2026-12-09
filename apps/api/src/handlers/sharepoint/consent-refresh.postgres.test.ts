@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 import { systemClock } from "@stll/test-kit";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -708,3 +709,64 @@ test("successful refresh retains the original refresh secret and rejects extra p
     ),
   ).toBe("fresh-calendar-access");
 });
+
+test.each([
+  {
+    error: new HandlerError({
+      status: 502,
+      code: "internal_error",
+      message: "Microsoft token endpoint returned HTTP 503",
+    }),
+    status: "connected",
+  },
+  {
+    error: new HandlerError({
+      status: 409,
+      code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+      message: "Microsoft refused the stored grant",
+    }),
+    status: "reconnect_required",
+  },
+] as const)(
+  "a refresh that fails with $error.status leaves the connection $status",
+  async ({ error, status }) => {
+    await testDb
+      .delete(sharepointConnections)
+      .where(
+        and(
+          eq(sharepointConnections.organizationId, ids.orgA),
+          eq(sharepointConnections.userId, ids.userA1),
+        ),
+      );
+    const connection = await expiredCalendarConnection({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+    });
+    const refreshed = await ensureSharepointAccessToken(
+      {
+        connection: { ...connection, userId: ids.userA1 },
+        safeDb: safeDbForOwner({
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        }),
+        capability: "calendar.read",
+        permit: grantThirdPartyOutboundPermit(),
+        recordAuditEvent: async () => {},
+      },
+      {
+        getSharepointOAuthConfig: () =>
+          Result.ok({
+            clientId: "client",
+            clientSecret: "secret",
+            tenantId: "tenant",
+          }),
+        refreshAccessToken: async () => Result.err(error),
+      },
+    );
+    expect(Result.isError(refreshed)).toBe(true);
+    const stored = await testDb.query.sharepointConnections.findFirst({
+      where: { id: { eq: connection.id } },
+    });
+    expect(stored?.status).toBe(status);
+  },
+);
