@@ -628,6 +628,10 @@ describe("test input coverage", () => {
       'import { load } from "./loader.ts";\nexport const scopes = load(["scripts/scope-files", "one.json"].join("/"));\n',
       'import { load } from "./loader.ts";\nconst list = () => ["scripts/scope-files/one.json"];\nexport const scopes = list().map(load);\n',
       'import { load } from "./loader.ts";\nlet file;\nfile = "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
+      'import { load } from "./loader.ts";\nlet file;\nfile ??= "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
+      'import { load } from "./loader.ts";\nexport const scopes = "scripts/scope-files/one.json".split("|").map(load);\n',
+      'import { load } from "./loader.ts";\nconst config = { includes: "scripts/scope-files/one.json" };\nexport const scopes = load(config.includes);\n',
+      'import { load } from "./loader.ts";\nclass Scopes { static file = "scripts/scope-files/one.json"; }\nexport const scopes = load(Scopes.file);\n',
     ]) {
       // The directory a joined or embedded path starts from is the read.
       expect(rootModuleErrors(module).join("\n"), module).toMatch(
@@ -677,6 +681,17 @@ describe("test input coverage", () => {
         },
       ).join("\n"),
     ).toContain("(scripts/scope-files/one.json)");
+    // A name passed straight to a call, or assigned on into a field, is
+    // passed on too.
+    for (const reader of [
+      'import { readFileSync } from "node:fs";\nimport { FILES } from "./paths.ts";\nexport const scopes = readFileSync(FILES);\n',
+      'import { load } from "./loader.ts";\nimport { FILES } from "./paths.ts";\nconst config = {};\nconfig.files = FILES;\nexport const scopes = load(config.files);\n',
+    ]) {
+      expect(
+        rootModuleErrors(reader, { "scripts/paths.ts": paths }).join("\n"),
+        reader,
+      ).toContain("(scripts/scope-files/one.json)");
+    }
     // A whole-module import may pass on any value.
     expect(
       rootModuleErrors(

@@ -832,21 +832,17 @@ const ITERATION_METHODS = new Set([
   "reduce",
   "some",
 ]);
-/** Members whose result keeps nothing of the value they are read from. */
-const TERMINAL_MEMBERS = new Set([
-  "has",
-  "includes",
-  "indexOf",
-  "lastIndexOf",
-  "length",
-  "size",
-]);
+/** Properties that keep nothing of the value they are read from. */
+const TERMINAL_PROPERTIES = new Set(["length", "size"]);
+/** Methods whose result keeps nothing of the value they are called on. */
+const TERMINAL_METHODS = new Set(["has", "includes", "indexOf", "lastIndexOf"]);
 
 /**
  * The name a value is bound to when the child is a declaration's initializer,
- * a parameter's or a destructured name's default, or the right side of `=`;
- * `null` when the child initializes a destructuring pattern, and `false`
- * when it sits in any other part of a binding.
+ * a parameter's or a destructured name's default, or what an assignment to a
+ * name assigns; `null` when it is bound anywhere else (a destructuring, a
+ * member, a class field), and `false` when it sits in any other part of a
+ * binding.
  */
 const boundName = (
   parent: ts.Node,
@@ -862,12 +858,16 @@ const boundName = (
     }
     return ts.isIdentifier(parent.name) ? parent.name.text : null;
   }
+  if (ts.isPropertyDeclaration(parent) && parent.initializer === child) {
+    return null;
+  }
   if (
-    isIdentifierAssignment(parent) &&
-    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    parent.right === child
+    ts.isBinaryExpression(parent) &&
+    parent.right === child &&
+    parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
   ) {
-    return parent.left.text;
+    return ts.isIdentifier(parent.left) ? parent.left.text : null;
   }
   return undefined;
 };
@@ -895,20 +895,25 @@ const memberStep = (
   const member = ts.isPropertyAccessExpression(parent)
     ? parent.name.text
     : undefined;
-  if (member !== undefined && TERMINAL_MEMBERS.has(member)) {
-    return false;
-  }
   const call = parent.parent;
   if (!(ts.isCallExpression(call) && call.expression === parent)) {
+    if (member !== undefined && TERMINAL_PROPERTIES.has(member)) {
+      return false;
+    }
     // A field or an element read out of the value carries it on.
     return { next: parent, holder: { array: holder.array, object: false } };
+  }
+  if (member !== undefined && TERMINAL_METHODS.has(member)) {
+    return false;
   }
   if (member !== undefined && ITERATION_METHODS.has(member)) {
     return holder.array || holder.object;
   }
+  // A method's result (`files.toSorted()`, `list.split(",")`) may hold the
+  // value as elements; a joined one is a single string.
   return {
     next: call,
-    holder: { array: member !== "join" && holder.array, object: false },
+    holder: { array: member !== "join", object: false },
   };
 };
 
@@ -1183,7 +1188,7 @@ const calledImports = (
         (bindings.references.get(element.name.text) ?? []).some((use) =>
           isCallArgument(use, { bindings }, new Set(), {
             array: true,
-            object: true,
+            object: false,
           }),
         ),
     )
@@ -1557,9 +1562,8 @@ const SOURCE_MODULE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
  * A module a test imports from outside every workspace (a root `scripts/`
  * helper) runs as part of the test, so what it imports and reads is marked
  * `transitive` and needs a declared input like the test's own read. A path
- * such a module only holds as data is no read (`dataOnlyLiterals`); a module
- * that a followed module able to read files imports, directly or through
- * other followed modules, may hand it any path it names.
+ * such a module only holds as data is no read (`dataOnlyLiterals`), unless
+ * another followed module passes it on (`importExposure`).
  */
 const outsideReads = ({
   packageDir,
@@ -1645,8 +1649,8 @@ const outsideReads = ({
       }
     }
   }
-  // A module that reads files may take paths from what it imports, and from
-  // what those modules take from theirs once it may take any of their values.
+  // A followed module may pass on the values it imports, and the values of
+  // every module those import once it passes any on.
   const sourceFiles = new Map(
     scanned.map(({ file, sourceFile }) => [file, sourceFile]),
   );
