@@ -1,5 +1,13 @@
 # @stll/business-registries
 
+## 0.16.3
+
+### Patch Changes
+
+- [#10486](https://github.com/stella/stella/pull/10486) [`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Query inputs declare the longest values the API accepts, and the filing id pattern is exported.
+- Updated dependencies [[`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5)]:
+  - @stll/agent-input@0.6.2
+
 ## 0.16.2
 
 ### Patch Changes

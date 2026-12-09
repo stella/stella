@@ -13,6 +13,7 @@ import {
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
+import { rasterizeSvgLogo } from "./rasterize-svg";
 import {
   pruneSellerLogos,
   readSellerLogo,
@@ -206,9 +207,15 @@ describe("reading a seller logo to print", () => {
     expect(hook).not.toHaveBeenCalled();
   });
 
-  test("reads the stored logo inside the organization's scope", async () => {
-    const bytes = new Uint8Array([1, 2, 3]);
-    const hook = installRead(async () => bytes);
+  test("reads the stored logo and its pixel size inside the organization's scope", async () => {
+    const stored = (
+      await rasterizeSvgLogo(
+        new TextEncoder().encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10"><rect width="30" height="10"/></svg>',
+        ),
+      )
+    ).unwrap();
+    const hook = installRead(async () => stored.png);
     const logoOwner = owner();
     const key = keyFor(logoOwner);
     const logo = (
@@ -217,11 +224,31 @@ describe("reading a seller logo to print", () => {
         logoFormat: "png",
       })
     ).unwrap();
-    expect(logo).toEqual({ format: "png", bytes });
+    expect(logo).toEqual({
+      format: "png",
+      bytes: stored.png,
+      widthPx: stored.widthPx,
+      heightPx: stored.heightPx,
+    });
     expect(hook.mock.calls.at(0)?.[1].input).toEqual({
       Bucket: envBase.S3_BUCKET,
       Key: key,
     });
+  });
+
+  test("a stored logo whose header does not read refuses the render with a next step", async () => {
+    installRead(async () => new Uint8Array([1, 2, 3]));
+    const logoOwner = owner();
+    const result = await readSellerLogo(logoOwner.organizationId, {
+      logoS3Key: keyFor(logoOwner),
+      logoFormat: "png",
+    });
+    expect(result.isErr() && result.error.code).toBe(
+      SELLER_LOGO_REFUSAL_CODE.unreadable,
+    );
+    expect(result.isErr() && result.error.hint).toContain(
+      "upload the logo again",
+    );
   });
 
   test("an unreadable stored logo refuses the render with a next step", async () => {

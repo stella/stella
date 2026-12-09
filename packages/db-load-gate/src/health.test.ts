@@ -506,6 +506,47 @@ describe("adaptive batch bounds and durable hold", () => {
       expectLogged(result);
     }
   });
+  test("an admission with no new measurement keeps the size a slow batch earned", () => {
+    assertProperty(
+      "an admission with no new measurement keeps the size a slow batch earned",
+      fc.property(
+        fc.integer({ min: 1, max: 10_000_000 }),
+        fc.integer({ min: 1, max: 20 }),
+        fc.constantFrom(null, 0, -1),
+        (smoothedDurationMs, polls, missing) => {
+          let current: BatchState = { ...state(), smoothedDurationMs };
+          for (let poll = 0; poll < polls; poll++) {
+            const result = nextBatch({
+              state: current,
+              verdict: verdict("normal"),
+              lastDurationMs: missing,
+              config: defaultConfig,
+              clock,
+            });
+            expect(result.size).toBe(1000);
+            expect(result.state.smoothedDurationMs).toBe(smoothedDurationMs);
+            current = result.state;
+          }
+          // Load and timeouts still shrink without a measurement.
+          for (const [kind, outcome, size] of [
+            ["degraded", "success", 500],
+            ["normal", "statement_timeout", 750],
+          ] as const) {
+            expect(
+              nextBatch({
+                state: current,
+                verdict: verdict(kind),
+                lastDurationMs: missing,
+                config: defaultConfig,
+                clock,
+                outcome,
+              }).size,
+            ).toBe(size);
+          }
+        },
+      ),
+    );
+  });
   test("sleep bounds apply at both ends", () => {
     expect(
       nextBatch({

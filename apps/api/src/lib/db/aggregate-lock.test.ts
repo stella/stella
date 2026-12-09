@@ -142,11 +142,13 @@ test("case-law republication coordination preserves shared and exclusive modes",
   expect(statements.at(1)).not.toContain("pg_advisory_xact_lock_shared");
 });
 
-test("the flow cap owner opens one transaction and awaits its fence before running the decision", async () => {
+test("the flow cap owner opens one transaction and holds the organization, then its fence, before running the decision", async () => {
   const events: string[] = [];
+  const statements: string[] = [];
   const tx = asTestRaw<Transaction>({
     execute: async (statement: SQL) => {
       events.push("locked");
+      statements.push(new PgDialect().sqlToQuery(statement).sql);
       return aggregateExecutionRows(statement);
     },
   });
@@ -163,16 +165,31 @@ test("the flow cap owner opens one transaction and awaits its fence before runni
     },
   });
   const result = await withAutomatedFlowRunCapLock(
-    { definitionId: createSafeId<"flowDefinition">(), database },
+    {
+      definitionId: createSafeId<"flowDefinition">(),
+      organizationId: mintAuthProviderId<"organization">(),
+      database,
+    },
     async (transaction) => {
       expect(transaction).toBe(tx);
-      expect(events).toEqual(["opened", "locked"]);
+      expect(events).toEqual(["opened", "locked", "locked"]);
       events.push("decision");
       return "started";
     },
   );
   expect(result).toBe("started");
-  expect(events).toEqual(["opened", "locked", "decision", "committed"]);
+  expect(events).toEqual([
+    "opened",
+    "locked",
+    "locked",
+    "decision",
+    "committed",
+  ]);
+  // The organization's row first, in a mode a change of its sign-in
+  // requirements (which holds it for no-key update) waits on; then the cap
+  // fence.
+  expect(statements.at(0)).toMatch(/FOR SHARE\s*$/u);
+  expect(statements.at(1)).toContain("pg_advisory_xact_lock(");
 });
 
 test("skip-locked batches preserve their bound and close the blocking acquisition path", async () => {

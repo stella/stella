@@ -45,6 +45,7 @@ const boundary = ({
           ? undefined
           : { responseBytes: maximum, requestBytes: 4093, pageSize: 13 },
       ),
+    admitStreamMember: async () => await Promise.resolve(true),
     authenticateMcpRequest: async () =>
       Result.ok({
         organizationId,

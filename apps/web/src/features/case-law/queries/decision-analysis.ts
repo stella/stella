@@ -57,6 +57,13 @@ export type AnalysisQueryResult =
 
 const POLL_INTERVAL_MS = 2000;
 
+/**
+ * How long a finished analysis is shown before it is asked again: the
+ * longest time the server's own caches serve a decision whose text was
+ * withdrawn (`DECISION_TEXT_BOUNDED_DELAYS` in the API).
+ */
+export const DONE_ANALYSIS_FRESH_MS = STALE_TIME.FIVE.MINUTES;
+
 const UNREADABLE: AnalysisError = { kind: "unreadable" };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -234,14 +241,20 @@ export const decisionAnalysisOptions = ({
       const data: unknown = await response.json();
       return queryResultOf(parseAnalysisResponse(data));
     },
-    refetchInterval: ({ state }) =>
-      isTerminalAnalysisResult(state.data) ? false : POLL_INTERVAL_MS,
+    // A finished analysis is asked again once its freshness ends, so one
+    // whose decision's text was withdrawn meanwhile is not held on screen.
+    refetchInterval: ({ state }) => {
+      if (state.data?.kind === "done") {
+        return DONE_ANALYSIS_FRESH_MS;
+      }
+      return isTerminalAnalysisResult(state.data) ? false : POLL_INTERVAL_MS;
+    },
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    // A finished analysis changes only when regenerated, so it is never asked
-    // again; a run in flight or a failed one is, on the next poll or retry.
+    // A run in flight or a failed one is asked again on the next poll or
+    // retry; a finished one after its freshness.
     staleTime: ({ state }) =>
-      state.data?.kind === "done" ? STALE_TIME.INFINITE : 0,
+      state.data?.kind === "done" ? DONE_ANALYSIS_FRESH_MS : 0,
     // Held past the reader leaving the decision, so coming back to it draws
     // the analysis without asking again.
     gcTime: STALE_TIME.FIVETEEN.MINUTES,

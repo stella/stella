@@ -192,7 +192,8 @@ const [
   { name: FALLBACK_CONTENT_INDEX_NAME },
 ] = FALLBACK_DECISION_UNIQUE_INDEXES;
 const LEGACY_SOURCE_CASE_INDEX = "case_law_decisions_source_case_lang_idx";
-const DOCUMENT_DATE_INDEX = "case_law_decisions_document_outstanding_date_idx";
+const DOCUMENT_DATE_INDEX =
+  "case_law_decisions_document_open_outstanding_date_idx";
 const LEGACY_DOCUMENT_DATE_INDEX =
   "case_law_decisions_document_pending_date_idx";
 const ACCOUNT_INDEX = "account_provider_account_id_uidx";
@@ -3267,9 +3268,12 @@ const createHarness = ({
           if (query.includes("legal_list_item_source_decisions event")) {
             return [];
           }
+          // The OAuth repairs' probes, among them the granting-session
+          // backfill's: no grant is left to fill.
           if (
             query.includes("oauth_resource") ||
-            query.includes("oauth_client")
+            query.includes("oauth_client") ||
+            query.includes("oauth_consent")
           ) {
             return [];
           }

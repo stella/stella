@@ -218,6 +218,8 @@ const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
  * - `readGraceMs`, the hold before the copy's delete may be requested, so a
  *   request that resolved the copy just before can still read it (0 when the
  *   window is counted from the delete request);
+ * - `deleteCoalesceWindowMs`, the longest the due delete waits to join a
+ *   larger task (`CORPUS_PROJECTION_DELETE_COALESCING`);
  * - the split maturation, as a delete waits for a split younger than it;
  * - the engine's delete allowance (`CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS`
  *   unless `deleteApplyAllowanceMs` gives another);
@@ -230,18 +232,21 @@ const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
  */
 export const corpusIndexReplacementGapBoundMs = ({
   readGraceMs,
+  deleteCoalesceWindowMs,
   maturationMs,
   deleteApplyAllowanceMs = CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS,
   publishDelayMs,
   loopTurnMs,
 }: {
   readGraceMs: number;
+  deleteCoalesceWindowMs: number;
   maturationMs: number;
   deleteApplyAllowanceMs?: number;
   publishDelayMs: number;
   loopTurnMs: number;
 }): number =>
   readGraceMs +
+  deleteCoalesceWindowMs +
   maturationMs +
   deleteApplyAllowanceMs +
   publishDelayMs +

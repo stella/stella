@@ -4,6 +4,7 @@ import { Temporal } from "@stll/time";
 
 import type { rootDb } from "@/api/db/root";
 import { flowRuns, flowRunSteps } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAutomatedFlowRunCapLock } from "@/api/lib/db/aggregate-lock";
 import { isAutomatedRunCapReached } from "@/api/lib/flows/flow-trigger-logic";
@@ -37,6 +38,13 @@ const startOfUtcDay = (now: Date): Date =>
 
 export type InsertAutomatedFlowRunWithinCapInput = {
   definitionId: SafeId<"flowDefinition">;
+  /** The definition's organization, whose row the decision holds. */
+  organizationId: SafeId<"organization">;
+  /**
+   * Whether the run's actor may still act, decided in the insert's
+   * transaction (the organization's two-factor requirement).
+   */
+  admitActor: (tx: Transaction) => Promise<boolean>;
   /** Pre-built run + step rows (see `buildFlowRunRows`). */
   rows: FlowRunRows;
   now?: Date;
@@ -51,13 +59,17 @@ export type InsertAutomatedFlowRunWithinCapInput = {
  * the rows with, so `started` need not echo it back.
  */
 export type InsertAutomatedFlowRunWithinCapResult =
-  { outcome: "started" } | { outcome: "capped"; dailyRunCount: number };
+  | { outcome: "started" }
+  | { outcome: "capped"; dailyRunCount: number }
+  | { outcome: "actor_refused" };
 
 export const insertAutomatedFlowRunWithinCap = async (
   input: InsertAutomatedFlowRunWithinCapInput,
 ): Promise<InsertAutomatedFlowRunWithinCapResult> => {
   const {
     definitionId,
+    organizationId,
+    admitActor,
     rows,
     now = new Date(),
     reservePeriod,
@@ -65,8 +77,11 @@ export const insertAutomatedFlowRunWithinCap = async (
   } = snapshotOperationInput(input);
   const cutoff = startOfUtcDay(now);
   return await withAutomatedFlowRunCapLock(
-    { definitionId, database },
+    { definitionId, organizationId, database },
     async (tx) => {
+      if (!(await admitActor(tx))) {
+        return { outcome: "actor_refused" };
+      }
       const dailyRunCount = await tx.$count(
         flowRuns,
         and(

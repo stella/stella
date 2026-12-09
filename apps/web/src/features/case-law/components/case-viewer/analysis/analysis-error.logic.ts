@@ -45,6 +45,7 @@ export const ANALYSIS_UNAVAILABLE_MESSAGE = {
   language_unsupported: "caseLaw.analysis.errors.languageUnsupported",
   analysis_disabled: "caseLaw.analysis.errors.analysisDisabled",
   source_restricted: "caseLaw.analysis.errors.sourceRestricted",
+  text_withdrawn: "caseLaw.analysis.errors.textWithdrawn",
 } as const satisfies Record<CaseLawAnalysisUnavailableCode, TranslationKey>;
 
 /** What the reader is told about an analysis that is not there. */

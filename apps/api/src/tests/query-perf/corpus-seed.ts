@@ -23,6 +23,7 @@ import {
   corpusIndexGenerations,
 } from "@/api/db/schema";
 import type { TransactionOf } from "@/api/db/scoped";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { servableCandidateRevisionsStatement } from "@/api/handlers/case-law/decisions/search";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -885,6 +886,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       asTestRaw<CaseLawPublicReadTransaction>(database),
       {
         body: { country: "CZE" },
+        courtWeights: courtWeightMapFromSeed(),
         generation: CASE_LAW_SEARCH_GENERATION,
         ids: caseLawSearchCandidateIds,
       },

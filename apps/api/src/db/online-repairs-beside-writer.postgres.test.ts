@@ -883,6 +883,25 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "oauth_resource" },
   },
+  // A grant made before its session was recorded, whose refresh token names
+  // the session that authorized it.
+  oauth_consent_granting_session: {
+    kind: "row-work",
+    ...repairedWhen(
+      "oauth_consent_granting_session",
+      "SELECT granting_session_id IS NOT DISTINCT FROM 'session' AS repaired FROM oauth_consent WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_USER,
+        `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`,
+        `INSERT INTO oauth_client (id, client_id, redirect_uris) VALUES ('client', 'client', ARRAY['https://app.example.invalid/callback'])`,
+        `INSERT INTO oauth_consent (id, client_id, user_id, reference_id, scopes) VALUES ('${ID}', 'client', 'user', 'org', ARRAY['openid'])`,
+        `INSERT INTO oauth_refresh_token (id, token, client_id, session_id, user_id, reference_id, expires_at, scopes) VALUES ('${ID_2}', 'refresh-token', 'client', 'session', 'user', 'org', now() + interval '1 day', ARRAY['openid'])`,
+      ]);
+    },
+    writerLock: { id: ID, table: "oauth_consent" },
+  },
   sanctions_contact_marks_attempt_count_check: noRowSeed(
     "sanctions_contact_marks",
     "sanctions_contact_marks_attempt_count_check",

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   DECISION_INSTANCE,
@@ -11,6 +12,7 @@ import {
   DECISION_INSTANCE_COLUMN,
   decisionInstanceProjectionSql,
   flattenCourtWeightEntries,
+  scopedDecisionInstanceLookupSql,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 
@@ -119,9 +121,10 @@ describe("decisionInstanceProjectionSql", () => {
       "d",
       flattenCourtWeightEntries(buildMap()),
     );
-    // One pattern test per scoped pattern, however many entries share it.
+    // One pattern test per scoped pattern, however many entries share it, and
+    // only a known instance projected, so the column is a `DecisionInstance`.
     expect(projected).toBe(
-      `CASE WHEN d.court ~* '${/^úřad$/iu.source}' THEN d.metadata->>'decisionInstance' END AS ${DECISION_INSTANCE_COLUMN}`,
+      `CASE WHEN (d.court ~* '${/^úřad$/iu.source}') AND d.metadata->>'decisionInstance' IN ('first', 'second') THEN d.metadata->>'decisionInstance' END AS ${DECISION_INSTANCE_COLUMN}`,
     );
   });
 
@@ -133,6 +136,36 @@ describe("decisionInstanceProjectionSql", () => {
       `NULL::text AS ${DECISION_INSTANCE_COLUMN}`,
     );
     expect(decisionInstanceProjectionSql("d", [])).not.toContain("metadata");
+  });
+});
+
+describe("scopedDecisionInstanceLookupSql", () => {
+  const render = (
+    entries: Parameters<typeof scopedDecisionInstanceLookupSql>[1],
+  ) =>
+    new PgDialect().sqlToQuery(scopedDecisionInstanceLookupSql("d", entries))
+      .sql;
+
+  test("tests the court as the projection does and reads metadata only in its lookup", () => {
+    const entries = flattenCourtWeightEntries(buildMap());
+    const rendered = render(entries);
+    const [outer = "", lookup = ""] = rendered.split("(SELECT ");
+    // The same pattern test as the projection, on the outer row's court.
+    expect(outer).toContain(`(d.court ~* '${/^úřad$/iu.source}')`);
+    expect(decisionInstanceProjectionSql("d", entries)).toContain(
+      `(d.court ~* '${/^úřad$/iu.source}')`,
+    );
+    // The outer row never names metadata: only the keyed lookup reads it.
+    expect(outer).not.toContain("metadata");
+    expect(lookup).toContain("stated_instance_decision.metadata");
+    expect(lookup).toContain("stated_instance_decision.id = d.id");
+  });
+
+  test("a registry without scoped entries looks nothing up", () => {
+    const unscoped = flattenCourtWeightEntries(buildMap()).filter(
+      (entry) => entry.instance === null,
+    );
+    expect(render(unscoped)).toBe("NULL::text");
   });
 });
 

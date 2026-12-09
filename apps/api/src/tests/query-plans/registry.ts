@@ -11,6 +11,7 @@ import {
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { CITATION_DIGEST_TOP_CITING } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
   decisionCitationPageQuery,
@@ -454,6 +455,9 @@ export const QUERY_PLAN_REGISTRY = [
       unresolvedCandidateDecisionRowsStatement(tx, {
         admission: "indexed",
         body: { country: sampleCountry },
+        // The seeded registry, so the plan reads the instance its scoped
+        // rows name, as production does.
+        courtWeights: courtWeightMapFromSeed(),
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
         ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
       }),
@@ -470,6 +474,9 @@ export const QUERY_PLAN_REGISTRY = [
     build: (tx) =>
       servableCandidateRevisionsStatement(tx, {
         body: { country: sampleCountry },
+        // The seeded registry, so the plan carries the instance projection
+        // for the scoped courts it names, as production does.
+        courtWeights: courtWeightMapFromSeed(),
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
         ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
       }),

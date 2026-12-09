@@ -232,6 +232,7 @@ describe("tools/list scope isolation over HTTP", () => {
     token === "writer" ? WIDE_SCOPES : READ_ONLY_SCOPES;
 
   const handler = createMcpHttpRequestHandler({
+    admitStreamMember: async () => await Promise.resolve(true),
     authenticateMcpRequest: async (token) => {
       const scopes = scopesFor(token);
       return await Promise.resolve(

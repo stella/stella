@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 
 import {
   publisherHeadnoteMetadataSql,
@@ -35,10 +36,13 @@ export const readMatterLinkDecisions = async (
         // Publisher text follows the source's terms, exactly as the search
         // hit does: a source that withholds redistribution contributes the
         // row's own facts and no borrowed prose.
+        // Read from the decision's text as well: none while it is not shown.
         headnote: sql<string | null>`CASE WHEN ${redistributableCaseLawSource}
+          AND ${decisionTextShownSql(publishedCaseLawDecisions)}
           THEN ${publisherHeadnoteMetadataSql(publishedCaseLawDecisions.metadata)}
         END`,
         keywords: sql<string[] | null>`CASE WHEN ${redistributableCaseLawSource}
+          AND ${decisionTextShownSql(publishedCaseLawDecisions)}
           THEN ${publisherKeywordsMetadataSql(publishedCaseLawDecisions.metadata)}
         END`,
       })

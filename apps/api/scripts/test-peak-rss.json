@@ -7120,14 +7120,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/chat/live-reload-parity.integration.test.ts": {
-      "peakMb": 1091,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/chat/local-run-apps.db.test.ts": {
       "peakMb": 849,
       "baselineMb": 204,

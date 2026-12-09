@@ -36,15 +36,13 @@ import {
   releaseCorpusProjectionCleanupSettlementTx,
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   advanceCorpusProjectionDesiredStateTx,
   legislationProjectionInputFromCanonical,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  corpusIndexAppendPublishDelayMs,
-  corpusProjectionRevisionsQuery,
-} from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
@@ -322,7 +320,7 @@ const engineClient = (
         sum_other_doc_count: 0,
       },
     }),
-  deleteByQuery: async (_indexId: string, query: string) => {
+  deleteByQuery: async ({ query }: { query: string }) => {
     // Revisions are named in the query, published copies go at once, and a
     // copy published later survives the delete, as an opstamp-ordered delete
     // leaves it.
@@ -598,7 +596,9 @@ const claimCleanup = async (run: ModelRun) => {
   const receipt = await engineClient(harness, {
     publishOnAccept: true,
     reject: false,
-  }).deleteByQuery(run.indexId, corpusProjectionRevisionsQuery(intentIds));
+  }).deleteByQuery(
+    coalescedCorpusProjectionDeleteBatch(run.indexId, intentIds),
+  );
   const task = receipt.isOk() ? receipt.value : panic("Fake delete failed");
   await runTx(
     async (tx) =>
