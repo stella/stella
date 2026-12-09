@@ -27,7 +27,6 @@ const COVERED_ROOTS = [
 export const SHARED_RUNNER_FILES = [
   "evals/lib/harness.ts",
   "evals/lib/run-cost.ts",
-  "evals/lib/judge.ts",
   "evals/lib/judge-model.ts",
   "evals/lib/judge-generations.ts",
   "evals/lib/org-model-targets.ts",

@@ -91,6 +91,7 @@ import {
   countGenerationUsage,
   generationUsageNow,
   generationUsageSince,
+  toTokenUsage,
 } from "./lib/generation-usage";
 import type { GenerationUsage } from "./lib/generation-usage";
 import { EVAL_OUTCOME, EvalUsageError, runEvalCli } from "./lib/harness";
@@ -909,11 +910,7 @@ const runContract = async ({
     outcome: ungraded.length === 0 ? scoredOutcome : EVAL_OUTCOME.error,
     issues,
     latencyMs: Math.round(performance.now() - startedAt),
-    usage: {
-      promptTokens: allRequests.inputTokens,
-      completionTokens: allRequests.outputTokens,
-      totalTokens: allRequests.inputTokens + allRequests.outputTokens,
-    },
+    usage: toTokenUsage(allRequests),
     detail: { variant, cases: scores, ungraded, extraction },
   };
 };

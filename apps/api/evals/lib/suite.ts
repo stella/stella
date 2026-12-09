@@ -356,11 +356,19 @@ export const runSuite = async (
   const outDir = deps.openOutDir(options.outDir);
   deps.log(`Eval files and logs: ${outDir}`);
   let remainingUsd = options.maxUsd;
+  // The eval whose spending could not be read: with a limit, no eval starts
+  // after it, since what is left of the limit is unknown.
+  let spendUnknownAfter: string | null = null;
   const planned: PlannedRow[] = [];
   for (const evalId of options.evalIds) {
     const { models, judgeFlags } = evalModels(evalId, options);
     let attempt: EvalAttempt;
-    if (remainingUsd !== null && remainingUsd <= 0) {
+    if (remainingUsd !== null && spendUnknownAfter !== null) {
+      attempt = {
+        type: "no-file",
+        reason: `not started: what ${spendUnknownAfter} spent is unknown, so the --max-usd limit cannot be kept`,
+      };
+    } else if (remainingUsd !== null && remainingUsd <= 0) {
       attempt = {
         type: "no-file",
         reason: "not started: the --max-usd limit was used up",
@@ -385,8 +393,15 @@ export const runSuite = async (
           timeLimitMs: EVAL_TIME_LIMIT_MS_PER_MODEL * models.length,
         }),
       );
-      if (attempt.type === "wrote-file" && remainingUsd !== null) {
-        remainingUsd -= attempt.file.spend?.spentUsd ?? 0;
+      if (remainingUsd !== null) {
+        // No file (a time-out or a crash after paid calls), or runs that
+        // reported no tokens, leave this eval's spending unknown.
+        const spend = attempt.type === "wrote-file" ? attempt.file.spend : null;
+        if (spend === null || spend.unpricedRuns > 0) {
+          spendUnknownAfter = evalId;
+        } else {
+          remainingUsd -= spend.spentUsd;
+        }
       }
     }
     if (workingCopy.type === "clean") {

@@ -851,6 +851,13 @@ test("prints a repeated warning once", () => {
 describe("summarizeEvalRuns", () => {
   test("counts outcomes per model and leaves errors out of the pass rate", async () => {
     const records = (await run({ models: ["model-a", "unknown"] })).unwrap();
+    // A run that throws is timed by the harness, so its latency is read back.
+    const latencyOf = (modelId: string): number =>
+      records
+        .filter((record) => record.modelId === modelId)
+        .reduce((sum, record) => sum + record.latencyMs, 0);
+    // The scenarios that finish report 14 ms between them.
+    expect(latencyOf("model-a")).toBeGreaterThanOrEqual(14);
 
     expect(
       summarizeEvalRuns(records, { priceFor, judgeModelId: null }),
@@ -864,7 +871,7 @@ describe("summarizeEvalRuns", () => {
         passRate: 0.5,
         inputTokens: 200,
         outputTokens: 20,
-        latencyMs: 14,
+        latencyMs: latencyOf("model-a"),
         costUsd: 2,
       },
       {

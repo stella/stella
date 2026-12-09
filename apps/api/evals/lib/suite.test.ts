@@ -47,6 +47,7 @@ const flagValue = (flags: readonly string[], name: string): string | null => {
 const finished = (
   { evalId, flags }: SuiteEvalRun,
   summarize: (modelId: string) => EvalModelSummary | null = summaryOf,
+  unpricedRuns = 0,
 ): SuiteEvalOutcome => {
   const maxUsd = flagValue(flags, "--max-usd");
   const summary = (flagValue(flags, "--models") ?? "")
@@ -72,7 +73,7 @@ const finished = (
                 (sum, { costUsd }) => sum + (costUsd ?? 0),
                 0,
               ),
-              unpricedRuns: 0,
+              unpricedRuns,
               skippedRuns: 0,
             },
       runs: [],
@@ -393,6 +394,41 @@ describe("a suite run", () => {
     );
     expect(report).toContain("- create-document · gpt-5.6-luna: not started");
   });
+
+  test.each([
+    [
+      "wrote no file",
+      (): SuiteEvalOutcome => ({ type: "no-file", reason: "timed out" }),
+    ],
+    [
+      "had runs that reported no tokens",
+      (run: SuiteEvalRun): SuiteEvalOutcome => finished(run, summaryOf, 1),
+    ],
+  ] as const)(
+    "starts no eval under --max-usd after one that %s, since its spending is unknown",
+    async (_name, firstEval) => {
+      const { exitCode, started, report } = await suite(
+        [
+          "--models",
+          "gpt-6-sol",
+          "--evals",
+          "extraction,graph-tools",
+          "--max-usd",
+          "1",
+        ],
+        {
+          runEval: (run) =>
+            run.evalId === "extraction" ? firstEval(run) : finished(run),
+        },
+      );
+
+      expect(started.map(({ evalId }) => evalId)).toEqual(["extraction"]);
+      expect(exitCode).toBe(1);
+      expect(report).toContain(
+        "- graph-tools · gpt-6-sol: not started: what extraction spent is unknown, so the --max-usd limit cannot be kept",
+      );
+    },
+  );
 
   test("a model the limit cut short gets no row and the model that finished in the same eval keeps its own", async () => {
     const { exitCode, added, report } = await suite(

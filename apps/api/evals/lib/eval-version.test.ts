@@ -139,4 +139,26 @@ describe("the versions of the suite evals", () => {
       expect([id, changed]).toEqual([id, asksJudge]);
     }
   });
+
+  test("a judged eval's version covers the judge's instructions and verdict format", () => {
+    const judge = "evals/lib/judge.ts";
+    const edited: EvalSourceReader = (path) => {
+      const text = read(path);
+      return path === judge && text !== null ? `${text}\n// edited` : text;
+    };
+
+    // A tested eval may import the verdict type too, so only judged ones
+    // are checked.
+    for (const id of SUITE_EVAL_IDS) {
+      if (SUITE_EVALS[id].type === SUITE_EVAL_TYPE.tested) {
+        continue;
+      }
+      const entry = `evals/${SUITE_EVALS[id].file}`;
+      expect([
+        id,
+        evalVersion(entry, edited).unwrap() !==
+          evalVersion(entry, read).unwrap(),
+      ]).toEqual([id, true]);
+    }
+  });
 });

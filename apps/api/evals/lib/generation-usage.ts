@@ -14,18 +14,18 @@ import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 
 export type GenerationUsage = {
   requests: number;
+  /** Calls that reported no token counts, so their cost is unknown. */
+  unreportedRequests: number;
   inputTokens: number;
   outputTokens: number;
 };
 
 const totals: GenerationUsage = {
   requests: 0,
+  unreportedRequests: 0,
   inputTokens: 0,
   outputTokens: 0,
 };
-
-const readTokenCount = (value: unknown): number =>
-  typeof value === "number" ? value : 0;
 
 /** Call once, before the eval's first run. */
 export const countGenerationUsage = (): void => {
@@ -36,8 +36,15 @@ export const countGenerationUsage = (): void => {
         return;
       }
       totals.requests += 1;
-      totals.inputTokens += readTokenCount(properties["$ai_input_tokens"]);
-      totals.outputTokens += readTokenCount(properties["$ai_output_tokens"]);
+      // A call recorded without counts is unreported, never free.
+      const input = properties["$ai_input_tokens"];
+      const output = properties["$ai_output_tokens"];
+      if (typeof input === "number" && typeof output === "number") {
+        totals.inputTokens += input;
+        totals.outputTokens += output;
+      } else {
+        totals.unreportedRequests += 1;
+      }
     },
   });
 };
@@ -48,17 +55,20 @@ export const generationUsageSince = (
   before: GenerationUsage,
 ): GenerationUsage => ({
   requests: totals.requests - before.requests,
+  unreportedRequests: totals.unreportedRequests - before.unreportedRequests,
   inputTokens: totals.inputTokens - before.inputTokens,
   outputTokens: totals.outputTokens - before.outputTokens,
 });
 
-/** Null when no model call reported in, so the cost reads as unknown. */
+/** Null when no model call reported in, or one reported no counts, so the
+ *  cost reads as unknown. */
 export const toTokenUsage = ({
   requests,
+  unreportedRequests,
   inputTokens,
   outputTokens,
 }: GenerationUsage): TokenUsage | null =>
-  requests === 0
+  requests === 0 || unreportedRequests > 0
     ? null
     : {
         promptTokens: inputTokens,

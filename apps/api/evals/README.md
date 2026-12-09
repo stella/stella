@@ -157,7 +157,9 @@ Flags:
 - `--judge-model id`: the judge the judged evals ask, and the model
   `judge-cases` measures. The default is `gpt-5.6-luna`.
 - `--max-usd n`: one spending limit for the whole suite run. Each eval gets
-  what is left of it, and once nothing is left no further eval starts.
+  what is left of it, and once nothing is left no further eval starts. No
+  further eval starts either after one whose spending is unknown: it wrote
+  no file, or some of its runs reported no tokens.
 - `--out dir`: where each eval's `--json` file, report and log go. The
   default is a new folder under the system's temporary directory; the suite
   prints its path. Nothing there is committed.
@@ -204,7 +206,9 @@ Compare two rows of one eval only when their `eval_version` is the same.
 it covers the eval file and every file it imports under `apps/api/evals/`,
 `apps/api/src/tests/fixtures/` and `apps/api/src/tests/helpers/`. It does not
 cover the shared runner (`SHARED_RUNNER_FILES` in `lib/eval-version.ts`), so a
-change to the harness keeps every version, and it does not cover product
+change to the harness keeps every version; the judge's instructions and
+verdict format (`lib/judge.ts`) are scoring, so they are covered. It does not
+cover product
 code, which `commit` identifies. Files an eval reads at run time without
 importing them are product inputs too: `agent-orientation.ts` reads the CLI
 `SKILL.md` and the registry snapshot that way.
