@@ -19,7 +19,8 @@ export const planCourtListenerBulkDecision = async ({
       record: {
         contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
         sourceKey: courtListenerImport.key,
-        sourceDocumentId: null,
+        // The cluster id the refusal read, so the quarantine names its record.
+        sourceDocumentId: mapped.error.clusterId,
         stage: "map",
         reason: mapped.error._tag,
         message: mapped.error.message,

@@ -166,6 +166,28 @@ test("an empty raw envelope travels and decodes as the empty bytes it is", async
   expect((await bulkRawMemberBytes(members, raw.member)).byteLength).toBe(0);
 });
 
+test("a refused record keeps the cluster id its refusal read", async () => {
+  const recorded = recordedClusters()[0] ?? expect.unreachable();
+  const named = await planCourtListenerBulkDecision({
+    sourceId: SOURCE_ID,
+    record: { ...recorded, version: 0 },
+  });
+  const unnamed = await planCourtListenerBulkDecision({
+    sourceId: SOURCE_ID,
+    record: {},
+  });
+  expect(
+    [named, unnamed].map((planned) =>
+      planned.type === "quarantined"
+        ? [planned.record.stage, planned.record.sourceDocumentId]
+        : expect.unreachable("the record is refused"),
+    ),
+  ).toEqual([
+    ["map", recorded.cluster.id],
+    ["map", null],
+  ]);
+});
+
 test("a decision naming an id its row does not store is refused", async () => {
   const planned = await planCourtListenerBulkDecision({
     sourceId: SOURCE_ID,
