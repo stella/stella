@@ -3276,38 +3276,40 @@ type ReplayPendingBatchLockOptions = {
 };
 
 /** Select one due batch while retaining the checkpoint's deterministic order. */
-export const lockCaseLawReplayPendingBatch = async ({
+export const lockCaseLawReplayPendingBatch = async (
+  options: ReplayPendingBatchLockOptions,
+) => (await buildCaseLawReplayPendingBatchQuery(options).for("update")).at(0);
+
+/** The due batch {@link lockCaseLawReplayPendingBatch} locks, read unlocked. */
+export const buildCaseLawReplayPendingBatchQuery = ({
   tx,
   sourceId,
   now,
   cursor,
 }: ReplayPendingBatchLockOptions) =>
-  (
-    await tx
-      .select()
-      .from(caseLawReplayBatches)
-      .where(
-        and(
-          eq(caseLawReplayBatches.sourceId, sourceId),
-          inArray(caseLawReplayBatches.status, ["reserved", "retry-exhausted"]),
-          or(
-            isNull(caseLawReplayBatches.retryAt),
-            lte(caseLawReplayBatches.retryAt, sql`${now}::timestamptz`),
-          ),
+  tx
+    .select()
+    .from(caseLawReplayBatches)
+    .where(
+      and(
+        eq(caseLawReplayBatches.sourceId, sourceId),
+        inArray(caseLawReplayBatches.status, ["reserved", "retry-exhausted"]),
+        or(
+          isNull(caseLawReplayBatches.retryAt),
+          lte(caseLawReplayBatches.retryAt, sql`${now}::timestamptz`),
         ),
-      )
-      .orderBy(
-        ...(cursor === null
-          ? []
-          : [
-              sql`CASE WHEN ${caseLawReplayBatches.firstDecisionId} > ${cursor}::uuid THEN 0 ELSE 1 END`,
-            ]),
-        asc(caseLawReplayBatches.firstDecisionId),
-        asc(caseLawReplayBatches.id),
-      )
-      .for("update")
-      .limit(1)
-  ).at(0);
+      ),
+    )
+    .orderBy(
+      ...(cursor === null
+        ? []
+        : [
+            sql`CASE WHEN ${caseLawReplayBatches.firstDecisionId} > ${cursor}::uuid THEN 0 ELSE 1 END`,
+          ]),
+      asc(caseLawReplayBatches.firstDecisionId),
+      asc(caseLawReplayBatches.id),
+    )
+    .limit(1);
 
 type ReplayCompactionQueryOptions = { cutoff: Date; limit: number };
 export const buildCaseLawReplayCompactionQuery = (
