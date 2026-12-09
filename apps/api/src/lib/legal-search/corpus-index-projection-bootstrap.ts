@@ -10,7 +10,10 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCaseLawProjectionRepairIdentifiers } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawProjectionRepairIdentifiers,
+  lockCaseLawSourceRows,
+} from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -587,8 +590,8 @@ const bootstrapCaseLaw = async ({
     generation,
     seedLimit,
     afterEntityId,
-    selectCandidates: async () =>
-      await tx
+    selectCandidates: async () => {
+      const candidates = await tx
         .select({
           documentId: caseLawDecisions.id,
           sourceId: caseLawDecisions.sourceId,
@@ -612,8 +615,17 @@ const bootstrapCaseLaw = async ({
           ),
         )
         .orderBy(asc(caseLawDecisions.id))
-        .limit(limit)
-        .for("key share", { of: caseLawSources }),
+        .limit(limit);
+      // Each candidate's source keeps its key until the page commits. A
+      // source deleted meanwhile takes its decisions with it, so the page's
+      // own decision locks skip them; the page stays whole for its cursor.
+      await lockCaseLawSourceRows({
+        tx,
+        sourceIds: candidates.map(({ sourceId }) => sourceId),
+        strength: "key share",
+      });
+      return candidates;
+    },
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({

@@ -38,6 +38,7 @@ import {
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
   lockCaseLawProjectionRepairSources,
+  lockCaseLawSourceRows,
   lockCorpusProjectionRepairStates,
   lockCorpusProjectionRevisionsAfterStates,
   lockCorpusProjectionStatesNamingStalledCopies,
@@ -443,20 +444,12 @@ const lockCaseLawProjectionSource = async (
   tx: Transaction,
   subject: Extract<CorpusIndexProjectionSubject, { family: "case_law" }>,
 ): Promise<LockedCaseLawProjectionSource> => {
-  const rows = await tx
-    .select({
-      sourceId: caseLawSources.id,
-      sourceDescriptor: caseLawSources.descriptor,
+  const source = (
+    await lockCaseLawProjectionRepairSources(tx, {
+      decisions: caseLawDecisions,
+      decisionIds: [subject.entityId],
     })
-    .from(caseLawSources)
-    .innerJoin(
-      caseLawDecisions,
-      eq(caseLawDecisions.sourceId, caseLawSources.id),
-    )
-    .where(eq(caseLawDecisions.id, subject.entityId))
-    .limit(1)
-    .for("share", { of: caseLawSources });
-  const source = rows.at(0);
+  ).at(0);
   if (source === undefined) {
     throw new CorpusIndexProjectionSubjectMissingError({
       message: `Case-law projection subject does not exist: ${subject.entityId}`,
@@ -518,15 +511,12 @@ const lockCorpusProjectionSourceByIdTx = async (
 ): Promise<void> => {
   switch (source.family) {
     case "case_law": {
-      const row = (
-        await tx
-          .select({ id: caseLawSources.id })
-          .from(caseLawSources)
-          .where(eq(caseLawSources.id, source.sourceId))
-          .for("share")
-          .limit(1)
-      ).at(0);
-      if (row === undefined) {
+      const locked = await lockCaseLawSourceRows({
+        tx,
+        sourceIds: [source.sourceId],
+        strength: "share",
+      });
+      if (locked.length === 0) {
         return panic(
           `Case-law projection source does not exist: ${source.sourceId}`,
         );

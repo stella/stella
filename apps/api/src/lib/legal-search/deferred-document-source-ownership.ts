@@ -8,6 +8,7 @@ import { abortTransaction, type ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 class DeferredDocumentOwnershipLostError extends TaggedError(
@@ -65,6 +66,31 @@ const liveDecisionMergeLease = sql<boolean>`
   AND ${caseLawSources.ingestionLeaseExpiresAt} > clock_timestamp()
 `;
 
+/** Hold the source row exclusively, then read its merge ownership. */
+const lockSourceOwnership = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+) => {
+  const locked = await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [sourceId],
+    strength: "update",
+  });
+  if (locked.length === 0) {
+    return undefined;
+  }
+  return (
+    await tx
+      .select({
+        id: caseLawSources.id,
+        mergeLease: liveDecisionMergeLease,
+        mergeEpoch: caseLawSources.decisionMergeEpoch,
+      })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId))
+  ).at(0);
+};
+
 /**
  * All database effects validate ownership while holding the source row, and
  * every check validates the source's decision-merge generation across remote
@@ -96,17 +122,7 @@ export const withDeferredDocumentSourceOwnership = async <T>({
       if (decision === undefined) {
         return { status: "missing" } as const;
       }
-      const source = (
-        await tx
-          .select({
-            id: caseLawSources.id,
-            mergeLease: liveDecisionMergeLease,
-            mergeEpoch: caseLawSources.decisionMergeEpoch,
-          })
-          .from(caseLawSources)
-          .where(eq(caseLawSources.id, decision.sourceId))
-          .for("update")
-      ).at(0);
+      const source = await lockSourceOwnership(tx, decision.sourceId);
       if (source === undefined) {
         return { status: "missing" } as const;
       }
@@ -146,17 +162,7 @@ export const withDeferredDocumentSourceOwnership = async <T>({
               }
             };
             const assertNoMerge = async (tx: Transaction) => {
-              const owner = (
-                await tx
-                  .select({
-                    id: caseLawSources.id,
-                    mergeLease: liveDecisionMergeLease,
-                    mergeEpoch: caseLawSources.decisionMergeEpoch,
-                  })
-                  .from(caseLawSources)
-                  .where(eq(caseLawSources.id, initial.sourceId))
-                  .for("update")
-              ).at(0);
+              const owner = await lockSourceOwnership(tx, initial.sourceId);
               if (owner === undefined) {
                 abortTransaction(
                   new DeferredDocumentFenceError({
