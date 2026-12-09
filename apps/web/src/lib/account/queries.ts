@@ -4,6 +4,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { authClient, listAuthSessions } from "@/lib/auth-client";
+import { BOOT_QUERY_RETRY } from "@/lib/auth-queries";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
@@ -102,6 +103,8 @@ export const twoFactorRequirementOptions = ({
         unwrapApiResponse(
           await api.me["two-factor-requirement"].get({ fetch: { signal } }),
         ),
+      // The signed-in frame waits on it before rendering: fail fast.
+      retry: BOOT_QUERY_RETRY,
     }),
     { resources: [RESOURCE_TYPE.USER], scope: { type: "user", userId } },
   );

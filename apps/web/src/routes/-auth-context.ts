@@ -68,8 +68,9 @@ export const requireProfessionalUseForSignedInRoute = async ({
   }
   const { activeOrganizationId, userId } = authContext.session;
   if (entersSignedInFrame && activeOrganizationId) {
-    // One request wave with the statement read, not a round after it; the
-    // frame's guard awaits this same query and reports its failure.
+    // One request wave with the statement read, not a round after it. The
+    // frame's guard awaits this same query and reports its failure; when a
+    // redirect stops the navigation first, nothing waits on the answer.
     detached(
       prefetchRouteQuery(
         queryClient,
