@@ -184,6 +184,7 @@ const runFoldTask = async (
 const probeMaintenance = async (db: SchedulerDb, name: string) => {
   let calls = 0;
   const runtime = createScriptBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     db,
     name,
     tableName: "case_law_decisions",

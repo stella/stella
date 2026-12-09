@@ -66,6 +66,7 @@ export const createCaseLawParsedInputStateBackfill =
       job.lockedBy ??
       panic("Parsed input state backfill requires a scheduler lease");
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.parsedInputState,
       tableName: "case_law_decisions",

@@ -94,6 +94,7 @@ const eraseOrphanRuns = async (
   { readVerdict, sleep = Bun.sleep, clock, log }: RepairRuntimeOptions,
 ) => {
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: `${tableName}-entity-ownership`,
     tableName,
     initialSize: BATCH,

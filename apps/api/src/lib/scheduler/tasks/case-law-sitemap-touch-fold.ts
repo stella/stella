@@ -90,6 +90,7 @@ export const createCaseLawSitemapTouchFoldTask =
     const maxBatchesPerRun =
       SITEMAP_TOUCH_FOLD_RUN_BUDGET_MS / healthConfig.minSleepMs;
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.sitemapTouches,
       tableName: "case_law_sitemap_touches",

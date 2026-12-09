@@ -1021,7 +1021,7 @@ const tryAcquireScriptTransactionSlot = async (
 export const createScriptBackfillRuntime = ({
   db,
   slot: injectedSlot,
-  slotPriority = { kind: "backfill" },
+  slotPriority,
   ...options
 }: RuntimeOptions & {
   db: {
@@ -1029,8 +1029,11 @@ export const createScriptBackfillRuntime = ({
     execute: (statement: SQL) => PromiseLike<unknown>;
   };
   slot?: DatabaseRuntimeOptions<Transaction>["slot"];
-  /** The shared transaction slot's priority; a backfill's when omitted. */
-  slotPriority?: ScriptSlotPriority | undefined;
+  /**
+   * The shared transaction slot's priority. Required, so work whose output
+   * readers hold to a freshness bound never defaults to a backfill's.
+   */
+  slotPriority: ScriptSlotPriority;
 }) => {
   const slot = injectedSlot ?? {
     tryAcquire: async (tx: Transaction) =>
@@ -1054,6 +1057,11 @@ export const createScriptBackfillRuntime = ({
 export const createBackfillRuntime = (
   options: RuntimeOptions & {
     connection: Pick<OnlineMigrationConnection, "execute" | "query">;
+    /**
+     * A session runtime batches as a backfill only; work with a freshness
+     * bound runs on the script runtime at refresh priority.
+     */
+    slotPriority: { kind: "backfill" };
   },
 ) => {
   const { connection } = options;

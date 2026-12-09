@@ -109,6 +109,7 @@ const repairUntilEmpty = async (
   { readVerdict, sleep = Bun.sleep, clock, log }: RepairRuntimeOptions,
 ) => {
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: REPAIR_NAME,
     tableName: TABLE_NAME,
     initialSize: BATCH,

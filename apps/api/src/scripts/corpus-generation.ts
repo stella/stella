@@ -2141,6 +2141,7 @@ const runSeed = async (
   write(declaredLine(target));
   return await withSeedingDatabase(async (rootDb) => {
     const runtime = seedingBrake.createRuntime({
+      slotPriority: { kind: "backfill" },
       name: `corpus-seeding:${target.family}:${target.generation}`,
       tableName: CANONICAL_TABLES[target.family],
       initialSize: SEED_PAGE_LIMIT,
@@ -2676,6 +2677,7 @@ const purgeRetiredHistory = async (
       onPage: (value: Value) => void,
     ): Promise<RetirePassEnd> => {
       const runtime = seedingBrake.createRuntime({
+        slotPriority: { kind: "backfill" },
         name,
         tableName,
         initialSize: RETIRE_PAGE_LIMIT,

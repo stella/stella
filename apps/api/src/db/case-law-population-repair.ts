@@ -65,6 +65,7 @@ export const CASE_LAW_POPULATION_REPAIR = {
   },
   repair: async (connection) => {
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       name: CASE_LAW_POPULATION_SEED_REPAIR_NAME,
       tableName: "case_law_decisions",
       initialSize: CASE_LAW_POPULATION_SEED_BATCH_SIZE,

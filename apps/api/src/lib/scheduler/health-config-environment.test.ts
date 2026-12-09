@@ -62,6 +62,7 @@ const runOneBatch = async (config: HealthConfig, now: number) => {
     reason: "Minimum byte and IO balance",
   };
   const runtime = createScriptBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: "health-config-environment",
     tableName: "rows",
     initialSize: 1,

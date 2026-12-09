@@ -107,6 +107,7 @@ const withFixture = async (
         const session = await openClient().sql.reserve();
         await session.unsafe(`SET search_path TO ${schema}, public`);
         const runtime = createBackfillRuntime({
+          slotPriority: { kind: "backfill" },
           connection: {
             execute: async (statement, parameters = []) => {
               await session.unsafe(statement, [...parameters]);

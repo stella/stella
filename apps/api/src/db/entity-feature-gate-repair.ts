@@ -96,6 +96,7 @@ const backfillRelation = async (
     return await analyzeAndValidate(tables, tableName);
   }
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: `${REPAIR_NAME}:${tableName}`,
     tableName,
     initialSize: BATCH_SIZE,

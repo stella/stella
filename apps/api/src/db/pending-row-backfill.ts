@@ -191,6 +191,7 @@ export const createPendingRowBackfill = (
           : null;
       const owed = await readOwed(connection);
       const runtime = createBackfillRuntime({
+        slotPriority: { kind: "backfill" },
         name,
         tableName,
         initialSize: batchSize,
