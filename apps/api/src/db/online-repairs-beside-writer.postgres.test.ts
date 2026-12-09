@@ -808,6 +808,16 @@ const SEEDS = {
     "corpus_index_projection_states_failure_kind_values",
     BLOCKED_PROJECTION_STATE_INSERT,
   ),
+  corpus_index_projection_states_no_progress_attempts_nonnegative: noRowSeed(
+    "corpus_index_projection_states",
+    "corpus_index_projection_states_no_progress_attempts_nonnegative",
+    BLOCKED_PROJECTION_STATE_INSERT,
+  ),
+  corpus_index_projection_states_work_shape: noRowSeed(
+    "corpus_index_projection_states",
+    "corpus_index_projection_states_work_shape",
+    BLOCKED_PROJECTION_STATE_INSERT,
+  ),
   corpus_index_projection_states_append_request_cap_values: noRowSeed(
     "corpus_index_projection_states",
     "corpus_index_projection_states_append_request_cap_values",
