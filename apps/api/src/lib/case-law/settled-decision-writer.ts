@@ -7,6 +7,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import {
   cancelCaseLawCorpusUploadIntents,
@@ -15,6 +16,7 @@ import {
   settleClaimedCaseLawCorpusUploadsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { StagedCorpusUploadClaim } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { StagedCorpusWrite } from "@/api/lib/legal-search/corpus-pack-batch";
 import {
   corpusMirrorColumns,
@@ -141,6 +143,22 @@ const stagedClaim = ({
       }
     : null;
 
+/** The payload a write extension reads, as the one-row insert hands it over. */
+const extensionPayload = ({ payload, corpus }: SettledDecisionRow) => {
+  const text = {
+    text: payload.fulltext,
+    sections: payload.sections,
+    ast: payload.documentAst,
+  };
+  return {
+    ...text,
+    contentHash:
+      corpus.type === "staged"
+        ? corpus.staged.written.contentHash
+        : corpusContentHash(text),
+  };
+};
+
 const settledRowValues = (
   { row, payload, corpus, proof }: SettledDecisionRow,
   mode: CorpusStorageMode,
@@ -171,8 +189,8 @@ const settledRowValues = (
  * chunk), and the reservation it claimed goes to cleanup at lease end. No
  * staged reservation stays active beside a row: the inserted rows' are gone
  * in this commit, the declined rows' were never claimed or are released, and
- * one another writer staged for a decision written inline is released before
- * the insert, as the one-row insert does.
+ * one another writer staged for a decision this chunk wrote inline is
+ * released with it. A declined row touches no other writer's reservation.
  *
  * Rows are inserted at projection epoch 0 and no projection state is written:
  * the caller drains their projection after the commit, so it may only write
@@ -202,15 +220,6 @@ export const writeSettledDecisions = async ({
     ({ corpus }) =>
       corpus.type === "inline" || claimed.has(corpus.staged.intentId),
   );
-  // A decision this chunk writes inline that another writer staged: its
-  // reservation goes to cleanup, so it does not stay active beside the row.
-  await cancelCaseLawCorpusUploadIntents({
-    decisionIds: writable.flatMap(({ row, corpus }) =>
-      corpus.type === "inline" ? [row.id] : [],
-    ),
-    tx,
-    stagedOnly: true,
-  });
   // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
   const inserted = new Set(
     writable.length === 0
@@ -237,6 +246,25 @@ export const writeSettledDecisions = async ({
         : (stagedClaim(settled)?.intentId ?? []),
     ),
   );
+  // A decision this chunk wrote inline that another writer staged: its
+  // reservation goes to cleanup, so it does not stay active beside the row.
+  // Only once the row is in: a declined row's decision is still that
+  // writer's to stage. The row is new in this statement, so every
+  // reservation for it is a stage's.
+  await cancelCaseLawCorpusUploadIntents({
+    decisionIds: writable.flatMap(({ row, corpus }) =>
+      corpus.type === "inline" && inserted.has(row.id) ? [row.id] : [],
+    ),
+    tx,
+  });
+  // Each new row, as every writer of a decision's payload hands it over.
+  for (const settled of writable) {
+    if (inserted.has(settled.row.id)) {
+      await runDecisionWriteExtension(tx, settled.row.id, {
+        payload: extensionPayload(settled),
+      });
+    }
+  }
   const writableIds = new Set(writable.map(({ row }) => row.id));
   return {
     inserted: rows.flatMap(({ row }) => (inserted.has(row.id) ? [row.id] : [])),

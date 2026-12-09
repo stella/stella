@@ -327,6 +327,65 @@ test("a decision written inline that another writer staged leaves no reservation
   ]);
 });
 
+test("an inline row declined on a unique key leaves another writer's staged reservation active", async () => {
+  const [declinedId, insertedId] = [decisionAt(0), decisionAt(1)];
+  // Another writer staged the first decision and is still transferring.
+  await stage([declinedId]);
+  await db.insert(caseLawDecisions).values({
+    id: decisionAt(3),
+    sourceId: SOURCE_ID,
+    caseNumber: "9 As 9/2009",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    slug: "rozsudek-0",
+  });
+
+  const result = await write(
+    [
+      settledRow(declinedId, 0, { type: "inline" }),
+      settledRow(insertedId, 1, { type: "inline" }),
+    ],
+    "canonical",
+  );
+
+  expect(result).toEqual({
+    inserted: [insertedId],
+    declined: [{ decisionId: declinedId, reason: "conflict" }],
+  });
+  expect(await intentsOf([declinedId])).toMatchObject([
+    {
+      decisionId: declinedId,
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+    },
+  ]);
+});
+
+test("a staged write naming other addresses than its reservation is refused", async () => {
+  const ids = DECISION_IDS.slice(0, 2);
+  const staged = await stage(ids);
+  const [first, second] = stagedRows(staged, ids);
+  const firstStaged =
+    first?.corpus.type === "staged" ? first.corpus.staged : null;
+  const secondStaged =
+    second?.corpus.type === "staged" ? second.corpus.staged : null;
+  // The first decision's reservation, with the second decision's addresses.
+  const mismatched = {
+    ...(first ?? panic("No first row")),
+    corpus: {
+      type: "staged" as const,
+      staged: {
+        ...(firstStaged ?? panic("No staged write")),
+        written: (secondStaged ?? panic("No staged write")).written,
+      },
+    },
+  };
+  expect(String(await rejectionOf(write([mismatched], "canonical")))).toContain(
+    "A staged claim names other addresses than its reservation",
+  );
+  expect(await storedRows(ids)).toEqual([]);
+});
+
 test("two rows naming one reservation are refused before anything is written", async () => {
   const ids = DECISION_IDS.slice(0, 2);
   const staged = await stage(ids);
