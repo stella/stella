@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const INTRODUCED_BY = "20261209161701_user_email_lower_index";
+const INTRODUCED_BY = "20261209180742_user_email_lower_index";
 
 /** Account lookups by address compare lower(email): `emailColumnMatches`. */
 export default {
