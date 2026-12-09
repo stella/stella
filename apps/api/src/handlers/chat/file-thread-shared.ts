@@ -40,7 +40,10 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { resolveEffectiveChatModelId } from "@/api/lib/chat-model-selection";
+import {
+  currentThreadModelSelection,
+  resolveEffectiveChatModelId,
+} from "@/api/lib/chat-model-selection";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
