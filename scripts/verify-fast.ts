@@ -168,7 +168,7 @@ export const planFastPreflightSteps = (
         "test",
         "scripts/global-rule-inputs.test.ts",
         "scripts/ci-checks-partition.test.ts",
-        "scripts/ci-check-pool.test.ts",
+        "scripts/ci-check-pool-registry.test.ts",
       ],
     });
   }
