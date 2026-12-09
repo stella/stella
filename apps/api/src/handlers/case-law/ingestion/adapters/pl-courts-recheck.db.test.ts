@@ -28,6 +28,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCoverageSlices,
   caseLawDecisions,
@@ -54,12 +55,12 @@ import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
@@ -92,7 +93,8 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 let fake: FakeS3;
 
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb: ScopedDb = async (callback) =>
+  await transactionScopedDb(db)(callback);
 
 const originalFetch = globalThis.fetch;
 

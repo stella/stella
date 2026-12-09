@@ -25,8 +25,8 @@ import {
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
 } from "@/api/lib/case-law/citation-resolution-status";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -92,7 +92,8 @@ const hintTwoOrdersCitation = createSafeId<"caseLawCitation">();
 const hintTwinCitation = createSafeId<"caseLawCitation">();
 const hintNoneCitation = createSafeId<"caseLawCitation">();
 
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
+  await transactionScopedDb(db)(fn);
 
 const us = {
   sourceId: usSource,

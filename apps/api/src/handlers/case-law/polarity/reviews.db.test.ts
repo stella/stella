@@ -78,8 +78,8 @@ import {
   reviewMayReplaceSql,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -94,7 +94,8 @@ let sourceId: SafeId<"caseLawSource">;
 let observationOrder = 0n;
 let resultsDir: string;
 
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb: ScopedDb = async (callback) =>
+  await transactionScopedDb(db)(callback);
 
 const transactionRunner = {
   transaction: async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>

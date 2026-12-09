@@ -1,0 +1,45 @@
+import type { Transaction } from "@/api/db/root";
+import type { ScopedDb } from "@/api/db/safe-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+/**
+ * A transaction a test driver opened. A database handle is not one: only a
+ * transaction can roll back, so a database passed here does not typecheck.
+ */
+type DriverTransaction = { rollback: () => never };
+
+/**
+ * A test driver's open transaction, typed as production's. Only the driver's
+ * result types differ; the handle is the real transaction, so `SAVEPOINT`,
+ * `SET LOCAL` and a rollback on error behave as they do in production.
+ */
+export const testTransaction = (tx: DriverTransaction): Transaction =>
+  asTestRaw<Transaction>(tx);
+
+/**
+ * A scripted double typed as a transaction: an object that answers only the
+ * calls the code under test makes. A database or a transaction is not one
+ * (both open transactions; a transaction rolls back), so neither typechecks
+ * here; code that needs SQL semantics runs on `transactionScopedDb`.
+ */
+export const transactionDouble = (
+  double: object & { transaction?: never; rollback?: never },
+): Transaction => asTestRaw<Transaction>(double);
+
+/**
+ * The `ScopedDb` production hands its writers: every callback runs in a real
+ * transaction on `database`, committed when it returns and rolled back when it
+ * throws. Tests never stand the bare database in for one: outside a
+ * transaction a savepoint is refused and a failed write keeps its partial
+ * state, which production cannot do.
+ */
+export const transactionScopedDb =
+  <TTransaction extends DriverTransaction>(database: {
+    transaction: <TResult>(
+      run: (tx: TTransaction) => Promise<TResult>,
+    ) => Promise<TResult>;
+  }): ScopedDb =>
+  async (callback) =>
+    await database.transaction(
+      async (tx) => await callback(testTransaction(tx)),
+    );
