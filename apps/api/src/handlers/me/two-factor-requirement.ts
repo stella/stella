@@ -6,6 +6,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
 import { readActiveOrganizationTwoFactorAccess } from "@/api/lib/auth";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 // Session-only: a member the active organization refuses for two-factor
 // reads here what to do next, before any organization route admits them.
@@ -18,13 +19,22 @@ const config = {
 
 const readTwoFactorRequirement = createSafeSessionHandler(
   config,
-  async function* ({ request, set, user }) {
-    const access = yield* Result.ok(
-      await readActiveOrganizationTwoFactorAccess({
+  async function* ({ request, set }) {
+    const access = yield* Result.await(
+      readActiveOrganizationTwoFactorAccess({
         headers: request.headers,
         responseHeaders: set.headers,
-        userId: user.id,
-      }),
+      }).then((read) =>
+        Result.mapError(
+          read,
+          (cause) =>
+            new HandlerError({
+              status: 500,
+              message: "Could not read the two-factor requirement. Try again.",
+              cause,
+            }),
+        ),
+      ),
     );
     return Result.ok({ status: access.status });
   },

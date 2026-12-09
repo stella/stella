@@ -24,7 +24,7 @@ const config = {
 
 const updateOrganizationTwoFactorPolicyHandler = createSafeRootHandler(
   config,
-  async function* ({ session, user, body, recordAuditEvent }) {
+  async function* ({ session, user, memberRole, body, recordAuditEvent }) {
     const updated = yield* Result.await(
       updateOrgTwoFactorRequirement({
         organizationId: session.activeOrganizationId,
@@ -34,6 +34,7 @@ const updateOrganizationTwoFactorPolicyHandler = createSafeRootHandler(
         actor: {
           userId: user.id,
           sessionId: session.grantedScopes === undefined ? session.id : null,
+          memberRole,
         },
         recordAuditEvent,
       }).then((result) => Result.mapError(result, mapTwoFactorPolicyError)),

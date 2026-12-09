@@ -61,6 +61,11 @@ export const TWO_FACTOR_SETTINGS_REFUSAL_CODE = {
   memberInOtherOrganizations: "member_in_other_organizations",
   /** The member has no two-factor authentication to reset. */
   memberNotEnrolled: "member_not_enrolled",
+  /**
+   * The administrator no longer holds the permission the change needs: their
+   * role changed while the request was on its way.
+   */
+  actorNotPermitted: "two_factor_actor_not_permitted",
 } as const;
 export type TwoFactorSettingsRefusalCode =
   (typeof TWO_FACTOR_SETTINGS_REFUSAL_CODE)[keyof typeof TWO_FACTOR_SETTINGS_REFUSAL_CODE];

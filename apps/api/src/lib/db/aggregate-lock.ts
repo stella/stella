@@ -3262,6 +3262,29 @@ export const lockCaseLawReplayDailyBudget = async (
   );
 };
 
+/**
+ * Serialize one member's two-factor refusal audit on one surface: two first
+ * refusals in a window then cannot both find no recent entry and both log.
+ * Other members and surfaces keep their own windows and never wait.
+ */
+export const lockTwoFactorRefusalAudit = async (
+  tx: ExecuteTransaction,
+  {
+    organizationId,
+    userId,
+    surface,
+  }: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+    surface: string;
+  },
+): Promise<void> => {
+  const identity = `two-factor-refusal-audit:${organizationId}:${userId}:${surface}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
+};
+
 /** Acquire one replay reservation after its checkpoint and before its decision. */
 export const lockCaseLawReplayBatch = async ({
   tx,
