@@ -42,7 +42,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 
 import type { UnitPosition } from "./opinion-class";
-import type { TextUnit } from "./outcome";
+import type { NoteCallCounts, TextUnit } from "./outcome";
 
 export type PageAnchor = Extract<Inline, { type: "page-anchor" }>;
 
@@ -217,15 +217,31 @@ const noteCallHref = (element: Element): string | undefined => {
  */
 const linkNoteCalls = (
   blocks: readonly Block[],
-  calls: ReadonlyMap<string, Element>,
-  anchors: ReadonlyMap<Element, string>,
-) => {
+  marked: MarkedNoteCalls,
+  anchors: ReadonlyMap<Element, { noteId: string; labelled: boolean }>,
+): NoteCallCounts => {
+  const linked = new Set<string>();
+  const called = new Set<Element>();
   const hrefOf = (call: string): string | undefined => {
-    const note = calls.get(call);
-    const noteId = note === undefined ? undefined : anchors.get(note);
-    return noteId === undefined ? undefined : `#${encodeURIComponent(noteId)}`;
+    const note = marked.targets.get(call);
+    const anchor = note === undefined ? undefined : anchors.get(note);
+    if (note === undefined || anchor === undefined) {
+      return undefined;
+    }
+    linked.add(call);
+    called.add(note);
+    return `#${encodeURIComponent(anchor.noteId)}`;
   };
   mapBlockInlines(blocks, (inlines) => resolveNoteCalls(inlines, hrefOf));
+  return {
+    linked: linked.size,
+    ambiguous: marked.ambiguous,
+    unmatchedMarks: marked.unmatchedMarks,
+    unanchored: marked.targets.size - linked.size,
+    uncalledNotes: [...anchors].filter(
+      ([note, { labelled }]) => labelled && !called.has(note),
+    ).length,
+  };
 };
 
 // ── Builder ─────────────────────────────────────────────
@@ -574,6 +590,15 @@ const noteMarkOf = (printed: string): string =>
     .replace(/^\[(.+)\]$/u, "$1")
     .replace(/^\((.+)\)$/u, "$1");
 
+type MarkedNoteCalls = {
+  /** Each marked call's note, by the call's number. */
+  readonly targets: Map<string, Element>;
+  /** Calls that fit several notes. */
+  ambiguous: number;
+  /** Printed marks that fit no note. */
+  unmatchedMarks: number;
+};
+
 /**
  * Marks every note call below `root` that names exactly one note, and
  * returns each mark's note. A call by id needs one note with that id; a
@@ -585,8 +610,12 @@ const noteMarkOf = (printed: string): string =>
 const markNoteCalls = (
   root: ParentNode,
   vocabulary: BodyVocabulary,
-): ReadonlyMap<string, Element> => {
-  const targets = new Map<string, Element>();
+): MarkedNoteCalls => {
+  const result = {
+    targets: new Map<string, Element>(),
+    ambiguous: 0,
+    unmatchedMarks: 0,
+  };
   const elements: Element[] = [];
   const collect = (parent: ParentNode) => {
     for (const child of parent.children) {
@@ -604,7 +633,7 @@ const markNoteCalls = (
   collect(root);
   const { noteCall } = vocabulary;
   if (noteCall === undefined) {
-    return targets;
+    return result;
   }
   const notes = new Set<Element>();
   const byId = new Map<string, Element[]>();
@@ -659,33 +688,37 @@ const markNoteCalls = (
       add(byMark, mark, element);
     }
   }
-  const noteFor = (call: NoteCall, element: Element): Element | undefined => {
+  const candidates = (call: NoteCall, element: Element): Element[] => {
     if (call.kind === "target") {
-      const found = byId.get(call.id);
-      return found?.length === 1 ? found[0] : undefined;
+      return byId.get(call.id) ?? [];
     }
     const mark = noteMarkOf(call.mark);
-    if (mark === "") {
-      return undefined;
-    }
-    const found =
-      byScopeMark.get(scopeOf(element))?.get(mark) ?? byMark.get(mark);
-    return found?.length === 1 ? found[0] : undefined;
+    return mark === ""
+      ? []
+      : (byScopeMark.get(scopeOf(element))?.get(mark) ??
+          byMark.get(mark) ??
+          []);
   };
   for (const element of elements) {
     const call = noteCall(element);
     if (call === null || notes.has(element) || insideNote(element)) {
       continue;
     }
-    const note = noteFor(call, element);
+    const [note, ...others] = candidates(call, element);
     if (note === undefined) {
+      // An in-document link to something else is not a note call.
+      result.unmatchedMarks += call.kind === "mark" ? 1 : 0;
       continue;
     }
-    const number = String(targets.size + 1);
+    if (others.length > 0) {
+      result.ambiguous += 1;
+      continue;
+    }
+    const number = String(result.targets.size + 1);
     element.attribs[NOTE_CALL_ATTRIBUTE] = number;
-    targets.set(number, note);
+    result.targets.set(number, note);
   }
-  return targets;
+  return result;
 };
 
 /** An element's name without its namespace prefix, lower-cased. */
@@ -1057,6 +1090,11 @@ const createTableWalker = ({
   return walkTable;
 };
 
+type WalkedBody = {
+  readonly unknownConstructs: Record<string, number>;
+  readonly noteCalls: NoteCallCounts;
+};
+
 /**
  * Walks `root`'s children into `builder`. Every visible element contributes
  * its text somewhere: an element outside the vocabulary is walked as a
@@ -1073,11 +1111,11 @@ export const walkBody = ({
   readonly root: ParentNode;
   readonly vocabulary: BodyVocabulary;
   readonly builder: UnitBuilder;
-}): { readonly unknownConstructs: Record<string, number> } => {
+}): WalkedBody => {
   const unknownConstructs = new Map<string, number>();
   const noteCalls = markNoteCalls(root, vocabulary);
   /** Each walked note that kept a block, by its element. */
-  const noteAnchors = new Map<Element, string>();
+  const noteAnchors = new Map<Element, { noteId: string; labelled: boolean }>();
   const inlineOptions = {
     // Publisher links are provenance, not Stella links: their words stay.
     sanitizeHref: () => undefined,
@@ -1219,7 +1257,7 @@ export const walkBody = ({
     const noteId = builder.beginNote(label);
     walkContainer(element, inherited, vocabulary.backlink);
     if (builder.endNote()) {
-      noteAnchors.set(element, noteId);
+      noteAnchors.set(element, { noteId, labelled: noteMarkOf(label) !== "" });
     }
   };
 
@@ -1278,6 +1316,8 @@ export const walkBody = ({
   };
 
   walkContainer(root, "body");
-  linkNoteCalls(builder.blocks(), noteCalls, noteAnchors);
-  return { unknownConstructs: Object.fromEntries(unknownConstructs) };
+  return {
+    unknownConstructs: Object.fromEntries(unknownConstructs),
+    noteCalls: linkNoteCalls(builder.blocks(), noteCalls, noteAnchors),
+  };
 };

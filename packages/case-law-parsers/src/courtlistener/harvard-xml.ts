@@ -244,7 +244,7 @@ export const parseHarvardXml = ({
     blockAllowance: blockAllowance(budget),
     boundaries: "markup",
   });
-  const { unknownConstructs } = walkBody({
+  const { noteCalls, unknownConstructs } = walkBody({
     $,
     root,
     vocabulary: HARVARD_VOCABULARY,
@@ -283,6 +283,7 @@ export const parseHarvardXml = ({
         paginationCharacters: source.paginationCharacters,
         backlinkCharacters: source.backlinkCharacters,
         unknownConstructs,
+        noteCalls,
       },
       validationParagraphs: validationParagraphs(source.paragraphs),
     },

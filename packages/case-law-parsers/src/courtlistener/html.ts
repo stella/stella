@@ -726,7 +726,7 @@ const parseHtml =
     if (implicitOpinion) {
       builder.enterOpinion(null);
     }
-    const { unknownConstructs } = walkBody({
+    const { noteCalls, unknownConstructs } = walkBody({
       $,
       root: body,
       vocabulary,
@@ -767,6 +767,7 @@ const parseHtml =
           paginationCharacters: source.paginationCharacters,
           backlinkCharacters,
           unknownConstructs,
+          noteCalls,
           noteSpanDefects: spanDefects,
         },
         validationParagraphs: validationParagraphs(source.paragraphs),
