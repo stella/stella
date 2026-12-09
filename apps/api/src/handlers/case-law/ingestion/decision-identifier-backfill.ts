@@ -1156,12 +1156,18 @@ const advanceDecisionIdentifierCheckpoint = async (
     repairs,
   }: AdvanceDecisionIdentifierCheckpointOptions,
 ): Promise<void> => {
+  // The citation walk starts here, so its decision count covers it whole.
+  const startsCitationWalk =
+    phase === CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
   // audit: skip — public case-law corpus backfill checkpoint; no workspace data
   await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
     SET cursor_id = ${cursorId}::uuid,
         citation_cursor_decision_id = ${citationCursorDecisionId ?? null}::uuid,
         phase = COALESCE(${phase ?? null}::text, phase),
+        citation_decisions_scanned = CASE WHEN ${startsCitationWalk}
+          THEN 0 ELSE citation_decisions_scanned END,
+        citation_decisions_whole_pass = citation_decisions_whole_pass OR ${startsCitationWalk},
         decisions_scanned = COALESCE(${decisionsScanned ?? null}::bigint, decisions_scanned),
         repaired_count = repaired_count + ${repairs ?? 0},
         updated_at = clock_timestamp()
@@ -1197,7 +1203,7 @@ const projectDecisionPage = async (
       phase: nextPhase,
       decisionsScanned: checkpoint.decisionsScanned,
       citationsScanned: checkpoint.citationsScanned,
-      citationDecisionsScanned: checkpoint.citationDecisionsScanned,
+      citationDecisionsScanned: 0,
     };
   }
   const projections = rows.flatMap((row) => {

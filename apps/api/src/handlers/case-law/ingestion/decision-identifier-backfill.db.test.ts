@@ -1341,6 +1341,45 @@ test("a US pass already walking citations when decisions began to be counted rep
   });
 });
 
+test("a US pass still reading decisions when decisions began to be counted reports its whole citation walk", async () => {
+  await withOwnDatabase(async () => {
+    await standUpUsDecisions(6);
+    const options: UsStepOptions = {
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      batchSize: 2,
+      citationDecisionWindow: 3,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    };
+    await reconcileDecisionIdentifiersStep(rootDb(), options);
+    expect((await usIdentifierCheckpoint())?.phase).toBe(
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
+    );
+    // The checkpoint as the counter's migration leaves a pass under way.
+    await db
+      .update(caseLawDecisionIdentifierBackfills)
+      .set({ citationDecisionsWholePass: false })
+      .where(
+        eq(
+          caseLawDecisionIdentifierBackfills.version,
+          DECISION_IDENTIFIER_BACKFILL_VERSION,
+        ),
+      );
+
+    let status = "";
+    for (let page = 0; page < 20 && status !== "completed"; page++) {
+      ({ status } = await reconcileDecisionIdentifiersStep(rootDb(), options));
+    }
+    expect(status).toBe("completed");
+    // The citation walk began after counting did, so it counts as a whole.
+    const verification = await verifyDecisionIdentifierBackfill(
+      rootDb(),
+      2,
+      DECISION_IDENTIFIER_BACKFILL_VERSION,
+    );
+    expect(verification.usSourceCompletion?.citationDecisionsScanned).toBe(6);
+  });
+});
+
 test("a US window whose page the context budget cuts resumes at the cut, not at the window's end", async () => {
   await withOwnDatabase(async () => {
     // Each decision's context fills the page budget alone, so a page ships
