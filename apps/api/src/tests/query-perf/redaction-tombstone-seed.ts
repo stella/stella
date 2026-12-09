@@ -14,9 +14,9 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CORPUS_INDEX_ACTIVE_GENERATION_STATUSES } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   CORPUS_INDEX_MANIFESTS,
-  corpusIndexIdFromManifest,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { corpusIndexProjectionTarget } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
   REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
@@ -130,7 +130,7 @@ const seedActiveGenerationCopies = async (
   generations: readonly ActiveCaseLawGeneration[],
 ) => {
   if (generations.length > COPY_ID_DIGITS.length) {
-    return panic("Redaction measurement registers at most six generations");
+    panic("Redaction measurement registers at most six generations");
   }
   await withoutTriggers(database, async (tx) => {
     await tx
@@ -150,7 +150,8 @@ const seedActiveGenerationCopies = async (
       .onConflictDoNothing();
     for (const [position, { generation }] of generations.entries()) {
       const digit = COPY_ID_DIGITS.charAt(position);
-      const indexId = corpusIndexIdFromManifest(
+      // The index the write side targets for the decisions' jurisdiction.
+      const { indexId } = corpusIndexProjectionTarget(
         CORPUS_INDEX_MANIFESTS[generation],
         JURISDICTION,
       );
