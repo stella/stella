@@ -185,8 +185,13 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
  * guarantee; the engine contract suite measures it
  * (`corpus-index-replacement-gap.contract.test.ts`) and holds the engine to
  * an allowance of its own, tight enough to catch a slower pipeline.
+ *
+ * Measured there with a matured split, from the delete request to the
+ * replacement being readable: p50 and p95 about 33 s. Production splits are
+ * far larger than the suite's, and each delete rewrites the splits it
+ * touches, so the allowance is 10 min, about 18 times that p95.
  */
-const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
+const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 10 * 60_000;
 
 /**
  * Projection loop turns a replacement's gap spends beside the engine's own
