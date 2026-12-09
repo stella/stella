@@ -1622,7 +1622,7 @@ describe("the kind a citation names", () => {
       exactIdentityRead: "truncated" as const,
     }));
     if (budejovice === undefined || olomouc === undefined) {
-      return panic("Missing regional fixture");
+      panic("Missing regional fixture");
     }
     const answer = await resolveDecision({
       readingLanguages: ["en"],

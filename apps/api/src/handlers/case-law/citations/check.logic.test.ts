@@ -404,7 +404,7 @@ describe("what a citation answers to", () => {
     const reads = readCitedDecision("30 Cdo 3130/2021");
     const [first, second] = reads;
     if (first === undefined || second === undefined) {
-      return expect.unreachable("the reference reads in two corpora");
+      expect.unreachable("the reference reads in two corpora");
     }
     const named = stored("19", "30 Cdo 3130/2021", {
       country: first.country,
