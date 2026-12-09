@@ -108,6 +108,7 @@ const syncSharepointLink = createSafeHandler(
     }
     const outcome = yield* Result.await(
       withSharepointGraph({
+        capability: "files.read",
         organizationId,
         userId: user.id,
         safeDb,

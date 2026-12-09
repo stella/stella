@@ -57,6 +57,7 @@ const listSharepointDriveItemsHandler = createSafeRootHandler(
   }) {
     const page = yield* Result.await(
       withSharepointGraph({
+        capability: "files.read",
         organizationId: session.activeOrganizationId,
         userId: user.id,
         safeDb,
