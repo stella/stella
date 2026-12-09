@@ -1,11 +1,10 @@
 /**
- * The all-time carry loses no use and counts none twice. Templates carry a
- * former lifetime counter; library rows recorded before the all-time count
- * hold uses no recount has counted all time, some with no recount due until
- * their window moves. After the carry and the next recount, the library usage
- * read path gives every item its uses whatever their age and its last use,
- * the templates' former counters hold nothing (so dropping them loses
- * nothing), and a rerun and a later recount change nothing. How the recount
+ * The all-time carry loses no use and counts none twice. Library rows
+ * recorded before the all-time count hold uses no recount has counted all
+ * time, some with no recount due until their window moves. After the carry
+ * and the next recount, the library usage read path gives every item its
+ * uses whatever their age and its last use, and a rerun and a later recount
+ * change nothing. How the recount
  * counts recorded uses, purges and erasure is tested against PostgreSQL in
  * library-usage.postgres.test.ts.
  */
@@ -154,11 +153,8 @@ const seedOrganization = async (transaction: TestDatabaseTransaction) => {
   );
 };
 
-/** A template with its former lifetime counter. */
 const seedTemplate = async (
   transaction: TestDatabaseTransaction,
-  useCount: number,
-  lastUsedAt: Date | null,
 ): Promise<SafeId<"template">> => {
   const id = toSafeId<"template">(Bun.randomUUIDv7());
   await transaction.insert(templates).values({
@@ -169,8 +165,6 @@ const seedTemplate = async (
     s3Key: buildTemplateS3Key(ORG, id),
     sizeBytes: 1024,
     createdBy: USER,
-    useCount,
-    lastUsedAt,
   });
   return id;
 };
@@ -251,25 +245,12 @@ const recountAll = async (
   });
 };
 
-const formerCounters = async (transaction: TestDatabaseTransaction) =>
-  (
-    await transaction.execute(
-      sql`SELECT count(*)::integer AS unmoved FROM templates
-          WHERE organization_id = ${ORG}
-            AND (use_count <> 0 OR last_used_at IS NOT NULL)`,
-    )
-  ).rows.map((row) => asTestRaw<{ unmoved: number }>(row).unmoved);
-
-test("carries every template's former counter and every recorded use into the all-time count, once", async () => {
+test("brings every recorded use into the all-time count, once", async () => {
   await withFixture(async (transaction) => {
     await seedOrganization(transaction);
-    // Counted by the former counter, then recorded twice before the
-    // all-time count, its recount waiting for the window to move.
-    const recordedBefore = await seedTemplate(
-      transaction,
-      7,
-      at("2026-11-01T08:00:00Z"),
-    );
+    // Recorded twice before the all-time count, its recount waiting for the
+    // window to move.
+    const recordedBefore = await seedTemplate(transaction);
     await seedRow(
       transaction,
       { kind: "template", id: recordedBefore },
@@ -279,18 +260,8 @@ test("carries every template's former counter and every recorded use into the al
         refreshDueAt: WINDOW_MOVES,
       },
     );
-    // Counted by the former counter only: no use recorded since.
-    const formerOnly = await seedTemplate(
-      transaction,
-      5,
-      at("2026-10-01T08:00:00Z"),
-    );
-    // A former counter beside a row whose uses a recount already counted.
-    const countedSince = await seedTemplate(
-      transaction,
-      3,
-      at("2026-09-01T08:00:00Z"),
-    );
+    // Uses a recount already counted.
+    const countedSince = await seedTemplate(transaction);
     await seedRow(
       transaction,
       { kind: "template", id: countedSince },
@@ -302,10 +273,8 @@ test("carries every template's former counter and every recorded use into the al
         lastUsedAt: at("2026-12-09T07:30:00Z"),
       },
     );
-    // Never used: nothing to carry, and no row is made for it.
-    const unused = await seedTemplate(transaction, 0, null);
-    // A kind without a former counter: its recorded uses alone, with no
-    // recount due at all.
+    const unused = await seedTemplate(transaction);
+    // No recount due at all.
     await seedRow(
       transaction,
       { kind: "built_in_style" },
@@ -320,25 +289,19 @@ test("carries every template's former counter and every recorded use into the al
       },
     );
 
-    expect(await completions(transaction)).toEqual([
-      "incomplete",
-      "incomplete",
-    ]);
+    expect(await completions(transaction)).toEqual(["incomplete"]);
     await runCarry(transaction);
-    expect(await completions(transaction)).toEqual(["complete", "complete"]);
-    // The former counters were moved, not copied.
-    expect(await formerCounters(transaction)).toEqual([0]);
+    expect(await completions(transaction)).toEqual(["complete"]);
 
-    const templateIds = [recordedBefore, formerOnly, countedSince, unused];
+    const templateIds = [recordedBefore, countedSince, unused];
     const items: ItemRef[] = [
       ...templateIds.map((id) => ({ kind: "template" as const, id })),
       { kind: "built_in_style" },
     ];
     await recountAll(transaction, items);
     const expected = [
-      { uses: 9, lastUsedAt: at("2026-12-08T10:00:00Z") },
-      { uses: 5, lastUsedAt: at("2026-10-01T08:00:00Z") },
-      { uses: 5, lastUsedAt: at("2026-12-09T07:30:00Z") },
+      { uses: 2, lastUsedAt: at("2026-12-08T10:00:00Z") },
+      { uses: 2, lastUsedAt: at("2026-12-09T07:30:00Z") },
       { uses: 0, lastUsedAt: null },
     ];
     const expectedStyle = [{ uses: 3, lastUsedAt: at("2026-12-08T11:00:00Z") }];
@@ -359,13 +322,5 @@ test("carries every template's former counter and every recorded use into the al
     expect(
       await allTimeOf(transaction, "style_set", [BUILT_IN_STYLE_USAGE_ITEM_ID]),
     ).toEqual(expectedStyle);
-
-    // Dropping the former counters loses nothing the read path gives.
-    await transaction.execute(
-      sql`ALTER TABLE templates DROP COLUMN use_count, DROP COLUMN last_used_at`,
-    );
-    expect(await allTimeOf(transaction, "template", templateIds)).toEqual(
-      expected,
-    );
   });
 });

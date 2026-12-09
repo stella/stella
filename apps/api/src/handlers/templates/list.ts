@@ -68,10 +68,6 @@ const UNPROJECTED_TEMPLATE_LIST_COLUMNS = [
   // Resolved to authorName/authorImage via the member/user join below;
   // the raw id is not needed client-side.
   "createdBy",
-  // Lifetime counters no longer written or read: each item carries its
-  // ninety-day `usage` instead. The columns go in a later migration.
-  "useCount",
-  "lastUsedAt",
   // Resolved to `updatedBy` (the last editor's summary) via its own
   // member/user join below.
   "updatedBy",

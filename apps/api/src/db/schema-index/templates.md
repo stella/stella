@@ -61,177 +61,175 @@ templates.tags             text                 array,null              template
 templates.languages        text                 array,default,not null  templates.ts:262  Ordered BCP-47 tags of the document text (bilingual templates list every language, primary first).
 templates.when_to_use      text                 null                    templates.ts:263
 templates.when_not_to_use  text                 null                    templates.ts:264
-templates.use_count        integer              default,not null        templates.ts:265
-templates.last_used_at     timestamptz          null                    templates.ts:266
-templates.origin_type      text                 default,not null        templates.ts:269  Discriminator of `origin`, duplicated as a column so it can be filtered and constrained without JSONB operators.
-templates.origin           jsonb                default,not null        templates.ts:273
-templates.created_by       text                 fk,not null             templates.ts:277
-templates.updated_by       text                 fk,null                 templates.ts:284  Who last changed the template, written with `updated_at` by every person's edit (`libraryEdit` in lib/library/last-editor.ts).
-templates.created_at       timestamptz          default,not null        templates.ts:287
-templates.updated_at       timestamptz          default,not null        templates.ts:288
+templates.origin_type      text                 default,not null        templates.ts:267  Discriminator of `origin`, duplicated as a column so it can be filtered and constrained without JSONB operators.
+templates.origin           jsonb                default,not null        templates.ts:271
+templates.created_by       text                 fk,not null             templates.ts:275
+templates.updated_by       text                 fk,null                 templates.ts:282  Who last changed the template, written with `updated_at` by every person's edit (`libraryEdit` in lib/library/last-editor.ts).
+templates.created_at       timestamptz          default,not null        templates.ts:285
+templates.updated_at       timestamptz          default,not null        templates.ts:286
 ```
 
-## template_persistence_requests · `templatePersistenceRequests` · templates.ts:399
+## template_persistence_requests · `templatePersistenceRequests` · templates.ts:397
 
 Durable receipt that makes save_filled_template retries idempotent.
 
 ```text
-template_persistence_requests.id                   pUuid               pk,not null       templates.ts:402
-template_persistence_requests.organization_id      safeOrganizationId  fk,not null       templates.ts:403
-template_persistence_requests.workspace_id         safeWorkspaceId     fk,not null       templates.ts:406
-template_persistence_requests.user_id              text                fk,not null       templates.ts:409
-template_persistence_requests.idempotency_key      varchar             not null          templates.ts:413
-template_persistence_requests.request_fingerprint  varchar             not null          templates.ts:414
-template_persistence_requests.status               varchar             default,not null  templates.ts:417
-template_persistence_requests.claim_token          uuid                not null          templates.ts:422
-template_persistence_requests.claimed_at           timestamptz         default,not null  templates.ts:423
-template_persistence_requests.result               jsonb               null              templates.ts:424
-template_persistence_requests.created_at           timestamptz         default,not null  templates.ts:425
-template_persistence_requests.completed_at         timestamptz         null              templates.ts:426
+template_persistence_requests.id                   pUuid               pk,not null       templates.ts:400
+template_persistence_requests.organization_id      safeOrganizationId  fk,not null       templates.ts:401
+template_persistence_requests.workspace_id         safeWorkspaceId     fk,not null       templates.ts:404
+template_persistence_requests.user_id              text                fk,not null       templates.ts:407
+template_persistence_requests.idempotency_key      varchar             not null          templates.ts:411
+template_persistence_requests.request_fingerprint  varchar             not null          templates.ts:412
+template_persistence_requests.status               varchar             default,not null  templates.ts:415
+template_persistence_requests.claim_token          uuid                not null          templates.ts:420
+template_persistence_requests.claimed_at           timestamptz         default,not null  templates.ts:421
+template_persistence_requests.result               jsonb               null              templates.ts:422
+template_persistence_requests.created_at           timestamptz         default,not null  templates.ts:423
+template_persistence_requests.completed_at         timestamptz         null              templates.ts:424
 ```
 
-## template_versions · `templateVersions` · templates.ts:460 · rls
+## template_versions · `templateVersions` · templates.ts:458 · rls
 
 ```text
-template_versions.id               pUuid                pk,not null       templates.ts:463
-template_versions.organization_id  safeOrganizationId   fk,not null       templates.ts:464
-template_versions.template_id      safeUuid             fk,not null       templates.ts:465
-template_versions.version          integer              not null          templates.ts:466
-template_versions.s3_key           varchar              not null          templates.ts:467
-template_versions.scanState        storedFileScanState  null              templates.ts:468
-template_versions.manifest         jsonb                null              templates.ts:469
-template_versions.field_count      integer              default,not null  templates.ts:470
-template_versions.created_by       text                 fk,not null       templates.ts:471
-template_versions.created_at       timestamptz          default,not null  templates.ts:475
+template_versions.id               pUuid                pk,not null       templates.ts:461
+template_versions.organization_id  safeOrganizationId   fk,not null       templates.ts:462
+template_versions.template_id      safeUuid             fk,not null       templates.ts:463
+template_versions.version          integer              not null          templates.ts:464
+template_versions.s3_key           varchar              not null          templates.ts:465
+template_versions.scanState        storedFileScanState  null              templates.ts:466
+template_versions.manifest         jsonb                null              templates.ts:467
+template_versions.field_count      integer              default,not null  templates.ts:468
+template_versions.created_by       text                 fk,not null       templates.ts:469
+template_versions.created_at       timestamptz          default,not null  templates.ts:473
 ```
 
-## template_deletion_cleanup_requests · `templateDeletionCleanupRequests` · templates.ts:509 · rls
+## template_deletion_cleanup_requests · `templateDeletionCleanupRequests` · templates.ts:507 · rls
 
 Durable object cleanup recorded in the same transaction that deletes a template.
 
 ```text
-template_deletion_cleanup_requests.id                                  pUuid               pk,not null       templates.ts:512
-template_deletion_cleanup_requests.organization_id                     safeOrganizationId  not null          templates.ts:513
-template_deletion_cleanup_requests.s3_keys                             text                array,not null    templates.ts:514
-template_deletion_cleanup_requests.status                              text                default,not null  templates.ts:515
-template_deletion_cleanup_requests.{...deletionCleanupRetryColumns()}  spread                                templates.ts:520
+template_deletion_cleanup_requests.id                                  pUuid               pk,not null       templates.ts:510
+template_deletion_cleanup_requests.organization_id                     safeOrganizationId  not null          templates.ts:511
+template_deletion_cleanup_requests.s3_keys                             text                array,not null    templates.ts:512
+template_deletion_cleanup_requests.status                              text                default,not null  templates.ts:513
+template_deletion_cleanup_requests.{...deletionCleanupRetryColumns()}  spread                                templates.ts:518
 ```
 
-## search_documents · `searchDocuments` · templates.ts:540
+## search_documents · `searchDocuments` · templates.ts:538
 
 -- Search --
 
 ```text
-search_documents.{...entityFeatureGateColumns()}           spread                                templates.ts:543
-search_documents.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:544
-search_documents.entity_id                                 safeUuid            pk,fk,not null    templates.ts:545
-search_documents.organization_id                           safeOrganizationId  fk,not null       templates.ts:548
-search_documents.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:551
-search_documents.kind                                      text                not null          templates.ts:554
-search_documents.title                                     text                default,not null  templates.ts:555
-search_documents.searchable_text                           text                default,not null  templates.ts:556
-search_documents.language                                  varchar             null              templates.ts:557
-search_documents.preview_generation                        uuid                null              templates.ts:558
-search_documents.tsv                                       tsvector            null              templates.ts:559
-search_documents.updated_at                                timestamptz         default,not null  templates.ts:560
+search_documents.{...entityFeatureGateColumns()}           spread                                templates.ts:541
+search_documents.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:542
+search_documents.entity_id                                 safeUuid            pk,fk,not null    templates.ts:543
+search_documents.organization_id                           safeOrganizationId  fk,not null       templates.ts:546
+search_documents.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:549
+search_documents.kind                                      text                not null          templates.ts:552
+search_documents.title                                     text                default,not null  templates.ts:553
+search_documents.searchable_text                           text                default,not null  templates.ts:554
+search_documents.language                                  varchar             null              templates.ts:555
+search_documents.preview_generation                        uuid                null              templates.ts:556
+search_documents.tsv                                       tsvector            null              templates.ts:557
+search_documents.updated_at                                timestamptz         default,not null  templates.ts:558
 ```
 
-## search_document_preview_passages · `searchDocumentPreviewPassages` · templates.ts:588
+## search_document_preview_passages · `searchDocumentPreviewPassages` · templates.ts:586
 
 ```text
-search_document_preview_passages.{...entityFeatureGateColumns()}           spread                           templates.ts:591
-search_document_preview_passages.{...entityFeatureWorkspaceGateColumns()}  spread                           templates.ts:592
-search_document_preview_passages.entity_id                                 safeUuid            fk,not null  templates.ts:593
-search_document_preview_passages.organization_id                           safeOrganizationId  fk,not null  templates.ts:596
-search_document_preview_passages.workspace_id                              safeWorkspaceId     fk,not null  templates.ts:597
-search_document_preview_passages.generation                                uuid                not null     templates.ts:598
-search_document_preview_passages.ordinal                                   integer             not null     templates.ts:599
-search_document_preview_passages.content                                   text                not null     templates.ts:600
-search_document_preview_passages.tsv                                       tsvector            not null     templates.ts:601
+search_document_preview_passages.{...entityFeatureGateColumns()}           spread                           templates.ts:589
+search_document_preview_passages.{...entityFeatureWorkspaceGateColumns()}  spread                           templates.ts:590
+search_document_preview_passages.entity_id                                 safeUuid            fk,not null  templates.ts:591
+search_document_preview_passages.organization_id                           safeOrganizationId  fk,not null  templates.ts:594
+search_document_preview_passages.workspace_id                              safeWorkspaceId     fk,not null  templates.ts:595
+search_document_preview_passages.generation                                uuid                not null     templates.ts:596
+search_document_preview_passages.ordinal                                   integer             not null     templates.ts:597
+search_document_preview_passages.content                                   text                not null     templates.ts:598
+search_document_preview_passages.tsv                                       tsvector            not null     templates.ts:599
 ```
 
-## contact_search_documents · `contactSearchDocuments` · templates.ts:645 · rls
+## contact_search_documents · `contactSearchDocuments` · templates.ts:643 · rls
 
 ```text
-contact_search_documents.contact_id          safeUuid            pk,fk,not null    templates.ts:648
-contact_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:651
-contact_search_documents.contact_type        text                not null          templates.ts:654
-contact_search_documents.title               text                default,not null  templates.ts:659
-contact_search_documents.searchable_text     text                default,not null  templates.ts:660
-contact_search_documents.preview_generation  uuid                null              templates.ts:661
-contact_search_documents.tsv                 tsvector            null              templates.ts:662
-contact_search_documents.updated_at          timestamptz         default,not null  templates.ts:663
+contact_search_documents.contact_id          safeUuid            pk,fk,not null    templates.ts:646
+contact_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:649
+contact_search_documents.contact_type        text                not null          templates.ts:652
+contact_search_documents.title               text                default,not null  templates.ts:657
+contact_search_documents.searchable_text     text                default,not null  templates.ts:658
+contact_search_documents.preview_generation  uuid                null              templates.ts:659
+contact_search_documents.tsv                 tsvector            null              templates.ts:660
+contact_search_documents.updated_at          timestamptz         default,not null  templates.ts:661
 ```
 
-## contact_search_document_preview_passages · `contactSearchDocumentPreviewPassages` · templates.ts:678
+## contact_search_document_preview_passages · `contactSearchDocumentPreviewPassages` · templates.ts:676
 
 ```text
-contact_search_document_preview_passages.contact_id       safeUuid            fk,not null  templates.ts:681
-contact_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:686
-contact_search_document_preview_passages.generation       uuid                not null     templates.ts:687
-contact_search_document_preview_passages.ordinal          integer             not null     templates.ts:688
-contact_search_document_preview_passages.content          text                not null     templates.ts:689
-contact_search_document_preview_passages.tsv              tsvector            not null     templates.ts:690
+contact_search_document_preview_passages.contact_id       safeUuid            fk,not null  templates.ts:679
+contact_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:684
+contact_search_document_preview_passages.generation       uuid                not null     templates.ts:685
+contact_search_document_preview_passages.ordinal          integer             not null     templates.ts:686
+contact_search_document_preview_passages.content          text                not null     templates.ts:687
+contact_search_document_preview_passages.tsv              tsvector            not null     templates.ts:688
 ```
 
-## workspace_search_documents · `workspaceSearchDocuments` · templates.ts:717
+## workspace_search_documents · `workspaceSearchDocuments` · templates.ts:715
 
 ```text
-workspace_search_documents.workspace_id        safeWorkspaceId     pk,fk,not null    templates.ts:720
-workspace_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:723
-workspace_search_documents.title               text                default,not null  templates.ts:726
-workspace_search_documents.searchable_text     text                default,not null  templates.ts:727
-workspace_search_documents.preview_generation  uuid                null              templates.ts:728
-workspace_search_documents.tsv                 tsvector            null              templates.ts:729
-workspace_search_documents.updated_at          timestamptz         default,not null  templates.ts:730
+workspace_search_documents.workspace_id        safeWorkspaceId     pk,fk,not null    templates.ts:718
+workspace_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:721
+workspace_search_documents.title               text                default,not null  templates.ts:724
+workspace_search_documents.searchable_text     text                default,not null  templates.ts:725
+workspace_search_documents.preview_generation  uuid                null              templates.ts:726
+workspace_search_documents.tsv                 tsvector            null              templates.ts:727
+workspace_search_documents.updated_at          timestamptz         default,not null  templates.ts:728
 ```
 
-## workspace_search_document_preview_passages · `workspaceSearchDocumentPreviewPassages` · templates.ts:753
+## workspace_search_document_preview_passages · `workspaceSearchDocumentPreviewPassages` · templates.ts:751
 
 ```text
-workspace_search_document_preview_passages.workspace_id     safeWorkspaceId     fk,not null  templates.ts:756
-workspace_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:761
-workspace_search_document_preview_passages.generation       uuid                not null     templates.ts:762
-workspace_search_document_preview_passages.ordinal          integer             not null     templates.ts:763
-workspace_search_document_preview_passages.content          text                not null     templates.ts:764
-workspace_search_document_preview_passages.tsv              tsvector            not null     templates.ts:765
+workspace_search_document_preview_passages.workspace_id     safeWorkspaceId     fk,not null  templates.ts:754
+workspace_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:759
+workspace_search_document_preview_passages.generation       uuid                not null     templates.ts:760
+workspace_search_document_preview_passages.ordinal          integer             not null     templates.ts:761
+workspace_search_document_preview_passages.content          text                not null     templates.ts:762
+workspace_search_document_preview_passages.tsv              tsvector            not null     templates.ts:763
 ```
 
-## search_projection_repair_queue · `searchProjectionRepairQueue` · templates.ts:824 · rls
+## search_projection_repair_queue · `searchProjectionRepairQueue` · templates.ts:822 · rls
 
 The durable record that a search projection is behind its source.
 
 ```text
-search_projection_repair_queue.kind             text                not null          templates.ts:827
-search_projection_repair_queue.source_id        uuid                not null          templates.ts:834  Deliberately without a foreign key: a mark whose source is gone is not an error to prevent but work to discard, and the drain discards it on its next pass.
-search_projection_repair_queue.organization_id  safeOrganizationId  fk,not null       templates.ts:841  Unlike the storage-cleanup outboxes in schema/entities.ts, this queue holds no object keys: the drain only rewrites and deletes database rows.
-search_projection_repair_queue.revision         uuid                not null          templates.ts:842
-search_projection_repair_queue.enqueued_at      timestamptz         default,not null  templates.ts:843
-search_projection_repair_queue.attempts         integer             default,not null  templates.ts:844
-search_projection_repair_queue.next_attempt_at  timestamptz         default,not null  templates.ts:845
+search_projection_repair_queue.kind             text                not null          templates.ts:825
+search_projection_repair_queue.source_id        uuid                not null          templates.ts:832  Deliberately without a foreign key: a mark whose source is gone is not an error to prevent but work to discard, and the drain discards it on its next pass.
+search_projection_repair_queue.organization_id  safeOrganizationId  fk,not null       templates.ts:839  Unlike the storage-cleanup outboxes in schema/entities.ts, this queue holds no object keys: the drain only rewrites and deletes database rows.
+search_projection_repair_queue.revision         uuid                not null          templates.ts:840
+search_projection_repair_queue.enqueued_at      timestamptz         default,not null  templates.ts:841
+search_projection_repair_queue.attempts         integer             default,not null  templates.ts:842
+search_projection_repair_queue.next_attempt_at  timestamptz         default,not null  templates.ts:843
 ```
 
-## extracted_content · `extractedContent` · templates.ts:878
+## extracted_content · `extractedContent` · templates.ts:876
 
 One row per entity with extracted plaintext encrypted for search and downstream retrieval.
 
 ```text
-extracted_content.{...entityFeatureGateColumns()}           spread                                templates.ts:881
-extracted_content.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:882
-extracted_content.entity_id                                 safeUuid            pk,fk,not null    templates.ts:883
-extracted_content.organization_id                           safeOrganizationId  fk,not null       templates.ts:884
-extracted_content.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:889
-extracted_content.source_entity_version_id                  safeUuid            fk,null           templates.ts:891  Immutable source identity; null only for pre-provenance rows.
-extracted_content.source_field_id                           safeUuid            fk,null           templates.ts:894
-extracted_content.source_file_id                            uuid                null              templates.ts:898
-extracted_content.source_sha256_hex                         varchar             null              templates.ts:899
-extracted_content.ocr_run_id                                safeUuid            null              templates.ts:901  OCR-only derivative identity; null for native extraction rows.
-extracted_content.ocr_processor_version                     integer             null              templates.ts:902
-extracted_content.ocr_payload_ciphertext                    bytea               null              templates.ts:904  Encrypted versioned page geometry used by viewers and regeneration.
-extracted_content.ocr_payload_iv                            bytea               null              templates.ts:905
-extracted_content.ciphertext                                bytea               not null          templates.ts:906
-extracted_content.iv                                        bytea               not null          templates.ts:907
-extracted_content.char_count                                integer             not null          templates.ts:908
-extracted_content.language                                  varchar             null              templates.ts:909
-extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:910
+extracted_content.{...entityFeatureGateColumns()}           spread                                templates.ts:879
+extracted_content.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:880
+extracted_content.entity_id                                 safeUuid            pk,fk,not null    templates.ts:881
+extracted_content.organization_id                           safeOrganizationId  fk,not null       templates.ts:882
+extracted_content.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:887
+extracted_content.source_entity_version_id                  safeUuid            fk,null           templates.ts:889  Immutable source identity; null only for pre-provenance rows.
+extracted_content.source_field_id                           safeUuid            fk,null           templates.ts:892
+extracted_content.source_file_id                            uuid                null              templates.ts:896
+extracted_content.source_sha256_hex                         varchar             null              templates.ts:897
+extracted_content.ocr_run_id                                safeUuid            null              templates.ts:899  OCR-only derivative identity; null for native extraction rows.
+extracted_content.ocr_processor_version                     integer             null              templates.ts:900
+extracted_content.ocr_payload_ciphertext                    bytea               null              templates.ts:902  Encrypted versioned page geometry used by viewers and regeneration.
+extracted_content.ocr_payload_iv                            bytea               null              templates.ts:903
+extracted_content.ciphertext                                bytea               not null          templates.ts:904
+extracted_content.iv                                        bytea               not null          templates.ts:905
+extracted_content.char_count                                integer             not null          templates.ts:906
+extracted_content.language                                  varchar             null              templates.ts:907
+extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:908
 ```
