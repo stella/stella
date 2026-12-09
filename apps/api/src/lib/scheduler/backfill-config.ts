@@ -73,6 +73,12 @@ export type SchedulerBackfillProgress = Record<
  */
 export type SchedulerBackfillPass = { version: string; phase: string };
 
+/** A backfill's own checkpoint as the heartbeat reports it. */
+export type SchedulerBackfillOwnCheckpoint = {
+  pass: SchedulerBackfillPass;
+  progress: SchedulerBackfillProgress;
+};
+
 /**
  * One EMF record with the pass counters, under the heartbeat's dimension.
  * Pass and phase are properties of the record, not dimensions, so they add

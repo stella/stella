@@ -9,7 +9,6 @@ import {
 import { Temporal } from "@stll/time";
 
 import { databaseBackfillStates, schedulerJobs } from "@/api/db/schema";
-import { readDueDecisionIdentifierCheckpoint } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import {
@@ -18,11 +17,11 @@ import {
   SCHEDULER_BACKFILL_IDS,
   schedulerBackfillConfig,
   type SchedulerBackfillId,
-  type SchedulerBackfillPass,
-  type SchedulerBackfillProgress,
+  type SchedulerBackfillOwnCheckpoint,
   schedulerBackfillProgressRecord,
 } from "@/api/lib/scheduler/backfill-config";
 import type { SchedulerJobParkReason } from "@/api/lib/scheduler/parking-consts";
+import { readDecisionIdentifierCheckpoint } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
 import type {
   SchedulerDb,
   SchedulerTask,
@@ -35,43 +34,23 @@ type SchedulerBackfillKey = keyof typeof SCHEDULER_BACKFILL_IDS;
 
 /** What a backfill's own checkpoint reader found this minute. */
 export type OwnCheckpointRead =
-  | ({ kind: "found" } & OwnCheckpoint)
+  | ({ kind: "found" } & SchedulerBackfillOwnCheckpoint)
   | { kind: "missing" }
   | { kind: "unreadable" };
-
-/** An own checkpoint's pass counters, with the pass and phase they count. */
-type OwnCheckpoint = {
-  pass: SchedulerBackfillPass;
-  progress: SchedulerBackfillProgress;
-};
 
 type CheckpointSource =
   /** The backfill runtime's row in database_backfill_states, named by the job id. */
   | { kind: "shared" }
-  /** A table of the backfill's own, read through its owner. */
+  /** A table of the backfill's own, read through its scheduler task. */
   | {
       kind: "own";
-      read: (db: SchedulerDb, now: Date) => Promise<OwnCheckpoint | null>;
+      read: (
+        db: SchedulerDb,
+        now: Date,
+      ) => Promise<SchedulerBackfillOwnCheckpoint | null>;
     };
 
 const SHARED = { kind: "shared" } as const;
-
-const readDecisionIdentifierProgress = async (
-  db: SchedulerDb,
-  now: Date,
-): Promise<OwnCheckpoint | null> => {
-  const checkpoint = await readDueDecisionIdentifierCheckpoint(db, now);
-  return checkpoint === null
-    ? null
-    : {
-        pass: { version: checkpoint.version, phase: checkpoint.phase },
-        progress: {
-          BackfillDecisionsScanned: checkpoint.decisionsScanned,
-          BackfillCitationsScanned: checkpoint.citationsScanned,
-          BackfillRepaired: checkpoint.repairedCount,
-        },
-      };
-};
 
 /**
  * Where each scheduler backfill keeps the durable checkpoint its heartbeat
@@ -85,7 +64,7 @@ export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   citationHostReopens: SHARED,
   calendarSeed: SHARED,
   sitemapTouches: SHARED,
-  decisionIdentifiers: { kind: "own", read: readDecisionIdentifierProgress },
+  decisionIdentifiers: { kind: "own", read: readDecisionIdentifierCheckpoint },
   provisionState: SHARED,
   parsedInputState: SHARED,
   expressionIds: SHARED,
