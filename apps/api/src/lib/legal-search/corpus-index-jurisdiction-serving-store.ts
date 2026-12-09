@@ -84,6 +84,41 @@ export const readCaseLawJurisdictionVacatedTx = async (
 };
 
 /**
+ * Return one jurisdiction to the serving generation: the rollback of its
+ * gated flip (`unflipCaseLawJurisdictionServing`), which holds the
+ * activation lock and has proved the pointer still names `generation`.
+ * Audited as the demotion of that generation.
+ */
+export const deleteJurisdictionServingTx = async (
+  tx: Transaction,
+  {
+    family,
+    jurisdiction,
+    generation,
+  }: { family: CorpusFamily; jurisdiction: string; generation: string },
+): Promise<void> => {
+  const deleted = await tx
+    .delete(corpusIndexJurisdictionServing)
+    .where(
+      and(
+        eq(corpusIndexJurisdictionServing.family, family),
+        eq(corpusIndexJurisdictionServing.jurisdiction, jurisdiction),
+        eq(corpusIndexJurisdictionServing.generation, generation),
+      ),
+    )
+    .returning({ jurisdiction: corpusIndexJurisdictionServing.jurisdiction });
+  if (deleted.length !== 1) {
+    return panic(
+      `${family}/${jurisdiction} no longer reads from ${generation}; the unflip read it under the activation lock`,
+    );
+  }
+  await recordSystemAudit(tx, "system:corpus-generation-operator", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { registered: 0, promoted: 0, demoted: 1 },
+  });
+};
+
+/**
  * Return every jurisdiction of a family to the serving generation, because a
  * whole generation that holds them all is being promoted. Audited in the
  * promotion's transaction: each returned jurisdiction is a demotion of the

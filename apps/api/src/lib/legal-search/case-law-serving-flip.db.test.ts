@@ -37,6 +37,8 @@ import {
   type CaseLawServingFlipOptions,
   flipCaseLawJurisdictionServing,
   purgeFlippedJurisdictionBatchTx,
+  restoreUnflippedJurisdictionBatch,
+  unflipCaseLawJurisdictionServing,
 } from "@/api/lib/legal-search/case-law-serving-flip";
 import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
@@ -1119,6 +1121,148 @@ test("after the flip the old copies are scheduled for erasure and the new ones a
   const rederived = await statesOf(CZE_DECISION_ID);
   expect(byGeneration(rederived, "case_law_v8")?.desiredAction).toBe("erase");
   expect(byGeneration(rederived, "case_law_v9")?.desiredAction).toBe("upsert");
+});
+
+test("an unflip returns readers to the old generation, and the restore walk brings back the copies the flip and the purge erased", async () => {
+  const engine = await buildV9();
+  await applyDesired(
+    "case_law_v8",
+    CZE_DECISION_ID,
+    toSafeId<"corpusIndexProjectionIntent">(
+      "0198e331-e578-7000-8000-000000000508",
+    ),
+  );
+  const unflip = async (
+    mode: "dry_run" | "apply",
+    generation: string = V9.generation,
+  ) =>
+    await unflipCaseLawJurisdictionServing(
+      { readTransaction: inTx, writeTransaction: inTx },
+      { jurisdiction: "CZE", generation, mode },
+    );
+  const restore = async (generation = "case_law_v8") =>
+    await restoreUnflippedJurisdictionBatch(inTx, {
+      jurisdiction: "CZE",
+      generation,
+      afterEntityId: null,
+      limit: 10,
+    });
+  const canonicalEpoch = async () =>
+    (
+      await db
+        .select({ epoch: caseLawDecisions.projectionEpoch })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, CZE_DECISION_ID))
+    ).at(0)?.epoch;
+  const byGeneration = (
+    rows: Awaited<ReturnType<typeof statesOf>>,
+    generation: string,
+  ) => rows.find((row) => row.generation === generation);
+
+  expect(await unflip("apply")).toEqual({ type: "not_flipped" });
+  const flipped = await flip(engine);
+  expect(flipped.isOk() ? flipped.value.type : flipped.error._tag).toBe(
+    "flipped",
+  );
+  await inTx(
+    async (tx) =>
+      await purgeFlippedJurisdictionBatchTx(tx, {
+        jurisdiction: "CZE",
+        fromGeneration: "case_law_v8",
+        afterEntityId: null,
+        limit: 10,
+      }),
+  );
+  expect(
+    byGeneration(await statesOf(CZE_DECISION_ID), "case_law_v8")?.desiredAction,
+  ).toBe("erase");
+  const v9Before = byGeneration(await statesOf(CZE_DECISION_ID), "case_law_v9");
+  const svkBefore = await statesOf(SVK_DECISION_ID);
+  const epochBefore = await canonicalEpoch();
+
+  // Nothing comes back while readers are still on v9.
+  expect(String(await rejectionOf(restore()))).toContain(
+    "unflip it before restoring",
+  );
+  // The pointer names v9, so an unflip of any other generation moves nothing.
+  expect(await unflip("apply", "case_law_v8")).toEqual({
+    type: "flipped_elsewhere",
+    generation: "case_law_v9",
+  });
+  const proven = await unflip("dry_run");
+  expect(proven).toMatchObject({ type: "proven", restored: "case_law_v8" });
+  expect(await pointerRows()).toHaveLength(1);
+
+  const unflipped = await unflip("apply");
+  expect(unflipped).toMatchObject({
+    type: "unflipped",
+    restored: "case_law_v8",
+  });
+  expect(await pointerRows()).toEqual([]);
+  expect((await read("CZE")).serving.generation).toBe("case_law_v8");
+  expect((await read("CZE")).route.indexId).toBe("case_law_v8_cs_sk");
+  expect(await unflip("apply")).toEqual({ type: "not_flipped" });
+
+  // Only the serving generation is restored.
+  expect(String(await rejectionOf(restore("case_law_v9")))).toContain(
+    "only the serving generation is restored",
+  );
+  expect(await restore()).toEqual({
+    inspected: 1,
+    synchronized: 1,
+    held: 0,
+    nextAfterEntityId: null,
+  });
+  // The undone erasure takes a newer canonical epoch, and every generation
+  // moves to it together: v8 is owed its copy, v9 the same upsert again.
+  const epochAfter = await canonicalEpoch();
+  expect(epochAfter).toBe((epochBefore ?? 0n) + 1n);
+  const after = await statesOf(CZE_DECISION_ID);
+  expect(byGeneration(after, "case_law_v8")).toMatchObject({
+    desiredAction: "upsert",
+    desiredIndexId: "case_law_v8_cs_sk",
+    desiredEpoch: epochAfter,
+  });
+  expect(byGeneration(after, "case_law_v9")).toMatchObject({
+    desiredAction: "upsert",
+    desiredFingerprint: v9Before?.desiredFingerprint,
+    desiredIndexId: v9Before?.desiredIndexId,
+    desiredEpoch: epochAfter,
+  });
+  // A second pass is a fixed point, and a Slovak decision is never touched.
+  await restore();
+  expect(await canonicalEpoch()).toBe(epochAfter);
+  expect(await statesOf(CZE_DECISION_ID)).toEqual(after);
+  expect(await statesOf(SVK_DECISION_ID)).toEqual(svkBefore);
+  // v9 owes that decision again, so a flip waits until it converges.
+  const again = await flip(engine, "dry_run");
+  expect(again.isOk() ? again.value.type : again.error._tag).toBe(
+    "CorpusGenerationNotConvergedError",
+  );
+});
+
+test("an unflip of a flip between two partial generations is refused and moves no reader", async () => {
+  const engine = await buildV9();
+  await flip(engine);
+  // A flip from one partial generation to another leaves a pointer whose
+  // origin no longer serves the family (here an earlier partial one).
+  await db.execute(
+    sql`UPDATE corpus_index_jurisdiction_serving SET from_generation = 'case_law_v7' WHERE jurisdiction = 'CZE'`,
+  );
+  const before = await pointerRows();
+  for (const mode of ["dry_run", "apply"] as const) {
+    expect(
+      await unflipCaseLawJurisdictionServing(
+        { readTransaction: inTx, writeTransaction: inTx },
+        { jurisdiction: "CZE", generation: V9.generation, mode },
+      ),
+    ).toEqual({
+      type: "not_restorable",
+      fromGeneration: "case_law_v7",
+      serving: "case_law_v8",
+    });
+  }
+  expect(await pointerRows()).toEqual(before);
 });
 
 test("a partial generation never serves a family, and promoting a whole one clears the pointer", async () => {
