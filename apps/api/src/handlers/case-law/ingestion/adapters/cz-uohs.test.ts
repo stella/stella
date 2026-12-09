@@ -3,6 +3,11 @@ import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  storedDecisionInstanceOf,
+} from "@stll/api-contract/decision-instance";
+import {
   ADAPTER_KEYS,
   ADAPTER_TIMEOUT,
   PARSER_VERSIONS,
@@ -40,6 +45,7 @@ import {
   parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { czUohsInstanceOf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-instance";
 import {
   czUohsLetterheadDate,
   type CzUohsListedNumbers,
@@ -2152,6 +2158,107 @@ describe("the export as the office serves it", () => {
       JSON.stringify("2025-09-12"),
     );
     expect(decision.metadata["legalForceDateAvailability"]).toBeUndefined();
+  });
+
+  describe("the decision instance is the code list entry the record states", () => {
+    const FIRST = "https://uohs.gov.cz/cs/ciselniky/instance/1.html";
+    const SECOND = "https://uohs.gov.cz/cs/ciselniky/instance/2.html";
+
+    test("each excerpt record states the instance of its code list entry", async () => {
+      expect(
+        (await excerpt()).map((record) => [
+          detailOf(record.iri),
+          czUohsInstanceOf(record),
+        ]),
+      ).toEqual([
+        ["24613", DECISION_INSTANCE.FIRST],
+        ["24368", DECISION_INSTANCE.SECOND],
+        ["23173", DECISION_INSTANCE.FIRST],
+        ["18232", DECISION_INSTANCE.FIRST],
+        ["10158", DECISION_INSTANCE.SECOND],
+        ["1", DECISION_INSTANCE.FIRST],
+      ]);
+    });
+
+    test.each([
+      ["no entry", []],
+      ["an unknown code", ["https://uohs.gov.cz/cs/ciselniky/instance/3.html"]],
+      ["two conflicting codes", [FIRST, SECOND]],
+      ["a known code beside an unknown one", [SECOND, "instance/2"]],
+      [
+        "another code list's entry",
+        ["https://uohs.gov.cz/cs/ciselniky/odbor/1.html"],
+      ],
+      [
+        "another host's entry",
+        ["https://example.org/cs/ciselniky/instance/1.html"],
+      ],
+      [
+        "a code with a suffix",
+        ["https://uohs.gov.cz/cs/ciselniky/instance/1a.html"],
+      ],
+      // An entry is its IRI, matched as an identifier, not read as an address.
+      [
+        "another spelling of an entry's IRI",
+        ["http://uohs.gov.cz/cs/ciselniky/instance/1.html"],
+      ],
+    ] as const)("%s states no instance", (_case, instance) => {
+      expect(czUohsInstanceOf({ instance: [...instance] })).toBeUndefined();
+    });
+
+    test("one entry stated twice is that entry", () => {
+      expect(czUohsInstanceOf({ instance: [SECOND, SECOND] })).toBe(
+        DECISION_INSTANCE.SECOND,
+      );
+    });
+
+    test("the file number's prefix never decides the instance", async () => {
+      // The excerpt pairs S files with the first instance and R files with
+      // the second; swapped, each keeps the instance its entry states.
+      serve(() => []);
+      const firstInstanceFile = await recordOf("18232");
+      const secondInstanceFile = await recordOf("10158");
+      const swapped = [
+        { ...firstInstanceFile, instance: [SECOND], dokument: [] },
+        { ...secondInstanceFile, instance: [FIRST], dokument: [] },
+        { ...secondInstanceFile, instance: [], dokument: [] },
+      ];
+      const stored = await Promise.all(
+        swapped.map(async (record) =>
+          sanitizeResult(await buildCzUohsDecision(record)).unwrap(),
+        ),
+      );
+      expect(
+        stored.map((decision) => [
+          String(decision.caseNumber),
+          decision.instance,
+          storedDecisionInstanceOf(decision.metadata),
+          Object.hasOwn(decision.metadata, DECISION_INSTANCE_METADATA_KEY),
+        ]),
+      ).toEqual([
+        [
+          czUohsFileNumber(firstInstanceFile),
+          DECISION_INSTANCE.SECOND,
+          DECISION_INSTANCE.SECOND,
+          true,
+        ],
+        [
+          czUohsFileNumber(secondInstanceFile),
+          DECISION_INSTANCE.FIRST,
+          DECISION_INSTANCE.FIRST,
+          true,
+        ],
+        [czUohsFileNumber(secondInstanceFile), undefined, null, false],
+      ]);
+      // The publisher's own entries stay stored as it states them.
+      expect(
+        stored.map((decision) => JSON.stringify(decision.metadata["instance"])),
+      ).toEqual([
+        JSON.stringify([SECOND]),
+        JSON.stringify([FIRST]),
+        JSON.stringify([]),
+      ]);
+    });
   });
 });
 

@@ -4,6 +4,10 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+} from "@stll/api-contract/decision-instance";
 
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 
@@ -195,6 +199,30 @@ describe("publisher document roles on unchanged raw", () => {
               incoming === undefined
                 ? {}
                 : { [DECISION_DOCUMENT_ROLE_METADATA_KEY]: incoming },
+            existingSourceHash: "unchanged-raw",
+            incomingRawHash: "unchanged-raw",
+          }),
+        ).toBe(previous === incoming);
+      },
+    );
+  }
+});
+
+describe("publisher decision instances on unchanged raw", () => {
+  for (const previous of [undefined, ...Object.values(DECISION_INSTANCE)]) {
+    test.each([undefined, ...Object.values(DECISION_INSTANCE)])(
+      `refreshes instance transitions from ${String(previous)} to %p and converges`,
+      (incoming) => {
+        expect(
+          shouldSkipRefresh({
+            existingMetadata:
+              previous === undefined
+                ? {}
+                : { [DECISION_INSTANCE_METADATA_KEY]: previous },
+            incomingMetadata:
+              incoming === undefined
+                ? {}
+                : { [DECISION_INSTANCE_METADATA_KEY]: incoming },
             existingSourceHash: "unchanged-raw",
             incomingRawHash: "unchanged-raw",
           }),

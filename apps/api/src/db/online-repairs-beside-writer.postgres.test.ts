@@ -1235,6 +1235,18 @@ const SEEDS = {
       },
     },
   ),
+  case_law_replay_blocked_reason_check: noRowSeed(
+    "case_law_replay_blocked",
+    "case_law_replay_blocked_reason_check",
+    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'kept-observation', 'kept observation')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
+  ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",
@@ -1558,6 +1570,27 @@ const SEEDS = {
       });
     },
     writerLock: { id: ID, table: "case_law_citations" },
+  },
+  "case-law-uohs-instance": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-uohs-instance",
+      "SELECT metadata ? 'decisionInstance' AS repaired FROM case_law_decisions WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: no pass recorded yet, and listing-only ÚOHS
+      // decisions stored before the typed instance, each record stating one.
+      await exec(client, [
+        "DELETE FROM public.database_backfill_states WHERE name = 'case-law-uohs-instance-observed'",
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'cz-uohs', 'Source')`,
+      ]);
+      await withoutFixtureGuards(client, ["case_law_decisions"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, metadata) VALUES ('${ID}', '${ID_3}', '1', 'ÚOHS', 'CZE', 'cs', '{"instance":["https://uohs.gov.cz/cs/ciselniky/instance/1.html"],"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb), ('${ID_2}', '${ID_3}', '2', 'ÚOHS', 'CZE', 'cs', '{"instance":["https://uohs.gov.cz/cs/ciselniky/instance/2.html"],"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb)`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
   },
   "case-law-citation-rule-state": {
     kind: "row-work",

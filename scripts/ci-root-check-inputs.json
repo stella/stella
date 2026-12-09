@@ -81,6 +81,7 @@
       "apps/api/scripts/**",
       "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
+      "apps/api/src/tests/helpers/saved-state-compat-shards.ts",
       "apps/api/src/tests/module-mock-batching.ts",
       "apps/web/e2e/shard-count.ts",
       "apps/web/src/features/case-law/components/decision-table.tsx",
@@ -487,7 +488,8 @@
     "Check Docker source closure": ["**"],
     "Test published export artifact guard": [
       "scripts/published-export-guards*.ts",
-      "scripts/check-published-exports*.ts"
+      "scripts/check-published-exports*.ts",
+      "@stll/scan-engine"
     ],
     "Test publish manifest transformation": [
       "packages/*/package.json",

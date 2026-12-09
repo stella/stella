@@ -1268,6 +1268,7 @@ describe("source-declared date observations", () => {
         citationExtractionVersion: existing.citationExtractionVersion,
         reviewExtractionVersion: existing.reviewExtractionVersion,
       },
+      rederived: false,
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);

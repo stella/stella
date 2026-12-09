@@ -4,6 +4,10 @@ import {
   type CaseLawJurisdiction,
   isCaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { type CourtRank, RANK } from "@/api/lib/case-law/court-ranks";
@@ -28,10 +32,29 @@ import type {
 export type CourtWeightSeedRow = {
   country: CaseLawJurisdiction;
   courtPattern: string;
+  /** The decision instance the row ranks; null for any instance. */
+  instance: DecisionInstance | null;
 } & CourtRank;
 
-/** A seeded row inside its jurisdiction's entry, which supplies the country. */
-type CourtWeightSeedPattern = Omit<CourtWeightSeedRow, "country">;
+/**
+ * A seeded row inside its jurisdiction's entry, which supplies the country.
+ * A row that names no instance ranks the court at any instance.
+ */
+type CourtWeightSeedPattern = Omit<
+  CourtWeightSeedRow,
+  "country" | "instance"
+> & {
+  instance?: DecisionInstance;
+};
+
+/**
+ * The competition and public procurement authority's own decisions, by the
+ * instance its export states (`czUohsInstanceOf`). The remedy decided by its
+ * chairman ranks above a first-instance decision; a decision whose instance
+ * is unstated ranks as a first-instance one through the row for any
+ * instance, which is also what a reader holding only the name sees.
+ */
+const CZ_UOHS_COURT_PATTERN = "^úřad pro ochranu hospodářské soutěže$";
 
 /**
  * What a jurisdiction declares about ranking by court name. `ranked-by-name`
@@ -66,6 +89,20 @@ const COURT_WEIGHT_SEED_BY_JURISDICTION = {
       {
         courtPattern: "vrchní soud|krajský soud|městský soud",
         ...RANK.regional,
+      },
+      {
+        courtPattern: CZ_UOHS_COURT_PATTERN,
+        instance: DECISION_INSTANCE.SECOND,
+        ...RANK["authority-second-instance"],
+      },
+      {
+        courtPattern: CZ_UOHS_COURT_PATTERN,
+        instance: DECISION_INSTANCE.FIRST,
+        ...RANK["authority-first-instance"],
+      },
+      {
+        courtPattern: CZ_UOHS_COURT_PATTERN,
+        ...RANK["authority-first-instance"],
       },
     ],
   },
@@ -294,26 +331,33 @@ const seededPatterns = (
   }
 };
 
+const seedRowOf = (
+  country: CaseLawJurisdiction,
+  { courtPattern, instance, tier, tierLabel, weight }: CourtWeightSeedPattern,
+): CourtWeightSeedRow => ({
+  country,
+  courtPattern,
+  instance: instance ?? null,
+  tier,
+  tierLabel,
+  weight,
+});
+
 /** The table's rows, in the declaration's jurisdiction order. */
 export const COURT_WEIGHT_SEED: readonly CourtWeightSeedRow[] = Object.keys(
   COURT_WEIGHT_SEED_BY_JURISDICTION,
 )
   .filter(isCaseLawJurisdiction)
   .flatMap((country) =>
-    seededPatterns(COURT_WEIGHT_SEED_BY_JURISDICTION[country]).map(
-      ({ courtPattern, tier, tierLabel, weight }) => ({
-        country,
-        courtPattern,
-        tier,
-        tierLabel,
-        weight,
-      }),
+    seededPatterns(COURT_WEIGHT_SEED_BY_JURISDICTION[country]).map((pattern) =>
+      seedRowOf(country, pattern),
     ),
   );
 
 const compile = (row: CourtWeightSeedRow): CourtWeightEntry => ({
   country: row.country,
   pattern: new RegExp(row.courtPattern, "iu"),
+  instance: row.instance,
   tier: row.tier,
   tierLabel: row.tierLabel,
   weight: row.weight,
@@ -343,7 +387,7 @@ export const seededCourtWeightEntries = (
 ): readonly CourtWeightEntry[] => {
   const patterns = seededPatterns(COURT_WEIGHT_SEED_BY_JURISDICTION[country]);
   return patterns
-    .map((pattern) => compile({ country, ...pattern }))
+    .map((pattern) => compile(seedRowOf(country, pattern)))
     .toSorted(compareCourtWeightPrecedence);
 };
 
@@ -356,8 +400,19 @@ const sqlLiteral = (value: string): string => `'${value.replace(/'/gu, "''")}'`;
 const SEED_COLUMNS =
   '"country", "court_pattern", "tier", "tier_label", "weight"';
 
-const seedValuesSql = (rows: readonly CourtWeightSeedRow[]): string =>
-  [
+/**
+ * The rendered seeds predate the instance column and key rows by
+ * `(country, court_pattern)`, so they render only rows for any instance. A
+ * seed written since is a migration of literal rows, held to the declaration
+ * by `court-weight-seed.db.test.ts`.
+ */
+const seedValuesSql = (rows: readonly CourtWeightSeedRow[]): string => {
+  if (rows.some((row) => row.instance !== null)) {
+    return panic(
+      "A rendered court weight seed cannot carry an instance-scoped row",
+    );
+  }
+  return [
     "(VALUES",
     rows
       .map(
@@ -367,6 +422,7 @@ const seedValuesSql = (rows: readonly CourtWeightSeedRow[]): string =>
       .join(",\n"),
     `) AS v (${SEED_COLUMNS})`,
   ].join("\n");
+};
 
 /** Brings a row an older seed left at another rank to the declared one. */
 const seedUpdateSql = (values: string): string =>
@@ -406,7 +462,7 @@ const seedInsertSql = (values: string, rowCount: number): string =>
  * statement reads the VALUES list, never a table.
  */
 export const courtWeightSeedSql = (
-  rows: readonly CourtWeightSeedRow[] = COURT_WEIGHT_SEED,
+  rows: readonly CourtWeightSeedRow[],
 ): string => {
   const values = seedValuesSql(rows);
   const remove = [

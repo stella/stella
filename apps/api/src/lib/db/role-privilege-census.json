@@ -9453,6 +9453,8 @@
         "column:public.case_law_court_weights.country:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_court_weights.court_pattern:SELECT:EFFECTIVE",
         "column:public.case_law_court_weights.court_pattern:SELECT:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.case_law_court_weights.instance:SELECT:EFFECTIVE",
+        "column:public.case_law_court_weights.instance:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_court_weights.tier:SELECT:EFFECTIVE",
         "column:public.case_law_court_weights.tier:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_court_weights.tier_label:SELECT:EFFECTIVE",
