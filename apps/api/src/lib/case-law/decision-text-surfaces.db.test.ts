@@ -47,7 +47,7 @@ import {
   citingDecisionConditions,
   citingDecisionsPageQuery,
   citingJurisdictionScope,
-  listCitingDecisionsQuerySchema,
+  listCitingDecisionsBodySchema,
 } from "@/api/handlers/case-law/provisions/citing-decisions";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
 import { readResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
@@ -305,7 +305,7 @@ const citingDecisionsPage = async () => {
     citingJurisdictionScope("CZE") ?? panic("Czech case law is not listed");
   const conditions =
     citingDecisionConditions(
-      v.parse(listCitingDecisionsQuerySchema, {
+      v.parse(listCitingDecisionsBodySchema, {
         jurisdiction: "CZE",
         work: WORK,
         anchor: ANCHOR,
