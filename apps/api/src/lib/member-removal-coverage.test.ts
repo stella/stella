@@ -69,6 +69,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "corpus_index_generation_flips.evidence",
   // A route proof pass's key ranges: corpus keys, cursors and counts.
   "corpus_index_route_proofs.pass_ranges",
+  // A route's winning attempt per retried batch: sequence to attempt number.
+  "corpus_generation_routes.winners",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",
