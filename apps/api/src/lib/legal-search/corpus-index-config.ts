@@ -186,7 +186,7 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
  * (`corpus-index-replacement-gap.contract.test.ts`) and holds the engine to
  * an allowance of its own, tight enough to catch a slower pipeline.
  */
-export const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
+const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
 
 /**
  * Projection loop turns a replacement's gap spends beside the engine's own
@@ -202,7 +202,7 @@ export const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
  *   wakes the state and appends the replacement;
  * - the turn that proves the replacement past its publish barrier.
  */
-export const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
+const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
 
 /**
  * The longest an entity goes unreadable when a desired upsert replaces its

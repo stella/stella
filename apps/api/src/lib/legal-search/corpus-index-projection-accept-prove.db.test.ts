@@ -780,7 +780,7 @@ const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
     );
   const dueFences = fences
     .filter(({ id, scheduledBy, waitMs: wait }) =>
-      isDue(`fence:${id}:${scheduledBy}`, Number(wait)),
+      isDue(`fence:${id}:${scheduledBy}`, wait),
     )
     .map(({ id }) => id);
   if (dueFences.length > 0) {
@@ -813,7 +813,7 @@ const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
     );
   const dueRetries = retries
     .filter(({ entityId, scheduledBy, waitMs: wait }) =>
-      isDue(`retry:${entityId}:${scheduledBy}`, Number(wait)),
+      isDue(`retry:${entityId}:${scheduledBy}`, wait),
     )
     .map(({ entityId }) => entityId);
   if (dueRetries.length > 0) {
