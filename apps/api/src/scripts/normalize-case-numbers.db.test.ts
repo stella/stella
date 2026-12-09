@@ -7,10 +7,8 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
@@ -21,7 +19,7 @@ import {
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -148,12 +146,8 @@ const executedRows = (result: unknown): unknown[] => {
 /** One batch, under the exclusive graph gate the script holds. */
 const normalize = async (limit: number) =>
   await runExclusiveCitationGraphTransaction(
-    db.transaction.bind(db),
-    async (tx) =>
-      await normalizeSheetNumbersTx(
-        asTestRaw<CitationGraphTransaction<Transaction>>(tx),
-        limit,
-      ),
+    transactionScopedDb(db),
+    async (tx) => await normalizeSheetNumbersTx(tx, limit),
   );
 
 const firstRow = (result: unknown): Record<string, unknown> => {
