@@ -81,10 +81,6 @@ const APPROVED_PROCEDURAL_STATEMENTS = new Set([
   // Validates matter memberships with a bounded existence read and a typed
   // constraint error. The static block changes no rows or timeout settings.
   "20261004001100_validate_matter_membership_organization_membership/migration.sql:b63282f9fdb50853ecdb93950ebd13f424a8a3ea142755f27ab5e8fbe60df69c",
-  // Refuses to install decision retirement while an alias already names a
-  // stored decision: one bounded existence read and an error. Changes no rows
-  // or timeout settings.
-  "20261209092745_case_law_decision_retired_at/migration.sql:2861bf7cdd51200b1f0d5be126cad15f48fed8e70c2a0dbafd1bdb73a9d44411",
   "20260429220500_global-search-unaccent/migration.sql:6eab967f03d9401b8f0791d81603f9540ac19fb872df5404f9b66ffff431d589",
   "20260429220500_global-search-unaccent/migration.sql:fe14433fc2fcc398e1d4efcd301f325a8f6e76705c158cd829b17fb9bb7f8797",
   "20260429220500_global-search-unaccent/migration.sql:2d8e7507916a4d6160ec2edebc72136c1b814cd55e2d766021ed5bbc25b5fd10",

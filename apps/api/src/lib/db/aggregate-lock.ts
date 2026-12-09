@@ -231,6 +231,29 @@ export const pendingRowRepairPickSql = ({
      LIMIT $1
        FOR UPDATE SKIP LOCKED`;
 
+/**
+ * The decision retirement repair's pick: up to `$1` aliased decisions that
+ * carry no mark, in the alias table's key order after the id bound as `$2`,
+ * each with its alias's registration time, locked through the batch's update.
+ * With `skipLocked`, a decision a writer holds is passed over and the repair
+ * comes back for it; without it, the pick waits for that row.
+ */
+export const aliasedDecisionRetirementPickSql = ({
+  after,
+  skipLocked,
+}: {
+  after: boolean;
+  skipLocked: boolean;
+}): string =>
+  `SELECT decision.id, alias.created_at
+      FROM public.case_law_decision_aliases AS alias
+      JOIN public.case_law_decisions AS decision
+        ON decision.id = alias.retired_decision_id
+     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
+     ORDER BY alias.retired_decision_id
+     LIMIT $1
+       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}`;
+
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
   connection: Pick<OnlineMigrationConnection, "query">,

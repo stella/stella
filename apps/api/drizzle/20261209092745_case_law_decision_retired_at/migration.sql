@@ -186,17 +186,7 @@ BEGIN
   );
   RETURN NEW;
 END
-$function$;--> statement-breakpoint
+$function$;
 
--- No decision is retired yet: an alias that already names a stored decision
--- would need an online repair to set its mark first, so stop here.
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM public.case_law_decision_aliases AS alias
-    JOIN public.case_law_decisions AS decision ON decision.id = alias.retired_decision_id
-  ) THEN
-    RAISE EXCEPTION 'A decision alias names a stored decision; mark it retired through an online repair first';
-  END IF;
-END;
-$$;
+-- A decision an alias named before this migration gets its mark from the
+-- online repair case-law-decision-retirement.
