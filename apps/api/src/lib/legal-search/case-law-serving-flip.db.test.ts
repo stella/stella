@@ -5,7 +5,7 @@
  * the flip moves a reader (attestation included), what the flip refuses, what
  * it moves, and how the old copies are scheduled for erasure afterwards.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -61,6 +61,8 @@ import {
 import {
   advanceCorpusProjectionDesiredStateTx,
   ensureCorpusProjectionDesiredStateTx,
+  lockActiveCorpusProjectionSourceTx,
+  synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { CORPUS_BM25_RATIO_POWER } from "@/api/lib/legal-search/corpus-ranking-policy";
 import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
@@ -128,7 +130,7 @@ beforeEach(async () => {
   client = await createTestPglite(seededSnapshot);
   await optOutOfCorpusProjectionSeedingGuard(client, {
     reason:
-      "Exercises the projection store, executor and serving pipeline on canonical rows and desired states this suite stands up as fixtures; no desired writer runs here, and the writer suites keep the guard.",
+      "Exercises the projection store, executor and serving pipeline on canonical rows and desired states this suite stands up as fixtures; its desired writers only derive those fixtures and the flip's erasures, and the writer suites keep the guard.",
   });
   db = drizzle({ client });
   await db.insert(caseLawSources).values({
@@ -1264,6 +1266,64 @@ test("an unflip of a flip between two partial generations is refused and moves n
     });
   }
   expect(await pointerRows()).toEqual(before);
+});
+
+test("after the flip, re-deriving an unchanged decision moves only the generation it left; the new copy keeps its epoch", async () => {
+  const engine = await buildV9();
+  await applyDesired(
+    "case_law_v8",
+    CZE_DECISION_ID,
+    toSafeId<"corpusIndexProjectionIntent">(
+      "0198e331-e578-7000-8000-000000000508",
+    ),
+  );
+  await flip(engine);
+  const canonicalEpoch = async () =>
+    (
+      await db
+        .select({ epoch: caseLawDecisions.projectionEpoch })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, CZE_DECISION_ID))
+    ).at(0)?.epoch ?? panic("The Czech decision is gone");
+  const byGeneration = (
+    rows: Awaited<ReturnType<typeof statesOf>>,
+    generation: string,
+  ) => rows.find((row) => row.generation === generation);
+  const epochBefore = await canonicalEpoch();
+  const v9Before = byGeneration(await statesOf(CZE_DECISION_ID), "case_law_v9");
+
+  // Nothing about the decision changed; only the pointer moved its readers.
+  // A canonical re-derivation (a sweep, a restore walk) finds v8's erasure.
+  const synchronize = async () =>
+    await inTx(async (tx) => {
+      const subject = {
+        family: "case_law",
+        entityId: CZE_DECISION_ID,
+      } as const;
+      const lock =
+        (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+        panic("The Czech decision's source is not active");
+      return await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+        lock,
+        subject,
+      });
+    });
+  await synchronize();
+  const after = await statesOf(CZE_DECISION_ID);
+  expect(await canonicalEpoch()).toBe(epochBefore + 1n);
+  expect(byGeneration(after, "case_law_v8")).toMatchObject({
+    desiredAction: "erase",
+    desiredEpoch: epochBefore + 1n,
+  });
+  // The serving copy holds its content, so it keeps its tuple and trails:
+  // no new revision, no re-append of what v9 already serves.
+  expect(byGeneration(after, "case_law_v9")).toEqual(v9Before);
+  expect(v9Before?.desiredEpoch).toBe(epochBefore);
+
+  // Re-deriving again is a fixed point.
+  await synchronize();
+  expect(await canonicalEpoch()).toBe(epochBefore + 1n);
+  expect(await statesOf(CZE_DECISION_ID)).toEqual(after);
 });
 
 test("a partial generation never serves a family, and promoting a whole one clears the pointer", async () => {

@@ -2377,14 +2377,15 @@ const reconcileProjectionPlan = ({
     epoch += 1n;
   }
 
-  // A drift still moves every generation to the new epoch together, so a
-  // state that owes work always desires the canonical epoch: a builder of an
-  // earlier release fences its leases by that equality.
+  // Only the generations whose content changed move to the new epoch. A
+  // generation that still holds keeps its tuple and trails, so a change one
+  // generation owes (an erasure after a jurisdiction flip, a new projector)
+  // never re-appends the copies the others already serve. Its leases fence
+  // on its own desired epoch, which its revisions carry.
   const values = projections
     .filter(({ generation, descriptor }) => {
       const state = byGeneration.get(generation);
       return (
-        existingDrifted ||
         state === undefined ||
         !corpusProjectionDesiredStateHolds(state, epoch, descriptor) ||
         isQuarantinedCanonicalInvalid(state)
