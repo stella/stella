@@ -35,6 +35,7 @@ import {
 import { createGraphTurns } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import { streamKeyedInOrder } from "@/api/handlers/case-law/ingestion/pipeline/keyed-stream";
 import {
+  corpusWriteFailureKind,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   processResultForCorpusOutcome,
@@ -42,7 +43,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type {
   ProcessResult,
-  RawWriteFailureKind,
+  WriteFailureKind,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { openPackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
 import type { PackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
@@ -212,8 +213,8 @@ type DecisionBatchApplication = {
   searchVectorFailures: number;
   /** Raw and corpus writes that did not land, pack flush included. */
   corpusWriteFailures: number;
-  /** Of those, the raw-source writes, by why each did not land. */
-  rawWriteFailures: Partial<Record<RawWriteFailureKind, number>>;
+  /** The same failures, by why each did not land. */
+  writeFailures: Partial<Record<WriteFailureKind, number>>;
   halt: DecisionBatchHalt | null;
   failureLedger: FailureLedgerWrite;
   /** One per reached record, in batch order. */
@@ -225,11 +226,17 @@ type BatchTally = {
   skipped: number;
   searchVectorFailures: number;
   corpusWriteFailures: number;
-  rawWriteFailures: Partial<Record<RawWriteFailureKind, number>>;
+  writeFailures: Partial<Record<WriteFailureKind, number>>;
   settlements: RecordSettlement[];
   failures: IngestionFailureRow[];
   /** The records whose failure rows are in `failures`. */
   ledgerIndexes: number[];
+};
+
+/** Count one write that did not land, with why: the only way to count one. */
+const countWriteFailure = (tally: BatchTally, kind: WriteFailureKind): void => {
+  tally.corpusWriteFailures++;
+  tally.writeFailures[kind] = (tally.writeFailures[kind] ?? 0) + 1;
 };
 
 type BatchLogContext = {
@@ -261,11 +268,7 @@ const settleDecision = (
       switch (outcome.reason) {
         case PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE:
         case PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE:
-          tally.corpusWriteFailures++;
-          if (outcome.rawWriteFailure !== undefined) {
-            tally.rawWriteFailures[outcome.rawWriteFailure] =
-              (tally.rawWriteFailures[outcome.rawWriteFailure] ?? 0) + 1;
-          }
+          countWriteFailure(tally, outcome.rawWriteFailure ?? "unattributed");
           break;
         case PROCESS_DECISION_RETRY_REASON.CONTENTION:
         case PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH:
@@ -460,7 +463,7 @@ const settlePack = ({
   context: { adapterKey, cursor },
 }: SettlePackOptions): void => {
   if (Result.isError(flushed)) {
-    tally.corpusWriteFailures++;
+    countWriteFailure(tally, "pack-flush");
     logger.error(
       "case_law.ingestion.corpus_write_failed",
       sanitizeErrorAttributesForOutput({
@@ -489,7 +492,11 @@ const settlePack = ({
     const outcome = flushed.value.get(decisionId);
     const settlement = processResultForCorpusOutcome(outcome, { decisionId });
     if (settlement.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      tally.corpusWriteFailures++;
+      countWriteFailure(
+        tally,
+        corpusWriteFailureKind(outcome) ??
+          panic("A settled corpus outcome was retried"),
+      );
       for (const index of indexes) {
         unsettlePayload(tally, index);
       }
@@ -756,7 +763,7 @@ export const applyDecisionBatch = async (
     skipped: 0,
     searchVectorFailures: 0,
     corpusWriteFailures: 0,
-    rawWriteFailures: {},
+    writeFailures: {},
     settlements: [],
     failures: [],
     ledgerIndexes: [],
@@ -939,7 +946,7 @@ export const applyDecisionBatch = async (
     skipped: tally.skipped,
     searchVectorFailures: tally.searchVectorFailures,
     corpusWriteFailures: tally.corpusWriteFailures,
-    rawWriteFailures: tally.rawWriteFailures,
+    writeFailures: tally.writeFailures,
     halt,
     failureLedger,
     settlements: tally.settlements,
