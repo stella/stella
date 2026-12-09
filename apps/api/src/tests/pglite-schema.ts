@@ -2865,20 +2865,23 @@ const CORPUS_CHANGE_LOG_MIGRATION_PATH = nodePath.join(
 );
 
 /**
- * Apply what schema push omits from the change-log migration: the guard that
- * a route starts unproved (its function and trigger).
+ * Apply what schema push omits from the change-log migration: the route
+ * guards (a route starts unproved and proves only forward), each a function
+ * and a trigger.
  */
 export const installPgliteCorpusChangeLog = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
     CORPUS_CHANGE_LOG_MIGRATION_PATH,
-  ).filter((statement) =>
-    executableSql(statement).includes(
-      "corpus_generation_routes_start_unproved",
-    ),
-  );
-  if (statements.length !== 2) {
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.includes("corpus_generation_routes_start_unproved") ||
+      source.includes("corpus_generation_routes_prove_forward")
+    );
+  });
+  if (statements.length !== 4) {
     panic(
       `Corpus change log migration statements changed: ${statements.length}`,
     );

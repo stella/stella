@@ -20,6 +20,7 @@ export default {
       "winners",
       "timeline",
       "updatedAt",
+      "createdXid",
     ],
     allowed: [],
   },

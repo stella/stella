@@ -137,18 +137,19 @@ corpus_change_log.epoch        bigint  not null            corpus-index-generati
 corpus_change_log.op           text    not null            corpus-index-generations.ts:675
 ```
 
-## corpus_generation_routes · `corpusGenerationRoutes` · corpus-index-generations.ts:711 · rls
+## corpus_generation_routes · `corpusGenerationRoutes` · corpus-index-generations.ts:712 · rls
 
 How far each serving route of a generation has proved the change log.
 
 ```text
-corpus_generation_routes.family            text         fk,not null       corpus-index-generations.ts:714
-corpus_generation_routes.generation        varchar      fk,not null       corpus-index-generations.ts:715
-corpus_generation_routes.route             text         not null          corpus-index-generations.ts:718
-corpus_generation_routes.snapshot_version  bigint       default,not null  corpus-index-generations.ts:719
-corpus_generation_routes.proved_through    bigint       null              corpus-index-generations.ts:724  The highest batch sequence proved; null when none is.
-corpus_generation_routes.proved_xid        xid8         null              corpus-index-generations.ts:726  Every change with a smaller xid is proved; null when none is.
-corpus_generation_routes.winners           jsonb        default,not null  corpus-index-generations.ts:728  Winning attempt by batch sequence, for retried batches only.
-corpus_generation_routes.timeline          bigint       default,not null  corpus-index-generations.ts:732
-corpus_generation_routes.updated_at        timestamptz  default,not null  corpus-index-generations.ts:733
+corpus_generation_routes.family            text         fk,not null       corpus-index-generations.ts:715
+corpus_generation_routes.generation        varchar      fk,not null       corpus-index-generations.ts:716
+corpus_generation_routes.route             text         not null          corpus-index-generations.ts:719
+corpus_generation_routes.snapshot_version  bigint       default,not null  corpus-index-generations.ts:720
+corpus_generation_routes.proved_through    bigint       null              corpus-index-generations.ts:725  The highest batch sequence proved; null when none is.
+corpus_generation_routes.proved_xid        xid8         null              corpus-index-generations.ts:727  Every change with a smaller xid is proved; null when none is.
+corpus_generation_routes.winners           jsonb        default,not null  corpus-index-generations.ts:729  Winning attempt by batch sequence, for retried batches only.
+corpus_generation_routes.timeline          bigint       default,not null  corpus-index-generations.ts:733
+corpus_generation_routes.updated_at        timestamptz  default,not null  corpus-index-generations.ts:734
+corpus_generation_routes.created_xid       xid8         default,not null  corpus-index-generations.ts:739  The transaction that inserted the route, stamped by its insert trigger: the first proof waits until it has committed.
 ```

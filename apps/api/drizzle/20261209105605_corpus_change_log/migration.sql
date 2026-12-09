@@ -56,6 +56,7 @@ CREATE TABLE "corpus_generation_routes" (
   "winners" jsonb NOT NULL DEFAULT '{}'::jsonb,
   "timeline" bigint NOT NULL DEFAULT 0,
   "updated_at" timestamptz NOT NULL DEFAULT now(),
+  "created_xid" xid8 NOT NULL DEFAULT pg_current_xact_id(),
   CONSTRAINT "corpus_generation_routes_pkey" PRIMARY KEY ("family", "generation", "route"),
   CONSTRAINT "corpus_generation_routes_generation_fk" FOREIGN KEY ("family", "generation") REFERENCES "corpus_index_generations"("family", "generation") ON DELETE CASCADE,
   CONSTRAINT "corpus_generation_routes_family_values" CHECK ("family" IN ('case_law', 'legislation')),
@@ -65,7 +66,9 @@ CREATE TABLE "corpus_generation_routes" (
   CONSTRAINT "corpus_generation_routes_winners_object" CHECK (jsonb_typeof("winners") = 'object')
 );--> statement-breakpoint
 -- A route is inserted unproved and committed before its build snapshot, so
--- the prune holds off until the build proves a position (see above).
+-- the prune holds off until the build proves a position (see above). The
+-- insert records its own transaction, so the first proof can tell whether
+-- the route has committed.
 CREATE FUNCTION public."corpus_generation_routes_start_unproved"()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -76,12 +79,45 @@ BEGIN
     RAISE EXCEPTION 'a corpus generation route starts unproved: commit it before the build takes its snapshot, then record what the build proved'
       USING ERRCODE = 'check_violation';
   END IF;
+  NEW."created_xid" := pg_catalog.pg_current_xact_id();
   RETURN NEW;
 END;
 $$;--> statement-breakpoint
 CREATE TRIGGER "corpus_generation_routes_start_unproved"
   BEFORE INSERT ON "corpus_generation_routes"
   FOR EACH ROW EXECUTE FUNCTION public."corpus_generation_routes_start_unproved"();--> statement-breakpoint
+-- A route proves its first position only after the transaction that created
+-- it committed (else a prune could not see it while its build snapshot was
+-- taken), and a proved position never moves back or returns to unproved
+-- (a prune may already have deleted below it).
+CREATE FUNCTION public."corpus_generation_routes_prove_forward"()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF NEW."created_xid" IS DISTINCT FROM OLD."created_xid" THEN
+    RAISE EXCEPTION 'a corpus generation route keeps the transaction that created it'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF (OLD."proved_xid" IS NOT NULL
+      AND (NEW."proved_xid" IS NULL OR NEW."proved_xid" < OLD."proved_xid"))
+     OR (OLD."proved_through" IS NOT NULL
+      AND (NEW."proved_through" IS NULL OR NEW."proved_through" < OLD."proved_through")) THEN
+    RAISE EXCEPTION 'a corpus generation route never moves its proved position back'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD."proved_xid" IS NULL AND NEW."proved_xid" IS NOT NULL
+     AND pg_catalog.pg_xact_status(OLD."created_xid") = 'in progress' THEN
+    RAISE EXCEPTION 'a corpus generation route proves a position only after the transaction that created it commits'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER "corpus_generation_routes_prove_forward"
+  BEFORE UPDATE ON "corpus_generation_routes"
+  FOR EACH ROW EXECUTE FUNCTION public."corpus_generation_routes_prove_forward"();--> statement-breakpoint
 ALTER TABLE "corpus_generation_routes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "corpus_generation_routes" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY "case_law_ingestion_access"

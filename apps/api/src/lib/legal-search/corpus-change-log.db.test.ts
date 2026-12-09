@@ -218,6 +218,80 @@ test("a route starts unproved: an insert with a proved position is refused", asy
   expect(await db.select().from(corpusGenerationRoutes)).toEqual([]);
 });
 
+const failureOf = async (write: () => Promise<unknown>) =>
+  await write().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+const proveRoute = async (route: string, provedXid: string | null) =>
+  await db
+    .update(corpusGenerationRoutes)
+    .set({ provedXid })
+    .where(eq(corpusGenerationRoutes.route, route));
+
+test("a route proves its first position only after the transaction that created it commits", async () => {
+  await reset();
+  await seed({ changes: [], retired: [false, false, false], routes: [] });
+  const sameTransaction = await failureOf(
+    async () =>
+      await db.transaction(async (tx) => {
+        await tx.insert(corpusGenerationRoutes).values({
+          family: "case_law",
+          generation: GENERATIONS[0],
+          route: "route-0",
+        });
+        // Even from a savepoint: the route's transaction is still open.
+        await tx.transaction(async (savepoint) => {
+          await savepoint
+            .update(corpusGenerationRoutes)
+            .set({ provedXid: "5" })
+            .where(eq(corpusGenerationRoutes.route, "route-0"));
+        });
+      }),
+  );
+  expect(isPgError(sameTransaction, PG_ERROR.CHECK_VIOLATION)).toBe(true);
+  expect(await db.select().from(corpusGenerationRoutes)).toEqual([]);
+
+  await startRoute(GENERATIONS[0], 0);
+  await proveRoute("route-0", "5");
+  const [route] = await db.select().from(corpusGenerationRoutes);
+  expect(route?.provedXid).toBe("5");
+});
+
+test("a proved position never moves back, returns to unproved, or changes its creator", async () => {
+  await reset();
+  await seed({
+    changes: [],
+    retired: [false, false, false],
+    routes: [{ generation: 0, provedXid: 10 }],
+  });
+  for (const provedXid of ["9", null]) {
+    expect(
+      isPgError(
+        await failureOf(async () => await proveRoute("route-0", provedXid)),
+        PG_ERROR.CHECK_VIOLATION,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    isPgError(
+      await failureOf(
+        async () =>
+          await db
+            .update(corpusGenerationRoutes)
+            .set({ createdXid: "1" })
+            .where(eq(corpusGenerationRoutes.route, "route-0")),
+      ),
+      PG_ERROR.CHECK_VIOLATION,
+    ),
+  ).toBe(true);
+  await proveRoute("route-0", "10");
+  await proveRoute("route-0", "12");
+  const [route] = await db.select().from(corpusGenerationRoutes);
+  expect(route?.provedXid).toBe("12");
+});
+
 test("a route started during a prune run stops the next page", async () => {
   await reset();
   await seed({

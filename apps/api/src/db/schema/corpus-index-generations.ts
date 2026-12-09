@@ -700,10 +700,11 @@ export const corpusChangeLog = p.pgTable(
 /**
  * How far each serving route of a generation has proved the change log.
  * `provedXid` is exclusive: every change with a smaller xid is proved. A
- * route starts unproved (an insert trigger refuses anything else, migration
- * `20261209105605_corpus_change_log`) and commits before its build takes its
- * snapshot; only then does the build set `provedXid` to that snapshot's
- * `pg_snapshot_xmin`. A prune that starts after the route commits sees it
+ * route starts unproved and commits before its build takes its snapshot;
+ * only then does the build set `provedXid` to that snapshot's
+ * `pg_snapshot_xmin`. Triggers (migration `20261209105605_corpus_change_log`)
+ * refuse a route inserted proved, a first proof in the transaction that
+ * created the route, and a proved position that moves back. A prune that starts after the route commits sees it
  * unproved and deletes nothing; one that read its horizon earlier deletes
  * only below it, and every transaction below it had finished, so the build's
  * snapshot already holds its changes.
@@ -731,6 +732,13 @@ export const corpusGenerationRoutes = p.pgTable(
       .default(sql`'{}'::jsonb`),
     timeline: p.bigint({ mode: "number" }).notNull().default(0),
     updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    /**
+     * The transaction that inserted the route, stamped by its insert
+     * trigger: the first proof waits until it has committed.
+     */
+    createdXid: xid8("created_xid")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
   },
   (t) => [
     p.primaryKey({
