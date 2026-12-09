@@ -394,14 +394,15 @@ if (!databaseUrl || !enabled) {
 
     test("a withdrawn row is no metadata-only work: never selected, counted or stamped", async () => {
       const consumerKey = ADAPTER_KEYS.AT_BKS;
-      await db
+      const insertedSource = await db
         .insert(caseLawSources)
         .values({
           id: createSafeId<"caseLawSource">(),
           adapterKey: consumerKey,
           name: "Rule consumer fixture",
         })
-        .onConflictDoNothing({ target: caseLawSources.adapterKey });
+        .onConflictDoNothing({ target: caseLawSources.adapterKey })
+        .returning({ id: caseLawSources.id });
       const consumer =
         (
           await db
@@ -412,92 +413,111 @@ if (!databaseUrl || !enabled) {
       const shown = createSafeId<"caseLawDecision">();
       const withdrawn = createSafeId<"caseLawDecision">();
       const decisions = [shown, withdrawn];
-      cleanUp(async () => {
+      // Removed here, not by the suite's cleanup: that runs in order after the
+      // test above deletes the shared consumer, which these rows refer to.
+      const removeRows = async () => {
         await db
           .delete(caseLawReplayAuditEvents)
           .where(inArray(caseLawReplayAuditEvents.resourceId, decisions));
         await db
           .delete(caseLawDecisions)
           .where(inArray(caseLawDecisions.id, decisions));
-      });
-      const backlog = async () =>
-        (
-          await buildSharedTextRuleBacklogQuery(db, {
-            sourceId: consumer,
-            target,
-          })
-        ).at(0)?.metadataOnly ?? panic("Missing backlog row");
-      const before = Number(await backlog());
-      const base = {
-        caseNumber: "Rule fixture",
-        court: "Fixture court",
-        country: "CZE",
-        language: "cs",
-        sourceId: consumer,
-        sourceRawS3Key: "test-retained-input",
-        sourceRaw: "Clean retained input",
-        fulltext: "Clean body",
-      };
-      const since = new Date("2026-01-01T00:00:00.000Z");
-      await db.insert(caseLawDecisions).values([
-        { ...base, id: shown },
-        { ...base, id: withdrawn, textWithdrawnAt: since },
-      ]);
-      // The same row content: only the shown one is the step's work. (A
-      // redacted row holds no payload, so it is the replay's work already.)
-      expect(
-        await db
-          .select({ id: caseLawDecisions.id })
-          .from(caseLawDecisions)
-          .where(
-            and(
-              inArray(caseLawDecisions.id, decisions),
-              olderSharedTextRule("metadata-only", target),
-            ),
-          )
-          .then((rows) => rows.map(({ id }) => id).toSorted()),
-      ).toEqual(decisions.toSorted());
-      expect(
-        await db
-          .select({ id: caseLawDecisions.id })
-          .from(caseLawDecisions)
-          .where(
-            and(
-              inArray(caseLawDecisions.id, decisions),
-              sharedRuleMetadataAdmissible(target),
-            ),
+        await db.delete(caseLawSources).where(
+          inArray(
+            caseLawSources.id,
+            insertedSource.map(({ id }) => id),
           ),
-      ).toEqual([{ id: shown }]);
-      expect(Number(await backlog()) - before).toBe(1);
+        );
+      };
+      try {
+        const backlog = async () =>
+          (
+            await buildSharedTextRuleBacklogQuery(db, {
+              sourceId: consumer,
+              target,
+            })
+          ).at(0)?.metadataOnly ?? panic("Missing backlog row");
+        const before = Number(await backlog());
+        const base = {
+          caseNumber: "Rule fixture",
+          court: "Fixture court",
+          country: "CZE",
+          language: "cs",
+          sourceId: consumer,
+          sourceRawS3Key: "test-retained-input",
+          sourceRaw: "Clean retained input",
+          fulltext: "Clean body",
+        };
+        const since = new Date("2026-01-01T00:00:00.000Z");
+        // Each with its publisher identity, so a refusal the source holds for
+        // a document with none leaves them out of the full replay's work.
+        await db.insert(caseLawDecisions).values([
+          { ...base, id: shown, sourceDocumentId: `rule-shown-${shown}` },
+          {
+            ...base,
+            id: withdrawn,
+            sourceDocumentId: `rule-withdrawn-${withdrawn}`,
+            textWithdrawnAt: since,
+          },
+        ]);
+        // The same row content: only the shown one is the step's work. (A
+        // redacted row holds no payload, so it is the replay's work already.)
+        expect(
+          await db
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              and(
+                inArray(caseLawDecisions.id, decisions),
+                olderSharedTextRule("metadata-only", target),
+              ),
+            )
+            .then((rows) => rows.map(({ id }) => id).toSorted()),
+        ).toEqual(decisions.toSorted());
+        expect(
+          await db
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              and(
+                inArray(caseLawDecisions.id, decisions),
+                sharedRuleMetadataAdmissible(target),
+              ),
+            ),
+        ).toEqual([{ id: shown }]);
+        expect(Number(await backlog()) - before).toBe(1);
 
-      const completedAt = new Date("2026-01-02T00:00:00.000Z");
-      const stamp = async (decisionId: (typeof decisions)[number]) =>
-        (
-          await db.transaction(
-            async (tx) =>
-              await advanceStoredSharedTextRuleMetadata(tx, {
-                sourceId: consumer,
-                decisionId,
-                receiptId: decisionId,
-                completedAt,
-                target,
-              }),
-          )
-        ).length;
-      expect(await stamp(shown)).toBe(1);
-      expect(await stamp(withdrawn)).toBe(0);
-      expect(
-        await db
-          .select({ epoch: caseLawDecisions.sharedTextRuleEpoch })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, withdrawn)),
-      ).toEqual([{ epoch: null }]);
-      const audited = await db
-        .select({ receiptId: caseLawReplayAuditEvents.resourceId })
-        .from(caseLawReplayAuditEvents)
-        .where(inArray(caseLawReplayAuditEvents.resourceId, decisions));
-      expect(audited).toEqual([{ receiptId: shown }]);
-      expect(Number(await backlog()) - before).toBe(0);
+        const completedAt = new Date("2026-01-02T00:00:00.000Z");
+        const stamp = async (decisionId: (typeof decisions)[number]) =>
+          (
+            await db.transaction(
+              async (tx) =>
+                await advanceStoredSharedTextRuleMetadata(tx, {
+                  sourceId: consumer,
+                  decisionId,
+                  receiptId: decisionId,
+                  completedAt,
+                  target,
+                }),
+            )
+          ).length;
+        expect(await stamp(shown)).toBe(1);
+        expect(await stamp(withdrawn)).toBe(0);
+        expect(
+          await db
+            .select({ epoch: caseLawDecisions.sharedTextRuleEpoch })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, withdrawn)),
+        ).toEqual([{ epoch: null }]);
+        const audited = await db
+          .select({ receiptId: caseLawReplayAuditEvents.resourceId })
+          .from(caseLawReplayAuditEvents)
+          .where(inArray(caseLawReplayAuditEvents.resourceId, decisions));
+        expect(audited).toEqual([{ receiptId: shown }]);
+        expect(Number(await backlog()) - before).toBe(0);
+      } finally {
+        await removeRows();
+      }
     });
   });
 }
