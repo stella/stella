@@ -3507,7 +3507,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
             turnStatus={turnStatus}
             // Keyed by its place (`runDisclosureIds`), so a run its intent
             // joins keeps its state.
-            key={`${message.id}-process-${String(disclosureIds.at(-1))}`}
+            key={`${message.id}-process-${String(
+              disclosureIds.find((id) => id.startsWith("at:")),
+            )}`}
             liveStep={
               isLiveGroup && lastVisibleEntry
                 ? getProcessStepTitle(lastVisibleEntry)
@@ -3601,29 +3603,31 @@ type RunDisclosures = ReadonlyMap<string, boolean>;
 
 /** The ids a run's disclosure is read and kept under, its calls first. A
  *  run holds plain parts only (`isProcessRenderEntry`). A tool result is not
- *  one: it can sit in another run than its call. The place is the run's
- *  first step, not its narrated intent: a text becomes the intent only once
- *  a call follows it, and the run it then joins keeps its place. */
+ *  one: it can sit in another run than its call. The places are where the
+ *  runs it is made of began, the first one first: a text becomes the
+ *  narrated intent only once a call follows it, and then joins the run
+ *  before it and the run after it, each keeping the place it had. */
 const runDisclosureIds = (
   group: Extract<
     ReturnType<typeof toAssistantPartRenderGroups>[number],
     { kind: "process" }
   >,
   intent: AssistantPartRenderEntry | undefined,
-): readonly string[] => [
-  ...group.items.flatMap((entry) =>
-    entry.type === "standard" && entry.part.type === "tool-call"
-      ? [`call:${entry.part.id}`]
+): readonly string[] => {
+  const places = group.items.flatMap((entry, index) =>
+    entry !== intent && (index === 0 || group.items[index - 1] === intent)
+      ? [`at:${String(group.startIndex + index)}`]
       : [],
-  ),
-  `at:${String(
-    group.startIndex +
-      Math.max(
-        0,
-        group.items.findIndex((entry) => entry !== intent),
-      ),
-  )}`,
-];
+  );
+  return [
+    ...group.items.flatMap((entry) =>
+      entry.type === "standard" && entry.part.type === "tool-call"
+        ? [`call:${entry.part.id}`]
+        : [],
+    ),
+    ...(places.length > 0 ? places : [`at:${String(group.startIndex)}`]),
+  ];
+};
 
 const chosenRunDisclosure = (
   chosen: RunDisclosures,

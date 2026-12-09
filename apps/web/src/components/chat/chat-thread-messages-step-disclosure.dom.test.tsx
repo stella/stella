@@ -278,3 +278,40 @@ test("a run opened after an opening text stays open when its first call makes th
   ).not.toBeNull();
   expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
 });
+
+test("the second of two runs a text parts stays open when a call makes that text their joint intent", async () => {
+  const between = "Now the annex.";
+  const later = {
+    type: "thinking",
+    content: "The annex lists the cap per claim.",
+  } satisfies PersistedChatMessage["parts"][number];
+  const view = render(
+    transcript(
+      answerOf([REASONING, { type: "text", content: between }, later]),
+    ),
+  );
+  const runs = () =>
+    view.container.querySelectorAll(
+      '[data-slot="chat-step-list"] > [data-slot="collapsible"] > [data-slot="collapsible-trigger"]',
+    );
+  expect(runs()).toHaveLength(2);
+  const second = runs()[1] ?? panic("The answer has a second run");
+  expect(second.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    fireEvent.click(second);
+  });
+  expect(runs()[1]?.getAttribute("aria-expanded")).toBe("true");
+
+  view.rerender(
+    transcript(
+      answerOf([
+        REASONING,
+        { type: "text", content: between },
+        later,
+        READ_ANNEX,
+      ]),
+    ),
+  );
+  // The text is now the intent of one run holding both.
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+});
