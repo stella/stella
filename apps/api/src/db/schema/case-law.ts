@@ -1371,6 +1371,15 @@ export const caseLawDecisions = p.pgTable(
     /** sha256 of the canonical payload; what object storage is keyed on. */
     contentHash: p.varchar("content_hash", { length: 64 }),
     /**
+     * The full text's size in UTF-8 bytes, wherever the text is stored. The
+     * trigger `case_law_decisions_zx_fulltext_bytes` measures it whenever
+     * `fulltext` holds the text; once only object storage does, it keeps the
+     * size the settling writer declared (`corpusMirrorColumns`). NULL: no
+     * full text, or a size not known (rows trimmed before this column).
+     * Unindexed, so writing it keeps an update HOT.
+     */
+    fulltextBytes: p.integer("fulltext_bytes"),
+    /**
      * Markers of the retired index projection. Nothing reads or writes them;
      * they stay for one release so a task from the previous one can still
      * write them, and are dropped after that.

@@ -345,6 +345,8 @@ const UNPROJECTED_CASE_FILE_COLUMNS = [
   "updatedAt",
   // Content change time is a reader's cursor, not the decision's date.
   "contentChangedAt",
+  // The full text's size is a measure for the corpus census, not the reader.
+  "fulltextBytes",
 ] as const satisfies readonly (keyof typeof publishedCaseLawDecisions.$inferSelect)[];
 
 type CaseFilePage = Exclude<
