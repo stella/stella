@@ -570,6 +570,151 @@ test("computed loader calls are found through comments and escapes, literal ones
   expect(computed("const load = (name) => \\u0072equire(name);")).toBe(true);
 });
 
+test("loaders scanImports cannot read are computed imports, a spelled-out template is not", () => {
+  const computed = (source: readonly string[]) =>
+    analyzeModule("module.ts", source.join("\n")).computedImports;
+  const fromModule = 'import { createRequire } from "node:module";';
+  expect(computed(["export const load = () => import(`./literal`);"])).toBe(
+    false,
+  );
+  expect(
+    computed([
+      fromModule,
+      "const require = createRequire(import.meta.url);",
+      'export const entry = require.resolve("pkg/package.json");',
+      'export const loaded = require("./literal");',
+    ]),
+  ).toBe(false);
+  expect(
+    computed([
+      fromModule,
+      'export const entry = createRequire(import.meta.url).resolve("pkg");',
+    ]),
+  ).toBe(false);
+  expect(computed(['export const cjs = typeof require !== "undefined";'])).toBe(
+    false,
+  );
+  for (const loader of [
+    [
+      fromModule,
+      "export const load = (name) => createRequire(import.meta.url)(name);",
+    ],
+    [
+      fromModule,
+      "const load = createRequire(base);",
+      "export const loaded = load(name);",
+    ],
+    [
+      fromModule,
+      "const load = createRequire(base);",
+      "export const loaders = [load];",
+    ],
+    // A relative name resolved from another module's directory.
+    [fromModule, 'export const load = () => createRequire(base)("./literal");'],
+    ["export const load = (name) => import.meta.require(name);"],
+    ["const load = require;", "export const loaded = load(name);"],
+    ["export const load = (name) => module.require(name);"],
+    ["const { require: load } = module;"],
+    ["export const loaders = { require };"],
+    // A subpath import resolved from another package's map.
+    [fromModule, 'export const load = () => createRequire(base)("#leaf");'],
+    // Bound to `require`, scanImports would resolve these calls from here.
+    [
+      fromModule,
+      "const require = createRequire(base);",
+      'export const loaded = require("./leaf");',
+    ],
+    [
+      'import { createRequire as make } from "node:module";',
+      "export const load = (name) => make(base)(name);",
+    ],
+    // The factory read off a value the module does not name, or taken out.
+    ['export const x = require("node:module").createRequire(base)("./x");'],
+    ["const { createRequire: make } = mod;"],
+  ]) {
+    expect(computed(loader)).toBe(true);
+  }
+  expect(
+    computed([
+      'export const where = import.meta.require.resolve("./leaf");',
+      "export const value = reference.createRequire(cell);",
+      "class Holder { createRequire() {} }",
+      "export const shape = { createRequire: 1 };",
+    ]),
+  ).toBe(false);
+});
+
+test("a loader scanImports cannot read loads the module it spells out as an import", () => {
+  const loads = (source: readonly string[]) => {
+    const { computedImports, imports } = analyzeModule(
+      "module.ts",
+      source.join("\n"),
+    );
+    return { computedImports, paths: imports.map(({ path: each }) => each) };
+  };
+  const fromModule = 'import { createRequire } from "node:module";';
+  expect(
+    loads([
+      fromModule,
+      'export const load = () => createRequire(import.meta.url)("./literal");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./literal"] });
+  // A package name resolves alike from any directory.
+  expect(
+    loads([
+      fromModule,
+      'export const load = () => createRequire(require.resolve("react-dom"))("scheduler");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "scheduler"] });
+  expect(
+    loads([
+      'export const crypto = import.meta.require("node:crypto");',
+      'export const local = import.meta["require"]("./literal");',
+      'export const other = module.require("./other");',
+    ]),
+  ).toEqual({
+    computedImports: false,
+    paths: ["node:crypto", "./literal", "./other"],
+  });
+  // A loader bound to a name: each call's spelled-out package is an edge.
+  expect(
+    loads([
+      fromModule,
+      'const fromPackage = createRequire(path.join(root, "package.json"));',
+      'export const entry = fromPackage.resolve("pkg/package.json");',
+      'export const react = fromPackage("react");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "react"] });
+  // Another object's `require` is its own method.
+  expect(loads(["export const expected = reference.require(cell);"])).toEqual({
+    computedImports: false,
+    paths: [],
+  });
+  expect(
+    loads(["export const leaf = import.meta[`require`]('./leaf');"]),
+  ).toEqual({ computedImports: false, paths: ["./leaf"] });
+  // The factory under another name, or through the module's namespace.
+  expect(
+    loads([
+      'import { createRequire as make } from "node:module";',
+      'export const leaf = make(import.meta.url)("./leaf");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./leaf"] });
+  expect(
+    loads([
+      'import * as nodeModule from "node:module";',
+      'export const leaf = nodeModule.createRequire(import.meta.url)("./leaf");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./leaf"] });
+  // A computed load before a spelled-out one keeps the spelled-out edge.
+  expect(
+    loads([
+      "const fallback = require;",
+      'export const leaf = import.meta.require("./leaf");',
+    ]),
+  ).toEqual({ computedImports: true, paths: ["./leaf"] });
+});
+
 test("duration budgeting uses selected work only and never creates an empty shard", () => {
   withRepository((root, write) => {
     const durationPath = path.join(root, "duration-cache.json");
