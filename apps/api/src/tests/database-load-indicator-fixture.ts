@@ -3,6 +3,7 @@ import { expect } from "bun:test";
 
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { withScratchDatabase } from "@/api/tests/scratch-database";
 
 type IndicatorFixture = {
   client: SQL;
@@ -19,17 +20,13 @@ export const withFreshIndicatorDatabase = async (
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
     const admin = openClient().sql;
     const suffix = Bun.randomUUIDv7().replaceAll("-", "");
-    const database = `load_indicator_${suffix}`;
     const unrelatedRole = `load_unrelated_${suffix}`;
     await admin.unsafe(
       `CREATE ROLE ${unrelatedRole} NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; GRANT ${unrelatedRole} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`,
     );
     try {
-      await admin.unsafe(`CREATE DATABASE ${database} TEMPLATE template0`);
-      try {
-        const url = new URL(databaseUrl);
-        url.pathname = `/${database}`;
-        await withGatedTestClients(url.toString(), async (scope) => {
+      await withScratchDatabase(databaseUrl, "load_indicator", async (url) => {
+        await withGatedTestClients(url, async (scope) => {
           // The lane fixture holds one connection while corpus work uses the other.
           const { sql: client, db } = scope.openClient({ max: 2 });
           await client.unsafe(
@@ -58,9 +55,7 @@ export const withFreshIndicatorDatabase = async (
           });
           await work({ client, db, migration, unrelatedRole });
         });
-      } finally {
-        await admin.unsafe(`DROP DATABASE IF EXISTS ${database}`);
-      }
+      });
     } finally {
       await admin.unsafe(`DROP ROLE ${unrelatedRole}`);
     }
