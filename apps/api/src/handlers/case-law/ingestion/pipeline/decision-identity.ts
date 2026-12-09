@@ -53,6 +53,7 @@ import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decisi
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
+import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
@@ -898,16 +899,13 @@ const findExistingDecisionTx = async (
 export const lockSourceIdentitiesTx = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
-  sortedIdentities: readonly string[],
+  identities: readonly string[],
 ): Promise<void> => {
-  for (const identity of sortedIdentities) {
-    // SAFETY: candidates are hard-capped by `observeDecision`; sorted
-    // sequential acquisition prevents deadlocks between overlapping sets.
-    // db-await-in-loop: bounded identity lock set must be sequential
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext('case_law_source_identity'), hashtext(${`${sourceId}:${identity}`}))`,
-    );
-  }
+  await lockCaseLawKeys({
+    tx,
+    namespace: "sourceIdentity",
+    keys: identities.map((identity) => `${sourceId}:${identity}`),
+  });
 };
 
 /**

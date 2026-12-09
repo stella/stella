@@ -86,8 +86,10 @@ import {
 } from "@/api/lib/case-law/replay-write";
 import { storedInlineTextIsPresentFor } from "@/api/lib/case-law/stored-payload";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  lockCaseLawDecisionRows,
+  tryLockCaseLawKey,
+} from "@/api/lib/db/aggregate-lock";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
@@ -157,7 +159,6 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
-import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
@@ -1515,11 +1516,13 @@ const claimDocumentFetchOwned = async ({
 }): Promise<DocumentFetchClaim> => {
   const rawWriteWindow = openRawSourceWriteWindow();
   return await fence.scopedDb(async (tx) => {
-    const lockResult: unknown = await tx.execute(
-      sql`SELECT pg_try_advisory_xact_lock(hashtext('case_law'), hashtext(${decisionId})) AS locked`,
-    );
-    const lockRow = executedRows(lockResult).at(0);
-    if (!isRecord(lockRow) || lockRow["locked"] !== true) {
+    if (
+      !(await tryLockCaseLawKey({
+        tx,
+        namespace: "documentFetch",
+        key: decisionId,
+      }))
+    ) {
       return { status: "held" };
     }
 
