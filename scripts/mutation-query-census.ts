@@ -34,6 +34,11 @@ const RESOURCE_MUTATION_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceMutation",
 } as const;
+/** The routes each resource mutation writes, keyed by its contract. */
+export const RESOURCE_MUTATION_WRITES = {
+  file: "apps/web/src/lib/workspace-realtime-writes.ts",
+  name: "RESOURCE_MUTATION_WRITES",
+} as const;
 const RESOURCE_QUERY_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceQuery",
@@ -1100,23 +1105,19 @@ class CensusAnalyzer {
     this.modules = new Map(
       inputs.map((input) => [input.file, indexModule(input)]),
     );
-    const contracts = this.modules
-      .get("apps/web/src/lib/workspace-realtime.ts")
-      ?.exports.get("RESOURCE_MUTATION_CONTRACTS");
+    const contractWrites = this.modules
+      .get(RESOURCE_MUTATION_WRITES.file)
+      ?.exports.get(RESOURCE_MUTATION_WRITES.name);
     const routes = new Map<string, string | undefined>();
-    const value = contracts ? unwrap(contracts) : undefined;
+    const value = contractWrites ? unwrap(contractWrites) : undefined;
     const properties =
       value && ts.isObjectLiteralExpression(value) ? value.properties : [];
     for (const contract of properties) {
       if (!ts.isPropertyAssignment(contract)) {
         continue;
       }
-      const writes = this.property(
-        { node: contract.initializer, env: new Map() },
-        "writes",
-      );
-      const entries = writes ? unwrap(writes.node) : undefined;
-      if (!entries || !ts.isArrayLiteralExpression(entries)) {
+      const entries = unwrap(contract.initializer);
+      if (!ts.isArrayLiteralExpression(entries)) {
         continue;
       }
       for (const entry of entries.elements) {

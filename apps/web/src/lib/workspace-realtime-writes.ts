@@ -1,0 +1,675 @@
+// The routes each resource mutation writes, keyed by the contracts in
+// ./workspace-realtime.ts. The mutation-query census and the contract tests
+// match them against the handlers and the calls that write; at runtime only
+// the contracts' resources are read, so no runtime module imports this one
+// (lint: mutation-writes-type-only) and the startup bundle never carries it.
+
+import type { revokeOtherSessions, updateUser } from "better-auth/api";
+import type { OrganizationCreator } from "better-auth/plugins";
+
+import type { SESSION_SIGN_IN_REVIEW_PATH } from "@stll/api-contract/session-sign-ins";
+
+import type {
+  REVOKE_SESSION_BY_ID_PATH,
+  SessionSignInsWriteRoute,
+} from "@/lib/account/session-sign-ins-client";
+import type { ResourceMutationName } from "@/lib/workspace-realtime";
+
+type AuthPluginEndpointWrite<
+  TEndpoint extends keyof ReturnType<OrganizationCreator>["endpoints"],
+> = {
+  type: "auth-plugin-endpoint";
+  plugin: "organization";
+  endpoint: TEndpoint;
+  method: ReturnType<OrganizationCreator>["endpoints"][TEndpoint]["options"]["method"];
+  route: ReturnType<OrganizationCreator>["endpoints"][TEndpoint]["path"];
+};
+
+type AuthCoreRevokeOtherSessionsWrite = {
+  type: "auth-core-endpoint";
+  endpoint: "revokeOtherSessions";
+  method: (typeof revokeOtherSessions)["options"]["method"];
+  route: (typeof revokeOtherSessions)["path"];
+};
+
+/** A write to one of the API's own account session endpoints
+ *  (`sessionSignInsClient`). */
+type SessionSignInsWrite<TRoute extends SessionSignInsWriteRoute> = {
+  type: "auth-plugin-endpoint";
+  plugin: "session-sign-ins";
+  method: "POST";
+  route: TRoute;
+};
+
+type AuthCoreUserUpdateWrite = {
+  type: "auth-core-endpoint";
+  endpoint: "updateUser";
+  method: ReturnType<typeof updateUser>["options"]["method"];
+  route: ReturnType<typeof updateUser>["path"];
+};
+
+/** A write to one of the API's own handlers. */
+type HandlerRouteWrite = {
+  type: "handler-route";
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  route: `/${string}`;
+};
+
+/** One route a mutation writes. */
+type ResourceMutationWrite =
+  | HandlerRouteWrite
+  | AuthPluginEndpointWrite<keyof ReturnType<OrganizationCreator>["endpoints"]>
+  | AuthCoreRevokeOtherSessionsWrite
+  | SessionSignInsWrite<SessionSignInsWriteRoute>
+  | AuthCoreUserUpdateWrite;
+
+/**
+ * Every contract's writes, and nothing else: a contract without its writes,
+ * or writes without a contract, does not compile.
+ */
+export const RESOURCE_MUTATION_WRITES = {
+  updateUser: [
+    {
+      type: "auth-core-endpoint",
+      endpoint: "updateUser",
+      method: "POST",
+      route: "/update-user",
+    } satisfies AuthCoreUserUpdateWrite,
+  ],
+  addWorkspaceMember: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/workspaces/:workspaceId/members",
+    },
+  ],
+  removeWorkspaceMember: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/workspaces/:workspaceId/members/:userId",
+    },
+  ],
+  createWorkspace: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/workspaces",
+    },
+  ],
+  deleteWorkspace: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/workspaces/:workspaceId",
+    },
+  ],
+  createContact: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/contacts",
+    },
+  ],
+  changeSellerLogo: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles/:sellerProfileId/logo/uploads",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/seller-profiles/:sellerProfileId/logo",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/seller-profiles/:sellerProfileId/logo",
+    },
+  ],
+  updateWorkspace: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId",
+    },
+  ],
+  changeChatThreadShares: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/shares",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/chat/threads/:threadId/shares/members/:userId",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/shares/members/:userId",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/chat/threads/:threadId/shares/matter",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/shares/matter",
+    },
+  ],
+  forkChatThread: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/fork",
+    },
+  ],
+  leaveChatThread: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/shares/me",
+    },
+  ],
+  changeChatLimitReminder: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/chat/threads/:threadId/limit-reminder",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/limit-reminder",
+    },
+  ],
+  createInvoice: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/client-invoices/:clientId",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/transition",
+    },
+  ],
+  createCreditNote: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId",
+    },
+  ],
+  createAdvanceInvoice: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/lines",
+    },
+  ],
+  deductInvoiceAdvances: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/invoices/:workspaceId/:invoiceId",
+    },
+  ],
+  transitionInvoice: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/transition",
+    },
+  ],
+  revokeInvoiceSend: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/sends/:sendId/revoke",
+    },
+  ],
+  openInvoiceLinkFile: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/public/invoice-links/download",
+    },
+  ],
+  updateTask: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/tasks/:workspaceId",
+    },
+  ],
+  moveEntity: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/entities/:workspaceId/move",
+    },
+  ],
+  importInfoSoudAgenda: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId/infosoud/import-agenda",
+    },
+  ],
+  renameEntity: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/entities/:workspaceId/rename",
+    },
+  ],
+  installCatalogueEntry: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/catalogue/install-skill",
+    },
+    { type: "handler-route", method: "POST", route: "/mcp/connectors" },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/mcp/native-tools/:slug",
+    },
+  ],
+  uninstallCatalogueEntry: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/mcp/connectors/:slug",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/mcp/native-tools/:slug",
+    },
+    { type: "handler-route", method: "DELETE", route: "/skills/:skillId" },
+  ],
+  updateMemberBillingAccess: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/members/:memberId/billing",
+    },
+  ],
+  createTeamBillingCode: [
+    { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
+  ],
+  updateTeamBillingCode: [
+    { type: "handler-route", method: "PATCH", route: "/firm-billing-codes" },
+  ],
+  deleteTeamBillingCode: [
+    { type: "handler-route", method: "DELETE", route: "/firm-billing-codes" },
+  ],
+  createRateCard: [
+    { type: "handler-route", method: "PUT", route: "/rate-cards" },
+  ],
+  updateRateCard: [
+    { type: "handler-route", method: "PATCH", route: "/rate-cards" },
+  ],
+  deleteRateCard: [
+    { type: "handler-route", method: "DELETE", route: "/rate-cards" },
+  ],
+  createRateCardEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rate-cards/:rateTableId/entries",
+    },
+  ],
+  deleteRateCardEntry: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rate-cards/:rateTableId/entries",
+    },
+  ],
+  updateDesktopAIActions: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/desktop-ai-actions",
+    },
+  ],
+  saveOrganizationSsoPolicy: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/sso/policy",
+    },
+  ],
+  registerOidcSsoProvider: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/providers",
+    },
+  ],
+  registerSamlSsoProvider: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/providers/saml",
+    },
+  ],
+  approveOrganizationSsoPendingMember: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/pending-members/:pendingId/approve",
+    },
+  ],
+  createOrganizationScimToken: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/scim-tokens",
+    },
+  ],
+  revokeOrganizationScimToken: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/sso/scim-tokens/:tokenId",
+    },
+  ],
+  rejectOrganizationSsoPendingMember: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/pending-members/:pendingId/reject",
+    },
+  ],
+  probeOidcSsoProvider: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/providers/test",
+    },
+  ],
+  importSamlSsoMetadata: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/saml/parse-metadata",
+    },
+  ],
+  removeOrganizationSsoProvider: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/sso/providers/:providerId",
+    },
+  ],
+  addOrganizationSsoDomain: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/domains",
+    },
+  ],
+  verifyOrganizationSsoDomain: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/sso/domains/:domainId/verify",
+    },
+  ],
+  removeOrganizationSsoDomain: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/sso/domains/:domainId",
+    },
+  ],
+  updateVerificationDecisionModel: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/verification-decision-model",
+    },
+  ],
+  saveSkillDraft: [
+    { type: "handler-route", method: "POST", route: "/skills/save-draft" },
+  ],
+  updateNativeTool: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/mcp/native-tools/:slug",
+    },
+  ],
+  addMcpServer: [
+    { type: "handler-route", method: "POST", route: "/mcp/connectors" },
+  ],
+  connectMcpServer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/mcp/connectors/:slug/connect",
+    },
+  ],
+  saveMcpToken: [
+    { type: "handler-route", method: "POST", route: "/mcp/connections" },
+  ],
+  removeBrowserSiteNote: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/browser-site-notes/:noteId",
+    },
+  ],
+  removeBrowserSiteNotesForSite: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/browser-site-notes/sites",
+    },
+  ],
+  approveLocalFolder: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/chat/local-runners/:desktopId/folders/:linkId/approval",
+    },
+  ],
+  revokeSession: [
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "session-sign-ins",
+      method: "POST",
+      route: "/revoke-session-by-id",
+    } satisfies SessionSignInsWrite<typeof REVOKE_SESSION_BY_ID_PATH>,
+  ],
+  revokeOtherSessions: [
+    {
+      type: "auth-core-endpoint",
+      endpoint: "revokeOtherSessions",
+      method: "POST",
+      route: "/revoke-other-sessions",
+    } satisfies AuthCoreRevokeOtherSessionsWrite,
+  ],
+  reviewSessionSignIn: [
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "session-sign-ins",
+      method: "POST",
+      route: "/session-sign-ins/review",
+    } satisfies SessionSignInsWrite<typeof SESSION_SIGN_IN_REVIEW_PATH>,
+  ],
+  deleteOrganization: [
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "organization",
+      endpoint: "deleteOrganization",
+      method: "POST",
+      route: "/organization/delete",
+    } satisfies AuthPluginEndpointWrite<"deleteOrganization">,
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "organization",
+      endpoint: "leaveOrganization",
+      method: "POST",
+      route: "/organization/leave",
+    } satisfies AuthPluginEndpointWrite<"leaveOrganization">,
+  ],
+  addDictationVocabulary: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/dictation-vocabulary",
+    },
+  ],
+  deleteDictationVocabulary: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/dictation-vocabulary",
+    },
+  ],
+  updateOrganization: [
+    {
+      type: "auth-plugin-endpoint",
+      plugin: "organization",
+      endpoint: "updateOrganization",
+      method: "POST",
+      route: "/organization/update",
+    } satisfies AuthPluginEndpointWrite<"updateOrganization">,
+  ],
+  recordClaimReview: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/claim-reviews",
+    },
+  ],
+  createTask: [
+    { type: "handler-route", method: "PUT", route: "/tasks/:workspaceId" },
+  ],
+  startRecordingTranscription: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId/recording-transcriptions/runs",
+    },
+  ],
+  createListItemSource: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/item-sources",
+    },
+  ],
+  recheckClaim: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/claim-rechecks",
+    },
+  ],
+  addClaimFact: [
+    { type: "handler-route", method: "PUT", route: "/tasks/:workspaceId" },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/item-sources",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/claim-reviews",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/claim-rechecks",
+    },
+  ],
+  acceptRoutineClaims: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/lists/:workspaceId/claim-reviews/bulk",
+    },
+  ],
+  createTimeEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/time-entries/:workspaceId",
+    },
+  ],
+  updateTimeEntry: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/time-entries/:workspaceId",
+    },
+  ],
+  deleteTimeEntry: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/time-entries/:workspaceId",
+    },
+  ],
+  decideTimeSuggestion: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/:workspaceId/suggestions/decisions",
+    },
+  ],
+  updateExpense: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/expenses/:workspaceId",
+    },
+  ],
+  deleteExpense: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/expenses/:workspaceId",
+    },
+  ],
+  updateProperty: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/properties/:workspaceId/property/:propertyId",
+    },
+  ],
+  deleteProperty: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/properties/:workspaceId/property/:propertyId",
+    },
+  ],
+} as const satisfies Record<
+  ResourceMutationName,
+  readonly [ResourceMutationWrite, ...ResourceMutationWrite[]]
+>;

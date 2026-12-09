@@ -10,6 +10,7 @@ import { BASELINE_PATHS } from "./baseline-paths";
 import {
   generateMutationQueryCensus,
   type MutationQueryCensus,
+  RESOURCE_MUTATION_WRITES,
   revisionTree,
   ROUTE_READER_HELPERS,
 } from "./mutation-query-census.ts";
@@ -691,6 +692,7 @@ const isPublicTokenContract = ({ writes }: MutationContract) =>
 const parseMutationContract = (
   module: ModuleIndex,
   property: ts.ObjectLiteralElementLike,
+  writesByKey: ReadonlyMap<string, ts.Expression>,
   names: ReadonlySet<string>,
 ): { key: string; contract: MutationContract } | undefined => {
   if (!ts.isPropertyAssignment(property)) {
@@ -702,7 +704,7 @@ const parseMutationContract = (
     return undefined;
   }
   const resourceExpression = objectProperty(value, "resources");
-  const writesExpression = objectProperty(value, "writes");
+  const writesExpression = writesByKey.get(key);
   if (!resourceExpression || !writesExpression) {
     return undefined;
   }
@@ -762,43 +764,61 @@ const parseMutationContract = (
   };
 };
 
+/** The object literal a module's top-level `const name = {...}` declares. */
+const declaredObject = (
+  module: ModuleIndex | undefined,
+  name: string,
+): ts.ObjectLiteralExpression | undefined => {
+  for (const statement of module?.source.statements ?? []) {
+    if (!ts.isVariableStatement(statement)) {
+      continue;
+    }
+    const binding = statement.declarationList.declarations.find(
+      (item) => ts.isIdentifier(item.name) && item.name.text === name,
+    );
+    const value = binding?.initializer && unwrap(binding.initializer);
+    if (value) {
+      return ts.isObjectLiteralExpression(value) ? value : undefined;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Each contract's resources, from `RESOURCE_MUTATION_CONTRACTS`, with the
+ * routes it writes, from `RESOURCE_MUTATION_WRITES` under the same key. Any
+ * contract that cannot be read, or a key one side lacks, reads as no
+ * contracts at all, so every contracted write is reported.
+ */
 const mutationContracts = (
   module: ModuleIndex | undefined,
+  writesModule: ModuleIndex | undefined,
   names: ReadonlySet<string>,
 ): Map<string, MutationContract> => {
-  if (!module) {
+  const contractsObject = declaredObject(module, "RESOURCE_MUTATION_CONTRACTS");
+  const writesObject = declaredObject(
+    writesModule,
+    RESOURCE_MUTATION_WRITES.name,
+  );
+  if (!module || !contractsObject || !writesObject) {
     return new Map();
   }
-  const declaration = module.source.statements.find(
-    (statement) =>
-      ts.isVariableStatement(statement) &&
-      statement.declarationList.declarations.some(
-        (item) =>
-          ts.isIdentifier(item.name) &&
-          item.name.text === "RESOURCE_MUTATION_CONTRACTS",
-      ),
-  );
-  if (!declaration || !ts.isVariableStatement(declaration)) {
-    return new Map();
+  const writesByKey = new Map<string, ts.Expression>();
+  for (const property of writesObject.properties) {
+    const key = ts.isPropertyAssignment(property)
+      ? propertyName(property.name)
+      : undefined;
+    if (!key || !ts.isPropertyAssignment(property) || writesByKey.has(key)) {
+      return new Map();
+    }
+    writesByKey.set(key, property.initializer);
   }
-  const binding = declaration.declarationList.declarations.find(
-    (item) =>
-      ts.isIdentifier(item.name) &&
-      item.name.text === "RESOURCE_MUTATION_CONTRACTS",
-  );
-  if (
-    !binding?.initializer ||
-    !ts.isObjectLiteralExpression(unwrap(binding.initializer))
-  ) {
+  if (writesByKey.size !== contractsObject.properties.length) {
     return new Map();
   }
   const result = new Map<string, MutationContract>();
-  const contractsObject = unwrap(binding.initializer);
-  if (!ts.isObjectLiteralExpression(contractsObject)) {
-    return new Map();
-  }
   for (const property of contractsObject.properties) {
-    const parsed = parseMutationContract(module, property, names);
+    const parsed = parseMutationContract(module, property, writesByKey, names);
     if (!parsed || result.has(parsed.key)) {
       return new Map();
     }
@@ -2882,7 +2902,11 @@ export const inspectMutationQueryInvalidation = (
     sources.find(({ file }) => file === API_CONTRACT_MODULE)?.text ??
       readFileSync(path.join(ROOT, API_CONTRACT_MODULE), "utf-8"),
   );
-  const contracts = mutationContracts(indexed.get(CONTRACT_MODULE), names);
+  const contracts = mutationContracts(
+    indexed.get(CONTRACT_MODULE),
+    indexed.get(RESOURCE_MUTATION_WRITES.file),
+    names,
+  );
   const calls = new Map<string, ts.CallExpression>();
   const find = (entry: {
     id: string;

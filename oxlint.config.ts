@@ -416,6 +416,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
     "no-eager-message-catalog/no-eager-message-catalog",
   ]),
+  fixtureRuleOverride("mutation-writes-type-only.fixture.ts", [
+    "mutation-writes-type-only/mutation-writes-type-only",
+  ]),
   fixtureRuleOverride("retention-source-independence.fixture.ts", [
     "retention-source-independence/retention-source-independence",
   ]),
@@ -2290,6 +2293,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
     "./.oxlint-plugins/no-eager-message-catalog.ts",
+    "./.oxlint-plugins/mutation-writes-type-only.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
     "./.oxlint-plugins/retention-oracle-owner.ts",
     "./.oxlint-plugins/settings-layout-primitives.ts",
@@ -2798,6 +2802,9 @@ const config = defineConfig({
       ],
       rules: {
         "no-eager-message-catalog/no-eager-message-catalog": "error",
+        // The routes each resource mutation writes stay out of the startup
+        // bundle; see the rule's row in .oxlint-plugins/restricted-import.ts.
+        "mutation-writes-type-only/mutation-writes-type-only": "error",
       },
     },
     // Settings and admin pages compose from @stll/ui/settings; see the rule's
