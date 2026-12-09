@@ -880,7 +880,10 @@
       "newLabel": "Izveidot vienumu",
       "searchPlaceholder": "Meklēt bibliotēkā",
       "usage": "Pēdējās 90 dienās {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}, {people, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
+      "usageAllTime": "kopā {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}",
+      "usageAllTimeLast": "kopā {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}, pēdējo reizi {date}",
       "usageNone": "Pēdējās 90 dienās nav izmantots",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Skatīt visus ({count})"
     },
     "mcp": {

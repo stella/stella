@@ -3274,6 +3274,28 @@ export const lockCaseLawReplayDailyBudget = async (
  * refusals in a window then cannot both find no recent entry and both log.
  * Other members and surfaces keep their own windows and never wait.
  */
+/**
+ * Account erasure takes the usage row of every library item the person used,
+ * in key order, before it counts and erases their uses in a later statement:
+ * the recount claims rows with SKIP LOCKED, so it counts none of the uses
+ * being erased, and a use recorded meanwhile waits.
+ */
+export const lockLibraryUsageItemsUsedBy = async (
+  tx: ExecuteTransaction,
+  userId: SafeId<"user">,
+): Promise<void> => {
+  await tx.execute(sql`
+    SELECT 1 FROM public.library_usage_items AS item
+    WHERE EXISTS (
+      SELECT 1 FROM public.library_usage_events AS used
+      WHERE used.user_id = ${userId}
+        AND used.organization_id = item.organization_id
+        AND used.item_kind = item.item_kind
+        AND used.item_id = item.item_id)
+    ORDER BY item.organization_id, item.item_kind, item.item_id
+    FOR UPDATE`);
+};
+
 export const lockTwoFactorRefusalAudit = async (
   tx: ExecuteTransaction,
   {

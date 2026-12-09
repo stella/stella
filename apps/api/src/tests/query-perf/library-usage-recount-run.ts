@@ -52,13 +52,21 @@ const insertEvents = async (db: GatedTestDb, rows: readonly EventRow[]) => {
   }
 };
 
-const eventOf = (index: number, key: string, occurredAt: Date): EventRow => ({
+/** A use; earlier recounts have counted it all time unless `counted` is
+ *  false, as for the use that made its item due. */
+const eventOf = (
+  index: number,
+  key: string,
+  occurredAt: Date,
+  counted = true,
+): EventRow => ({
   organizationId: ORGANIZATION_ID,
   itemKind: "template",
   itemId: templateId(index),
   operationKey: `entity:${key}`,
   userId: USER_ID,
   occurredAt,
+  allTimeCounted: counted,
 });
 
 /**
@@ -104,6 +112,7 @@ const seedUsage = async (db: GatedTestDb, history: number) => {
           index,
           `due-${String(index)}-${String(use)}`,
           new Date(NOW.getTime() - use * 7 * DAY_MS),
+          use !== 0,
         ),
       );
     }
