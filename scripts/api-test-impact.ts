@@ -991,6 +991,9 @@ export const selectApiTestImpact = ({
       }
     }
     if (
+      [...inputReaders].some(
+        (reader) => preloadClosure.has(reader) || runnerClosure.has(reader),
+      ) ||
       (graphFailurePolicy === "all" && graph.failed.size > 0) ||
       [...preloadClosure].some((file) => graph.failed.has(file)) ||
       [...runnerClosure].some((file) => graph.failed.has(file)) ||
@@ -1069,9 +1072,16 @@ export const selectApiTestImpact = ({
     const unreached = new Map(
       appInputChanges.map(({ file, app }) => [file, app] as const),
     );
+    // Neither can a declared reader no test imports.
+    const unreachedReaders = new Set(inputReaders);
     const files = tests
       .filter((test) => {
         const closure = graph.closure(test);
+        for (const reader of unreachedReaders) {
+          if (closure.has(reader)) {
+            unreachedReaders.delete(reader);
+          }
+        }
         if (unreached.size > 0) {
           const read = new Set(
             [...new Set(unreached.values())].filter((app) =>
@@ -1094,6 +1104,9 @@ export const selectApiTestImpact = ({
           [...closure].some(
             (file) => changedSet.has(file) || inputReaders.has(file),
           ) ||
+          // A module that failed analysis may hide an import of the reader.
+          (inputReaders.size > 0 &&
+            [...closure].some((file) => graph.failed.has(file))) ||
           (touchesApiOrPackages &&
             [...closure].some(
               (file) =>
@@ -1105,7 +1118,7 @@ export const selectApiTestImpact = ({
         );
       })
       .map((file) => file.slice("apps/api/".length));
-    if (unreached.size > 0) {
+    if (unreached.size > 0 || unreachedReaders.size > 0) {
       return allApiTests();
     }
     if (files.length === 0) {

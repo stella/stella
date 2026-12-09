@@ -1029,7 +1029,8 @@ const outsideReads = ({
   return [
     ...new Map(
       reads.map((read) => [
-        `${read.testFile}:${read.line}:${read.target}`,
+        // A transitive read never replaces the test's own read of a path.
+        `${read.testFile}:${read.line}:${read.target}:${read.transitive === true ? "transitive" : "direct"}`,
         read,
       ]),
     ).values(),

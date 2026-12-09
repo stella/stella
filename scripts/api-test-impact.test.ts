@@ -1187,6 +1187,13 @@ test("a declared input with a known reader selects only the tests that import it
       files: ["src/rollout-reader.test.ts"],
       shards: 1,
     });
+    // A reader no test imports cannot be attributed, so it widens.
+    write("apps/api/src/rollout-reader.test.ts", "export const none = 0;");
+    expect(selectApiTestImpact({ root, changed: [rollout] }).mode).toBe("all");
+    write(
+      "apps/api/src/rollout-reader.test.ts",
+      `import "../../../${reader}";`,
+    );
     // A file under the input that also matches an input without a reader
     // still widens.
     write(
@@ -1207,35 +1214,45 @@ test("a declared input with a known reader selects only the tests that import it
   });
 });
 
-// timeout: reads every API and package source once.
-test("every declared input reader is a declared input that only its reader names", () => {
+// timeout: builds the import graph of every API test once.
+test("every declared input reader is an API test input no other module of an API test names", () => {
   const repositoryRoot = path.resolve(import.meta.dir, "..");
-  const turbo = readFileSync(path.join(repositoryRoot, "turbo.json"), "utf-8");
-  const sources = [
-    ...new Bun.Glob("apps/api/**/*.{ts,tsx}").scanSync({
-      cwd: repositoryRoot,
-      onlyFiles: true,
+  const turbo = v.parse(
+    v.object({
+      tasks: v.object({
+        "@stll/api#test": v.object({ inputs: v.array(v.string()) }),
+      }),
     }),
-    ...new Bun.Glob("packages/*/src/**/*.{ts,tsx}").scanSync({
-      cwd: repositoryRoot,
-      onlyFiles: true,
-    }),
-  ].filter((file) => !file.includes("/node_modules/"));
-  // Fail closed: an empty scan proves nothing.
-  expect(sources.length).toBeGreaterThan(1000);
+    Bun.JSONC.parse(
+      readFileSync(path.join(repositoryRoot, "turbo.json"), "utf-8"),
+    ),
+  );
+  const graph = buildImportGraph(repositoryRoot, [
+    ...listApiTestPaths(path.join(repositoryRoot, "apps/api")).map(
+      (file) => `apps/api/${file}`,
+    ),
+    "apps/api/src/tests/setup-env.ts",
+  ]);
+  // Every module the walk from the API tests visits, each analyzed once.
+  const modules = new Set(graph.reaches.keys());
+  // Fail closed: a graph that reaches nothing proves nothing.
+  expect(modules.size).toBeGreaterThan(1000);
   for (const { input, reader } of API_INPUT_READERS) {
-    expect(turbo, input).toContain(`"$TURBO_ROOT$/${input}"`);
-    // The folder the input covers, as a source would name it to read it.
-    const folder = `${path.posix.basename(path.posix.dirname(input))}/`;
+    expect(turbo.tasks["@stll/api#test"].inputs, input).toContain(
+      `$TURBO_ROOT$/${input}`,
+    );
+    expect(modules.has(reader), reader).toBe(true);
+    // The folder the input covers, named in a string as a reader would.
+    const folder = path.posix.basename(path.posix.dirname(input));
+    const named = new RegExp(`["'\`][^"'\`\\n]*${folder}(?![\\w.-])`, "u");
     expect(
-      sources.filter(
+      [...modules].filter(
         (file) =>
           file !== reader &&
-          readFileSync(path.join(repositoryRoot, file), "utf-8").includes(
-            folder,
-          ),
+          /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file) &&
+          named.test(readFileSync(path.join(repositoryRoot, file), "utf-8")),
       ),
       input,
     ).toEqual([]);
   }
-}, 60_000);
+}, 120_000);
