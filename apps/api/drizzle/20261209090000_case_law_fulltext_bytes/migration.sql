@@ -63,9 +63,13 @@ EXECUTE FUNCTION derive_case_law_fulltext_bytes();--> statement-breakpoint
 --   settle that trims, a trim or repack) leaves it alone. The old size falls
 --   back to the inline text's for a row written before the size column, so
 --   its first later write is not taken for a change.
--- - Sections and AST by their stored size (`pg_column_size` reads the value's
---   header, never the value), except where they are cleared by a storage
---   move under the same hash or by the settle that records a first hash.
+-- - Sections and AST by value, read only when their stored sizes differ
+--   (`pg_column_size` reads the header). A column the write leaves alone
+--   keeps its size and is never read; a clear compares with NULL and reads
+--   nothing; only a write that sends a new value, which its writer already
+--   compared in full, reads the old one. An equal value rewritten
+--   uncompressed is not a change. Kept or cleared under the same hash, or
+--   at the settle that records a first hash, they are a storage move.
 -- - The content hash, which digests the content: a change or a clear is a
 --   content change. A first hash is one only on a row that held no full
 --   text, where a document arrived straight into object storage; on a row
@@ -74,6 +78,10 @@ CREATE OR REPLACE FUNCTION stamp_case_law_content_change()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $function$
+DECLARE
+  sections_changed boolean;
+  document_ast_changed boolean;
+  payload_kept_or_cleared boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.content_changed_at := CASE
@@ -82,7 +90,23 @@ BEGIN
       THEN NEW.created_at
       ELSE clock_timestamp()
     END;
-  ELSIF ROW(
+    RETURN NEW;
+  END IF;
+  -- CASE fixes the order: the value is read only when the sizes differ.
+  sections_changed := CASE
+    WHEN pg_column_size(NEW.sections) IS NOT DISTINCT FROM pg_column_size(OLD.sections)
+    THEN false
+    ELSE NEW.sections IS DISTINCT FROM OLD.sections
+  END;
+  document_ast_changed := CASE
+    WHEN pg_column_size(NEW.document_ast) IS NOT DISTINCT FROM pg_column_size(OLD.document_ast)
+    THEN false
+    ELSE NEW.document_ast IS DISTINCT FROM OLD.document_ast
+  END;
+  payload_kept_or_cleared :=
+    (NEW.sections IS NULL OR NOT sections_changed)
+    AND (NEW.document_ast IS NULL OR NOT document_ast_changed);
+  IF ROW(
       NEW.source_id,
       NEW.redacted_at,
       NEW.country,
@@ -119,17 +143,16 @@ BEGIN
       AND NEW.content_hash IS NOT NULL
     )
     OR (
-      ROW(pg_column_size(NEW.sections), pg_column_size(NEW.document_ast))
-        IS DISTINCT FROM
-        ROW(pg_column_size(OLD.sections), pg_column_size(OLD.document_ast))
-      AND NOT (OLD.content_hash IS NULL AND NEW.content_hash IS NOT NULL)
+      (sections_changed OR document_ast_changed)
+      AND NOT (
+        OLD.content_hash IS NULL
+        AND NEW.content_hash IS NOT NULL
+        AND payload_kept_or_cleared
+      )
       AND NOT case_law_payload_storage_move(
         OLD.content_hash,
         NEW.content_hash,
-        (NEW.sections IS NULL
-          OR pg_column_size(NEW.sections) IS NOT DISTINCT FROM pg_column_size(OLD.sections))
-        AND (NEW.document_ast IS NULL
-          OR pg_column_size(NEW.document_ast) IS NOT DISTINCT FROM pg_column_size(OLD.document_ast))
+        payload_kept_or_cleared
       )
     )
   THEN

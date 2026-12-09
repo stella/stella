@@ -27,9 +27,12 @@ export const CONTENT_COMPARISON = {
    */
   textSize: "textSize",
   /**
-   * The value's stored size, read from its header (`pg_column_size`), so no
-   * update detoasts it. Clearing it under the same content hash, or at the
-   * settle that records a first hash, is a storage move and not a change.
+   * The value, read only when its stored size (`pg_column_size`, read from
+   * the header) differs, so a write that leaves the column alone never
+   * detoasts it and an equal value rewritten uncompressed is not a change.
+   * Kept or cleared under the same content hash, or at the settle that
+   * records a first hash, it is a storage move and not a change. A consumer
+   * reads the stored size: it may move on an equal rewrite, never the reverse.
    */
   storedSize: "storedSize",
   /**

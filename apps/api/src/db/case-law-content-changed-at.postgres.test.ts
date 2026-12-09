@@ -518,8 +518,9 @@ const planPayloadStep = (
           await update(
             tx,
             id,
-            // A title no earlier pass had the length of: a new stored size.
-            sql`sections = ${JSON.stringify([{ title: "s".repeat(pass) }])}::text::jsonb`,
+            // A title no other write has the length of (the fixture's is 5
+            // characters, a new payload's 60 and up): a new stored size.
+            sql`sections = ${JSON.stringify([{ title: "s".repeat(20 + pass) }])}::text::jsonb`,
           );
         },
         stamps: true,
@@ -535,7 +536,7 @@ const planPayloadStep = (
             tx,
             id,
             sql`fulltext = ${text},
-              sections = ${JSON.stringify([{ title: `pass ${String(pass)}` }])}::text::jsonb,
+              sections = ${JSON.stringify([{ title: "p".repeat(60 + pass) }])}::text::jsonb,
               document_ast = ${JSON.stringify({ type: "doc", content: [], pass })}::text::jsonb`,
           );
         },
