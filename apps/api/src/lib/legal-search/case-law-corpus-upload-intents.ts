@@ -441,18 +441,24 @@ export const reserveCaseLawCorpusUploadIntents = async ({
  * reservation for: the caller writes it the way it would have without this
  * stage.
  */
+export type StagedCorpusReservations =
+  | { type: "none" }
+  | {
+      type: "reserved";
+      intents: Map<
+        SafeId<"caseLawDecision">,
+        SafeId<"caseLawCorpusUploadIntent">
+      >;
+      /** Every one of them lapses then; the transfer ends before (`CORPUS_UPLOAD_TRANSFER_MARGIN_MS`). */
+      leaseExpiresAt: Date;
+    };
+
 export const reserveNewCaseLawCorpusUploadIntents = async ({
   reservations,
   scopedDb,
-}: ReserveCaseLawCorpusUploadIntentsOptions): Promise<
-  Map<SafeId<"caseLawDecision">, SafeId<"caseLawCorpusUploadIntent">>
-> => {
-  const reserved = new Map<
-    SafeId<"caseLawDecision">,
-    SafeId<"caseLawCorpusUploadIntent">
-  >();
+}: ReserveCaseLawCorpusUploadIntentsOptions): Promise<StagedCorpusReservations> => {
   if (reservations.length === 0) {
-    return reserved;
+    return { type: "none" };
   }
   const byDecision = new Map(
     reservations.map((reservation) => [reservation.decisionId, reservation]),
@@ -491,7 +497,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
       );
       const fresh = decisionIds.filter((decisionId) => !stored.has(decisionId));
       if (fresh.length === 0) {
-        return reserved;
+        return { type: "none" } as const;
       }
       const leaseExpiresAt = leaseExpiry();
       // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
@@ -511,10 +517,15 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
           id: caseLawCorpusUploadIntents.id,
           decisionId: caseLawCorpusUploadIntents.decisionId,
         });
-      for (const { id, decisionId } of inserted) {
-        reserved.set(decisionId, id);
-      }
-      return reserved;
+      return inserted.length === 0
+        ? ({ type: "none" } as const)
+        : ({
+            type: "reserved",
+            intents: new Map(
+              inserted.map(({ id, decisionId }) => [decisionId, id] as const),
+            ),
+            leaseExpiresAt,
+          } as const);
     },
   );
 };

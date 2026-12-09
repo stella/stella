@@ -389,24 +389,30 @@ const stagePack = async ({
     })),
     scopedDb,
   });
-  // Every decision already had a row: nothing to stage, and nothing failed.
-  if (reserved.size === 0) {
+  // Every decision already had a row, or another writer's reservation:
+  // nothing to stage, and nothing failed.
+  if (reserved.type === "none") {
     return Result.ok(landed);
   }
+  const transferSignal = leaseTransferSignal({
+    leases: [reserved.leaseExpiresAt],
+    signal,
+    nowMs: Temporal.Now.instant().epochMilliseconds,
+  });
   const transferred = await transferReserved(putPacks, {
     packs: packed.value.packs,
     ...(s3Policy === undefined ? {} : { s3Policy }),
-    ...(signal === undefined ? {} : { signal }),
+    ...(transferSignal === undefined ? {} : { signal: transferSignal }),
   });
   if (Result.isError(transferred)) {
     await enqueueCaseLawCorpusUploadIntentCleanups({
-      intentIds: [...reserved.values()],
+      intentIds: [...reserved.intents.values()],
       scopedDb,
     });
     return Result.err(transferred.error);
   }
   for (const { decisionId, written, fulltextBytes } of addressed) {
-    const intentId = reserved.get(decisionId);
+    const intentId = reserved.intents.get(decisionId);
     if (intentId !== undefined) {
       landed.set(
         decisionId,
@@ -446,17 +452,36 @@ export const reservedTransferSignal = ({
   reserved: CaseLawCorpusUploadReservations;
   signal: AbortSignal | undefined;
   nowMs: number;
+}): AbortSignal | undefined =>
+  leaseTransferSignal({
+    leases: [...reserved.values()].flatMap((reservation) =>
+      reservation.type === "reserved" ? [reservation.leaseExpiresAt] : [],
+    ),
+    signal,
+    nowMs,
+  });
+
+/**
+ * The caller's signal, ending as well `CORPUS_UPLOAD_TRANSFER_MARGIN_MS`
+ * before the earliest of these leases: a transfer is over before cleanup
+ * may take its reservations. At once when that time has passed.
+ */
+const leaseTransferSignal = ({
+  leases,
+  signal,
+  nowMs,
+}: {
+  leases: readonly Date[];
+  signal: AbortSignal | undefined;
+  nowMs: number;
 }): AbortSignal | undefined => {
-  const leases = [...reserved.values()].flatMap((reservation) =>
-    reservation.type === "reserved"
-      ? [reservation.leaseExpiresAt.getTime()]
-      : [],
-  );
   if (leases.length === 0) {
     return signal;
   }
   const remainingMs =
-    Math.min(...leases) - CORPUS_UPLOAD_TRANSFER_MARGIN_MS - nowMs;
+    Math.min(...leases.map((lease) => lease.getTime())) -
+    CORPUS_UPLOAD_TRANSFER_MARGIN_MS -
+    nowMs;
   const deadline =
     remainingMs > 0
       ? AbortSignal.timeout(remainingMs)

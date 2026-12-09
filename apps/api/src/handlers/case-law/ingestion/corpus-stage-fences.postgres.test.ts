@@ -616,7 +616,7 @@ if (!databaseUrl || !enabled) {
                     run: async (tx) => {
                       await cancelCaseLawCorpusUploadIntents({
                         tx,
-                        decisionId,
+                        decisionIds: [decisionId],
                       });
                     },
                   },
@@ -664,8 +664,9 @@ if (!databaseUrl || !enabled) {
                   async (tx) => await reserveFor(tx, decisionId, written),
                 );
                 intentId =
-                  reserved.get(decisionId) ??
-                  panic("The stage reserved nothing");
+                  (reserved.type === "reserved"
+                    ? reserved.intents.get(decisionId)
+                    : undefined) ?? panic("The stage reserved nothing");
                 await run.observe(async (tx) => {
                   await tx
                     .insert(caseLawDecisions)
