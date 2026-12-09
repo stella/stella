@@ -1073,3 +1073,62 @@ test("an interpolated selected column is not itself a subquery operand", () => {
     ),
   ).toEqual([]);
 });
+
+test.each([
+  [
+    "jsonb_set of an interpolated column",
+    "sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), '{k}', ${value})`",
+  ],
+  ["a removed key", "sql`${caseLawDecisions.metadata} - ${KEY}::text`"],
+  ["a removed literal key", "sql`${caseLawCitations.metadata} - 'k'::text`"],
+  ["a removed path", "sql`${caseLawDecisions.metadata} #- '{a,b}'`"],
+  [
+    "a jsonb concatenation",
+    "sql`${caseLawDecisions.metadata} || jsonb_build_object('k', ${value})`",
+  ],
+  [
+    "a bare column of the UPDATE target",
+    "sql`UPDATE case_law_decisions AS d SET metadata = jsonb_set(COALESCE(d.metadata, '{}'::jsonb), '{court}', to_jsonb(${court}::text)) WHERE d.id = ${id}`",
+  ],
+])("flags %s rebuilt from itself on a high-volume table", (_, source) => {
+  expect(kinds(source)).toEqual(["json-self-rewrite"]);
+});
+
+test.each([
+  [
+    "a CASE that keeps the stored value",
+    "sql`CASE WHEN ${caseLawDecisions.metadata} -> ${KEY}::text IS NOT DISTINCT FROM ${value} THEN ${caseLawDecisions.metadata} ELSE jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), '{k}', ${value}) END`",
+  ],
+  [
+    "an UPDATE whose WHERE requires a change",
+    "sql`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id} AND metadata -> 'k' IS DISTINCT FROM ${value}`",
+  ],
+  [
+    "a table outside the high-volume list",
+    "sql`jsonb_set(coalesce(${workspaces.settings}, '{}'::jsonb), '{k}', ${value})`",
+  ],
+  [
+    "a timestamp minus an interval",
+    "sql`${caseLawDecisions.updatedAt} - interval '1 day'`",
+  ],
+  [
+    "a text concatenation",
+    "sql`${caseLawDecisions.caseNumber} || ' ' || ${suffix}`",
+  ],
+  [
+    "a new value that only reads the column",
+    "sql`jsonb_build_object('k', ${caseLawDecisions.metadata} -> 'k')`",
+  ],
+])("does not flag %s", (_, source) => {
+  expect(kinds(source)).not.toContain("json-self-rewrite");
+});
+
+test("a json self-rewrite takes a changes reason", () => {
+  const source = [
+    "// sql-perf-allow: changes every row: the WHERE requires the key it removes.",
+    "sql`${caseLawDecisions.metadata} - ${KEY}::text`;",
+  ].join("\n");
+  const result = analyzeSqlPerf(source, "apps/api/src/handlers/example.ts");
+  expect(result.hits).toEqual([]);
+  expect(result.commentErrors).toEqual([]);
+});

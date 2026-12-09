@@ -304,6 +304,7 @@ export const decideCourtIdentityRepair = (
  * projection's staleness test reads it; the corpus index is reconciled by the
  * caller inside the same transaction.
  */
+// sql-perf-allow: changes court on every row it writes (d.court = from), so the update is never heap-only anyway.
 export const renameCourtStatement = ({
   courtId,
   from,

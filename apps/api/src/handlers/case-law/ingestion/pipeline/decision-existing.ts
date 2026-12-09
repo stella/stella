@@ -225,6 +225,7 @@ const unchangedReadOutcomeMetadata = (
     return recordReadOutcome(unreadOutcome);
   }
   if (existing.metadata?.[READ_OUTCOME_METADATA_KEY] !== undefined) {
+    // sql-perf-allow: changes always: the stored row holds the key, since the watermark update requires its metadata to equal `existing`'s.
     return sql`${caseLawDecisions.metadata} - ${READ_OUTCOME_METADATA_KEY}::text`;
   }
   return undefined;

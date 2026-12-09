@@ -77,7 +77,8 @@ export type SqlPerfHit = {
     | "group-by-expression"
     | "or-subquery"
     | "optional-keyset"
-    | "per-source-full-count";
+    | "per-source-full-count"
+    | "json-self-rewrite";
   line: number;
   column: number;
   /**
@@ -101,8 +102,10 @@ const GROUP_NON_COLUMNS =
 const SQL_STRING = /'(?:''|[^'])*'/gu;
 const SQL_PREDICATE_TOKEN = /__SQL_EXPR_\d+__|[a-z_][\w."]*|[(),=]/giu;
 const S3_KEY = /(?:\b[a-z][\w]*_s3_key\b|\b[a-z][\w]*S3Key\b)/iu;
+// `changes <when>` answers a json-self-rewrite: when the rebuilt value is
+// always a real change.
 const REASON =
-  /^(?:small table\s+[a-z][\w.]*\b|index\s+[a-z][\w.]*\b|bounded by\s+\S[\s\S]*)/iu;
+  /^(?:small table\s+[a-z][\w.]*\b|index\s+[a-z][\w.]*\b|bounded by\s+\S[\s\S]*|changes\s+\S[\s\S]*)/iu;
 // The reason is trimmed where it is read.
 const COMMENT = /\/\/\s*sql-perf-allow:(.*)$/iu;
 const COMMENT_START = /\/\/\s*sql-perf-allow\b/iu;
@@ -1474,7 +1477,7 @@ export const analyzeMigrationSqlPerf = (source: string) => {
         {
           line: comment.line,
           message:
-            "sql-perf-allow requires small table <name>, index <name>, or bounded by <description>.",
+            "sql-perf-allow requires small table <name>, index <name>, bounded by <description>, or changes <when>.",
         },
       ];
     }
@@ -1546,6 +1549,65 @@ const expandedSql = ({
       : marker;
   });
 
+const HIGH_VOLUME = new Set<string>(HIGH_VOLUME_TABLES);
+const CHANGE_GUARD = /\bIS\s+(?:NOT\s+)?DISTINCT\s+FROM\b/iu;
+const JSON_SET_OF = String.raw`\bjsonb_(?:set|set_lax|insert)\s*\(\s*(?:coalesce\s*\(\s*)?`;
+// String literals are blanked before matching, so a removed key's literal
+// may be only spaces before its `::text` cast.
+const JSON_EDIT_OF = String.raw`\s*(?:#-|\|\|[^,;]*?\bjsonb|-\s*(?:__SQL_EXPR_\d+__)?\s*::\s*text\b)`;
+const escapeRegExp = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
+
+/**
+ * Where a template rebuilds a jsonb column of a high-volume table from its
+ * own value (`jsonb_set(col …)`, `col || …jsonb`, `col - 'key'::text`,
+ * `col #- …`) with no `IS [NOT] DISTINCT FROM` guard. Postgres compares the
+ * stored bytes to decide whether an update may stay heap-only (HOT); a
+ * rebuilt copy of a TOASTed value differs from them even when its content
+ * does not, so every index reading the column is rewritten. The column is an
+ * interpolated `table.column` of a high-volume table, or a bare column of the
+ * template's own `UPDATE` target.
+ */
+const jsonSelfRewriteOffsets = (
+  sql: string,
+  expressions: readonly Expression[],
+): number[] => {
+  if (CHANGE_GUARD.test(sql)) {
+    return [];
+  }
+  const columns = expressions.flatMap((expression, index) => {
+    if (!isMember(expression) || expression.object.type !== "Identifier") {
+      return [];
+    }
+    return HIGH_VOLUME.has(sqlTableName(expression.object.name))
+      ? [`__SQL_EXPR_${String(index)}__`]
+      : [];
+  });
+  const target = /\bUPDATE\s+(?:ONLY\s+)?(?:public\.)?"?([a-z_]\w*)"?/iu.exec(
+    sql,
+  )?.[1];
+  if (target !== undefined && HIGH_VOLUME.has(target.toLowerCase())) {
+    for (const match of sql.matchAll(/\b([a-z_]\w*)"?\s*=/giu)) {
+      const column = match[1];
+      if (column !== undefined) {
+        columns.push(String.raw`(?:[a-z_]\w*\.)?"?${escapeRegExp(column)}"?`);
+      }
+    }
+  }
+  const found = new Set<number>();
+  for (const column of columns) {
+    for (const pattern of [
+      new RegExp(`${JSON_SET_OF}${column}(?![\\w"])`, "giu"),
+      new RegExp(`(?<![\\w."])${column}(?![\\w"])${JSON_EDIT_OF}`, "giu"),
+    ]) {
+      for (const match of sql.matchAll(pattern)) {
+        found.add(match.index);
+      }
+    }
+  }
+  return [...found].toSorted((left, right) => left - right);
+};
+
 export const analyzeSqlPerf = (source: string, filename: string) => {
   const file = parseFile(filename, source);
   const bindings = constBindings(file);
@@ -1581,6 +1643,12 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
     }
     for (const index of optionalKeysetOffsets(sql, expressions, file)) {
       add("optional-keyset", offsets[index] ?? node.start, node);
+    }
+    for (const index of jsonSelfRewriteOffsets(
+      sqlWithoutLiterals(sql),
+      expressions,
+    )) {
+      add("json-self-rewrite", offsets[index] ?? node.start, node);
     }
     for (const index of sqlOrSubqueryOffsets(
       sqlWithoutLiterals(sql),
@@ -1724,7 +1792,7 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
         {
           line: comment.line,
           message:
-            "sql-perf-allow requires small table <name>, index <name>, or bounded by <description>.",
+            "sql-perf-allow requires small table <name>, index <name>, bounded by <description>, or changes <when>.",
         },
       ];
     }
