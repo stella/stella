@@ -43,6 +43,7 @@ export const FAILURE_TAGS = [
   "BetterAuthMicrosoftIdentityMapError",
   "BetterAuthMicrosoftIdentityMapInfrastructureError",
   "BetterAuthOAuthPolicyCensusError",
+  "BetterAuthOAuthPolicySeedError",
   "BetterAuthSignInReplayError",
   "BilingualAIContractError",
   "BilingualFormattingError",

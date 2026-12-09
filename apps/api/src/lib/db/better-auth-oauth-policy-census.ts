@@ -220,26 +220,20 @@ const initializePristineBetterAuthOAuthPolicy = async (
   return true;
 };
 
-/**
- * New installations have no pre-migration baseline from which to run the
- * deployment backfill. Initialize only an entirely empty auth database, under
- * locks that make the decision atomic. Existing or partial databases remain
- * read-only and fail the same census instead of being repaired at startup.
- */
-export const ensureBetterAuthOAuthPolicy = async (
+const ensurePolicy = async (
   database: BetterAuthOAuthPolicyTransactionalDatabase,
   expectedResources: readonly BetterAuthOAuthResourcePolicy[],
-): Promise<void> => {
+): Promise<Result<void, unknown>> => {
   const initialCensus = await Result.tryPromise({
     try: async () =>
       await assertBetterAuthOAuthPolicyCensus(database, expectedResources),
     catch: (cause) => cause,
   });
   if (Result.isOk(initialCensus)) {
-    return;
+    return Result.ok();
   }
   if (!(initialCensus.error instanceof BetterAuthOAuthPolicyCensusError)) {
-    throw initialCensus.error;
+    return Result.err(initialCensus.error);
   }
 
   const progress = { seeded: false, checked: false };
@@ -256,17 +250,36 @@ export const ensureBetterAuthOAuthPolicy = async (
     catch: (cause) => cause,
   });
   if (Result.isOk(seeding)) {
-    return;
+    return Result.ok();
   }
   // The census on a database the transaction left alone is the same census
   // read as before it, so its failure, a timeout included, goes to the
   // caller as it is. Anything else rolled back the seed or the locked check
   // for one.
   if (progress.checked && !progress.seeded) {
-    throw seeding.error;
+    return Result.err(seeding.error);
   }
-  throw new BetterAuthOAuthPolicySeedError({
-    message: "Better Auth OAuth policy seed rolled back",
-    cause: seeding.error,
-  });
+  return Result.err(
+    new BetterAuthOAuthPolicySeedError({
+      message: "Better Auth OAuth policy seed rolled back",
+      cause: seeding.error,
+    }),
+  );
+};
+
+/**
+ * New installations have no pre-migration baseline from which to run the
+ * deployment backfill. Initialize only an entirely empty auth database, under
+ * locks that make the decision atomic. Existing or partial databases remain
+ * read-only and fail the same census instead of being repaired at startup.
+ */
+export const ensureBetterAuthOAuthPolicy = async (
+  database: BetterAuthOAuthPolicyTransactionalDatabase,
+  expectedResources: readonly BetterAuthOAuthResourcePolicy[],
+): Promise<void> => {
+  const ensured = await ensurePolicy(database, expectedResources);
+  if (Result.isOk(ensured)) {
+    return;
+  }
+  throw ensured.error;
 };

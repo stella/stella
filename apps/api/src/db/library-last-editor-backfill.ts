@@ -161,8 +161,7 @@ const createLibraryLastEditorBackfill = (
       // the column itself, so an index on `updated_at` can seek it.
       watermark: {
         changedSince: (at) =>
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- `at` is a timestamptz literal printed by the database to its microseconds, compared in the database; no JS Date is involved.
-          `${table}.updated_at >= ${at} - ${AUDIT_WINDOW}`,
+          `${table}.updated_at >= ${at}::timestamptz - ${AUDIT_WINDOW}`,
       },
       batch: async ({ tx, size, cursor, owed }) => {
         const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;

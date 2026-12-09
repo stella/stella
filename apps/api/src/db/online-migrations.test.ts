@@ -288,7 +288,7 @@ const completionOf = async (
   try {
     return await repair.readCompletion(connection);
   } finally {
-    await connection.release();
+    connection.release();
   }
 };
 

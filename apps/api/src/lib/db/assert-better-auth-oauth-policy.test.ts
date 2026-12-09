@@ -51,24 +51,20 @@ afterEach(() => {
 describe("the boot census of the OAuth policy", () => {
   test("boots and reports when the census runs out of its statement budget", async () => {
     logs = installRecordingLogger();
-    expect(
-      await assertConfiguredBetterAuthOAuthPolicy(failing(STATEMENT_TIMEOUT())),
-    ).toBeUndefined();
+    await assertConfiguredBetterAuthOAuthPolicy(failing(STATEMENT_TIMEOUT()));
     expect(events()).toEqual(["startup.oauth_policy_census_timed_out"]);
   });
 
   test("boots and reports a policy the census finds wrong", async () => {
     logs = installRecordingLogger();
-    expect(
-      await assertConfiguredBetterAuthOAuthPolicy(
-        failing(
-          new BetterAuthOAuthPolicyCensusError({
-            failedChecks: [],
-            message: "fixture policy gap",
-          }),
-        ),
+    await assertConfiguredBetterAuthOAuthPolicy(
+      failing(
+        new BetterAuthOAuthPolicyCensusError({
+          failedChecks: [],
+          message: "fixture policy gap",
+        }),
       ),
-    ).toBeUndefined();
+    );
     expect(events()).toEqual(["startup.oauth_policy_census_failed"]);
   });
 
@@ -125,6 +121,7 @@ describe("the seed transaction of a pristine auth database", () => {
     };
     return {
       execute,
+      remaining: () => answers.length,
       transaction: async <T>(
         callback: (transaction: { execute: typeof execute }) => Promise<T>,
       ) => await callback({ execute }),
@@ -167,19 +164,20 @@ describe("the seed transaction of a pristine auth database", () => {
       ),
     );
     expect(failure).toBe(timeout);
-    expect(
-      await assertConfiguredBetterAuthOAuthPolicy(failing(failure)),
-    ).toBeUndefined();
+    await assertConfiguredBetterAuthOAuthPolicy(failing(failure));
     expect(events()).toEqual(["startup.oauth_policy_census_timed_out"]);
   });
 
   test("seeds a pristine database", async () => {
-    expect(
-      await ensureBetterAuthOAuthPolicy(
-        scripted(CENSUS_FAILS, LOCKED, PRISTINE, SEEDED, CENSUS_PASSES),
-        RESOURCES,
-      ),
-    ).toBeUndefined();
+    const script = scripted(
+      CENSUS_FAILS,
+      LOCKED,
+      PRISTINE,
+      SEEDED,
+      CENSUS_PASSES,
+    );
+    await ensureBetterAuthOAuthPolicy(script, RESOURCES);
+    expect(script.remaining()).toBe(0);
   });
 
   test.each([
