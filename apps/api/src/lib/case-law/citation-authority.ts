@@ -56,7 +56,10 @@ import type {
   HealthConfig,
   Verdict,
 } from "@stll/db-load-gate/health";
+import { Temporal } from "@stll/time";
 
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitationAuthoritySweep } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CITATION_AUTHORITY_SWEEP_SCOPE } from "@/api/lib/case-law/citation-authority-sweep-scope";
@@ -75,7 +78,9 @@ import { loadLocalCourtWeights } from "@/api/lib/case-law/local-case-law-config"
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { setCorpusBackfillStatementTimeout } from "@/api/lib/legal-search/backfill-statement-timeout";
+import { logger } from "@/api/lib/observability/logger";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
 
 type CitationAuthorityTx = {
@@ -618,6 +623,38 @@ export const createCitationAuthoritySweep = ({
       sleepMs: decision.sleepMs,
     };
   };
+};
+
+type CitationAuthoritySweepRuntimeOptions = Pick<
+  CitationAuthoritySweepOptions,
+  "initialSize" | "intervalMs"
+>;
+
+/**
+ * The sweep on the ingestion role, admitted batch by batch by the shared
+ * load governor with the deferrable floors the scheduler backfills use.
+ */
+export const createCitationAuthoritySweepRuntime = (
+  db: IngestionScopedDb,
+  { initialSize, intervalMs }: CitationAuthoritySweepRuntimeOptions,
+) => {
+  const config = schedulerBackfillConfig();
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const readVerdict = createDatabaseLoadVerdictReader({
+    db: { transaction: db },
+    tableName: "case_law_decisions",
+    config,
+    clock,
+    warn: logger.warn,
+  });
+  return createCitationAuthoritySweep({
+    runBatch: async (work) => await db(work),
+    readVerdict: async () => await readVerdict(),
+    config,
+    initialSize,
+    intervalMs,
+    clock,
+  });
 };
 
 /** Remove cached contributions before the graph drops a decision's edges. */

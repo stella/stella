@@ -75,10 +75,10 @@ import {
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
+  createCitationAuthoritySweepRuntime,
   hasResolvedCitations,
   loadCitationCourtWeightEntries,
 } from "@/api/lib/case-law/citation-authority";
-import { createCitationAuthoritySweepRuntime } from "@/api/lib/case-law/citation-authority-runtime";
 import {
   countPendingCitations,
   tryResolveCitationBatch as tryResolveCitationBatchInTransaction,
