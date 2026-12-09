@@ -492,13 +492,22 @@ test("a decision past the cap that owes an erasure is erased on every path, quar
     ).map((row) => row.retiredAt !== null);
   expect(await retiredAt()).toEqual([true]);
 
-  // The alias is the only writer: a direct write either way is refused.
+  // The alias is the only writer: clearing, setting, moving or inserting the
+  // mark directly is refused.
   for (const [write, id] of [
     [
       "UPDATE case_law_decisions SET retired_at = NULL WHERE id = $1",
       DECISION_ID,
     ],
     ["UPDATE case_law_decisions SET retired_at = now() WHERE id = $1", MATE_ID],
+    [
+      "UPDATE case_law_decisions SET retired_at = retired_at - interval '1 day' WHERE id = $1",
+      DECISION_ID,
+    ],
+    [
+      "INSERT INTO case_law_decisions (id, source_id, retired_at) VALUES (gen_random_uuid(), $1, now())",
+      SOURCE_ID,
+    ],
   ] as const) {
     expect(await rejectionOf(client.query(write, [id]))).toMatchObject({
       code: PG_ERROR.CHECK_VIOLATION,

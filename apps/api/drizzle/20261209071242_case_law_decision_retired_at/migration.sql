@@ -44,8 +44,12 @@ BEGIN
       RAISE EXCEPTION 'Only a decision alias retires a decision' USING ERRCODE = '23514';
     END IF;
   ELSIF NEW.retired_at IS DISTINCT FROM OLD.retired_at
-    AND (NEW.retired_at IS NOT NULL) <> EXISTS (
-      SELECT 1 FROM public.case_law_decision_aliases WHERE retired_decision_id = NEW.id
+    AND (
+      -- The alias triggers only set a missing mark or clear one.
+      (OLD.retired_at IS NOT NULL AND NEW.retired_at IS NOT NULL)
+      OR (NEW.retired_at IS NOT NULL) <> EXISTS (
+        SELECT 1 FROM public.case_law_decision_aliases WHERE retired_decision_id = NEW.id
+      )
     )
   THEN
     RAISE EXCEPTION 'Only a decision alias retires a decision' USING ERRCODE = '23514';
@@ -62,4 +66,22 @@ CREATE TRIGGER case_law_decisions_retired_at_guard_update
   BEFORE UPDATE OF retired_at ON "case_law_decisions"
   FOR EACH ROW
   WHEN (OLD.retired_at IS DISTINCT FROM NEW.retired_at)
-  EXECUTE FUNCTION public.case_law_decision_retired_at_guard();
+  EXECUTE FUNCTION public.case_law_decision_retired_at_guard();--> statement-breakpoint
+
+-- Trigger functions run without EXECUTE; nobody calls them directly.
+REVOKE ALL ON FUNCTION public.case_law_decision_alias_retire() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.case_law_decision_alias_unretire() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.case_law_decision_retired_at_guard() FROM PUBLIC;--> statement-breakpoint
+
+-- No decision is retired yet: an alias that already names a stored decision
+-- would need an online repair to set its mark first, so stop here.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.case_law_decision_aliases AS alias
+    JOIN public.case_law_decisions AS decision ON decision.id = alias.retired_decision_id
+  ) THEN
+    RAISE EXCEPTION 'A decision alias names a stored decision; mark it retired through an online repair first';
+  END IF;
+END;
+$$;
