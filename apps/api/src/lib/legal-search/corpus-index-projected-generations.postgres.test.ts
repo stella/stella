@@ -1,6 +1,6 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { describe, expect, spyOn, test } from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
@@ -23,10 +23,11 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { repairAppliedCorpusProjectionDriftTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import {
-  advanceCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { writeProjectedCorpusColumnsTx } from "@/api/lib/legal-search/corpus-projectability-write";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   type GatedTestDb,
@@ -68,10 +69,6 @@ const REPAIR_BOOKKEEPING = new Set([
   // Derived from the named revision by its own trigger.
   "applied_revision_settled",
 ]);
-
-type GatedTransaction = Parameters<
-  Parameters<GatedTestDb["transaction"]>[0]
->[0];
 
 type Fixture = { sourceId: string; entityId: string; revision: string };
 
@@ -305,16 +302,33 @@ const serveHeldCopy = async (
   `);
 };
 
-/** A canonical content change, as its writer advances it. */
-const changeContentIn = async (tx: GatedTransaction, { entityId }: Fixture) => {
-  await tx.execute(sql`
-    UPDATE case_law_decisions SET content_hash = ${"b".repeat(64)}
-    WHERE id = ${entityId}
-  `);
-  return await advanceCorpusProjectionDesiredStateTx(tx, {
-    family: "case_law",
-    entityId: toSafeId<"caseLawDecision">(entityId),
-  });
+/**
+ * A canonical content change through the projectability owner, in the
+ * desired writers' lock order (the source share lock, then the decision row),
+ * re-derived in its transaction by the canonical synchronizer. Returns
+ * whether the write held, and the stale-held events it logged.
+ */
+const changeContent = async (db: GatedTestDb, { entityId }: Fixture) => {
+  const info = spyOn(logger, "info");
+  try {
+    const written = await db.transaction(
+      async (tx) =>
+        await writeProjectedCorpusColumnsTx(tx, {
+          family: "case_law",
+          id: toSafeId<"caseLawDecision">(entityId),
+          columns: { contentHash: "b".repeat(64) },
+          where: undefined,
+        }),
+    );
+    return {
+      written,
+      staleHeld: info.mock.calls.flatMap(([event, fields]) =>
+        event === "corpus_index.stale_held_copy" ? [fields] : [],
+      ),
+    };
+  } finally {
+    info.mockRestore();
+  }
 };
 
 if (!databaseUrl || !runPostgresTests) {
@@ -399,12 +413,13 @@ if (!databaseUrl || !runPostgresTests) {
           // A content change moves the canonical epoch. The partial
           // generation takes the new upsert; the erase-only route is told
           // nothing, so the copy it holds stays as it was, trailing.
-          const advanced = await db.transaction(
-            async (tx) => await changeContentIn(tx, fixture),
-          );
+          // The synchronizer counts the one copy it left stale.
+          expect(await changeContent(db, fixture)).toEqual({
+            written: true,
+            staleHeld: [{ generation: WHOLE, jurisdiction: "USA", count: 1 }],
+          });
           const secondEpoch = await canonicalEpochOf(db, entityId);
           expect(secondEpoch).toBeGreaterThan(firstEpoch);
-          expect(Number(advanced.epoch)).toBe(secondEpoch);
           const partialAfter = desiredOf(
             await requireStateRow(db, PARTIAL, entityId),
           );
@@ -501,7 +516,15 @@ if (!databaseUrl || !runPostgresTests) {
               await db
                 .select({ epoch: corpusIndexProjectionStates.desiredEpoch })
                 .from(corpusIndexProjectionStates)
-                .where(eq(corpusIndexProjectionStates.entityId, entityId))
+                .where(
+                  and(
+                    eq(corpusIndexProjectionStates.family, "case_law"),
+                    inArray(corpusIndexProjectionStates.generation, [
+                      ...GENERATIONS,
+                    ]),
+                    eq(corpusIndexProjectionStates.entityId, entityId),
+                  ),
+                )
                 .orderBy(corpusIndexProjectionStates.generation)
             ).map(({ epoch }) => Number(epoch)),
           ).toEqual([firstEpoch, secondEpoch]);
