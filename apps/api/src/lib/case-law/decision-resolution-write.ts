@@ -23,11 +23,11 @@
  * Nothing here takes a lock: the snapshot reads are plain reads, and the
  * graph admission the caller already holds orders the write.
  */
+import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import { panic } from "@stll/errors";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
@@ -112,13 +112,18 @@ const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
   const column = sql`${decision}.${sql.identifier(
     caseLawDecisions[input.column].name,
   )}`;
-  switch (input.read.kind) {
+  const { read } = input;
+  switch (read.kind) {
     case "value":
       return sql`${column}::text`;
     case "json-field":
-      return sql`${column} ->> ${input.read.field}`;
+      return sql`${column} ->> ${read.field}`;
     case "presence":
       return sql`(${column} IS NOT NULL)::text`;
+    default: {
+      read satisfies never;
+      return panic(`Unhandled decision input read: ${String(read)}`);
+    }
   }
 };
 
@@ -164,9 +169,11 @@ export const decisionResolutionSnapshotSql = (
       LEFT JOIN ${caseLawDecisions} d ON d.id = wanted.id`;
 };
 
+const isNullableString = (item: unknown): item is string | null =>
+  item === null || typeof item === "string";
+
 const nullableStrings = (value: unknown): (string | null)[] =>
-  Array.isArray(value) &&
-  value.every((item) => item === null || typeof item === "string")
+  Array.isArray(value) && value.every(isNullableString)
     ? value
     : panic("Invalid decision resolution snapshot inputs");
 
@@ -411,7 +418,11 @@ const enqueueHolderArrivals = async (
   // A stored country nobody declares a resolution policy for. Loud rather
   // than defaulted: guessing a reach would write cross-border edges on an
   // assumption, and the fix is a declaration, not a fallback.
-  await Promise.all([...undeclared].map(reportUndeclared));
+  await Promise.all(
+    [...undeclared].map(async (country) => {
+      await reportUndeclared(country);
+    }),
+  );
   await enqueueCitationArrivals(tx, arrivals);
 };
 
