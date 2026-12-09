@@ -1299,6 +1299,15 @@ export const caseLawDecisions = p.pgTable(
     parsedInputState: p.text("parsed_input_state", {
       enum: PARSED_INPUT_STATES,
     }),
+    /**
+     * Whether the decision is a listing-only observation: derived from the
+     * metadata marker (`case_law_listing_only()`) by the trigger
+     * `case_law_decisions_zz_listing_only` on every insert and every write
+     * that names metadata or this column; a value a writer sets is replaced.
+     * NULL only for rows written before it existed and not yet derived by
+     * the backfill. Unindexed, so deriving it keeps an update HOT.
+     */
+    listingOnly: p.boolean("listing_only"),
     sourceObservedAt: timestamptz("source_observed_at"),
     sourceObservationOrder: p.bigint("source_observation_order", {
       mode: "bigint",
@@ -1731,6 +1740,9 @@ const {
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
   citationExtractionVersion: _citationExtractionVersion,
+  // Not read through the views until every row is derived; the views then
+  // move their predicate onto it in the same migration that recreates them.
+  listingOnly: _listingOnly,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 
