@@ -43,11 +43,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { BASELINE_PATHS } from "./baseline-paths";
-import {
-  buildBudgetMs,
-  IMAGE_MODE_BUDGET_MS,
-  type ImageMode,
-} from "./ci-service-images";
+import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
 import { addedEntries } from "./ledger-membership";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
@@ -846,7 +842,7 @@ const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
 
 // The image script by name, or through a variable that holds its path.
-const imageModeCall = (mode: ImageMode): BudgetedCall => ({
+const imageModeCall = (mode: string, budgetMs: number): BudgetedCall => ({
   kind: `pinned image work (${mode})`,
   pattern: new RegExp(
     String.raw`(?:ci-service-images\.ts|\$\{?\w+\}?)["']?\s+${escaped(mode)}(?![\w=-])`,
@@ -855,7 +851,7 @@ const imageModeCall = (mode: ImageMode): BudgetedCall => ({
   budgetMs: (_repo, segment) =>
     mode === "--build" || mode === "--build-contexts"
       ? buildBudgetMs(dockerfileArgument(segment, mode))
-      : IMAGE_MODE_BUDGET_MS[mode],
+      : budgetMs,
 });
 
 /**
@@ -864,7 +860,7 @@ const imageModeCall = (mode: ImageMode): BudgetedCall => ({
  */
 const dockerfileArgument = (
   segment: string,
-  mode: ImageMode,
+  mode: string,
 ): string | undefined => {
   const argument = new RegExp(
     String.raw`${escaped(mode)}\s+["']?(?:\$\{?(?:repo_root|GITHUB_WORKSPACE)\}?/)?([\w./-]+)`,
@@ -888,7 +884,9 @@ const scriptCall = (script: string): RegExp =>
  * download cannot escape the rule by moving into a script.
  */
 export const BUDGETED_CALLS: readonly BudgetedCall[] = [
-  ...(Object.keys(IMAGE_MODE_BUDGET_MS) as ImageMode[]).map(imageModeCall),
+  ...Object.entries(IMAGE_MODE_BUDGET_MS).map(([mode, budgetMs]) =>
+    imageModeCall(mode, budgetMs),
+  ),
   {
     kind: "run artifact download",
     pattern: scriptCall(ARTIFACT_SCRIPT),

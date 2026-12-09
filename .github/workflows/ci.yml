@@ -5316,10 +5316,11 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: 17m setup (incl. 1m budget resolution) + 21m tests + 4m uploads
+    # Longest leg: 24m setup (incl. 1m budget resolution and the 12m production
+    # stack, whose image pulls retry within their budget) + 21m tests + 4m uploads
     # + 2m cancellation/post hooks. Playwright uses measured p95/max plus the
     # task registry margin.
-    timeout-minutes: 44
+    timeout-minutes: 51
     permissions:
       contents: read
       packages: read

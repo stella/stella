@@ -595,8 +595,6 @@ export const IMAGE_MODE_BUDGET_MS = {
   "--build-contexts": buildBudgetMs(undefined),
 } as const satisfies Record<`--${string}`, number>;
 
-export type ImageMode = keyof typeof IMAGE_MODE_BUDGET_MS;
-
 /** Modes that read only local files. */
 export const LOCAL_IMAGE_MODES = ["--sync-sources", "--list"] as const;
 
@@ -1339,10 +1337,10 @@ if (import.meta.main) {
     // The plan visits services one at a time. Starting every mirror lookup
     // first bounds the step by one lookup deadline, not one per service.
     const lookups = new Map<string, Promise<string>>();
-    const lookup = (reference: string) => {
+    const lookup = async (reference: string) => {
       const started = lookups.get(reference) ?? resolve(reference);
       lookups.set(reference, started);
-      return started;
+      return await started;
     };
     const options = {
       text: await Bun.file(file).text(),

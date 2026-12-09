@@ -13,8 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-
 import {
   escapeField,
   formatSummary,
@@ -2411,8 +2409,8 @@ describe("pinned image pull policy", () => {
       },
     );
     expect(result).toEqual({ kind: "pulled" });
-    expect(attempts).toEqual(IMAGE_PULL_SCHEDULE.attemptTimeoutsMs);
-    expect(waits).toEqual(IMAGE_PULL_SCHEDULE.backoffMs);
+    expect(attempts).toEqual([...IMAGE_PULL_SCHEDULE.attemptTimeoutsMs]);
+    expect(waits).toEqual([...IMAGE_PULL_SCHEDULE.backoffMs]);
   });
 
   test.each([
@@ -2437,8 +2435,8 @@ describe("pinned image pull policy", () => {
         kind: "registry-unavailable",
         lastFailure: "timeout",
       });
-      expect(attempts).toEqual(schedule.attemptTimeoutsMs);
-      expect(waits).toEqual(schedule.backoffMs);
+      expect(attempts).toEqual([...schedule.attemptTimeoutsMs]);
+      expect(waits).toEqual([...schedule.backoffMs]);
       expect(attempts.length).toBeGreaterThan(2);
       expect(
         attempts.every((ms, index) => ms > (attempts[index - 1] ?? 0)),
@@ -2447,12 +2445,15 @@ describe("pinned image pull policy", () => {
   );
 
   test("refuses a schedule whose waits do not sit between its attempts", async () => {
-    const error = await rejectionOf(
-      pullPinnedImage(
-        async () => ({ kind: "pulled" }),
-        async () => {},
-        { attemptTimeoutsMs: [1000, 2000], backoffMs: [] },
-      ),
+    // Read as a value: this file runs before the dependency install, so it
+    // uses no test helper package.
+    const error = await pullPinnedImage(
+      async () => ({ kind: "pulled" }),
+      async () => {},
+      { attemptTimeoutsMs: [1000, 2000], backoffMs: [] },
+    ).then(
+      () => undefined,
+      (error_: unknown) => error_,
     );
     expect(String(error)).toContain(
       "A pull schedule waits once between each pair of attempts",

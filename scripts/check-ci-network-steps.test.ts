@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import {
   artifactDownloadBudgetMs,
   evaluate,
@@ -928,12 +930,14 @@ runs:
   test("every image script mode that reaches the network has a budget", () => {
     const source = readFileSync("scripts/ci-service-images.ts", "utf-8");
     const modes = new Set(
-      [...source.matchAll(/mode [!=]== "(--[\w-]+)"/gu)].map(
-        ([, mode]) => mode,
+      [...source.matchAll(/mode [!=]== "(--[\w-]+)"/gu)].flatMap(([, mode]) =>
+        mode === undefined ? [] : [mode],
       ),
     );
-    expect([...modes].toSorted()).toEqual(
-      [...Object.keys(IMAGE_MODE_BUDGET_MS), ...LOCAL_IMAGE_MODES].toSorted(),
+    expect([...modes].toSorted(compareCodeUnit)).toEqual(
+      [...Object.keys(IMAGE_MODE_BUDGET_MS), ...LOCAL_IMAGE_MODES].toSorted(
+        compareCodeUnit,
+      ),
     );
   });
 });
