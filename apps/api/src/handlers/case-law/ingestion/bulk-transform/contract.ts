@@ -306,9 +306,10 @@ const EXTRACT_NAME = v.pipe(
 
 /**
  * The pinned input of one part of a scope extract: every shard of the part
- * names it as its `input`, and the part's claim names it too.
+ * names it as its `input`, and the part's claim names it too. Writers reach
+ * it through the claim: `BulkPartClaim["input"]`.
  */
-export const BULK_PART_INPUT = v.strictObject({
+const BULK_PART_INPUT = v.strictObject({
   kind: v.literal("scope-extract-part"),
   extract: EXTRACT_NAME,
   part: BULK_NAME,
@@ -317,7 +318,7 @@ export const BULK_PART_INPUT = v.strictObject({
   receiptSha256: SHA256,
   edition: STATED,
 });
-export type BulkPartInput = v.InferOutput<typeof BULK_PART_INPUT>;
+type BulkPartInput = v.InferOutput<typeof BULK_PART_INPUT>;
 
 /** Where a shard's records came from. */
 const BULK_SHARD_INPUT = v.variant("kind", [

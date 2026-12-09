@@ -59,7 +59,7 @@ const jsonLines = async <T>(
 };
 
 /** Ceiling on a claim object; an honest one is a few hundred bytes. */
-export const BULK_PART_CLAIM_MAX_BYTES = 4096;
+const BULK_PART_CLAIM_MAX_BYTES = 4096;
 
 /** Read a part's claim object: strict UTF-8 JSON in the claim's schema. */
 export const readBulkPartClaim = (bytes: Uint8Array): BulkPartClaim =>
