@@ -99,11 +99,6 @@ const executeRows = async (query: SQL) => [
   },
 ];
 const executeMock = mock(executeRows);
-const transactionMock = mock(
-  async (
-    runTransaction: (tx: { execute: typeof executeMock }) => Promise<unknown>,
-  ) => await runTransaction({ execute: executeMock }),
-);
 const returningMock = mock(async () => [{ id: runId }]);
 const onConflictDoNothingMock = mock(() => ({ returning: returningMock }));
 const valuesMock = mock(() => ({
@@ -121,6 +116,20 @@ const updateReturningMock = mock(async () => [{ id: runId }]);
 const updateWhereMock = mock(() => ({ returning: updateReturningMock }));
 const updateSetMock = mock(() => ({ where: updateWhereMock }));
 const updateMock = mock(() => ({ set: updateSetMock }));
+const transactionMock = mock(
+  async (
+    runTransaction: (tx: {
+      execute: typeof executeMock;
+      insert: typeof insertMock;
+      update: typeof updateMock;
+    }) => Promise<unknown>,
+  ) =>
+    await runTransaction({
+      execute: executeMock,
+      insert: insertMock,
+      update: updateMock,
+    }),
+);
 const extractFileTextResultMock = mock(
   async (
     _file: ScannedFile,
@@ -164,14 +173,12 @@ const indexEntityMock = mock(async () => undefined);
 const database = asTestRaw<
   NonNullable<ProcessExtractionDependencies["database"]>
 >({
-  insert: insertMock,
   query: {
     entities: { findFirst: findFirstMock },
     extractedContent: { findFirst: extractedContentFindFirstMock },
   },
   select: selectMock,
   transaction: transactionMock,
-  update: updateMock,
 });
 const transactionDatabase = asTestRaw<Pick<typeof rootDb, "transaction">>({
   transaction: transactionMock,
@@ -470,7 +477,7 @@ describe("processExtraction", () => {
 
     await processExtraction(entityId);
 
-    expect(valuesMock).toHaveBeenCalledWith(
+    expect(valuesMock).toHaveBeenCalledWith([
       expect.objectContaining({
         entityId,
         entityVersionId,
@@ -478,11 +485,22 @@ describe("processExtraction", () => {
         kind: "native-extraction",
         sourceFileId: fileContent.id,
       }),
-    );
+    ]);
     expect(enqueueDocumentProcessingRunMock).toHaveBeenCalledWith(runId);
     expect(extractFileTextResultMock).not.toHaveBeenCalled();
     expect(requestAutomaticDocumentOcrMock).not.toHaveBeenCalled();
     expect(indexEntityMock).not.toHaveBeenCalled();
+  });
+
+  test("writes no run once a deletion has removed the organization", async () => {
+    findFirstResult = extractionEntity;
+    executeMock.mockResolvedValueOnce([]);
+
+    await processExtraction(entityId);
+
+    expect(transactionMock).toHaveBeenCalledTimes(1);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(enqueueDocumentProcessingRunMock).not.toHaveBeenCalled();
   });
 
   test("records why an encrypted or unparsed file is not read", async () => {
