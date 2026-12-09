@@ -8,7 +8,10 @@ import {
   DECISION_INSTANCE_METADATA_KEY,
   storedDecisionInstanceOf,
 } from "@stll/api-contract/decision-instance";
-import { defaultConfig } from "@stll/db-load-gate/health";
+import {
+  defaultConfig,
+  STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
+} from "@stll/db-load-gate/health";
 import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
 
 import {
@@ -766,6 +769,62 @@ test("a statement timeout still shrinks the batch that runs after a hold", async
     expect(await sizeAfterStatementTimeout(["stop", "unknown", "normal"])).toBe(
       6,
     );
+  });
+});
+
+test("a sweep whose smallest batch keeps timing out holds between tries, then stops", async () => {
+  await withSweepFixture(async () => {
+    let now = GOVERNOR_NOW;
+    let batches = 0;
+    const advance = governedSweep({
+      intervalMs: 0,
+      initialSize: TEST_GOVERNOR.minSize,
+      clock: () => now,
+      runBatch: async (work) =>
+        await db.transaction(async (tx) => {
+          batches += 1;
+          await tx.execute(
+            sql`DO $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout' USING ERRCODE = 'query_canceled'; END $$`,
+          );
+          return await work(tx);
+        }),
+    });
+    const turns: string[] = [];
+    const waits: number[] = [];
+    for (
+      let turn = 0;
+      turn <= 2 * STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP;
+      turn++
+    ) {
+      // db-await-in-loop: each turn's decision depends on the last one
+      const next = await advance(loadSeedEntries);
+      turns.push(next.type);
+      if (next.type === "held") {
+        waits.push(next.holdUntil - now);
+        now = next.holdUntil;
+      }
+    }
+    expect(turns).toEqual([
+      ...Array.from({ length: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP }, () => [
+        "failed",
+        "held",
+      ]).flat(),
+      "stopped",
+    ]);
+    expect(waits).toEqual(
+      Array.from(
+        { length: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP },
+        (_, index) => TEST_GOVERNOR.holdBackoffMs * 2 ** index,
+      ),
+    );
+    expect(batches).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
+    // A stopped sweep runs nothing more.
+    expect(await advance(loadSeedEntries)).toMatchObject({
+      type: "stopped",
+      reason: "statement_timeout_at_min_size",
+      timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+    });
+    expect(batches).toBe(STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1);
   });
 });
 

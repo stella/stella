@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import { decideStart, nextBatch } from "@stll/db-load-gate/health";
+import {
+  afterStatementTimeout,
+  decideStart,
+  nextBatch,
+} from "@stll/db-load-gate/health";
 import type {
   BatchState,
   HealthConfig,
@@ -169,6 +173,7 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
                   heldSince: decision.state.heldSince,
                   holdUntil: decision.state.holdUntil,
                   holdCause: decision.state.holdCause,
+                  minSizeTimeouts: decision.state.minSizeTimeouts,
                 },
                 verdict,
                 lastDurationMs: Math.max(0, clock() - began),
@@ -196,19 +201,36 @@ export const runAdaptiveBackfillBatch = async <Transaction, Item, Cursor>({
     if (!isStatementTimeout(outcome.error)) {
       throw outcome.error;
     }
-    // The failed transaction rolled back the writes and cursor. Persist only
-    // the timeout adjustment, then return so the scheduler retries that range.
+    // The failed transaction rolled back the writes, cursor and run decision,
+    // so the checkpoint still holds the state the batch was admitted from.
+    // Persist only the timeout adjustment, then return so the caller retries
+    // that range after any hold, or stops once the governor stops it.
     return await runInTransaction(async (tx) => {
       const checkpoint = await readCheckpoint(tx);
-      const retry = nextBatch({
+      const retry = afterStatementTimeout({
         state: checkpoint.batch,
         verdict,
-        lastDurationMs: null,
-        outcome: "statement_timeout",
         config,
         clock,
       });
       log(retry);
+      if (retry.action === "stop") {
+        // The quarantine hold is durable: no caller retries before it ends.
+        const quarantined: BackfillCheckpoint<Cursor> = {
+          cursor: checkpoint.cursor,
+          batch: { ...checkpoint.batch, ...retry.state },
+        };
+        await persistCheckpoint(tx, quarantined);
+        return {
+          status: "stopped" as const,
+          error: outcome.error,
+          timeouts: retry.timeouts,
+          verdict,
+          checkpoint: quarantined,
+          scanned: 0,
+          written: 0,
+        };
+      }
       const held: BackfillCheckpoint<Cursor> = {
         cursor: checkpoint.cursor,
         batch:

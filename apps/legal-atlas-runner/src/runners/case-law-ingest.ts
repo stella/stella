@@ -1252,6 +1252,14 @@ export const runCaseLawIngest = async (
           case "failed":
             logCitationAuthorityFailure(turn.cause);
             break;
+          case "stopped":
+            // The governor stopped the sweep for this process; a release
+            // that fixes the query starts it again.
+            logError(
+              `[citation-authority] Stopped by the load governor: its smallest batch timed out ${String(turn.timeouts)} times in a row; fix the query or its index`,
+              turn.cause,
+            );
+            return;
           case "ran": {
             batchDelayMs = turn.sleepMs;
             const { step } = turn;

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { eq, inArray } from "drizzle-orm";
 
 import {
@@ -161,9 +161,19 @@ export const publishBackfillHeartbeats = ({
         return `Scheduler job parked (${parkedReason}); the next release runs it again`;
       }
       if (batch !== null && batch.heldSince !== null) {
-        return batch.holdCause === "load"
-          ? "Durable backfill load hold"
-          : "Durable backfill priority or health hold";
+        const cause = batch.holdCause;
+        switch (cause) {
+          case "load":
+            return "Durable backfill load hold";
+          case "statement_timeout":
+            return "Durable backfill statement timeout hold at the minimum batch size";
+          case "other":
+          case null:
+            return "Durable backfill priority or health hold";
+          default:
+            cause satisfies never;
+            return panic("Unhandled backfill hold cause");
+        }
       }
       if (row === undefined) {
         return "Missing scheduler job";

@@ -160,6 +160,8 @@ for (const reading of ["fresh", "aged"] as const) {
       cursor: "saved",
       batch: {
         ...initialBatchState(config),
+        // Above the minimum, so the timeout shrinks the batch.
+        size: config.minSize * 2,
         heldSince: now - 60_000,
         holdUntil: now - 1,
         holdCause: "load",
