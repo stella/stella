@@ -30,7 +30,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
 `,
   },
   {
-    file: "apps/web/src/lib/workspace-realtime-writes.ts",
+    file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
     text: `
 export const RESOURCE_MUTATION_WRITES = {
   renameEntity: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
@@ -134,7 +134,7 @@ test("the canonical mutation and reader helpers satisfy the AST guard", () => {
 });
 
 test("a contract without its writes, or writes without a contract, reads as no contracts", () => {
-  const WRITES_FILE = "apps/web/src/lib/workspace-realtime-writes.ts";
+  const WRITES_FILE = "apps/web/src/lib/workspaces/realtime-mutation-writes.ts";
   const withWrites = (text: string) =>
     validSources.map((source) =>
       source.file === WRITES_FILE ? { ...source, text } : source,
@@ -1760,7 +1760,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
 `,
     },
     {
-      file: "apps/web/src/lib/workspace-realtime-writes.ts",
+      file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
       text: `
 export const RESOURCE_MUTATION_WRITES = {
   renameEntity: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
@@ -2205,7 +2205,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
 `,
   };
   const writesModule = {
-    file: "apps/web/src/lib/workspace-realtime-writes.ts",
+    file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
     text: `
 export const RESOURCE_MUTATION_WRITES = {
   renameEntity: [{ type: "handler-route", method: "PATCH", route: "/entities/:workspaceId/rename" }],

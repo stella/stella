@@ -1,5 +1,5 @@
 // The routes each resource mutation writes, keyed by the contracts in
-// ./workspace-realtime.ts. The mutation-query census and the contract tests
+// ../workspace-realtime.ts. The mutation-query census and the contract tests
 // match them against the handlers and the calls that write; at runtime only
 // the contracts' resources are read, so no runtime module imports this one
 // (lint: mutation-writes-type-only) and the startup bundle never carries it.

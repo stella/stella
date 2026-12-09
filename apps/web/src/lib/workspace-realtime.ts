@@ -61,7 +61,6 @@ import {
   workspaceContactsQueryRoot,
   workspaceMembersQueryRoot,
 } from "@/lib/resource-query-roots.logic";
-import type { RESOURCE_MUTATION_WRITES } from "@/lib/workspace-realtime-writes";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import {
   entitiesKeys,
@@ -73,6 +72,7 @@ import {
   workspaceJustificationsQueryRoot,
   workspaceWorkflowQueryRoot,
 } from "@/lib/workspaces/queries/workspace.logic";
+import type { RESOURCE_MUTATION_WRITES } from "@/lib/workspaces/realtime-mutation-writes";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 import {
   canInvalidateResourceQuery,
@@ -181,7 +181,7 @@ export function useResourceQuery<
  * What each resource mutation changes: the resources whose readers refresh
  * after it commits, and the variable naming the one entity it changes, when
  * it names one. The routes each one writes live beside it, keyed the same, in
- * `RESOURCE_MUTATION_WRITES` (./workspace-realtime-writes.ts): only types,
+ * `RESOURCE_MUTATION_WRITES` (./workspaces/realtime-mutation-writes.ts): only types,
  * tests and the census read them, so the startup bundle does not carry them.
  */
 export const RESOURCE_MUTATION_CONTRACTS = {

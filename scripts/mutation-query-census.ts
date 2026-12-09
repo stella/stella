@@ -36,7 +36,7 @@ const RESOURCE_MUTATION_HOOK = {
 } as const;
 /** The routes each resource mutation writes, keyed by its contract. */
 export const RESOURCE_MUTATION_WRITES = {
-  file: "apps/web/src/lib/workspace-realtime-writes.ts",
+  file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
   name: "RESOURCE_MUTATION_WRITES",
 } as const;
 const RESOURCE_QUERY_HOOK = {

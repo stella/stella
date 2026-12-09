@@ -762,7 +762,7 @@ const RESTRICTED_IMPORT_RULES = {
         "carries a resource mutation's resources, never the routes it " +
         "writes. Read what the mutation changes from " +
         "RESOURCE_MUTATION_CONTRACTS in @/lib/workspace-realtime.",
-      modules: ["apps/web/src/lib/workspace-realtime-writes"],
+      modules: ["apps/web/src/lib/workspaces/realtime-mutation-writes"],
       restriction: {
         type: "module",
         typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
