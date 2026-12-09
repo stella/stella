@@ -39,6 +39,7 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { LIVE_RELOAD_PARITY_SHARD_PATHS } from "../apps/api/src/tests/helpers/live-reload-parity-shards";
 import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "../apps/api/src/tests/helpers/provider-request-schema-shards";
 import { RECORDED_CONVERSATION_SUITES } from "../apps/api/src/tests/helpers/recorded-conversation-suites";
 
@@ -67,7 +68,7 @@ const SUITES: readonly Suite[] = [
   apiSuite("src/handlers/chat/provider-wire-replay.integration.test.ts"),
   ...PROVIDER_REQUEST_SCHEMA_SHARD_PATHS.map(apiSuite),
   apiSuite("src/handlers/chat/approval-settlement.integration.test.ts"),
-  apiSuite("src/handlers/chat/live-reload-parity.integration.test.ts"),
+  ...LIVE_RELOAD_PARITY_SHARD_PATHS.map(apiSuite),
   ...Object.values(RECORDED_CONVERSATION_SUITES).map(apiSuite),
   apiSuite("src/handlers/chat/tool-call-end-arguments.test.ts"),
   {

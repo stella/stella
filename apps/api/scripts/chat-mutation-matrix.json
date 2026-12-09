@@ -123,7 +123,7 @@
       "search": "",
       "replace": "",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-4.integration.test.ts",
         "test": "keeps every card after an approval on a message that already holds a tool result"
       },
       "oracle": "chat.wire.snapshot-identity"
@@ -151,7 +151,7 @@
       "search": "parts: runProducedParts ? responseMessage.parts : owningParts,",
       "replace": "parts: responseMessage?.parts ?? [],",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "keeps an approved call's result when the model fails before answering"
       },
       "oracle": "chat.ledger.calls-present",
@@ -167,7 +167,7 @@
       "search": "const merged: ChatMessageMetadata = { ...owning, ...run };",
       "replace": "const merged: ChatMessageMetadata = { ...run };",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "keeps an approved call's result when the model fails before answering"
       },
       "oracle": "chat.live.equals-reload"
@@ -181,7 +181,7 @@
       "search": "      \"parts\" in message ||\n",
       "replace": "",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",
         "test": "keeps a denied call denied when the model then asks for another approval"
       },
       "oracle": "chat.live.equals-reload"
@@ -195,7 +195,7 @@
       "search": "        const isSameRunIteration = priorRunFinishedChunks.every(",
       "replace": "        const isSameRunIteration = false && priorRunFinishedChunks.every(",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "keeps a run's server call and the approval it then asks for"
       },
       "oracle": "chat.ledger.calls-present",
@@ -210,7 +210,7 @@
       "search": "      messages: mergeSnapshotAssistantMessages({\n        existingMessageIds,\n        mapMessageId,\n        messages: chunk.messages,\n        snapshotMessageIds,\n        snapshotOwners,\n      }),",
       "replace": "      messages: chunk.messages,",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "keeps a run's server call and the approval it then asks for"
       },
       "oracle": "chat.live.equals-reload"
@@ -240,7 +240,7 @@
       "search": "",
       "replace": "",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",
         "test": "matches a reload and the ledger after every step of any conversation"
       },
       "oracle": "chat.live.equals-reload"
@@ -268,7 +268,7 @@
       "search": "      withNullsOmitted(incomingCall.input),\n      withNullsOmitted(canonicalCall.input),",
       "replace": "      incomingCall.input,\n      canonicalCall.input,",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "accepts an approval whose model arguments spell absent fields as null"
       },
       "oracle": "chat.client.requests-accepted",
@@ -641,7 +641,7 @@
       "search": "    supersedePendingInterrupts();\n",
       "replace": "",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "lets a new message replace an approval that still waits"
       },
       "oracle": "chat.client.no-errors"
@@ -669,7 +669,7 @@
       "search": "message.id === supersededMessage.id",
       "replace": "message.id === \"\"",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "lets a new message replace an approval that still waits"
       },
       "oracle": "chat.provider.transcript-settled"
@@ -683,7 +683,7 @@
       "search": "        supersededMessage === undefined ? [] : [supersededMessage.id],",
       "replace": "        [],",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-4.integration.test.ts",
         "test": "lets a new message replace an ask-user card that still waits"
       },
       "oracle": "chat.live.equals-reload"
@@ -697,7 +697,7 @@
       "search": "message.role === \"tool\" && servedCallIds.has(message.toolCallId)",
       "replace": "message.role === \"tool\" && false",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-0.integration.test.ts",
         "test": "resumes the new turn's own calls after a message replaced waiting ones"
       },
       "oracle": "chat.wire.results-stored"
@@ -711,7 +711,7 @@
       "search": "        if (!taken.has(chunk.toolCallId)) {",
       "replace": "        if (true) {",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",
         "test": "asks again for an approval whose call id an interrupted turn used"
       },
       "oracle": "chat.live.tool-parts-once"
@@ -739,7 +739,7 @@
       "search": "      outcome: { reason: planned.state.reason, type: \"cancelled\" },",
       "replace": "      outcome: { reason: \"superseded\", type: \"cancelled\" },",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "stops a client call the page still runs"
       },
       "oracle": "chat.persisted.turn-outcome"
@@ -753,7 +753,7 @@
       "search": "  isCutShortOutcome(outcome)\n    ? cutShortAssistantMessage({ message, outcome, unstarted })\n    : settleTerminalAssistantMessage(message, outcome, unstarted);",
       "replace": "  settleTerminalAssistantMessage(message, outcome, unstarted);",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-0.integration.test.ts",
         "test": "stops an answer while it streams (before-tool-end)"
       },
       "oracle": "chat.persisted.calls-settled"
@@ -795,7 +795,7 @@
       "search": "async (tx) =>\n                await reapOwnerlessChatTurnOnTx({ pings, threadId, tx }),",
       "replace": "async () => await Promise.resolve(),",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-3.integration.test.ts",
         "test": "settles a dead owner's turn without waiting for the next message"
       },
       "oracle": "chat.persisted.turn-settles"
@@ -809,7 +809,7 @@
       "search": "      served = loaded.value;",
       "replace": "      served = new Map();",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "lets a new message replace an approval that still waits"
       },
       "oracle": "chat.wire.snapshot-served"
@@ -963,7 +963,7 @@
       "search": "  isCutShortOutcome(outcome)\n",
       "replace": "  outcome.type === \"cancelled\"\n",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-3.integration.test.ts",
         "test": "leaves nothing waiting when a dropped connection cuts an answer off (before-tool-end)"
       },
       "oracle": "chat.persisted.calls-settled"
@@ -977,7 +977,7 @@
       "search": "    interruptToolCallIds.has(toolCallId),",
       "replace": "    interruptToolCallIds.size >= 0 || toolCallId === \"\",",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-4.integration.test.ts",
         "test": "leaves nothing waiting when a dropped connection cuts an answer off (after-tool-end)"
       },
       "oracle": "chat.ledger.pending"
@@ -1020,7 +1020,7 @@
       "search": "  ...systemPromptsFor({ caching, model, system, systemLayers }),",
       "replace": "  ...systemPromptsFor({ caching, model, system: `${String(system)}\\nRequest time: ${String(performance.now())}`, systemLayers }),",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-4.integration.test.ts",
         "test": "keeps every card after an approval on a message that already holds a tool result"
       },
       "oracle": "chat.provider.prefix-stable"
@@ -1048,7 +1048,7 @@
       "search": "        patch.messages = sortedToolJson;",
       "replace": "",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-4.integration.test.ts",
         "test": "keeps every card after an approval on a message that already holds a tool result"
       },
       "oracle": "chat.provider.prefix-stable"
@@ -1076,7 +1076,7 @@
       "search": "keepPostedMessages(posted, keepReasoningSteps(chunk.messages))",
       "replace": "keepPostedMessages(posted, chunk.messages)",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-0.integration.test.ts",
         "test": "keeps the first step's reasoning when the answer continues after an approval"
       },
       "oracle": "chat.live.equals-reload"
@@ -1090,7 +1090,7 @@
       "search": "  if (TOOL_CALL_OUTPUT_VALIDATION[part.state] === \"error\") {\n    return validateErrorToolCallPart({ part, tool });\n  }",
       "replace": "  if (\n    TOOL_CALL_OUTPUT_VALIDATION[part.state] === \"error\" &&\n    tool !== undefined &&\n    Result.isOk(validateToolCallInput({ part, tool }))\n  ) {\n    return validateErrorToolCallPart({ part, tool });\n  }",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "keeps a turn whose model corrects a tool input the tool rejected"
       },
       "oracle": "chat.live.equals-reload"
@@ -1104,7 +1104,7 @@
       "search": "    stepResults.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));",
       "replace": "    closed.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-0.integration.test.ts",
         "test": "lets a new message replace a thought-out mixed batch that still waits"
       },
       "oracle": "chat.provider.transcript-settled"
@@ -1118,7 +1118,7 @@
       "search": "    if (answer !== undefined && at < parts.length) {",
       "replace": "    if (answer !== undefined && at < 0) {",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "replays a denied call's answer before the later steps of its message"
       },
       "oracle": "chat.provider.transcript-settled"
@@ -1132,7 +1132,7 @@
       "search": "      if (isProviderVisibleChatPart(part)) {\n        parts.push(part);\n      }",
       "replace": "      if (isProviderVisibleChatPart(part)) {\n        if (part.type === \"thinking\") {\n          parts.unshift(part);\n        } else {\n          parts.push(part);\n        }\n      }",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
         "test": "replays each step's signed thinking on its own step"
       },
       "oracle": "chat.provider.transcript-settled"
@@ -1174,7 +1174,7 @@
       "search": "    stepResults.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));",
       "replace": "    stepResults.push(errorToolResult(part.id, `${UNRESOLVED_CALL_ERROR} ${String(performance.now())}`));",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity.integration.test.ts",
+        "file": "src/handlers/chat/live-reload-parity-4.integration.test.ts",
         "test": "lets a new message replace an ask-user card that still waits"
       },
       "oracle": "chat.provider.results-stable"
