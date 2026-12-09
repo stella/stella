@@ -59,6 +59,7 @@ import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model"
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestCaseLawReader,
   createTestWithdrawalCopyReader,
@@ -200,11 +201,14 @@ describe("a question column belongs to one organization", () => {
   test("another organization's column id is not found, for every verb", async () => {
     const columnB = await addColumn(ids.orgB, ids.userB1, "Org B question");
 
-    const read = await readNamedResearchColumns({
-      tx: asTestRaw(testDb),
-      columnIds: [columnB],
-      organizationId: ids.orgA,
-    });
+    const read = await transactionScopedDb(testDb)(
+      async (tx) =>
+        await readNamedResearchColumns({
+          tx,
+          columnIds: [columnB],
+          organizationId: ids.orgA,
+        }),
+    );
     // The gate the run endpoint uses before any cell is marked pending.
     expect(read).toBeNull();
 
@@ -319,11 +323,14 @@ describe("an organization holding more columns than it may add", () => {
     expect(asTestRaw<{ items: unknown[] }>(listed).items).toHaveLength(HELD);
 
     // The gate the run endpoint puts every named column through.
-    const named = await readNamedResearchColumns({
-      tx: asTestRaw(testDb),
-      columnIds,
-      organizationId: ids.orgA,
-    });
+    const named = await transactionScopedDb(testDb)(
+      async (tx) =>
+        await readNamedResearchColumns({
+          tx,
+          columnIds,
+          organizationId: ids.orgA,
+        }),
+    );
     expect(named).toHaveLength(HELD);
     expect(
       v.is(runResearchAnswersBodySchema, {
