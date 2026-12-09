@@ -26,6 +26,7 @@ import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 
 /**
@@ -84,20 +85,31 @@ export const readOrganizationAutoConnectSettings = async (
   db: Pick<TrustedIssuerDb, "select">,
   organizationId: SafeId<"organization">,
 ): Promise<OrganizationAutoConnectSettings> => {
-  const rows = await db
-    .select(issuerColumns)
-    .from(organizationTrustedIssuer)
-    .leftJoin(
-      member,
-      and(
-        eq(member.userId, organizationTrustedIssuer.createdBy),
-        eq(member.organizationId, organizationTrustedIssuer.organizationId),
-      ),
-    )
-    .leftJoin(user, eq(user.id, member.userId))
-    .where(eq(organizationTrustedIssuer.organizationId, organizationId))
-    .orderBy(asc(organizationTrustedIssuer.createdAt))
-    .limit(MAX_AUTO_CONNECT_ISSUERS_PER_ORGANIZATION);
+  const read = await readBounded(
+    db
+      .select(issuerColumns)
+      .from(organizationTrustedIssuer)
+      .leftJoin(
+        member,
+        and(
+          eq(member.userId, organizationTrustedIssuer.createdBy),
+          eq(member.organizationId, organizationTrustedIssuer.organizationId),
+        ),
+      )
+      .leftJoin(user, eq(user.id, member.userId))
+      .where(eq(organizationTrustedIssuer.organizationId, organizationId))
+      .orderBy(asc(organizationTrustedIssuer.createdAt)),
+    MAX_AUTO_CONNECT_ISSUERS_PER_ORGANIZATION,
+  );
+  // Every insert holds the cap under the organization's lock; a longer list
+  // means the store itself is broken.
+  const rows =
+    read.type === "complete"
+      ? read.rows
+      : panic("Trusted issuers exceed the per-organization cap", {
+          organizationId,
+          cap: read.cap,
+        });
   return { tenantId: organizationId, issuers: rows.map(toSummary) };
 };
 

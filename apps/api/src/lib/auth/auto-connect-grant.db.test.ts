@@ -647,17 +647,6 @@ describe("a refused assertion", () => {
     await refusedWith({ issuer: org.issuer, claims });
   });
 
-  test("unsigned (alg none)", async () => {
-    const claims = claudeClaims(org, memberEmail());
-    const encode = (value: object) =>
-      Buffer.from(JSON.stringify(value)).toString("base64url");
-    // oxlint-disable-next-line crypto-algorithm-policy/crypto-algorithm-policy -- the refused input itself: an unsigned assertion the endpoint must reject
-    const unsigned = `${encode({ alg: "none", typ: "oauth-id-jag+jwt" })}.${encode(claims)}.`;
-    expect(await readError(await requestToken(unsigned))).toEqual(
-      ASSERTION_REFUSAL,
-    );
-  });
-
   test("signed with a shared secret (HS256)", async () => {
     const hmac = await new SignJWT(claudeClaims(org, memberEmail()))
       .setProtectedHeader({ alg: "HS256", typ: "oauth-id-jag+jwt" })

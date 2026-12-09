@@ -10,7 +10,7 @@ import type {
 import * as v from "valibot";
 
 import { fetchWithTimeout } from "@stll/fetch";
-import { readCappedBytes } from "@stll/skills/streaming";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Temporal } from "@stll/time";
 
 import {
@@ -172,45 +172,55 @@ const nowMs = () => Temporal.Now.instant().epochMilliseconds;
 /** The largest discovery document or key set read, in bytes. */
 const ISSUER_DOCUMENT_MAX_BYTES = 64 * 1024;
 
-/** What jose reads as a failed key set fetch, without a fetch behind it. */
-const unavailableKeySet = () => new Response(null, { status: 503 });
+/**
+ * What jose reads as a failed key set fetch: its own generic error, which
+ * the refusal mapping reads as unavailable keys. It is never an HTTP answer.
+ */
+const unavailableKeySet = async (): Promise<Response> =>
+  await Promise.reject(
+    new errors.JOSEError("The issuer's key set is unavailable."),
+  );
 
 const keysUnavailable = () =>
   refuse("keys_unavailable", "Issuer keys are unavailable.");
 
 /**
  * One bounded read of a trusted issuer's document, its key set or its
- * discovery document: no redirects, a timeout and a size cap. Refused as
- * unavailable when it cannot be fetched, is not a 200, or exceeds the cap.
- * Callers pass only HTTPS URLs of an issuer an organization trusts.
+ * discovery document: no redirects, a deadline for the headers, an idle
+ * deadline for the body and a size cap. Refused as unavailable when it cannot
+ * be fetched, is not a 200, stalls or exceeds the cap. Callers pass only
+ * HTTPS URLs of an issuer an organization trusts.
  */
 const fetchIssuerDocument = async (
   url: string | URL,
-  init: Omit<Parameters<typeof fetchWithTimeout>[1], "redirect" | "timeoutMs">,
+  init: {
+    readonly headers: HeadersInit;
+    readonly signal?: AbortSignal | undefined;
+  },
 ): Promise<Result<Uint8Array, IdJagValidationError>> => {
   const response = await Result.tryPromise(
     async () =>
       // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- key set or discovery document of an issuer an organization trusts (exact-match trust decision above), required to be HTTPS
       await fetchWithTimeout(url, {
-        ...init,
+        method: "GET",
+        headers: init.headers,
+        signal: init.signal,
         redirect: "error",
-        timeoutMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
+        timeout: { type: "headers", ms: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS },
       }),
   );
-  if (
-    Result.isError(response) ||
-    response.value.status !== 200 ||
-    response.value.body === null
-  ) {
+  if (Result.isError(response) || response.value.status !== 200) {
     return keysUnavailable();
   }
-  const body = response.value.body;
   const bytes = await Result.tryPromise(
-    async () => await readCappedBytes(body, ISSUER_DOCUMENT_MAX_BYTES),
+    async () =>
+      await readBodyWithIdleDeadline(response.value, {
+        idleMs: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS,
+        maxBytes: ISSUER_DOCUMENT_MAX_BYTES,
+        signal: init.signal,
+      }),
   );
-  return Result.isError(bytes) || bytes.value === null
-    ? keysUnavailable()
-    : Result.ok(bytes.value);
+  return Result.isError(bytes) ? keysUnavailable() : Result.ok(bytes.value);
 };
 
 /**

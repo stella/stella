@@ -44,6 +44,7 @@ import {
   SSO_SESSION_FIELDS,
 } from "@/api/lib/auth/sso-sign-in";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
+import { emailColumnFold } from "@/api/lib/email/normalized-email";
 
 const PRODUCT_AUTH_MODEL_NAMES = [
   "twoFactor",
@@ -437,8 +438,11 @@ const normalizeModel = ({
   const dialect = new PgDialect();
   const indexes: BetterAuthIndexContract[] = config.indexes.map((index) => ({
     fields: index.config.columns.map((column) => {
+      // A host expression index (the folded address lookups compare) is
+      // named by its SQL; the contract names only columns, so it can only
+      // match a host extension that spells the same expression.
       if (!("name" in column)) {
-        throw new Error(`Expression index in core auth model ${modelName}`);
+        return dialect.sqlToQuery(column).sql;
       }
       const logicalName = logicalNameByColumn.get(column.name);
       if (!logicalName) {
@@ -613,6 +617,14 @@ describe("auth schema", () => {
           user: [
             {
               fields: ["createdAt", "id"],
+              predicate: null,
+              unique: false,
+            },
+            // Account lookups by address compare the folded column.
+            {
+              fields: [
+                new PgDialect().sqlToQuery(emailColumnFold(user.email)).sql,
+              ],
               predicate: null,
               unique: false,
             },
