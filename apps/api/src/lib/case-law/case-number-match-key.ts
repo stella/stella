@@ -1,5 +1,6 @@
 // parser-output-unchanged: Match keys are read by comparisons only; no adapter or parser writes them, and every stored key keeps its printed form.
 // parser-output-unchanged: adds only SQL comparison fragments and re-exports caseNumberMatchKey, unchanged; no adapter or parser calls the additions.
+// parser-output-unchanged: [case-law-citations] drops an unused re-export; caseNumberMatchKey and every key the citation plan stores are unchanged.
 /**
  * The one place a case-number key is compared to another.
  *

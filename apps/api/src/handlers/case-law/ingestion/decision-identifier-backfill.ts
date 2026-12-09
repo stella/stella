@@ -33,11 +33,6 @@ import {
   retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
-  CITATION_MODE,
-  citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
-import type { CitationMode } from "@/api/handlers/case-law/ingestion/citation-mode";
-import {
   CITATION_CONTEXT_HEAP_COST,
   citationContextHeapBytesSql,
   readCitationContext,
@@ -50,6 +45,11 @@ import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/lib/case-law/citation-mode";
+import type { CitationMode } from "@/api/lib/case-law/citation-mode";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";

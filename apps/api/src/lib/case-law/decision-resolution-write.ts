@@ -41,10 +41,6 @@ import {
   setSharedStatementTimeout,
   withSharedTransactionTimeoutRestoration,
 } from "@/api/db/shared-pool-timeouts";
-import {
-  CITATION_MODE,
-  citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import {
@@ -53,6 +49,10 @@ import {
 } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/lib/case-law/citation-mode";
 import {
   isDecisionIdentifierType,
   reopenCitationsForKeys,
