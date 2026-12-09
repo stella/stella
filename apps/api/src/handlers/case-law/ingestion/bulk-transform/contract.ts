@@ -1,9 +1,12 @@
 import * as v from "valibot";
 
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
-import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 
+import {
+  decisionDocketColumnsSchema,
+  holdsDerivedDocketColumns,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { NewDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import { publisherIdentifiedFallbackColumnsSchema } from "@/api/lib/case-law/fallback-decision-identity";
 import { persistedCorpusAstSchema } from "@/api/lib/legal-search/corpus-ast";
@@ -108,10 +111,7 @@ const PART_PRESENCE = v.picklist(["present", "absent", "not-applicable"]);
 
 /** {@link NewDecisionRowColumns}, as JSON carries them. */
 const ROW_COLUMNS = v.strictObject({
-  caseNumber: v.string(),
-  caseNumberType: v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
-  citationKey: v.nullable(v.string()),
-  docketFamilyKey: v.nullable(v.string()),
+  ...decisionDocketColumnsSchema,
   nssReporterNumber: v.nullable(v.string()),
   nssReporterYear: v.nullable(v.string()),
   nssReporterIssue: v.nullable(v.string()),
@@ -190,6 +190,10 @@ const ROW = v.pipe(
       sourceRawPartPresence,
     }),
   ),
+  v.check(
+    (row) => holdsDerivedDocketColumns(row),
+    "A row holds the docket columns derived from its reference",
+  ),
 ) satisfies v.GenericSchema<unknown, PublisherIdentifiedRowColumns>;
 
 /** One admitted decision, planned as the online write would plan it. */
@@ -264,9 +268,9 @@ export const BULK_QUARANTINE_RECORD = v.strictObject({
   /** The publisher's id, when the record names one the transform could read. */
   sourceDocumentId: v.nullable(v.string()),
   /**
-   * Where it was refused: `assemble` when the source's joined rows never
-   * became a record (an over-limit cluster, a quarantined relation), the
-   * others at the planner step of that name.
+   * The step that refused it: `assemble` when the source's joined rows never
+   * became a record, `map` when the record did not map to an observation,
+   * the others in the planner.
    */
   stage: v.picklist([
     "assemble",

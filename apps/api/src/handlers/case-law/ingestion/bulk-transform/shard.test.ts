@@ -196,6 +196,39 @@ test("a decision naming an id its row does not store is refused", async () => {
   );
 });
 
+test("a row whose docket keys are not its reference's is refused", async () => {
+  const planned = await planCourtListenerBulkDecision({
+    sourceId: SOURCE_ID,
+    record: recordedClusters()[0] ?? expect.unreachable(),
+  });
+  const admitted =
+    planned.type === "admitted"
+      ? planned
+      : expect.unreachable("the recorded cluster is admitted");
+  const shard = openBulkShard({
+    runId: "test",
+    shardId: SHARD_ID,
+    sourceKey: "us-courtlistener",
+    parserVersion: 0,
+    sourceFingerprintVersion: 0,
+    stellaSha: "test",
+    input: { kind: "recorded-clusters" },
+  });
+  const staleKey = {
+    ...admitted,
+    record: {
+      ...admitted.record,
+      row: {
+        ...admitted.record.row,
+        citationKey: `${admitted.record.row.citationKey ?? ""}x`,
+      },
+    },
+  };
+  expect(String(await refusal(shard.add(staleKey)))).toContain(
+    "derived from its reference",
+  );
+});
+
 test("a shard without its manifest is not read", async () => {
   const { root, source } = await writeRecordedShard();
   await rm(path.join(root, SHARD_ID, BULK_SHARD_FILES.MANIFEST));
