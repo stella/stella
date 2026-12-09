@@ -37,7 +37,7 @@ import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-t
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   cancelCaseLawCorpusUploadIntents,
-  claimStagedCaseLawCorpusUploadTx,
+  claimStagedCaseLawCorpusUploadsTx,
   reconcileCaseLawCorpusUploadIntents,
   reserveNewCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -681,11 +681,13 @@ if (!databaseUrl || !enabled) {
                     name: "claim",
                     run: async (tx) => {
                       await pinRunSchema(tx, run.schemaName);
-                      await claimStagedCaseLawCorpusUploadTx(tx, {
-                        decisionId,
-                        intentId: intentId ?? panic("No staged reservation"),
-                        written,
-                      });
+                      await claimStagedCaseLawCorpusUploadsTx(tx, [
+                        {
+                          decisionId,
+                          intentId: intentId ?? panic("No staged reservation"),
+                          written,
+                        },
+                      ]);
                     },
                   },
                   {

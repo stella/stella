@@ -1,0 +1,351 @@
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import type { ScopedDb } from "@/api/db/safe-db";
+import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCorpusPackRefs,
+  caseLawCorpusUploadIntents,
+  caseLawDecisions,
+  caseLawSources,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { writeSettledDecisions } from "@/api/lib/case-law/settled-decision-writer";
+import type {
+  SettledDecisionRow,
+  WriteSettledDecisionsResult,
+} from "@/api/lib/case-law/settled-decision-writer";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import { stageNewCorpusPayloads } from "@/api/lib/legal-search/corpus-pack-batch";
+import type {
+  CorpusPackStageEntry,
+  StagedCorpusWrite,
+} from "@/api/lib/legal-search/corpus-pack-batch";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+/**
+ * What the settled writer has to prove: a chunk of new decisions lands in
+ * one commit settled, pointing into the packs their stage transferred, with
+ * no reservation left; a row it cannot write is declined with nothing of it
+ * written and no reservation left active; and one row or a whole chunk
+ * writes the same rows.
+ */
+
+const SOURCE_ID = toSafeId<"caseLawSource">(
+  "0198e331-e578-7000-8000-0000000004a0",
+);
+const DECISION_IDS = [1, 2, 3, 4].map((index) =>
+  toSafeId<"caseLawDecision">(`0198e331-e578-7000-8000-0000000004a${index}`),
+);
+const decisionAt = (index: number): SafeId<"caseLawDecision"> =>
+  DECISION_IDS.at(index) ?? panic(`No test decision ${index}`);
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof drizzle>;
+let scopedDb: ScopedDb;
+
+beforeAll(async () => {
+  client = await createTestPglite();
+  db = drizzle({ client });
+  scopedDb = asTestRaw<ScopedDb>(
+    async (callback: (tx: typeof db) => Promise<unknown>) =>
+      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
+  );
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+beforeEach(async () => {
+  await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+  await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+  await db.delete(caseLawDecisions).where(sql`true`);
+  await db.delete(caseLawSources).where(sql`true`);
+  await db.insert(caseLawSources).values({
+    id: SOURCE_ID,
+    adapterKey: "settled-writer",
+    name: "Settled writer",
+  });
+});
+
+const textOf = (index: number) => `Rozsudek ${index}: žaloba se zamítá.`;
+
+const entryFor = (
+  decisionId: SafeId<"caseLawDecision">,
+  index: number,
+): CorpusPackStageEntry => ({
+  decisionId,
+  jurisdiction: "CZE",
+  payload: {
+    text: textOf(index),
+    sections: [{ index: 0, type: "ruling", title: null, text: textOf(index) }],
+    ast: null,
+  },
+});
+
+/** Stage these decisions' payloads as the loader does: reserve, then transfer. */
+const stage = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<Map<SafeId<"caseLawDecision">, StagedCorpusWrite>> =>
+  await stageNewCorpusPayloads({
+    scopedDb,
+    putPacks: async () => await Promise.resolve(Result.ok(undefined)),
+    entries: decisionIds.map((decisionId, index) =>
+      entryFor(decisionId, index),
+    ),
+  });
+
+const settledRow = (
+  decisionId: SafeId<"caseLawDecision">,
+  index: number,
+  corpus: SettledDecisionRow["corpus"],
+  slug = `rozsudek-${index}`,
+): SettledDecisionRow => ({
+  row: {
+    id: decisionId,
+    sourceId: SOURCE_ID,
+    caseNumber: `4 As ${index}/2008`,
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    slug,
+  },
+  payload: {
+    fulltext: textOf(index),
+    sections: [{ index: 0, type: "ruling", title: null, text: textOf(index) }],
+    documentAst: null,
+  },
+  corpus,
+  proof: null,
+});
+
+const stagedRows = (
+  staged: Map<SafeId<"caseLawDecision">, StagedCorpusWrite>,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): SettledDecisionRow[] =>
+  decisionIds.map((decisionId, index) => {
+    const write = staged.get(decisionId);
+    if (write === undefined) {
+      throw new Error(`The stage reserved nothing for ${decisionId}`);
+    }
+    return settledRow(decisionId, index, { type: "staged", staged: write });
+  });
+
+const write = async (
+  rows: readonly SettledDecisionRow[],
+  mode: CorpusStorageMode,
+): Promise<WriteSettledDecisionsResult> =>
+  await runExclusiveCitationGraphTransaction(
+    async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
+      await db.transaction(async (tx) => await run(asTestRaw(tx))),
+    async (tx) => await writeSettledDecisions({ tx, rows, mode }),
+  );
+
+const storedRows = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      id: caseLawDecisions.id,
+      slug: caseLawDecisions.slug,
+      status: caseLawDecisions.corpusMirrorStatus,
+      textKey: caseLawDecisions.textS3Key,
+      sectionsKey: caseLawDecisions.normalizedS3Key,
+      astKey: caseLawDecisions.astS3Key,
+      contentHash: caseLawDecisions.contentHash,
+      fulltext: caseLawDecisions.fulltext,
+      sections: caseLawDecisions.sections,
+      fulltextBytes: caseLawDecisions.fulltextBytes,
+      projectionEpoch: caseLawDecisions.projectionEpoch,
+    })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, [...decisionIds]))
+    .orderBy(caseLawDecisions.id);
+
+const intentsOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      decisionId: caseLawCorpusUploadIntents.decisionId,
+      status: caseLawCorpusUploadIntents.status,
+      leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
+      nextCleanupAt: caseLawCorpusUploadIntents.nextCleanupAt,
+    })
+    .from(caseLawCorpusUploadIntents)
+    .where(inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]));
+
+const packRefsOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      decisionId: caseLawCorpusPackRefs.decisionId,
+      kind: caseLawCorpusPackRefs.kind,
+      location: caseLawCorpusPackRefs.location,
+    })
+    .from(caseLawCorpusPackRefs)
+    .where(inArray(caseLawCorpusPackRefs.decisionId, [...decisionIds]))
+    .orderBy(caseLawCorpusPackRefs.decisionId, caseLawCorpusPackRefs.kind);
+
+test("a chunk of new decisions lands settled in one commit, pointing into its pack, with no reservation left", async () => {
+  const ids = DECISION_IDS.slice(0, 3);
+  const staged = await stage(ids);
+  const result = await write(stagedRows(staged, ids), "canonical");
+
+  expect(result).toEqual({ inserted: ids, declined: [] });
+  const rows = await storedRows(ids);
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    const written = staged.get(row.id)?.written;
+    expect(row).toMatchObject({
+      status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      textKey: written?.textKey,
+      sectionsKey: written?.sectionsKey,
+      astKey: written?.astKey,
+      contentHash: written?.contentHash,
+      // Canonical: object storage holds the payload, the row does not.
+      fulltext: null,
+      sections: null,
+      projectionEpoch: 0n,
+    });
+    expect(row.fulltextBytes).toBe(staged.get(row.id)?.fulltextBytes ?? -1);
+  }
+  const refs = await packRefsOf(ids);
+  // Every location is distinct: a pack member per kind per decision.
+  const byLocation = (left: string, right: string) => (left < right ? -1 : 1);
+  expect(refs.map(({ location }) => location).toSorted(byLocation)).toEqual(
+    rows
+      .flatMap((row) => [row.astKey, row.sectionsKey, row.textKey])
+      .flatMap((key) => (key === null ? [] : [key]))
+      .toSorted(byLocation),
+  );
+  expect(await intentsOf(ids)).toEqual([]);
+});
+
+test("one row at a time or the whole chunk writes the same rows", async () => {
+  const ids = DECISION_IDS.slice(0, 3);
+  const columns = async () => {
+    const rows = await storedRows(ids);
+    return {
+      rows,
+      refs: await packRefsOf(ids),
+      intents: await intentsOf(ids),
+    };
+  };
+  for (const mode of ["dual-write", "canonical"] as const) {
+    await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+    await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+    await db.delete(caseLawDecisions).where(sql`true`);
+    const chunkStaged = await stage(ids);
+    await write(stagedRows(chunkStaged, ids), mode);
+    const chunk = await columns();
+
+    await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+    await db.delete(caseLawDecisions).where(sql`true`);
+    const oneStaged = await stage(ids);
+    for (const row of stagedRows(oneStaged, ids)) {
+      await write([row], mode);
+    }
+    // The same payloads address the same pack members whichever way the
+    // rows were written.
+    expect(await columns()).toEqual(chunk);
+  }
+});
+
+test("a row whose reservation cleanup took first is declined and nothing of it is written", async () => {
+  const ids = DECISION_IDS.slice(0, 2);
+  const staged = await stage(ids);
+  const lapsed = decisionAt(1);
+  await db
+    .update(caseLawCorpusUploadIntents)
+    .set({
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+      nextCleanupAt: sql`now()`,
+    })
+    .where(eq(caseLawCorpusUploadIntents.decisionId, lapsed));
+
+  const result = await write(stagedRows(staged, ids), "canonical");
+
+  expect(result).toEqual({
+    inserted: [decisionAt(0)],
+    declined: [{ decisionId: lapsed, reason: "reservation-lapsed" }],
+  });
+  expect((await storedRows(ids)).map(({ id }) => id)).toEqual([decisionAt(0)]);
+  expect(await packRefsOf([lapsed])).toEqual([]);
+  // Cleanup still owns its share of the pack.
+  expect(await intentsOf(ids)).toMatchObject([
+    {
+      decisionId: lapsed,
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    },
+  ]);
+});
+
+test("a row meeting a unique key already held is declined and its reservation goes to cleanup at lease end", async () => {
+  const ids = DECISION_IDS.slice(0, 2);
+  const staged = await stage(ids);
+  // Another decision took the slug the second row asks for.
+  await db.insert(caseLawDecisions).values({
+    id: decisionAt(3),
+    sourceId: SOURCE_ID,
+    caseNumber: "9 As 9/2009",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    slug: "rozsudek-1",
+  });
+
+  const result = await write(stagedRows(staged, ids), "canonical");
+
+  expect(result).toEqual({
+    inserted: [decisionAt(0)],
+    declined: [{ decisionId: decisionAt(1), reason: "conflict" }],
+  });
+  expect((await storedRows(ids)).map(({ id }) => id)).toEqual([decisionAt(0)]);
+  expect(await packRefsOf([decisionAt(1)])).toEqual([]);
+  const [released, ...rest] = await intentsOf(ids);
+  expect(rest).toEqual([]);
+  expect(released).toMatchObject({
+    decisionId: decisionAt(1),
+    status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+  });
+  // Its transfer could still land until the lease ends.
+  expect(released?.nextCleanupAt).toEqual(released?.leaseExpiresAt ?? null);
+});
+
+test("a decision with no document lands settled from its row alone", async () => {
+  const id = decisionAt(0);
+  const result = await write(
+    [settledRow(id, 0, { type: "inline" })],
+    "canonical",
+  );
+
+  expect(result).toEqual({ inserted: [id], declined: [] });
+  expect(await storedRows([id])).toMatchObject([
+    {
+      status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      textKey: null,
+      sectionsKey: null,
+      astKey: null,
+      contentHash: null,
+      // Nothing else holds the payload, so even canonical keeps it.
+      fulltext: textOf(0),
+      fulltextBytes: Buffer.byteLength(textOf(0), "utf-8"),
+    },
+  ]);
+  expect(await packRefsOf([id])).toEqual([]);
+});
+
+test("a chunk naming a decision twice is refused before it writes anything", async () => {
+  const id = decisionAt(0);
+  const row = settledRow(id, 0, { type: "inline" });
+  expect(String(await rejectionOf(write([row, row], "canonical")))).toContain(
+    "A settled decision chunk names a decision twice",
+  );
+  expect(await storedRows([id])).toEqual([]);
+});

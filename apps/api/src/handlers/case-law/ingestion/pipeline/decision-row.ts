@@ -11,7 +11,6 @@ import {
 } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
-  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -76,21 +75,17 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
+import { settledDecisionColumns } from "@/api/lib/case-law/settled-decision-writer";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
-  claimStagedCaseLawCorpusUploadTx,
-  settleClaimedCaseLawCorpusUploadTx,
+  claimStagedCaseLawCorpusUploadsTx,
+  settleClaimedCaseLawCorpusUploadsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  corpusMirrorColumns,
-  corpusPayloadDisposition,
-  TRIMMED_CORPUS_PAYLOAD_COLUMNS,
-} from "@/api/lib/legal-search/corpus-storage";
 import { markListingOnly } from "@/api/lib/legal-search/ingestion-normalization";
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
@@ -109,21 +104,14 @@ import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 const settledInsertColumns = (
   write: DecisionRowWrite,
   { staged, mode, projectedAtInsert }: StagedCorpusClaim,
-) => ({
-  ...(corpusPayloadDisposition({ mode, written: staged.written }) === "trim"
-    ? TRIMMED_CORPUS_PAYLOAD_COLUMNS
-    : {}),
-  ...corpusMirrorColumns({
-    status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+) =>
+  settledDecisionColumns({
     written: staged.written,
     fulltextBytes: staged.fulltextBytes,
-  }),
-  ...parsedGenerationProofColumns(write),
-  // A new subject's first reconciliation moves it from 0 to 1
-  // (`reconcileProjectionPlan`); starting there leaves that reconciliation
-  // nothing to write back to the row.
-  ...(projectedAtInsert ? { projectionEpoch: 1n } : {}),
-});
+    mode,
+    proof: parsedGenerationProofColumns(write),
+    projectedAtInsert,
+  });
 
 /**
  * Claim this insert's staged reservation while it is still active, so the
@@ -140,11 +128,15 @@ const claimStagedCorpusTx = async (
   if (claim === undefined) {
     return;
   }
-  claim.settledAtInsert = await claimStagedCaseLawCorpusUploadTx(tx, {
-    decisionId: write.decisionId,
-    intentId: claim.staged.intentId,
-    written: claim.staged.written,
-  });
+  claim.settledAtInsert = (
+    await claimStagedCaseLawCorpusUploadsTx(tx, [
+      {
+        decisionId: write.decisionId,
+        intentId: claim.staged.intentId,
+        written: claim.staged.written,
+      },
+    ])
+  ).has(claim.staged.intentId);
   claim.projectedAtInsert = claim.settledAtInsert && projectionLock !== null;
 };
 
@@ -186,11 +178,13 @@ const insertNewDecisionRowTx = async (
   const insertedId = await insertDecisionRowTx(tx, write, slugLadder);
   const claim = write.stagedCorpus;
   if (claim?.settledAtInsert === true) {
-    await settleClaimedCaseLawCorpusUploadTx(tx, {
-      decisionId: insertedId,
-      intentId: claim.staged.intentId,
-      written: claim.staged.written,
-    });
+    await settleClaimedCaseLawCorpusUploadsTx(tx, [
+      {
+        decisionId: insertedId,
+        intentId: claim.staged.intentId,
+        written: claim.staged.written,
+      },
+    ]);
   }
   return insertedId;
 };

@@ -70,6 +70,11 @@ export default {
         reason: "Tests the owner.",
       },
       {
+        path: "apps/api/src/lib/case-law/settled-decision-writer.db.test.ts",
+        reason:
+          "Lapses a staged reservation as cleanup would, and reads what the writer left of each.",
+      },
+      {
         path: "apps/api/src/lib/legal-search/corpus-pack-batch.db.test.ts",
         reason:
           "Seeds another writer's reservations and reads what the batch reserved.",

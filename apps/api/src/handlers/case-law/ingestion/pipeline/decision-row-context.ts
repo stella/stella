@@ -36,6 +36,7 @@ import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplem
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import type { SettledDecisionProof } from "@/api/lib/case-law/settled-decision-writer";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -213,7 +214,7 @@ export const parsedGenerationProofColumns = ({
   result,
   shape: { incomingCarriesDocument, preservesExistingDetail },
   rawArtifact: { sourceRawS3Key, s3UploadFailed },
-}: DecisionRowWrite) => {
+}: DecisionRowWrite): SettledDecisionProof | null => {
   if (
     !incomingCarriesDocument ||
     preservesExistingDetail ||
