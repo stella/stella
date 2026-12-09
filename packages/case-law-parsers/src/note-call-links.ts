@@ -35,31 +35,46 @@ export const appendInline = (target: Inline[], node: Inline) => {
  */
 export type Relink = (href: string) => string | null | undefined;
 
-/** The inlines with each link `relink` names rewritten or unwrapped. */
-export const relinkInlines = (
+/**
+ * The run rebuilt with each link `relink` names rewritten or unwrapped, or
+ * `undefined` when it names none: a run without such a link is kept as the
+ * walk built it.
+ */
+const relinked = (
   inlines: readonly Inline[],
   relink: Relink,
-): Inline[] => {
+): Inline[] | undefined => {
   const result: Inline[] = [];
+  let changed = false;
   for (const node of inlines) {
     if (!hasInlineChildren(node)) {
       appendInline(result, node);
       continue;
     }
-    const children = relinkInlines(node.children, relink);
+    const rebuilt = relinked(node.children, relink);
+    const children = rebuilt ?? node.children;
     const href = node.type === "link" ? relink(node.href) : undefined;
     if (href === null) {
+      changed = true;
       for (const child of children) {
         appendInline(result, child);
       }
     } else if (href === undefined) {
-      result.push({ ...node, children });
+      changed ||= rebuilt !== undefined;
+      result.push(rebuilt === undefined ? node : { ...node, children });
     } else {
+      changed = true;
       result.push({ type: "link", href, children });
     }
   }
-  return result;
+  return changed ? result : undefined;
 };
+
+/** The inlines with each link `relink` names rewritten or unwrapped. */
+export const relinkInlines = (
+  inlines: readonly Inline[],
+  relink: Relink,
+): Inline[] => relinked(inlines, relink) ?? [...inlines];
 
 /** Applies `transform` to each block's inlines, a table's cells' included. */
 export const mapBlockInlines = (
