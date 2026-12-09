@@ -11,7 +11,7 @@ BEGIN
     SELECT 1 FROM "templates"
      WHERE "use_count" <> 0 OR "last_used_at" IS NOT NULL
   ) THEN
-    RAISE EXCEPTION 'templates.use_count or templates.last_used_at still holds a value: run the library-usage-all-time-template-counters repair first';
+    RAISE EXCEPTION 'templates.use_count or templates.last_used_at still holds a value: deploy the previous release and let its pending online repairs finish first';
   END IF;
 END
 $$;--> statement-breakpoint
