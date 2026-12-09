@@ -19,7 +19,11 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { createCaseLawDecisionSlugCandidate } from "@/api/handlers/case-law/decisions/slug";
+import {
+  CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
+  caseLawDecisionSlugLadder,
+} from "@/api/handlers/case-law/decisions/slug";
+import type { CaseLawDecisionSlugAllocationAttempt } from "@/api/handlers/case-law/decisions/slug";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -123,22 +127,40 @@ const stage = async (
     ),
   });
 
+const caseNumberOf = (index: number) => `4 As ${index}/2008`;
+
+/** The publisher document a test decision was read from. */
+const documentOf = (decisionId: SafeId<"caseLawDecision">) =>
+  `document-${decisionId}`;
+
+/** A test decision's slug at one attempt, as every insert allocates it. */
+const slugOf = (
+  decisionId: SafeId<"caseLawDecision">,
+  caseNumber: string,
+  attempt: CaseLawDecisionSlugAllocationAttempt,
+) =>
+  caseLawDecisionSlugLadder({
+    sourceId: SOURCE_ID,
+    caseNumber,
+    identity: { type: "document", sourceDocumentId: documentOf(decisionId) },
+  })(attempt);
+
 const settledRow = (
   decisionId: SafeId<"caseLawDecision">,
   index: number,
   corpus: SettledDecisionRow["corpus"],
-  slug = `rozsudek-${index}`,
+  caseNumber = caseNumberOf(index),
 ): SettledDecisionRow => ({
   row: {
     id: decisionId,
     sourceId: SOURCE_ID,
-    caseNumber: `4 As ${index}/2008`,
+    sourceDocumentId: documentOf(decisionId),
+    caseNumber,
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     court: "Nejvyšší správní soud",
     country: "CZE",
     language: "cs",
   },
-  slug: { base: slug, identity: decisionId },
   payload: {
     fulltext: textOf(index),
     sections: [{ index: 0, type: "ruling", title: null, text: textOf(index) }],
@@ -152,9 +174,9 @@ const settledRow = (
 const inlineRow = (
   decisionId: SafeId<"caseLawDecision">,
   index: number,
-  slug = `rozsudek-${index}`,
+  caseNumber = caseNumberOf(index),
 ): SettledDecisionRow => ({
-  ...settledRow(decisionId, index, { type: "inline" }, slug),
+  ...settledRow(decisionId, index, { type: "inline" }, caseNumber),
   payload: { fulltext: null, sections: null, documentAst: null },
 });
 
@@ -197,9 +219,9 @@ const write = async (
   );
 
 /**
- * The generations a chunk meets in production: a whole one serving, an
- * older whole one building beside it, and a partial one that records only
- * Czech decisions.
+ * Every kind of generation a chunk can meet: a whole one serving, a second
+ * whole one beside it (a rollback or a rebuild), and a partial one that
+ * records only Czech decisions.
  */
 const registerGenerations = async () => {
   await db.insert(corpusIndexGenerations).values(
@@ -261,7 +283,6 @@ const stagedChunk = async (
       country,
       language: country === "CZE" ? "cs" : "pl",
     },
-    slug: { base: `rozsudek-${settled.row.id}`, identity: settled.row.id },
   }));
 };
 
@@ -455,14 +476,16 @@ test("a row whose slug is taken lands under the next slug of its ladder, as do a
     court: "Nejvyšší správní soud",
     country: "CZE",
     language: "cs",
-    slug: "rozsudek-0",
+    slug: slugOf(taken, caseNumberOf(0), 0),
   });
 
+  // The other two share one case number, so one base slug.
+  const shared = caseNumberOf(1);
   const result = await write(
     [
       inlineRow(taken, 0),
-      inlineRow(sharedFirst, 1, "rozsudek-1"),
-      inlineRow(sharedSecond, 2, "rozsudek-1"),
+      inlineRow(sharedFirst, 1, shared),
+      inlineRow(sharedSecond, 2, shared),
     ],
     "canonical",
   );
@@ -471,20 +494,77 @@ test("a row whose slug is taken lands under the next slug of its ladder, as do a
     inserted: [taken, sharedFirst, sharedSecond],
     declined: [],
   });
-  const candidate = (
-    baseSlug: string,
-    identity: string,
-    attempt: 0 | 1,
-  ): string =>
-    createCaseLawDecisionSlugCandidate({ baseSlug, identity, attempt });
   expect((await storedRows(ids)).map(({ id, slug }) => ({ id, slug }))).toEqual(
     [
-      { id: taken, slug: candidate("rozsudek-0", taken, 1) },
+      { id: taken, slug: slugOf(taken, caseNumberOf(0), 1) },
       // The earlier in id order takes the base slug; the other its next one.
-      { id: sharedFirst, slug: candidate("rozsudek-1", sharedFirst, 0) },
-      { id: sharedSecond, slug: candidate("rozsudek-1", sharedSecond, 1) },
+      { id: sharedFirst, slug: slugOf(sharedFirst, shared, 0) },
+      { id: sharedSecond, slug: slugOf(sharedSecond, shared, 1) },
     ],
   );
+});
+
+test("a row whose every slug is taken is declined as such, beside rows that land", async () => {
+  const [crowded, other] = [decisionAt(0), decisionAt(1)];
+  await db.insert(caseLawDecisions).values(
+    CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map((attempt) => ({
+      id: toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+      sourceId: SOURCE_ID,
+      caseNumber: `9 As ${attempt}/2009`,
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      slug: slugOf(crowded, caseNumberOf(0), attempt),
+    })),
+  );
+
+  const result = await write(
+    [inlineRow(crowded, 0), inlineRow(other, 1)],
+    "canonical",
+  );
+
+  expect(result).toEqual({
+    inserted: [other],
+    declined: [{ decisionId: crowded, reason: "slugs-exhausted" }],
+  });
+});
+
+test("a row whose publisher document another decision holds is declined as identity-held", async () => {
+  const [held, other] = [decisionAt(0), decisionAt(1)];
+  await db.insert(caseLawDecisions).values({
+    id: decisionAt(3),
+    sourceId: SOURCE_ID,
+    sourceDocumentId: documentOf(held),
+    caseNumber: "9 As 9/2009",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    slug: "rozsudek-stored",
+  });
+
+  const result = await write(
+    [inlineRow(held, 0), inlineRow(other, 1)],
+    "canonical",
+  );
+
+  expect(result).toEqual({
+    inserted: [other],
+    declined: [{ decisionId: held, reason: "identity-held" }],
+  });
+  expect(await storedRows([held])).toEqual([]);
+});
+
+test("a chunk naming one publisher document twice is refused before it writes anything", async () => {
+  const [first, second] = [decisionAt(0), decisionAt(1)];
+  const twin = inlineRow(second, 1);
+  const rows = [
+    inlineRow(first, 0),
+    { ...twin, row: { ...twin.row, sourceDocumentId: documentOf(first) } },
+  ];
+  expect(String(await rejectionOf(write(rows, "canonical")))).toContain(
+    "A settled decision chunk names a publisher document twice",
+  );
+  expect(await storedRows([first, second])).toEqual([]);
 });
 
 test("an inline row for a decision that already has a row leaves that row's reservation active", async () => {
@@ -508,7 +588,7 @@ test("an inline row for a decision that already has a row leaves that row's rese
 
   expect(result).toEqual({
     inserted: [insertedId],
-    declined: [{ decisionId: existingId, reason: "conflict" }],
+    declined: [{ decisionId: existingId, reason: "row-exists" }],
   });
   expect(await storedRows([existingId])).toMatchObject([
     { id: existingId, slug: "rozsudek-stored" },
@@ -609,7 +689,7 @@ test("a row meeting a unique key already held is declined and its reservation go
 
   expect(result).toEqual({
     inserted: [decisionAt(0)],
-    declined: [{ decisionId: decisionAt(1), reason: "conflict" }],
+    declined: [{ decisionId: decisionAt(1), reason: "row-exists" }],
   });
   expect(
     (await storedRows(ids)).map(({ id, slug, textKey }) => ({
@@ -618,7 +698,11 @@ test("a row meeting a unique key already held is declined and its reservation go
       settled: textKey !== null,
     })),
   ).toEqual([
-    { id: decisionAt(0), slug: "rozsudek-0", settled: true },
+    {
+      id: decisionAt(0),
+      slug: slugOf(decisionAt(0), caseNumberOf(0), 0),
+      settled: true,
+    },
     { id: decisionAt(1), slug: "rozsudek-stored", settled: false },
   ]);
   expect(await packRefsOf([decisionAt(1)])).toEqual([]);
@@ -779,7 +863,9 @@ test("the desired states a chunk commits already read what its dependents wrote"
   const chunk = await stagedChunk(3, "CZE");
   const ids = chunk.map(({ row }) => row.id);
 
+  const handed: SafeId<"caseLawDecision">[] = [];
   await write(chunk, "canonical", async (tx, inserted) => {
+    handed.push(...inserted);
     await tx.insert(caseLawDecisionIdentifiers).values(
       inserted.map((decisionId, index) => ({
         decisionId,
@@ -789,6 +875,14 @@ test("the desired states a chunk commits already read what its dependents wrote"
       })),
     );
   });
+  // The callback saw every new row, in id order, and its writes committed.
+  expect(handed).toEqual(ids.toSorted());
+  expect(
+    await db
+      .select({ decisionId: caseLawDecisionIdentifiers.decisionId })
+      .from(caseLawDecisionIdentifiers)
+      .where(inArray(caseLawDecisionIdentifiers.decisionId, ids)),
+  ).toHaveLength(ids.length);
   const committed = await fullStatesOf(ids);
   expect(committed).toHaveLength(ids.length * 3);
 
@@ -834,7 +928,7 @@ test("under its source's projection lock a declined row gets no state and the ro
   const result = await write([first, second], "canonical");
 
   expect(result.declined).toEqual([
-    { decisionId: second.row.id, reason: "conflict" },
+    { decisionId: second.row.id, reason: "row-exists" },
   ]);
   expect(await statesOf([second.row.id])).toEqual([]);
   expect(await storedRows([second.row.id])).toMatchObject([

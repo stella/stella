@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { getColumns } from "drizzle-orm";
+import { getColumns, inArray } from "drizzle-orm";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
@@ -11,8 +11,9 @@ import {
 import type { Transaction } from "@/api/db/types";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
-  createCaseLawDecisionSlugCandidate,
+  caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
+import type { CaseLawDecisionSlugAllocationAttempt } from "@/api/handlers/case-law/decisions/slug";
 import {
   type DecisionDocketColumns,
   decisionDocketColumns,
@@ -119,8 +120,10 @@ export const settledDecisionColumns = ({
 
 export type SettledDecisionRow = {
   /**
-   * Every column but those the writer derives: `SettledDecisionColumn`, and
-   * the docket columns, built from the reference (`decisionDocketColumns`).
+   * Every column but those the writer derives: `SettledDecisionColumn`, the
+   * docket columns, built from the reference (`decisionDocketColumns`), and
+   * the slug, allocated from the case number and storage identity
+   * (`caseLawDecisionSlugLadder`) as for every new decision.
    */
   row: Omit<
     CaseLawDecisionInsert,
@@ -128,15 +131,11 @@ export type SettledDecisionRow = {
   > & {
     id: SafeId<"caseLawDecision">;
     sourceId: SafeId<"caseLawSource">;
+    /** The publisher's document: a chunk writes only decisions keyed by one. */
+    sourceDocumentId: string;
     caseNumber: string;
     caseNumberType: DecisionPrimaryReferenceType;
   };
-  /**
-   * The row's slug ladder (`createCaseLawDecisionSlugCandidate`): the base
-   * slug first, then candidates derived from `identity` (the publisher
-   * identity), as the one-row insert allocates them.
-   */
-  slug: { base: string; identity: string };
   payload: CorpusPayloadColumns;
   /**
    * Where the payload lives: in the pack the stage transferred under a
@@ -163,13 +162,16 @@ export type WriteSettledDecisionsResult = {
   declined: {
     decisionId: SafeId<"caseLawDecision">;
     /**
-     * `conflict`: a row already holds its id or another unique key but its
-     * slug, or every slug of its ladder; its reservation goes to cleanup at
-     * lease end. `reservation-lapsed`: cleanup took its reservation or held
-     * it at the claim; a later attempt reserves and transfers again once the
-     * reservation is gone.
+     * `row-exists`: the decision's row is already in. `identity-held`:
+     * another decision holds its publisher document or fallback identity;
+     * write this observation to that decision instead. `slugs-exhausted`:
+     * every slug of its ladder is taken. Each of the three sends its claimed
+     * reservation to cleanup at lease end. `reservation-lapsed`: cleanup took
+     * its reservation or held it at the claim; a later attempt reserves and
+     * transfers again once the reservation is gone.
      */
-    reason: "conflict" | "reservation-lapsed";
+    reason:
+      "row-exists" | "identity-held" | "slugs-exhausted" | "reservation-lapsed";
   }[];
 };
 
@@ -207,31 +209,41 @@ const extensionPayload = ({
   };
 };
 
+/** The slug a row asks for at one attempt of its ladder. */
+const slugAt = (
+  { row }: SettledDecisionRow,
+  attempt: CaseLawDecisionSlugAllocationAttempt,
+): string =>
+  caseLawDecisionSlugLadder({
+    sourceId: row.sourceId,
+    caseNumber: row.caseNumber,
+    identity: { type: "document", sourceDocumentId: row.sourceDocumentId },
+  })(attempt);
+
 const settledRowValues = (
-  { row, slug, payload, corpus, proof }: SettledDecisionRow,
+  settled: SettledDecisionRow,
   mode: CorpusStorageMode,
   projectedAtInsert: boolean,
-  attempt: (typeof CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS)[number],
-) => ({
-  ...row,
-  slug: createCaseLawDecisionSlugCandidate({
-    baseSlug: slug.base,
-    identity: slug.identity,
-    attempt,
-  }),
-  ...decisionDocketColumns(row),
-  ...payload,
-  ...settledDecisionColumns({
-    written: corpus.type === "staged" ? corpus.staged.written : null,
-    fulltextBytes:
-      corpus.type === "staged"
-        ? corpus.staged.fulltextBytes
-        : fulltextBytesOf(payload.fulltext),
-    mode,
-    proof,
-    projectedAtInsert,
-  }),
-});
+  attempt: CaseLawDecisionSlugAllocationAttempt,
+) => {
+  const { row, payload, corpus, proof } = settled;
+  return {
+    ...row,
+    slug: slugAt(settled, attempt),
+    ...decisionDocketColumns(row),
+    ...payload,
+    ...settledDecisionColumns({
+      written: corpus.type === "staged" ? corpus.staged.written : null,
+      fulltextBytes:
+        corpus.type === "staged"
+          ? corpus.staged.fulltextBytes
+          : fulltextBytesOf(payload.fulltext),
+      mode,
+      proof,
+      projectedAtInsert,
+    }),
+  };
+};
 
 /**
  * Insert new decisions settled, set-based, in the caller's exclusive graph
@@ -241,9 +253,11 @@ const settledRowValues = (
  * the number of rows.
  *
  * A row whose reservation lapsed to cleanup is not written. A row whose slug
- * is taken takes the next of its ladder. A row that meets another unique key
- * already held is not written (`ON CONFLICT DO NOTHING` with no arbiter, so
- * any unique index declines it rather than failing the chunk), and the
+ * is taken takes the next of its ladder, in a further statement for those
+ * rows only. A row that meets another unique key already held (its id, its
+ * publisher document, its fallback identity) is not written, nor is one
+ * whose every slug is taken: `ON CONFLICT DO NOTHING` with no arbiter
+ * declines it rather than failing the chunk, the result says which, and the
  * reservation it claimed goes to cleanup at lease end. No
  * staged reservation stays active beside a row: the inserted rows' are gone
  * in this commit, the declined rows' were never claimed or are released, and
@@ -300,6 +314,11 @@ export const writeSettledDecisions = async ({
   if (rows.some(({ row }) => row.sourceId !== sourceId)) {
     panic("A settled decision chunk names a decision of another source");
   }
+  if (
+    new Set(rows.map(({ row }) => row.sourceDocumentId)).size !== rows.length
+  ) {
+    panic("A settled decision chunk names a publisher document twice");
+  }
   // Only the stage puts a document where this mode keeps it; inline, the
   // row would be settled with no object behind it (`planCorpusWrite`).
   if (
@@ -325,13 +344,14 @@ export const writeSettledDecisions = async ({
     ({ corpus }) =>
       corpus.type === "inline" || claimed.has(corpus.staged.intentId),
   );
-  // One statement per slug attempt, for the rows no earlier attempt placed:
-  // a taken slug moves its row to the next candidate, as in the one-row
-  // insert. A row held off by another unique key stays out through every
-  // attempt and is declined.
+  // One statement per slug attempt, for the rows no earlier attempt placed
+  // whose slug is taken: they move to the next candidate, as in the one-row
+  // insert. A row left out with its slug free met another unique key and
+  // leaves the ladder at once.
   const inserted = new Set<SafeId<"caseLawDecision">>();
+  const heldOff = new Set<SafeId<"caseLawDecision">>();
+  let pending = writable;
   for (const attempt of CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS) {
-    const pending = writable.filter(({ row }) => !inserted.has(row.id));
     if (pending.length === 0) {
       break;
     }
@@ -348,7 +368,38 @@ export const writeSettledDecisions = async ({
     for (const { id } of placed) {
       inserted.add(id);
     }
+    const left = pending.filter(({ row }) => !inserted.has(row.id));
+    const asked = left.map((settled) => slugAt(settled, attempt));
+    const taken = new Set(
+      asked.length === 0
+        ? []
+        : (
+            await tx
+              .select({ slug: caseLawDecisions.slug })
+              .from(caseLawDecisions)
+              .where(inArray(caseLawDecisions.slug, asked))
+          ).map(({ slug }) => slug),
+    );
+    pending = left.filter((settled, index) => {
+      if (taken.has(asked[index] ?? null)) {
+        return true;
+      }
+      heldOff.add(settled.row.id);
+      return false;
+    });
   }
+  // What held each declined row off: its own row, or another decision's
+  // identity. Rows still on the ladder found every slug taken.
+  const existing = new Set(
+    heldOff.size === 0
+      ? []
+      : (
+          await tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(inArray(caseLawDecisions.id, [...heldOff]))
+        ).map(({ id }) => id),
+  );
   await settleClaimedCaseLawCorpusUploadsTx(
     tx,
     writable.flatMap((settled) =>
@@ -404,19 +455,23 @@ export const writeSettledDecisions = async ({
     }
   }
   const writableIds = new Set(writable.map(({ row }) => row.id));
+  const declinedFor = (
+    decisionId: SafeId<"caseLawDecision">,
+  ): WriteSettledDecisionsResult["declined"][number]["reason"] => {
+    if (!writableIds.has(decisionId)) {
+      return "reservation-lapsed";
+    }
+    if (!heldOff.has(decisionId)) {
+      return "slugs-exhausted";
+    }
+    return existing.has(decisionId) ? "row-exists" : "identity-held";
+  };
   return {
     inserted: rows.flatMap(({ row }) => (inserted.has(row.id) ? [row.id] : [])),
     declined: rows.flatMap(({ row }) =>
       inserted.has(row.id)
         ? []
-        : [
-            {
-              decisionId: row.id,
-              reason: writableIds.has(row.id)
-                ? ("conflict" as const)
-                : ("reservation-lapsed" as const),
-            },
-          ],
+        : [{ decisionId: row.id, reason: declinedFor(row.id) }],
     ),
   };
 };

@@ -1,8 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
-import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-route";
-
 import {
   CASE_LAW_DECISIONS_SLUG_UIDX,
   CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX,
@@ -19,7 +17,7 @@ import type { Transaction } from "@/api/db/types";
 import { refreshHostDecisionIdentifiersTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
-  createCaseLawDecisionSlugCandidate,
+  caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
 import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
@@ -778,18 +776,17 @@ export const writeDecisionRowWithSlug = async (
     storageIdentity,
     result,
   } = write;
-  const slugIdentity = persistedSourceDocumentId
-    ? `${sourceId}\u0000document\u0000${persistedSourceDocumentId}`
-    : `${sourceId}\u0000case\u0000${JSON.stringify(decisionFallbackState({ storage: storageIdentity }).columns)}`;
-  const baseSlug = createCaseLawDecisionSlug(result.caseNumber);
-  const slugLadder: DecisionSlugLadder = (attempt) =>
-    attempt === 0
-      ? baseSlug
-      : createCaseLawDecisionSlugCandidate({
-          baseSlug,
-          identity: slugIdentity,
-          attempt,
-        });
+  const slugLadder: DecisionSlugLadder = caseLawDecisionSlugLadder({
+    sourceId,
+    caseNumber: result.caseNumber,
+    identity: persistedSourceDocumentId
+      ? { type: "document", sourceDocumentId: persistedSourceDocumentId }
+      : {
+          type: "fallback",
+          columns: decisionFallbackState({ storage: storageIdentity }).columns,
+        },
+  });
+  const baseSlug = slugLadder(0);
 
   const rowWrite = await Result.tryPromise({
     try: async () =>
