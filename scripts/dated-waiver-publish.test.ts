@@ -820,6 +820,9 @@ describe("dated waiver removal publication", () => {
         ["repos/owner/private-tasks/issues/123/comments?per_page=100"],
         ["graphql", "--input", "-"],
         ["repos/stella/stella/git/refs/heads/chore/dated-waiver-0a1b"],
+        ["/repos/owner/private-tasks/issues/7", "-X", "PATCH"],
+        ["repos/owner/private-tasks/issues", "-f", "title=x"],
+        ["repos/owner/private-tasks/issues", "--method", "GET", "-f", "page=2"],
       ].map((args) => requestLabel(args)),
     ).toEqual([
       "POST pulls",
@@ -827,6 +830,9 @@ describe("dated waiver removal publication", () => {
       "GET issues/:number/comments",
       "POST graphql",
       "GET git/refs/heads/chore/dated-waiver-0a1b",
+      "PATCH issues/:number",
+      "POST issues",
+      "GET issues",
     ]);
   });
 

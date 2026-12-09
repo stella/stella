@@ -147,20 +147,30 @@ export const validateRemovalModules = async (
 };
 
 const root = path.resolve(import.meta.dir, "..");
+/** Flags with which `gh api` sends a request body. */
+const BODY_FLAGS = new Set(["--input", "-f", "-F", "--field", "--raw-field"]);
+
 /**
  * The method and endpoint shape of a `gh api` call, for a public log: the
  * repository, numbers and query are left out, since the fix-task sink calls a
  * private repository through the same client.
  */
 export const requestLabel = (args: readonly string[]): string => {
-  const methodAt = args.indexOf("--method");
-  // `gh api` sends a body as POST unless a method is named.
-  const implied = args.includes("--input") ? "POST" : "GET";
+  const methodAt = args.findIndex((arg) => arg === "--method" || arg === "-X");
+  // `gh api` sends a body or fields as POST unless a method is named.
+  const implied = args.some((arg) => BODY_FLAGS.has(arg)) ? "POST" : "GET";
   const method = methodAt === -1 ? implied : (args[methodAt + 1] ?? implied);
-  const endpoint = (args[0] ?? "")
-    .replace(/\?.*$/u, "")
-    .replace(/^repos\/[^/]+\/[^/]+\/?/u, "")
-    .replaceAll(/(?<=^|\/)\d+(?=\/|$)/gu, ":number");
+  // The endpoint comes first in every call here; `gh api` also takes it with
+  // a leading slash.
+  const segments =
+    (args[0] ?? "")
+      .split("?")[0]
+      ?.split("/")
+      .filter((segment, index) => index > 0 || segment !== "") ?? [];
+  const route = segments[0] === "repos" ? segments.slice(3) : segments;
+  const endpoint = route
+    .map((segment) => (/^\d+$/u.test(segment) ? ":number" : segment))
+    .join("/");
   return `${method} ${endpoint}`;
 };
 
