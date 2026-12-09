@@ -345,7 +345,30 @@ test("a decision written owed after a completed pass is owed again", async () =>
   });
 });
 
-test("after a completed pass, the boot probe seeks the content-changed index on its bound", async () => {
+test("before a pass completes, completion reads no decision", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    const reads: string[] = [];
+    const recording: Connection = {
+      ...connection,
+      query: async (query, params = []) => {
+        reads.push(query);
+        return await connection.query(query, params);
+      },
+    };
+    // Owed decisions exist, but no pass has proven the repair yet, so the
+    // whole table is owed and only the checkpoint rows are read.
+    expect((await backfill().readCompletion(recording)).type).toBe(
+      "incomplete",
+    );
+    expect(
+      reads.filter((query) => query.includes("case_law_decisions")),
+    ).toEqual([]);
+    expect(reads.length).toBeGreaterThan(0);
+  });
+});
+
+test("after a completed pass, the completion probe seeks the content-changed index on its bound", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
     expect(await backfill().repair(connection)).toEqual({ type: "complete" });

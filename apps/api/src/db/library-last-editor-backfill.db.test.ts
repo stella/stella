@@ -493,12 +493,17 @@ test("a finished pass stays finished when later items lack an editor", async () 
 test("a repair seen complete stays complete when a starter skill is seeded", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
-    // Settle the fixture's own items, then forget it: the database owes
-    // nothing, the phase reads it complete and records that in place of a
-    // pass.
+    // Settle the fixture's own items, then forget it: until a pass proves
+    // it again, the repair reads incomplete without probing its table. A
+    // pass over a database that owes nothing changes nothing and records
+    // that it saw the repair complete; the phase's read then refreshes it.
     await runAll(transaction);
     await forgetFinishedPasses(transaction);
     for (const backfill of backfills()) {
+      expect((await backfill.readCompletion(connection)).type).toBe(
+        "incomplete",
+      );
+      expect((await backfill.repair(connection)).type).toBe("complete");
       expect((await backfill.readCompletion(connection)).type).toBe("complete");
       await backfill.recordComplete(connection);
     }

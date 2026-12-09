@@ -42,6 +42,17 @@ export class BetterAuthOAuthPolicyCensusError extends TaggedError(
   message: string;
 }> {}
 
+/**
+ * The transaction that seeds a pristine auth database failed, so the seed
+ * rolled back. Unlike a census verdict, nothing else seeds the policy later.
+ */
+export class BetterAuthOAuthPolicySeedError extends TaggedError(
+  "BetterAuthOAuthPolicySeedError",
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
 const parseCensusRow = (
   value: unknown,
 ): BetterAuthOAuthPolicyCensusRow | null => {
@@ -149,10 +160,11 @@ export const assertBetterAuthOAuthPolicyCensus = async (
   });
 };
 
+/** Seeds an entirely empty auth database; true when it did. */
 const initializePristineBetterAuthOAuthPolicy = async (
   database: BetterAuthOAuthPolicyDatabase,
   expectedResources: readonly BetterAuthOAuthResourcePolicy[],
-): Promise<void> => {
+): Promise<boolean> => {
   await database.execute(sql`
     LOCK TABLE "user",
                account,
@@ -180,7 +192,7 @@ const initializePristineBetterAuthOAuthPolicy = async (
     });
   }
   if (!isPristine) {
-    return;
+    return false;
   }
 
   const resourcesWithIds = expectedResources.map((resource) => ({
@@ -205,6 +217,7 @@ const initializePristineBetterAuthOAuthPolicy = async (
           "allowedScopes" jsonb
         )
   `);
+  return true;
 };
 
 /**
@@ -229,11 +242,31 @@ export const ensureBetterAuthOAuthPolicy = async (
     throw initialCensus.error;
   }
 
-  await database.transaction(async (transaction) => {
-    await initializePristineBetterAuthOAuthPolicy(
-      transaction,
-      expectedResources,
-    );
-    await assertBetterAuthOAuthPolicyCensus(transaction, expectedResources);
+  const progress = { seeded: false, checked: false };
+  const seeding = await Result.tryPromise({
+    try: async () =>
+      await database.transaction(async (transaction) => {
+        progress.seeded = await initializePristineBetterAuthOAuthPolicy(
+          transaction,
+          expectedResources,
+        );
+        progress.checked = true;
+        await assertBetterAuthOAuthPolicyCensus(transaction, expectedResources);
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(seeding)) {
+    return;
+  }
+  // The census on a database the transaction left alone is the same census
+  // read as before it, so its failure, a timeout included, goes to the
+  // caller as it is. Anything else rolled back the seed or the locked check
+  // for one.
+  if (progress.checked && !progress.seeded) {
+    throw seeding.error;
+  }
+  throw new BetterAuthOAuthPolicySeedError({
+    message: "Better Auth OAuth policy seed rolled back",
+    cause: seeding.error,
   });
 };

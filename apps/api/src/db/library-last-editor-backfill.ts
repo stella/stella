@@ -157,9 +157,12 @@ const createLibraryLastEditorBackfill = (
       reason: `${table} stored before last editors await the editor history names`,
       batchSize,
       walk: { workspaceSized: true },
-      // An edit's event may lie a window before the time it set.
+      // An edit's event may lie a window before the time it set. A bound on
+      // the column itself, so an index on `updated_at` can seek it.
       watermark: {
-        changedSince: (at) => `${table}.updated_at - ${at} >= -${AUDIT_WINDOW}`,
+        changedSince: (at) =>
+          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- `at` is a timestamptz literal printed by the database to its microseconds, compared in the database; no JS Date is involved.
+          `${table}.updated_at >= ${at} - ${AUDIT_WINDOW}`,
       },
       batch: async ({ tx, size, cursor, owed }) => {
         const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;

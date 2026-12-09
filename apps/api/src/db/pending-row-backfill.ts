@@ -9,7 +9,10 @@
  * ends, or a migrate run reads nothing owed), the time is recorded, and from
  * then on only rows changed since it, less `WATERMARK_LAG` and the
  * backfill's own margin, are probed and walked. A row an older release writes
- * after that time is still owed, so the next migrate run fills it.
+ * after that time is still owed, so the next migrate run fills it. Until a
+ * pass first ends, the whole table is owed and is never probed: completion
+ * reads the checkpoint rows alone, so the first proof is the pass itself,
+ * walked in governed batches, rather than one unbounded read.
  *
  * Completion follows the walk's own durable state. A pass opens a marker row
  * before its first batch and clears it only once it has walked to the end,
@@ -107,11 +110,12 @@ type PendingRowBackfill = {
   batch: PendingRowBatch;
   walk: PendingRowWalk;
   /**
-   * Probe only rows changed since the repair was last seen complete:
-   * `changedSince(at)` is a predicate over `tableName` given `at`, a
-   * full-precision SQL `timestamptz` literal already held back by
-   * `WATERMARK_LAG`, and must hold for every row a writer can leave pending
-   * after `at`. A constant bound lets the planner seek an index on it.
+   * Probe only rows changed since the repair was last seen complete, and
+   * none before a pass first completes: `changedSince(at)` is a predicate
+   * over `tableName` given `at`, a full-precision SQL `timestamptz` literal
+   * already held back by `WATERMARK_LAG`, and must hold for every row a
+   * writer can leave pending after `at`. A constant bound lets the planner
+   * seek an index on it.
    */
   watermark?: { changedSince: (at: string) => string };
 };
@@ -170,17 +174,14 @@ export const createPendingRowBackfill = (
     );
   };
   /**
-   * The rows a pass or probe owes, with the watermark read once as a
-   * full-precision timestamp literal. Read inside the statement instead
-   * (`watermark IS NULL OR changed since it`), the bound is a filter the
-   * planner cannot turn into an index condition, so every probe would read
-   * every pending candidate.
+   * When the repair was last seen complete, held back by `WATERMARK_LAG`, as
+   * a full-precision timestamp literal; null before it ever was.
    */
-  const readOwed = async (
+  const readWatermark = async (
     connection: Pick<OnlineMigrationConnection, "query">,
-  ): Promise<string> => {
+  ): Promise<string | null> => {
     if (watermark === undefined) {
-      return pending;
+      return null;
     }
     const [row] = await connection.query(
       `SELECT to_char((observed.updated_at - ${WATERMARK_LAG}) AT TIME ZONE 'UTC',
@@ -191,12 +192,22 @@ export const createPendingRowBackfill = (
     );
     const at = isRecord(row) ? row["at"] : null;
     if (at === null || at === undefined) {
-      return pending;
+      return null;
     }
     return typeof at === "string" && TIMESTAMPTZ_TEXT.test(at)
-      ? `${pending} AND ${watermark.changedSince(`'${at}'::timestamptz`)}`
+      ? `'${at}'::timestamptz`
       : panic(`Backfill ${name} has an unreadable watermark`);
   };
+  /**
+   * The rows a pass or probe owes, with the watermark read once as a
+   * literal. Read inside the statement instead (`watermark IS NULL OR
+   * changed since it`), the bound is a filter the planner cannot turn into
+   * an index condition, so every probe would read every pending candidate.
+   */
+  const owedSince = (at: string | null): string =>
+    watermark === undefined || at === null
+      ? pending
+      : `${pending} AND ${watermark.changedSince(at)}`;
   /** Record `at` (the statement's time when null) as seen complete. */
   const recordWatermark = async (
     connection: Pick<OnlineMigrationConnection, "execute">,
@@ -248,9 +259,16 @@ export const createPendingRowBackfill = (
       if (open.length > 0) {
         return resumable;
       }
-      const left = await connection.query(probeSql(await readOwed(connection)));
-      if (left.length === 0) {
-        return { type: "complete" };
+      const at = await readWatermark(connection);
+      // A watermarked backfill never seen complete owes every row, so its
+      // table is not probed: only a pass proves it, and the checkpoint rows
+      // below say whether one is under way.
+      const rowsRead = watermark === undefined || at !== null;
+      if (rowsRead) {
+        const left = await connection.query(probeSql(owedSince(at)));
+        if (left.length === 0) {
+          return { type: "complete" };
+        }
       }
       const checkpoint =
         watermark === undefined
@@ -262,9 +280,12 @@ export const createPendingRowBackfill = (
               "SELECT 1 FROM public.database_backfill_states WHERE name IN ($1, $2)",
               [name, watermarkName],
             );
-      return checkpoint.length === 0
+      if (checkpoint.length > 0) {
+        return resumable;
+      }
+      return rowsRead
         ? { type: "incomplete", reason }
-        : resumable;
+        : { type: "incomplete", reason, rowsUnread: true };
     },
     recordComplete: async (connection) => {
       await recordWatermark(connection, null);
@@ -280,7 +301,7 @@ export const createPendingRowBackfill = (
         isRecord(started) && typeof started["at"] === "string"
           ? started["at"]
           : null;
-      const owed = await readOwed(connection);
+      const owed = owedSince(await readWatermark(connection));
       // Durable before the first batch can stop: from here until the pass
       // walks to its end, the repair reads pending.
       await openPass(connection);
