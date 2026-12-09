@@ -76,3 +76,13 @@ export const CASE_LAW_CONTENT_CHANGE_FUNCTION = "stamp_case_law_content_change";
  * is not a content column a consumer measures.
  */
 export const CASE_LAW_CONTENT_HASH_COLUMN = "content_hash";
+
+/**
+ * The structure a trim must keep or clear to count as a storage move. The
+ * stamp checks them only for that, so they are not content columns a consumer
+ * measures.
+ */
+export const CASE_LAW_TRIM_KEPT_COLUMNS: readonly string[] = [
+  "sections",
+  "document_ast",
+];

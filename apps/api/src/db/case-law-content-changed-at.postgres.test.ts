@@ -11,6 +11,7 @@ import {
   CASE_LAW_CONTENT_CHANGE_TRIGGER,
   CASE_LAW_CONTENT_COLUMNS,
   CASE_LAW_CONTENT_HASH_COLUMN,
+  CASE_LAW_TRIM_KEPT_COLUMNS,
   type CaseLawContentColumn,
   CONTENT_COMPARISON,
 } from "@/api/db/case-law-content-changed-at";
@@ -843,12 +844,14 @@ if (!databaseUrl || !runPostgresTests) {
           return Object.fromEntries(
             [...source.matchAll(new RegExp(String.raw`\b${row}\.(\w+)`, "gu"))]
               .map((match) => match[1] ?? "")
-              // The content hash tells a storage move from a content change;
-              // it is read, never measured (CASE_LAW_CONTENT_HASH_COLUMN).
+              // The content hash tells a storage move from a content change,
+              // and a trim keeps or clears the structure; both are read, never
+              // measured (CASE_LAW_CONTENT_HASH_COLUMN, CASE_LAW_TRIM_KEPT_COLUMNS).
               .filter(
                 (column) =>
                   column !== "content_changed_at" &&
-                  column !== CASE_LAW_CONTENT_HASH_COLUMN,
+                  column !== CASE_LAW_CONTENT_HASH_COLUMN &&
+                  !CASE_LAW_TRIM_KEPT_COLUMNS.includes(column),
               )
               .map((column) => [
                 column,
