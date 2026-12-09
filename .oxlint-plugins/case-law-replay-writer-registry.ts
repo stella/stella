@@ -165,11 +165,6 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    owner: "requeueCitationsResolvedTo",
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     owner: "writeCitationResolutionCursor",
     kind: "pending",
   },

@@ -254,6 +254,7 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
       citedDecisionId: clearedId,
       citationText: "a incoming",
       resolutionStatus: "resolved",
+      resolutionAttemptedAt: new Date("2026-01-01T00:00:00Z"),
     },
     // Untouched: neither side changes.
     {
@@ -290,6 +291,7 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
       citedDecisionId: rederivedId,
       citationText: "f incoming rederived",
       resolutionStatus: "resolved",
+      resolutionAttemptedAt: new Date("2026-01-01T00:00:00Z"),
     },
   ]);
   const before = await snapshot(db);
@@ -365,6 +367,24 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
       citationText: "f incoming rederived",
       resolutionStatus: "pending",
     },
+  ]);
+  // Requeued keeping their links: the rule and the attempt are cleared, so
+  // the walk takes them next as never tried.
+  expect(
+    await db
+      .select({
+        citationText: caseLawCitations.citationText,
+        ruleId: caseLawCitations.resolutionRuleId,
+        attemptedAt: caseLawCitations.resolutionAttemptedAt,
+      })
+      .from(caseLawCitations)
+      .where(
+        sql`${caseLawCitations.citationText} IN ('a incoming', 'f incoming rederived')`,
+      )
+      .orderBy(caseLawCitations.citationText),
+  ).toEqual([
+    { citationText: "a incoming", ruleId: null, attemptedAt: null },
+    { citationText: "f incoming rederived", ruleId: null, attemptedAt: null },
   ]);
 
   // The batch's reopens are recorded once through the audit owner on the
