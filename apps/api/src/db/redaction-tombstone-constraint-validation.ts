@@ -13,6 +13,8 @@
  * reports the constraint and table. Completion is the catalog fact
  * `pg_constraint.convalidated`.
  */
+import { panic } from "better-result";
+
 import { readRedactionTombstoneBackfillCompletion } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 import { readConstraintValidated } from "./online-constraint-completion";
@@ -49,16 +51,28 @@ const readCompletion = async (
   // fixed point between the repair's read and this one, and the next call
   // of the repair validates either way.
   const backfill = await readRedactionTombstoneBackfillCompletion(connection);
-  return {
-    type: "pending",
-    reason:
-      backfill.type === "pending"
-        ? `constraint ${CONSTRAINT_NAME} waits for the redaction tombstone backfill`
-        : `constraint ${CONSTRAINT_NAME} is not validated`,
-    cursor: backfill.type === "pending" ? backfill.cursor : null,
-    holdUntil: null,
-    heldSince: null,
-  };
+  switch (backfill.type) {
+    case "pending":
+      return {
+        type: "pending",
+        reason: `constraint ${CONSTRAINT_NAME} waits for the redaction tombstone backfill`,
+        cursor: backfill.cursor,
+        holdUntil: null,
+        heldSince: null,
+      };
+    case "complete":
+      return {
+        type: "pending",
+        reason: `constraint ${CONSTRAINT_NAME} is not validated`,
+        cursor: null,
+        holdUntil: null,
+        heldSince: null,
+      };
+    default: {
+      backfill satisfies never;
+      return panic("Unhandled redaction tombstone backfill completion");
+    }
+  }
 };
 
 export const REDACTION_TOMBSTONE_CONSTRAINT_VALIDATION: MigrationOwnedOnlineRepair =
@@ -66,15 +80,24 @@ export const REDACTION_TOMBSTONE_CONSTRAINT_VALIDATION: MigrationOwnedOnlineRepa
     introducedBy: "20261209163024_legal_list_claim_review_reason_cutoff",
     name: REPAIR_NAME,
     readCompletion,
-    repair: async (connection, tables) =>
-      // Until the backfill's fixed point, older rows may still hold payload:
-      // the job's next pass continues, and a later run validates.
-      (await readRedactionTombstoneBackfillCompletion(connection)).type ===
-      "pending"
-        ? { type: "complete" }
-        : await validateOnlineConstraints({
+    repair: async (connection, tables) => {
+      const backfill =
+        await readRedactionTombstoneBackfillCompletion(connection);
+      switch (backfill.type) {
+        case "pending":
+          // Until the backfill's fixed point, older rows may still hold
+          // payload: the job's next pass continues, and a later run validates.
+          return { type: "complete" };
+        case "complete":
+          return await validateOnlineConstraints({
             connection,
             tables,
             constraints: REDACTION_TOMBSTONE_CONSTRAINTS,
-          }),
+          });
+        default: {
+          backfill satisfies never;
+          return panic("Unhandled redaction tombstone backfill completion");
+        }
+      }
+    },
   };
