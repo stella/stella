@@ -39,9 +39,8 @@ const run = (command: readonly string[], cwd = process.cwd()) => {
   return result.stdout;
 };
 
-const hasGit = () =>
-  Bun.spawnSync(["git", "--version"], { stdout: "ignore", stderr: "ignore" })
-    .exitCode === 0;
+// Spawning a missing executable throws, so look it up first.
+const hasGit = () => Bun.which("git") !== null;
 
 // A submodule's own .git file is not content.
 if (

@@ -106,7 +106,9 @@
       "publicNetworking": true,
       "variables": {
         "PUBLIC_API_URL": "https://${{api.RAILWAY_PUBLIC_DOMAIN}}",
-        "PUBLIC_APP_URL": "https://${{web.RAILWAY_PUBLIC_DOMAIN}}"
+        "PUBLIC_APP_URL": "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+        "S3_BUCKET": "${{stella-files.BUCKET}}",
+        "S3_ENDPOINT": "${{stella-files.ENDPOINT}}"
       }
     },
     "gotenberg": {

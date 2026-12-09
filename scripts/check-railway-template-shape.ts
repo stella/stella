@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 
+import { envWebClientSchema } from "../apps/web/src/env-schema";
 import {
   checkoutTemplatePacksPinViolations,
   railwayDockerfileMountViolations,
+  railwayWebBuildVariableViolations,
 } from "./railway-dockerfile-builds";
 
 const API_CONFIG_PATH = "railway/api.railway.json";
@@ -24,6 +26,7 @@ const API_VERSION_MODULE_PATH = "apps/api/src/lib/version.ts";
 const WEB_VITE_CONFIG_PATH = "apps/web/vite.config.ts";
 const API_DOCKERFILE_PATH = "apps/api/Dockerfile";
 const WEB_DOCKERFILE_PATH = "apps/web/Dockerfile";
+const WEB_BUILD_ENV_CONTRACT_PATH = "apps/web/build-env-contract.json";
 const railwayTemplateReference = (value: string) => `\${{${value}}}`;
 const railwaySecretReference = (length: number, alphabet: string) =>
   railwayTemplateReference(`secret(${String(length)}, "${alphabet}")`);
@@ -725,6 +728,24 @@ for (const [serviceName, variables] of templateVariableSets) {
 failures.push(
   ...railwayDockerfileMountViolations(".", readJson(TEMPLATE_MANIFEST_PATH)),
   ...checkoutTemplatePacksPinViolations("."),
+  ...railwayWebBuildVariableViolations({
+    // A variable whose schema rejects an absent value has no default.
+    requiredClientVariables: Object.entries(envWebClientSchema).flatMap(
+      ([variable, schema]) => {
+        const result = schema["~standard"].validate(undefined);
+        // An asynchronous schema cannot be judged here, so it counts as required.
+        return result instanceof Promise || result.issues !== undefined
+          ? [variable]
+          : [];
+      },
+    ),
+    contract: getStringRecord(
+      readJson(WEB_BUILD_ENV_CONTRACT_PATH),
+      "variables",
+    ),
+    templateVariables: webTemplateVariables,
+    dockerfile: readText(WEB_DOCKERFILE_PATH),
+  }),
 );
 
 const apiDockerfile = readText(API_DOCKERFILE_PATH);

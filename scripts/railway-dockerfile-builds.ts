@@ -75,6 +75,42 @@ export const railwayDockerfileMountViolations = (
  * The submodule commit `git ls-files --stage` records for the template-pack
  * content, or undefined when the path is not a submodule.
  */
+/**
+ * Build arguments a Railway web build must receive: each client variable the
+ * web schema requires comes from the argument the build contract names, which
+ * the template sets or the Dockerfile defaults to a value.
+ */
+export const railwayWebBuildVariableViolations = ({
+  requiredClientVariables,
+  contract,
+  templateVariables,
+  dockerfile,
+}: {
+  requiredClientVariables: readonly string[];
+  contract: Readonly<Record<string, string>>;
+  templateVariables: Readonly<Record<string, string>>;
+  dockerfile: string;
+}) => {
+  const defaulted = new Set(
+    [...dockerfile.matchAll(/^ARG ([A-Z0-9_]+)=\S/gmu)].flatMap(
+      (match) => match[1] ?? [],
+    ),
+  );
+  return requiredClientVariables.flatMap((variable) => {
+    const argument = contract[variable];
+    if (argument === undefined) {
+      return [
+        `web client variable ${variable} has no build argument in the build contract`,
+      ];
+    }
+    return argument in templateVariables || defaulted.has(argument)
+      ? []
+      : [
+          `web template variables must set ${argument}: the web build requires ${variable} from it`,
+        ];
+  });
+};
+
 export const gitlinkCommit = (stageLine: string) => {
   const match = /^160000 ([0-9a-f]{40}) 0\t(.+)$/u.exec(stageLine.trim());
   return match?.[2] === TEMPLATE_PACKS_CONTENT_PATH ? match[1] : undefined;

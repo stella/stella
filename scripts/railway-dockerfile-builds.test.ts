@@ -9,6 +9,7 @@ import {
   gitlinkCommit,
   railwayDockerfileMountViolations,
   railwayTemplateDockerfiles,
+  railwayWebBuildVariableViolations,
   templatePacksPinViolations,
 } from "./railway-dockerfile-builds";
 
@@ -165,5 +166,58 @@ describe("template-pack content pin", () => {
 
   test("this checkout's pin matches its submodule", () => {
     expect(checkoutTemplatePacksPinViolations(repositoryRoot)).toEqual([]);
+  });
+});
+
+describe("Railway web build variables", () => {
+  const contract = {
+    VITE_API_URL: "PUBLIC_API_URL",
+    VITE_DOCUMENTS_BUCKET: "S3_BUCKET",
+    VITE_SELFHOST: "VITE_SELFHOST",
+  };
+  const dockerfile =
+    "ARG PUBLIC_API_URL\nARG S3_BUCKET\nARG VITE_SELFHOST=true\n";
+
+  test("flags a required client variable whose build argument is never set", () => {
+    // The template's web service set only its two URLs, so the built server
+    // refused to start without the documents bucket.
+    expect(
+      railwayWebBuildVariableViolations({
+        requiredClientVariables: [
+          "VITE_API_URL",
+          "VITE_DOCUMENTS_BUCKET",
+          "VITE_SELFHOST",
+        ],
+        contract,
+        templateVariables: { PUBLIC_API_URL: "https://api.example.test" },
+        dockerfile,
+      }),
+    ).toEqual([
+      "web template variables must set S3_BUCKET: the web build requires VITE_DOCUMENTS_BUCKET from it",
+    ]);
+  });
+
+  test("flags a required client variable the build contract does not map", () => {
+    expect(
+      railwayWebBuildVariableViolations({
+        requiredClientVariables: ["VITE_NEW_ENDPOINT"],
+        contract,
+        templateVariables: {},
+        dockerfile,
+      }),
+    ).toEqual([
+      "web client variable VITE_NEW_ENDPOINT has no build argument in the build contract",
+    ]);
+  });
+
+  test("the template sets every build argument the web build requires", () => {
+    const result = Bun.spawnSync(
+      [process.execPath, "scripts/check-railway-template-shape.ts"],
+      { cwd: repositoryRoot, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(result.stderr.toString()).not.toContain(
+      "web template variables must set",
+    );
+    expect(result.exitCode).toBe(0);
   });
 });
