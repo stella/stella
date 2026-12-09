@@ -852,6 +852,9 @@ const neededLevel = (writes: readonly { level: Level }[]): Level | null => {
  * resolution write still does.
  */
 const GRAPH_SQL_OWNER = "apps/api/src/lib/case-law/citation-resolution.ts";
+// The rule's regression fixture, linted like a product file.
+const FIXTURE =
+  ".oxlint-plugins/__fixtures__/case-law-graph-write-owner.fixture.ts";
 
 export default eslintCompatPlugin({
   meta: { name: RULE_NAME },
@@ -884,11 +887,12 @@ export default eslintCompatPlugin({
           before() {
             const filename = filenameForContext(context);
             return (
-              (filename.includes("apps/api/") ||
+              filename.endsWith(FIXTURE) ||
+              ((filename.includes("apps/api/") ||
                 filename.includes("/scripts/") ||
                 filename.startsWith("scripts/")) &&
-              !filename.includes(".oxlint-plugins/") &&
-              !isTestFile(filename)
+                !filename.includes(".oxlint-plugins/") &&
+                !isTestFile(filename))
             );
           },
           CallExpression(node) {
