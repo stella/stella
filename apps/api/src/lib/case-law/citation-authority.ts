@@ -409,6 +409,8 @@ type CitationAuthoritySweepBatchOptions = {
 export type CitationAuthoritySweepStep =
   /** The last pass began less than an interval ago and has finished. */
   | { type: "current" }
+  /** No citation has resolved yet: a pass would walk the corpus writing zeroes. */
+  | { type: "idle" }
   | {
       type: "advanced";
       batch: CitationAuthorityBatch;
@@ -484,7 +486,8 @@ const writeSweepPosition = async (
  *
  * A pass starts from the beginning of the corpus once the last one began an
  * interval ago, and ends on the batch that comes back short. Between passes
- * the step reports `current` and writes nothing.
+ * the step reports `current` and writes nothing; a pass that would start
+ * before any citation has resolved reports `idle` and writes nothing.
  */
 const tryAdvanceCitationAuthoritySweep = async (
   tx: CitationAuthorityTx,
@@ -501,6 +504,11 @@ const tryAdvanceCitationAuthoritySweep = async (
   const passStarted = position.cursor === null;
   if (passStarted && !position.due) {
     return { type: "current" };
+  }
+  // Probed inside the admitted batch, so a stopped database holds the sweep
+  // through the governor rather than failing here first.
+  if (passStarted && !(await hasResolvedCitations(tx))) {
+    return { type: "idle" };
   }
   const batch = await recomputeCitationAuthorityBatch(tx, {
     after: position.cursor,

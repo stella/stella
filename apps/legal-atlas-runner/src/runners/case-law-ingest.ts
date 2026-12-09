@@ -76,7 +76,6 @@ import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/searc
 import { captureError } from "@/api/lib/analytics/capture";
 import {
   createCitationAuthoritySweepRuntime,
-  hasResolvedCitations,
   loadCitationCourtWeightEntries,
 } from "@/api/lib/case-law/citation-authority";
 import {
@@ -1225,69 +1224,63 @@ export const runCaseLawIngest = async (
       let outcome: RecomputeOutcome = RECOMPUTE_OUTCOME.FAILED;
       let holdDelayMs = 0;
       try {
-        const rankable = await ingestionDb(hasResolvedCitations);
-        if (!rankable) {
-          // A sweep would walk the corpus writing zeroes.
-          outcome = RECOMPUTE_OUTCOME.IDLE;
-          logInfo(
-            "[citation-authority] Idle (no resolved citations to rank yet)",
-          );
-        } else {
-          // The weights load inside the deadline that covers the work they
-          // feed: their loader reads through the API's root pool on a cache
-          // miss, and a reaped connection there would otherwise wedge the
-          // recompute loop with nothing watching it.
-          const turn = await runWithHardDeadline(
-            "citation-authority",
-            BACKFILL_HARD_DEADLINE_MS,
-            async () =>
-              await advanceCitationAuthoritySweep(
-                loadCitationCourtWeightEntries,
-              ),
-          );
-          switch (turn.type) {
-            case "held": {
-              outcome = RECOMPUTE_OUTCOME.HELD;
-              holdDelayMs = Math.max(
-                0,
-                turn.holdUntil - Temporal.Now.instant().epochMilliseconds,
-              );
-              const line = `[citation-authority] Held by the load governor (${turn.verdict.kind}) for ${Math.round(holdDelayMs / 1000)} s`;
-              if (turn.heldTooLong) {
-                logError(`${line}; held past the governor's limit`);
-              } else {
-                logInfo(line);
-              }
-              break;
+        // The weights load inside the deadline that covers the work they
+        // feed: their loader reads through the API's root pool on a cache
+        // miss, and a reaped connection there would otherwise wedge the
+        // recompute loop with nothing watching it.
+        const turn = await runWithHardDeadline(
+          "citation-authority",
+          BACKFILL_HARD_DEADLINE_MS,
+          async () =>
+            await advanceCitationAuthoritySweep(loadCitationCourtWeightEntries),
+        );
+        switch (turn.type) {
+          case "held": {
+            outcome = RECOMPUTE_OUTCOME.HELD;
+            holdDelayMs = Math.max(
+              0,
+              turn.holdUntil - Temporal.Now.instant().epochMilliseconds,
+            );
+            const line = `[citation-authority] Held by the load governor (${turn.verdict.kind}) for ${Math.round(holdDelayMs / 1000)} s`;
+            if (turn.heldTooLong) {
+              logError(`${line}; held past the governor's limit`);
+            } else {
+              logInfo(line);
             }
-            case "failed":
-              logCitationAuthorityFailure(turn.cause);
-              break;
-            case "ran": {
-              batchDelayMs = turn.sleepMs;
-              const { step } = turn;
-              if (step === null) {
-                outcome = RECOMPUTE_OUTCOME.SKIPPED;
-              } else if (step.type === "current") {
-                outcome = RECOMPUTE_OUTCOME.CURRENT;
-              } else {
-                outcome = RECOMPUTE_OUTCOME.ADVANCED;
-                scannedSinceLog += step.batch.scanned;
-                writtenSinceLog += step.batch.written;
-                if (step.passComplete) {
-                  logInfo(
-                    `[citation-authority] Pass complete (${scannedSinceLog} decisions examined, ${writtenSinceLog} rewritten)`,
-                  );
-                  scannedSinceLog = 0;
-                  writtenSinceLog = 0;
-                }
-              }
-              break;
-            }
-            default:
-              turn satisfies never;
-              panic("Unhandled citation authority turn");
+            break;
           }
+          case "failed":
+            logCitationAuthorityFailure(turn.cause);
+            break;
+          case "ran": {
+            batchDelayMs = turn.sleepMs;
+            const { step } = turn;
+            if (step === null) {
+              outcome = RECOMPUTE_OUTCOME.SKIPPED;
+            } else if (step.type === "current") {
+              outcome = RECOMPUTE_OUTCOME.CURRENT;
+            } else if (step.type === "idle") {
+              outcome = RECOMPUTE_OUTCOME.IDLE;
+              logInfo(
+                "[citation-authority] Idle (no resolved citations to rank yet)",
+              );
+            } else {
+              outcome = RECOMPUTE_OUTCOME.ADVANCED;
+              scannedSinceLog += step.batch.scanned;
+              writtenSinceLog += step.batch.written;
+              if (step.passComplete) {
+                logInfo(
+                  `[citation-authority] Pass complete (${scannedSinceLog} decisions examined, ${writtenSinceLog} rewritten)`,
+                );
+                scannedSinceLog = 0;
+                writtenSinceLog = 0;
+              }
+            }
+            break;
+          }
+          default:
+            turn satisfies never;
+            panic("Unhandled citation authority turn");
         }
       } catch (error) {
         logCitationAuthorityFailure(error);

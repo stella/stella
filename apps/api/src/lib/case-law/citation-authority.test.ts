@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -656,6 +657,65 @@ test("a batch slower than the governor's target shrinks the next one", async () 
       sizes.push(ran.type === "ran" ? ran.size : ran.type);
     }
     expect(sizes).toEqual([8, 4, 2]);
+  });
+});
+
+test("polls between passes keep the size the last slow batch earned", async () => {
+  await withSweepFixture(async () => {
+    let now = GOVERNOR_NOW;
+    const advance = governedSweep({
+      intervalMs: 3_600_000,
+      initialSize: 1000,
+      clock: () => {
+        now += 2 * TEST_GOVERNOR.targetDurationMs;
+        return now;
+      },
+    });
+    const turns = [];
+    for (let turn = 0; turn < 4; turn += 1) {
+      // db-await-in-loop: each turn is sized by the batch before it
+      turns.push(await advance(loadSeedEntries));
+    }
+    expect(
+      turns.map((turn) =>
+        turn.type === "ran" ? [turn.step?.type, turn.size] : turn.type,
+      ),
+    ).toEqual([
+      ["advanced", 1000],
+      ["current", 500],
+      ["current", 500],
+      ["current", 500],
+    ]);
+  });
+});
+
+test("an unrankable corpus idles the sweep inside the admitted batch", async () => {
+  await withSweepFixture(async () => {
+    const rolledBack = new Error("rolled back");
+    const advance = governedSweep({
+      intervalMs: 0,
+      // With no citation resolved: the work's own result, then roll back.
+      runBatch: async (work) => {
+        let value: Awaited<ReturnType<typeof work>> | undefined;
+        const ran = await Result.tryPromise(
+          async () =>
+            await db.transaction(async (tx) => {
+              await tx.execute(
+                sql`UPDATE case_law_citations SET cited_decision_id = NULL`,
+              );
+              value = await work(tx);
+              throw rolledBack;
+            }),
+        );
+        expect(Result.isError(ran) && ran.error.cause).toBe(rolledBack);
+        return value ?? panic("the batch ran no work");
+      },
+    });
+    const idle = await advance(loadSeedEntries);
+    expect(idle.type === "ran" ? idle.step : idle.type).toEqual({
+      type: "idle",
+    });
+    expect(await db.transaction(hasResolvedCitations)).toBe(true);
   });
 });
 
