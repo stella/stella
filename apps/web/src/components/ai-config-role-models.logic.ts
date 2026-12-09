@@ -11,6 +11,7 @@ import {
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
   MODEL_OVERRIDE_GROUPS,
+  resolveCurrentBYOKModelId,
   TANSTACK_DEPLOYMENT_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
@@ -591,9 +592,13 @@ const offeredStoredSelection = ({
   ) {
     return null;
   }
+  // A retired model shows as its successor, the model the role runs on.
   const candidate = {
     provider: selection.provider,
-    modelId: selection.modelId,
+    modelId: resolveCurrentBYOKModelId({
+      provider: selection.provider,
+      modelId: selection.modelId,
+    }),
   };
   return isSelectionOffered({ selection: candidate, role, providers })
     ? candidate

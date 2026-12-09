@@ -137,10 +137,10 @@ describe("resolveTanStackAIProviderSupport", () => {
 describe("isAllowedBYOKModel", () => {
   test("accepts curated TanStack BYOK catalog models", () => {
     expect(isAllowedBYOKModel("anthropic", "claude-sonnet-5")).toBe(true);
-    expect(isAllowedBYOKModel("google", "gemini-3.7-flash")).toBe(true);
+    expect(isAllowedBYOKModel("google", "gemini-3.8-flash")).toBe(true);
     expect(isAllowedBYOKModel("google", "gemini-3.6-flash")).toBe(true);
     expect(isAllowedBYOKModel("openai", "gpt-5.6")).toBe(true);
-    expect(isAllowedBYOKModel("openrouter", "google/gemini-3.7-flash")).toBe(
+    expect(isAllowedBYOKModel("openrouter", "google/gemini-3.8-flash")).toBe(
       true,
     );
     expect(isAllowedBYOKModel("openrouter", "google/gemini-3.6-flash")).toBe(
@@ -252,7 +252,7 @@ describe("chat document-attachment capability", () => {
     expect(
       modelAcceptsPdfDocumentInput({
         provider: "mistral",
-        modelId: "mistral-medium-latest",
+        modelId: "mistral-large-4",
       }),
     ).toBe(true);
   });
@@ -483,7 +483,7 @@ describe("TanStack text model resolution", () => {
 
   test("routes provider-qualified explicit ids through configured OpenRouter credentials", () => {
     const model = getTanStackTextModelById(
-      "openrouter::google/gemini-3.5-flash",
+      "openrouter::google/gemini-3.8-flash",
       null,
       {
         task: "chat",
@@ -501,10 +501,10 @@ describe("TanStack text model resolution", () => {
     expect(model).toMatchObject({
       keySource: "instance",
       provider: "openrouter",
-      modelId: "google/gemini-3.5-flash",
+      modelId: "google/gemini-3.8-flash",
     });
     expect(model.adapter.name).toBe("openrouter");
-    expect(model.adapter.model).toBe("google/gemini-3.5-flash");
+    expect(model.adapter.model).toBe("google/gemini-3.8-flash");
     expect(model.adapter).toBeInstanceOf(StellaOpenRouterTextAdapter);
   });
 
@@ -1124,7 +1124,7 @@ describe("tanStackModelOptionsForTask", () => {
   });
 
   test("clamps the fast-task effort into the model's declared capability", () => {
-    // gemini-3.5-flash cannot disable reasoning ("Reasoning is
+    // gemini-3.1-pro-preview cannot disable reasoning ("Reasoning is
     // mandatory" 502 class): the fast task's "none" request must
     // degrade to the model's weakest declared tier.
     expect(
@@ -1132,12 +1132,12 @@ describe("tanStackModelOptionsForTask", () => {
         tanStackModelOptionsForTask({
           task: "short-text",
           provider: "openrouter",
-          modelId: "google/gemini-3.5-flash",
+          modelId: "google/gemini-3.1-pro-preview",
           organizationId: null,
         }),
       ),
     ).toMatchObject({
-      reasoning: { effort: "minimal" },
+      reasoning: { effort: "low" },
       temperature: 0,
     });
     // GPT slugs accept "none"; the request passes through unchanged.
@@ -1233,7 +1233,7 @@ describe("tanStackModelOptionsForTask", () => {
       tanStackModelOptionsForTask({
         provider: "mistral",
         task: "pdf",
-        modelId: "mistral-medium-latest",
+        modelId: "mistral-large-4",
         organizationId: null,
       }),
     ).toThrow("Unsupported Mistral task mode");

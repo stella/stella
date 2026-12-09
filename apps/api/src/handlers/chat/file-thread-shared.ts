@@ -273,8 +273,7 @@ export const loadResolvedThreadMessagePage = async ({
     usedAnonymization,
     webSearchAvailable,
     webSearchEnabled,
-    model: chatModel,
-    reasoningEffort: chatReasoningEffort,
+    ...currentThreadModelSelection({ chatModel, chatReasoningEffort }),
     context,
   };
 };

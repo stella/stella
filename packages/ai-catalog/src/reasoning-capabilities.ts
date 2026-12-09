@@ -75,20 +75,6 @@ export const MODEL_REASONING_CAPABILITIES = {
       },
     ],
   },
-  "gemini-4-argon": {
-    support: "supported",
-    emittedFormats: ["google-thought-signature"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [
-      {
-        provider: "google",
-        model: "gemini-4-argon",
-        format: "google-thought-signature",
-      },
-    ],
-  },
   "gemini-3.8-flash": {
     support: "supported",
     emittedFormats: ["google-thought-signature"],
@@ -99,20 +85,6 @@ export const MODEL_REASONING_CAPABILITIES = {
       {
         provider: "google",
         model: "gemini-3.8-flash",
-        format: "google-thought-signature",
-      },
-    ],
-  },
-  "gemini-3.7-flash": {
-    support: "supported",
-    emittedFormats: ["google-thought-signature"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [
-      {
-        provider: "google",
-        model: "gemini-3.7-flash",
         format: "google-thought-signature",
       },
     ],
@@ -155,34 +127,6 @@ export const MODEL_REASONING_CAPABILITIES = {
       {
         provider: "google",
         model: "gemini-3.1-pro-preview",
-        format: "google-thought-signature",
-      },
-    ],
-  },
-  "gemini-3.5-flash": {
-    support: "supported",
-    emittedFormats: ["google-thought-signature"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [
-      {
-        provider: "google",
-        model: "gemini-3.5-flash",
-        format: "google-thought-signature",
-      },
-    ],
-  },
-  "gemini-3.1-flash-lite": {
-    support: "supported",
-    emittedFormats: ["google-thought-signature"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [
-      {
-        provider: "google",
-        model: "gemini-3.1-flash-lite",
         format: "google-thought-signature",
       },
     ],
@@ -291,23 +235,7 @@ export const MODEL_REASONING_CAPABILITIES = {
     anthropicThinking: "none",
     replayCompatibility: [],
   },
-  "google/gemini-4-argon": {
-    support: "supported",
-    emittedFormats: ["none"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [],
-  },
   "google/gemini-3.8-flash": {
-    support: "supported",
-    emittedFormats: ["none"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [],
-  },
-  "google/gemini-3.7-flash": {
     support: "supported",
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
@@ -332,22 +260,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     replayCompatibility: [],
   },
   "google/gemini-3.1-pro-preview": {
-    support: "supported",
-    emittedFormats: ["none"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [],
-  },
-  "google/gemini-3.5-flash": {
-    support: "supported",
-    emittedFormats: ["none"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [],
-  },
-  "google/gemini-3.1-flash-lite": {
     support: "supported",
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
@@ -597,20 +509,6 @@ export const MODEL_REASONING_CAPABILITIES = {
       {
         provider: "openai",
         model: "gpt-5.4-mini",
-        format: "openai-encrypted-content",
-      },
-    ],
-  },
-  "gpt-5.4-nano": {
-    support: "supported",
-    emittedFormats: ["openai-encrypted-content"],
-    openAIIncludeEncryptedContent: true,
-    openAIStore: false,
-    anthropicThinking: "none",
-    replayCompatibility: [
-      {
-        provider: "openai",
-        model: "gpt-5.4-nano",
         format: "openai-encrypted-content",
       },
     ],
@@ -885,14 +783,6 @@ export const MODEL_REASONING_CAPABILITIES = {
   },
   "mistral-large-latest": {
     support: "unsupported",
-    emittedFormats: ["none"],
-    openAIIncludeEncryptedContent: false,
-    openAIStore: null,
-    anthropicThinking: "none",
-    replayCompatibility: [],
-  },
-  "mistral-medium-latest": {
-    support: "supported",
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,

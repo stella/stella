@@ -22,13 +22,6 @@ export const MODEL_BENCHMARK_RATINGS = {
     rank: 11,
     voteCount: 76_031,
   },
-  "Gemini 3.7 Flash (High)": {
-    rating: 1489.7,
-    ratingLower: 1485.01,
-    ratingUpper: 1494.39,
-    rank: 18,
-    voteCount: 33_059,
-  },
   "Gemini 3.6 Flash (High)": {
     rating: 1482.49,
     ratingLower: 1478.03,
@@ -49,20 +42,6 @@ export const MODEL_BENCHMARK_RATINGS = {
     ratingUpper: 1489.63,
     rank: 23,
     voteCount: 131_773,
-  },
-  "Gemini 3.5 Flash (Medium)": {
-    rating: 1475.94,
-    ratingLower: 1471.76,
-    ratingUpper: 1480.11,
-    rank: 36,
-    voteCount: 46_115,
-  },
-  "Gemini 3.5 Flash (High)": {
-    rating: 1478.24,
-    ratingLower: 1474.33,
-    ratingUpper: 1482.15,
-    rank: 34,
-    voteCount: 47_406,
   },
   "GPT-6 Astra (Max)": {
     rating: 1475.43,
@@ -168,13 +147,6 @@ export const MODEL_BENCHMARK_RATINGS = {
     ratingUpper: 1478.69,
     rank: 41,
     voteCount: 63_892,
-  },
-  "GPT-5.4 nano (High)": {
-    rating: 1401.14,
-    ratingLower: 1397.35,
-    ratingUpper: 1404.93,
-    rank: 171,
-    voteCount: 61_458,
   },
   "GPT-5.2": {
     rating: 1435.19,
