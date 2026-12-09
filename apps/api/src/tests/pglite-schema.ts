@@ -1740,9 +1740,13 @@ export const installPgliteCaseLawParsedSourceInvalidation = async (
   if (replacements.length !== 1) {
     panic("Expected the latest parsed-source invalidation function");
   }
+  const storageMove = payloadStorageMoveStatements(
+    "CREATE OR REPLACE FUNCTION invalidate_case_law_parsed_source",
+  );
   for (const statement of [
     ...statements,
     ...replacements,
+    ...storageMove,
     // The parsed-input state is derived from the row the invalidation leaves.
     ...caseLawParsedInputStateStatements(),
   ]) {
@@ -1806,9 +1810,43 @@ export const installPgliteCaseLawContentChangedAt = async (
   if (statements.length !== 2) {
     panic("Expected the content-change stamp function and trigger");
   }
-  for (const statement of statements) {
+  for (const statement of [
+    ...statements,
+    ...payloadStorageMoveStatements(
+      "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+    ),
+  ]) {
     await db.execute(sql.raw(statement));
   }
+};
+
+/**
+ * The payload storage-move predicate and one trigger function's replacement
+ * that calls it, read from the production migration. Either installer may run
+ * first or alone, so each takes the predicate, which replaces itself.
+ */
+const payloadStorageMoveStatements = (replacement: string): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209080000_case_law_payload_storage_move",
+      "migration.sql",
+    ),
+  );
+  const predicate = statements.filter((statement) =>
+    executableSql(statement).startsWith(
+      "CREATE OR REPLACE FUNCTION case_law_payload_storage_move",
+    ),
+  );
+  const replaced = statements.filter((statement) =>
+    executableSql(statement).startsWith(replacement),
+  );
+  if (predicate.length !== 1 || replaced.length !== 1) {
+    panic("Expected the storage-move predicate and its caller", {
+      replacement,
+    });
+  }
+  return [...predicate, ...replaced];
 };
 
 /** Install the trigger that stores every citation's identifier match key. */

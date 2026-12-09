@@ -45,6 +45,12 @@ export type CaseLawContentColumn =
  * each is detected. Full text counts by its stored size: a reader measures its
  * size, never its text, and comparing sizes keeps an update from detoasting
  * the old text.
+ *
+ * One exception, owned by `case_law_payload_storage_move` (migration
+ * 20261209080000_case_law_payload_storage_move): a trim or repack under the
+ * same content hash clears full text or rewrites its object keys without
+ * changing the content, so it does not move the stamp. A content hash that
+ * changes or is cleared does: it digests the content.
  */
 export const CASE_LAW_CONTENT_COLUMNS = {
   source_id: CONTENT_COMPARISON.value,
@@ -62,3 +68,14 @@ export const CASE_LAW_CONTENT_CHANGE_TRIGGER =
   "case_law_decisions_zy_content_changed_at";
 
 export const CASE_LAW_CONTENT_CHANGE_FUNCTION = "stamp_case_law_content_change";
+
+/**
+ * Where the payload's content is identified once it lives in object storage.
+ * The stamp reads it only to tell a storage move from a content change, so it
+ * is not a content column a consumer measures.
+ */
+export const CASE_LAW_CONTENT_HASH_COLUMN = "content_hash";
+
+/** The one owner of what a storage move of the payload is. */
+export const CASE_LAW_PAYLOAD_STORAGE_MOVE_FUNCTION =
+  "case_law_payload_storage_move";

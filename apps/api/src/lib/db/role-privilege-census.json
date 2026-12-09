@@ -34,6 +34,8 @@
     "function:public.case_law_judges_plain_text_guard():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.case_law_parsed_input_state(source_hash text, source_hash_version integer, source_raw_s3_key text, parsed_source_hash text, parsed_source_hash_version integer, parsed_source_raw_s3_key text):EXECUTE:EFFECTIVE",
     "function:public.case_law_parsed_input_state(source_hash text, source_hash_version integer, source_raw_s3_key text, parsed_source_hash text, parsed_source_hash_version integer, parsed_source_raw_s3_key text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+    "function:public.case_law_payload_storage_move(old_content_hash text, new_content_hash text, payload_kept_or_cleared boolean):EXECUTE:EFFECTIVE",
+    "function:public.case_law_payload_storage_move(old_content_hash text, new_content_hash text, payload_kept_or_cleared boolean):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.case_law_provision_anchor_lineage(target_jurisdiction text, target_anchor text):EXECUTE:EFFECTIVE",
     "function:public.case_law_provision_anchor_lineage(target_jurisdiction text, target_anchor text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.case_law_provision_citations_plain_text_guard():EXECUTE:EFFECTIVE",

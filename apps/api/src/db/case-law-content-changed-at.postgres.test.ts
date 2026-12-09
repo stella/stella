@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
-import { sql, TransactionRollbackError } from "drizzle-orm";
+import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -10,11 +10,20 @@ import {
   CASE_LAW_CONTENT_CHANGE_FUNCTION,
   CASE_LAW_CONTENT_CHANGE_TRIGGER,
   CASE_LAW_CONTENT_COLUMNS,
+  CASE_LAW_CONTENT_HASH_COLUMN,
   type CaseLawContentColumn,
   CONTENT_COMPARISON,
 } from "@/api/db/case-law-content-changed-at";
+import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisions,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  corpusMirrorColumns,
+  TRIMMED_CORPUS_PAYLOAD_COLUMNS,
+} from "@/api/lib/legal-search/corpus-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
@@ -196,6 +205,202 @@ const contentColumns: CaseLawContentColumn[] = Object.keys(
   CASE_LAW_CONTENT_COLUMNS,
 ).filter((column) => isContentColumn(column));
 
+/**
+ * A decision whose stored parse is of its current input: the proof the
+ * parsed-source invalidation clears when a parse input changes.
+ */
+const insertProvenDecision = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+) => {
+  const id = createSafeId<"caseLawDecision">();
+  await tx.execute(sql`INSERT INTO case_law_decisions
+    (id, source_id, case_number, court, country, language, fulltext, sections,
+      document_ast, metadata, source_hash, source_hash_version,
+      source_raw_s3_key, parsed_source_hash, parsed_source_hash_version,
+      parsed_source_raw_s3_key)
+    VALUES (${id}, ${sourceId}, ${`move-${id}`}, 'fixture court', 'POL', 'pl',
+      'first text', '[{"title": "first"}]'::jsonb,
+      '{"type": "doc", "content": []}'::jsonb, '{"title": "first"}'::jsonb,
+      ${"a".repeat(64)}, 1, ${`raw/${id}`}, ${"a".repeat(64)}, 1,
+      ${`raw/${id}`})`);
+  return id;
+};
+
+/** The stamp and whether the parse proof still stands. */
+const moveSnapshotOf = async (tx: Transaction, id: string) => {
+  const rows = await tx.execute<{
+    stamp: string | null;
+    proven: boolean;
+    content_hash: string | null;
+  }>(sql`
+    SELECT content_changed_at::text AS stamp,
+      parsed_source_hash IS NOT NULL AS proven,
+      content_hash
+    FROM case_law_decisions WHERE id = ${id}`);
+  const row = rows.at(0);
+  if (row === undefined) {
+    throw new Error("decision fixture disappeared");
+  }
+  return row;
+};
+
+/** Restore the parse proof, as the pipeline does after a content change. */
+const reprove = async (tx: Transaction, id: string) => {
+  await update(
+    tx,
+    id,
+    sql`parsed_source_hash = source_hash,
+      parsed_source_hash_version = source_hash_version,
+      parsed_source_raw_s3_key = source_raw_s3_key`,
+  );
+};
+
+/** A content hash and the object keys a write under it records. */
+const writtenUnder = (contentHash: string, pass: number) => ({
+  textKey: `corpus/${contentHash}/${String(pass)}/text`,
+  sectionsKey: `corpus/${contentHash}/${String(pass)}/sections`,
+  astKey: `corpus/${contentHash}/${String(pass)}/ast`,
+  contentHash,
+});
+
+/**
+ * Writes the storage owners themselves issue: the trimmed payload columns and
+ * the mirror columns, from their own constants, so a payload or pointer column
+ * added there reaches this test without editing it.
+ */
+const STORAGE_MOVES = {
+  /** The settle that trims: object storage holds the payload. */
+  settleAndTrim: (contentHash: string, pass: number) => ({
+    ...TRIMMED_CORPUS_PAYLOAD_COLUMNS,
+    ...corpusMirrorColumns({
+      status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      written: writtenUnder(contentHash, pass),
+    }),
+  }),
+  /** The settle that keeps the columns as a read fallback. */
+  settleAndRetain: (contentHash: string, pass: number) =>
+    corpusMirrorColumns({
+      status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      written: writtenUnder(contentHash, pass),
+    }),
+} as const;
+
+type StorageMove = keyof typeof STORAGE_MOVES;
+
+const isStorageMove = (move: string): move is StorageMove =>
+  Object.hasOwn(STORAGE_MOVES, move);
+
+const storageMoves: StorageMove[] = Object.keys(STORAGE_MOVES).filter((move) =>
+  isStorageMove(move),
+);
+
+/**
+ * One write to a decision's payload or its storage: a move the storage owners
+ * make, the trim alone, a settle under another content hash, or a new payload.
+ */
+type PayloadStep =
+  | { type: "move"; move: StorageMove }
+  | { type: "trim" }
+  | { type: "new-hash" }
+  | { type: "new-payload" };
+
+/** What the test knows of the row: its content hash and whether it holds a payload. */
+type PayloadModel = { contentHash: string | null; payload: boolean };
+
+const INITIAL_PAYLOAD_MODEL: PayloadModel = {
+  contentHash: null,
+  payload: true,
+};
+
+/**
+ * A step's write, whether it moves the stamp and whether it clears the parse
+ * proof: the model the triggers must agree with. Only an equal content hash
+ * proves a write left the content as it was; a first hash may record a new
+ * document, so it is judged as before (the full text's stored size for the
+ * stamp, any payload or storage column for the proof). `pass` is unique per
+ * step, so each new hash, key and payload differs from every earlier one.
+ */
+const planPayloadStep = (
+  step: PayloadStep,
+  model: PayloadModel,
+  pass: number,
+): {
+  write: (tx: Transaction, id: SafeId<"caseLawDecision">) => Promise<void>;
+  stamps: boolean;
+  clearsProof: boolean;
+  next: PayloadModel;
+} => {
+  const set =
+    (columns: Partial<typeof caseLawDecisions.$inferInsert>) =>
+    async (tx: Transaction, id: SafeId<"caseLawDecision">) => {
+      await tx
+        .update(caseLawDecisions)
+        .set(columns)
+        .where(eq(caseLawDecisions.id, id));
+    };
+  const freshHash = String(pass).padStart(64, "c");
+  switch (step.type) {
+    case "move": {
+      // The owners settle under the hash the row has, or its first one.
+      const contentHash = model.contentHash ?? freshHash;
+      const trims = step.move === "settleAndTrim";
+      const settled = model.contentHash !== null;
+      return {
+        write: set(STORAGE_MOVES[step.move](contentHash, pass)),
+        stamps: !settled && trims && model.payload,
+        clearsProof: !settled,
+        next: { contentHash, payload: !trims && model.payload },
+      };
+    }
+    case "trim": {
+      // Without a content hash, nothing else holds the payload: it is lost.
+      const lost = model.contentHash === null && model.payload;
+      return {
+        write: set(TRIMMED_CORPUS_PAYLOAD_COLUMNS),
+        stamps: lost,
+        clearsProof: lost,
+        next: { ...model, payload: false },
+      };
+    }
+    case "new-hash":
+      return {
+        write: set(STORAGE_MOVES.settleAndRetain(freshHash, pass)),
+        stamps: model.contentHash !== null,
+        clearsProof: true,
+        next: { ...model, contentHash: freshHash },
+      };
+    case "new-payload":
+      return {
+        write: async (tx, id) => {
+          await update(
+            tx,
+            id,
+            sql`fulltext = ${"p".repeat(20 + pass)},
+              sections = ${JSON.stringify([{ title: `pass ${String(pass)}` }])}::text::jsonb,
+              document_ast = ${JSON.stringify({ type: "doc", content: [], pass })}::text::jsonb`,
+          );
+        },
+        stamps: true,
+        clearsProof: true,
+        next: { ...model, payload: true },
+      };
+    default: {
+      step satisfies never;
+      throw new Error("unhandled payload step");
+    }
+  }
+};
+
+const payloadStep: fc.Arbitrary<PayloadStep> = fc.oneof(
+  fc
+    .constantFrom(...storageMoves)
+    .map((move) => ({ type: "move" as const, move })),
+  fc.constant({ type: "trim" as const }),
+  fc.constant({ type: "new-hash" as const }),
+  fc.constant({ type: "new-payload" as const }),
+);
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("case-law content change stamp (postgres)", () => {
     test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
@@ -346,6 +551,146 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    // Each named case drives the row through the given steps; only the last
+    // step is checked against its expectation.
+    const NAMED_PAYLOAD_CASES = [
+      ...storageMoves.map((move) => ({
+        name: `the ${move} storage move of a settled row keeps the stamp and the parse proof`,
+        steps: [
+          { type: "move", move: "settleAndRetain" },
+          { type: "move", move },
+        ] satisfies PayloadStep[],
+      })),
+      {
+        name: "a trim of a settled row keeps the stamp and the parse proof",
+        steps: [
+          { type: "move", move: "settleAndRetain" },
+          { type: "trim" },
+        ] satisfies PayloadStep[],
+      },
+      {
+        name: "a first content hash that trims the payload moves the stamp and clears the parse proof",
+        steps: [
+          { type: "move", move: "settleAndTrim" },
+        ] satisfies PayloadStep[],
+      },
+      {
+        name: "a different content hash moves the stamp and clears the parse proof",
+        steps: [
+          { type: "move", move: "settleAndTrim" },
+          { type: "new-hash" },
+        ] satisfies PayloadStep[],
+      },
+      {
+        name: "a new payload without a content hash moves the stamp and clears the parse proof",
+        steps: [{ type: "new-payload" }] satisfies PayloadStep[],
+      },
+      {
+        name: "a new payload under a settled hash moves the stamp and clears the parse proof",
+        steps: [
+          { type: "move", move: "settleAndRetain" },
+          { type: "new-payload" },
+        ] satisfies PayloadStep[],
+      },
+      {
+        name: "a trim without a content hash moves the stamp and clears the parse proof",
+        steps: [{ type: "trim" }] satisfies PayloadStep[],
+      },
+    ];
+
+    for (const { name, steps } of NAMED_PAYLOAD_CASES) {
+      test(name, async () => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          await rolledBack(db, async (tx) => {
+            const id = await insertProvenDecision(tx, await insertSource(tx));
+            const checked = steps.at(-1);
+            if (checked === undefined) {
+              throw new Error("a named case needs a step");
+            }
+            let model = INITIAL_PAYLOAD_MODEL;
+            for (const [pass, step] of steps.slice(0, -1).entries()) {
+              const setup = planPayloadStep(step, model, pass + 1);
+              // db-await-in-loop: each step builds on the row the last one left.
+              await setup.write(tx, id);
+              model = setup.next;
+            }
+            const plan = planPayloadStep(checked, model, steps.length);
+            const before = await moveSnapshotOf(tx, id);
+            await plan.write(tx, id);
+            const after = await moveSnapshotOf(tx, id);
+            expect(before.proven).toBe(true);
+            expect(after.content_hash).toBe(plan.next.contentHash);
+            expect(after.stamp !== before.stamp).toBe(plan.stamps);
+            expect(after.proven).toBe(!plan.clearsProof);
+          });
+        });
+      });
+    }
+
+    test("a redaction moves the stamp and clears the parse proof", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        await rolledBack(db, async (tx) => {
+          const id = await insertProvenDecision(tx, await insertSource(tx));
+          await planPayloadStep(
+            { type: "move", move: "settleAndTrim" },
+            INITIAL_PAYLOAD_MODEL,
+            1,
+          ).write(tx, id);
+          const before = await moveSnapshotOf(tx, id);
+          await update(
+            tx,
+            id,
+            sql`redacted_at = clock_timestamp(), content_hash = NULL`,
+          );
+          const after = await moveSnapshotOf(tx, id);
+          expect(before.proven).toBe(true);
+          expect(after.stamp).not.toBe(before.stamp);
+          expect(after.proven).toBe(false);
+        });
+      });
+    });
+
+    // The storage owners' own writes, generated from their constants, in any
+    // order with real changes: the stamp and the parse proof follow content,
+    // never where it is stored.
+    test("the stamp and the parse proof follow content, not its storage", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        await assertProperty(
+          "the stamp and the parse proof follow content, not its storage",
+          fc.asyncProperty(
+            fc.array(payloadStep, { minLength: 1, maxLength: 8 }),
+            async (steps) => {
+              await rolledBack(db, async (tx) => {
+                const id = await insertProvenDecision(
+                  tx,
+                  await insertSource(tx),
+                );
+                let model = INITIAL_PAYLOAD_MODEL;
+                for (const [pass, step] of steps.entries()) {
+                  const plan = planPayloadStep(step, model, pass + 1);
+                  // db-await-in-loop: each step is the write whose result the property checks.
+                  const before = await moveSnapshotOf(tx, id);
+                  await plan.write(tx, id);
+                  const after = await moveSnapshotOf(tx, id);
+                  expect(after.content_hash).toBe(plan.next.contentHash);
+                  expect(after.stamp !== before.stamp).toBe(plan.stamps);
+                  expect(after.proven).toBe(!plan.clearsProof);
+                  if (!after.proven) {
+                    await reprove(tx, id);
+                  }
+                  model = plan.next;
+                }
+              });
+            },
+          ),
+          { numRuns: 30 },
+        );
+      });
+    });
+
     // The owner list and the trigger function name the same columns, each
     // compared the way the list says, in both directions.
     test("the trigger compares exactly the owner list's columns", async () => {
@@ -366,7 +711,13 @@ if (!databaseUrl || !runPostgresTests) {
           return Object.fromEntries(
             [...source.matchAll(new RegExp(String.raw`\b${row}\.(\w+)`, "gu"))]
               .map((match) => match[1] ?? "")
-              .filter((column) => column !== "content_changed_at")
+              // The content hash tells a storage move from a content change;
+              // it is read, never measured (CASE_LAW_CONTENT_HASH_COLUMN).
+              .filter(
+                (column) =>
+                  column !== "content_changed_at" &&
+                  column !== CASE_LAW_CONTENT_HASH_COLUMN,
+              )
               .map((column) => [
                 column,
                 sized.has(column)
