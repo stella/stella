@@ -12,6 +12,7 @@ import { DISPLAY_NAME_RUNTIME_ONLY_ACTIONS } from "@stll/api-contract/display-na
 import { wireValueOf } from "@stll/api-contract/http-input";
 import { keepUnicodePatternSource } from "@stll/api-contract/json-schema-regex";
 import { MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/microsoft365";
+import { markOpaqueCursor } from "@stll/api-contract/opaque-cursor";
 import { RECORD_CELL_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/record-cell";
 import { RECORD_SCHEMA_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/record-schema";
 import { UUID_RUNTIME_ONLY_ACTIONS } from "@stll/api-contract/uuid";
@@ -183,6 +184,7 @@ export const toJsonSchema = (
   convertToJsonSchema(schema, {
     ...config,
     overrideAction: (context) =>
+      markOpaqueCursor(context) ??
       moneyBrandAction(context) ??
       stripInternalMetadata(context) ??
       keepUnicodePatternSource(context) ??

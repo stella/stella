@@ -29,32 +29,42 @@ const MATTER_RESOURCE_TYPE_ALIAS = "matter";
 const AUDIT_RESOURCE_TYPES = Object.values(AUDIT_RESOURCE_TYPE);
 
 /**
+ * The typed resource type filter: none, one known resource type, or text that
+ * names no resource type (which no audit entry can match).
+ */
+export type AuditResourceTypeFilter =
+  | { type: "any" }
+  | { type: "kind"; kind: AuditResourceType }
+  | { type: "unmatched" };
+
+/**
  * Translates user-facing resource type names (such as "matter" or a localized
  * resource label) to the internal audit resource type at the filter boundary.
  */
 export const resolveAuditResourceTypeFilter = (
   raw: string,
   resolveLabel?: (resourceType: AuditResourceType) => string,
-): string | undefined => {
+): AuditResourceTypeFilter => {
   const trimmed = raw.trim();
   if (trimmed === "") {
-    return undefined;
-  }
-  if (AUDIT_RESOURCE_TYPES.some((kind) => kind === trimmed)) {
-    return trimmed;
+    return { type: "any" };
   }
   const normalized = trimmed.toLocaleLowerCase();
+  const exact = AUDIT_RESOURCE_TYPES.find((kind) => kind === normalized);
+  if (exact !== undefined) {
+    return { type: "kind", kind: exact };
+  }
   if (normalized === MATTER_RESOURCE_TYPE_ALIAS) {
-    return AUDIT_RESOURCE_TYPE.WORKSPACE;
+    return { type: "kind", kind: AUDIT_RESOURCE_TYPE.WORKSPACE };
   }
   if (resolveLabel) {
     for (const resourceType of AUDIT_RESOURCE_TYPES) {
       if (
         resolveLabel(resourceType).trim().toLocaleLowerCase() === normalized
       ) {
-        return resourceType;
+        return { type: "kind", kind: resourceType };
       }
     }
   }
-  return trimmed;
+  return { type: "unmatched" };
 };

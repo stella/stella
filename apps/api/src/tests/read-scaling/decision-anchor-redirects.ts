@@ -102,9 +102,10 @@ export const decisionAnchorRedirectsScalingScenario = {
       const response = await handler.handler(
         asTestRaw<Parameters<typeof handler.handler>[0]>({
           params: { decisionId },
-          query: { anchors: ["p-1"] },
+          body: { anchors: ["p-1"] },
           request: new Request(
-            `https://example.test/v1/case/decisions/${decisionId}/anchor-redirects?anchors=p-1`,
+            `https://example.test/v1/case/decisions/${decisionId}/anchor-redirects`,
+            { method: "POST" },
           ),
           route:
             "/v1/case/decisions/:decisionId/anchor-redirects" satisfies ApiRoutePath,

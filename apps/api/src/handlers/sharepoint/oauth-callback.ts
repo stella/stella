@@ -26,6 +26,12 @@ import {
   getSharepointOAuthConfig,
   tokenExpiresAt,
 } from "@/api/lib/auth/microsoft365/graph-oauth";
+import {
+  authorizationCodeBudget,
+  authorizationCodeSchema,
+  authorizationErrorSchema,
+  oauthStateSchema,
+} from "@/api/lib/auth/oauth-authorization-response";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { readLockedSharepointPolicy } from "@/api/lib/db/sharepoint-policy-lock";
@@ -37,11 +43,28 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 const STATE_TTL_MS = 10 * 60 * 1000;
 const CONNECTED_STATUS = "connected";
 
-const requestQuery = v.object({
-  code: v.optional(v.pipe(v.string(), v.maxLength(16_384))),
-  state: v.optional(v.pipe(v.string(), v.maxLength(512))),
-  error: v.optional(v.pipe(v.string(), v.maxLength(512))),
-});
+/**
+ * Entra may add `session_state`, a GUID, to a code response; the code gets
+ * the rest of the edge's query limit.
+ */
+const ENTRA_SESSION_STATE_BYTES = "&session_state=".length + 36;
+
+/**
+ * Entra answers with an error (any `error_description` it adds is not read)
+ * or with a code and the state this API minted. A refusal is matched first,
+ * so a response naming an error is never read as a code.
+ */
+const requestQuery = v.union([
+  v.object({ error: authorizationErrorSchema }),
+  v.object({
+    code: v.optional(
+      authorizationCodeSchema(
+        authorizationCodeBudget(ENTRA_SESSION_STATE_BYTES),
+      ),
+    ),
+    state: v.optional(oauthStateSchema),
+  }),
+]);
 
 const config = {
   effect: "write",
@@ -203,7 +226,7 @@ export const createSharepointOAuthCallback = (
           );
         }
 
-        if (input.error) {
+        if ("error" in input) {
           return Result.ok(
             redirect({ status: "error", reason: "consent-denied" }),
           );

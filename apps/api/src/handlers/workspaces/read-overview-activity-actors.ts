@@ -5,7 +5,10 @@ import { numberFromString } from "@stll/api-contract/http-input";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  searchQueryParamSchema,
+} from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
@@ -36,7 +39,7 @@ const config = {
         ),
       ),
     ),
-    search: v.optional(v.pipe(v.string(), v.maxLength(256))),
+    search: v.optional(v.pipe(searchQueryParamSchema, v.maxLength(256))),
   }),
 } satisfies WorkspaceHandlerConfig;
 

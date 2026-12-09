@@ -29,16 +29,24 @@ test("a directory decision ranks by its court id, whatever its name says", () =>
   expect(circuit.court.tier).toBe("appellate");
   // The registry keeps a name row for the Supreme Court; an id that names
   // the First Circuit still ranks as the First Circuit.
-  expect(courtWeightFromMap(map, SCOTUS, "USA")).toEqual({
+  expect(
+    courtWeightFromMap(map, { court: SCOTUS, country: "USA", instance: null }),
+  ).toEqual({
     tier: 3,
     weight: 8,
   });
-  expect(
-    decisionCourtWeight(map, { court: SCOTUS, country: "USA", courtId: "ca1" }),
-  ).toEqual({ type: "ranked", tier: 2, weight: 5 });
-  expect(
-    citingCourtWeight(map, { court: SCOTUS, country: "USA", courtId: "ca1" }),
-  ).toBe(5);
+  const decision = {
+    court: SCOTUS,
+    country: "USA",
+    courtId: "ca1",
+    instance: null,
+  };
+  expect(decisionCourtWeight(map, decision)).toEqual({
+    type: "ranked",
+    tier: 2,
+    weight: 5,
+  });
+  expect(citingCourtWeight(map, decision)).toBe(5);
   expect(usCourtRank("scotus")).toEqual({
     tier: 3,
     tierLabel: "supreme",
@@ -52,7 +60,12 @@ test("a directory decision without an accepted court id is unranked and reported
     const malformed = [null, "test", "Scotus", "unknown-court"];
     for (const courtId of malformed) {
       // By name the registry would rank this court supreme.
-      const decision = { court: SCOTUS, country: "USA", courtId };
+      const decision = {
+        court: SCOTUS,
+        country: "USA",
+        courtId,
+        instance: null,
+      };
       expect(decisionCourtWeight(map, decision)).toEqual({
         type: "invalid-directory-identity",
         ...UNRANKED_COURT_RANK,

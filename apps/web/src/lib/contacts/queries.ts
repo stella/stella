@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import type { ContactType } from "@stll/api-contract";
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -47,7 +48,9 @@ export const contactsOptions = (
           limit: 50,
           ...(pageParam !== undefined && { cursor: pageParam }),
           ...(filters.type !== undefined && { type: filters.type }),
-          ...(filters.q !== undefined && { q: filters.q }),
+          ...(filters.q !== undefined && {
+            q: clampSearchQueryParam(filters.q),
+          }),
         },
         fetch: { signal },
       });

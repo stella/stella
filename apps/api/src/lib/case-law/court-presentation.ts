@@ -10,7 +10,7 @@ import { resolveUsCourt } from "@stll/api-contract/us-courts";
 import { courtTierLabel } from "@/api/lib/case-law/court-tiers";
 import {
   type CourtWeightMap,
-  decisionCourtWeight,
+  decisionCourtTier,
 } from "@/api/lib/case-law/court-weights";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
@@ -65,7 +65,7 @@ export const decisionCourtAbbreviation = (
   }
   // Graph reads need only the code, but retain the rank owner's invalid-id
   // telemetry even when they do not render a tier.
-  decisionCourtWeight(new Map(), decision);
+  decisionCourtTier(new Map(), decision);
   return null;
 };
 
@@ -78,7 +78,7 @@ const rankedPresentation = (
   courtWeights: CourtWeightMap,
   decision: PresentedDecision,
 ): CourtPresentation => {
-  const rank = decisionCourtWeight(courtWeights, decision);
+  const rank = decisionCourtTier(courtWeights, decision);
   switch (rank.type) {
     case "ranked":
       return {

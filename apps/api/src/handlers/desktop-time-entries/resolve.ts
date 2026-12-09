@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import {
   DESKTOP_MATTER_ACCESS,
-  desktopMatterResolveQuerySchema,
+  desktopMatterResolveBodySchema,
   desktopMatterResolveResponseSchema,
 } from "@stll/api-contract/desktop-time-entries";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
@@ -39,18 +39,20 @@ export const createDesktopMatterResolveEndpoint = (
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },
       cache: { kind: "none" },
-      query: desktopMatterResolveQuerySchema,
+      aggregateMutation: {
+        type: "independent",
+        reason: "Reads the caller's matters by id; writes nothing.",
+      },
+      body: desktopMatterResolveBodySchema,
       response: safePublicHandlerResponseSchemasWithStatusText(
         desktopMatterResolveResponseSchema,
       ),
     },
-    async function* ({ request, query: { id } }) {
+    async function* ({ request, body }) {
       const account = yield* Result.await(
         authorizeDesktopTimeEntries(request, authorizeAccount),
       );
-      const ids = (typeof id === "string" ? [id] : id).map((matterId) =>
-        matterId.toLowerCase(),
-      );
+      const ids = body.ids.map((matterId) => matterId.toLowerCase());
       const signals = matterCandidateSignals(account.userId);
       const rows = yield* Result.await(
         account.safeDb(async (tx) =>

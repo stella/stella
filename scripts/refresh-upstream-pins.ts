@@ -13,6 +13,8 @@
  * every file is that old; the newest Snowball tag that is that old and whose
  * commit was on the default branch at the cutoff; and, for the two databases,
  * the default branch as GitHub's push record shows it at the cutoff. A pin
+ * in `PIN_HOLDS` is not resolved at all: it moves only in a change of its
+ * own, and the refresh body names it with the reason. A pin
  * never moves backwards and always records a full commit SHA, never a
  * branch. Any upstream error, a moved tag or a pinned commit that left the
  * default branch fails the whole resolution, so no pin moves on partial
@@ -93,6 +95,18 @@ export const REVIEWED_PINS = ["snowball"] as const satisfies readonly PinId[];
 const REVIEWED: ReadonlySet<PinId> = new Set(REVIEWED_PINS);
 export const REVIEW_REQUIRED =
   "This refresh moves a pin whose generated files are code compiled from upstream sources, so it merges only after a review.";
+
+/** Pins the refresh leaves where they are, each with the reason. */
+export type PinHolds = Readonly<Partial<Record<PinId, string>>>;
+
+/**
+ * A held pin is never resolved, so a refresh of the data pins never carries
+ * it. Lifting a hold is a change of its own, made with what the reason asks.
+ */
+export const PIN_HOLDS: PinHolds = {
+  snowball:
+    "A stemmer release changes how search text is indexed, so it moves only in a change of its own, together with a full search reindex.",
+};
 
 const SHA = /^[0-9a-f]{40}$/u;
 const DIGEST = /^[0-9a-f]{64}$/u;
@@ -824,15 +838,25 @@ export const resolvePlan = async (
   upstream: Upstream,
   pins: CurrentPins,
   now: Date,
+  holds: PinHolds = PIN_HOLDS,
 ): Promise<Plan> => {
   const cutoffMs = now.getTime() - QUARANTINE_DAYS * DAY_MS;
+  const resolvers: Record<PinId, () => Promise<Bump | undefined>> = {
+    holidays: async () =>
+      await resolveHolidays(upstream, pins.holidays, cutoffMs),
+    snowball: async () =>
+      await resolveSnowball(upstream, pins.snowball, cutoffMs),
+    "courts-db": async () =>
+      await resolveCourtsDb(upstream, pins.courtsDb.commit, cutoffMs),
+    "reporters-db": async () =>
+      await resolveReportersDb(upstream, pins.reportersDb, cutoffMs),
+  };
   // One failure rejects the whole plan: no pin moves on partial information.
-  const bumps = await Promise.all([
-    resolveHolidays(upstream, pins.holidays, cutoffMs),
-    resolveSnowball(upstream, pins.snowball, cutoffMs),
-    resolveCourtsDb(upstream, pins.courtsDb.commit, cutoffMs),
-    resolveReportersDb(upstream, pins.reportersDb, cutoffMs),
-  ]);
+  const bumps = await Promise.all(
+    PIN_IDS.filter((pin) => holds[pin] === undefined).map(
+      async (pin) => await resolvers[pin](),
+    ),
+  );
   return {
     cutoff: new Date(cutoffMs).toISOString(),
     bumps: bumps.filter((bump): bump is Bump => bump !== undefined),
@@ -1172,7 +1196,28 @@ const bumpRow = (bump: Bump): string => {
   }
 };
 
-export const renderBody = (plan: Plan, failures: readonly Failure[]): string =>
+const PIN_NAMES: Readonly<Record<PinId, string>> = {
+  holidays: "holidays",
+  snowball: "Snowball",
+  "courts-db": "courts-db",
+  "reporters-db": "reporters-db",
+};
+
+const holdLines = (holds: PinHolds): readonly string[] => {
+  const held = PIN_IDS.flatMap((pin) => {
+    const reason = holds[pin];
+    return reason === undefined ? [] : [`- ${PIN_NAMES[pin]}: ${reason}`];
+  });
+  return held.length === 0
+    ? []
+    : ["Held, so this refresh does not move them:", "", ...held, ""];
+};
+
+export const renderBody = (
+  plan: Plan,
+  failures: readonly Failure[],
+  holds: PinHolds = PIN_HOLDS,
+): string =>
   [
     `Moves pinned upstream inputs to the newest upstream version published at least ${String(QUARANTINE_DAYS)} days before this refresh (on or before ${day(plan.cutoff)}), and regenerates the files each one feeds.`,
     "",
@@ -1183,6 +1228,7 @@ export const renderBody = (plan: Plan, failures: readonly Failure[]): string =>
     ...(plan.bumps.some(({ pin }) => REVIEWED.has(pin))
       ? [REVIEW_REQUIRED, ""]
       : []),
+    ...holdLines(holds),
     ...(failures.length === 0
       ? [REFRESH_PASSED]
       : [

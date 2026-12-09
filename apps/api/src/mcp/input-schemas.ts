@@ -9,6 +9,7 @@ import {
   AGENT_INPUT_NORMALIZATION_KIND,
   COUNTRY_INPUT_MAX_CHARS,
 } from "@stll/agent-input";
+import { opaqueCursorMarker } from "@stll/api-contract/opaque-cursor";
 
 import { LIMITS } from "@/api/lib/limits";
 import { isIssuablePaginationCursor } from "@/api/lib/pagination";
@@ -315,6 +316,14 @@ export const nullAsAbsent = <TSchema extends ToolObjectInputSchema>(
 /** Wire cap on an opaque pagination cursor, shared with the tool schemas. */
 const MAX_CURSOR_LENGTH = 512;
 
+/**
+ * A cursor longer than any this tool issues: one from an earlier release, or
+ * not a cursor at all. Its position is lost either way.
+ */
+const STALE_CURSOR_MESSAGE =
+  "This cursor is longer than any this tool issues, so the position it held " +
+  "is lost. Call the tool again without cursor to start from the first page.";
+
 type CursorInputOptions = {
   description: string;
   maxLength?: number;
@@ -374,8 +383,9 @@ export const cursorInput = ({
     v.pipe(
       v.string(),
       v.minLength(LIMITS.mcpNonEmptyMin),
-      v.maxLength(maxLength),
+      v.maxLength(maxLength, STALE_CURSOR_MESSAGE),
       v.description(description),
+      opaqueCursorMarker<string>(),
       v.transform((value: string) => (issuedBy(value) ? value : undefined)),
     ),
   );

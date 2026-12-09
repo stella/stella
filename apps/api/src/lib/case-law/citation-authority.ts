@@ -52,7 +52,11 @@ import {
   courtWeightSql,
   polarityWeightSql,
 } from "@/api/lib/case-law/citation-score";
-import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
+import {
+  DECISION_INSTANCE_COLUMN,
+  decisionInstanceProjectionSql,
+  flattenCourtWeightEntries,
+} from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
 import {
   canonicalWorkCitationSql,
@@ -96,7 +100,11 @@ export const loadCitationCourtWeightEntries = async (): Promise<
 type CitationContributionAliases = {
   /** The citation row. */
   citation: string;
-  /** The decision that made the citation. */
+  /**
+   * The decision that made the citation: a row carrying its `country`,
+   * `court`, `court_id`, `decision_date`, and its stated instance as
+   * `DECISION_INSTANCE_COLUMN` (`decisionInstanceProjectionSql`).
+   */
   citing: string;
 };
 
@@ -140,6 +148,7 @@ export const citationContributionWeight: CitationContributionWeight = ({
         countryColumn: `${aliases.citing}.country`,
         courtColumn: `${aliases.citing}.court`,
         courtIdColumn: `${aliases.citing}.court_id`,
+        instanceColumn: `${aliases.citing}.${DECISION_INSTANCE_COLUMN}`,
         entries: courtWeightEntries,
       })})
       * (1.0 / (1 + COALESCE(
@@ -310,6 +319,7 @@ export const recomputeCitationAuthorityBatch = async (
                  citing_d.country,
                  citing_d.court,
                  citing_d.court_id,
+                 ${sql.raw(decisionInstanceProjectionSql("citing_d", courtWeightEntries))},
                  citing_d.decision_date
             FROM ${workAnchoredCitationsSql({
               direction: "incoming",

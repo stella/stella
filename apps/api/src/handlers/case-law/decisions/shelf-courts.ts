@@ -5,7 +5,9 @@ import * as v from "valibot";
 import { caseLawPopulationCounts, caseLawSources } from "@/api/db/schema";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import {
+  COURT_TIER_INSTANCE,
   type CourtWeightEntry,
+  courtWeightEntryMatches,
   directoryCourtRankByName,
 } from "@/api/lib/case-law/court-weights";
 import { isCourtDirectoryJurisdiction } from "@/api/lib/case-law/decision-court-id-sql";
@@ -306,8 +308,9 @@ type SelectShelfCourtsOptions = {
 
 /**
  * A directory jurisdiction's court ranks by the directory entry its canonical
- * name names; any other court by the first seeded entry it matches. A name
- * the directory does not carry is reported and, unranked, left off the shelf.
+ * name names; any other court by the first seeded entry for any instance it
+ * matches, since a shelf court is a name and no decision. A name the
+ * directory does not carry is reported and, unranked, left off the shelf.
  */
 const rankOf = (
   court: string,
@@ -316,7 +319,9 @@ const rankOf = (
 ): { tier: number; tierLabel: string } | undefined =>
   isCourtDirectoryJurisdiction(country)
     ? (directoryCourtRankByName(country, court) ?? undefined)
-    : entries.find((entry) => entry.pattern.test(court));
+    : entries.find((entry) =>
+        courtWeightEntryMatches(entry, court, COURT_TIER_INSTANCE),
+      );
 
 /** A deterministic tie-break on the stored name; display order is not linguistic here. */
 const byCodePoint = (a: string, b: string): number => {

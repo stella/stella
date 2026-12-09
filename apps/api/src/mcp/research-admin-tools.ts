@@ -18,9 +18,9 @@ import { parsePlainDate } from "@stll/time";
 
 import { DOCUMENT_PROCESSING_MODES } from "@/api/db/schema";
 import {
-  type AuditLogFilter,
+  type AuditLogFilterInput,
   queryAuditLogPage,
-  validateAuditLogFilter,
+  readAuditLogFilter,
 } from "@/api/handlers/audit-logs/query";
 import { mapBoeError } from "@/api/handlers/legislation/boe-error";
 import { updateOrganizationSettingsHandler } from "@/api/handlers/organization-settings/update";
@@ -637,7 +637,7 @@ const handleListAuditLogTool: McpToolHandler<
   }
   const input = parsed.output;
 
-  const filter: AuditLogFilter = {
+  const filterInput: AuditLogFilterInput = {
     ...(input.matter_id === undefined
       ? {}
       : { workspaceId: brandPersistedWorkspaceId(input.matter_id) }),
@@ -663,14 +663,15 @@ const handleListAuditLogTool: McpToolHandler<
   };
 
   // Replicate every rejection the backing read applies before querying.
-  const invalid = validateAuditLogFilter(filter);
-  if (invalid !== null) {
+  const read = readAuditLogFilter(filterInput);
+  if (read.type === "invalid") {
     return structuredErrorResult({
       code: "validation_error",
-      message: invalid,
-      issues: [{ path: "", message: invalid }],
+      message: read.reason,
+      issues: [{ path: "", message: read.reason }],
     });
   }
+  const filter = read.filter;
 
   const page = await Result.gen(() =>
     queryAuditLogPage({

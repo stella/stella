@@ -1,5 +1,13 @@
 # @stll/workspace-ui
 
+## 0.27.5
+
+### Patch Changes
+
+- [#10384](https://github.com/stella/stella/pull/10384) [`5d60de5`](https://github.com/stella/stella/commit/5d60de5b4b52ee7f9d5fb09f2dc349688fa3adff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Secondary text reaches 4.5:1 contrast in every palette. Text no longer uses the `foreground-subtle` or `foreground-disabled` attenuations outside disabled states, and the theme's muted text colours are adjusted where they fell short on cards, sidebars and hover surfaces (foreground-muted is 62% of the foreground by default and 78% in the light and dark Nord palettes, whose ladder is respaced; muted-foreground changes in the default dark, Flexoki and Nord palettes). A selected date-picker day outside the allowed range stays legible.
+- Updated dependencies [[`5d60de5`](https://github.com/stella/stella/commit/5d60de5b4b52ee7f9d5fb09f2dc349688fa3adff), [`4e48d6f`](https://github.com/stella/stella/commit/4e48d6faec24f8bcfab799ccc68095fff0161a62), [`1610020`](https://github.com/stella/stella/commit/1610020f111023d09173ee8f5e06aa3c7c928ddd)]:
+  - @stll/ui@0.109.0
+
 ## 0.27.4
 
 ### Patch Changes

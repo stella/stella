@@ -32,17 +32,25 @@ const [standardDetail, fullDetail] =
     BusinessRegistryLookupDetail,
   ];
 
+/**
+ * A facility filter matches the start of the register's value, so the
+ * first 64 bytes of a municipality, street or cadastral area name find what
+ * the whole name would.
+ */
 const facilityText = (description: string) =>
   v.pipe(
     v.string(),
     v.minLength(1),
-    v.maxLength(100),
+    v.maxLength(64),
+    v.maxBytes(64),
     v.description(description),
   );
 
+/** An output in MW as the register writes it: no plant reaches 100 GW. */
 const megawatts = (description: string) =>
   v.pipe(
     v.string(),
+    v.regex(/^\d{1,5}(?:\.\d{1,6})?$/u),
     v.toNumber(),
     v.minValue(0),
     v.description(`${description} in MW (eru)`),
@@ -81,11 +89,14 @@ const querySchema = v.strictObject({
     v.picklist(BUSINESS_REGISTRY_SLUGS),
     v.description("Business register to query"),
   ),
+  // An identifier or a company name; its UTF-8 bytes are capped too, so the
+  // query string stays within what the edge admits beside the filters.
   q: v.optional(
     v.pipe(
       v.string(),
       v.minLength(1),
       v.maxLength(256),
+      v.maxBytes(320),
       v.description(
         "Canonical identifier (e.g. company number, VAT number) or company name; required unless a facility filter is set (eru)",
       ),

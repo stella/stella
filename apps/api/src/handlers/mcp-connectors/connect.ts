@@ -15,6 +15,7 @@ import { mcpConnectorRealtimeUpdates } from "@/api/handlers/realtime-resource-se
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createOAuthState } from "@/api/lib/auth/oauth-authorization-response";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -33,7 +34,6 @@ import {
   buildMcpClientMetadataDocument,
   clientRegistrationMode,
   createAuthorizationResponseBinding,
-  createOAuthState,
   createPkce,
   discoverOAuthMetadataForApproval,
   getMcpClientMetadataDocumentUrl,
