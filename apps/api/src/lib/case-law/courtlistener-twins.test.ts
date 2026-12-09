@@ -315,9 +315,9 @@ describe("compareTwinCandidates", () => {
     // Publishers may list the parties in either order.
     expect(
       compareTwinCandidates(
-        cluster("1", { caseName: "Smith v. Jones", text: LONG }),
+        cluster("1", { caseName: "Harlan v. Okafor", text: LONG }),
         cluster("2", {
-          caseName: "Robert Jones v. John Smith",
+          caseName: "Chidi Okafor v. Ruth Harlan",
           publisherSource: "U",
           text: LONG,
         }),

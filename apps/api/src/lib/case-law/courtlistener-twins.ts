@@ -80,7 +80,7 @@ export type TwinClusterInput = {
   text: TwinTextFingerprint;
 };
 
-export const TWIN_REFUSALS = [
+const TWIN_REFUSALS = [
   "court-differs",
   "name-absent",
   "name-differs",
@@ -95,9 +95,9 @@ export const TWIN_REFUSALS = [
   "distinct-text",
 ] as const;
 
-export type TwinRefusal = (typeof TWIN_REFUSALS)[number];
+type TwinRefusal = (typeof TWIN_REFUSALS)[number];
 
-export type TwinEvidence = {
+type TwinEvidence = {
   /** MinHash point estimate of the shorter copy's containment. */
   readonly containment: number | null;
   /** The bound the verdict used (see `containmentConfidenceZ`). */
@@ -186,7 +186,7 @@ class ProvenTwinGroup {
 
 export type { ProvenTwinGroup };
 
-export type TwinGroupRefusal = "group-too-large" | "not-every-pair-matches";
+type TwinGroupRefusal = "group-too-large" | "not-every-pair-matches";
 
 export type TwinDetection = {
   readonly groups: readonly ProvenTwinGroup[];
@@ -390,7 +390,15 @@ const calendarDay = (date: string | null): Temporal.PlainDate | null => {
 const sharesPublisher = (left: string, right: string): boolean => {
   const a = left.trim().toUpperCase();
   const b = right.trim().toUpperCase();
-  return a === "" || b === "" || [...a].some((code) => b.includes(code));
+  if (a === "" || b === "") {
+    return true;
+  }
+  for (const code of a) {
+    if (b.includes(code)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const isHarvardCopy = (publisherSource: string): boolean =>
@@ -680,7 +688,10 @@ export const detectCourtListenerTwins = (
     seen.add(start);
     for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
       component.push(next);
-      for (const neighbour of neighbours.get(next) ?? []) {
+      // Every queued id was linked, so it has a neighbour set.
+      const adjacent =
+        neighbours.get(next) ?? panic(`Cluster ${next} has no links`);
+      for (const neighbour of adjacent) {
         if (!seen.has(neighbour)) {
           seen.add(neighbour);
           queue.push(neighbour);
