@@ -2859,6 +2859,8 @@ const artifactPrefix = (name: string, suffix: "_ccnew" | "_ccold") =>
 const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.search_history_entries",
   "SELECT 1 FROM public.chat_run_log_entries",
+  // No pending-row pass is left open.
+  "SELECT 1 AS pass_open FROM public.database_backfill_states",
   // No claim written before asserted dates is left to read.
   "SELECT 1 FROM public.legal_list_claims",
   // No chat turn stored before positions is left to number.
@@ -2877,8 +2879,6 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.oauth_consent",
   // No library item is left with uses its all-time count has not taken.
   "SELECT 1 FROM public.library_usage_items",
-  // No pending-row pass is left open.
-  "SELECT 1 AS pass_open FROM public.database_backfill_states",
 ] as const;
 
 const createHarness = ({
