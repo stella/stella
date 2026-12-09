@@ -656,13 +656,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
-    "fingerprint": "a89aafda741fb3e229e972007ea4b58246c269d8abee7a87ca703e4213c9ef29",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
     "fingerprint": "c585780a6c65dd1c1b50abdb13f176c996f4069aaa4b140525a71cdc3b9ad75c",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
@@ -793,20 +786,6 @@
     "fingerprint": "64548cfa5311b5d843ad12e01d81127b412e11c6994895ac9f153e84ca40897e",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "85ce730572efe4bc26971578f8a4f1df94c55e4d64f687b0f36affae23afcaf4",
-    "count": 1,
-    "reason": "The stored-count selection locks one most overdue due source row, skipping locked rows; it reads whether the global spacing is open and the row's slot, so the selection records on that row that the source waits on it and hands the refresh its due read.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "eb6178c21356e6fed2d289671b3ef4a17ed151798f29c93a3cc847691ca045cb",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts",
@@ -2582,13 +2561,6 @@
     "holder": "stella_ingestion"
   },
   {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "e7063e7452fcafa11f8d75a08ac9463b97a9198583e4da12a9baa9ac0213f261",
-    "count": 1,
-    "reason": "The case-law bootstrap page reads the same rows in the same order; its source row lock is key share instead of share, so it no longer waits on plain updates of a source row.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-census-store.ts",
     "fingerprint": "266bf84af947f5c73d80e395ef91e6494dba71cd459b28b1c912f15bc340e299",
     "count": 1,
@@ -2639,21 +2611,7 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "44e7acf87d302d0d767b7d2716f27e84d3737d16fab3a695385ef1a0f6301ba8",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "68d3a6e858fcb3879f9cdd31978d230f10ef135ec503ff63340e194218c8ba8b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "761e4ecb8b45c0479d4099ad94157f0fd84dd5a63cf01a210c4a2cd147076cd9",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
@@ -2754,27 +2712,6 @@
     "fingerprint": "d14a0310d6edd84826f7b6054598011b40a1373db4a38674ae63238bb2361d49",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/deferred-document-source-ownership.ts",
-    "fingerprint": "0ac48437e8627501e57e5b67cd637033ea24b80bb0329a3894cbde77f0e6fbb4",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/deferred-document-source-ownership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/deferred-document-source-ownership.ts",
-    "fingerprint": "849b022880b40387c05ad689337094f01dcd059434ff359b01dfdc3f4a6ee3ac",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/deferred-document-source-ownership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/reconciliation-store.ts",
-    "fingerprint": "8e451bf94e1f1c3e2a7c54b680ce4aed7e10856edc7031e316094492ba8e3f1e",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/reconciliation-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
   },
   {

@@ -85,6 +85,7 @@ import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-ha
 import {
   corpusMirrorColumns,
   corpusPayloadDisposition,
+  fulltextBytesOf,
   planCorpusDocumentWrite,
   readCorpusAst,
   storedCorpusWrite,
@@ -586,6 +587,7 @@ const planCorpusPayload = ({
           ...corpusMirrorColumns({
             status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
             written: null,
+            fulltextBytes: fulltextBytesOf(corpusPayload.text),
           }),
         };
       case "postgres-mirrored":

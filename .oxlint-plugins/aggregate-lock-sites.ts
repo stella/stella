@@ -687,3 +687,44 @@ export const aggregateLockBaselineProblems = ({
   }
   return problems;
 };
+
+/**
+ * Tables whose row locks only the owner takes, whatever the baseline says:
+ * the owner records each one per transaction and keeps them in one order.
+ * Keyed by the SQL name; a site spells a table by it or by its Drizzle export.
+ */
+const OWNER_ONLY_ROW_LOCKS: ReadonlyMap<string, string> = new Map([
+  [
+    "case_law_sources",
+    "case-law source rows are locked in one order with their decisions; use lockCaseLawSourceRows, claimCaseLawSourceRow or lockCaseLawRemovalSources",
+  ],
+]);
+const OWNER_ONLY_ROW_LOCK_SPELLINGS: ReadonlyMap<string, string> = new Map(
+  [...OWNER_ONLY_ROW_LOCKS.keys()].flatMap((table) => [
+    [table, table] as const,
+    [
+      table.replace(/_([a-z])/gu, (_, letter: string) => letter.toUpperCase()),
+      table,
+    ] as const,
+  ]),
+);
+/** Row locks outside the owner on a table only the owner may lock. */
+export const ownerOnlyRowLockProblems = (sites: readonly AggregateLockSite[]) =>
+  sites.flatMap((site) => {
+    if (site.rowLock?.type !== "relations") {
+      return [];
+    }
+    return [
+      ...new Set(
+        site.rowLock.relations.flatMap((relation) => {
+          const table = OWNER_ONLY_ROW_LOCK_SPELLINGS.get(
+            relation.split(".").at(-1) ?? relation,
+          );
+          return table === undefined ? [] : [table];
+        }),
+      ),
+    ].map(
+      (table) =>
+        `${site.file}:${site.line}: locks ${table} rows outside ${AGGREGATE_LOCK_OWNER}; ${OWNER_ONLY_ROW_LOCKS.get(table) ?? ""}`,
+    );
+  });

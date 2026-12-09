@@ -816,6 +816,8 @@ test("the repository graph reaches real handler tests and workspace consumers", 
   expect(pkg.files.length).toBeLessThan(apiTestCount);
 }, 120_000);
 
+// timeout: Two walks over the real repository graph, like the test above; the
+// limit only catches a hang. A loaded nightly runner took 33 s.
 test("a real web change selects only tests with a web-reaching reader", () => {
   const repositoryRoot = path.resolve(import.meta.dir, "..");
   const selection = selectApiTestImpact({
@@ -843,7 +845,7 @@ test("a real web change selects only tests with a web-reaching reader", () => {
       testPath,
     ).toBe(true);
   }
-}, 30_000);
+}, 120_000);
 
 test("selection is a deterministic union through cycles, duplicates and reordered changes", () => {
   withRepository((root, write) => {
