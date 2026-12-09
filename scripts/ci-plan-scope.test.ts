@@ -1763,7 +1763,7 @@ test("a fork pull request leaves the private-image jobs to the merge queue, and 
         heavyOnly: false,
         prTitle: "",
         armed: true,
-        headRepoFork,
+        ...(headRepoFork === undefined ? {} : { headRepoFork }),
       },
       detectors(),
     );
