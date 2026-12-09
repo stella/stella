@@ -346,6 +346,12 @@ const withFixtureEntity = async (client: SQL) => {
   });
 };
 
+/** The fixture entity and the member its synced link names. */
+const withSyncedLinkParents = async (client: SQL) => {
+  await exec(client, [FIXTURE_USER]);
+  await withFixtureEntity(client);
+};
+
 const invoiceFkSeed = (constraint: string) =>
   noRowSeed("invoices", constraint, FIXTURE_INVOICE, { parents: withMatter });
 
@@ -1762,7 +1768,7 @@ const SEEDS = {
     "sharepoint_file_links",
     "sharepoint_file_links_sync_user_id_user_id_fkey",
     SHAREPOINT_FILE_LINK_INSERT,
-    { parents: withFixtureEntity },
+    { parents: withSyncedLinkParents },
   ),
   sharepoint_file_links_mode_check: noRowSeed(
     "sharepoint_file_links",
