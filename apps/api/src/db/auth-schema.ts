@@ -28,6 +28,7 @@ import {
   SSO_SAML_CONFIG_ADMISSION,
 } from "@/api/lib/db/sso-provider-config";
 import { ACCOUNT_EMAIL_UNDELIVERABLE_REASONS } from "@/api/lib/email/deliverability-contract";
+import { emailColumnFold } from "@/api/lib/email/normalized-email";
 import {
   SYNTHETIC_PRINCIPAL,
   SYNTHETIC_SESSION_PREFIX,
@@ -95,6 +96,10 @@ export const user = pgTable(
     // Keyset pagination over registrations (operator observability)
     // orders by (created_at, id); without this the read is a table scan.
     index("user_createdAt_idx").on(table.createdAt, table.id),
+    // Account lookups by address compare the folded column
+    // (`emailColumnMatches`); the unique constraint on the raw column cannot
+    // serve them.
+    index("user_email_lower_idx").on(emailColumnFold(table.email)),
     check(
       "user_email_undeliverable_check",
       sql`(${table.emailUndeliverableAddress} IS NULL AND ${table.emailUndeliverableReason} IS NULL AND ${table.emailUndeliverableAt} IS NULL) OR (${table.emailUndeliverableAddress} IS NOT NULL AND ${table.emailUndeliverableAt} IS NOT NULL AND ${table.emailUndeliverableReason} IS NOT NULL AND ${inArray(table.emailUndeliverableReason, ACCOUNT_EMAIL_UNDELIVERABLE_REASONS)})`,
