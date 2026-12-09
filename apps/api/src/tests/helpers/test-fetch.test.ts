@@ -184,7 +184,7 @@ test("a refusal fault answers its requests without reaching the service", async 
   const reached: string[] = [];
   const service = installTestFetch(
     asFetchMock(async (input: Parameters<typeof fetch>[0]) => {
-      reached.push(String(input));
+      reached.push(input instanceof Request ? input.url : new URL(input).href);
       return new Response("served");
     }),
   );
