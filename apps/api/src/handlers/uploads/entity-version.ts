@@ -48,11 +48,9 @@ import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
-import {
-  flushEntitySearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
 import type { UploadFinalizeError } from "@/api/lib/uploads/runtime";

@@ -23,11 +23,9 @@ import { insertEntityBatch } from "@/api/lib/entity-versions/insert-entity-batch
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
-import {
-  flushEntitySearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
 import { DESCENDANT_MOVE_MESSAGE, moveEntities } from "../move";
@@ -173,11 +171,11 @@ export const createFolderFromSelectionHandler = async function* ({
       async () => flushSearchRepairs([entityId]),
       "folder-from-selection.flush-search-repairs",
     );
+    detached(
+      async () => syncSearchActivity(workspaceId),
+      "folder-from-selection.sync-search-activity",
+    );
   });
-  detached(
-    async () => syncSearchActivity(workspaceId),
-    "folder-from-selection.sync-search-activity",
-  );
 
   return Result.ok({ entityId });
 };

@@ -29,11 +29,9 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import {
-  flushContactSearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 const updateContactParamsSchema = v.object({

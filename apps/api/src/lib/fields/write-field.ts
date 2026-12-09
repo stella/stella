@@ -34,11 +34,9 @@ import { nextCellOverride } from "@/api/lib/fields/cell-override";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import {
-  flushEntitySearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 
 /**
  * The single writer of a person's own field value (one document cell). Every

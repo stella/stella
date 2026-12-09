@@ -35,11 +35,9 @@ import {
   broadcastWorkspaceResourceUpdated,
 } from "@/api/lib/resource-realtime";
 import { processExtraction } from "@/api/lib/search/process-extraction";
-import {
-  flushEntitySearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 

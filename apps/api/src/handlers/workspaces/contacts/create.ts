@@ -20,11 +20,9 @@ import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
-import {
-  flushSearchAfterCommit,
-  flushWorkspaceSearchRepairs,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 
 const createWorkspaceContactBodySchema = v.object({

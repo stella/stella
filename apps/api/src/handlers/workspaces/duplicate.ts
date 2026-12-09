@@ -94,13 +94,13 @@ import type {
 } from "@/api/lib/search/process-extraction";
 import {
   flushEntitySearchRepairs,
-  flushSearchAfterCommit,
   flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
 import {
   enqueueEntitySearchRepairs,
   enqueueWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";

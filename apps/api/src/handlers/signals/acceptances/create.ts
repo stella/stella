@@ -32,10 +32,8 @@ import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
-import {
-  flushEntitySearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import {
   canTriageSignals,

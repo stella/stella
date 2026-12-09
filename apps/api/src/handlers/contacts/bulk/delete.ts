@@ -18,11 +18,9 @@ import { lockOwnedContactsForBulkDelete } from "@/api/lib/db/aggregate-lock";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-import {
-  flushSearchAfterCommit,
-  flushWorkspaceSearchRepairs,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import {
   holdsBlocking,
   lockLegalHoldOrganization,

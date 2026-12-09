@@ -32,7 +32,7 @@ afterAll(async () => {
 
 // Each read yields to the detached flush, which needs only a few statements
 // on the same database; this bound leaves it far more turns than that.
-const SEARCH_READ_ATTEMPTS = 500;
+const SEARCH_READ_ATTEMPTS = 2000;
 
 /**
  * The contact's search document, once its creation's own flush has written

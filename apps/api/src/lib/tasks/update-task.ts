@@ -45,11 +45,9 @@ import {
   gateDecisionForTaskStatus,
 } from "@/api/lib/flows/review-gate-task";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
-import {
-  flushEntitySearchRepairs,
-  flushSearchAfterCommit,
-} from "@/api/lib/search/projection-repair-flush";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import {
   agendaFieldsBodySchema,
   validateAgendaFields,
