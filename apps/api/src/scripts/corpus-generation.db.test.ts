@@ -1239,6 +1239,12 @@ describe("retire", () => {
       { name: "corpus-retire-bookkeeping:case_law:case_law_v6", cursor: null },
       { name: "corpus-retire:case_law:case_law_v6", cursor: null },
     ]);
+    // A generation cleared before the entity stamp existed carries only the
+    // whole-history stamp, and counts as entity-cleared too.
+    await db
+      .update(corpusIndexGenerations)
+      .set({ entityHistoryClearedAt: null })
+      .where(eq(corpusIndexGenerations.generation, "case_law_v6"));
 
     const rerun = await run({
       args: caseLaw("retire", "case_law_v6", ...APPLY),

@@ -12,7 +12,7 @@
  * the delete tasks and revision log rows. The call that finds nothing left
  * after a keyset records that part cleared, in the generation's registry row.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 
 import {
@@ -31,7 +31,7 @@ import { isRecord } from "@/api/lib/type-guards";
 type RetiredTarget = { family: CorpusFamily; generation: string };
 
 /** Keys of one kind a page may delete: the database functions' ceiling. */
-export const CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX = 10_000;
+const CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX = 10_000;
 
 /** Rows of each kind the retire command's pages start at, before the brake sizes them. */
 export const CORPUS_INDEX_RETIRED_HISTORY_PAGE_SIZE = 1000;
@@ -84,11 +84,10 @@ const uuidOf = (value: unknown, what: string): string =>
     : panic(`Retired history keyset ${what} is malformed`);
 
 const jsonOf = (cursor: string, what: string): unknown => {
-  try {
-    return JSON.parse(cursor);
-  } catch (error) {
-    return panic(`Retired ${what} keyset is not JSON`, error);
-  }
+  const parsed = Result.try((): unknown => JSON.parse(cursor));
+  return Result.isError(parsed)
+    ? panic(`Retired ${what} keyset is not JSON`, parsed.error)
+    : parsed.value;
 };
 
 export const parseRetiredEntityKeyset = (
@@ -190,7 +189,7 @@ const requirePageLimit = (limit: number): number =>
       );
 
 /** Rows a history count reads at most of each kind; past it the count is a floor. */
-export const CORPUS_INDEX_RETIRED_HISTORY_COUNT_CAP =
+const CORPUS_INDEX_RETIRED_HISTORY_COUNT_CAP =
   CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX;
 
 /** A window reads a page, or a count's cap and the one row that shows it capped. */
@@ -635,13 +634,15 @@ export const readRetiredHistoryClearedTx = async (
       ),
     );
   return {
-    entities: row?.entities instanceof Date,
+    // A whole-history stamp predates the entity stamp's column, so it
+    // implies the entities are cleared too.
+    entities: row?.entities instanceof Date || row?.history instanceof Date,
     history: row?.history instanceof Date,
   };
 };
 
 /** Where both page runtimes stand: their stored keysets, from the start when none. */
-export const readRetiredHistoryKeysetsTx = async (
+const readRetiredHistoryKeysetsTx = async (
   tx: Pick<Transaction, "select">,
   target: RetiredTarget,
 ): Promise<{

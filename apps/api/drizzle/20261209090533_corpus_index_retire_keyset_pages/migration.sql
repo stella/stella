@@ -9,22 +9,16 @@ SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- When a retired generation's states and revisions (intents) were last found
--- gone after the entity pages' keyset; the bookkeeping pages wait for it.
+-- gone after the entity pages' keyset; the bookkeeping pages wait for it. A
+-- generation whose whole history is recorded cleared (history_cleared_at)
+-- counts as entity-cleared too: it was stamped before this column existed.
 ALTER TABLE "corpus_index_generations"
   ADD COLUMN "entity_history_cleared_at" timestamptz;--> statement-breakpoint
 
--- A generation whose whole history was recorded cleared had its entities
--- cleared first.
-UPDATE "corpus_index_generations"
-SET "entity_history_cleared_at" = "history_cleared_at"
-WHERE "history_cleared_at" IS NOT NULL;--> statement-breakpoint
-
 -- A small registry table (a handful of rows per family), so validating the
--- checks reads it in one go.
+-- check reads it in one go; the new column is null on every row.
 -- squawk-ignore constraint-missing-not-valid -- the scan reads the generation registry (a handful of rows per family) under the fence taken above
 ALTER TABLE "corpus_index_generations" ADD CONSTRAINT "corpus_index_generations_entity_history_cleared_retired" CHECK ("entity_history_cleared_at" IS NULL OR "status" = 'retired');--> statement-breakpoint
--- squawk-ignore constraint-missing-not-valid -- the scan reads the generation registry (a handful of rows per family) under the fence taken above
-ALTER TABLE "corpus_index_generations" ADD CONSTRAINT "corpus_index_generations_history_cleared_after_entities" CHECK ("history_cleared_at" IS NULL OR "entity_history_cleared_at" IS NOT NULL);--> statement-breakpoint
 
 -- The page functions chose their own rows: a page bounded in entities let one
 -- entity with a long revision history outgrow every page. The pages now read
@@ -120,7 +114,10 @@ BEGIN
   -- Retired is terminal, so the status needs no row lock to hold. A row lock
   -- here would also deadlock two calls for one generation: the stamp below
   -- takes the exclusive mutation fence before it waits for the row.
-  SELECT generation."entity_history_cleared_at"
+  SELECT coalesce(
+    generation."entity_history_cleared_at",
+    generation."history_cleared_at"
+  )
   INTO cleared_at
   FROM public."corpus_index_generations" generation
   WHERE generation."family" = target_family
@@ -204,7 +201,10 @@ BEGIN
   WHERE generation."family" = target_family
     AND generation."generation" = target_generation
     AND generation."status" = 'retired'
-    AND generation."entity_history_cleared_at" IS NOT NULL;
+    AND (
+      generation."entity_history_cleared_at" IS NOT NULL
+      OR generation."history_cleared_at" IS NOT NULL
+    );
   IF NOT FOUND THEN
     RAISE EXCEPTION 'retired bookkeeping purge runs after the entity history of %/% is recorded cleared', target_family, target_generation;
   END IF;
@@ -261,7 +261,10 @@ BEGIN
   WHERE generation."family" = target_family
     AND generation."generation" = target_generation
     AND generation."status" = 'retired'
-    AND generation."entity_history_cleared_at" IS NOT NULL;
+    AND (
+      generation."entity_history_cleared_at" IS NOT NULL
+      OR generation."history_cleared_at" IS NOT NULL
+    );
   IF NOT FOUND THEN
     RAISE EXCEPTION 'retired bookkeeping purge runs after the entity history of %/% is recorded cleared', target_family, target_generation;
   END IF;

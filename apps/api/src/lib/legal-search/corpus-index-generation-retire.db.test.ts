@@ -599,10 +599,9 @@ test("the history purge deletes a retired generation's states and revisions in p
 test("an entity cursor stored by the entity-bounded pages resumes as a keyset after that entity", async () => {
   await seed(5, { hot: 5 });
   expect((await retire()).isOk()).toBe(true);
-  const through = (await statesOf(RETIRED)).at(1)?.entityId;
-  if (through === undefined) {
-    return panic("seed holds no second state");
-  }
+  const through =
+    (await statesOf(RETIRED)).at(1)?.entityId ??
+    panic("seed holds no second state");
   // What the entity-bounded pages had deleted: every row of the entities up
   // to the cursor, states first.
   await db.execute(sql`

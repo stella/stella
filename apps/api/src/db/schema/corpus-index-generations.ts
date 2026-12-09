@@ -57,6 +57,8 @@ export const corpusIndexGenerations = p.pgTable(
     /**
      * When the retired generation's states and revisions were found gone
      * after the entity pages' keyset; the bookkeeping pages wait for it.
+     * A set `historyClearedAt` counts as entity-cleared too: generations
+     * cleared before this column existed carry only that stamp.
      * Written only by `finish_retired_corpus_index_generation_entities`
      * (migration 20261209090533_corpus_index_retire_keyset_pages).
      */
@@ -102,10 +104,6 @@ export const corpusIndexGenerations = p.pgTable(
     p.check(
       "corpus_index_generations_entity_history_cleared_retired",
       sql`${t.entityHistoryClearedAt} IS NULL OR ${t.status} = 'retired'`,
-    ),
-    p.check(
-      "corpus_index_generations_history_cleared_after_entities",
-      sql`${t.historyClearedAt} IS NULL OR ${t.entityHistoryClearedAt} IS NOT NULL`,
     ),
     p.check(
       "corpus_index_generations_manifest_digest_shape",

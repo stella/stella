@@ -47,17 +47,20 @@ const bookkeepingKeyset = fc.record({
 });
 
 describe("retired history keysets", () => {
-  test("a stored keyset reads back as the keyset the page returned", () => {
+  test("a stored entity keyset reads back as the keyset the page returned", () => {
     assertProperty(
-      "entity keysets round-trip through the runtime cursor",
+      "a stored entity keyset reads back as the keyset the page returned",
       fc.property(entityKeyset, (keyset) => {
         expect(
           parseRetiredEntityKeyset(formatRetiredEntityKeyset(keyset)),
         ).toEqual(keyset);
       }),
     );
+  });
+
+  test("a stored bookkeeping keyset reads back as the keyset the page returned", () => {
     assertProperty(
-      "bookkeeping keysets round-trip through the runtime cursor",
+      "a stored bookkeeping keyset reads back as the keyset the page returned",
       fc.property(bookkeepingKeyset, (keyset) => {
         expect(
           parseRetiredBookkeepingKeyset(formatRetiredBookkeepingKeyset(keyset)),
@@ -68,7 +71,7 @@ describe("retired history keysets", () => {
 
   test("an entity cursor from the entity-bounded pages resumes after every row of that entity", () => {
     assertProperty(
-      "a bare entity cursor keys states and revisions past the entity",
+      "an entity cursor from the entity-bounded pages resumes after every row of that entity",
       fc.property(uuid, (entity) => {
         expect(parseRetiredEntityKeyset(entity)).toEqual({
           state: entity,
