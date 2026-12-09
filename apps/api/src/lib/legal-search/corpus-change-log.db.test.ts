@@ -11,6 +11,7 @@ import {
   corpusGenerationRoutes,
   corpusIndexGenerations,
 } from "@/api/db/schema";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   corpusChangeLogHorizonTx,
   pruneCorpusChangeLogPageTx,
@@ -257,6 +258,23 @@ test("a route proves its first position only after the transaction that created 
   await proveRoute("route-0", "5");
   const [route] = await db.select().from(corpusGenerationRoutes);
   expect(route?.provedXid).toBe("5");
+});
+
+test("a route's creator is open only while its status reads in progress; an expired status counts as finished", async () => {
+  const cases = [
+    [null, false],
+    ["in progress", true],
+    ["committed", false],
+    ["aborted", false],
+  ] as const;
+  for (const [status, open] of cases) {
+    const [row] = executedRows(
+      await db.execute(
+        sql`SELECT public.corpus_generation_routes_creator_open(${status}::text) AS open`,
+      ),
+    );
+    expect(row).toEqual({ open });
+  }
 });
 
 test("a proved position never moves back, returns to unproved, or changes its creator", async () => {

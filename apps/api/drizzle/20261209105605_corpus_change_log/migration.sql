@@ -86,6 +86,14 @@ $$;--> statement-breakpoint
 CREATE TRIGGER "corpus_generation_routes_start_unproved"
   BEFORE INSERT ON "corpus_generation_routes"
   FOR EACH ROW EXECUTE FUNCTION public."corpus_generation_routes_start_unproved"();--> statement-breakpoint
+-- Whether a route's creating transaction is still open, from its
+-- pg_xact_status. NULL means older than commit-log retention: finished.
+CREATE FUNCTION public."corpus_generation_routes_creator_open"(status text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+RETURN coalesce(status, 'committed') = 'in progress';--> statement-breakpoint
 -- A route proves its first position only after the transaction that created
 -- it committed (else a prune could not see it while its build snapshot was
 -- taken), and a proved position never moves back or returns to unproved
@@ -108,7 +116,9 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   IF OLD."proved_xid" IS NULL AND NEW."proved_xid" IS NOT NULL
-     AND pg_catalog.pg_xact_status(OLD."created_xid") = 'in progress' THEN
+     AND public."corpus_generation_routes_creator_open"(
+       pg_catalog.pg_xact_status(OLD."created_xid")
+     ) THEN
     RAISE EXCEPTION 'a corpus generation route proves a position only after the transaction that created it commits'
       USING ERRCODE = 'check_violation';
   END IF;
