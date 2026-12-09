@@ -26,6 +26,9 @@ describe("the bare case number behind a citation prefix", () => {
     ["sp.. zn.. 21 Cdo 1234/2020", "21 Cdo 1234/2020"],
     ["č.. j. 4 Tdo 1323/2020-906", "4 Tdo 1323/2020-906"],
     ["č. k.. 4 Obo 48/02", "4 Obo 48/02"],
+    ["sen.. zn.. 29 NSČR 55/2013", "29 NSČR 55/2013"],
+    // An ellipsis after an undotted prefix reads as its dots.
+    ["sp. zn... 21 Cdo 1234/2020", "21 Cdo 1234/2020"],
   ])("%p reads as %p", (citationText, bare) => {
     expect(stripCitationPrefix(citationText)).toBe(bare);
   });
