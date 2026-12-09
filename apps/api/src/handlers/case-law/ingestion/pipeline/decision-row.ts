@@ -161,11 +161,13 @@ const unclaimStagedCorpus = (write: DecisionRowWrite): void => {
  * reserved for it, the reservation then giving way to the row's pack
  * references in the same commit; pending with its payload otherwise.
  *
- * Either way no reservation for the decision stays active beside the row:
- * one another writer staged (this write found it busy and went unstaged),
- * or this write's own when cleanup held it at the claim and then let it go,
- * is released before the insert. A writer still transferring for it finds
- * it lapsed at its claim and writes the row's existing path.
+ * Either way no staged reservation for the decision stays active beside the
+ * row: one another writer staged (this write found it busy and went
+ * unstaged), or this write's own when cleanup held it at the claim and then
+ * let it go, is released before the insert. A writer still transferring for
+ * it finds it lapsed at its claim and writes the row's existing path. Only
+ * while the decision has no committed row: one that does is not new after
+ * all, its insert fails on the row, and its reservations are that row's own.
  */
 const insertNewDecisionRowTx = async (
   tx: CitationGraphTransaction<Transaction>,
@@ -176,8 +178,9 @@ const insertNewDecisionRowTx = async (
   await claimStagedCorpusTx(tx, write, projectionLock);
   if (write.stagedCorpus?.settledAtInsert !== true) {
     await cancelCaseLawCorpusUploadIntents({
-      decisionId: write.decisionId,
+      decisionIds: [write.decisionId],
       tx,
+      stagedOnly: true,
     });
   }
   const insertedId = await insertDecisionRowTx(tx, write, slugLadder);

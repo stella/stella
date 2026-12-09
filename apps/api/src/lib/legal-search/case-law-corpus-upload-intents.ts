@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
@@ -823,13 +823,20 @@ export type CancelledCaseLawCorpusUploadIntent = CorpusUploadKeys & {
  * the exact keys until an immediate delete or the durable sweeper confirms
  * deletion, so a late or abandoned PUT remains owned by erasure: the sweeper
  * confirms only once the cancelled transfer can no longer land.
+ *
+ * `stagedOnly`: release only a staged reservation, one whose decision has no
+ * committed row, as a new row's insert does before it inserts. A
+ * reservation beside an existing row is that row's own upload, and taking
+ * it would hold a reservation an erasure of the row waits for.
  */
 export const cancelCaseLawCorpusUploadIntents = async ({
   decisionIds,
   tx,
+  stagedOnly,
 }: {
   decisionIds: readonly SafeId<"caseLawDecision">[];
   tx: Transaction;
+  stagedOnly?: true;
 }): Promise<CancelledCaseLawCorpusUploadIntent[]> => {
   if (decisionIds.length === 0) {
     return [];
@@ -847,6 +854,19 @@ export const cancelCaseLawCorpusUploadIntents = async ({
             caseLawCorpusUploadIntents.status,
             CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
           ),
+          stagedOnly === true
+            ? notExists(
+                tx
+                  .select({ id: caseLawDecisions.id })
+                  .from(caseLawDecisions)
+                  .where(
+                    eq(
+                      caseLawDecisions.id,
+                      caseLawCorpusUploadIntents.decisionId,
+                    ),
+                  ),
+              )
+            : undefined,
         ),
       ),
     )

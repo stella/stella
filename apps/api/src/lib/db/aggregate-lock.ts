@@ -3045,10 +3045,10 @@ export const lockCaseLawCitationHostReopen = async ({
  *
  * Reservations are written only by their owner module, each after its
  * decision rows, with one exception: a new row's insert takes its
- * decision's reservations first (its staged claim, which never waits, then a
- * release of any other still active), so no row commits beside an active
- * reservation. A decision with no row yet is one no holder of decision rows
- * can be waiting to change.
+ * decision's staged reservations first (its claim, which never waits, then
+ * a release of any other still active), so no row commits beside an active
+ * staged reservation. Both match only a decision with no committed row,
+ * which no holder of decision rows can be waiting to change.
  */
 export const CASE_LAW_CORPUS_LOCK_ORDER = [
   "corpusAddress",
