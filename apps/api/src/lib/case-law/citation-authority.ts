@@ -678,14 +678,17 @@ export const createCitationAuthoritySweep = ({
       }
       return { type: "failed", cause };
     }
-    // Only a batch that scanned clears the timeout count and measures the
-    // batch; a poll between passes or a lost lock ran no batch, so the count
-    // carries over and only the sizing the decision took in lasts.
+    // Only a batch that scanned completes the run decision, clearing any
+    // hold and the timeout count, and measures the batch. A poll between
+    // passes or a lost lock ran no batch: the hold and count stay as they
+    // were, and only the sizing the decision took in lasts.
     if (ran.value?.type === "advanced") {
       state = decision.state;
       lastDurationMs = clock() - startedAt;
     } else {
-      state = { ...decision.state, minSizeTimeouts: state.minSizeTimeouts };
+      const { size, sleepMs, smoothedDurationMs, stableBatches } =
+        decision.state;
+      state = { ...state, size, sleepMs, smoothedDurationMs, stableBatches };
     }
     return {
       type: "ran",

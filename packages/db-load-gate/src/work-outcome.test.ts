@@ -85,4 +85,8 @@ test("a failure count or bounds out of range are refused", () => {
       "nextBackoff needs",
     );
   }
+  // The last valid instant cannot carry a backoff past it.
+  expect(() => nextBackoff({ ...valid, now: new Date(8.64e15) })).toThrow(
+    "past the range of a Date",
+  );
 });

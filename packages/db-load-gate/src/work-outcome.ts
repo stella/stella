@@ -69,21 +69,24 @@ export const nextBackoff = <Reason extends string>({
       "nextBackoff needs attempts >= 1, backoffsBeforeQuarantine >= 0, 0 < baseMs <= capMs and a valid now",
     );
   }
+  const at = (delayMs: number) => {
+    const retry = new Date(now.getTime() + delayMs);
+    return Number.isNaN(retry.getTime())
+      ? panic("nextBackoff's retry time lies past the range of a Date")
+      : retry;
+  };
   if (attempts > backoffsBeforeQuarantine) {
     return {
       type: "quarantine",
       reason,
       attempts,
-      retryNotBefore:
-        quarantine === "timed" ? new Date(now.getTime() + capMs) : null,
+      retryNotBefore: quarantine === "timed" ? at(capMs) : null,
     };
   }
   return {
     type: "backoff",
     reason,
     attempts,
-    retryNotBefore: new Date(
-      now.getTime() + backoffDelay(attempts - 1, { baseMs, maxMs: capMs }),
-    ),
+    retryNotBefore: at(backoffDelay(attempts - 1, { baseMs, maxMs: capMs })),
   };
 };
