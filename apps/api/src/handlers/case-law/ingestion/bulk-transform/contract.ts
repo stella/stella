@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 
@@ -16,6 +17,15 @@ const PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS = decisionFallbackState({
   storage: { type: "document", sourceDocumentId: "" },
   persistedSourceDocumentId: undefined,
 }).columns;
+/**
+ * The new-row columns of a decision named by the publisher's id: neither a
+ * fallback decision key nor a cohort key, which is what tells the fallback
+ * owner's states apart.
+ */
+type PublisherIdentifiedRowColumns = Extract<
+  NewDecisionRowColumns,
+  { fallbackIdentityKey: null; fallbackCohortKey: null }
+> & { sourceDocumentId: string };
 const FALLBACK_COLUMNS = Object.fromEntries(
   Object.keys(PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS).map((column) => [
     column,
@@ -65,7 +75,7 @@ const MEMBER_RANGE = {
 };
 
 /** A pack member's exact stored bytes: already a zstd frame, as stored. */
-export const BULK_PACK_MEMBER = v.strictObject({
+const BULK_PACK_MEMBER = v.strictObject({
   kind: v.picklist(PACK_MEMBER_KINDS),
   ...MEMBER_RANGE,
 });
@@ -76,7 +86,7 @@ export type BulkPackMember = v.InferOutput<typeof BULK_PACK_MEMBER>;
  * the stored bytes: the loader decodes it, checks `decodedBytes`, and
  * stores what it decoded.
  */
-export const BULK_RAW_MEMBER = v.strictObject({
+const BULK_RAW_MEMBER = v.strictObject({
   kind: v.literal("raw"),
   encoding: v.literal("zstd"),
   decodedBytes: COUNT,
@@ -85,10 +95,37 @@ export const BULK_RAW_MEMBER = v.strictObject({
 export type BulkRawMember = v.InferOutput<typeof BULK_RAW_MEMBER>;
 
 const OPTIONAL_TEXT = v.optional(v.string());
+
+/** Columns a new row names even when the observation has no value for them. */
+type AbsentableColumn =
+  | "sheetNumber"
+  | "ecli"
+  | "decisionType"
+  | "decisionDate"
+  | "sourceUrl"
+  | "documentUrl"
+  | "sourceRawPartPresence";
+
+/**
+ * A field the row stores as plain text: read back through the plain-text
+ * owner, and refused unless it already is plain text, so the reader never
+ * rewrites what the planner recorded.
+ */
+const PLAIN_TEXT = v.pipe(
+  v.string(),
+  v.rawTransform(({ dataset, addIssue, NEVER }) => {
+    const text = toPlainText(dataset.value);
+    if (text.isErr() || text.value !== dataset.value) {
+      addIssue({ message: "A plain-text column holds text as stored" });
+      return NEVER;
+    }
+    return text.value;
+  }),
+);
 const PART_PRESENCE = v.picklist(["present", "absent", "not-applicable"]);
 
 /** {@link NewDecisionRowColumns}, as JSON carries them. */
-const ROW = v.strictObject({
+const ROW_COLUMNS = v.strictObject({
   caseNumber: v.string(),
   caseNumberType: v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
   citationKey: v.nullable(v.string()),
@@ -103,17 +140,18 @@ const ROW = v.strictObject({
   nssRegistryAgainstCases: v.nullable(v.string()),
   nssRegistryStatus: v.nullable(v.string()),
   nssRegistryAnnotation: v.nullable(v.string()),
-  sourceDocumentId: OPTIONAL_TEXT,
+  /** The publisher's id: a bulk decision is named by nothing else. */
+  sourceDocumentId: v.pipe(v.string(), v.minLength(1)),
   ...FALLBACK_COLUMNS,
-  sheetNumber: OPTIONAL_TEXT,
-  ecli: OPTIONAL_TEXT,
-  court: v.string(),
+  sheetNumber: v.optional(PLAIN_TEXT),
+  ecli: v.optional(PLAIN_TEXT),
+  court: PLAIN_TEXT,
   courtId: v.nullable(v.string()),
   country: v.string(),
   language: v.string(),
-  languageGroupKey: v.nullable(v.string()),
+  languageGroupKey: v.string(),
   decisionDate: v.optional(v.nullable(v.string())),
-  decisionType: OPTIONAL_TEXT,
+  decisionType: v.optional(PLAIN_TEXT),
   sourceUrl: OPTIONAL_TEXT,
   documentUrl: OPTIONAL_TEXT,
   metadata: v.record(v.string(), v.unknown()),
@@ -125,7 +163,7 @@ const ROW = v.strictObject({
       v.strictObject({
         notice: PART_PRESENCE,
         formex: PART_PRESENCE,
-        historicalSkip: v.optional(
+        historicalSkip: v.exactOptional(
           v.picklist(["ineligible", "object-missing", "no-raw"]),
         ),
       }),
@@ -134,9 +172,42 @@ const ROW = v.strictObject({
   sourceHash: v.string(),
   sourceHashVersion: COUNT,
   sourceObservationHash: v.string(),
-  // What the reader admits is a row the online insert takes; the planner
-  // writing `newDecisionRowColumns` into it checks the other direction.
-}) satisfies v.GenericSchema<unknown, NewDecisionRowColumns>;
+}) satisfies v.GenericSchema<
+  unknown,
+  Omit<PublisherIdentifiedRowColumns, AbsentableColumn>
+>;
+
+/**
+ * {@link ROW_COLUMNS} with the absentable columns' keys restored: JSON drops
+ * an absent value's key, and the row names each column either way.
+ *
+ * What the reader admits is a row the online insert takes; the planner
+ * writing `newDecisionRowColumns` into it checks the other direction.
+ */
+const ROW = v.pipe(
+  ROW_COLUMNS,
+  v.transform(
+    ({
+      sheetNumber,
+      ecli,
+      decisionType,
+      decisionDate,
+      sourceUrl,
+      documentUrl,
+      sourceRawPartPresence,
+      ...rest
+    }) => ({
+      ...rest,
+      sheetNumber,
+      ecli,
+      decisionType,
+      decisionDate,
+      sourceUrl,
+      documentUrl,
+      sourceRawPartPresence,
+    }),
+  ),
+) satisfies v.GenericSchema<unknown, PublisherIdentifiedRowColumns>;
 
 /** One admitted decision, planned as the online write would plan it. */
 export const BULK_DECISION_RECORD = v.strictObject({

@@ -10,7 +10,7 @@ import { decodeCourtListenerRaw } from "@/api/handlers/case-law/ingestion/adapte
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
 import { openBulkShard } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import type { SafeId } from "@/api/lib/branded-types";
+import { toSafeId } from "@/api/lib/branded-types";
 
 /*
  * Plan stored CourtListener raw envelopes into bulk transform shards on
@@ -33,16 +33,17 @@ const { values } = parseArgs({
 const rawDir = values["raw-dir"] ?? panic("--raw-dir is required");
 const out = values.out ?? panic("--out is required");
 const runId = values["run-id"] ?? panic("--run-id is required");
-const sourceIdText = values["source-id"] ?? panic("--source-id is required");
-if (!/^[0-9a-f-]{36}$/u.test(sourceIdText)) {
-  panic("--source-id must be the source's uuid");
-}
-const sourceId = sourceIdText as SafeId<"caseLawSource">;
+const sourceId = toSafeId<"caseLawSource">(
+  values["source-id"] ?? panic("--source-id is required"),
+);
 const shardSize = Number(values["shard-size"]);
 if (!Number.isInteger(shardSize) || shardSize < 1) {
   panic("--shard-size must be a positive integer");
 }
-const stellaSha = (await Bun.$`git rev-parse HEAD`.quiet().text()).trim();
+// Read from the checkout this script runs from, wherever it is started.
+const stellaSha = (
+  await Bun.$`git -C ${import.meta.dir} rev-parse HEAD`.quiet().text()
+).trim();
 const sourceKey = "us-courtlistener";
 
 const files = (await readdir(rawDir))

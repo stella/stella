@@ -246,32 +246,42 @@ export const planBulkDecision = async ({
     };
   }
 
+  const columns = newDecisionRowColumns({
+    result: composed,
+    persistedSourceDocumentId: persistedSourceDocumentIdOf({
+      observed: composed,
+      existing: undefined,
+      adoptedByEcli: false,
+    }).persistedSourceDocumentId,
+    persistedDecisionDate,
+    storageIdentity,
+    sourceFingerprintVersion: contract.sourceFingerprintVersion,
+    shape,
+    plan: { docketColumns, languageGroupKey, preparedMetadata },
+    rawArtifact: {
+      sourceRawContentType: storedRaw.contentType,
+      partPresence: storedArtifactPartPresence(composed, storedRaw.contentType),
+    },
+  });
+  // Identity was checked to be the publisher's id above, so the row keeps
+  // that id and the fallback owner records no identity of its own.
+  if (
+    columns.fallbackIdentityKey !== null ||
+    columns.fallbackCohortKey !== null ||
+    columns.sourceDocumentId === undefined
+  ) {
+    return panic(
+      "A publisher-identified decision keeps its id and no fallback identity",
+    );
+  }
+
   return {
     type: "admitted",
     record: {
       contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
       sourceKey: adapterKey,
       sourceDocumentId: observed.sourceDocumentId,
-      row: newDecisionRowColumns({
-        result: composed,
-        persistedSourceDocumentId: persistedSourceDocumentIdOf({
-          observed: composed,
-          existing: undefined,
-          adoptedByEcli: false,
-        }).persistedSourceDocumentId,
-        persistedDecisionDate,
-        storageIdentity,
-        sourceFingerprintVersion: contract.sourceFingerprintVersion,
-        shape,
-        plan: { docketColumns, languageGroupKey, preparedMetadata },
-        rawArtifact: {
-          sourceRawContentType: storedRaw.contentType,
-          partPresence: storedArtifactPartPresence(
-            composed,
-            storedRaw.contentType,
-          ),
-        },
-      }),
+      row: { ...columns, sourceDocumentId: columns.sourceDocumentId },
       raw: storedRaw,
       payload: plannedPayload,
       ...(warnings === undefined ? {} : { extractionWarnings: warnings }),

@@ -71,7 +71,9 @@ export const readBulkShard = async (
   const manifest = v.parse(
     BULK_SHARD_MANIFEST,
     JSON.parse(
-      new TextDecoder().decode(await source(BULK_SHARD_FILES.MANIFEST)),
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        await source(BULK_SHARD_FILES.MANIFEST),
+      ),
     ),
   );
   const read = async (name: keyof BulkShardManifest["files"]) =>

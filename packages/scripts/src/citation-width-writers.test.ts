@@ -1070,9 +1070,16 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
     /const rows = projected\.value/u,
     /\.values\(settled\)/u,
   ]);
+  // The insert takes a new row's observation columns from their one owner,
+  // which carries the planned docket columns: both links are held.
   requireProducer(`${pipeline}decision-row.ts`, "insertedRowValues", [
-    /\.\.\.docketColumns/u,
+    /\.\.\.newDecisionRowColumns\(write\)/u,
   ]);
+  requireProducer(
+    `${pipeline}decision-row-columns.ts`,
+    "newDecisionRowColumns",
+    [/\.\.\.docketColumns/u],
+  );
   // The write reaches the docket columns through the projection replay
   // reads too: both links are held, so neither can drop the bounded key.
   requireProducer(`${pipeline}decision-plan.ts`, "planDecisionWrite", [
@@ -1105,6 +1112,7 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   );
   for (const [file, name] of [
     [`${pipeline}decision-row.ts`, "insertedRowValues"],
+    [`${pipeline}decision-row-columns.ts`, "newDecisionRowColumns"],
     [`${pipeline}decision-row-update.ts`, "describeRowUpdateTx"],
   ] as const) {
     const body = producerText(input.get(file) ?? "", name);
