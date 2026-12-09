@@ -14,6 +14,7 @@ import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import {
   analyzeModule,
   API_ALL_RULES,
+  API_INPUT_READERS,
   API_SECURITY_BOUNDARY_RULES,
   API_SHARD_SECONDS,
   buildImportGraph,
@@ -947,6 +948,10 @@ test("every declared external API test input widens a readable graph that reache
       if (pattern === "apps/api" || pattern.startsWith("apps/api/")) {
         continue;
       }
+      // An input with a declared reader selects that reader's tests instead.
+      if (API_INPUT_READERS.some((entry) => entry.input === pattern)) {
+        continue;
+      }
       const files = [
         ...new Bun.Glob(pattern).scanSync({
           cwd: repositoryRoot,
@@ -1152,3 +1157,85 @@ test("changes to auth, permissions, MCP, or tenant-boundary modules always selec
     });
   });
 });
+
+test("a declared input with a known reader selects only the tests that import it", () => {
+  withRepository((root, write) => {
+    const entry = API_INPUT_READERS.at(0);
+    if (entry === undefined) {
+      expect.unreachable("a declared input reader");
+    }
+    const { input, reader } = entry;
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: ["$TURBO_DEFAULT$", `$TURBO_ROOT$/${input}`],
+          },
+        },
+      }),
+    );
+    write(reader, "export const rollouts = [];");
+    write(
+      "apps/api/src/rollout-reader.test.ts",
+      `import "../../../${reader}";`,
+    );
+    const rollout = input.replace("**", "example.json");
+    write(rollout, "{}");
+    expect(selectApiTestImpact({ root, changed: [rollout] })).toEqual({
+      mode: "selected",
+      files: ["src/rollout-reader.test.ts"],
+      shards: 1,
+    });
+    // A file under the input that also matches an input without a reader
+    // still widens.
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: [
+              "$TURBO_DEFAULT$",
+              `$TURBO_ROOT$/${input}`,
+              "$TURBO_ROOT$/scripts/**",
+            ],
+          },
+        },
+      }),
+    );
+    expect(selectApiTestImpact({ root, changed: [rollout] }).mode).toBe("all");
+  });
+});
+
+// timeout: reads every API and package source once.
+test("every declared input reader is a declared input that only its reader names", () => {
+  const repositoryRoot = path.resolve(import.meta.dir, "..");
+  const turbo = readFileSync(path.join(repositoryRoot, "turbo.json"), "utf-8");
+  const sources = [
+    ...new Bun.Glob("apps/api/**/*.{ts,tsx}").scanSync({
+      cwd: repositoryRoot,
+      onlyFiles: true,
+    }),
+    ...new Bun.Glob("packages/*/src/**/*.{ts,tsx}").scanSync({
+      cwd: repositoryRoot,
+      onlyFiles: true,
+    }),
+  ].filter((file) => !file.includes("/node_modules/"));
+  // Fail closed: an empty scan proves nothing.
+  expect(sources.length).toBeGreaterThan(1000);
+  for (const { input, reader } of API_INPUT_READERS) {
+    expect(turbo, input).toContain(`"$TURBO_ROOT$/${input}"`);
+    // The folder the input covers, as a source would name it to read it.
+    const folder = `${path.posix.basename(path.posix.dirname(input))}/`;
+    expect(
+      sources.filter(
+        (file) =>
+          file !== reader &&
+          readFileSync(path.join(repositoryRoot, file), "utf-8").includes(
+            folder,
+          ),
+      ),
+      input,
+    ).toEqual([]);
+  }
+}, 60_000);

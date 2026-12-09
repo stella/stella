@@ -108,6 +108,23 @@ const apiExternalInputs = (root: string): string[] => {
   return external;
 };
 
+/**
+ * Declared root inputs whose only reader is a module the import graph sees.
+ * A change to one selects the tests whose closure holds that reader instead
+ * of the whole suite. `scripts/guard-rollout-policy.ts` is the one module that
+ * reads the rollout folder (api-test-impact.test.ts checks no API source
+ * names it).
+ */
+export const API_INPUT_READERS: readonly {
+  input: string;
+  reader: string;
+}[] = [
+  {
+    input: "scripts/guard-rollouts/**",
+    reader: "scripts/guard-rollout-policy.ts",
+  },
+];
+
 // The app a path lies under, other than the API itself.
 const appOf = (file: string): string | undefined => {
   const app = /^apps\/([^/]+)\//u.exec(file)?.[1];
@@ -119,16 +136,28 @@ const appOf = (file: string): string | undefined => {
  * own app (`apps/web/**`), or undefined when one matches any other input.
  * The graph sees another app's files: an API test imports its modules, or
  * reads them through a reader whose paths reach the app. So such a change
- * selects the tests that reach it, and widens only when none does.
+ * selects the tests that reach it, and widens only when none does. A file
+ * whose every matched input has a declared reader adds that reader instead.
  */
 const declaredAppChanges = (
   changed: readonly string[],
   inputs: readonly string[],
+  readers: Set<string>,
 ): { file: string; app: string }[] | undefined => {
   const changes: { file: string; app: string }[] = [];
   for (const file of changed) {
     const matched = inputs.filter((input) => new Bun.Glob(input).match(file));
     if (matched.length === 0) {
+      continue;
+    }
+    const declared = matched.map(
+      (input) =>
+        API_INPUT_READERS.find((entry) => entry.input === input)?.reader,
+    );
+    if (declared.every((reader) => reader !== undefined)) {
+      for (const reader of declared) {
+        readers.add(reader);
+      }
       continue;
     }
     const app = appOf(file);
@@ -925,9 +954,11 @@ export const selectApiTestImpact = ({
     ) {
       return allApiTests();
     }
+    const inputReaders = new Set<string>();
     const appInputChanges = declaredAppChanges(
       changed,
       apiExternalInputs(root),
+      inputReaders,
     );
     if (appInputChanges === undefined) {
       return allApiTests();
@@ -1060,7 +1091,9 @@ export const selectApiTestImpact = ({
           return true;
         }
         return (
-          [...closure].some((file) => changedSet.has(file)) ||
+          [...closure].some(
+            (file) => changedSet.has(file) || inputReaders.has(file),
+          ) ||
           (touchesApiOrPackages &&
             [...closure].some(
               (file) =>
