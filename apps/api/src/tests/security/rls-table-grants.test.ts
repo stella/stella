@@ -152,6 +152,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // Per-jurisdiction serving pointers: request code resolves which generation
   // serves a jurisdiction; only the gated flip and promotion write them.
   "corpus_index_jurisdiction_serving",
+  // Route modes: request code may read what a generation is told; only the
+  // operator command sets a mode.
+  "corpus_index_generation_route_modes",
   // Withdrawal history is read by requests and appended only by ingestion.
   "corpus_index_group_withdrawals",
   // Seeding facts: request code may read whether a route is seeded; only the

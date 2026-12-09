@@ -60,11 +60,13 @@ import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/cor
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
-  corpusIndexManifestCoversJurisdiction,
   corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  corpusIndexGenerationAccepts,
+  corpusIndexGenerationCoversJurisdiction,
+  corpusIndexGenerationTakesContent,
   type ProjectedCorpusIndexGeneration,
   readProjectedCorpusIndexGenerationsTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
@@ -98,6 +100,7 @@ import {
   corpusProjectionQuarantineSeed,
   type CorpusProjectionRow,
   corpusProjectionRow,
+  corpusProjectionRowIndexId,
   deriveCorpusProjectionRow,
 } from "@/api/lib/legal-search/corpus-index-projection-row";
 import { restoreQueuedNamedCopiesTx } from "@/api/lib/legal-search/corpus-index-projection-served-copy-restore";
@@ -108,6 +111,11 @@ import {
   corpusIndexProjectionRevisionIsRestorable,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
+import {
+  type CorpusIndexHeldContentSkip,
+  logCorpusIndexStaleHeldCopies,
+  staleHeldSkips,
+} from "@/api/lib/legal-search/corpus-index-stale-held-log";
 import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -556,17 +564,18 @@ const lockCorpusProjectionSourceByIdTx = async (
 };
 
 /**
- * Whether the family has a generation that takes content. Read through the
- * projected-generation owner, so a process that does not know one of the
- * registry's generations is refused here, before its caller writes the
- * canonical row, rather than told there is nothing to project.
+ * Whether the family has a generation that takes content (an active one,
+ * whatever its route modes). Read through the projected-generation owner, so
+ * a process that does not know one of the registry's generations is refused
+ * here, before its caller writes the canonical row, rather than told there is
+ * nothing to project.
  */
 const hasActiveCorpusProjectionTx = async (
   tx: Transaction,
   family: CorpusIndexProjectionSubject["family"],
 ): Promise<boolean> =>
   (await readProjectedCorpusIndexGenerationsTx(tx, family)).some(
-    ({ accepts }) => accepts === "content",
+    corpusIndexGenerationTakesContent,
   );
 
 /**
@@ -816,10 +825,12 @@ const setCanonicalProjectionEpoch = async (
 /**
  * Every generation a canonical mutation has to reach, with what it may be told.
  *
- * A building or serving generation takes the whole descriptor. A retiring one
- * is past taking new content, but its index still holds whatever it was given
- * until that index is deleted, so an erasure has to reach it as well; sending
- * it an upsert instead would re-add the text this mutation is removing. The
+ * A building or serving generation takes the whole descriptor, except on a
+ * jurisdiction its route mode makes erase-only. A retiring one is past taking
+ * new content, but its index still holds whatever it was given until that
+ * index is deleted, so an erasure has to reach it as well; sending it an
+ * upsert instead would re-add the text this mutation is removing. An
+ * erase-only route is told the same, for the same reason. The
  * set comes from the registry, and a generation this process has no manifest
  * for refuses the mutation (`CorpusIndexGenerationUnknownError`) instead of
  * being left out of it.
@@ -847,7 +858,12 @@ type GenerationProjection = {
  * holds a projection of it, so a decision corrected out of a jurisdiction
  * (or a jurisdiction dropped from a scope) does not leave a copy behind that
  * nothing would ever delete. The existing projections are read in one probe by
- * the state primary key.
+ * the state primary key. The same probe reads the copy each erase-only route
+ * of an active generation holds of the row, with its desired epoch and index:
+ * a copy under another route's index (the row moved jurisdiction) is erased,
+ * and a content change the route does not take is counted
+ * (`logCorpusIndexStaleHeldCopies`). A row whose jurisdiction has no
+ * erase-only route probes nothing more.
  */
 const projectionsFor = async (
   tx: Transaction,
@@ -855,34 +871,88 @@ const projectionsFor = async (
   manifests: readonly ProjectedCorpusIndexGeneration[],
   row: CorpusProjectionRow<CorpusIndexProjectionInput>,
 ): Promise<RowProjections> => {
-  const uncovered = manifests.filter(
-    ({ manifest }) =>
-      !corpusIndexManifestCoversJurisdiction(manifest, row.jurisdiction),
-  );
-  const projected =
-    uncovered.length === 0
-      ? new Set<string>()
-      : new Set(
+  const probed = manifests
+    .filter(
+      (generation) =>
+        !corpusIndexGenerationCoversJurisdiction(
+          generation,
+          row.jurisdiction,
+        ) || corpusIndexGenerationHoldsContent(generation, row.jurisdiction),
+    )
+    .map(({ generation }) => generation);
+  const held: HeldUpserts =
+    probed.length === 0
+      ? new Map()
+      : new Map(
           (
             await tx
-              .select({ generation: corpusIndexProjectionStates.generation })
+              .select({
+                generation: corpusIndexProjectionStates.generation,
+                desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+                desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+              })
               .from(corpusIndexProjectionStates)
               .where(
                 and(
                   eq(corpusIndexProjectionStates.family, subject.family),
                   eq(corpusIndexProjectionStates.entityId, subject.entityId),
-                  inArray(
-                    corpusIndexProjectionStates.generation,
-                    uncovered.map(({ generation }) => generation),
-                  ),
+                  inArray(corpusIndexProjectionStates.generation, probed),
                   eq(corpusIndexProjectionStates.desiredAction, "upsert"),
                 ),
               )
-              .limit(uncovered.length)
-          ).map(({ generation }) => generation),
+              .limit(probed.length)
+          ).map(({ generation, desiredEpoch, desiredIndexId }) => [
+            generation,
+            { epoch: desiredEpoch, indexId: desiredIndexId },
+          ]),
         );
-  return projectionsFromSnapshot(manifests, row, projected);
+  return projectionsFromSnapshot(manifests, row, held);
 };
+
+/**
+ * The upsert copies a row's states hold, by generation, with each one's
+ * desired epoch and index. A path that probes only some generations
+ * (`projectionsFor`) holds those alone.
+ */
+type HeldUpserts = ReadonlyMap<
+  string,
+  { epoch: bigint; indexId: string | null }
+>;
+
+/** The upsert copies among a row's locked states (`HeldUpserts`). */
+const heldUpsertsOf = (
+  states: readonly Pick<
+    DesiredStateSnapshot,
+    "generation" | "desiredAction" | "desiredEpoch" | "desiredIndexId"
+  >[],
+): HeldUpserts =>
+  new Map(
+    states.flatMap(
+      ({ generation, desiredAction, desiredEpoch, desiredIndexId }) =>
+        desiredAction === "upsert"
+          ? [
+              [
+                generation,
+                { epoch: desiredEpoch, indexId: desiredIndexId },
+              ] as const,
+            ]
+          : [],
+    ),
+  );
+
+/**
+ * An active generation that takes no content for the jurisdiction from its
+ * erase-only route, though it covers it: the copies it holds stay as they
+ * are. A retiring generation takes no content for any jurisdiction, and is
+ * not this case.
+ */
+const corpusIndexGenerationHoldsContent = (
+  generation: ProjectedCorpusIndexGeneration,
+  jurisdiction: string,
+): boolean =>
+  corpusIndexGenerationTakesContent(generation) &&
+  corpusIndexGenerationCoversJurisdiction(generation, jurisdiction) &&
+  corpusIndexGenerationAccepts(generation, jurisdiction) === "erase-only";
 
 /**
  * Every generation's descriptor for one locked subject, for a writer of that
@@ -928,6 +998,12 @@ const refusalsByGeneration = (
 type RowProjections = {
   projections: GenerationProjection[];
   invalid: GenerationRefusal[];
+  /**
+   * Each content change an erase-only route did not take, on a copy its
+   * generation holds; the writer counts those its write leaves stale
+   * (`staleHeldSkips`).
+   */
+  heldSkips: CorpusIndexHeldContentSkip[];
 };
 
 /**
@@ -1105,27 +1181,68 @@ const subjectQuarantineSeedsTx = async (
   ).map(({ refusal }) => refusal);
 };
 
+/**
+ * What one row owes each generation, from the upsert copies its states hold
+ * (`HeldUpserts`): a generation that no longer covers the row owes an erasure
+ * only where it holds a copy. An erase-only route of an active generation
+ * owes an erasure of a copy held under another route's index (the row moved
+ * into the route's jurisdiction, and nothing else would delete the copy in
+ * the route it left); a copy in its own index stays, and the content change
+ * it does not take is named in `heldSkips` with the copy's desired epoch.
+ */
 const projectionsFromSnapshot = (
   manifests: readonly ProjectedCorpusIndexGeneration[],
   row: CorpusProjectionRow<CorpusIndexProjectionInput>,
-  projected: ReadonlySet<string>,
+  held: HeldUpserts,
 ): RowProjections => {
   const erase = { action: "erase" } as const;
+  const heldSkips: CorpusIndexHeldContentSkip[] = [];
   const owed = manifests.flatMap(
-    ({
-      generation,
-      manifest,
-      accepts,
-    }): (GenerationProjection | RowProjections["invalid"][number])[] => {
-      if (!corpusIndexManifestCoversJurisdiction(manifest, row.jurisdiction)) {
-        return projected.has(generation)
-          ? [{ generation, descriptor: erase }]
-          : [];
+    (
+      projectedGeneration,
+    ): (GenerationProjection | RowProjections["invalid"][number])[] => {
+      const { generation, manifest } = projectedGeneration;
+      if (
+        !corpusIndexGenerationCoversJurisdiction(
+          projectedGeneration,
+          row.jurisdiction,
+        )
+      ) {
+        return held.has(generation) ? [{ generation, descriptor: erase }] : [];
       }
       const outcome = deriveCorpusProjectionRow(manifest, row);
-      // A retiring generation takes erasures only: it owes this row nothing
-      // else, so nothing else about the row is its concern.
-      if (accepts === "erase-only" && outcome.type !== "erase") {
+      // A retiring generation, or an erase-only route of an active one,
+      // takes erasures only: it owes this row nothing else, so nothing else
+      // about the row is its concern. A copy it already holds stays as it is
+      // until an erasure removes it. The route is the row's own jurisdiction.
+      if (
+        corpusIndexGenerationAccepts(projectedGeneration, row.jurisdiction) ===
+          "erase-only" &&
+        outcome.type !== "erase"
+      ) {
+        const copy = held.get(generation);
+        if (
+          copy === undefined ||
+          !corpusIndexGenerationHoldsContent(
+            projectedGeneration,
+            row.jurisdiction,
+          )
+        ) {
+          return [];
+        }
+        if (
+          copy.indexId !==
+          corpusProjectionRowIndexId(manifest, row.jurisdiction)
+        ) {
+          return [{ generation, descriptor: erase }];
+        }
+        if (outcome.type === "upsert") {
+          heldSkips.push({
+            generation,
+            jurisdiction: row.jurisdiction,
+            heldEpoch: copy.epoch,
+          });
+        }
         return [];
       }
       switch (outcome.type) {
@@ -1152,6 +1269,7 @@ const projectionsFromSnapshot = (
       "descriptor" in entry ? [entry] : [],
     ),
     invalid: owed.flatMap((entry) => ("invalid" in entry ? [entry] : [])),
+    heldSkips,
   };
 };
 
@@ -2306,6 +2424,9 @@ export const advanceCorpusProjectionDesiredStateTx = async (
     subject.family,
     seeds.map((refusal) => ({ subject, refusal })),
   );
+  logCorpusIndexStaleHeldCopies(
+    staleHeldSkips(owed.heldSkips, { from: locked.epoch, to: epoch }),
+  );
   return { epoch, generationCount: projections.length };
 };
 
@@ -2514,6 +2635,9 @@ export const reconcileCorpusProjectionDesiredStateTx = async (
   if (written.isErr()) {
     return Result.err(written.error);
   }
+  logCorpusIndexStaleHeldCopies(
+    staleHeldSkips(owed.heldSkips, { from: locked.epoch, to: epoch }),
+  );
   return Result.ok({
     epoch,
     changed: values.length > 0,
@@ -2539,11 +2663,8 @@ const synchronizeCorpusProjectionDesiredStateTx = async (
   tx: Transaction,
   subject: CorpusIndexProjectionSubject,
 ): Promise<{ held: number }> => {
-  const { locked, epoch, values, seeds } = await planSubjectReconciliationTx(
-    tx,
-    subject,
-    { quarantine: true },
-  );
+  const { locked, epoch, values, seeds, owed } =
+    await planSubjectReconciliationTx(tx, subject, { quarantine: true });
   if (epoch !== locked.epoch) {
     await setCanonicalProjectionEpoch(
       tx,
@@ -2555,6 +2676,9 @@ const synchronizeCorpusProjectionDesiredStateTx = async (
     tx,
     subject.family,
     seeds.map((refusal) => ({ subject, refusal })),
+  );
+  logCorpusIndexStaleHeldCopies(
+    staleHeldSkips(owed.heldSkips, { from: locked.epoch, to: epoch }),
   );
   return written;
 };
@@ -2663,7 +2787,12 @@ export const synchronizeAfterStalledCleanupRequeueTx = async <R>(
   return { outcome: "rederived", requeued };
 };
 
-/** Seed one newly registered generation without invalidating existing ones. */
+/**
+ * Seed one newly registered generation without invalidating existing ones.
+ * The generation comes from the owner's read, as for every writer; one that
+ * is erase-only for the row's jurisdiction is refused, since it takes no new
+ * content and keeps only what it already holds.
+ */
 export const ensureCorpusProjectionDesiredStateTx = async (
   tx: Transaction,
   subject: CorpusIndexProjectionSubject,
@@ -2671,27 +2800,26 @@ export const ensureCorpusProjectionDesiredStateTx = async (
 ): Promise<{ epoch: bigint; created: boolean }> => {
   const locked = await lockProjectionInput(tx, subject);
   await lockCorpusIndexProjectionWriterTx(tx);
-  const generationRows = await tx
-    .select()
-    .from(corpusIndexGenerations)
-    .where(
-      and(
-        eq(corpusIndexGenerations.family, subject.family),
-        eq(corpusIndexGenerations.generation, generation),
-        inArray(
-          corpusIndexGenerations.status,
-          CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
-        ),
-      ),
-    )
-    .limit(1);
-  const generationRow = generationRows.at(0);
-  if (generationRow === undefined) {
+  const projected = (await projectionManifests(tx, subject.family)).find(
+    (candidate) => candidate.generation === generation,
+  );
+  if (
+    projected === undefined ||
+    !corpusIndexGenerationTakesContent(projected)
+  ) {
     return panic(
       `Active corpus generation is not registered: ${subject.family}/${generation}`,
     );
   }
-  const manifest = requireRegisteredCorpusIndexManifest(generationRow);
+  if (
+    corpusIndexGenerationAccepts(projected, locked.row.jurisdiction) ===
+    "erase-only"
+  ) {
+    return panic(
+      `${subject.family}/${generation} is erase-only for ${locked.row.jurisdiction}; it takes no seeded state`,
+    );
+  }
+  const { manifest } = projected;
   const outcome = deriveCorpusProjectionRow(manifest, locked.row);
   if (outcome.type === "invalid") {
     return refuseInvalidSubject(subject, outcome.invalid);
@@ -2920,11 +3048,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
         },
         anomalies.get(row.documentId),
       ),
-      new Set(
-        existing
-          .filter(({ desiredAction }) => desiredAction === "upsert")
-          .map(({ generation }) => generation),
-      ),
+      heldUpsertsOf(existing),
     );
     return {
       row,
@@ -2949,6 +3073,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
   );
   const values: (typeof corpusIndexProjectionStates.$inferInsert)[] = [];
   const advanced: { id: SafeId<"caseLawDecision">; epoch: bigint }[] = [];
+  const staleHeld: CorpusIndexHeldContentSkip[] = [];
   for (const { row, subject, existing, owed } of owedRows) {
     const { projections } = owed;
     const seeds = seeded.flatMap((candidate) =>
@@ -2969,6 +3094,12 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
       advanced.push({ id: row.documentId, epoch: plan.epoch });
     }
     values.push(...plan.values);
+    staleHeld.push(
+      ...staleHeldSkips(owed.heldSkips, {
+        from: row.projectionEpoch,
+        to: plan.epoch,
+      }),
+    );
   }
 
   await setCanonicalProjectionEpoch(tx, {
@@ -2981,6 +3112,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
     "case_law",
     seeded,
   );
+  logCorpusIndexStaleHeldCopies(staleHeld);
   return { quarantined: quarantined.size, held };
 };
 
@@ -3249,14 +3381,10 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
     const existing = states.filter(
       ({ entityId }) => entityId === subject.entityId,
     );
-    const { projections, invalid } = projectionsFromSnapshot(
+    const { projections, invalid, heldSkips } = projectionsFromSnapshot(
       manifests,
       row,
-      new Set(
-        existing
-          .filter(({ desiredAction }) => desiredAction === "upsert")
-          .map(({ generation }) => generation),
-      ),
+      heldUpsertsOf(existing),
     );
     if (projections.length === 0) {
       const values: DesiredStateValues = [];
@@ -3267,6 +3395,7 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
         values,
         count: 0,
         invalid,
+        heldSkips,
       };
     }
     const { epoch, values } = reconcileProjectionPlan({
@@ -3283,6 +3412,7 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
       values,
       count: projections.length,
       invalid,
+      heldSkips,
     };
   });
   const named = await readNamedCopiesTx(
@@ -3302,6 +3432,11 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
     tx,
     clean.flatMap(({ values }) => values),
     "repair",
+  );
+  logCorpusIndexStaleHeldCopies(
+    clean.flatMap(({ heldSkips, currentEpoch, epoch }) =>
+      staleHeldSkips(heldSkips, { from: currentEpoch, to: epoch }),
+    ),
   );
   for (const plan of clean) {
     outcomes.set(plan.subject.entityId, {

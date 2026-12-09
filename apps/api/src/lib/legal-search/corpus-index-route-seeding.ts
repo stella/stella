@@ -6,7 +6,10 @@
  * projectable (its text has not settled, `corpus-projectability.ts`) and NO
  * generation of the family has a desired state for it. Put the other way:
  * each row has a desired state in every active generation that routes it, or
- * in none, and "none" happens only to a row whose text has not settled.
+ * in none, and "none" happens only to a row whose text has not settled. A
+ * generation routes a row when it upserts the row's jurisdiction
+ * (`corpusIndexGenerationUpserts`): an erase-only route takes no new rows, so
+ * a row it does not hold is not missing from it.
  *
  * What a flip reads from it (F4). A row with no state in any generation is
  * shown by no generation, so a flip can neither lose nor age it. Every row
@@ -76,8 +79,12 @@ import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/cor
 import {
   corpusIndexIdFromManifest,
   type CorpusIndexManifest,
-  corpusIndexManifestCoversJurisdiction,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  type CorpusIndexGenerationRouteModeRow,
+  corpusIndexUpsertedCaseLawJurisdictions,
+  readCorpusIndexGenerationRouteModesTx,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 import type { CorpusIndexProjectionFlipFence } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
@@ -152,19 +159,24 @@ const routeSeedings = corpusIndexRouteSeedings;
 
 /**
  * The jurisdictions a generation routes now. Case law routes the declared
- * jurisdictions its manifest covers, so its routes are code. Legislation
+ * jurisdictions the generation upserts (its manifest covers them and no route
+ * mode makes them erase-only, `corpusIndexUpsertedCaseLawJurisdictions`), so
+ * its routes are code and the modes. An erase-only jurisdiction takes no new
+ * rows, so its route is neither expected seeded nor walked. Legislation
  * routes every jurisdiction its documents carry, so its routes are data: a
  * loose scan of the country index reads one entry per jurisdiction.
  */
 const routedJurisdictionsTx = async (
   tx: Transaction,
   manifest: CorpusIndexManifest,
+  modes: readonly CorpusIndexGenerationRouteModeRow[],
 ): Promise<string[]> => {
   switch (manifest.family) {
     case "case_law":
-      return CASE_LAW_JURISDICTIONS.filter((jurisdiction) =>
-        corpusIndexManifestCoversJurisdiction(manifest, jurisdiction),
-      );
+      return [
+        ...(corpusIndexUpsertedCaseLawJurisdictions(manifest, modes) ??
+          CASE_LAW_JURISDICTIONS),
+      ];
     case "legislation": {
       const country = legislationDocuments.country;
       const rows = executedRows(
@@ -382,9 +394,10 @@ const readRouteSeedingsTx = async (
   if (active.type === "inactive") {
     return null;
   }
+  const modes = await readCorpusIndexGenerationRouteModesTx(tx, target);
   const routes = routesOf(
     active.manifest,
-    await routedJurisdictionsTx(tx, active.manifest),
+    await routedJurisdictionsTx(tx, active.manifest, modes),
   );
   const passRow = (
     await tx.select().from(passes).where(isTarget(target)).limit(1)
@@ -505,9 +518,14 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
   const locked = await lockCorpusIndexGenerationSeedingPass(tx, target);
   let pass: PassRow;
   if (locked === undefined || locked.completedAt !== null) {
+    // Read without the projection fence: an erase-only mode set after this
+    // read only takes a jurisdiction out of the routes (the mode is final),
+    // so these routes ask for no less than the walk owes, and the walk's
+    // pages read the modes again under the fence.
+    const modes = await readCorpusIndexGenerationRouteModesTx(tx, target);
     const routes = routesOf(
       manifest,
-      await routedJurisdictionsTx(tx, manifest),
+      await routedJurisdictionsTx(tx, manifest, modes),
     );
     if (locked !== undefined) {
       const judged = judgeRoutes(routes, await readRouteRowsTx(tx, target));
