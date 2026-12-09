@@ -1,9 +1,16 @@
 import { EventType, StreamProcessor } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic } from "better-result";
-import { afterAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  describe,
+  expect,
+  type Test,
+  test as bunTest,
+} from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
+import path from "node:path";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";
 import {
@@ -12,7 +19,7 @@ import {
 } from "@stll/api-contract/chat-approved-call";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -51,10 +58,14 @@ import { readClientStreamChunks } from "@/api/tests/helpers/chat-live-view";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
-import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import {
+  installScriptedProvider,
+  type ScriptedProviderTestState,
+} from "@/api/tests/helpers/chat-scripted-provider";
 import { findOfferedInteractions } from "@/api/tests/helpers/chat-thread-invariants";
 import { loadWebChat } from "@/api/tests/helpers/chat-web-client";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
+import { liveReloadParityShardOf } from "@/api/tests/helpers/live-reload-parity-shards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -64,8 +75,6 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 // Whole conversations driven through the production path from both ends: the
 // web app's own chat runtime posts what its live view holds and answers only
@@ -77,10 +86,9 @@ const testState = createTestState({ file: import.meta.path, config: env });
 // second tab on the same thread answers cards that went stale and races the
 // first tab for the same approval.
 
+let testState: ScriptedProviderTestState;
 let testDb: TestDatabase;
-const profile = createChatHarnessProfile(
-  "live-reload-parity.integration.test.ts",
-);
+let profile: ReturnType<typeof createChatHarnessProfile>;
 let ids: TestIds;
 let safeDb: SafeDb;
 let scopedDb: ScopedDb;
@@ -89,46 +97,66 @@ const seededThreadIds: SafeId<"chatThread">[] = [];
  *  grant covers. */
 const APPROVAL_CONNECTOR_ID = toSafeId<"mcpConnector">(Bun.randomUUIDv7());
 
-testState.beforeAll(
-  async () =>
-    await profile.measure("fixture", async () => {
-      const fixture = await getRlsFixture();
-      testDb = withQueryLogger(fixture.testDb, profile.logger);
-      ids = fixture.ids;
-      scopedDb = asTestRaw<ScopedDb>(
-        createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
-      );
-      safeDb = toSafeDbMock(scopedDb);
-      await testDb.insert(mcpConnectors).values({
-        id: APPROVAL_CONNECTOR_ID,
-        organizationId: ids.orgA,
-        slug: `external-${APPROVAL_CONNECTOR_ID}`,
-        displayName: "External",
-        description: "",
-        url: "https://external.example.test/mcp",
-        authType: "bearer",
-      });
-    }),
-);
+/** The test file whose fixture this process runs, once one registered. */
+let fixtureFile: string | undefined;
 
-afterAll(async () => {
-  try {
-    await profile.measure("close", async () => {
-      if (seededThreadIds.length > 0) {
-        await testDb
-          .delete(chatThreads)
-          .where(inArray(chatThreads.id, seededThreadIds));
-      }
-      // Its grants go with it.
-      await testDb
-        .delete(mcpConnectors)
-        .where(eq(mcpConnectors.id, APPROVAL_CONNECTOR_ID));
-      await releaseRlsFixture();
-    });
-  } finally {
-    profile.report();
+/**
+ * The live view's database fixture for the test file `file`: a test file
+ * that runs the suite's conversations calls it once at module scope. The
+ * fixture is the process's, so a second test file in the same process
+ * fails at once instead of sharing it.
+ */
+export const registerLiveReloadParityFixture = (file: string) => {
+  if (fixtureFile !== undefined) {
+    throw new Error(
+      `The live view fixture already runs for ${fixtureFile}; run ${file} in a process of its own`,
+    );
   }
-});
+  fixtureFile = file;
+  const fileState = createTestState({ file, config: env });
+  testState = fileState;
+  profile = createChatHarnessProfile(path.basename(file));
+  fileState.beforeAll(
+    async () =>
+      await profile.measure("fixture", async () => {
+        const fixture = await getRlsFixture();
+        testDb = withQueryLogger(fixture.testDb, profile.logger);
+        ids = fixture.ids;
+        scopedDb = asTestRaw<ScopedDb>(
+          createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+        );
+        safeDb = toSafeDbMock(scopedDb);
+        await testDb.insert(mcpConnectors).values({
+          id: APPROVAL_CONNECTOR_ID,
+          organizationId: ids.orgA,
+          slug: `external-${APPROVAL_CONNECTOR_ID}`,
+          displayName: "External",
+          description: "",
+          url: "https://external.example.test/mcp",
+          authType: "bearer",
+        });
+      }),
+  );
+
+  afterAll(async () => {
+    try {
+      await profile.measure("close", async () => {
+        if (seededThreadIds.length > 0) {
+          await testDb
+            .delete(chatThreads)
+            .where(inArray(chatThreads.id, seededThreadIds));
+        }
+        // Its grants go with it.
+        await testDb
+          .delete(mcpConnectors)
+          .where(eq(mcpConnectors.id, APPROVAL_CONNECTOR_ID));
+        await releaseRlsFixture();
+      });
+    } finally {
+      profile.report();
+    }
+  });
+};
 
 const newThread = (): SafeId<"chatThread"> => {
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
@@ -1351,7 +1379,7 @@ const callsArb = fc.oneof(
   fc.array(fc.constant<CallKind>("client"), { maxLength: 2, minLength: 1 }),
 );
 /** A step's calls in any mix, as a model may make them. */
-const mixedCallsArb = fc.array(
+export const mixedCallsArb = fc.array(
   fc.constantFrom<CallKind>(
     "plain",
     "rejected",
@@ -1364,7 +1392,9 @@ const mixedCallsArb = fc.array(
 
 /** The runs a step's requests answer with, built from steps whose calls
  *  `calls` shapes: its own, then the ones `approve-all` sends. */
-const runsOf = (calls: fc.Arbitrary<CallKind[]>): fc.Arbitrary<RunShape[]> => {
+export const runsOf = (
+  calls: fc.Arbitrary<CallKind[]>,
+): fc.Arbitrary<RunShape[]> => {
   const stepArb: fc.Arbitrary<StepShape> = fc.record({
     calls,
     cutOff: fc.boolean(),
@@ -1416,14 +1446,14 @@ const conversationCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
     ),
   fc.constant(new RaceApprovals()),
 ];
-const conversationCommands = conversationCommandsOf(runsOf(callsArb));
+export const conversationCommands = conversationCommandsOf(runsOf(callsArb));
 
 /**
  * Every step the page offers: the conversation's own, over steps of any mix
  * of calls, and a fork, a Stop, a new message typed past waiting cards, and
  * any step taken in a second tab.
  */
-const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
+export const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
   ...conversationCommandsOf(runsArb),
   fc.nat({ max: 5 }).map((pick) => new ForkFrom(pick)),
   fc.constant(new StopRunningCall()),
@@ -1453,7 +1483,7 @@ const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
     .map((step) => new OnSecondTab(step)),
 ];
 
-const messagePastCardsCommand = fc
+export const messagePastCardsCommand = fc
   .constantFrom("Use the buyer's form", "Start over")
   .map((text) => new MessagePastCards(text));
 
@@ -1497,7 +1527,7 @@ const closeConversation = async ({ real }: { real: Real }) => {
   await real.harness.close();
 };
 
-const conversationsProperty = (
+export const conversationsProperty = (
   commands: fc.Arbitrary<Iterable<fc.AsyncCommand<Model, Real>>>,
 ) =>
   fc.asyncProperty(commands, async (sequence) => {
@@ -1647,1214 +1677,1244 @@ const STEP: StepShape = {
   text: false,
 };
 
-describe("a conversation's live view", () => {
-  test.each([
-    ["an approval", "approval", ["approve"]],
-    ["a client call", "client", []],
-  ] satisfies [string, CallKind, Decision[]][])(
-    "keeps the first step's reasoning when the answer continues after %s",
-    async (_label, call, decisions) => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: [call], reasoning: true }]],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: the answer the run continues
-        // already holds a thinking part when the next step reasons again.
-        expect(
-          real.client
-            .messages()
-            .flatMap(({ parts }) =>
-              parts.filter((part) => part.type === "thinking"),
-            ),
-        ).toHaveLength(1);
-        expect(real.ledger.pending).toHaveLength(1);
-        await new ResolveCards(decisions, [[{ ...STEP, reasoning: true }]]).run(
-          model,
-          real,
-        );
-        // Each step keeps its own text and provider signature on reload.
-        const reloaded = (
-          await real.harness.readThreadMessages(real.threadId)
-        ).flatMap(({ parts }) =>
-          parts.flatMap((part) => (part.type === "thinking" ? [part] : [])),
-        );
-        expect(reloaded.map(({ content }) => content)).toEqual([
-          "Thinking call-1",
-          "Thinking call-3",
-        ]);
-        const signatures = reloaded.map(({ signature }) => signature);
-        expect(signatures).toEqual([expect.any(String), expect.any(String)]);
-        expect(new Set(signatures).size).toBe(2);
-      } finally {
-        await closeConversation(conversation);
+/** A table's test, called as bun's: no `.skip`, `.only` or other modifier. */
+type ShardTestCall<T extends readonly unknown[]> = (
+  ...args: Parameters<Test<T>>
+) => void;
+
+/** bun's `test.each` overloads, each returning a `ShardTestCall`. */
+type ShardEach = {
+  <T extends Readonly<[unknown, ...unknown[]]>>(
+    table: readonly T[],
+  ): ShardTestCall<T>;
+  <T extends readonly unknown[]>(table: readonly T[]): ShardTestCall<T>;
+  <const T>(table: readonly T[]): ShardTestCall<[T]>;
+};
+
+/**
+ * bun's `test` for one shard: a test, or a table of tests, registers only
+ * when `inShard` keeps its title.
+ */
+const shardedTest = (inShard: (title: string) => boolean) => {
+  const shardTest = (...args: Parameters<typeof bunTest>) => {
+    if (inShard(args[0])) {
+      bunTest(...args);
+    }
+  };
+  const each = asTestRaw<ShardEach>((table: readonly unknown[]) => {
+    const registered = bunTest.each(table);
+    return (...args: Parameters<typeof registered>) => {
+      if (inShard(args[0])) {
+        registered(...args);
       }
-    },
-    propertyTestTimeout(30_000),
-  );
-  test(
-    "keeps every card after an approval on a message that already holds a tool result",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [
+    };
+  });
+  return Object.assign(shardTest, { each });
+};
+
+/**
+ * The live view suite of one shard file: the fixture, and the tests whose
+ * title `liveReloadParityShardOf` gives `shard`.
+ */
+export const registerLiveReloadParity = ({
+  file,
+  shard,
+}: {
+  file: string;
+  shard: number;
+}) => {
+  registerLiveReloadParityFixture(file);
+  const test = shardedTest((title) => liveReloadParityShardOf(title) === shard);
+  registerLiveView(test);
+};
+
+const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
+  describe("a conversation's live view", () => {
+    test.each([
+      ["an approval", "approval", ["approve"]],
+      ["a client call", "client", []],
+    ] satisfies [string, CallKind, Decision[]][])(
+      "keeps the first step's reasoning when the answer continues after %s",
+      async (_label, call, decisions) => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: [call], reasoning: true }]],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: the answer the run continues
+          // already holds a thinking part when the next step reasons again.
+          expect(
+            real.client
+              .messages()
+              .flatMap(({ parts }) =>
+                parts.filter((part) => part.type === "thinking"),
+              ),
+          ).toHaveLength(1);
+          expect(real.ledger.pending).toHaveLength(1);
+          await new ResolveCards(decisions, [
+            [{ ...STEP, reasoning: true }],
+          ]).run(model, real);
+          // Each step keeps its own text and provider signature on reload.
+          const reloaded = (
+            await real.harness.readThreadMessages(real.threadId)
+          ).flatMap(({ parts }) =>
+            parts.flatMap((part) => (part.type === "thinking" ? [part] : [])),
+          );
+          expect(reloaded.map(({ content }) => content)).toEqual([
+            "Thinking call-1",
+            "Thinking call-3",
+          ]);
+          const signatures = reloaded.map(({ signature }) => signature);
+          expect(signatures).toEqual([expect.any(String), expect.any(String)]);
+          expect(new Set(signatures).size).toBe(2);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+    test(
+      "keeps every card after an approval on a message that already holds a tool result",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
             [
-              { ...STEP, calls: ["plain"] },
-              { ...STEP, calls: ["approval"], text: true },
+              [
+                { ...STEP, calls: ["plain"] },
+                { ...STEP, calls: ["approval"], text: true },
+              ],
             ],
-          ],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: the owning message holds a tool
-        // result before the approved call, so the engine splits it on replay.
-        expect(real.ledger.pending).toHaveLength(1);
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: the owning message holds a tool
+          // result before the approved call, so the engine splits it on replay.
+          expect(real.ledger.pending).toHaveLength(1);
 
-        await new ResolveCards(
-          ["approve-all", "approve-all", "approve-all", "approve-all"],
-          [[{ ...STEP, calls: ["approval"], text: true }]],
-        ).run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
+          await new ResolveCards(
+            ["approve-all", "approve-all", "approve-all", "approve-all"],
+            [[{ ...STEP, calls: ["approval"], text: true }]],
+          ).run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
 
-  test(
-    "keeps a denied call denied when the model then asks for another approval",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"] }]],
-          "Delete the NDA",
-        ).run(model, real);
-        await new ResolveCards(
-          ["deny"],
-          [[{ ...STEP, calls: ["approval"], text: true }]],
-        ).run(model, real);
-        // The fixture must reach the fault: the denied call and the new request
-        // share one message, which the next snapshot carries.
-        expect(real.ledger.pending).toHaveLength(1);
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
+    test(
+      "keeps a denied call denied when the model then asks for another approval",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval"] }]],
+            "Delete the NDA",
+          ).run(model, real);
+          await new ResolveCards(
+            ["deny"],
+            [[{ ...STEP, calls: ["approval"], text: true }]],
+          ).run(model, real);
+          // The fixture must reach the fault: the denied call and the new request
+          // share one message, which the next snapshot carries.
+          expect(real.ledger.pending).toHaveLength(1);
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
 
-  test(
-    "accepts an approval of the call the model asks for after a denial",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"] }]],
-          "Delete the NDA",
-        ).run(model, real);
-        await new ResolveCards(
-          ["deny"],
-          [[{ ...STEP, calls: ["approval"], text: true }]],
-        ).run(model, real);
-        // The fixture must reach the fault: a card for the model's next call
-        // sits on the message that holds the denial.
-        expect(real.ledger.pending).toHaveLength(1);
-        await new ResolveCards(["approve"], [TEXT_ANSWER]).run(model, real);
-        expect(real.ledger.effects).toHaveLength(1);
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
+    test(
+      "accepts an approval of the call the model asks for after a denial",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval"] }]],
+            "Delete the NDA",
+          ).run(model, real);
+          await new ResolveCards(
+            ["deny"],
+            [[{ ...STEP, calls: ["approval"], text: true }]],
+          ).run(model, real);
+          // The fixture must reach the fault: a card for the model's next call
+          // sits on the message that holds the denial.
+          expect(real.ledger.pending).toHaveLength(1);
+          await new ResolveCards(["approve"], [TEXT_ANSWER]).run(model, real);
+          expect(real.ledger.effects).toHaveLength(1);
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
 
-  test.each(["allow-in-conversation", "always-allow"] as const)(
-    "runs the approved calls once their tool is granted while the cards wait (%s)",
-    async (decision) => {
-      await inConversation(async (model, real) => {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval", "approval"] }]],
-          "Delete the drafts",
-        ).run(model, real);
-        // The fixture must reach the fault: both cards wait when the first
-        // one stores the grant, and the second is answered under it.
-        expect(real.ledger.pending).toHaveLength(2);
-        await new ResolveCards(
-          [decision],
-          [[{ ...STEP, calls: ["approval"], text: true }]],
-        ).run(model, real);
-        expect(real.ledger.grant).toBe(GRANT_SCOPE_OF[decision]);
-        expect(real.harness.executions).toHaveLength(3);
-        // The next message runs the tool without asking.
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"] }]],
-          "Delete the last one",
-        ).run(model, real);
-        expect(real.harness.executions).toHaveLength(4);
-        // A fork keeps an `always` grant, and leaves a conversation grant
-        // behind.
-        await new ForkFrom(0).run(model, real);
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"] }]],
-          "Delete it in the copy",
-        ).run(model, real);
-        await new ReloadPage().run(model, real);
-      });
-    },
-    propertyTestTimeout(30_000),
-  );
+    test.each(["allow-in-conversation", "always-allow"] as const)(
+      "runs the approved calls once their tool is granted while the cards wait (%s)",
+      async (decision) => {
+        await inConversation(async (model, real) => {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval", "approval"] }]],
+            "Delete the drafts",
+          ).run(model, real);
+          // The fixture must reach the fault: both cards wait when the first
+          // one stores the grant, and the second is answered under it.
+          expect(real.ledger.pending).toHaveLength(2);
+          await new ResolveCards(
+            [decision],
+            [[{ ...STEP, calls: ["approval"], text: true }]],
+          ).run(model, real);
+          expect(real.ledger.grant).toBe(GRANT_SCOPE_OF[decision]);
+          expect(real.harness.executions).toHaveLength(3);
+          // The next message runs the tool without asking.
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval"] }]],
+            "Delete the last one",
+          ).run(model, real);
+          expect(real.harness.executions).toHaveLength(4);
+          // A fork keeps an `always` grant, and leaves a conversation grant
+          // behind.
+          await new ForkFrom(0).run(model, real);
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval"] }]],
+            "Delete it in the copy",
+          ).run(model, real);
+          await new ReloadPage().run(model, real);
+        });
+      },
+      propertyTestTimeout(30_000),
+    );
 
-  const failsBeforeAnswering: [
-    string,
-    FailureShape,
-    RunShape[] | null,
-    Decision,
-  ][] = [
-    ["a new message", "fail", null, "approve"],
-    ["an answer", "fail", [[{ ...STEP, calls: ["ask-user"] }]], "approve"],
-    ["a new message", "report-error", null, "approve"],
-    [
-      "an answer",
-      "report-error",
-      [[{ ...STEP, calls: ["ask-user"] }]],
-      "approve",
-    ],
-    ["an answer", "empty", [[{ ...STEP, calls: ["ask-user"] }]], "approve"],
-    ["an approval", "empty", [[{ ...STEP, calls: ["approval"] }]], "approve"],
-    ["a denial", "empty", [[{ ...STEP, calls: ["approval"] }]], "deny"],
-    ["a denial", "fail", [[{ ...STEP, calls: ["approval"] }]], "deny"],
-    ["a denial", "report-error", [[{ ...STEP, calls: ["approval"] }]], "deny"],
-  ];
+    const failsBeforeAnswering: [
+      string,
+      FailureShape,
+      RunShape[] | null,
+      Decision,
+    ][] = [
+      ["a new message", "fail", null, "approve"],
+      ["an answer", "fail", [[{ ...STEP, calls: ["ask-user"] }]], "approve"],
+      ["a new message", "report-error", null, "approve"],
+      [
+        "an answer",
+        "report-error",
+        [[{ ...STEP, calls: ["ask-user"] }]],
+        "approve",
+      ],
+      ["an answer", "empty", [[{ ...STEP, calls: ["ask-user"] }]], "approve"],
+      ["an approval", "empty", [[{ ...STEP, calls: ["approval"] }]], "approve"],
+      ["a denial", "empty", [[{ ...STEP, calls: ["approval"] }]], "deny"],
+      ["a denial", "fail", [[{ ...STEP, calls: ["approval"] }]], "deny"],
+      [
+        "a denial",
+        "report-error",
+        [[{ ...STEP, calls: ["approval"] }]],
+        "deny",
+      ],
+    ];
 
-  test.each(failsBeforeAnswering)(
-    "keeps one message for the turn when the model fails before answering %s (%s)",
-    async (_label, failure, first, decision) => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        if (first === null) {
-          await new SendUserMessage([failure], "Draft the NDA").run(
+    test.each(failsBeforeAnswering)(
+      "keeps one message for the turn when the model fails before answering %s (%s)",
+      async (_label, failure, first, decision) => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          if (first === null) {
+            await new SendUserMessage([failure], "Draft the NDA").run(
+              model,
+              real,
+            );
+          } else {
+            await new SendUserMessage(first, "Draft the NDA").run(model, real);
+            await new ResolveCards([decision], [failure]).run(model, real);
+          }
+          // The fixture must reach the fault: the model call failed.
+          expect(real.ledger.latest).toBe("failed");
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    // The model stopped with an empty message after the user answered its
+    // question, and spent completion tokens doing it. The message it continued
+    // already held the question, so neither the token count nor the message's
+    // parts said the run had answered nothing.
+    test(
+      "fails the turn, retryably, when the model answers a question with nothing",
+      async () => {
+        await inConversation(async (model, real) => {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["ask-user"] }]],
+            "Draft the NDA",
+          ).run(model, real);
+          await new ResolveCards(["approve"], ["empty"]).run(model, real);
+          expect(
+            await testDb.query.chatTurns.findMany({
+              columns: {
+                failureCode: true,
+                failureRetryable: true,
+                status: true,
+              },
+              where: { threadId: { eq: real.threadId } },
+            }),
+          ).toEqual([
+            {
+              failureCode: "empty-response",
+              failureRetryable: true,
+              status: "failed",
+            },
+          ]);
+          // The question and its answer are still the thread's.
+          const reload = await real.harness.reloadView(real.threadId);
+          expect(
+            reload.flatMap(({ parts }) =>
+              parts.flatMap((part) =>
+                part.type === "tool-call" ? [part.output as unknown] : [],
+              ),
+            ),
+          ).toEqual([ASK_USER_ANSWER]);
+        });
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "answers a message on the fallback model when the first answer is empty",
+      async () => {
+        await inConversation(async (model, real) => {
+          await new SendUserMessage(["empty"], "Draft the NDA").run(
             model,
             real,
           );
-        } else {
-          await new SendUserMessage(first, "Draft the NDA").run(model, real);
-          await new ResolveCards([decision], [failure]).run(model, real);
-        }
-        // The fixture must reach the fault: the model call failed.
-        expect(real.ledger.latest).toBe("failed");
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  // The model stopped with an empty message after the user answered its
-  // question, and spent completion tokens doing it. The message it continued
-  // already held the question, so neither the token count nor the message's
-  // parts said the run had answered nothing.
-  test(
-    "fails the turn, retryably, when the model answers a question with nothing",
-    async () => {
-      await inConversation(async (model, real) => {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["ask-user"] }]],
-          "Draft the NDA",
-        ).run(model, real);
-        await new ResolveCards(["approve"], ["empty"]).run(model, real);
-        expect(
-          await testDb.query.chatTurns.findMany({
-            columns: {
-              failureCode: true,
-              failureRetryable: true,
-              status: true,
-            },
-            where: { threadId: { eq: real.threadId } },
-          }),
-        ).toEqual([
-          {
-            failureCode: "empty-response",
-            failureRetryable: true,
-            status: "failed",
-          },
-        ]);
-        // The question and its answer are still the thread's.
-        const reload = await real.harness.reloadView(real.threadId);
-        expect(
-          reload.flatMap(({ parts }) =>
-            parts.flatMap((part) =>
-              part.type === "tool-call" ? [part.output as unknown] : [],
-            ),
-          ),
-        ).toEqual([ASK_USER_ANSWER]);
-      });
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "answers a message on the fallback model when the first answer is empty",
-    async () => {
-      await inConversation(async (model, real) => {
-        await new SendUserMessage(["empty"], "Draft the NDA").run(model, real);
-        expect(real.ledger.latest).toBe("text");
-        expect(
-          await testDb.query.chatTurns.findMany({
-            columns: { failureCode: true, status: true },
-            where: { threadId: { eq: real.threadId } },
-          }),
-        ).toEqual([{ failureCode: null, status: "completed" }]);
-        await new ReloadPage().run(model, real);
-      });
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test.each(["approval", "ask-user"] as const)(
-    "keeps a failed answer on screen when the next turn waits on %s",
-    async (kind) => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(["fail"], "Draft the NDA").run(model, real);
-        // The fixture must reach the fault: the next turn ends at a card,
-        // whose snapshot rebuilds the page's messages.
-        await new SendUserMessage(
-          [[{ ...STEP, calls: [kind] }]],
-          "Draft the NDA",
-        ).run(model, real);
-        expect(real.ledger.pending).toHaveLength(1);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test.each(["after-tool-end", "before-tool-end"] as const)(
-    "rejoins an answer after a dropped connection without another producer (%s)",
-    async (pauseAt) => {
-      await inConversation(async (model, real) => {
-        const { harness, ledger, threadId } = real;
-        ledger.turn += 1;
-        const gate = Promise.withResolvers<undefined>();
-        const paused = Promise.withResolvers<undefined>();
-        const steps = planRun(
-          ledger,
-          [{ ...STEP, calls: ["plain"] }],
-          real.nextId,
-          "message",
-        );
-        const first = steps.at(0);
-        if (first?.type !== "step") {
-          expect.unreachable(
-            "The first planned provider step contains a plain tool call",
-          );
-        }
-        const hasPartialAnswer = (messages: readonly UIMessage[]) =>
-          messages.some(({ parts }) =>
-            parts.some(
-              (part) =>
-                part.type === "text" &&
-                part.content.includes("Checking the register"),
-            ),
-          );
-        harness.streamLive(threadId);
-        harness.script(threadId, [
-          {
-            ...first,
-            text: "Checking the register",
-            // 28 text chunks plus start/end and tool start/args flush the SDK batch
-            // while the tool input is still open.
-            textChunks: [
-              "Checking the register",
-              ...Array.from({ length: 27 }, () => " "),
-            ],
-            pause: {
-              at: pauseAt,
-              wait: async () => {
-                paused.resolve(undefined);
-                await gate.promise;
-              },
-            },
-          },
-          ...steps.slice(1),
-        ]);
-        try {
-          await real.client.startUserMessage(
-            Bun.randomUUIDv7(),
-            "Check the register",
-            hasPartialAnswer,
-          );
-          await paused.promise;
-          harness.dropConnection(threadId);
-          real.client.dispose();
-          real.client = await harness.openWebClient(threadId);
-          await real.client.waitForMessages(hasPartialAnswer);
-          expect(harness.modelOptionsOf(threadId)).toHaveLength(1);
-          gate.resolve(undefined);
-          await real.client.settle();
-          expect(harness.modelOptionsOf(threadId)).toHaveLength(2);
-          await verify(model, real, { failuresBefore: ledger.failures });
+          expect(real.ledger.latest).toBe("text");
+          expect(
+            await testDb.query.chatTurns.findMany({
+              columns: { failureCode: true, status: true },
+              where: { threadId: { eq: real.threadId } },
+            }),
+          ).toEqual([{ failureCode: null, status: "completed" }]);
           await new ReloadPage().run(model, real);
-        } finally {
-          gate.resolve(undefined);
-          harness.streamWhole(threadId);
-        }
-      });
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test.each(["after-tool-end", "before-tool-end"] as const)(
-    "ends a stopped turn on the page with one Stop (%s)",
-    async (quietAt) => {
-      const conversation = await openConversation();
-      const { real } = conversation;
-      try {
-        real.harness.streamLive(real.threadId);
-        real.harness.script(real.threadId, [
-          {
-            quietUntilAborted: quietAt,
-            text: "Checking the register",
-            // Flush the SDK batch with the tool's input still open.
-            textChunks: [
-              "Checking the register",
-              ...Array.from({ length: 27 }, () => " "),
-            ],
-            toolCalls: [
-              {
-                arguments: PLAIN_TOOL_ARGUMENTS,
-                toolCallId: "call-1",
-                toolName: PLAIN_TOOL_NAME,
-              },
-            ],
-            type: "step",
-          },
-        ]);
-        await real.client.startUserMessage(
-          Bun.randomUUIDv7(),
-          "Check the register",
-          (messages) =>
-            messages.some(({ parts }) =>
-              parts.some(({ type }) => type === "tool-call"),
-            ),
-        );
-        await real.client.stop();
-        const web = await loadWebChat();
-        const messages = real.client.messages();
-        expect(
-          web.isChatTurnGenerating({
-            hasError: false,
-            messages,
-            requestActive: real.client.runtimeState().requestActive,
-            sessionGenerating: false,
-            stopStatus: real.client.runtimeState().stopStatus,
-          }),
-        ).toBe(false);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "keeps a step's results in the order the page shows them",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["plain", "client"] }]],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: the server call's result is
-        // stored before the page posts the client call's.
-        expect(model.pendingKinds).toEqual(["client"]);
-        await new ResolveCards(["approve"], [TEXT_ANSWER]).run(model, real);
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "keeps a turn whose model corrects a tool input the tool rejected",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [
-            [
-              { ...STEP, calls: ["rejected"] },
-              { ...STEP, calls: ["plain"] },
-              { ...STEP, text: true },
-            ],
-          ],
-          "List the templates",
-        ).run(model, real);
-        // The fixture must reach the fault: the model saw the rejection as
-        // the call's error result and went on to a stored answer.
-        const [rejected] = real.ledger.calls;
-        const stored = (
-          await real.harness.readThreadMessages(real.threadId)
-        ).flatMap(({ parts }) =>
-          parts.filter(
-            (part) => part.type === "tool-call" && part.id === rejected?.id,
-          ),
-        );
-        expect(stored).toEqual([
-          expect.objectContaining({
-            output: { error: expect.stringContaining("Input validation") },
-            state: "error",
-          }),
-        ]);
-        await new ReloadPage().run(model, real);
-        // The next request reads the rejected call and its error as stored.
-        await new SendUserMessage([TEXT_ANSWER], "Anything else?").run(
-          model,
-          real,
-        );
-        const prompts = real.harness.promptsOf(real.threadId);
-        // The fixture must reach the fault: three model calls in the turn
-        // that recovered, then the next request's, which is handed the
-        // rejection as the call's result.
-        expect(prompts).toHaveLength(4);
-        expect(
-          prompts[3]?.filter(
-            (message) =>
-              message.includes(`"toolCallId":"${rejected?.id ?? ""}"`) &&
-              message.includes("Input validation failed"),
-          ),
-        ).toHaveLength(1);
-        expect(prefixBreaksOf(prompts)).toEqual([]);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "bounds every model call of a turn by the model's catalog output limit",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [
-            [
-              { ...STEP, calls: ["plain"] },
-              { ...STEP, text: true },
-            ],
-          ],
-          "Draft the NDA",
-        ).run(model, real);
-        const calls = real.harness.modelOptionsOf(real.threadId);
-        // The fixture must reach the fault: a turn of two model calls.
-        expect(calls).toHaveLength(2);
-        // The harness's chat model is OpenAI's, which reads the allowance
-        // from `max_output_tokens`.
-        expect(
-          calls.map((options) =>
-            typeof options === "object" && options !== null
-              ? (Reflect.get(options, "max_output_tokens") as unknown)
-              : undefined,
-          ),
-        ).toEqual([
-          getOutputTokenLimit(HARNESS_CHAT_MODEL_ID),
-          getOutputTokenLimit(HARNESS_CHAT_MODEL_ID),
-        ]);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "keeps a run's server call and the approval it then asks for",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [
-            [
-              { ...STEP, calls: ["plain"] },
-              { ...STEP, calls: ["approval"] },
-            ],
-          ],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: two model steps in one run, the
-        // second one tool calls only, ending at an interrupt.
-        expect(real.ledger.calls.map(({ kind }) => kind)).toEqual([
-          "plain",
-          "approval",
-        ]);
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "runs a server call at once when its model step also asks for an approval",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["plain", "approval"] }]],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: one model step holds a server
-        // call and a call that waits on the user.
-        expect(real.ledger.pending).toHaveLength(1);
-        await new ReloadPage().run(model, real);
-
-        await new ResolveCards(
-          ["approve", "approve", "approve", "approve"],
-          [[{ ...STEP, text: true }]],
-        ).run(model, real);
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "accepts an approval whose model arguments spell absent fields as null",
-    async () => {
-      // Strict tool schemas make every optional field required and nullable,
-      // so the provider sends `null` for one the model leaves out.
-      const { real } = await openConversation();
-      const { harness, threadId } = real;
-      try {
-        harness.script(threadId, [
-          {
-            toolCalls: [
-              {
-                arguments: JSON.stringify({ name: "NDA", note: null }),
-                input: { name: "NDA" },
-                toolCallId: "call-strict",
-                toolName: APPROVAL_TOOL_NAME,
-              },
-            ],
-            type: "step",
-          },
-        ]);
-        await real.client.sendUserMessage(Bun.randomUUIDv7(), "Delete the NDA");
-        await harness.expectSoundWebClient({ client: real.client, threadId });
-
-        harness.script(threadId, [
-          { toolCalls: [], text: "Deleted.", type: "step" },
-        ]);
-        await real.client.approve("call-strict", true);
-        await harness.expectSoundWebClient({ client: real.client, threadId });
-        expect(harness.executions).toEqual(["NDA"]);
-      } finally {
-        await closeConversation({ real });
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "keeps every answer of a batch, and the approved call's result, when the model fails before answering",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: one step waits on two cards.
-        expect(real.ledger.pending).toHaveLength(2);
-
-        // One answer runs its call and one refuses it; the continuation that
-        // carries both then fails. The server kept both answers, so the page
-        // shows them, and the approved call's result, as a reload does.
-        await new ResolveCards(["approve", "deny"], ["fail"]).run(model, real);
-        // The fixture must reach the fault: the tool ran and the turn failed.
-        expect({
-          executed: real.harness.executions,
-          latest: real.ledger.latest,
-        }).toEqual({ executed: real.ledger.effects, latest: "failed" });
-
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "keeps every answer of a batch when its continuation fails before the model runs",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
-          "Draft the NDA",
-        ).run(model, real);
-        // The fixture must reach the fault: one step waits on two cards.
-        expect(real.ledger.pending).toHaveLength(2);
-
-        // The resumed request fails after accepting the turn stored the
-        // answers and before production: its stream refuses to open, and the
-        // run stores the turn as failed.
-        real.harness.refuseNextStream(real.threadId);
-        const batch = decideBatch(real.ledger, ["approve", "deny"]);
-        await answerBatch(real.client, real.threadId, batch);
-        // The runtime the batch's last answer ran on, as the page last
-        // showed it: it showed the refusal, so this is after the runtime's
-        // error transition, when the SDK has settled what it keeps.
-        const acted = real.client.actedRuntime();
-        expect(acted.snapshot.error).toBeDefined();
-        await approveCardsOnScreen(real);
-        // The fixture must reach the fault: the route refused the
-        // continuation, nothing ran, and the stored turn failed.
-        expect(real.harness.executions).toEqual([]);
-        expect(
-          await testDb
-            .select({
-              failureCode: chatTurns.failureCode,
-              status: chatTurns.status,
-            })
-            .from(chatTurns)
-            .where(eq(chatTurns.threadId, real.threadId))
-            .orderBy(...NEWEST_CHAT_TURN_FIRST)
-            .limit(1),
-        ).toEqual([{ failureCode: "unsupported-input", status: "failed" }]);
-
-        // Every oracle holds: the page shows what a reload shows, with the
-        // refusal reported once as the turn's failure.
-        expect(
-          await real.harness.checkWebClient({
-            client: real.client,
-            expected: { refusal: true, runFailure: true },
-            threadId: real.threadId,
-          }),
-        ).toEqual([]);
-        // The server kept both answers, so the page keeps them on their
-        // cards instead of asking again, and says the approved one never
-        // ran: its turn ended before production began.
-        const callsOf = (messages: readonly UIMessage[]) =>
-          messages.flatMap(({ parts }) =>
-            parts.flatMap((part) => (part.type === "tool-call" ? [part] : [])),
-          );
-        const answersOf = (messages: readonly UIMessage[]) =>
-          callsOf(messages).map((part) => ({
-            approved: part.approval?.approved,
-            id: part.id,
-            output: part.output,
-            state: part.state,
-          }));
-        const atRefusal = answersOf(acted.snapshot.messages);
-        real.client.dispose();
-        real.client = await real.harness.openWebClient(real.threadId);
-        const reloaded = answersOf(real.client.messages());
-        // The runtime the refusal reached kept every answer the server
-        // kept. How the server ended an approved call it never started
-        // comes with the page's next read of the stored thread, which
-        // replaced that runtime: until then it holds the call as answered.
-        expect(acted.replaced).toBe(true);
-        expect(atRefusal).toEqual(
-          reloaded.map((call) =>
-            approvedCallEndingOf(call.output) === undefined
-              ? call
-              : { ...call, output: undefined, state: "approval-responded" },
-          ),
-        );
-        const calls = callsOf(real.client.messages());
-        expect(
-          calls.map((part) => ({
-            approved: part.approval?.approved,
-            id: part.id,
-          })),
-        ).toEqual(
-          expect.arrayContaining(
-            batch.map(({ decision, id }) => ({
-              approved: decision !== "deny",
-              id,
-            })),
-          ),
-        );
-        const approved = batch.flatMap(({ decision, id }) =>
-          decision === "deny" ? [] : [id],
-        );
-        expect(
-          calls
-            .filter(({ id }) => approved.includes(id))
-            .map(({ output, state }) => ({ output, state })),
-        ).toEqual(
-          approved.map(() => ({
-            output: endedApprovedCallOutput("not-started"),
-            state: "error",
-          })),
-        );
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "runs an approved call once when the process serving it dies",
-    async () => {
-      const { real } = await openConversation();
-      const { harness, threadId } = real;
-      try {
-        harness.script(threadId, [
-          {
-            type: "step",
-            toolCalls: [
-              {
-                arguments: approvalToolArguments("NDA"),
-                toolCallId: "call-nda",
-                toolName: APPROVAL_TOOL_NAME,
-              },
-            ],
-          },
-        ]);
-        await real.client.sendUserMessage(Bun.randomUUIDv7(), "Delete the NDA");
-        harness.script(threadId, [{ type: "stall" }]);
-        harness.crashDuringNextRequest(threadId);
-        await real.client.approve("call-nda", true);
-        real.client.dispose();
-        // The fixture must reach the fault: the call ran before the process
-        // died, so no result was stored.
-        expect(harness.executions).toEqual(["NDA"]);
-
-        real.client = await harness.openWebClient(threadId);
-        harness.script(threadId, [
-          { toolCalls: [], text: "Anything else?", type: "step" },
-        ]);
-        await real.client.sendUserMessage(Bun.randomUUIDv7(), "Thanks");
-        // This page loaded before the next turn settled the dead one, so only
-        // a fresh load shows the settled call.
-        real.client.dispose();
-        real.client = await harness.openWebClient(threadId);
-        await harness.expectSoundWebClient({ client: real.client, threadId });
-
-        expect(harness.executions).toEqual(["NDA"]);
-      } finally {
-        await closeConversation({ real });
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "settles a dead owner's turn without waiting for the next message",
-    async () => {
-      const { real } = await openConversation();
-      const { harness, threadId } = real;
-      try {
-        harness.script(threadId, [
-          {
-            type: "step",
-            toolCalls: [
-              {
-                arguments: approvalToolArguments("NDA"),
-                toolCallId: "call-nda",
-                toolName: APPROVAL_TOOL_NAME,
-              },
-            ],
-          },
-        ]);
-        await real.client.sendUserMessage(Bun.randomUUIDv7(), "Delete the NDA");
-        harness.script(threadId, [{ type: "stall" }]);
-        harness.crashDuringNextRequest(threadId);
-        await real.client.approve("call-nda", true);
-        real.client.dispose();
-        // The fixture must reach the fault: the call ran before the process
-        // died, and the turn it ran in is still running.
-        expect(harness.executions).toEqual(["NDA"]);
-
-        await harness.reapOwnerlessTurns();
-
-        real.client = await harness.openWebClient(threadId);
-        await harness.expectSoundWebClient({ client: real.client, threadId });
-        expect(
-          await testDb.query.chatTurns.findMany({
-            columns: { interruptionReason: true, status: true },
-            where: {
-              status: { eq: "interrupted" },
-              threadId: { eq: threadId },
-            },
-          }),
-        ).toEqual([
-          { interruptionReason: "owner-lost", status: "interrupted" },
-        ]);
-        expect(harness.executions).toEqual(["NDA"]);
-      } finally {
-        await closeConversation({ real });
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "asks again for an approval whose call id an interrupted turn used",
-    async () => {
-      // Some providers number tool calls per response, so a later turn can
-      // reuse an earlier turn's call id.
-      const reusedId = "call_0";
-      const deleteCall = (name: string) => ({
-        type: "step" as const,
-        toolCalls: [
-          {
-            arguments: approvalToolArguments(name),
-            toolCallId: reusedId,
-            toolName: APPROVAL_TOOL_NAME,
-          },
-        ],
-      });
-      const { real } = await openConversation();
-      const { harness, threadId } = real;
-      try {
-        harness.script(threadId, [deleteCall("first")]);
-        await real.client.sendUserMessage(Bun.randomUUIDv7(), "Delete one");
-        harness.script(threadId, [{ type: "stall" }]);
-        harness.crashDuringNextRequest(threadId);
-        await real.client.approve(reusedId, true);
-        real.client.dispose();
-        // The fixture must reach the fault: the first call ran before the
-        // process died.
-        expect(harness.executions).toEqual(["first"]);
-
-        real.client = await harness.openWebClient(threadId);
-        harness.script(threadId, [deleteCall("second")]);
-        await real.client.sendUserMessage(Bun.randomUUIDv7(), "Delete another");
-
-        const cards = real.client.cards();
-        expect({
-          cards: cards.map(({ kind }) => kind),
-          renamed: cards.every(({ toolCallId }) => toolCallId !== reusedId),
-          secondRan: harness.executions.includes("second"),
-          violations: await harness.checkWebClient({
-            client: real.client,
-            threadId,
-          }),
-        }).toEqual({
-          cards: ["approval"],
-          renamed: true,
-          secondRan: false,
-          violations: [],
         });
-      } finally {
-        await closeConversation({ real });
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
+      },
+      propertyTestTimeout(30_000),
+    );
 
-  // PR CI runs the seeded budget; the nightly sweep
-  // (`PROPERTY_TEST_NUM_RUNS_FACTOR`) runs it ten times over with fresh seeds.
-  test(
-    "matches a reload and the ledger after every step of any conversation",
-    async () => {
-      await assertProperty(
-        "matches a reload and the ledger after every step of any conversation",
-        conversationsProperty(
-          fc.commands(conversationCommands, { maxCommands: 6 }),
-        ),
-        { numRuns: 25 },
-      );
-    },
-    propertyTestTimeout(240_000),
-  );
+    test.each(["approval", "ask-user"] as const)(
+      "keeps a failed answer on screen when the next turn waits on %s",
+      async (kind) => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(["fail"], "Draft the NDA").run(model, real);
+          // The fixture must reach the fault: the next turn ends at a card,
+          // whose snapshot rebuilds the page's messages.
+          await new SendUserMessage(
+            [[{ ...STEP, calls: [kind] }]],
+            "Draft the NDA",
+          ).run(model, real);
+          expect(real.ledger.pending).toHaveLength(1);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
 
-  test.each([
-    ["an approval", ["approval"]],
-    ["an ask-user card", ["ask-user"]],
-  ] satisfies [string, CallKind[]][])(
-    "regenerates the latest answer while %s waits",
-    async (_label, calls) => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage([[{ ...STEP, calls }]], "Draft the NDA").run(
-          model,
-          real,
-        );
-        // The fixture must reach the fault: the answer still waits.
-        expect(real.ledger.pending).toHaveLength(calls.length);
-        await new ResendLatest([TEXT_ANSWER]).run(model, real);
-        await new ReloadPage().run(model, real);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "forks an answer and continues there",
-    async () => {
-      const conversation = await openConversation();
-      const { model, real } = conversation;
-      try {
-        await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"] }]],
-          "Delete the NDA",
-        ).run(model, real);
-        await new ResolveCards(["approve"], [TEXT_ANSWER]).run(model, real);
-        await new SendUserMessage([TEXT_ANSWER], "Anything else?").run(
-          model,
-          real,
-        );
-        await new ForkFrom(0).run(model, real);
-        // The fixture must reach the fault: the fork holds the first turn
-        // and its approved call only.
-        expect(real.ledger.calls).toHaveLength(1);
-        await new SendUserMessage([TEXT_ANSWER], "Continue").run(model, real);
-        expect(real.harness.executions).toHaveLength(1);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test.each([
-    ["an approval", ["approval"], false],
-    ["an ask-user card", ["ask-user"], false],
-    ["a mixed batch", ["approval", "ask-user", "approval"], false],
-    // Its signed thinking stays on the one message holding all its calls.
-    ["a thought-out mixed batch", ["approval", "ask-user", "approval"], true],
-  ] satisfies [string, CallKind[], boolean][])(
-    "keeps %s waiting when a new message is typed",
-    async (_label, calls, reasoning) => {
-      await keepWaitingPastAMessage(calls, reasoning);
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test.each(["after-tool-end", "before-tool-end"] as const)(
-    "stops an answer while it streams (%s)",
-    async (quietAt) => {
-      await stopWhileStreaming(quietAt);
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test.each([
-    ["after-tool-end", "user-stop"],
-    ["before-tool-end", "user-stop"],
-    ["after-tool-end", "owner-lost"],
-    ["before-tool-end", "owner-lost"],
-  ] as const)(
-    "a second live reader observes a cut turn without a failure (%s, %s)",
-    async (quietAt, reason) => {
-      const conversation = await openConversation();
-      const { real } = conversation;
-      const { harness, threadId } = real;
-      try {
-        harness.streamLive(threadId);
-        harness.script(threadId, [
-          {
-            type: "step",
-            quietUntilAborted: quietAt,
-            text: "Checking the register",
-            textChunks: [
-              "Checking the register",
-              ...Array.from({ length: 27 }, () => " "),
-            ],
-            toolCalls: [
-              {
-                arguments: PLAIN_TOOL_ARGUMENTS,
-                toolCallId: "call-stopped",
-                toolName: PLAIN_TOOL_NAME,
-              },
-            ],
-          },
-        ]);
-        await real.client.startUserMessage(
-          Bun.randomUUIDv7(),
-          "Check the register",
-          (messages) =>
+    test.each(["after-tool-end", "before-tool-end"] as const)(
+      "rejoins an answer after a dropped connection without another producer (%s)",
+      async (pauseAt) => {
+        await inConversation(async (model, real) => {
+          const { harness, ledger, threadId } = real;
+          ledger.turn += 1;
+          const gate = Promise.withResolvers<undefined>();
+          const paused = Promise.withResolvers<undefined>();
+          const steps = planRun(
+            ledger,
+            [{ ...STEP, calls: ["plain"] }],
+            real.nextId,
+            "message",
+          );
+          const first = steps.at(0);
+          if (first?.type !== "step") {
+            expect.unreachable(
+              "The first planned provider step contains a plain tool call",
+            );
+          }
+          const hasPartialAnswer = (messages: readonly UIMessage[]) =>
             messages.some(({ parts }) =>
               parts.some(
                 (part) =>
-                  part.type === "tool-call" && part.id === "call-stopped",
+                  part.type === "text" &&
+                  part.content.includes("Checking the register"),
               ),
-            ),
-        );
-        const turn =
-          (await testDb.query.chatTurns.findFirst({
-            where: { threadId: { eq: threadId }, status: { eq: "running" } },
-          })) ?? panic("The second reader must join a running turn");
-        const runId = turn.runId ?? panic("The running turn must have a run");
-        const response = await fetch(
-          `http://localhost/v1/chat/threads/${threadId}/turns/${turn.id}/join`,
-          { signal: AbortSignal.timeout(10_000) },
-        );
-        expect(response.headers.get("Content-Type")).toContain(
-          "text/event-stream",
-        );
-        const secondReader = readClientStreamChunks({
-          response,
-          runId,
-          threadId,
+            );
+          harness.streamLive(threadId);
+          harness.script(threadId, [
+            {
+              ...first,
+              text: "Checking the register",
+              // 28 text chunks plus start/end and tool start/args flush the SDK batch
+              // while the tool input is still open.
+              textChunks: [
+                "Checking the register",
+                ...Array.from({ length: 27 }, () => " "),
+              ],
+              pause: {
+                at: pauseAt,
+                wait: async () => {
+                  paused.resolve(undefined);
+                  await gate.promise;
+                },
+              },
+            },
+            ...steps.slice(1),
+          ]);
+          try {
+            await real.client.startUserMessage(
+              Bun.randomUUIDv7(),
+              "Check the register",
+              hasPartialAnswer,
+            );
+            await paused.promise;
+            harness.dropConnection(threadId);
+            real.client.dispose();
+            real.client = await harness.openWebClient(threadId);
+            await real.client.waitForMessages(hasPartialAnswer);
+            expect(harness.modelOptionsOf(threadId)).toHaveLength(1);
+            gate.resolve(undefined);
+            await real.client.settle();
+            expect(harness.modelOptionsOf(threadId)).toHaveLength(2);
+            await verify(model, real, { failuresBefore: ledger.failures });
+            await new ReloadPage().run(model, real);
+          } finally {
+            gate.resolve(undefined);
+            harness.streamWhole(threadId);
+          }
         });
-        if (reason === "user-stop") {
-          await real.client.stop();
-        } else {
-          const run =
-            processChatTurnOwnership.run(
-              turn.executionId ??
-                panic("A running turn must have an execution"),
-            ) ?? panic("The process must own the running turn");
-          expect(await run.relinquish()).toBe("stored");
-        }
-        const chunks = await secondReader;
-        // This reader stays attached when the stopping page disconnects.
-        expect(chunks.some(({ type }) => type === EventType.RUN_STARTED)).toBe(
-          true,
-        );
-        expect(
-          chunks.filter(({ type }) => type === EventType.RUN_ERROR),
-        ).toEqual([]);
-        const processor = new StreamProcessor();
-        for (const chunk of chunks) {
-          processor.processChunk(chunk);
-        }
-        const liveAssistant = processor
-          .getMessages()
-          .findLast(({ role }) => role === "assistant");
-        const reloadedAssistant = (await harness.reloadView(threadId)).findLast(
-          ({ role }) => role === "assistant",
-        );
-        expect(liveAssistant?.metadata?.["turnTiming"]).toMatchObject({
-          status: "finished",
-        });
-        expect(liveAssistant?.metadata?.["turnTiming"]).toEqual(
-          reloadedAssistant?.metadata?.["turnTiming"],
-        );
-        expect(reloadedAssistant?.metadata?.["turnOutcome"]).toEqual({
-          type: reason === "user-stop" ? "cancelled" : "interrupted",
-          reason,
-        });
-        const stoppedAssistant = real.client
-          .messages()
-          .findLast(({ role }) => role === "assistant");
-        expect(stoppedAssistant?.metadata?.["turnOutcome"]).toEqual(
-          reloadedAssistant?.metadata?.["turnOutcome"],
-        );
-        expect(
-          liveAssistant?.parts.filter(({ type }) => type === "text"),
-        ).toEqual(
-          reloadedAssistant?.parts.filter(({ type }) => type === "text"),
-        );
-        expect(liveAssistant?.parts).toContainEqual({
-          type: "text",
-          content: `Checking the register${" ".repeat(27)}`,
-        });
-        expect(liveAssistant?.metadata?.["turnOutcome"]).toEqual(
-          reloadedAssistant?.metadata?.["turnOutcome"],
-        );
-        expect(
-          chunks.filter(({ type }) => type === EventType.RUN_FINISHED),
-        ).toMatchObject([{ runId, threadId, outcome: { type: "cancelled" } }]);
-      } finally {
-        await closeConversation(conversation);
-      }
-    },
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "continues a fork taken while a question waits",
-    forkWhileAQuestionWaits,
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "replays a denied call's answer before the later steps of its message",
-    denyBeforeLaterSteps,
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "replays each step's signed thinking on its own step",
-    replayThinkingPerStep,
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "stops a client call the page still runs",
-    stopARunningClientCall,
-    propertyTestTimeout(30_000),
-  );
-
-  test(
-    "leaves a thread whose client call the page still runs",
-    leaveARunningClientCall,
-    propertyTestTimeout(30_000),
-  );
-
-  test("maps every action the page offers to the model's commands", async () => {
-    const web = await loadWebChat();
-    expect(Object.keys(ACTION_COVERAGE).toSorted()).toEqual(
-      web.chatUserActions.toSorted(),
+      },
+      propertyTestTimeout(30_000),
     );
+
+    test.each(["after-tool-end", "before-tool-end"] as const)(
+      "ends a stopped turn on the page with one Stop (%s)",
+      async (quietAt) => {
+        const conversation = await openConversation();
+        const { real } = conversation;
+        try {
+          real.harness.streamLive(real.threadId);
+          real.harness.script(real.threadId, [
+            {
+              quietUntilAborted: quietAt,
+              text: "Checking the register",
+              // Flush the SDK batch with the tool's input still open.
+              textChunks: [
+                "Checking the register",
+                ...Array.from({ length: 27 }, () => " "),
+              ],
+              toolCalls: [
+                {
+                  arguments: PLAIN_TOOL_ARGUMENTS,
+                  toolCallId: "call-1",
+                  toolName: PLAIN_TOOL_NAME,
+                },
+              ],
+              type: "step",
+            },
+          ]);
+          await real.client.startUserMessage(
+            Bun.randomUUIDv7(),
+            "Check the register",
+            (messages) =>
+              messages.some(({ parts }) =>
+                parts.some(({ type }) => type === "tool-call"),
+              ),
+          );
+          await real.client.stop();
+          const web = await loadWebChat();
+          const messages = real.client.messages();
+          expect(
+            web.isChatTurnGenerating({
+              hasError: false,
+              messages,
+              requestActive: real.client.runtimeState().requestActive,
+              sessionGenerating: false,
+              stopStatus: real.client.runtimeState().stopStatus,
+            }),
+          ).toBe(false);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "keeps a step's results in the order the page shows them",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["plain", "client"] }]],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: the server call's result is
+          // stored before the page posts the client call's.
+          expect(model.pendingKinds).toEqual(["client"]);
+          await new ResolveCards(["approve"], [TEXT_ANSWER]).run(model, real);
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "keeps a turn whose model corrects a tool input the tool rejected",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [
+              [
+                { ...STEP, calls: ["rejected"] },
+                { ...STEP, calls: ["plain"] },
+                { ...STEP, text: true },
+              ],
+            ],
+            "List the templates",
+          ).run(model, real);
+          // The fixture must reach the fault: the model saw the rejection as
+          // the call's error result and went on to a stored answer.
+          const [rejected] = real.ledger.calls;
+          const stored = (
+            await real.harness.readThreadMessages(real.threadId)
+          ).flatMap(({ parts }) =>
+            parts.filter(
+              (part) => part.type === "tool-call" && part.id === rejected?.id,
+            ),
+          );
+          expect(stored).toEqual([
+            expect.objectContaining({
+              output: { error: expect.stringContaining("Input validation") },
+              state: "error",
+            }),
+          ]);
+          await new ReloadPage().run(model, real);
+          // The next request reads the rejected call and its error as stored.
+          await new SendUserMessage([TEXT_ANSWER], "Anything else?").run(
+            model,
+            real,
+          );
+          const prompts = real.harness.promptsOf(real.threadId);
+          // The fixture must reach the fault: three model calls in the turn
+          // that recovered, then the next request's, which is handed the
+          // rejection as the call's result.
+          expect(prompts).toHaveLength(4);
+          expect(
+            prompts[3]?.filter(
+              (message) =>
+                message.includes(`"toolCallId":"${rejected?.id ?? ""}"`) &&
+                message.includes("Input validation failed"),
+            ),
+          ).toHaveLength(1);
+          expect(prefixBreaksOf(prompts)).toEqual([]);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "bounds every model call of a turn by the model's catalog output limit",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [
+              [
+                { ...STEP, calls: ["plain"] },
+                { ...STEP, text: true },
+              ],
+            ],
+            "Draft the NDA",
+          ).run(model, real);
+          const calls = real.harness.modelOptionsOf(real.threadId);
+          // The fixture must reach the fault: a turn of two model calls.
+          expect(calls).toHaveLength(2);
+          // The harness's chat model is OpenAI's, which reads the allowance
+          // from `max_output_tokens`.
+          expect(
+            calls.map((options) =>
+              typeof options === "object" && options !== null
+                ? (Reflect.get(options, "max_output_tokens") as unknown)
+                : undefined,
+            ),
+          ).toEqual([
+            getOutputTokenLimit(HARNESS_CHAT_MODEL_ID),
+            getOutputTokenLimit(HARNESS_CHAT_MODEL_ID),
+          ]);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "keeps a run's server call and the approval it then asks for",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [
+              [
+                { ...STEP, calls: ["plain"] },
+                { ...STEP, calls: ["approval"] },
+              ],
+            ],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: two model steps in one run, the
+          // second one tool calls only, ending at an interrupt.
+          expect(real.ledger.calls.map(({ kind }) => kind)).toEqual([
+            "plain",
+            "approval",
+          ]);
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "runs a server call at once when its model step also asks for an approval",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["plain", "approval"] }]],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: one model step holds a server
+          // call and a call that waits on the user.
+          expect(real.ledger.pending).toHaveLength(1);
+          await new ReloadPage().run(model, real);
+
+          await new ResolveCards(
+            ["approve", "approve", "approve", "approve"],
+            [[{ ...STEP, text: true }]],
+          ).run(model, real);
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "accepts an approval whose model arguments spell absent fields as null",
+      async () => {
+        // Strict tool schemas make every optional field required and nullable,
+        // so the provider sends `null` for one the model leaves out.
+        const { real } = await openConversation();
+        const { harness, threadId } = real;
+        try {
+          harness.script(threadId, [
+            {
+              toolCalls: [
+                {
+                  arguments: JSON.stringify({ name: "NDA", note: null }),
+                  input: { name: "NDA" },
+                  toolCallId: "call-strict",
+                  toolName: APPROVAL_TOOL_NAME,
+                },
+              ],
+              type: "step",
+            },
+          ]);
+          await real.client.sendUserMessage(
+            Bun.randomUUIDv7(),
+            "Delete the NDA",
+          );
+          await harness.expectSoundWebClient({ client: real.client, threadId });
+
+          harness.script(threadId, [
+            { toolCalls: [], text: "Deleted.", type: "step" },
+          ]);
+          await real.client.approve("call-strict", true);
+          await harness.expectSoundWebClient({ client: real.client, threadId });
+          expect(harness.executions).toEqual(["NDA"]);
+        } finally {
+          await closeConversation({ real });
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "keeps every answer of a batch, and the approved call's result, when the model fails before answering",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: one step waits on two cards.
+          expect(real.ledger.pending).toHaveLength(2);
+
+          // One answer runs its call and one refuses it; the continuation that
+          // carries both then fails. The server kept both answers, so the page
+          // shows them, and the approved call's result, as a reload does.
+          await new ResolveCards(["approve", "deny"], ["fail"]).run(
+            model,
+            real,
+          );
+          // The fixture must reach the fault: the tool ran and the turn failed.
+          expect({
+            executed: real.harness.executions,
+            latest: real.ledger.latest,
+          }).toEqual({ executed: real.ledger.effects, latest: "failed" });
+
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "keeps every answer of a batch when its continuation fails before the model runs",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: one step waits on two cards.
+          expect(real.ledger.pending).toHaveLength(2);
+
+          // The resumed request fails after accepting the turn stored the
+          // answers and before production: its stream refuses to open, and the
+          // run stores the turn as failed.
+          real.harness.refuseNextStream(real.threadId);
+          const batch = decideBatch(real.ledger, ["approve", "deny"]);
+          await answerBatch(real.client, real.threadId, batch);
+          // The runtime the batch's last answer ran on, as the page last
+          // showed it: it showed the refusal, so this is after the runtime's
+          // error transition, when the SDK has settled what it keeps.
+          const acted = real.client.actedRuntime();
+          expect(acted.snapshot.error).toBeDefined();
+          await approveCardsOnScreen(real);
+          // The fixture must reach the fault: the route refused the
+          // continuation, nothing ran, and the stored turn failed.
+          expect(real.harness.executions).toEqual([]);
+          expect(
+            await testDb
+              .select({
+                failureCode: chatTurns.failureCode,
+                status: chatTurns.status,
+              })
+              .from(chatTurns)
+              .where(eq(chatTurns.threadId, real.threadId))
+              .orderBy(...NEWEST_CHAT_TURN_FIRST)
+              .limit(1),
+          ).toEqual([{ failureCode: "unsupported-input", status: "failed" }]);
+
+          // Every oracle holds: the page shows what a reload shows, with the
+          // refusal reported once as the turn's failure.
+          expect(
+            await real.harness.checkWebClient({
+              client: real.client,
+              expected: { refusal: true, runFailure: true },
+              threadId: real.threadId,
+            }),
+          ).toEqual([]);
+          // The server kept both answers, so the page keeps them on their
+          // cards instead of asking again, and says the approved one never
+          // ran: its turn ended before production began.
+          const callsOf = (messages: readonly UIMessage[]) =>
+            messages.flatMap(({ parts }) =>
+              parts.flatMap((part) =>
+                part.type === "tool-call" ? [part] : [],
+              ),
+            );
+          const answersOf = (messages: readonly UIMessage[]) =>
+            callsOf(messages).map((part) => ({
+              approved: part.approval?.approved,
+              id: part.id,
+              output: part.output,
+              state: part.state,
+            }));
+          const atRefusal = answersOf(acted.snapshot.messages);
+          real.client.dispose();
+          real.client = await real.harness.openWebClient(real.threadId);
+          const reloaded = answersOf(real.client.messages());
+          // The runtime the refusal reached kept every answer the server
+          // kept. How the server ended an approved call it never started
+          // comes with the page's next read of the stored thread, which
+          // replaced that runtime: until then it holds the call as answered.
+          expect(acted.replaced).toBe(true);
+          expect(atRefusal).toEqual(
+            reloaded.map((call) =>
+              approvedCallEndingOf(call.output) === undefined
+                ? call
+                : { ...call, output: undefined, state: "approval-responded" },
+            ),
+          );
+          const calls = callsOf(real.client.messages());
+          expect(
+            calls.map((part) => ({
+              approved: part.approval?.approved,
+              id: part.id,
+            })),
+          ).toEqual(
+            expect.arrayContaining(
+              batch.map(({ decision, id }) => ({
+                approved: decision !== "deny",
+                id,
+              })),
+            ),
+          );
+          const approved = batch.flatMap(({ decision, id }) =>
+            decision === "deny" ? [] : [id],
+          );
+          expect(
+            calls
+              .filter(({ id }) => approved.includes(id))
+              .map(({ output, state }) => ({ output, state })),
+          ).toEqual(
+            approved.map(() => ({
+              output: endedApprovedCallOutput("not-started"),
+              state: "error",
+            })),
+          );
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "runs an approved call once when the process serving it dies",
+      async () => {
+        const { real } = await openConversation();
+        const { harness, threadId } = real;
+        try {
+          harness.script(threadId, [
+            {
+              type: "step",
+              toolCalls: [
+                {
+                  arguments: approvalToolArguments("NDA"),
+                  toolCallId: "call-nda",
+                  toolName: APPROVAL_TOOL_NAME,
+                },
+              ],
+            },
+          ]);
+          await real.client.sendUserMessage(
+            Bun.randomUUIDv7(),
+            "Delete the NDA",
+          );
+          harness.script(threadId, [{ type: "stall" }]);
+          harness.crashDuringNextRequest(threadId);
+          await real.client.approve("call-nda", true);
+          real.client.dispose();
+          // The fixture must reach the fault: the call ran before the process
+          // died, so no result was stored.
+          expect(harness.executions).toEqual(["NDA"]);
+
+          real.client = await harness.openWebClient(threadId);
+          harness.script(threadId, [
+            { toolCalls: [], text: "Anything else?", type: "step" },
+          ]);
+          await real.client.sendUserMessage(Bun.randomUUIDv7(), "Thanks");
+          // This page loaded before the next turn settled the dead one, so only
+          // a fresh load shows the settled call.
+          real.client.dispose();
+          real.client = await harness.openWebClient(threadId);
+          await harness.expectSoundWebClient({ client: real.client, threadId });
+
+          expect(harness.executions).toEqual(["NDA"]);
+        } finally {
+          await closeConversation({ real });
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "settles a dead owner's turn without waiting for the next message",
+      async () => {
+        const { real } = await openConversation();
+        const { harness, threadId } = real;
+        try {
+          harness.script(threadId, [
+            {
+              type: "step",
+              toolCalls: [
+                {
+                  arguments: approvalToolArguments("NDA"),
+                  toolCallId: "call-nda",
+                  toolName: APPROVAL_TOOL_NAME,
+                },
+              ],
+            },
+          ]);
+          await real.client.sendUserMessage(
+            Bun.randomUUIDv7(),
+            "Delete the NDA",
+          );
+          harness.script(threadId, [{ type: "stall" }]);
+          harness.crashDuringNextRequest(threadId);
+          await real.client.approve("call-nda", true);
+          real.client.dispose();
+          // The fixture must reach the fault: the call ran before the process
+          // died, and the turn it ran in is still running.
+          expect(harness.executions).toEqual(["NDA"]);
+
+          await harness.reapOwnerlessTurns();
+
+          real.client = await harness.openWebClient(threadId);
+          await harness.expectSoundWebClient({ client: real.client, threadId });
+          expect(
+            await testDb.query.chatTurns.findMany({
+              columns: { interruptionReason: true, status: true },
+              where: {
+                status: { eq: "interrupted" },
+                threadId: { eq: threadId },
+              },
+            }),
+          ).toEqual([
+            { interruptionReason: "owner-lost", status: "interrupted" },
+          ]);
+          expect(harness.executions).toEqual(["NDA"]);
+        } finally {
+          await closeConversation({ real });
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "asks again for an approval whose call id an interrupted turn used",
+      async () => {
+        // Some providers number tool calls per response, so a later turn can
+        // reuse an earlier turn's call id.
+        const reusedId = "call_0";
+        const deleteCall = (name: string) => ({
+          type: "step" as const,
+          toolCalls: [
+            {
+              arguments: approvalToolArguments(name),
+              toolCallId: reusedId,
+              toolName: APPROVAL_TOOL_NAME,
+            },
+          ],
+        });
+        const { real } = await openConversation();
+        const { harness, threadId } = real;
+        try {
+          harness.script(threadId, [deleteCall("first")]);
+          await real.client.sendUserMessage(Bun.randomUUIDv7(), "Delete one");
+          harness.script(threadId, [{ type: "stall" }]);
+          harness.crashDuringNextRequest(threadId);
+          await real.client.approve(reusedId, true);
+          real.client.dispose();
+          // The fixture must reach the fault: the first call ran before the
+          // process died.
+          expect(harness.executions).toEqual(["first"]);
+
+          real.client = await harness.openWebClient(threadId);
+          harness.script(threadId, [deleteCall("second")]);
+          await real.client.sendUserMessage(
+            Bun.randomUUIDv7(),
+            "Delete another",
+          );
+
+          const cards = real.client.cards();
+          expect({
+            cards: cards.map(({ kind }) => kind),
+            renamed: cards.every(({ toolCallId }) => toolCallId !== reusedId),
+            secondRan: harness.executions.includes("second"),
+            violations: await harness.checkWebClient({
+              client: real.client,
+              threadId,
+            }),
+          }).toEqual({
+            cards: ["approval"],
+            renamed: true,
+            secondRan: false,
+            violations: [],
+          });
+        } finally {
+          await closeConversation({ real });
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test.each([
+      ["an approval", ["approval"]],
+      ["an ask-user card", ["ask-user"]],
+    ] satisfies [string, CallKind[]][])(
+      "regenerates the latest answer while %s waits",
+      async (_label, calls) => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls }]],
+            "Draft the NDA",
+          ).run(model, real);
+          // The fixture must reach the fault: the answer still waits.
+          expect(real.ledger.pending).toHaveLength(calls.length);
+          await new ResendLatest([TEXT_ANSWER]).run(model, real);
+          await new ReloadPage().run(model, real);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "forks an answer and continues there",
+      async () => {
+        const conversation = await openConversation();
+        const { model, real } = conversation;
+        try {
+          await new SendUserMessage(
+            [[{ ...STEP, calls: ["approval"] }]],
+            "Delete the NDA",
+          ).run(model, real);
+          await new ResolveCards(["approve"], [TEXT_ANSWER]).run(model, real);
+          await new SendUserMessage([TEXT_ANSWER], "Anything else?").run(
+            model,
+            real,
+          );
+          await new ForkFrom(0).run(model, real);
+          // The fixture must reach the fault: the fork holds the first turn
+          // and its approved call only.
+          expect(real.ledger.calls).toHaveLength(1);
+          await new SendUserMessage([TEXT_ANSWER], "Continue").run(model, real);
+          expect(real.harness.executions).toHaveLength(1);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test.each([
+      ["an approval", ["approval"], false],
+      ["an ask-user card", ["ask-user"], false],
+      ["a mixed batch", ["approval", "ask-user", "approval"], false],
+      // Its signed thinking stays on the one message holding all its calls.
+      ["a thought-out mixed batch", ["approval", "ask-user", "approval"], true],
+    ] satisfies [string, CallKind[], boolean][])(
+      "keeps %s waiting when a new message is typed",
+      async (_label, calls, reasoning) => {
+        await keepWaitingPastAMessage(calls, reasoning);
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test.each(["after-tool-end", "before-tool-end"] as const)(
+      "stops an answer while it streams (%s)",
+      async (quietAt) => {
+        await stopWhileStreaming(quietAt);
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test.each([
+      ["after-tool-end", "user-stop"],
+      ["before-tool-end", "user-stop"],
+      ["after-tool-end", "owner-lost"],
+      ["before-tool-end", "owner-lost"],
+    ] as const)(
+      "a second live reader observes a cut turn without a failure (%s, %s)",
+      async (quietAt, reason) => {
+        const conversation = await openConversation();
+        const { real } = conversation;
+        const { harness, threadId } = real;
+        try {
+          harness.streamLive(threadId);
+          harness.script(threadId, [
+            {
+              type: "step",
+              quietUntilAborted: quietAt,
+              text: "Checking the register",
+              textChunks: [
+                "Checking the register",
+                ...Array.from({ length: 27 }, () => " "),
+              ],
+              toolCalls: [
+                {
+                  arguments: PLAIN_TOOL_ARGUMENTS,
+                  toolCallId: "call-stopped",
+                  toolName: PLAIN_TOOL_NAME,
+                },
+              ],
+            },
+          ]);
+          await real.client.startUserMessage(
+            Bun.randomUUIDv7(),
+            "Check the register",
+            (messages) =>
+              messages.some(({ parts }) =>
+                parts.some(
+                  (part) =>
+                    part.type === "tool-call" && part.id === "call-stopped",
+                ),
+              ),
+          );
+          const turn =
+            (await testDb.query.chatTurns.findFirst({
+              where: { threadId: { eq: threadId }, status: { eq: "running" } },
+            })) ?? panic("The second reader must join a running turn");
+          const runId = turn.runId ?? panic("The running turn must have a run");
+          const response = await fetch(
+            `http://localhost/v1/chat/threads/${threadId}/turns/${turn.id}/join`,
+            { signal: AbortSignal.timeout(10_000) },
+          );
+          expect(response.headers.get("Content-Type")).toContain(
+            "text/event-stream",
+          );
+          const secondReader = readClientStreamChunks({
+            response,
+            runId,
+            threadId,
+          });
+          if (reason === "user-stop") {
+            await real.client.stop();
+          } else {
+            const run =
+              processChatTurnOwnership.run(
+                turn.executionId ??
+                  panic("A running turn must have an execution"),
+              ) ?? panic("The process must own the running turn");
+            expect(await run.relinquish()).toBe("stored");
+          }
+          const chunks = await secondReader;
+          // This reader stays attached when the stopping page disconnects.
+          expect(
+            chunks.some(({ type }) => type === EventType.RUN_STARTED),
+          ).toBe(true);
+          expect(
+            chunks.filter(({ type }) => type === EventType.RUN_ERROR),
+          ).toEqual([]);
+          const processor = new StreamProcessor();
+          for (const chunk of chunks) {
+            processor.processChunk(chunk);
+          }
+          const liveAssistant = processor
+            .getMessages()
+            .findLast(({ role }) => role === "assistant");
+          const reloadedAssistant = (
+            await harness.reloadView(threadId)
+          ).findLast(({ role }) => role === "assistant");
+          expect(liveAssistant?.metadata?.["turnTiming"]).toMatchObject({
+            status: "finished",
+          });
+          expect(liveAssistant?.metadata?.["turnTiming"]).toEqual(
+            reloadedAssistant?.metadata?.["turnTiming"],
+          );
+          expect(reloadedAssistant?.metadata?.["turnOutcome"]).toEqual({
+            type: reason === "user-stop" ? "cancelled" : "interrupted",
+            reason,
+          });
+          const stoppedAssistant = real.client
+            .messages()
+            .findLast(({ role }) => role === "assistant");
+          expect(stoppedAssistant?.metadata?.["turnOutcome"]).toEqual(
+            reloadedAssistant?.metadata?.["turnOutcome"],
+          );
+          expect(
+            liveAssistant?.parts.filter(({ type }) => type === "text"),
+          ).toEqual(
+            reloadedAssistant?.parts.filter(({ type }) => type === "text"),
+          );
+          expect(liveAssistant?.parts).toContainEqual({
+            type: "text",
+            content: `Checking the register${" ".repeat(27)}`,
+          });
+          expect(liveAssistant?.metadata?.["turnOutcome"]).toEqual(
+            reloadedAssistant?.metadata?.["turnOutcome"],
+          );
+          expect(
+            chunks.filter(({ type }) => type === EventType.RUN_FINISHED),
+          ).toMatchObject([
+            { runId, threadId, outcome: { type: "cancelled" } },
+          ]);
+        } finally {
+          await closeConversation(conversation);
+        }
+      },
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "continues a fork taken while a question waits",
+      forkWhileAQuestionWaits,
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "replays a denied call's answer before the later steps of its message",
+      denyBeforeLaterSteps,
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "replays each step's signed thinking on its own step",
+      replayThinkingPerStep,
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "stops a client call the page still runs",
+      stopARunningClientCall,
+      propertyTestTimeout(30_000),
+    );
+
+    test(
+      "leaves a thread whose client call the page still runs",
+      leaveARunningClientCall,
+      propertyTestTimeout(30_000),
+    );
+
+    test("maps every action the page offers to the model's commands", async () => {
+      const web = await loadWebChat();
+      expect(Object.keys(ACTION_COVERAGE).toSorted()).toEqual(
+        web.chatUserActions.toSorted(),
+      );
+    });
   });
-
-  test(
-    "matches a reload and the ledger after every action the page offers",
-    async () => {
-      await assertProperty(
-        "matches a reload and the ledger after every action the page offers",
-        conversationsProperty(
-          fc.commands(pageActionCommandsOf(runsOf(mixedCallsArb)), {
-            maxCommands: 6,
-          }),
-        ),
-        { numRuns: 25 },
-      );
-    },
-    propertyTestTimeout(240_000),
-  );
-
-  test(
-    "matches a reload and the ledger when a new message is typed past waiting cards",
-    async () => {
-      await assertProperty(
-        "matches a reload and the ledger when a new message is typed past waiting cards",
-        conversationsProperty(
-          fc.commands([...conversationCommands, messagePastCardsCommand], {
-            maxCommands: 6,
-          }),
-        ),
-        { numRuns: 25 },
-      );
-    },
-    propertyTestTimeout(240_000),
-  );
-});

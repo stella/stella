@@ -510,12 +510,15 @@
     "scripts/stylelint.test.ts": ["**"],
     "scripts/suppression-waivers.test.ts": ["**"],
     "scripts/tanstack-drift.test.ts": [
+      "apps/api/src/tests/helpers/live-reload-parity-shards.ts",
       "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
       "packages/fetch/src/body-reader.ts",
       "packages/fetch/src/connection-failure.ts",
       "packages/fetch/src/index.ts",
       "packages/fetch/src/race-abort.ts",
+      "packages/sha256/src/bun.ts",
+      "packages/sha256/src/types.ts",
       "scripts/tanstack-drift.ts"
     ],
     "scripts/task-result-cache.test.ts": ["**"],
