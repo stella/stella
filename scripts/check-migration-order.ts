@@ -459,6 +459,11 @@ if (import.meta.main) {
     env: Bun.env,
     git: gitRunner(REPO_ROOT),
   });
+  if (!refs.ok) {
+    panic(
+      `Cannot check migration order: ${refs.reason}. A merge group run needs its entry base in the checkout.`,
+    );
+  }
   const { baseRef, startRef } = refs;
   console.log(
     `Migration order: base ${baseRef}, branch start ${startRef} (${refs.source}${refs.reason === undefined ? "" : `: ${refs.reason}`}).`,

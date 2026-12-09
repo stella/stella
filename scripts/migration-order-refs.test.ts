@@ -20,35 +20,45 @@ const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 const SHA_C = "c".repeat(40);
 const QUEUE_REF = `refs/heads/gh-readonly-queue/main/pr-42-${SHA_A}`;
+const QUEUED = "apps/api/drizzle/20261130080142_behind";
 
-/** A git double answering only the calls the resolver makes. */
-const fakeGit =
-  ({
-    commits,
-    pullHead,
-    added = [],
-    headFiles = [],
-  }: {
-    commits: readonly string[];
-    pullHead?: string;
-    added?: readonly string[];
-    headFiles?: readonly string[];
-  }): GitRunner =>
-  (arguments_) => {
+/**
+ * A git double answering only the calls the resolver makes. `remote` commits
+ * become local once fetched; `blobs` maps `<commit>:<path>` to a blob id.
+ */
+const fakeGit = ({
+  commits,
+  remote = [],
+  pullHead,
+  added = [],
+  blobs = {},
+}: {
+  commits: readonly string[];
+  remote?: readonly string[];
+  pullHead?: string;
+  added?: readonly string[];
+  blobs?: Readonly<Record<string, string>>;
+}) => {
+  const local = new Set(commits);
+  const calls: string[] = [];
+  const git: GitRunner = (arguments_, timeoutMs) => {
     const [command, ...rest] = arguments_;
+    calls.push(
+      [
+        ...arguments_,
+        ...(timeoutMs === undefined ? [] : [`${timeoutMs}ms`]),
+      ].join(" "),
+    );
+    const object = rest.at(-1) ?? "";
     if (command === "cat-file") {
-      const object = rest.at(-1) ?? "";
-      const [commit, file] = object.split(":");
-      if (file !== undefined) {
-        return { ok: headFiles.includes(file), stdout: "" };
-      }
-      return {
-        ok: commits.includes(commit?.replace("^{commit}", "") ?? ""),
-        stdout: "",
-      };
+      return { ok: local.has(object.replace("^{commit}", "")), stdout: "" };
     }
     if (command === "fetch") {
-      return { ok: false, stdout: "" };
+      const fetched = remote.includes(object);
+      if (fetched) {
+        local.add(object);
+      }
+      return { ok: fetched, stdout: "" };
     }
     if (command === "ls-remote") {
       return pullHead === undefined
@@ -63,15 +73,41 @@ const fakeGit =
           .join(""),
       };
     }
+    if (command === "rev-parse") {
+      const blob = blobs[object];
+      return blob === undefined
+        ? { ok: false, stdout: "" }
+        : { ok: true, stdout: `${blob}\n` };
+    }
     return { ok: false, stdout: "" };
   };
+  return { git, calls };
+};
 
+const eventDirectories: string[] = [];
 const withEvent = (event: unknown) => {
   const directory = mkdtempSync(path.join(tmpdir(), "migration-order-event-"));
+  eventDirectories.push(directory);
   const file = path.join(directory, "event.json");
   writeFileSync(file, JSON.stringify(event));
   return file;
 };
+afterAll(() => {
+  for (const directory of eventDirectories) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+const pullRequestEnv = (sha: string) => ({
+  GITHUB_EVENT_NAME: "pull_request",
+  GITHUB_EVENT_PATH: withEvent({ pull_request: { head: { sha } } }),
+});
+const mergeGroupEnv = () => ({
+  GITHUB_EVENT_NAME: "merge_group",
+  GITHUB_EVENT_PATH: withEvent({
+    merge_group: { base_sha: SHA_A, head_ref: QUEUE_REF },
+  }),
+});
 
 describe("resolveMigrationOrderRefs", () => {
   test("a local run keeps the given base and starts at HEAD", () => {
@@ -79,41 +115,56 @@ describe("resolveMigrationOrderRefs", () => {
       resolveMigrationOrderRefs({
         baseRef: "origin/main",
         env: {},
-        git: fakeGit({ commits: [] }),
+        git: fakeGit({ commits: [] }).git,
       }),
-    ).toEqual({ baseRef: "origin/main", startRef: "HEAD", source: "local" });
+    ).toEqual({
+      ok: true,
+      baseRef: "origin/main",
+      startRef: "HEAD",
+      source: "local",
+    });
   });
 
   test("a pull request run starts at the pull request head", () => {
-    const eventPath = withEvent({ pull_request: { head: { sha: SHA_B } } });
     expect(
       resolveMigrationOrderRefs({
         baseRef: "origin/main",
-        env: {
-          GITHUB_EVENT_NAME: "pull_request",
-          GITHUB_EVENT_PATH: eventPath,
-        },
-        git: fakeGit({ commits: [SHA_B] }),
+        env: pullRequestEnv(SHA_B),
+        git: fakeGit({ commits: [SHA_B] }).git,
       }),
     ).toEqual({
+      ok: true,
       baseRef: "origin/main",
       startRef: SHA_B,
       source: "pull-request",
     });
   });
 
-  test("a pull request run without its head keeps the strict floor", () => {
-    const eventPath = withEvent({ pull_request: { head: { sha: SHA_B } } });
+  test("a head the checkout lacks is fetched by id", () => {
+    const { git, calls } = fakeGit({ commits: [], remote: [SHA_B] });
     expect(
       resolveMigrationOrderRefs({
         baseRef: "origin/main",
-        env: {
-          GITHUB_EVENT_NAME: "pull_request",
-          GITHUB_EVENT_PATH: eventPath,
-        },
-        git: fakeGit({ commits: [] }),
+        env: pullRequestEnv(SHA_B),
+        git,
+      }),
+    ).toMatchObject({ ok: true, startRef: SHA_B, source: "pull-request" });
+    expect(calls).toEqual([
+      `cat-file -e ${SHA_B}^{commit}`,
+      `fetch --no-tags --quiet origin ${SHA_B} 60000ms`,
+      `cat-file -e ${SHA_B}^{commit}`,
+    ]);
+  });
+
+  test("a pull request run without its head keeps the strict floor", () => {
+    expect(
+      resolveMigrationOrderRefs({
+        baseRef: "origin/main",
+        env: pullRequestEnv(SHA_B),
+        git: fakeGit({ commits: [] }).git,
       }),
     ).toMatchObject({
+      ok: true,
       baseRef: "origin/main",
       startRef: "HEAD",
       source: "fallback",
@@ -121,57 +172,89 @@ describe("resolveMigrationOrderRefs", () => {
   });
 
   test("a merge group checks against its entry base from the queued head", () => {
-    const eventPath = withEvent({
-      merge_group: { base_sha: SHA_A, head_ref: QUEUE_REF },
-    });
-    const directory = "apps/api/drizzle/20261130080142_behind";
     expect(
       resolveMigrationOrderRefs({
         baseRef: SHA_C,
-        env: { GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventPath },
+        env: mergeGroupEnv(),
         git: fakeGit({
           commits: [SHA_A, SHA_B],
           pullHead: SHA_B,
-          added: [directory],
-          headFiles: [`${directory}/migration.sql`],
-        }),
+          added: [QUEUED],
+          blobs: {
+            [`HEAD:${QUEUED}/migration.sql`]: "1".repeat(40),
+            [`${SHA_B}:${QUEUED}/migration.sql`]: "1".repeat(40),
+          },
+        }).git,
       }),
-    ).toEqual({ baseRef: SHA_A, startRef: SHA_B, source: "merge-group" });
+    ).toEqual({
+      ok: true,
+      baseRef: SHA_A,
+      startRef: SHA_B,
+      source: "merge-group",
+    });
   });
 
-  test("a merge group falls back to the strict floor on its entry base", () => {
-    const eventPath = withEvent({
-      merge_group: { base_sha: SHA_A, head_ref: QUEUE_REF },
-    });
-    const directory = "apps/api/drizzle/20261130080142_behind";
-    // The pull request head moved and no longer carries the entry's migration.
-    expect(
-      resolveMigrationOrderRefs({
-        baseRef: SHA_C,
-        env: { GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventPath },
-        git: fakeGit({
-          commits: [SHA_A, SHA_B],
-          pullHead: SHA_B,
-          added: [directory],
+  test("a merge group whose pull request head differs keeps the strict floor", () => {
+    for (const blobs of [
+      // The head no longer carries the queued migration.
+      { [`HEAD:${QUEUED}/migration.sql`]: "1".repeat(40) },
+      // The head carries another version of it.
+      {
+        [`HEAD:${QUEUED}/migration.sql`]: "1".repeat(40),
+        [`${SHA_B}:${QUEUED}/migration.sql`]: "2".repeat(40),
+      },
+    ]) {
+      expect(
+        resolveMigrationOrderRefs({
+          baseRef: SHA_C,
+          env: mergeGroupEnv(),
+          git: fakeGit({
+            commits: [SHA_A, SHA_B],
+            pullHead: SHA_B,
+            added: [QUEUED],
+            blobs,
+          }).git,
         }),
-      }),
-    ).toMatchObject({ baseRef: SHA_A, startRef: "HEAD", source: "fallback" });
+      ).toMatchObject({
+        ok: true,
+        baseRef: SHA_A,
+        startRef: "HEAD",
+        source: "fallback",
+      });
+    }
     // The head cannot be looked up.
     expect(
       resolveMigrationOrderRefs({
         baseRef: SHA_C,
-        env: { GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventPath },
-        git: fakeGit({ commits: [SHA_A] }),
+        env: mergeGroupEnv(),
+        git: fakeGit({ commits: [SHA_A] }).git,
       }),
-    ).toMatchObject({ baseRef: SHA_A, startRef: "HEAD", source: "fallback" });
-    // No entry base: nothing better than the given base and HEAD.
+    ).toMatchObject({
+      ok: true,
+      baseRef: SHA_A,
+      startRef: "HEAD",
+      source: "fallback",
+    });
+  });
+
+  test("a merge group without its entry base is refused", () => {
     expect(
       resolveMigrationOrderRefs({
         baseRef: SHA_C,
-        env: { GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventPath },
-        git: fakeGit({ commits: [] }),
+        env: mergeGroupEnv(),
+        git: fakeGit({ commits: [] }).git,
       }),
-    ).toMatchObject({ baseRef: SHA_C, startRef: "HEAD", source: "fallback" });
+    ).toMatchObject({ ok: false });
+    expect(
+      resolveMigrationOrderRefs({
+        baseRef: SHA_C,
+        env: {
+          GITHUB_EVENT_NAME: "merge_group",
+          GITHUB_EVENT_PATH: withEvent({ merge_group: {} }),
+        },
+        git: fakeGit({ commits: [SHA_A] }).git,
+      }),
+    ).toMatchObject({ ok: false });
   });
 
   test("reads the pull request only from a merge-queue head ref", () => {
@@ -390,6 +473,19 @@ describe("the migration order CLI in CI", () => {
     expect(checked.output).toContain("may not commute");
   });
 
+  test("a merge group run without its entry base is refused", () => {
+    const checked = runCheck(git("rev-parse", "main"), {
+      GITHUB_EVENT_NAME: "merge_group",
+      GITHUB_EVENT_PATH: withEvent({
+        merge_group: { head_ref: "refs/heads/x" },
+      }),
+    });
+    expect(checked.exitCode).not.toBe(0);
+    expect(checked.output).toContain(
+      "Cannot check migration order: the merge group event names no entry base",
+    );
+  });
+
   test("a queued head that lost the entry's migration keeps the strict floor", () => {
     git("switch", "-c", "moved", "main");
     addMigration("20261130060000_moved", "CREATE TABLE moved (id integer);\n");
@@ -407,7 +503,7 @@ describe("the migration order CLI in CI", () => {
       GITHUB_EVENT_PATH: mergeGroup(mainWithNewer, "3"),
     });
     expect(checked.output).toContain(
-      "(fallback: the head of pull request #3 lacks",
+      "(fallback: the head of pull request #3 does not carry",
     );
     expect(checked.exitCode).not.toBe(0);
     expect(checked.output).toContain("must be stamped later than");

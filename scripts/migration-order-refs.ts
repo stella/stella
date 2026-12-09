@@ -12,7 +12,8 @@ import { existsSync, readFileSync } from "node:fs";
  *   merge-group commit, whose merge base with the base is the base itself.
  *
  * Any lookup that fails keeps HEAD as the start: the strictest floor, so the
- * check can only refuse more, never less.
+ * check can only refuse more, never less. A merge group whose entry base is
+ * unavailable is refused: against main it would miss the entries ahead.
  */
 export type MigrationOrderRefs = {
   baseRef: string;
@@ -20,6 +21,10 @@ export type MigrationOrderRefs = {
   source: "local" | "pull-request" | "merge-group" | "fallback";
   reason?: string;
 };
+
+/** A merge group without its entry base cannot be checked at all. */
+export type MigrationOrderRefsResult =
+  ({ ok: true } & MigrationOrderRefs) | { ok: false; reason: string };
 
 const COMMIT = /^[0-9a-f]{40}$/u;
 const QUEUE_REF =
@@ -105,10 +110,10 @@ export const resolveMigrationOrderRefs = ({
   baseRef: string;
   env: Record<string, string | undefined>;
   git: GitRunner;
-}): MigrationOrderRefs => {
+}): MigrationOrderRefsResult => {
   const eventName = env["GITHUB_EVENT_NAME"];
   if (eventName !== "pull_request" && eventName !== "merge_group") {
-    return { baseRef, startRef: "HEAD", source: "local" };
+    return { ok: true, baseRef, startRef: "HEAD", source: "local" };
   }
   const eventPath = env["GITHUB_EVENT_PATH"];
   let event: unknown;
@@ -123,8 +128,9 @@ export const resolveMigrationOrderRefs = ({
   if (eventName === "pull_request") {
     const head = field(event, "pull_request", "head", "sha");
     return head !== undefined && COMMIT.test(head) && ensureCommit(git, head)
-      ? { baseRef, startRef: head, source: "pull-request" }
+      ? { ok: true, baseRef, startRef: head, source: "pull-request" }
       : {
+          ok: true,
           baseRef,
           startRef: "HEAD",
           source: "fallback",
@@ -141,13 +147,12 @@ export const resolveMigrationOrderRefs = ({
     !ensureCommit(git, entryBase)
   ) {
     return {
-      baseRef,
-      startRef: "HEAD",
-      source: "fallback",
-      reason: "the merge group base is unavailable",
+      ok: false,
+      reason: "the merge group event names no entry base this checkout has",
     };
   }
-  const strict = (reason: string): MigrationOrderRefs => ({
+  const strict = (reason: string): MigrationOrderRefsResult => ({
+    ok: true,
     baseRef: entryBase,
     startRef: "HEAD",
     source: "fallback",
@@ -162,19 +167,33 @@ export const resolveMigrationOrderRefs = ({
     return strict(`the head of pull request #${number} is unavailable`);
   }
   // A head that moved after the entry was built would describe another
-  // change; it must carry every migration this entry adds.
+  // change; it must carry every migration this entry adds, byte for byte.
   const added = addedMigrations(git, entryBase, "HEAD");
   if (added === undefined) {
     return strict("the entry's migrations could not be listed");
   }
-  const missing = added.filter(
-    (directory) =>
-      !git(["cat-file", "-e", `${head}:${directory}/migration.sql`]).ok,
-  );
-  if (missing.length > 0) {
+  const blob = (commit: string, directory: string) => {
+    const result = git([
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${commit}:${directory}/migration.sql`,
+    ]);
+    return result.ok ? result.stdout.trim() : undefined;
+  };
+  const differing = added.filter((directory) => {
+    const queued = blob("HEAD", directory);
+    return queued === undefined || blob(head, directory) !== queued;
+  });
+  if (differing.length > 0) {
     return strict(
-      `the head of pull request #${number} lacks ${missing.join(", ")}`,
+      `the head of pull request #${number} does not carry ${differing.join(", ")} as queued`,
     );
   }
-  return { baseRef: entryBase, startRef: head, source: "merge-group" };
+  return {
+    ok: true,
+    baseRef: entryBase,
+    startRef: head,
+    source: "merge-group",
+  };
 };
