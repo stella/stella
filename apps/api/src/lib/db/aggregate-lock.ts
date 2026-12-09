@@ -5365,7 +5365,8 @@ export const lockCaseLawProjectionSubjectSource = async (
 /**
  * One bootstrap page of case-law decisions in id order, each source held
  * FOR KEY SHARE until the page commits: its key cannot change under the
- * seeds, and no plain update of the source waits on the page.
+ * seeds, and no plain update of the source waits on the page. `countries`
+ * null reads every country but the `excludedCountries`.
  */
 export const lockCaseLawBootstrapCandidateSources = async (
   tx: Transaction,
@@ -5373,12 +5374,14 @@ export const lockCaseLawBootstrapCandidateSources = async (
     decisions,
     afterId,
     countries,
+    excludedCountries,
     limit,
   }: {
     decisions: typeof caseLawDecisions;
     afterId: SafeId<"caseLawDecision"> | undefined;
     countries:
       readonly (typeof caseLawDecisions.$inferSelect)["country"][] | null;
+    excludedCountries: readonly (typeof caseLawDecisions.$inferSelect)["country"][];
     limit: number;
   },
 ) => {
@@ -5396,6 +5399,9 @@ export const lockCaseLawBootstrapCandidateSources = async (
         countries === null
           ? undefined
           : inArray(decisions.country, [...countries]),
+        excludedCountries.length === 0
+          ? undefined
+          : notInArray(decisions.country, [...excludedCountries]),
       ),
     )
     .orderBy(asc(decisions.id))

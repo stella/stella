@@ -20,20 +20,28 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { rewalkBuildingTargetBatchTx } from "@/api/lib/legal-search/case-law-building-target-rewalk";
 import type { CorpusIndexRouteMode } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import * as projectedGenerations from "@/api/lib/legal-search/corpus-index-projected-generations";
 import {
+  corpusIndexCaseLawWalkScope,
+  corpusIndexGenerationAccepts,
   CorpusIndexWholeGenerationUpsertsError,
+  readCorpusIndexGenerationRouteModesTx,
   readCorpusIndexStaleHeldCopiesTx,
   readCorpusIndexUpsertingGenerationsTx,
+  readProjectedCorpusIndexGenerationsTx,
   refuseWholeCorpusGenerationUpsertsTx,
   setCorpusIndexRouteModeTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
+import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 import {
   advanceCorpusProjectionDesiredStateTx,
+  ensureCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceTx,
   reconcileCorpusProjectionDesiredStatesTx,
   reconcileCorpusProjectionDesiredStateTx,
@@ -214,6 +222,9 @@ const probed: string[][] = [];
 let capture = false;
 const HELD_COPY_PROBE =
   /^select "generation", "desired_epoch", "desired_index_id" from "corpus_index_projection_states"/u;
+/** Every statement run while `captureQueries` is on. */
+const queries: string[] = [];
+let captureQueries = false;
 
 // timeout: builds the PGlite schema from every migration.
 beforeAll(async () => {
@@ -222,6 +233,9 @@ beforeAll(async () => {
     client,
     logger: {
       logQuery: (query, params) => {
+        if (captureQueries) {
+          queries.push(query);
+        }
         if (capture && HELD_COPY_PROBE.test(query)) {
           probed.push(
             params.filter(
@@ -706,4 +720,210 @@ test("a bulk load is refused while a whole generation upserts its jurisdiction",
     { generation: "case_law_v10", whole: true },
     { generation: WHOLE, whole: true },
   ]);
+});
+
+/** Decisions that predate the generation: no writer projected them. */
+const insertPredating = async (rows: readonly [number, "USA" | "CZE"][]) =>
+  await inTx(async (tx) => {
+    await tx.execute(
+      sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
+    );
+    for (const [n, country] of rows) {
+      // db-await-in-loop: a handful of fixture rows, in order.
+      await insertDecision(tx, n, country);
+    }
+  });
+
+const bootstrapPage = async (generation: string) =>
+  await inTx(
+    async (tx) =>
+      await bootstrapCorpusProjectionDesiredStateBatchTx(tx, {
+        family: "case_law",
+        generation,
+        limit: 10,
+        seedLimit: 10,
+      }),
+  );
+
+const seededIds = async (generation: string) =>
+  (await statesOf(generation)).map(({ entityId }) => entityId);
+
+test("an erase-only route narrows a whole generation's walk by its jurisdiction alone", async () => {
+  const whole = CORPUS_INDEX_MANIFESTS[WHOLE];
+  const partial = CORPUS_INDEX_MANIFESTS[PARTIAL];
+  const usaEraseOnly = [{ jurisdiction: "USA", mode: "erase-only" }] as const;
+  // A whole generation stays unlisted; a partial one lists what it upserts.
+  expect(corpusIndexCaseLawWalkScope(whole, [])).toEqual({
+    countries: null,
+    excluded: [],
+  });
+  expect(corpusIndexCaseLawWalkScope(whole, usaEraseOnly)).toEqual({
+    countries: null,
+    excluded: ["USA"],
+  });
+  expect(corpusIndexCaseLawWalkScope(partial, [])).toEqual({
+    countries: ["USA"],
+    excluded: [],
+  });
+  expect(corpusIndexCaseLawWalkScope(partial, usaEraseOnly)).toEqual({
+    countries: [],
+    excluded: [],
+  });
+
+  await register(WHOLE, "building");
+  await insertPredating([
+    [1, "USA"],
+    [2, "CZE"],
+  ]);
+  await setModeOk(WHOLE, "USA", "erase-only");
+  expect(
+    await inTx(
+      async (tx) =>
+        await readCorpusIndexGenerationRouteModesTx(tx, {
+          family: "case_law",
+          generation: WHOLE,
+        }),
+    ),
+  ).toEqual([{ jurisdiction: "USA", mode: "erase-only" }]);
+
+  queries.length = 0;
+  captureQueries = true;
+  const page = await bootstrapPage(WHOLE).finally(() => {
+    captureQueries = false;
+  });
+  expect(page).toMatchObject({
+    status: "advanced",
+    seededCount: 1,
+    walkedCount: 1,
+  });
+  expect(await seededIds(WHOLE)).toEqual([decisionId(2)]);
+  // The candidate read excludes the erase-only country and lists no other.
+  const candidates = queries.filter((query) =>
+    query.includes('for key share of "case_law_sources"'),
+  );
+  expect(candidates).toHaveLength(1);
+  expect(candidates.at(0)).toContain('"case_law_decisions"."country" not in');
+  expect(candidates.at(0)).not.toContain('"case_law_decisions"."country" in');
+});
+
+test("a bootstrap page seeds nothing when the route modes changed after it read its candidates", async () => {
+  await register(WHOLE, "building");
+  await insertPredating([
+    [1, "USA"],
+    [2, "CZE"],
+  ]);
+  await setModeOk(WHOLE, "USA", "erase-only");
+  // The page's first read sees the modes from before the change; the read
+  // under the fence sees the change.
+  const read = spyOn(
+    projectedGenerations,
+    "readCorpusIndexGenerationRouteModesTx",
+  ).mockImplementationOnce(async () => await Promise.resolve([]));
+  try {
+    expect(await bootstrapPage(WHOLE)).toMatchObject({ status: "busy" });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    read.mockRestore();
+  }
+  expect(await statesOf(WHOLE)).toEqual([]);
+
+  // The next page reads the change and walks without the erase-only route.
+  expect(await bootstrapPage(WHOLE)).toMatchObject({
+    status: "advanced",
+    seededCount: 1,
+  });
+  expect(await seededIds(WHOLE)).toEqual([decisionId(2)]);
+});
+
+test("seeding one generation refuses a row of its erase-only route", async () => {
+  await register(WHOLE, "building");
+  await insertPredating([
+    [1, "USA"],
+    [2, "CZE"],
+  ]);
+  await setModeOk(WHOLE, "USA", "erase-only");
+  const ensure = async (n: number) =>
+    await inTx(
+      async (tx) =>
+        await ensureCorpusProjectionDesiredStateTx(
+          tx,
+          { family: "case_law", entityId: decisionId(n) },
+          WHOLE,
+        ),
+    );
+  expect(
+    await ensure(1).then(
+      () => "seeded",
+      (error: unknown) => (error instanceof Error ? error.message : ""),
+    ),
+  ).toContain(`case_law/${WHOLE} is erase-only for USA`);
+  expect(await ensure(2)).toMatchObject({ created: true });
+  expect(await seededIds(WHOLE)).toEqual([decisionId(2)]);
+});
+
+test("the building-target rewalk counts no row of an erase-only route, dry run as apply", async () => {
+  await register(PARTIAL, "building");
+  await insertPredating([
+    [1, "USA"],
+    [2, "USA"],
+    [3, "CZE"],
+  ]);
+  const rewalk = async (mode: "dry_run" | "apply") =>
+    await inTx(
+      async (tx) =>
+        await rewalkBuildingTargetBatchTx(tx, {
+          generation: PARTIAL,
+          afterEntityId: null,
+          limit: 10,
+          mode,
+        }),
+    );
+  expect(await rewalk("dry_run")).toMatchObject({ inspected: 2, seeded: 2 });
+
+  await setModeOk(PARTIAL, "USA", "erase-only");
+  const nothing = {
+    inspected: 0,
+    seeded: 0,
+    alreadySeeded: 0,
+    nextAfterEntityId: null,
+  };
+  expect(await rewalk("dry_run")).toEqual({ mode: "dry_run", ...nothing });
+  expect(await rewalk("apply")).toEqual({ mode: "apply", ...nothing });
+  expect(await statesOf(PARTIAL)).toEqual([]);
+});
+
+test("a retiring generation with route modes is erase-only for every jurisdiction, and its modes go with it", async () => {
+  await register(WHOLE, "serving");
+  await writeDecision(1, "CZE");
+  await setModeOk(WHOLE, "USA", "erase-only");
+  await db
+    .update(corpusIndexGenerations)
+    .set({ status: "retiring" })
+    .where(eq(corpusIndexGenerations.generation, WHOLE));
+
+  const retiring =
+    (
+      await inTx(
+        async (tx) =>
+          await readProjectedCorpusIndexGenerationsTx(tx, "case_law"),
+      )
+    ).find(({ generation }) => generation === WHOLE) ??
+    panic("expected the retiring generation");
+  expect(
+    ["USA", "CZE"].map((jurisdiction) =>
+      corpusIndexGenerationAccepts(retiring, jurisdiction),
+    ),
+  ).toEqual(["erase-only", "erase-only"]);
+  // A content change upserts nothing into it: the copy it holds stays.
+  const held = await stateOf(WHOLE, 1);
+  await changeContent(1, "7");
+  expect(await stateOf(WHOLE, 1)).toEqual(held);
+
+  await db
+    .delete(corpusIndexProjectionStates)
+    .where(eq(corpusIndexProjectionStates.generation, WHOLE));
+  await db
+    .delete(corpusIndexGenerations)
+    .where(eq(corpusIndexGenerations.generation, WHOLE));
+  expect(await db.select().from(corpusIndexGenerationRouteModes)).toEqual([]);
 });

@@ -19,7 +19,8 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
-  corpusIndexUpsertedCaseLawJurisdictions,
+  type CorpusIndexCaseLawWalkScope,
+  corpusIndexCaseLawWalkScope,
   readCorpusIndexGenerationRouteModesTx,
   registeredCorpusIndexGenerationsQuery,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
@@ -581,15 +582,20 @@ type FamilyBootstrapOptions<TEntityId extends string> = {
   afterEntityId: TEntityId | undefined;
 };
 
-/** Both every jurisdiction, or the same list in the same (declared) order. */
-const sameJurisdictions = (
-  left: readonly string[] | null,
-  right: readonly string[] | null,
+/** The same list in the same (declared or sorted) order. */
+const sameList = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length &&
+  left.every((jurisdiction, index) => right[index] === jurisdiction);
+
+/** Both walks visit the same rows. */
+const sameWalkScope = (
+  left: CorpusIndexCaseLawWalkScope,
+  right: CorpusIndexCaseLawWalkScope,
 ): boolean =>
-  left === null || right === null
-    ? left === right
-    : left.length === right.length &&
-      left.every((jurisdiction, index) => right[index] === jurisdiction);
+  (left.countries === null || right.countries === null
+    ? left.countries === right.countries
+    : sameList(left.countries, right.countries)) &&
+  sameList(left.excluded, right.excluded);
 
 const bootstrapCaseLaw = async ({
   tx,
@@ -600,18 +606,18 @@ const bootstrapCaseLaw = async ({
 }: FamilyBootstrapOptions<SafeId<"caseLawDecision">>): Promise<
   CorpusBootstrapPage<SafeId<"caseLawDecision">>
 > => {
-  // The jurisdictions the generation upserts: a partial generation holds some
-  // only, and an erase-only route takes no new rows. Null for every one.
+  // The rows the generation upserts: a partial generation holds some
+  // jurisdictions only, and an erase-only route takes no new rows.
   const declared = requireCorpusIndexManifest("case_law", generation);
-  const readCountries = async () =>
-    corpusIndexUpsertedCaseLawJurisdictions(
+  const readScope = async () =>
+    corpusIndexCaseLawWalkScope(
       declared,
       await readCorpusIndexGenerationRouteModesTx(tx, {
         family: "case_law",
         generation,
       }),
     );
-  const countries = await readCountries();
+  const scope = await readScope();
   const projectionConditions = [
     eq(corpusIndexProjectionStates.family, "case_law"),
     eq(corpusIndexProjectionStates.generation, generation),
@@ -629,13 +635,13 @@ const bootstrapCaseLaw = async ({
         afterId: afterEntityId,
         // The walk never visits (or seeds) a decision the generation does
         // not upsert.
-        countries: countries === null ? null : [...countries],
+        countries: scope.countries === null ? null : [...scope.countries],
+        excludedCountries: [...scope.excluded],
         limit,
       }),
     // A route mode set after the candidates were read and before the page
     // joined the fence: seed nothing, the next page reads the new modes.
-    routingChanged: async () =>
-      !sameJurisdictions(countries, await readCountries()),
+    routingChanged: async () => !sameWalkScope(scope, await readScope()),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({

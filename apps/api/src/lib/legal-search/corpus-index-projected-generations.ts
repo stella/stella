@@ -448,6 +448,35 @@ export const corpusIndexUpsertedCaseLawJurisdictions = (
   );
 };
 
+/**
+ * The case-law rows a walk of an active generation visits: those of the
+ * listed `countries` (a partial generation, less its erase-only routes), or,
+ * with `countries` null, every row but those of the `excluded` jurisdictions
+ * (the erase-only routes of a whole generation). A whole generation stays
+ * unlisted, so an erase-only route narrows its walk by that jurisdiction
+ * alone and every other row is visited as before.
+ */
+export type CorpusIndexCaseLawWalkScope = {
+  countries: readonly string[] | null;
+  excluded: readonly string[];
+};
+
+export const corpusIndexCaseLawWalkScope = (
+  manifest: CorpusIndexManifest,
+  modes: readonly CorpusIndexGenerationRouteModeRow[],
+): CorpusIndexCaseLawWalkScope =>
+  corpusIndexManifestIsPartial(manifest)
+    ? {
+        countries: corpusIndexUpsertedCaseLawJurisdictions(manifest, modes),
+        excluded: [],
+      }
+    : {
+        countries: null,
+        excluded: modes.flatMap(({ jurisdiction, mode }) =>
+          mode === "erase-only" ? [jurisdiction] : [],
+        ),
+      };
+
 /** Why a route mode was not set, by reason, so the operator knows what to fix. */
 export type CorpusIndexRouteModeRefusal =
   | "not_case_law"
