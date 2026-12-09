@@ -24,7 +24,7 @@ const FIXTURES_DIR = new URL(
 
 export const PAGE_FIXTURE_MAX_AGE_DAYS = 90;
 
-export type PageFixtureRecord = {
+type PageFixtureRecord = {
   adapter: string;
   recordedAt: string;
   page: {
@@ -33,7 +33,7 @@ export type PageFixtureRecord = {
   };
 };
 
-export type PageFixture = { filename: string; data: PageFixtureRecord };
+type PageFixture = { filename: string; data: PageFixtureRecord };
 
 /** Every recorded page fixture. */
 export const loadPageFixtures = async (): Promise<PageFixture[]> => {
@@ -52,7 +52,8 @@ export const loadPageFixtures = async (): Promise<PageFixture[]> => {
 
 /**
  * The fixtures at `now` at least `PAGE_FIXTURE_MAX_AGE_DAYS` old, oldest
- * first. An age is whole 24-hour spans since recording.
+ * first. An age is whole 24-hour spans since recording; a fixture whose
+ * recording time does not parse is due too.
  */
 export const stalePageFixtures = (
   fixtures: readonly PageFixture[],
@@ -66,5 +67,9 @@ export const stalePageFixtures = (
         (now.getTime() - new Date(data.recordedAt).getTime()) / DAY_IN_MS,
       ),
     }))
-    .filter(({ ageDays }) => ageDays >= PAGE_FIXTURE_MAX_AGE_DAYS)
-    .toSorted((left, right) => right.ageDays - left.ageDays);
+    .filter(({ ageDays }) => !(ageDays < PAGE_FIXTURE_MAX_AGE_DAYS))
+    .toSorted(
+      (left, right) =>
+        (Number.isNaN(right.ageDays) ? Infinity : right.ageDays) -
+        (Number.isNaN(left.ageDays) ? Infinity : left.ageDays),
+    );
