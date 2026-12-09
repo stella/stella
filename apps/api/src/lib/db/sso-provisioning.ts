@@ -3,6 +3,7 @@ import { and, asc, count, eq } from "drizzle-orm";
 
 import type {
   OrganizationSsoPendingMemberSummary,
+  OrganizationSsoProvisioningMode,
   SsoPendingMemberReason,
 } from "@stll/api-contract/sso";
 import { declareFingerprintFields } from "@stll/errors";
@@ -111,6 +112,33 @@ export const listOrganizationPendingSsoMembers = async (
 };
 
 /**
+ * How the organization admits a person who is not yet a member: no stored
+ * policy means `invite_only`.
+ */
+export const readOrganizationProvisioningPolicy = async (
+  db: Pick<SsoManagementDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<{
+  provisioningMode: OrganizationSsoProvisioningMode;
+  seatLimit: number | null;
+}> => {
+  const policy = (
+    await db
+      .select({
+        provisioningMode: organizationSsoPolicy.provisioningMode,
+        seatLimit: organizationSsoPolicy.seatLimit,
+      })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, organizationId))
+      .limit(1)
+  ).at(0);
+  return {
+    provisioningMode: policy?.provisioningMode ?? "invite_only",
+    seatLimit: policy?.seatLimit ?? null,
+  };
+};
+
+/**
  * Evaluates an organization's SSO provisioning policy when a user signs in
  * through one of the organization's SSO providers:
  *
@@ -166,17 +194,8 @@ const provisionSsoMemberOnSignInLocked = async (
     return { status: "already_member" };
   }
 
-  const policyRows = await db
-    .select({
-      provisioningMode: organizationSsoPolicy.provisioningMode,
-      seatLimit: organizationSsoPolicy.seatLimit,
-    })
-    .from(organizationSsoPolicy)
-    .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-    .limit(1);
-
-  const provisioningMode = policyRows.at(0)?.provisioningMode ?? "invite_only";
-  const seatLimit = policyRows.at(0)?.seatLimit ?? null;
+  const { provisioningMode, seatLimit } =
+    await readOrganizationProvisioningPolicy(db, params.organizationId);
 
   if (provisioningMode === "invite_only") {
     return { status: "invite_only" };

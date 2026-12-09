@@ -153,6 +153,8 @@ import {
   createAuthRefusalLogPlugin,
   markAuthRequestRoute,
 } from "@/api/lib/auth/auth-request-observability";
+import { createAutoConnectGrantExtension } from "@/api/lib/auth/auto-connect-grant";
+import { createAutoConnectUserPlugin } from "@/api/lib/auth/auto-connect-user";
 import {
   CLIENT_METADATA_VALIDATION_SCHEMA_PLUGIN,
   recordClientMetadataValidated,
@@ -2872,6 +2874,7 @@ export const createAuth = (
       createMcpWebHandoffPlugin({ service: getWebHandoffService }),
       createSessionSignInsPlugin(sessionSignInStore),
       createAgentUserPlugin(),
+      createAutoConnectUserPlugin(),
       createReviewAccountUserPlugin(reviewConfig),
       createReviewAccountPlugin({
         id: "restricted-monitoring-account",
@@ -3134,6 +3137,18 @@ export const createAuth = (
                 }),
               ),
             },
+            // Claude auto-connect: a Claude organization's identity
+            // assertion for a member, at the token endpoint.
+            createAutoConnectGrantExtension({
+              createAccount: async (email) =>
+                brandPersistedUserId(
+                  (
+                    await getAuth().api.createAutoConnectUser({
+                      body: { email },
+                    })
+                  ).id,
+                ),
+            }),
           ],
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
           refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN,

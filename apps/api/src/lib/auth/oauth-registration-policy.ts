@@ -228,6 +228,20 @@ export type OAuthScopeClient = {
 };
 
 /**
+ * The requested scopes `offered` holds; the whole offered list when the
+ * request names none, or none that is offered. A grant that decides no
+ * scopes of its own (the auto-connect assertion grant, which reads a client
+ * this policy already narrowed) narrows a request the same way.
+ */
+export const offeredScopesRequested = (
+  offered: readonly string[],
+  requested: readonly string[] | undefined,
+): readonly string[] => {
+  const kept = requested?.filter((scope) => offered.includes(scope));
+  return kept !== undefined && kept.length > 0 ? kept : offered;
+};
+
+/**
  * The scopes an authorization for `client` may carry. `requested` is the
  * request's scope list, or `undefined` when the request names none, in which
  * case the client's own scope list (or the provider's) applies. A requested
@@ -241,9 +255,10 @@ export const grantableScopes = (
   requested: readonly string[] | undefined,
   policy: OAuthScopePolicyContext,
 ): string[] => {
-  const offered = client.scopes ?? policy.providerScopes;
-  const kept = requested?.filter((scope) => offered.includes(scope));
-  const candidates = kept !== undefined && kept.length > 0 ? kept : offered;
+  const candidates = offeredScopesRequested(
+    client.scopes ?? policy.providerScopes,
+    requested,
+  );
   const mayHoldElevated =
     Boolean(client.clientDiscoveryId) &&
     mayMetadataDocumentClientHoldElevatedScopes(

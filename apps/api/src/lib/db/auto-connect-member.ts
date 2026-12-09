@@ -1,0 +1,107 @@
+import { panic } from "better-result";
+import { eq } from "drizzle-orm";
+
+import { AUTO_CONNECT_MEMBER_REFUSAL } from "@stll/api-contract/auto-connect";
+import type { AutoConnectMemberRefusal } from "@stll/api-contract/auto-connect";
+
+import { user } from "@/api/db/auth-schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  isOrganizationVerifiedDomain,
+  type SsoManagementDb,
+} from "@/api/lib/db/sso-management";
+import {
+  provisionSsoMemberOnSignIn,
+  readOrganizationProvisioningPolicy,
+} from "@/api/lib/db/sso-provisioning";
+import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+
+/**
+ * Who an auto-connect assertion signs in. Claude vouches only that the
+ * address belongs to a member of its own organization, and whoever runs an
+ * issuer can put any address in it, so stella signs an address in only on a
+ * domain the stella organization verified by DNS, and only into that
+ * organization. A person who is not a member yet joins the way the
+ * organization's SSO admits new members (`organization_sso_policy`): never
+ * when it is invite only, which is also the default.
+ */
+
+export type AutoConnectMemberOutcome =
+  | { status: "member"; userId: SafeId<"user"> }
+  | { status: "refused"; reason: AutoConnectMemberRefusal };
+
+const refused = (
+  reason: AutoConnectMemberRefusal,
+): AutoConnectMemberOutcome => ({
+  status: "refused",
+  reason,
+});
+
+const emailDomain = (email: NormalizedEmail): string =>
+  email.slice(email.lastIndexOf("@") + 1);
+
+type ResolveAutoConnectMemberParams = {
+  organizationId: SafeId<"organization">;
+  email: NormalizedEmail;
+  /**
+   * Create the account for an address no account holds yet, with the
+   * address marked verified (its domain is), answering its id. It runs only
+   * when the organization admits new members.
+   */
+  createAccount: (email: NormalizedEmail) => Promise<SafeId<"user">>;
+};
+
+export const resolveAutoConnectMember = async (
+  db: SsoManagementDb,
+  { organizationId, email, createAccount }: ResolveAutoConnectMemberParams,
+): Promise<AutoConnectMemberOutcome> => {
+  const verifiedDomain = await isOrganizationVerifiedDomain(db, {
+    organizationId,
+    domain: emailDomain(email),
+  });
+  if (!verifiedDomain) {
+    return refused(AUTO_CONNECT_MEMBER_REFUSAL.emailOutsideVerifiedDomains);
+  }
+  // Accounts store the folded address, so the key matches it exactly.
+  // oxlint-disable-next-line security-guards/no-unscoped-user-query -- the account an assertion's address names, looked up only once its domain is one this organization verified; membership in the organization is decided next, by the SSO provisioning owner
+  const existingUserId = (
+    await db
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email))
+      .limit(1)
+  ).at(0)?.id;
+  let userId: SafeId<"user">;
+  if (existingUserId === undefined) {
+    const { provisioningMode } = await readOrganizationProvisioningPolicy(
+      db,
+      organizationId,
+    );
+    if (provisioningMode === "invite_only") {
+      return refused(AUTO_CONNECT_MEMBER_REFUSAL.inviteOnly);
+    }
+    userId = await createAccount(email);
+  } else {
+    userId = brandPersistedUserId(existingUserId);
+  }
+  const outcome = await provisionSsoMemberOnSignIn(db, {
+    organizationId,
+    userId,
+    email,
+    name: null,
+    ssoProviderId: null,
+  });
+  switch (outcome.status) {
+    case "already_member":
+    case "activated":
+      return { status: "member", userId };
+    case "invite_only":
+      return refused(AUTO_CONNECT_MEMBER_REFUSAL.inviteOnly);
+    case "pending":
+      return refused(AUTO_CONNECT_MEMBER_REFUSAL.membershipPending);
+    default:
+      outcome satisfies never;
+      return panic("Unhandled SSO provisioning outcome");
+  }
+};

@@ -591,6 +591,48 @@ export const organizationTwoFactorPolicy = pgTable(
   ],
 );
 
+/**
+ * An identity-assertion issuer an organization trusts for auto-connect: a
+ * Claude organization's issuer, whose signed assertions connect that
+ * organization's members to the MCP server through the jwt-bearer grant.
+ * An issuer is bound to exactly one organization, so an assertion names its
+ * organization by its issuer alone. No row: auto-connect is off.
+ */
+export const organizationTrustedIssuer = pgTable(
+  "organization_trusted_issuer",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    /**
+     * The issuer URL, exactly the `iss` its assertions carry (path included):
+     * compared whole, never by host or prefix.
+     */
+    issuer: text("issuer").notNull(),
+    /** The administrator who trusted it; null once their account is gone. */
+    createdBy: text("created_by"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "org_trusted_issuer_org_fk",
+      columns: [table.organizationId],
+      foreignColumns: [organization.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "org_trusted_issuer_created_by_fk",
+      columns: [table.createdBy],
+      foreignColumns: [user.id],
+    }).onDelete("set null"),
+    uniqueIndex("organization_trusted_issuer_issuer_uidx").on(table.issuer),
+    index("organization_trusted_issuer_organization_id_idx").on(
+      table.organizationId,
+    ),
+    index("organization_trusted_issuer_created_by_idx").on(table.createdBy),
+    tableOwnerAccess("organization_trusted_issuer"),
+    ...denyStellaAccessPolicies(),
+  ],
+);
+
 const ORGANIZATION_SSO_DOMAIN_PATTERN =
   "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$";
 

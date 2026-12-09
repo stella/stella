@@ -369,6 +369,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   // Better Auth consumes the OAuth consent and token endpoints' two-factor
   // refusal as a rejected APIError value.
   "apps/api/src/lib/auth/two-factor-grant-guard.ts",
+  // The OAuth provider answers an extension grant's refusal from the
+  // rejected APIError it throws, as the token endpoint's own grants do.
+  "apps/api/src/lib/auth/auto-connect-grant.ts",
 
   "apps/api/src/lib/api-handlers.ts",
   "apps/api/src/handlers/**/routes.ts",
