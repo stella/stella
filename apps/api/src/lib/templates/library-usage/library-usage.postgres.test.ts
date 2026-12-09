@@ -729,6 +729,7 @@ describe.skipIf(!enabled)("library usage", () => {
       // A replayed operation records nothing.
       await record(alice, orgA, [templateUse(NDA, "first")]);
       await record(bob, orgA, [templateUse(NDA, "old")]);
+      await backdate("entity:first", at("2026-10-28T12:00:00Z"));
       await backdate("entity:old", at("2026-06-01T12:00:00Z"));
       expect(await allTimeUsesOf(orgA, NDA)).toBe(0);
       await recount(orgA, NDA, NOW);
