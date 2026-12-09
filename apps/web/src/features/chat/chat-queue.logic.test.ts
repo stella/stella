@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import {
-  createChatPastedTextPart,
-  isChatPastedTextPart,
-} from "@stll/api-contract/chat";
+import { isChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import {
   CHAT_QUEUE_HOLD_REASONS,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,

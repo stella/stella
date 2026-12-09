@@ -36,6 +36,7 @@ export default {
       "apps/api/src/handlers/uploads/entity-version.ts",
       "apps/api/src/handlers/workspaces/contacts/create.ts",
       "apps/api/src/handlers/workspaces/contacts/delete.ts",
+      "apps/api/src/handlers/workspaces/deadlines/confirmations/create.ts",
       "apps/api/src/handlers/workspaces/create.ts",
       "apps/api/src/handlers/workspaces/duplicate.ts",
       "apps/api/src/handlers/workspaces/update.ts",

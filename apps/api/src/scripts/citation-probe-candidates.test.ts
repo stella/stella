@@ -32,6 +32,14 @@ describe("citation probe candidates", () => {
     expect(residual("č. j. 12 C 345/2020")).toBe(true);
   });
 
+  test("a migration-department file number is benign, a docket is not", () => {
+    expect(residual("č. j. OAM 1-23/VL-2020")).toBe(false);
+    expect(residual("č.j. OAM - 1234/CU - 20 - C12 - 2020")).toBe(false);
+    expect(residual("č. j. OAM-123/LE-2019")).toBe(false);
+    expect(residual("č. j. 12 C 345/2020")).toBe(true);
+    expect(residual("č. j. OA 12/2020")).toBe(true);
+  });
+
   test("an enforcement-officer or arbitration file is benign, a docket is not", () => {
     expect(residual("sp. zn. EX 1234/23")).toBe(false);
     expect(residual("sp.zn. EX 567/07")).toBe(false);

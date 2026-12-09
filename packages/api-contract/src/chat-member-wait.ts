@@ -4,11 +4,11 @@ import { panic } from "better-result";
 import {
   ASK_USER_TOOL_NAME,
   chatToolExecutor,
-  type ChatTurnInteractionType,
   isBrowserResolvedChatToolCall,
   isHarnessChatToolCall,
 } from "./chat";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "./chat-local-run-question";
+import type { ChatTurnInteractionType } from "./chat-thread-state";
 import { isUserInputChatToolName } from "./chat-tool-activity";
 import { ownEntry } from "./own-key";
 

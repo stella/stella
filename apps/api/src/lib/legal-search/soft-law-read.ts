@@ -324,6 +324,11 @@ export const readServedSoftLaw = async (options: ReadSoftLawOptions) =>
 export const encodeSoftLawCursor = (offset: number) =>
   encodePaginationCursor([offset]);
 
+/** The longest cursor the search issues: the one at the deepest offset. */
+export const SOFT_LAW_CURSOR_MAX_CHARS = encodeSoftLawCursor(
+  SOFT_LAW_SEARCH_OFFSET_MAX,
+).length;
+
 export const decodeSoftLawCursor = (value: string): number | null => {
   const offset = decodePaginationCursor(value)?.[0];
   return typeof offset === "number" &&

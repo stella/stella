@@ -29,6 +29,7 @@ exports[`the name rank SQL renders byte for byte as before: tier 1`] = `
       WHEN d.country = 'POL' AND d.court ~* 'sąd apelacyjny|wojewódzki sąd administracyjny' THEN 2
       WHEN d.country = 'POL' AND d.court ~* 'sąd okręgowy' THEN 2
       WHEN d.country = 'SVK' AND d.court ~* 'krajský súd' THEN 2
+      WHEN d.country = 'CZE' AND d.court ~* '^úřad pro ochranu hospodářské soutěže$' THEN 1
       WHEN d.country = 'GBR' AND d.court ~* '^ukftt($| )|^ewfc$|^ewcop$|^first-tier tribunal($| )|^family court$|^court of protection$' THEN 1
       WHEN d.country = 'HUN' AND d.court ~* 'járásbíróság|kerületi bíróság|városi bíróság' THEN 1
       WHEN d.country = 'HUN' AND d.court ~* 'közigazgatási és munkaügyi bíróság' THEN 1
@@ -65,6 +66,7 @@ exports[`the name rank SQL renders byte for byte as before: tier 1`] = `
       WHEN d.court ~* 'sąd apelacyjny|wojewódzki sąd administracyjny' THEN 2
       WHEN d.court ~* 'sąd okręgowy' THEN 2
       WHEN d.court ~* 'krajský súd' THEN 2
+      WHEN d.court ~* '^úřad pro ochranu hospodářské soutěže$' THEN 1
       WHEN d.court ~* '^ukftt($| )|^ewfc$|^ewcop$|^first-tier tribunal($| )|^family court$|^court of protection$' THEN 1
       WHEN d.court ~* 'járásbíróság|kerületi bíróság|városi bíróság' THEN 1
       WHEN d.court ~* 'közigazgatási és munkaügyi bíróság' THEN 1
@@ -106,6 +108,9 @@ exports[`the name rank SQL renders byte for byte as before: weight 1`] = `
       WHEN citing_d.court ~* 'sąd apelacyjny|wojewódzki sąd administracyjny' THEN 5
       WHEN citing_d.court ~* 'sąd okręgowy' THEN 4
       WHEN citing_d.court ~* 'krajský súd' THEN 4
+      WHEN citing_d.court ~* '^úřad pro ochranu hospodářské soutěže$' AND citing_d.metadata->>'decisionInstance' = 'first' THEN 2
+      WHEN citing_d.court ~* '^úřad pro ochranu hospodářské soutěže$' AND citing_d.metadata->>'decisionInstance' = 'second' THEN 3
+      WHEN citing_d.court ~* '^úřad pro ochranu hospodářské soutěže$' THEN 2
       WHEN citing_d.court ~* '^ukftt($| )|^ewfc$|^ewcop$|^first-tier tribunal($| )|^family court$|^court of protection$' THEN 2
       WHEN citing_d.court ~* 'járásbíróság|kerületi bíróság|városi bíróság' THEN 2
       WHEN citing_d.court ~* 'közigazgatási és munkaügyi bíróság' THEN 3

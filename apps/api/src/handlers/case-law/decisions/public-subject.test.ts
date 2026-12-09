@@ -38,7 +38,7 @@ const SUBJECT_FREE_ROUTES = [
   // gate has no decision to admit, and redistribution is not a judge's.
   "GET /case/judges/:judgeId/portrait",
   "GET /case/provisions/citation-counts",
-  "GET /case/provisions/citing-decisions",
+  "POST /case/provisions/citing-decisions",
   "GET /case/sitemap/decisions/shard",
   "GET /case/sitemap/shards",
   "POST /case/decisions/search",
@@ -93,13 +93,13 @@ describe("public decision routes are gated by construction", () => {
       .toSorted();
     expect(gated).toEqual([
       "GET /case/decisions/:decisionId",
-      "GET /case/decisions/:decisionId/anchor-redirects",
       "GET /case/decisions/:decisionId/citations",
       "GET /case/decisions/:decisionId/citations/leading",
       "GET /case/decisions/:decisionId/citations/summary",
       "GET /case/decisions/:decisionId/provisions",
       "GET /case/decisions/:decisionId/summary",
       "GET /case/decisions/by-slug/:slug",
+      "POST /case/decisions/:decisionId/anchor-redirects",
       "POST /case/decisions/quotes/verify",
     ]);
   });

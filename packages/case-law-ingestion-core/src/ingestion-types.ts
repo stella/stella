@@ -18,6 +18,7 @@ import {
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import type { DecisionDocumentRole } from "@stll/api-contract/decision-document-role";
+import type { DecisionInstance } from "@stll/api-contract/decision-instance";
 import { withExceptionScope } from "@stll/errors/exception-scope-context";
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 import type {
@@ -276,6 +277,11 @@ export type RawIngestionResult = {
   decisionType?: string | undefined;
   /** Declared publisher enum only; omission means unknown, never ruling. */
   documentRole?: DecisionDocumentRole | undefined;
+  /**
+   * The instance the publisher states the decision was given at, mapped from
+   * its own code list. Omission means unstated, never first instance.
+   */
+  instance?: DecisionInstance | undefined;
   fulltext?: string | undefined;
   sourceUrl?: string | undefined;
   documentUrl?: string | undefined;

@@ -6,6 +6,12 @@ import { defaultConfig } from "@stll/db-load-gate/health";
 import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
 
 import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  storedDecisionInstanceOf,
+} from "@stll/api-contract/decision-instance";
+
+import {
   caseLawCitations,
   caseLawCourtDirectoryRanks,
   caseLawDecisions,
@@ -56,18 +62,21 @@ const CITED_CITATIONS = [
     citingCourt: "Nejvyšší soud",
     citingCountry: "CZE",
     citingCourtId: null,
+    citingInstance: null,
     citingDate: "2025-01-01",
   },
   {
     citingCourt: "Krajský soud",
     citingCountry: "CZE",
     citingCourtId: null,
+    citingInstance: null,
     citingDate: "2018-01-01",
   },
   {
     citingCourt: "Nejvyšší soud",
     citingCountry: "CZE",
     citingCourtId: null,
+    citingInstance: null,
     citingDate: "2024-01-01",
     polarity: POLARITY.NEGATIVE,
   },
@@ -292,10 +301,17 @@ test("materialized authority equals citationScore() at the same instant", async 
   // forgot the polarity CASE could not pass the equality below.
   const ignoringPolarity = citationScore(
     CITED_CITATIONS.map(
-      ({ citingCourt, citingCountry, citingCourtId, citingDate }) => ({
+      ({
         citingCourt,
         citingCountry,
         citingCourtId,
+        citingInstance,
+        citingDate,
+      }) => ({
+        citingCourt,
+        citingCountry,
+        citingCourtId,
+        citingInstance,
         citingDate,
       }),
     ),
@@ -357,6 +373,7 @@ test("a more authoritative citing court yields higher authority", async () => {
         citingCourt: "Nejvyšší soud",
         citingCountry: "CZE",
         citingCourtId: null,
+        citingInstance: null,
         citingDate: "2024-01-01",
       },
     ],
@@ -369,6 +386,7 @@ test("a more authoritative citing court yields higher authority", async () => {
         citingCourt: "Krajský soud",
         citingCountry: "CZE",
         citingCourtId: null,
+        citingInstance: null,
         citingDate: "2024-01-01",
       },
     ],
@@ -726,6 +744,7 @@ test("courtWeightEntries option drives the SQL instead of the legacy tiers", asy
     {
       country: "CZE",
       pattern: /^Custom Seeded Court$/u,
+      instance: null,
       tier: 5,
       tierLabel: "seeded-only",
       weight: 7,
@@ -767,6 +786,7 @@ test("courtWeightEntries option drives the SQL instead of the legacy tiers", asy
           citingCourt: "Custom Seeded Court",
           citingCountry: "CZE",
           citingCourtId: null,
+          citingInstance: null,
           citingDate: "2025-01-01",
         },
       ],
@@ -785,6 +805,7 @@ test("courtWeightEntries option drives the SQL instead of the legacy tiers", asy
           citingCourt: "Custom Seeded Court",
           citingCountry: "CZE",
           citingCourtId: null,
+          citingInstance: null,
           citingDate: "2025-01-01",
         },
       ],
@@ -793,6 +814,86 @@ test("courtWeightEntries option drives the SQL instead of the legacy tiers", asy
     ),
     2,
   );
+});
+
+test("an authority's citing decision weighs by the instance it states, as citationScore reads it", async () => {
+  // One cited decision per citing decision, so each stored authority is one
+  // citation's weight. The stored metadata is what the pipeline writes; a
+  // value outside the instance enum states none, in SQL as in TypeScript.
+  const court = "Úřad pro ochranu hospodářské soutěže";
+  const stated = [
+    {
+      metadata: { [DECISION_INSTANCE_METADATA_KEY]: DECISION_INSTANCE.SECOND },
+    },
+    { metadata: { [DECISION_INSTANCE_METADATA_KEY]: DECISION_INSTANCE.FIRST } },
+    { metadata: {} },
+    { metadata: { [DECISION_INSTANCE_METADATA_KEY]: "2" } },
+  ].map(({ metadata }, index) => ({
+    metadata,
+    subjectId: createSafeId<"caseLawDecision">(),
+    citingId: createSafeId<"caseLawDecision">(),
+    index,
+  }));
+  await db.insert(caseLawDecisions).values(
+    stated.flatMap(({ metadata, subjectId, citingId, index }) => [
+      {
+        id: subjectId,
+        sourceId,
+        caseNumber: `7 Cdo ${String(index)}/2020`,
+        court: "Okresní soud",
+        country: "CZE",
+        language: "cs",
+        decisionDate: "2020-01-01",
+      },
+      {
+        id: citingId,
+        sourceId,
+        caseNumber: `ÚOHS-R${String(index)}/2025`,
+        court,
+        country: "CZE",
+        language: "cs",
+        decisionDate: "2025-01-01",
+        metadata,
+      },
+    ]),
+  );
+  await db.insert(caseLawCitations).values(
+    stated.map(({ subjectId, citingId, index }) => ({
+      citingDecisionId: citingId,
+      citedDecisionId: subjectId,
+      citationText: `7 Cdo ${String(index)}/2020`,
+    })),
+  );
+
+  await sweep(1000);
+
+  const scored = await Promise.all(
+    stated.map(async ({ metadata, subjectId }) => ({
+      stored: await authorityOf(subjectId),
+      expected: citationScore(
+        [
+          {
+            citingCourt: court,
+            citingCountry: "CZE",
+            citingCourtId: null,
+            citingInstance: storedDecisionInstanceOf(metadata),
+            citingDate: "2025-01-01",
+          },
+        ],
+        NOW,
+        SEED_MAP,
+      ),
+    })),
+  );
+  for (const { stored, expected } of scored) {
+    expect(stored).toBeCloseTo(expected, 9);
+  }
+  const [second, first, unstated, unknown] = scored.map(({ stored }) => stored);
+  // Not vacuous: the second instance outweighs the first, and a decision that
+  // states none, or a value outside the enum, weighs as the first.
+  expect(second).toBeGreaterThan(first ?? Number.POSITIVE_INFINITY);
+  expect(unstated).toBeCloseTo(first ?? Number.NaN, 9);
+  expect(unknown).toBeCloseTo(first ?? Number.NaN, 9);
 });
 
 test("a United States citing court weighs its directory tier, by id", async () => {
@@ -848,6 +949,7 @@ test("a United States citing court weighs its directory tier, by id", async () =
         citingCourt: court,
         citingCountry: "USA",
         citingCourtId: courtId,
+        citingInstance: null,
         citingDate: "2025-01-01",
       };
       return {

@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   LEGACY_OUTPUT_ADDITIONS,
+  OPAQUE_CURSOR_SHORTENED,
   outputRestrictions,
   schemaBreaks,
 } from "./mcp-schema-compat";
@@ -60,7 +61,19 @@ const parseSurface = (value: unknown) => {
   return { tools, profiles };
 };
 
-type CompatibilityIssue = { kind: "failure" | "transition"; detail: string };
+/** Why a transition breaks some sessions listed from the release, and when it clears. */
+const TRANSITION_NOTES = {
+  outputSchema:
+    "breaks sessions listed from the released surface; clears when a release with open output schemas ships",
+  opaqueCursor:
+    "a cursor issued before this change is refused, with the instruction to start from the first page; clears when a release with this bound ships",
+} as const;
+
+type TransitionNote = keyof typeof TRANSITION_NOTES;
+
+type CompatibilityIssue =
+  | { kind: "failure"; detail: string }
+  | { kind: "transition"; detail: string; note: TransitionNote };
 
 const compareTool = (old: Tool, next: Tool) => {
   const issues: CompatibilityIssue[] = [];
@@ -75,7 +88,12 @@ const compareTool = (old: Tool, next: Tool) => {
     old.inputSchema,
     next.inputSchema,
   )) {
-    issues.push({ kind: "failure", detail: `/inputSchema${path} ${rule}` });
+    const detail = `/inputSchema${path} ${rule}`;
+    issues.push(
+      rule === OPAQUE_CURSOR_SHORTENED
+        ? { kind: "transition", detail, note: "opaqueCursor" }
+        : { kind: "failure", detail },
+    );
   }
   if (old.outputSchema !== undefined) {
     if (next.outputSchema === undefined) {
@@ -93,10 +111,12 @@ const compareTool = (old: Tool, next: Tool) => {
         const transition =
           rule === LEGACY_OUTPUT_ADDITIONS.closedObjectProperty ||
           rule === LEGACY_OUTPUT_ADDITIONS.enumValue;
-        issues.push({
-          kind: transition ? "transition" : "failure",
-          detail: `/outputSchema${path} ${rule}`,
-        });
+        const detail = `/outputSchema${path} ${rule}`;
+        issues.push(
+          transition
+            ? { kind: "transition", detail, note: "outputSchema" }
+            : { kind: "failure", detail },
+        );
       }
     }
   }
@@ -119,9 +139,12 @@ export const compareReleasedSurface = (previous: unknown, current: unknown) => {
     const key = `${location} ${issue.detail}`;
     const group = diagnostics[issue.kind];
     if (!group.has(key)) {
+      const features = `(enabled features: ${enabled.join(",") || "none"})`;
       group.set(
         key,
-        `${key} (enabled features: ${enabled.join(",") || "none"})`,
+        issue.kind === "transition"
+          ? `${key} ${features} — transition: ${TRANSITION_NOTES[issue.note]}`
+          : `${key} ${features}`,
       );
     }
   };
@@ -206,9 +229,7 @@ if (import.meta.main) {
     await Bun.file(current).json(),
   );
   for (const issue of transitions) {
-    process.stderr.write(
-      `${issue} — transition: breaks sessions listed from ${baseline}; clears when a release with open output schemas ships\n`,
-    );
+    process.stderr.write(`${issue} (released surface: ${baseline})\n`);
   }
   for (const failure of failures) {
     process.stderr.write(`${failure}\n`);

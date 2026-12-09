@@ -23,7 +23,7 @@ import {
   UNRANKED_COURT_RANK,
   usCourtDirectoryRankRows,
 } from "@/api/lib/case-law/court-ranks";
-import { decisionCourtWeight } from "@/api/lib/case-law/court-weights";
+import { decisionCourtTier } from "@/api/lib/case-law/court-weights";
 import { DEFAULT_SEARCH_SORT } from "@/api/lib/legal-search/corpus-search-order";
 import { createFtsConfigCache } from "@/api/lib/legal-search/fts-config";
 import {
@@ -237,7 +237,7 @@ test("a search page holding a corrupt directory row serves its valid peers", asy
       return {
         courtId: decision.courtId,
         presented: courtPresentation(courtWeights, decision),
-        rerankTier: decisionCourtWeight(courtWeights, decision).tier,
+        rerankTier: decisionCourtTier(courtWeights, decision).tier,
       };
     });
     expect(page).toEqual([

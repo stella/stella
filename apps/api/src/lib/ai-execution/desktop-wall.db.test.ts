@@ -7,7 +7,7 @@ import "@/api/tests/setup-env";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
-import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat";
+import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat-prompt-improvement";
 import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,

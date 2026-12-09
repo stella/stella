@@ -7504,14 +7504,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/chat/saved-state-compat.integration.test.ts": {
-      "peakMb": 1520,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/chat/secret-permissions.test.ts": {
       "peakMb": 331,
       "baselineMb": 212,
@@ -8782,14 +8774,6 @@
       "source": {
         "runId": "46216022301",
         "job": "measure-1"
-      }
-    },
-    "src/handlers/contacts/list-query.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
       }
     },
     "src/handlers/contacts/person-details.test.ts": {

@@ -15,18 +15,29 @@ type FtsConfigRow = typeof caseLawFtsConfigs.$inferInsert;
  * The search-configuration writes: the seed script's, on the service's own
  * connection. Reads live in `case-law-config-read.ts`.
  */
+/**
+ * The court weight upsert's conflict clause. The unique key treats a NULL
+ * instance as one value (NULLS NOT DISTINCT), so a row for any instance
+ * conflicts with itself like any other.
+ */
+export const COURT_WEIGHT_UPSERT_CONFLICT = {
+  target: [
+    caseLawCourtWeights.country,
+    caseLawCourtWeights.courtPattern,
+    caseLawCourtWeights.instance,
+  ],
+  set: {
+    tier: sql`excluded.tier`,
+    tierLabel: sql`excluded.tier_label`,
+    weight: sql`excluded.weight`,
+  },
+};
+
 export const upsertCourtWeightRows = async (rows: CourtWeightRow[]) =>
   await rootDb
     .insert(caseLawCourtWeights)
     .values(rows)
-    .onConflictDoUpdate({
-      target: [caseLawCourtWeights.country, caseLawCourtWeights.courtPattern],
-      set: {
-        tier: sql`excluded.tier`,
-        tierLabel: sql`excluded.tier_label`,
-        weight: sql`excluded.weight`,
-      },
-    });
+    .onConflictDoUpdate(COURT_WEIGHT_UPSERT_CONFLICT);
 
 export const upsertCourtDirectoryRankRows = async (
   rows: CourtDirectoryRankRow[],

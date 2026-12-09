@@ -417,6 +417,7 @@ if (!databaseUrl || !runPostgresTests) {
           citationExtractionVersion: existing.citationExtractionVersion,
           reviewExtractionVersion: existing.reviewExtractionVersion,
         },
+        rederived: false,
         searchVectorFailed: false,
       });
       expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);

@@ -10,10 +10,8 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  createChatPastedTextPart,
-  isChatPastedTextPart,
-} from "@stll/api-contract/chat";
+import { isChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { sleep } from "@stll/concurrency/sleep";
 import { Button } from "@stll/ui/button";

@@ -13,7 +13,6 @@ import {
   type BrowserExtensionCapability,
   CHAT_DECISION_HREF_TEMPLATE,
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
-  CHAT_THREAD_PLACEHOLDER_TITLE,
   CHAT_USER_HREF_TEMPLATE,
   type EmailCitationBlock,
   MAX_EMAIL_CITATION_BLOCK_TEXT_LENGTH,
@@ -31,6 +30,7 @@ import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type {
   ReaderAnnotationColor,

@@ -10,19 +10,19 @@ import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   CHAT_RICH_PART_LIMITS,
-  CHAT_TURN_INTENT,
   RESOURCE_TYPE,
   resourceRef,
 } from "@stll/api-contract";
 import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   chatToolExecutor,
-  createChatPastedTextPart,
   isServerChatToolCall,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
 } from "@stll/api-contract/chat";
 import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { LEGAL_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 import { assertProperty } from "@stll/property-testing";

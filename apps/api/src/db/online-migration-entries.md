@@ -16,7 +16,9 @@ Entries run in migration folder order, two entries of one migration by id;
 array order inside an entry preserves its owner's order. The restamp tool
 gives a new migration a stamp after main's and moves `introducedBy` with it
 (`--update-references`), so no number is picked by hand and parallel branches
-cannot claim the same place.
+cannot claim the same place. A migration an entry names always sorts after
+every merged one: the migration identity check accepts an earlier stamp only
+for migrations no entry names.
 
 Entries that shipped before this rule keep their hand-picked integer
 `revision`, recorded with its value in

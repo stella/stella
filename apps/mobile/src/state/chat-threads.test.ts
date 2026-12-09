@@ -4,8 +4,8 @@ import { Temporal } from "temporal-polyfill/full";
 import {
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
-} from "@stll/api-contract/chat";
-import type { ChatThreadPinState } from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
 import type { Fetch } from "@/connection/http";
 import {

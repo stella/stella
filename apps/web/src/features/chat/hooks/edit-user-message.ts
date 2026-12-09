@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
-import { CHAT_TURN_INTENT } from "@stll/api-contract";
 import { isSharedChatRefusalCode } from "@stll/api-contract/chat-thread-seat";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import type {
   ChatPart,

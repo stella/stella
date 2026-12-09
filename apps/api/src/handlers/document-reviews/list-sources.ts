@@ -9,7 +9,10 @@ import { entities, fields } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  searchQueryParamSchema,
+} from "@/api/lib/custom-schema";
 import {
   decodeEntityFileListCursor,
   encodeEntityFileListCursor,
@@ -27,7 +30,9 @@ const SOURCES_PAGE_SIZE_DEFAULT = 20;
 const SOURCES_PAGE_SIZE_MAX = 50;
 
 const listSourcesQuerySchema = v.object({
-  q: v.optional(v.pipe(v.string(), v.maxLength(LIMITS.entityNameMaxLength))),
+  q: v.optional(
+    v.pipe(searchQueryParamSchema, v.maxLength(LIMITS.entityNameMaxLength)),
+  ),
   limit: v.optional(
     numberFromString(
       v.pipe(

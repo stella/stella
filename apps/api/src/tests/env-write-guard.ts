@@ -81,12 +81,12 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: BUSINESS_REGISTRY_DISPATCH,
     symbol: "requireDenueApiToken",
   },
-  // @tanstack/ai-openrouter@1.1.2 dist/esm/client/http.js:createCaller, whose
+  // @tanstack/ai-openrouter@1.1.3 dist/esm/client/http.js:createCaller, whose
   // caller picks its debug logger on every request
   OPENROUTER_DEBUG: {
     type: "dependency",
     package: "@tanstack/ai-openrouter",
-    version: "1.1.2",
+    version: "1.1.3",
     file: "dist/esm/client/http.js",
     symbol: "createCaller",
   },

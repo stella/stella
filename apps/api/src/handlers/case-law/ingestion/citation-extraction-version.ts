@@ -11,7 +11,7 @@ import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citatio
  * producer's import closure needs a higher version here, or a
  * `parser-output-unchanged: [case-law-citations] <reason>` marker.
  */
-export const CASE_LAW_CITATION_EXTRACTION_VERSION = 1;
+export const CASE_LAW_CITATION_EXTRACTION_VERSION = 2;
 
 /**
  * Whether a write rewrites the row's citation graph from its document: one

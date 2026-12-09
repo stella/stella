@@ -1,6 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
-import { REQUEST_ID_HEADER } from "@stll/api-contract";
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
+import {
+  CHAT_RESPONSE_HEADER,
+  CHAT_RESPONSE_HEADERS,
+} from "@stll/api-contract/chat-response-headers";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
@@ -39,6 +46,26 @@ const server = serveForTest(
                   [REQUEST_ID_HEADER]: "req_download",
                 },
               }),
+            ),
+        },
+      },
+      "/chat": {
+        GET: {
+          access: "public",
+          config: { effect: "read" },
+          run: async () =>
+            await Promise.resolve(
+              Response.json(
+                { code: "internal_server_error" },
+                {
+                  status: 500,
+                  headers: {
+                    [CHAT_RESPONSE_HEADER.interruptsCommitted]:
+                      "approval_tool-save",
+                    [CHAT_RESPONSE_HEADER.turnId]: "turn-1",
+                  },
+                },
+              ),
             ),
         },
       },
@@ -118,4 +145,61 @@ test("a cross-origin answer keeps the headers its handler already exposed", asyn
   expect(
     exposed?.filter((header) => header === "www-authenticate"),
   ).toHaveLength(1);
+});
+
+test("a page on another origin reads every header a chat answer carries", async () => {
+  const response = await server.fetch(
+    new Request("http://localhost/chat", {
+      headers: { Origin: ALLOWED_ORIGIN },
+    }),
+  );
+  const exposed = exposedHeaders(response);
+  for (const header of CHAT_RESPONSE_HEADERS) {
+    expect(exposed).toContain(header);
+  }
+  expect(response.headers.get(CHAT_RESPONSE_HEADER.interruptsCommitted)).toBe(
+    "approval_tool-save",
+  );
+});
+
+const API_SOURCE_ROOT = path.join(import.meta.dir, "..");
+const CONTRACT_SOURCE_ROOT = path.join(
+  import.meta.dir,
+  "../../../../packages/api-contract/src",
+);
+
+const sourcesUnder = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return sourcesUnder(full);
+    }
+    return /\.tsx?$/u.test(entry.name) ? [full] : [];
+  });
+
+/**
+ * Every chat header named in the API's or the contract's source: a header
+ * named outside `CHAT_RESPONSE_HEADER` would reach a page on another origin
+ * without CORS exposing it, so it would read as absent there.
+ */
+test("every chat header the source names is one CHAT_RESPONSE_HEADER names, or the command id a request sends", () => {
+  const named = [
+    ...sourcesUnder(API_SOURCE_ROOT),
+    ...sourcesUnder(CONTRACT_SOURCE_ROOT),
+  ].flatMap((file) =>
+    [...readFileSync(file, "utf-8").matchAll(/x-stella-chat-[a-z-]+/gu)].map(
+      ([header]) => ({ file: path.basename(file), header }),
+    ),
+  );
+  // The scan reads the registry itself, so it finds the headers it holds.
+  expect(named.map(({ header }) => header)).toEqual(
+    expect.arrayContaining([...CHAT_RESPONSE_HEADERS, CHAT_COMMAND_ID_HEADER]),
+  );
+  // The command id is a header a request sends, which CORS allows rather
+  // than exposes.
+  const knownHeaders = new Set<string>([
+    ...Object.values(CHAT_RESPONSE_HEADER),
+    CHAT_COMMAND_ID_HEADER,
+  ]);
+  expect(named.filter(({ header }) => !knownHeaders.has(header))).toEqual([]);
 });

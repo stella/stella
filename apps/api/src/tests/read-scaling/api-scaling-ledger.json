@@ -127,12 +127,6 @@
       }
     },
     {
-      "id": "GET /v1/case/provisions/citing-decisions",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/case/research/columns",
       "reason": {
         "type": "awaits-read-scenario"
@@ -181,7 +175,7 @@
       }
     },
     {
-      "id": "GET /v1/chat/skill-availability",
+      "id": "POST /v1/chat/skill-availability",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -475,13 +469,13 @@
       }
     },
     {
-      "id": "GET /v1/external-preview",
+      "id": "POST /v1/external-preview",
       "reason": {
         "type": "awaits-read-scenario"
       }
     },
     {
-      "id": "GET /v1/external-preview/file",
+      "id": "POST /v1/external-preview/file",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -596,12 +590,6 @@
     },
     {
       "id": "GET /v1/law/statutes/facets",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/law/statutes/search",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1513,6 +1501,12 @@
       }
     },
     {
+      "id": "POST /v1/case/provisions/citing-decisions",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "POST /v1/case/research/answers/lookup",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1586,6 +1580,12 @@
     },
     {
       "id": "POST /v1/law/statutes/resolve",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/law/statutes/search",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -2229,7 +2229,7 @@
       }
     },
     {
-      "id": "GET /v1/clauses/export",
+      "id": "POST /v1/clauses/export",
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
@@ -3799,6 +3799,12 @@
     },
     {
       "id": "POST /v1/organization-settings/local-runs",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/local-runs/network",
       "reason": {
         "type": "awaits-write-harness"
       }

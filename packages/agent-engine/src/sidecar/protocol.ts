@@ -18,6 +18,8 @@ import {
   DESKTOP_RUNNER_RUN_SANDBOX,
   DESKTOP_RUNNER_SESSION_LOSS_REASONS,
   desktopRunnerAttachmentSchema,
+  desktopRunnerChatNetworkCheck,
+  desktopRunnerChatNetworkEntries,
   desktopRunnerQuestionAnswersSchema,
   harnessBoundarySchema,
   MAX_RUN_ATTACHMENTS,
@@ -425,13 +427,17 @@ export const sidecarHostMessageSchema = v.variant("type", [
         reason: sessionLossReasonSchema,
       }),
     ]),
-    policy: v.object({
-      network: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.network),
-      fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),
-      approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
-      /** The websites the member always allows browser steps on; none when absent. */
-      browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
-    }),
+    policy: v.pipe(
+      v.object({
+        /** The organization's network limit, as the API sent it. */
+        ...desktopRunnerChatNetworkEntries,
+        fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),
+        approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+        /** The websites the member always allows browser steps on; none when absent. */
+        browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+      }),
+      desktopRunnerChatNetworkCheck(),
+    ),
     mcp: v.object({
       serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
       url: v.pipe(v.string(), v.maxLength(2048), v.url()),

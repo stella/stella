@@ -106,11 +106,14 @@ type ExternalPdfState =
 
 type ExternalPdfPayload = { buffer: ArrayBuffer; token: string };
 
+const EXTERNAL_FILE_PREVIEW_PATH = "/external-preview/file";
+
 const useExternalPdfBuffer = ({
   enabled,
   url,
 }: {
   enabled: boolean;
+  /** The external source's own URL; the API fetches it. */
   url?: string | undefined;
 }): ExternalPdfState => {
   const query = useResourceQuery({
@@ -126,15 +129,20 @@ const useExternalPdfBuffer = ({
         });
       }
 
-      const response = await fetchWithTimeout(url, {
+      // The source URL runs to 2048 characters, so it travels in the body.
+      const previewUrl = apiUrl(EXTERNAL_FILE_PREVIEW_PATH);
+      const response = await fetchWithTimeout(previewUrl, {
+        method: "POST",
         credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url }),
         signal,
         timeoutMs: 60_000,
       });
 
       if (!response.ok) {
         throw new FetchBoundaryError({
-          url,
+          url: previewUrl,
           status: response.status,
           statusText: response.statusText,
           message: `External PDF fetch failed: ${String(response.status)}`,
@@ -328,15 +336,11 @@ const GenericExternalReferencePanel = ({
   const connectorSlug = tab.connectorSlug ?? storedSource?.connectorSlug;
   const storedIconHref = tab.iconHref ?? storedSource?.iconHref;
   const sourceToolName = tab.sourceToolName ?? storedSource?.sourceToolName;
-  const externalFilePreviewUrl =
-    safeHref === undefined
-      ? undefined
-      : apiUrl(`/external-preview/file?url=${encodeURIComponent(safeHref)}`);
   const shouldLoadExternalPdf =
-    fetchedPreview?.format === "pdf" && externalFilePreviewUrl !== undefined;
+    fetchedPreview?.format === "pdf" && safeHref !== undefined;
   const externalPdfPreview = useExternalPdfBuffer({
     enabled: shouldLoadExternalPdf,
-    url: externalFilePreviewUrl,
+    url: safeHref,
   });
   const persistedExternalTab: { chatThreadId?: string | undefined } = tab;
   const externalChatThreadId =
@@ -540,7 +544,7 @@ const GenericExternalReferencePanel = ({
                   onOpenOriginal={requestSafeExternalOpen}
                   status={externalPdfPreview.status}
                   token={externalPdfPreview.token}
-                  url={externalFilePreviewUrl}
+                  url={safeHref}
                 />
               );
             }

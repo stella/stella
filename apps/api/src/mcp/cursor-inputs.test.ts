@@ -19,13 +19,21 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+
 import {
   encodePaginationCursor,
   isIssuablePaginationCursor,
 } from "@/api/lib/pagination";
 import { isRecord } from "@/api/lib/type-guards";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
-import { ALL_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
+import { MCP_MODES } from "@/api/mcp/constants";
+import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
+import {
+  ALL_MCP_TOOL_DEFINITIONS,
+  listStaticMcpToolDefinitions,
+} from "@/api/mcp/static-tool-definitions";
+import { toExportedMcpTools } from "@/api/mcp/surface-export";
 
 /**
  * Cursor values observed from a client filling every declared property. Kept
@@ -89,6 +97,44 @@ const cursorProperties = (schema: unknown): string[] => {
         (name) => isCursorProperty(name) && !requiredNames.has(name),
       )
     : [];
+};
+
+/** One property's advertised JSON Schema node. */
+const advertisedProperty = (schema: unknown, property: string): unknown => {
+  const properties = isRecord(schema) ? schema["properties"] : undefined;
+  return isRecord(properties) ? properties[property] : undefined;
+};
+
+/** Every string node under a cursor-named property, at any depth. */
+const stringCursorNodes = (
+  schema: unknown,
+  path = "",
+): { path: string; node: Record<string, unknown> }[] => {
+  if (Array.isArray(schema)) {
+    return schema.flatMap((item: unknown, index) =>
+      stringCursorNodes(item, `${path}/${String(index)}`),
+    );
+  }
+  if (!isRecord(schema)) {
+    return [];
+  }
+  const properties = isRecord(schema["properties"])
+    ? Object.entries(schema["properties"])
+    : [];
+  return [
+    ...properties.flatMap(([name, node]) =>
+      isCursorProperty(name) && isRecord(node) && node["type"] === "string"
+        ? [{ path: `${path}/properties/${name}`, node }]
+        : [],
+    ),
+    ...Object.entries(schema).flatMap(([key, nested]) =>
+      key === "properties" && isRecord(nested)
+        ? Object.entries(nested).flatMap(([name, node]) =>
+            stringCursorNodes(node, `${path}/properties/${name}`),
+          )
+        : stringCursorNodes(nested, `${path}/${key}`),
+    ),
+  ];
 };
 
 /** Every (tool, cursor property) pair the registry declares with a validator. */
@@ -231,6 +277,97 @@ describe("MCP cursor inputs read a made-up cursor as no cursor", () => {
     expect(cursorReading(definition.inputSchemaSource, "cursor", "start")).toBe(
       CURSOR_READING.absent,
     );
+  });
+
+  test("every cursor is marked as an opaque cursor in the surface export, in every mode", () => {
+    // The released-surface check reads the marker to take a cursor's shorter
+    // bound as a transition; an unmarked cursor still fails it, so a cursor
+    // declared outside cursorInput is caught here instead. Mode scoping
+    // copies schemas, and cursors sit inside item objects too.
+    const unmarked: string[] = [];
+    let walked = 0;
+    for (const mode of MCP_MODES) {
+      for (const definition of listStaticMcpToolDefinitions(mode)) {
+        const source =
+          "inputSchemaSource" in definition
+            ? definition.inputSchemaSource
+            : undefined;
+        if (source === undefined) {
+          continue;
+        }
+        const exported = withOpaqueCursorMarkers(
+          source,
+          definition.inputSchema,
+        );
+        for (const { path, node } of stringCursorNodes(exported)) {
+          walked += 1;
+          if (node[OPAQUE_CURSOR_KEYWORD] !== true) {
+            unmarked.push(`${mode} ${definition.name}${path}`);
+          }
+        }
+      }
+    }
+
+    expect(walked).toBeGreaterThan(cursorSites.length);
+    expect(
+      unmarked,
+      `Declare each cursor with cursorInput: ${unmarked.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  test("a deprecated name of a cursor is marked in the export with it", () => {
+    const definition =
+      ALL_MCP_TOOL_DEFINITIONS.find(
+        ({ name }) => name === "read_case_law_decision",
+      ) ?? panic("read_case_law_decision is not registered");
+    const [listed] = toExportedMcpTools([definition], {});
+    const properties = listed?.inputSchema.properties ?? {};
+
+    expect(
+      advertisedProperty(listed?.inputSchema, "matches_cursor"),
+    ).toMatchObject({ [OPAQUE_CURSOR_KEYWORD]: true });
+    expect(Object.hasOwn(properties, "resume_after")).toBe(true);
+    expect(
+      advertisedProperty(listed?.inputSchema, "resume_after"),
+    ).toMatchObject({
+      [OPAQUE_CURSOR_KEYWORD]: true,
+    });
+  });
+
+  test("the listing a model reads carries no marker", () => {
+    const marked = ALL_MCP_TOOL_DEFINITIONS.filter(({ inputSchema }) =>
+      JSON.stringify(inputSchema).includes(OPAQUE_CURSOR_KEYWORD),
+    ).map(({ name }) => name);
+
+    expect(marked).toEqual([]);
+  });
+
+  test("a cursor longer than any the tool issues says to start from the first page", () => {
+    const refused: string[] = [];
+    for (const { definition, property } of cursorSites) {
+      const node = advertisedProperty(definition.inputSchema, property);
+      if (!isRecord(node) || node["type"] !== "string") {
+        continue;
+      }
+      const maxLength = node["maxLength"];
+      if (typeof maxLength !== "number") {
+        refused.push(`${definition.name}.${property} (no maxLength)`);
+        continue;
+      }
+      const parsed = v.safeParse(definition.inputSchemaSource, {
+        [property]: "A".repeat(maxLength + 1),
+      });
+      const issue = parsed.issues?.find(
+        (candidate) => v.getDotPath(candidate) === property,
+      );
+      if (issue?.message.includes("start from the first page") !== true) {
+        refused.push(
+          `${definition.name}.${property} (${issue?.message ?? "accepted"})`,
+        );
+      }
+    }
+
+    expect(refused).toEqual([]);
   });
 
   test("the walk covers the cursor properties the registry declares", () => {

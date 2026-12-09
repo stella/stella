@@ -39,7 +39,7 @@ export const clauseCategoriesRoute = routes(
 export const clausesRoute = routes(
   {
     "/": { GET: listClauses, PUT: createClause },
-    "/export": { GET: exportClauses },
+    "/export": { POST: exportClauses },
     "/import": { PUT: importClauses, POST: importClauses },
     "/ai-rewrite": { POST: rewriteClause },
     "/template-slot-preview/:templateId": { GET: getTemplateClausePreview },
