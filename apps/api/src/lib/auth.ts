@@ -3077,6 +3077,8 @@ export const createAuth = (
                   // transaction that ends the presented one, so a refused
                   // refresh leaves the grant ended. Introspection re-derives
                   // an opaque token's claims with no grant type.
+                  let recorded:
+                    { grant: { id: string } | undefined } | undefined;
                   if (
                     input.grantType !== undefined &&
                     input.grantType !== "refresh_token" &&
@@ -3096,12 +3098,14 @@ export const createAuth = (
                       tryGetCurrentAuthEndpointContext()?.request ?? null,
                     );
                     if (input.sessionId !== undefined) {
-                      await recordOAuthGrantingSession({
-                        clientId: input.client.clientId,
-                        userId: input.user.id,
-                        referenceId: input.referenceId,
-                        sessionId: input.sessionId,
-                      });
+                      recorded = {
+                        grant: await recordOAuthGrantingSession({
+                          clientId: input.client.clientId,
+                          userId: input.user.id,
+                          referenceId: input.referenceId,
+                          sessionId: input.sessionId,
+                        }),
+                      };
                     }
                   }
                   const claims = await getServiceOAuthClaims(input);
@@ -3114,7 +3118,7 @@ export const createAuth = (
                   }
                   return {
                     ...claims.value,
-                    ...(await getOAuthGrantIdentityClaims(input)),
+                    ...(await getOAuthGrantIdentityClaims(input, recorded)),
                   };
                 },
               },

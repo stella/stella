@@ -15,8 +15,8 @@ const REGISTRATION_QUERY_BUDGET = 13;
 // A cold metadata grant includes client discovery, consent, token writes,
 // the organization's SSO and two-factor decisions (two-factor reads at
 // authorization, consent, the signed token and each stored token) and the
-// session that granted it: measured at 86 for the coldest.
-const GRANT_QUERY_BUDGET = 87;
+// session that granted it: measured at 85 for the coldest.
+const GRANT_QUERY_BUDGET = 86;
 // A rotation includes the two-factor decision and the granting session for
 // the stored token: measured at 23.
 const REFRESH_QUERY_BUDGET = 24;
