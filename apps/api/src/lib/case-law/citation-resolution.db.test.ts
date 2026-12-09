@@ -1854,7 +1854,7 @@ test("a host cited past the write's budget is hidden from readers until the drai
     ).at(0)?.count;
   // What a recount gives with every citation decided; zeroed, so only the
   // drain's own recount can restore it.
-  await recomputeCitationAuthorityBatch(asTx(), {
+  await recomputeCitationAuthorityBatch(asTestRaw<Transaction>(db), {
     after: null,
     limit: 1,
     decisionIds: [host],
