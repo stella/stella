@@ -315,7 +315,7 @@ if (!databaseUrl || !runPostgresTests) {
         await registerGenerations(db);
         try {
           await assertProperty(
-            "projection state epochs follow the canonical epoch under arbitrary statements",
+            "no state leads the canonical epoch, a changed tuple takes the canonical epoch, and a trailing state still takes bookkeeping",
             fc.asyncProperty(
               fc.array(operation, { minLength: 1, maxLength: 24 }),
               async (operations) => {

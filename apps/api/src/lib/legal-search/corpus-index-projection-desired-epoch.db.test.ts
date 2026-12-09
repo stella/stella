@@ -597,6 +597,12 @@ test(
             }
           };
           await recordContent();
+          // The canonical epoch at which each generation's own content last
+          // changed: a writer moves only the generations whose content changed.
+          const start = await decisionRow();
+          const contentEpochs = new Map<string, bigint>(
+            GENERATIONS.map((generation) => [generation, start.epoch]),
+          );
 
           for (const [index, step] of steps.entries()) {
             const before = await decisionRow();
@@ -629,6 +635,11 @@ test(
             const after = await decisionRow();
             // The epoch moves once per change of any generation's content.
             expect(after.epoch).toBe(before.epoch + (changed ? 1n : 0n));
+            for (const [position, generation] of GENERATIONS.entries()) {
+              if (keysAfter[position] !== keysBefore[position]) {
+                contentEpochs.set(generation, after.epoch);
+              }
+            }
             expect(after.updatedAt).toEqual(world.freshness);
             await recordContent();
 
@@ -639,9 +650,12 @@ test(
                 // Left alone until a writer of this release changes content.
                 expect(state).toEqual(world.trailing);
               } else {
-                // What this release writes, the previous release's rule
-                // (desired epoch equal to the canonical one) accepts.
-                expect(state.desiredEpoch).toBe(after.epoch);
+                // A generation whose content did not change keeps its tuple
+                // and trails the canonical epoch.
+                expect(state.desiredEpoch).toBe(
+                  contentEpochs.get(state.generation) ??
+                    panic("No such generation"),
+                );
               }
             }
 

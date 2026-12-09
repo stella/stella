@@ -1844,7 +1844,7 @@ const CORPUS_PROJECTION_SERVED_COPY_RISKS = [
   "stalled_cleanup",
   /**
    * A copy two changes behind that the legacy pass keeps only because its
-   * work is blocked or its epoch is not canonical would lose that protection.
+   * work is blocked would lose that protection.
    * The pass retires a copy only on a recorded erasure, so a copy with none
    * recorded since its reservation has nothing to lose
    * (`corpusProjectionErasureIsRecorded`, the pass's own rule without its
@@ -2016,17 +2016,14 @@ const readNamedCopiesTx = async (
     sql` OR `,
   )})`;
   // The legacy pass keeps a copy with a recorded erasure, two changes behind,
-  // while its work is blocked or its desired epoch is not canonical; a write
-  // that resets the work or makes the epoch canonical would hand the copy to
-  // it.
+  // while its work is blocked; a write that resets the work would hand the
+  // copy to it. A state trailing its canonical epoch is no protection: the
+  // pass decides it like any other.
   const legacyProtectionLost = sql`(
     ${intents.status} = 'applied'
     AND ${corpusIndexProjectionNamedCopyTrailsTwoChanges({ ...namedCopy, ...current })}
     AND ${corpusIndexProjectionNamedCopyTrailsTwoChanges({ ...namedCopy, ...next })}
-    AND (
-      ${corpusIndexProjectionIsBlocked(states.workStatus)}
-      OR ${states.desiredEpoch} <> ${next.desiredEpoch} - 1
-    )
+    AND ${corpusIndexProjectionIsBlocked(states.workStatus)}
     AND ${erasureRecorded}
   )`;
   const rows = await tx
