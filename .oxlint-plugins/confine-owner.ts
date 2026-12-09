@@ -1216,13 +1216,19 @@ const createColumnWriteReporter =
     }
   };
 
-/**
- * SQL text that ends where a deleted or truncated table's name goes,
- * including a later entry of a `TRUNCATE` list. Earlier interpolations are
- * read as the placeholder `x`.
- */
+/** SQL text that ends where a deleted or truncated table's name goes. */
 const SQL_DELETE_TARGET =
-  /(?:\bdelete\s+from|\btruncate(?:\s+table)?(?:\s+only)?\s+(?:[\w."]+\s*,\s*)*)(?:\s+only)?\s*$/iu;
+  /(?:\bdelete\s+from|\btruncate(?:\s+table)?)(?:\s+only)?\s*$/iu;
+
+/**
+ * SQL text that ends at a later entry of a `TRUNCATE` list: after the last
+ * `truncate`, only names, quotes, dots and commas, ending in a comma.
+ */
+const endsInTruncateList = (text: string): boolean => {
+  const start = text.toLowerCase().lastIndexOf("truncate");
+  const list = text.slice(start + "truncate".length).trimEnd();
+  return start !== -1 && list.endsWith(",") && /^[\w\s.",]*$/u.test(list);
+};
 
 /**
  * The tables a node deletes from: `.delete(T)` or `["delete"](T)`, or a
@@ -1259,9 +1265,11 @@ const deletedTables = (node: unknown): readonly unknown[] => {
         : null;
     return typeof raw === "string" ? raw : "";
   });
-  return expressions.filter((_, index) =>
-    SQL_DELETE_TARGET.test(texts.slice(0, index + 1).join("x")),
-  );
+  // Earlier interpolations read as the placeholder `x`.
+  return expressions.filter((_, index) => {
+    const prefix = texts.slice(0, index + 1).join("x");
+    return SQL_DELETE_TARGET.test(prefix) || endsInTruncateList(prefix);
+  });
 };
 
 /**

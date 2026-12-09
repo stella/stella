@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "Removing an erased public decision row deletes the row and the publisher and fallback identities that name it. No member acts; the decision's erasure, which must settle first, is the audited record."
+}

@@ -67,7 +67,7 @@ import {
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { WITHDRAWAL_HOLD_OWNERS } from "@/api/lib/legal-search/withdrawal-hold-state";
 
-export const CASE_LAW_DECISION_REMOVAL_REFUSALS = [
+const CASE_LAW_DECISION_REMOVAL_REFUSALS = [
   "not-found",
   "identities-changed",
   "not-erased",
@@ -77,7 +77,7 @@ export const CASE_LAW_DECISION_REMOVAL_REFUSALS = [
   "removal-pending",
 ] as const;
 
-export type CaseLawDecisionRemovalRefusal =
+type CaseLawDecisionRemovalRefusal =
   (typeof CASE_LAW_DECISION_REMOVAL_REFUSALS)[number];
 
 export type CaseLawDecisionRemoval =
@@ -376,8 +376,9 @@ const lockIdentityKeysTx = async (
       identities.filter((identity) => identity.kind === kind),
       ({ sourceId }) => sourceId,
     );
-    for (const sourceId of [...bySource.keys()].toSorted()) {
-      const keys = (bySource.get(sourceId) ?? []).map(({ key }) => key);
+    const groups = [...bySource].toSorted(([a], [b]) => (a < b ? -1 : 1));
+    for (const [sourceId, group] of groups) {
+      const keys = group.map(({ key }) => key);
       // db-await-in-loop: one bounded lock set per source, sources in sorted order
       await (kind === "source"
         ? lockSourceIdentitiesTx(tx, sourceId, keys.toSorted())
