@@ -837,7 +837,39 @@ test("advances past malformed decisions but bounds non-converging retries", asyn
   ).toEqual([1, 2, 3]);
 });
 
-test("the US pass keeps ingestion citation keys and releases the US reference to the resolver", async () => {
+/** Steps the perpetual pass until its citation walk has finished. */
+const perpetualPassThroughCitations = async () => {
+  const phaseOf = async () =>
+    (
+      await db
+        .select({ phase: caseLawDecisionIdentifierBackfills.phase })
+        .from(caseLawDecisionIdentifierBackfills)
+        .where(
+          eq(
+            caseLawDecisionIdentifierBackfills.version,
+            DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+          ),
+        )
+        .limit(1)
+    ).at(0)?.phase;
+  let walked = false;
+  for (let page = 0; page < 40 && !walked; page++) {
+    await reconcileDecisionIdentifiersStep(rootDb(), {
+      batchSize: 1,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    });
+    walked =
+      (await phaseOf()) ===
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS;
+  }
+  expect(walked).toBe(true);
+};
+
+test("the US pass keeps ingestion citation keys and the perpetual pass releases the US reference to the resolver", async () => {
+  await withOwnDatabase(usReferenceReleasedByPerpetualPass);
+});
+
+async function usReferenceReleasedByPerpetualPass() {
   const usSourceId = createSafeId<"caseLawSource">();
   const citingDecisionId = createSafeId<"caseLawDecision">();
   const targetId = createSafeId<"caseLawDecision">();
@@ -961,12 +993,15 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
     batchSize: 1,
     version: DECISION_IDENTIFIER_BACKFILL_VERSION,
   });
+  // US decisions keep their citations in annotations, so the US pass reads
+  // none; the rows an older writer stored are the perpetual pass's to type.
   expect(result.verification.usSourceCompletion).toEqual({
     source: IMPORT_SOURCE_KEYS.COURTLISTENER,
     status: "done",
     decisionsScanned: 2,
-    citationsScanned: fixtures.length,
+    citationsScanned: 0,
   });
+  await perpetualPassThroughCitations();
   const stored = await db
     .select({
       citationKey: caseLawCitations.citationKey,
@@ -1002,7 +1037,7 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
   expect(linked).toEqual([
     { target: targetId, status: CITATION_RESOLUTION_STATUS.RESOLVED },
   ]);
-});
+}
 
 test("citation context pages pack unique bodies and admit an oversized row alone", async () => {
   const capacity = LIMITS.caseLawDecisionSectionCacheMaxHeapBytes;
@@ -1062,7 +1097,6 @@ test("citation context pages pack unique bodies and admit an oversized row alone
           batchSize: 10,
           version: DECISION_IDENTIFIER_RECONCILIATION_VERSION,
           lock: false,
-          windowEndDecisionId: null,
         }),
       ),
     ).map((row) => {
@@ -1144,10 +1178,6 @@ type UsStepOptions = NonNullable<
   Parameters<typeof reconcileDecisionIdentifiersStep>[1]
 >;
 
-/** The fixture at `index`, which the test stood up. */
-const nth = <T>(list: readonly T[], index: number): T =>
-  list[index] ?? panic(`Missing fixture ${index}`);
-
 const usIdentifierCheckpoint = async () =>
   (
     await db
@@ -1166,155 +1196,118 @@ const usIdentifierCheckpoint = async () =>
       .limit(1)
   ).at(0);
 
-/**
- * Runs the US pass's decision pages until it stands where production's pass
- * stood: the citation phase with no cursor.
- */
-const reachUsCitationPhase = async (options: UsStepOptions) => {
-  for (let page = 0; page < 10; page++) {
-    await reconcileDecisionIdentifiersStep(rootDb(), options);
-    if (
-      (await usIdentifierCheckpoint())?.phase ===
-      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS
-    ) {
-      break;
-    }
+/** The US pass's phases, step by step, until it completes. */
+const usPassPhases = async (options: UsStepOptions) => {
+  const phases: (string | undefined)[] = [];
+  let status = "";
+  for (let page = 0; page < 20 && status !== "completed"; page++) {
+    ({ status } = await reconcileDecisionIdentifiersStep(rootDb(), options));
+    phases.push((await usIdentifierCheckpoint())?.phase);
   }
-  expect(await usIdentifierCheckpoint()).toEqual({
-    phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
-    cursorId: null,
-    decisionId: null,
-  });
-  return async () => {
-    await reconcileDecisionIdentifiersStep(rootDb(), options);
-    return await usIdentifierCheckpoint();
-  };
+  expect(status).toBe("completed");
+  return phases;
 };
 
-test("the US citation pass moves its cursor a bounded window per step over decisions that cite nothing", async () => {
+const usCitationFixture = async (citing: string) => {
+  const citations = Array.from({ length: 2 }, () =>
+    createSafeId<"caseLawCitation">(),
+  ).toSorted();
+  const texts = ["347 U. S. 483", "No. C05-8426 (CON)"];
+  await db.insert(caseLawCitations).values(
+    citations.map((id, index) => {
+      const text = texts[index] ?? panic("Missing citation text");
+      return {
+        id,
+        citingDecisionId: citing,
+        citationText: text,
+        citationKey: citationFixtureKeyOf(text),
+        resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        resolutionAttemptedAt: new Date("2020-06-09"),
+      };
+    }),
+  );
+  return citations;
+};
+
+const citationTypes = async (citations: readonly string[]) =>
+  (
+    await db
+      .select({ type: caseLawCitations.identifierType })
+      .from(caseLawCitations)
+      .where(inArray(caseLawCitations.id, citations))
+  ).map(({ type }) => type);
+
+test("the US pass skips both citation phases: its decisions keep their citations in annotations", async () => {
   await withOwnDatabase(async () => {
-    // In id order: seven decisions that cite nothing, one citing three
-    // times, one more that cites nothing.
-    const decisions = await standUpUsDecisions(9);
-    const citing = decisions[7] ?? panic("Missing citing fixture");
-    const citations = Array.from({ length: 3 }, () =>
-      createSafeId<"caseLawCitation">(),
-    ).toSorted();
-    const texts = ["347 U. S. 483", "410 U. S. 113", "No. C05-8426 (CON)"];
-    await db.insert(caseLawCitations).values(
-      citations.map((id, index) => {
-        const text = texts[index] ?? panic("Missing citation text");
-        return {
-          id,
-          citingDecisionId: citing,
-          citationText: text,
-          citationKey: citationFixtureKeyOf(text),
-          resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
-          resolutionAttemptedAt: new Date("2020-06-09"),
-        };
-      }),
+    // A citation row under a US decision, as an older writer stored them.
+    const decisions = await standUpUsDecisions(5);
+    const citations = await usCitationFixture(
+      decisions[3] ?? panic("Missing citing fixture"),
     );
 
+    const phases = await usPassPhases({
+      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+      batchSize: 2,
+      now: new Date("2026-12-08T12:00:00.000Z"),
+    });
+    expect(phases).not.toContain(
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
+    );
+    expect(phases).not.toContain(
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS,
+    );
+    expect(phases).toContain(
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
+    );
+    // The US pass read no citation ...
+    expect(await citationTypes(citations)).toEqual([null, null]);
+
+    // ... and the perpetual pass, which walks the whole graph, types them.
+    await perpetualPassThroughCitations();
+    expect(
+      (await citationTypes(citations)).every((type) => type !== null),
+    ).toBe(true);
+  });
+});
+
+test("a US pass already in a citation phase moves on without reading a citation", async () => {
+  await withOwnDatabase(async () => {
+    const decisions = await standUpUsDecisions(3);
+    const citations = await usCitationFixture(
+      decisions[1] ?? panic("Missing citing fixture"),
+    );
     const options: UsStepOptions = {
       version: DECISION_IDENTIFIER_BACKFILL_VERSION,
       batchSize: 2,
-      citationDecisionWindow: 3,
       now: new Date("2026-12-08T12:00:00.000Z"),
     };
-    const citationStep = await reachUsCitationPhase(options);
-    const within = CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
-    // Each window of three cites nothing: the cursor moves past it anyway.
-    expect(await citationStep()).toEqual({
-      phase: within,
-      cursorId: null,
-      decisionId: nth(decisions, 2),
-    });
-    expect(await citationStep()).toEqual({
-      phase: within,
-      cursorId: null,
-      decisionId: nth(decisions, 5),
-    });
-    // A full page inside the window stops at its last citation ...
-    expect(await citationStep()).toEqual({
-      phase: within,
-      cursorId: nth(citations, 1),
-      decisionId: citing,
-    });
-    // ... and the rest of the window, under a page, moves to its end.
-    expect(await citationStep()).toEqual({
-      phase: within,
-      cursorId: null,
-      decisionId: nth(decisions, 8),
-    });
-    expect(await citationStep()).toEqual({
+    await reconcileDecisionIdentifiersStep(rootDb(), options);
+    // The checkpoint as an earlier pass left it, part-way through its walk.
+    await db
+      .update(caseLawDecisionIdentifierBackfills)
+      .set({
+        phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
+        cursorId: null,
+        citationCursorDecisionId: decisions[0] ?? panic("Missing fixture"),
+      })
+      .where(
+        eq(
+          caseLawDecisionIdentifierBackfills.version,
+          DECISION_IDENTIFIER_BACKFILL_VERSION,
+        ),
+      );
+
+    await reconcileDecisionIdentifiersStep(rootDb(), options);
+    expect(await usIdentifierCheckpoint()).toEqual({
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
       cursorId: null,
       decisionId: null,
     });
+    expect(await citationTypes(citations)).toEqual([null, null]);
 
-    const typed = await db
-      .select({ type: caseLawCitations.identifierType })
-      .from(caseLawCitations)
-      .where(inArray(caseLawCitations.id, citations));
-    expect(typed.every(({ type }) => type !== null)).toBe(true);
-
-    // Verification walks the same windows to completion.
-    let status = "";
-    for (let page = 0; page < 20 && status !== "completed"; page++) {
-      ({ status } = await reconcileDecisionIdentifiersStep(rootDb(), options));
-    }
-    expect(status).toBe("completed");
-  });
-});
-
-test("a US window whose page the context budget cuts resumes at the cut, not at the window's end", async () => {
-  await withOwnDatabase(async () => {
-    // Each decision's context fills the page budget alone, so a page ships
-    // one citation although the window holds two and the batch takes three.
-    const sectionBytes =
-      LIMITS.caseLawDecisionSectionCacheMaxHeapBytes /
-      CITATION_CONTEXT_HEAP_COST.sectionWireByte;
-    const decisions = await standUpUsDecisions(2, () => [
-      {
-        index: 0,
-        type: "argumentation",
-        title: "x".repeat(sectionBytes + 1024),
-        text: "347 U. S. 483",
-      },
-    ]);
-    const citations = Array.from({ length: 2 }, () =>
-      createSafeId<"caseLawCitation">(),
-    ).toSorted();
-    await db.insert(caseLawCitations).values(
-      citations.map((id, index) => ({
-        id,
-        citingDecisionId: decisions[index] ?? panic("Missing citing fixture"),
-        citationText: "347 U. S. 483",
-      })),
+    const phases = await usPassPhases(options);
+    expect(phases).not.toContain(
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS,
     );
-
-    const citationStep = await reachUsCitationPhase({
-      version: DECISION_IDENTIFIER_BACKFILL_VERSION,
-      batchSize: 3,
-      citationDecisionWindow: 3,
-      now: new Date("2026-12-08T12:00:00.000Z"),
-    });
-    const within = CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
-    expect(await citationStep()).toEqual({
-      phase: within,
-      cursorId: nth(citations, 0),
-      decisionId: nth(decisions, 0),
-    });
-    expect(await citationStep()).toEqual({
-      phase: within,
-      cursorId: null,
-      decisionId: nth(decisions, 1),
-    });
-    const typed = await db
-      .select({ type: caseLawCitations.identifierType })
-      .from(caseLawCitations)
-      .where(inArray(caseLawCitations.id, citations));
-    expect(typed).toHaveLength(2);
-    expect(typed.every(({ type }) => type !== null)).toBe(true);
   });
 });
