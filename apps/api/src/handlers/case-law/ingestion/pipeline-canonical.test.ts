@@ -404,7 +404,11 @@ const scopedDb: ScopedDb = async (callback) => {
     }),
     update: (table: unknown) => ({
       set: (values: { syncCursor?: string | null }) => {
-        events.push("row-update");
+        events.push(
+          table === caseLawCorpusUploadIntents
+            ? "intent-release"
+            : "row-update",
+        );
         if (table === caseLawSources && values.syncCursor !== undefined) {
           persistedCursor = values.syncCursor;
         } else if (table === caseLawDecisions) {
@@ -471,7 +475,10 @@ describe("processDecision — canonical storage mode", () => {
       searchVectorFailed: false,
     });
 
-    expect(events.slice(0, 3)).toEqual([
+    // An unstaged insert first releases any staged reservation another
+    // writer left for the decision, so none stays active beside the row.
+    expect(events.slice(0, 4)).toEqual([
+      "intent-release",
       "row-insert",
       "intent-reserve",
       expect.stringContaining("corpus-pack:"),
@@ -479,7 +486,7 @@ describe("processDecision — canonical storage mode", () => {
 
     const [row] = insertedRows;
     const decisionId = String(row?.["id"]);
-    expect(events[2]).toBe(`corpus-pack:${decisionId}`);
+    expect(events[3]).toBe(`corpus-pack:${decisionId}`);
     expect(row).toMatchObject({
       fulltext: decision.fulltext,
       corpusMirrorStatus: "pending",

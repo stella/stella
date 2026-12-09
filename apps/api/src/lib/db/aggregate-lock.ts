@@ -3050,7 +3050,7 @@ export const lockCaseLawCitationHostReopen = async ({
  * staged reservation. Both match only a decision with no committed row,
  * which no holder of decision rows can be waiting to change.
  */
-export const CASE_LAW_CORPUS_LOCK_ORDER = [
+const CASE_LAW_CORPUS_LOCK_ORDER = [
   "corpusAddress",
   "citationGraph",
   "decisionRows",
