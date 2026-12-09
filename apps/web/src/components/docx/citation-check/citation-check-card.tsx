@@ -12,14 +12,22 @@ import { cn } from "@stll/ui/utils";
 import { citationCheckCatalog } from "@/components/docx/citation-check/citation-check-catalog";
 import { CITATION_RELATION_DISPLAY } from "@/components/docx/citation-check/citation-check.logic";
 import type {
+  CitationCheckController,
   CitationCheckResult,
   CitationCheckState,
 } from "@/components/docx/citation-check/use-citation-check";
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
+import { decisionTypeKindLabel } from "@/features/case-law/decision-filter-facets.logic";
+import { useFormatter } from "@/i18n/formatting-context";
+import { formatDecisionDate } from "@/lib/decision-date";
 
 type CitationCheckCardProps = {
   state: CitationCheckState;
   onDismiss: () => void;
+  /** Check an answer's sentence against the decision chosen from its list. */
+  onChoose: (
+    request: Parameters<CitationCheckController["runChosen"]>[0],
+  ) => void;
   /** Scroll the editor back to the paragraph the answer is about. */
   onRevealParagraph: (blockId: string) => void;
 };
@@ -36,6 +44,7 @@ type CitationCheckCardProps = {
  * clears the review stepper, which owns the bottom centre.
  */
 export const CitationCheckCard = ({
+  onChoose,
   onDismiss,
   onRevealParagraph,
   state,
@@ -80,7 +89,9 @@ export const CitationCheckCard = ({
         </div>
       </header>
       {state.pending !== null && <Checking citation={state.pending.citation} />}
-      {latest !== undefined && <CitationCheckBody result={latest} />}
+      {latest !== undefined && (
+        <CitationCheckBody onChoose={onChoose} result={latest} />
+      )}
       {earlier.length > 0 && (
         <div className="border-border flex flex-col gap-1.5 border-t pt-2">
           <span className="text-muted-foreground text-2xs font-medium">
@@ -95,7 +106,13 @@ export const CitationCheckCard = ({
   );
 };
 
-const CitationCheckBody = ({ result }: { result: CitationCheckResult }) => {
+const CitationCheckBody = ({
+  onChoose,
+  result,
+}: {
+  onChoose: CitationCheckCardProps["onChoose"];
+  result: CitationCheckResult;
+}) => {
   const t = citationCheckCatalog.useTranslations();
   switch (result.status) {
     case "failed":
@@ -104,8 +121,25 @@ const CitationCheckBody = ({ result }: { result: CitationCheckResult }) => {
           {t("docxCitationCheck.failed")}
         </p>
       );
-    case "not_found":
-      return <NotFound citation={result.citation} />;
+    case "not_found": {
+      const held = result.heldDecisions;
+      return held === undefined || held.length === 0 ? (
+        <NotFound citation={result.citation} />
+      ) : (
+        <HeldAsOtherKind
+          citation={result.citation}
+          held={held}
+          onChoose={(decisionId) => onChoose({ result, decisionId })}
+        />
+      );
+    }
+    case "ambiguous":
+      return (
+        <Candidates
+          onChoose={(decisionId) => onChoose({ result, decisionId })}
+          result={result}
+        />
+      );
     case "unavailable":
       return (
         <p className="text-muted-foreground text-sm">
@@ -127,8 +161,20 @@ const EarlierResult = ({ result }: { result: CitationCheckResult }) => {
   const t = citationCheckCatalog.useTranslations();
   switch (result.status) {
     case "not_found":
-      return <NotFound citation={result.citation} className="text-xs" />;
+      if (
+        result.heldDecisions === undefined ||
+        result.heldDecisions.length === 0
+      ) {
+        return <NotFound citation={result.citation} className="text-xs" />;
+      }
+      // Held as another kind: not an absence, and not decided either.
+      return (
+        <BidiText as="p" className="text-muted-foreground text-xs">
+          {result.citation}
+        </BidiText>
+      );
     case "failed":
+    case "ambiguous":
     case "unavailable":
       // Nothing was decided about this reference, so the row says only that
       // it was read: the reasons are long and belong to the answer in full.
@@ -172,6 +218,116 @@ const NotFound = ({
     <BidiText as="p" className={cn("text-destructive", className)}>
       {t("docxCitationCheck.notFound", { citation })}
     </BidiText>
+  );
+};
+
+type ListedDecision = Extract<
+  CitationCheckResult,
+  { status: "ambiguous" }
+>["candidates"][number];
+
+/**
+ * The decisions an answer lists, each with what tells it from the others
+ * (court, kind, date) and a way to check the sentence against it.
+ */
+const DecisionChoices = ({
+  decisions,
+  onChoose,
+}: {
+  decisions: readonly ListedDecision[];
+  onChoose: (decisionId: string) => void;
+}) => {
+  const tApp = useTranslations();
+  const t = citationCheckCatalog.useTranslations();
+  const format = useFormatter();
+
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {decisions.map((decision) => {
+        const details = [
+          decision.court,
+          decision.decisionTypeKind === null
+            ? null
+            : decisionTypeKindLabel(decision.decisionTypeKind, tApp),
+          formatDecisionDate(decision.decisionDate, format),
+        ].filter((detail): detail is string => detail !== null);
+        return (
+          <li
+            key={decision.id}
+            className="flex flex-wrap items-center gap-x-2 text-xs"
+          >
+            <CitedDecisionLink decision={decision}>
+              <BidiText as="span">{decision.caseNumber}</BidiText>
+            </CitedDecisionLink>
+            <BidiText as="span" className="text-muted-foreground">
+              {details.join(" · ")}
+            </BidiText>
+            <Button
+              className="ms-auto"
+              onClick={() => onChoose(decision.id)}
+              size="xs"
+              variant="outline"
+            >
+              {t("docxCitationCheck.checkThisOne")}
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+/**
+ * A number held only as another kind than the one cited (an Advocate
+ * General's opinion under a bare number): said as such, never checked in the
+ * writer's place.
+ */
+const HeldAsOtherKind = ({
+  citation,
+  held,
+  onChoose,
+}: {
+  citation: string;
+  held: readonly ListedDecision[];
+  onChoose: (decisionId: string) => void;
+}) => {
+  const t = citationCheckCatalog.useTranslations();
+
+  return (
+    <>
+      <BidiText as="p" className="text-sm">
+        {t("docxCitationCheck.heldAsOtherKind", { citation })}
+      </BidiText>
+      <DecisionChoices decisions={held} onChoose={onChoose} />
+    </>
+  );
+};
+
+/**
+ * A reference that names more than one decision: each is listed for the
+ * reader to choose, and none is checked in their place.
+ */
+const Candidates = ({
+  onChoose,
+  result,
+}: {
+  onChoose: (decisionId: string) => void;
+  result: Extract<CitationCheckResult, { status: "ambiguous" }>;
+}) => {
+  const t = citationCheckCatalog.useTranslations();
+
+  return (
+    <>
+      <BidiText as="p" className="text-sm">
+        {t("docxCitationCheck.ambiguous", { citation: result.citation })}
+      </BidiText>
+      <DecisionChoices decisions={result.candidates} onChoose={onChoose} />
+      {result.candidateSet === "truncated" && (
+        <p className="text-muted-foreground text-xs">
+          {t("docxCitationCheck.ambiguousTruncated")}
+        </p>
+      )}
+    </>
   );
 };
 
@@ -236,13 +392,6 @@ const CheckedReading = ({
             </BidiText>
           </PopoverPanel>
         </Popover>
-      )}
-      {result.alternatives.length > 0 && (
-        <p className="text-muted-foreground text-xs">
-          {t("docxCitationCheck.alternatives", {
-            count: result.alternatives.length,
-          })}
-        </p>
       )}
     </>
   );

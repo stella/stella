@@ -57,6 +57,7 @@ export const TITLE_PROJECTION_FIXTURES = CASE_LAW_JURISDICTIONS.flatMap(
       documentType: "judgment",
       contentHash: "a".repeat(64),
       redactedAt: null,
+      retiredAt: null,
       caseNumber: primary.value,
       caseNumberType: primary.type,
       identifiers: citations,

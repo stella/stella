@@ -56,7 +56,10 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { resolveEffectiveChatModelId } from "@/api/lib/chat-model-selection";
+import {
+  currentThreadModelSelection,
+  resolveEffectiveChatModelId,
+} from "@/api/lib/chat-model-selection";
 import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
@@ -671,8 +674,10 @@ const getMessages = createSafeRootHandler(
       usedAnonymization: thread.usedAnonymization,
       webSearchAvailable,
       webSearchEnabled: thread.webSearchEnabled,
-      model: thread.chatModel,
-      reasoningEffort: thread.chatReasoningEffort,
+      ...currentThreadModelSelection({
+        chatModel: thread.chatModel,
+        chatReasoningEffort: thread.chatReasoningEffort,
+      }),
       runTarget: readerView ? withoutOwnerFolder(runTarget) : runTarget,
       context,
     });

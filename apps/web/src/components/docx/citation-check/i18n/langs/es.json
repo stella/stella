@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Comprobar la cita",
-    "alternatives": "{count, plural, one {# resolución más responde a esta referencia} many {# resoluciones más responden a esta referencia} other {# resoluciones más responden a esta referencia}}",
+    "ambiguous": "{citation} puede referirse a más de una resolución. Elige la que corresponda:",
+    "ambiguousTruncated": "Hay más resoluciones que coinciden de las que se muestran aquí.",
+    "checkThisOne": "Comprobar esta",
     "checking": "Comprobando {citation} …",
     "contradicts": "Contradice",
     "doesNotAddress": "No aborda",
     "earlier": "Comprobaciones anteriores",
     "failed": "La comprobación de la cita no se completó. Inténtalo de nuevo.",
     "goToParagraph": "Ir al párrafo",
+    "heldAsOtherKind": "La base de jurisprudencia solo contiene {citation} como:",
     "noPassage": "Ningún pasaje concreto de la resolución sostiene esta lectura.",
     "notFound": "No hay ninguna resolución que corresponda a {citation} en la base de jurisprudencia",
     "probability": "{probability, number, percent} de probabilidad",

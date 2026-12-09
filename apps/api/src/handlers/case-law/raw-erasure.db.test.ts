@@ -839,6 +839,7 @@ describe("a sweep", () => {
       order: 1n,
     });
     const a = await decisionIdOf(sourceId, "X. ÚS 2/2026");
+    const redactedAfter = Date.now();
     await redact(a);
     // What a writer that died after its write landed leaves: nothing
     // recorded but the erasure's own entry.
@@ -860,7 +861,7 @@ describe("a sweep", () => {
         nextAttemptAt: caseLawRawSweeps.nextAttemptAt,
       })
       .from(caseLawRawSweeps);
-    expect(entry?.settleAfter.getTime()).toBeGreaterThan(Date.now());
+    expect(entry?.settleAfter.getTime()).toBeGreaterThan(redactedAfter);
     expect(entry?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
       entry?.settleAfter.getTime() ?? Number.POSITIVE_INFINITY,
     );

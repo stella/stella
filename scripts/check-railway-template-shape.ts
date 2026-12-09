@@ -37,6 +37,19 @@ const expect = (condition: boolean, message: string) => {
   }
 };
 
+/** The keys only one of the records names, each marked extra or missing. */
+const keyDifference = (
+  actual: Record<string, string>,
+  expected: Record<string, string>,
+) => [
+  ...Object.keys(actual)
+    .filter((key) => !Object.hasOwn(expected, key))
+    .map((key) => `extra ${key}`),
+  ...Object.keys(expected)
+    .filter((key) => !Object.hasOwn(actual, key))
+    .map((key) => `missing ${key}`),
+];
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -482,6 +495,16 @@ expect(
   getBoolean(gotenbergTemplate, "publicNetworking") === false,
   "Gotenberg must stay private in the template",
 );
+// The app reaches its database and queue over Railway's private network
+// only; neither gets a public endpoint.
+expect(
+  getBoolean(postgresTemplate, "publicNetworking") === false,
+  "Postgres must stay private in the template",
+);
+expect(
+  getBoolean(redisTemplate, "publicNetworking") === false,
+  "Redis must stay private in the template",
+);
 
 expect(
   Object.keys(apiRequiredUserInputs).length === 0,
@@ -553,7 +576,6 @@ expect(
 );
 
 const expectedPostgresVariables: Record<string, string> = {
-  DATABASE_PUBLIC_URL: `postgresql://${railwayTemplateReference("PGUSER")}:${railwayTemplateReference("POSTGRES_PASSWORD")}@${railwayTemplateReference("RAILWAY_TCP_PROXY_DOMAIN")}:${railwayTemplateReference("RAILWAY_TCP_PROXY_PORT")}/${railwayTemplateReference("PGDATABASE")}`,
   DATABASE_URL: `postgresql://${railwayTemplateReference("PGUSER")}:${railwayTemplateReference("POSTGRES_PASSWORD")}@${railwayTemplateReference("RAILWAY_PRIVATE_DOMAIN")}:5432/${railwayTemplateReference("PGDATABASE")}`,
   PGDATA: "/var/lib/postgresql/18/docker",
   PGDATABASE: railwayTemplateReference("POSTGRES_DB"),
@@ -569,6 +591,14 @@ const expectedPostgresVariables: Record<string, string> = {
   POSTGRES_USER: "postgres",
   RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "60",
 };
+const postgresKeyDifference = keyDifference(
+  postgresTemplateVariables,
+  expectedPostgresVariables,
+);
+expect(
+  postgresKeyDifference.length === 0,
+  `Postgres template variables must be exactly the private-network set: ${postgresKeyDifference.join(", ")}`,
+);
 for (const [key, value] of Object.entries(expectedPostgresVariables)) {
   expect(
     postgresTemplateVariables[key] === value,
@@ -585,9 +615,16 @@ const expectedRedisVariables: Record<string, string> = {
     32,
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
   ),
-  REDIS_PUBLIC_URL: `redis://default:${railwayTemplateReference("REDIS_PASSWORD")}@${railwayTemplateReference("RAILWAY_TCP_PROXY_DOMAIN")}:${railwayTemplateReference("RAILWAY_TCP_PROXY_PORT")}`,
   REDIS_URL: `redis://${railwayTemplateReference("REDISUSER")}:${railwayTemplateReference("REDIS_PASSWORD")}@${railwayTemplateReference("REDISHOST")}:${railwayTemplateReference("REDISPORT")}`,
 };
+const redisKeyDifference = keyDifference(
+  redisTemplateVariables,
+  expectedRedisVariables,
+);
+expect(
+  redisKeyDifference.length === 0,
+  `Redis template variables must be exactly the private-network set: ${redisKeyDifference.join(", ")}`,
+);
 for (const [key, value] of Object.entries(expectedRedisVariables)) {
   expect(
     redisTemplateVariables[key] === value,

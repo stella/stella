@@ -42,6 +42,16 @@ const otherCourtCandidates = v.optional(
   ),
 );
 
+const heldDecisions = v.optional(
+  v.array(
+    v.strictObject({
+      ...notFound.entries.heldDecisions.wrapped.item.entries,
+      decisionId: passthroughId(),
+      readerUrl: publicUrl(),
+    }),
+  ),
+);
+
 const decision = v.strictObject({
   ...decisionDocument.entries,
   decisionId: passthroughId(),
@@ -105,7 +115,12 @@ export const LEGAL_RESOLVE_PROJECTION = v.variant("status", [
     }),
   ),
   projectionBranch(
-    v.strictObject({ ...notFound.entries, otherCourtCandidates, coverage }),
+    v.strictObject({
+      ...notFound.entries,
+      otherCourtCandidates,
+      coverage,
+      heldDecisions,
+    }),
   ),
   projectionBranch(
     v.strictObject({

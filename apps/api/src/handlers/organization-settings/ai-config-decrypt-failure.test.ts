@@ -50,10 +50,10 @@ type ReadContext = Parameters<typeof readAIConfig.handler>[0];
 const updateBody = {
   providers: [{ provider: "google", apiKey: "test-google-key" }],
   overrideModels: {
-    fast: { provider: "google", modelId: "gemini-3.5-flash" },
-    chat: { provider: "google", modelId: "gemini-3.5-flash" },
+    fast: { provider: "google", modelId: "gemini-3.8-flash" },
+    chat: { provider: "google", modelId: "gemini-3.8-flash" },
     reasoning: { provider: "google", modelId: "gemini-3.1-pro-preview" },
-    pdf: { provider: "google", modelId: "gemini-3.5-flash" },
+    pdf: { provider: "google", modelId: "gemini-3.8-flash" },
   },
   decision: null,
 };

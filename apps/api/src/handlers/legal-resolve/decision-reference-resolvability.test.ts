@@ -272,6 +272,7 @@ describe("every stored identifier kind remains reachable", () => {
           break;
         case "incomplete_identifier":
         case "none":
+        case "other_kind_held":
           return panic(
             `Stored identifier did not resolve to its owner: ${resolution.status}`,
           );
