@@ -16,7 +16,7 @@ import {
  * producer's import closure needs a higher version here, or a
  * `parser-output-unchanged: [case-law-citations] <reason>` marker.
  */
-export const CASE_LAW_CITATION_EXTRACTION_VERSION = 2;
+export const CASE_LAW_CITATION_EXTRACTION_VERSION = 3;
 
 /**
  * Whether a write rewrites the row's citation graph from its document: one

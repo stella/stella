@@ -107,6 +107,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
         idxTupFetch: 0,
         inserted: 0,
         updated: 0,
+        hotUpdated: 0,
         deleted: 0,
         touched: ROWS,
       },
@@ -194,6 +195,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
           idxTupFetch: 0,
           inserted: 0,
           updated: 0,
+          hotUpdated: 0,
           deleted: 0,
           touched: PARALLEL_ROWS,
         },
@@ -266,7 +268,8 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       await tx.execute(sql`DELETE FROM work_meter_writes WHERE id >= 14`);
     });
     // Each statement scans the table as it stands: 15 rows for the update
-    // and, after it, 15 live rows again for the delete.
+    // and, after it, 15 live rows again for the delete. The update changes
+    // no indexed column, so its new versions stay heap-only.
     expect(measured.relations).toEqual([
       {
         kind: "table",
@@ -276,6 +279,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
         idxTupFetch: 0,
         inserted: 5,
         updated: 3,
+        hotUpdated: 3,
         deleted: 2,
         touched: 40,
       },
@@ -287,5 +291,46 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
         ),
       ),
     ).toEqual([{ kept: 10 }]);
+  });
+
+  test("tells heap-only updates from updates that write index entries", async () => {
+    await db.execute(
+      sql`CREATE TEMP TABLE work_meter_versions (id integer PRIMARY KEY, label text NOT NULL, tag text NOT NULL)`,
+    );
+    await db.execute(
+      sql`CREATE INDEX work_meter_versions_tag_idx ON work_meter_versions (tag)`,
+    );
+    await db.execute(
+      sql`INSERT INTO work_meter_versions SELECT n, 'kept', 'tag ' || n FROM generate_series(1, 10) n`,
+    );
+    const measured = await measureWork(db, async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_indexscan = off`);
+      await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+      // Only an unindexed column changes: each new version stays on its
+      // page and no index takes an entry for it.
+      await tx.execute(
+        sql`UPDATE work_meter_versions SET label = 'changed' WHERE id <= 2`,
+      );
+      // An indexed column changes: each new version takes an entry in both
+      // indexes.
+      await tx.execute(
+        sql`UPDATE work_meter_versions SET tag = 'moved ' || id WHERE id > 7`,
+      );
+    });
+    // Two statements, each scanning the ten live rows.
+    expect(measured.relations).toEqual([
+      {
+        kind: "table",
+        relation: expect.stringMatching(/\.work_meter_versions$/u),
+        table: expect.stringMatching(/\.work_meter_versions$/u),
+        seqTupRead: 20,
+        idxTupFetch: 0,
+        inserted: 0,
+        updated: 5,
+        hotUpdated: 2,
+        deleted: 0,
+        touched: 25,
+      },
+    ]);
   });
 });

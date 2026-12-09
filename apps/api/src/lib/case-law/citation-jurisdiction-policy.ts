@@ -176,6 +176,25 @@ export const citationCourtCountryReachRows =
       }),
     );
 
+/**
+ * The citing jurisdictions whose citations may resolve to a decision held in
+ * `jurisdiction`: through the declared reach, or through a court country
+ * marker whose holding lies there.
+ */
+export const citingJurisdictionsReaching = (
+  jurisdiction: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] => [
+  ...new Set([
+    ...citationResolutionPolicyRows().flatMap(
+      ({ jurisdiction: citing, resolvesTo }) =>
+        resolvesTo.includes(jurisdiction) ? [citing] : [],
+    ),
+    ...citationCourtCountryReachRows().flatMap(({ citing, ...holding }) =>
+      holding.jurisdiction === jurisdiction ? [citing] : [],
+    ),
+  ]),
+];
+
 /** Whether a decision dated `decisionDate` falls inside a holding's dates. */
 export const heldWithin = (
   { decidedBefore }: CourtCountryHolding,

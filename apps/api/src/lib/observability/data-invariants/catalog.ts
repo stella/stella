@@ -18,6 +18,7 @@ import {
 import { caseLawCitationQueuesInvariant } from "@/api/lib/observability/data-invariants/case-law-citation-queues";
 import { caseLawIngestionDailyBandInvariant } from "@/api/lib/observability/data-invariants/case-law-ingestion";
 import type { CaseLawCanary } from "@/api/lib/observability/data-invariants/config-schema";
+import { corpusChangeLogSizeInvariant } from "@/api/lib/observability/data-invariants/corpus-change-log";
 import {
   DATA_INVARIANT_ID,
   type DataInvariant,
@@ -112,6 +113,9 @@ export const productionDataInvariants = (
       db: schedulerDb,
     }),
     [DATA_INVARIANT_ID.caseLawCitationQueues]: caseLawCitationQueuesInvariant({
+      db,
+    }),
+    [DATA_INVARIANT_ID.corpusChangeLogSize]: corpusChangeLogSizeInvariant({
       db,
     }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:

@@ -9,6 +9,7 @@ import type { Transaction } from "@/api/db/types";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { fanOutCrossUserNotifications } from "@/api/lib/notifications";
 import type { NewNotification } from "@/api/lib/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -106,8 +107,10 @@ export const fileTaskAssignedNotifications: FileTaskAssignedNotifications = (
   if (rows.length === 0) {
     return;
   }
-  detached(
-    async () => fanOutCrossUserNotifications(rows),
-    "notifications.task-assigned",
-  );
+  afterCommit(() => {
+    detached(
+      async () => fanOutCrossUserNotifications(rows),
+      "notifications.task-assigned",
+    );
+  });
 };

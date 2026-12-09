@@ -576,6 +576,44 @@ test("a reporter citation resolves through the typed identifiers", async () => {
   expect(elsewhere).toEqual([]);
 });
 
+test("a searched competition authority decision number finds the decision that stores it", async () => {
+  const db = drizzle({ client });
+  const decisionId = createSafeId<"caseLawDecision">();
+  const number = "DOK-1/2020";
+  await db.insert(caseLawDecisions).values({
+    id: decisionId,
+    sourceId,
+    caseNumber: number,
+    caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    citationKey: citationKeyOf(number),
+    court: "Prezes Urzędu Ochrony Konkurencji i Konsumentów",
+    country: "POL",
+    language: "pl",
+    languageGroupKey: "identity-pl-authority-number",
+  });
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId,
+    type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    value: number,
+    normalizedValue: normalizeDecisionIdentifierValueIn(
+      "POL",
+      DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      number,
+    ),
+  });
+  for (const country of [undefined, "POL"]) {
+    const identity = parseDecisionQuery(number, {
+      grammar: country === undefined ? undefined : DECISION_DOCKET_GRAMMARS.POL,
+    });
+    if (identity.type !== "identifier") {
+      panic(`Not an identifier: ${number}`);
+    }
+    expect(
+      await findDecisionIdsByIdentity({ caseLawDb, country, identity }),
+    ).toEqual([decisionId]);
+  }
+});
+
 test("a reporter-shaped entry elsewhere stays text", () => {
   expect(
     parseDecisionQuery("347 U.S. 483", {

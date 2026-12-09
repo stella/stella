@@ -138,6 +138,25 @@ describe("reading a case-law box entry", () => {
       type: "text",
       text: "C-9999/99",
     });
+  });
+
+  test("a competition authority decision number names its decision where Polish dockets are read", () => {
+    for (const number of ["DOK-1/2020", "RKT-II-12/2019"]) {
+      const asReference = storedDecisionReferenceIntent(number);
+      expect(
+        parseDecisionQuery(number, { grammar: DECISION_DOCKET_GRAMMARS.POL }),
+      ).toEqual(asReference);
+      expect(parseDecisionQuery(number)).toEqual(asReference);
+      expect(
+        parseDecisionQuery(number, { grammar: DECISION_DOCKET_GRAMMARS.CZE }),
+      ).not.toEqual(asReference);
+    }
+    // Only a whole entry: words around a number keep it a text search.
+    expect(
+      parseDecisionQuery("DOK-1/2020 kara", {
+        grammar: DECISION_DOCKET_GRAMMARS.POL,
+      }),
+    ).not.toMatchObject({ kind: "reference" });
     expect(
       parseDecisionQuery("ECLI:EU:C:2099:999", {
         grammar: DECISION_DOCKET_GRAMMARS.POL,

@@ -2,9 +2,13 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { resolveEffectiveGrants } from "./auth/command-scopes.js";
-import { loadBakedCapabilityCatalog } from "./capability-catalog-load.js";
+import { readCapabilityCatalog } from "./capability-catalog-data.js";
+import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import { projectFeatureCommands } from "./feature-command-projection.js";
-import { buildCliRouteTree } from "./generate-capability-tree.js";
+import {
+  buildCliRouteTree,
+  insertCapabilities,
+} from "./generate-capability-tree.js";
 import { generatedRouteMap } from "./generated/route-map.js";
 import {
   commandUnavailableMessage,
@@ -19,10 +23,19 @@ const featureEvidence = {
   featureOmittedCapabilities: ["lists.verifications.get"],
 };
 
+const catalogEntries =
+  parseCapabilityCatalog(readCapabilityCatalog()) ??
+  panic("Expected the exported capability catalogue");
+/** The curated commands plus the capability commands a loaded catalog builds. */
+const knownTree = insertCapabilities({
+  tree: structuredClone(generatedRouteMap),
+  entries: catalogEntries,
+}).tree;
+
 test("known omitted commands name organization availability and the owning feature", () => {
-  const entries = loadBakedCapabilityCatalog();
+  const entries = parseCapabilityCatalog(readCapabilityCatalog());
   if (entries === null) {
-    panic("Expected baked capability catalogue");
+    panic("Expected the exported capability catalogue");
   }
   const baked = buildCliRouteTree({
     listings: [],
@@ -262,7 +275,7 @@ test("explicit caller enrolment denials distinguish disabled tools and capabilit
   ] as const) {
     const options = {
       argv,
-      baked: generatedRouteMap,
+      baked: knownTree,
       current,
       effectiveGrants: resolveEffectiveGrants({
         registry: { grantedScopes: ["stella:read"] },

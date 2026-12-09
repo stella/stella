@@ -283,6 +283,33 @@ export const emitSanctionsScreeningCompletionMetric = ({
   });
 };
 
+const CORPUS_CHANGE_LOG_METRIC = {
+  bytes: "CorpusChangeLogBytes",
+  estimatedRows: "CorpusChangeLogEstimatedRows",
+  appendedRows: "CorpusChangeLogAppendedRows",
+} as const satisfies Record<string, string>;
+
+/**
+ * The change log's size on every check. `appendedRows` is the last sequence
+ * value drawn, so its growth over a day is the rows appended that day.
+ */
+export const emitCorpusChangeLogMetric = ({
+  bytes,
+  estimatedRows,
+  appendedRows,
+}: {
+  bytes: number;
+  estimatedRows: number;
+  appendedRows: number;
+}): void => {
+  writeMetricLine({
+    event: "corpus_change_log.size",
+    [CORPUS_CHANGE_LOG_METRIC.bytes]: bytes,
+    [CORPUS_CHANGE_LOG_METRIC.estimatedRows]: estimatedRows,
+    [CORPUS_CHANGE_LOG_METRIC.appendedRows]: appendedRows,
+  });
+};
+
 const DATA_INVARIANT_METRIC = "DataInvariantUnhealthy";
 
 type DataInvariantMetricInput = {

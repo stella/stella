@@ -55,6 +55,9 @@ import {
   seedQueryPlanData,
 } from "@/api/tests/query-plans/seed";
 
+import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
+import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
+import { isPendingRowRepair } from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -307,6 +310,121 @@ for (const entry of QUERY_PLAN_REGISTRY) {
     },
     DB_TEST_TIMEOUT_MS,
   );
+}
+
+/** Every registered pending-row backfill's walk, from the repair registry. */
+const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
+  .map(({ pendingRowWalk }) => pendingRowWalk)
+  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
+const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
+  highVolumeTables.has(tableName),
+);
+
+test("every pending-row walk on a high-volume table names its page index", () => {
+  expect(HIGH_VOLUME_WALKS.length).toBeGreaterThan(0);
+  expect(
+    HIGH_VOLUME_WALKS.filter(({ walk }) => !("pageIndex" in walk)).map(
+      ({ name }) => name,
+    ),
+  ).toEqual([]);
+});
+
+/**
+ * Every read a walk owns on its table: its first page, at the size a batch
+ * starts at, and the completion probe a migrate run or drain runs before it.
+ */
+const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
+  ({ name, tableName, walk, firstPage, probe }) => {
+    const pageIndex =
+      "pageIndex" in walk
+        ? walk.pageIndex
+        : panic(`${name} declares no page index`);
+    return [
+      {
+        read: `${name} first page`,
+        tableName,
+        pageIndex,
+        statement: (
+          firstPage ?? panic(`${name} declares no first page`)
+        ).replaceAll("$1", "500"),
+      },
+      {
+        read: `${name} completion probe`,
+        tableName,
+        pageIndex,
+        statement: probe ?? panic(`${name} declares no completion probe`),
+      },
+    ];
+  },
+);
+
+/**
+ * A condition's conjuncts, read alike however a plan or the catalog prints
+ * them: without table qualifiers, parentheses or spacing, in sorted order.
+ */
+const conjunctsOf = (condition: string): string[] =>
+  condition
+    .replaceAll(/\b[a-z_][a-z0-9_]*\.(?=[a-z_"])/gu, "")
+    .split(/\s+AND\s+/u)
+    .map((conjunct) => conjunct.replaceAll(/[()\s]/gu, ""))
+    .toSorted(compareCodeUnit);
+
+const compareConjuncts = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean =>
+  left.length === right.length &&
+  left.every((conjunct, index) => conjunct === right[index]);
+
+/** A partial index's predicate, as the catalog prints it; null for a full index. */
+const partialIndexPredicate = async (index: string): Promise<string | null> => {
+  const row = executedRows(
+    await db.execute(sql`
+      SELECT pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+        FROM pg_index
+        JOIN pg_class ON pg_class.oid = pg_index.indexrelid
+       WHERE pg_class.relname = ${index}
+         AND pg_class.relnamespace = 'public'::regnamespace
+    `),
+  ).at(0);
+  if (!isRecord(row)) {
+    return panic(`No index ${index}`);
+  }
+  const predicate = row["predicate"];
+  return typeof predicate === "string" ? predicate : null;
+};
+
+for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
+  test(`${name} reads through its walk's page index, never the whole key`, async () => {
+    const scans = await explainPhysical("root", () => sql.raw(statement));
+    const onTable = scans.filter(({ relation }) => relation === tableName);
+    expect(onTable.length).toBeGreaterThan(0);
+    // A scan of the page index with no index condition walks it whole
+    // unless the index itself holds only the owed rows: a partial index
+    // whose every entry the scan takes. A locking read keeps the predicate
+    // as its filter for the recheck; any other filter passes rows over.
+    const predicate = await partialIndexPredicate(pageIndex);
+    const takesEveryEntry = (filter: string | null) =>
+      predicate !== null &&
+      (filter === null ||
+        compareConjuncts(conjunctsOf(filter), conjunctsOf(predicate)));
+    assertPlan(
+      onTable.flatMap(({ nodeType, index, indexCond, filter }) => {
+        if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
+          return [
+            `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
+          ];
+        }
+        return indexCond === null && !takesEveryEntry(filter)
+          ? [
+              `${name} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
+            ]
+          : [];
+      }),
+      scans,
+    );
+  });
 }
 
 test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
@@ -607,6 +725,25 @@ test.each(["case-law.sitemap-month-count", "case-law.sitemap-shard-read"])(
     }
   },
 );
+
+test("a change-log prune page starts at its position inside the key and stops at its limit", async () => {
+  const entry = QUERY_PLAN_REGISTRY.find(
+    (candidate) => candidate.id === "corpus-change-log.prune-window",
+  );
+  if (entry === undefined) {
+    panic("corpus-change-log.prune-window has no query-plan entry");
+  }
+  const scans = await explainPhysical(entry.role, entry.build);
+  expect(scans).toHaveLength(1);
+  const [scan] = scans;
+  // Both bounds as index conditions: as a filter, the page would read every
+  // entry earlier pages deleted.
+  expect(scan?.index).toBe("corpus_change_log_pkey");
+  expect(scan?.indexCond ?? "").toMatch(/\(xid >= '1200'::xid8\)/u);
+  expect(scan?.indexCond ?? "").toMatch(/\(xid < '1800'::xid8\)/u);
+  expect(scan?.filter ?? null).toBeNull();
+  expect(scan?.limitAbove).toBe(true);
+});
 
 test("every shared public-law query has a registered or reasoned disposition", () => {
   expect(Object.keys(planContracts).toSorted()).toEqual(

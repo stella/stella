@@ -8,8 +8,10 @@ import {
 import { parsePlainDate, Temporal } from "@stll/time";
 
 import {
+  ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS,
   ADAPTER_MANIFESTS,
   decisionDocketGrammarForCountry,
+  REFERENCE_NUMBER_SCOPE,
 } from "./adapter-manifest";
 import {
   CZ_ECLI_COURTS,
@@ -154,5 +156,16 @@ describe("docket grammar readers agree", () => {
     }
     expect(decisionDocketGrammarForCountry("unknown")).toBeNull();
     expect(decisionDocketGrammarForJurisdiction("unknown")).toBeNull();
+  });
+
+  test("name the sources whose reference numbers name one document across kinds", () => {
+    // ÚOHS gives every document its own number from one register; UOKiK
+    // numbers decisions and orders in separate series of one shape.
+    expect(ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS).toEqual([
+      ADAPTER_KEYS.CZ_UOHS,
+    ]);
+    expect(ADAPTER_MANIFESTS[ADAPTER_KEYS.PL_UOKIK].referenceNumberScope).toBe(
+      REFERENCE_NUMBER_SCOPE.WITHIN_KIND,
+    );
   });
 });

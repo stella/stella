@@ -7,6 +7,7 @@ import {
 import type {
   PendingOnlineUnitBlocked,
   PendingOnlineUnitOutcome,
+  PendingOnlineUnitUnread,
 } from "./online-migrations";
 
 /** How long to wait while a migrate run holds the online lock. */
@@ -24,10 +25,13 @@ export const PENDING_ONLINE_YIELD_MS = 2 * ONLINE_MIGRATIONS_LOCK_RETRY_MS;
  */
 export const PENDING_ONLINE_HELD_RETRY_MS = 60_000;
 
-/** A unit the drain set aside until an operator corrects its rows. */
+/**
+ * A unit the drain set aside for the rest of the run: blocked until an
+ * operator corrects its rows, or pending with a completion it could not read.
+ */
 export type PendingOnlineBlockedUnit = {
   step: Extract<PendingOnlineUnitOutcome, { type: "ran" }>["step"];
-  outcome: PendingOnlineUnitBlocked;
+  outcome: PendingOnlineUnitBlocked | PendingOnlineUnitUnread;
 };
 
 type PendingOnlineDrainOptions = {
@@ -48,7 +52,11 @@ type PendingOnlineDrainOptions = {
  * A blocked repair is set aside the same way, so the units after it build,
  * but for the rest of the run: nothing it waits on changes without an
  * operator, so trying it again would only repeat its scan. The next drain
- * tries it once more.
+ * tries it once more. A repair whose completion could not be read is set
+ * aside the same way and named with the blocked ones, so one failing read
+ * never hides the units after it. A repair a call read complete is passed
+ * over for the rest of the run too, so a slow completion read is not
+ * repeated per unit.
  */
 export const drainPendingOnlineUnits = async ({
   runUnit,
@@ -61,9 +69,18 @@ export const drainPendingOnlineUnits = async ({
   let units = 0;
   let held = new Set<string>();
   const blocked = new Map<string, PendingOnlineBlockedUnit>();
+  // A repair read complete stays passed over, so its rows are read once.
+  const proven = new Set<string>();
   for (;;) {
-    const outcome = await runUnit(new Set([...held, ...blocked.keys()]));
+    const outcome = await runUnit(
+      new Set([...held, ...blocked.keys(), ...proven]),
+    );
     emit(outcome);
+    if (outcome.type !== "busy") {
+      for (const key of outcome.proven) {
+        proven.add(key);
+      }
+    }
     switch (outcome.type) {
       case "busy":
         await sleep(PENDING_ONLINE_RETRY_MS);
@@ -75,6 +92,12 @@ export const drainPendingOnlineUnits = async ({
         await sleep(PENDING_ONLINE_HELD_RETRY_MS);
         held = new Set();
         break;
+      // Nothing was walked, so no unit is counted; the repair waits with the
+      // held ones while the units after it build.
+      case "unread":
+        held.add(pendingOnlineUnitKey(outcome.step));
+        await sleep(PENDING_ONLINE_YIELD_MS);
+        break;
       case "ran": {
         units += 1;
         const key = pendingOnlineUnitKey(outcome.step);
@@ -82,7 +105,7 @@ export const drainPendingOnlineUnits = async ({
         if (ran.type === "held") {
           held.add(key);
         }
-        if (ran.type === "blocked") {
+        if (ran.type === "blocked" || ran.type === "unread") {
           blocked.set(key, { step: outcome.step, outcome: ran });
         }
         await sleep(

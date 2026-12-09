@@ -85,6 +85,7 @@ const holderArbitrary = fc.record({
   group: fc.constantFrom(null, "one-judgment"),
   answersPrintedSheet: fc.boolean(),
   sitsAtPrintedCourt: fc.boolean(),
+  numbersAcrossKinds: fc.boolean(),
 });
 
 const caseArbitrary = fc.record({

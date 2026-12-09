@@ -68,10 +68,27 @@ before the new release serves.
 only finalized entries and leaves pending ones to be built after the rollout.
 Startup records an incomplete pending step as pending whatever migration is
 newest, and still refuses an incomplete finalized index, cutover or retirement
-outside its deploy window; repairs keep their own startup rule.
+outside its deploy window. Startup reads the catalog only and never reads a
+repair; the migrate run and the drain below read repairs.
+
+A repair's completion is read first under the online gate's reading budget.
+One that runs past it is logged (`migrate.online_repair_probe_timed_out`)
+and, once the disk balance admits one more read (the busy window paces walks,
+not that read), read once more without a budget; that read decides whether
+the repair is walked. A `migrate` run adds the names of the finalized repairs
+it reads complete to a record in `database_backfill_states`; the write is a
+union, so an overlapping run never drops a name. A later run reports a
+recorded repair that reads incomplete from its rows as
+`migrate.online_repair_regressed`. A repair no run has read complete yet, in
+whatever order its migration merged, is never reported. The record only feeds
+that report: one that is not a JSON list of names is read as empty with a
+warning (`migrate.online_repair_settled_record_unreadable`) and replaced by
+the next write.
 
 After such a rollout, `bun run db:drain-pending-online` (in `apps/api`) builds
 the pending entries one unit per session, in the phase's order, through the
 same health gate as `migrate`. It never waits on the online lock: while a
 migrate run holds it, the drain retries later. `runNextPendingOnlineUnit` is
-the unit step it repeats.
+the unit step it repeats. A repair a step reads complete is passed over for
+the rest of the drain; one whose read the disk balance holds waits with the
+held repairs.

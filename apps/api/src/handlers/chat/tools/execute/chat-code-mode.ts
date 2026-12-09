@@ -11,6 +11,7 @@ import {
   createCodeMode,
   type CreateCodeModeResult,
   generateTypeStubs,
+  type SecretParameterInfo,
   toolsToBindings,
 } from "@tanstack/ai-code-mode";
 import { panic, Result } from "better-result";
@@ -83,8 +84,8 @@ import { isRecord } from "@/api/lib/type-guards";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
 import {
-  hiddenMcpDescriptorIds,
-  scopeMcpDescriptorProse,
+  hiddenMcpDescriptors,
+  scopeStaticMcpDescriptorProse,
 } from "@/api/mcp/feature-access-prose";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
@@ -112,24 +113,25 @@ import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
  * projectability and the read script policy which of those are script
  * functions.
  */
-const scriptEligibleReadToolNames = (): readonly RegistryReadToolName[] => {
-  const names: RegistryReadToolName[] = [];
-  for (const definition of DEFAULT_MCP_TOOL_DEFINITIONS) {
-    if (
-      definition.access !== "read" ||
-      !isMcpToolVisibleTo(definition, "model")
-    ) {
-      continue;
+export const scriptEligibleReadToolNames =
+  (): readonly RegistryReadToolName[] => {
+    const names: RegistryReadToolName[] = [];
+    for (const definition of DEFAULT_MCP_TOOL_DEFINITIONS) {
+      if (
+        definition.access !== "read" ||
+        !isMcpToolVisibleTo(definition, "model")
+      ) {
+        continue;
+      }
+      if (
+        READ_TOOL_REF_FIELD_MAP[definition.name].chatProjectable &&
+        isChatScriptRead(definition.name)
+      ) {
+        names.push(definition.name);
+      }
     }
-    if (
-      READ_TOOL_REF_FIELD_MAP[definition.name].chatProjectable &&
-      isChatScriptRead(definition.name)
-    ) {
-      names.push(definition.name);
-    }
-  }
-  return names;
-};
+    return names;
+  };
 
 export const chatScriptReadToolNames = (
   featureAccessContext?: McpFeatureAccessContext,
@@ -144,6 +146,32 @@ export const chatScriptReadToolNames = (
   );
 
 /**
+ * Script read parameters Code Mode's secret-name heuristic flags that carry
+ * no secret: the opaque cursor a search returned for its next page, which a
+ * script must pass back to read on.
+ */
+const NON_SECRET_SCRIPT_PARAMETER_PATHS: ReadonlySet<string> = new Set([
+  "continuation_token",
+]);
+
+/**
+ * Every value a script passes is visible to the model-written code, so a read
+ * whose input looks like a credential stops the catalog from building: the
+ * tool set is built in every chat test, so such an input fails before it
+ * merges instead of logging on every turn.
+ */
+export const refuseSecretScriptParameter = ({
+  toolName,
+  paramPath,
+}: SecretParameterInfo): void => {
+  if (!NON_SECRET_SCRIPT_PARAMETER_PATHS.has(paramPath.join("."))) {
+    panic(
+      `Script read ${toolName} takes ${paramPath.join(".")}, which looks like a secret: keep it server-side, or list it in NON_SECRET_SCRIPT_PARAMETER_PATHS if it carries none.`,
+    );
+  }
+};
+
+/**
  * The `execute_typescript` runner that Stella's sandbox owns unchanged. Passed to
  * `createCodeMode`/`createCodeModeSystemPrompt`: identity transpile (Stella's
  * sandbox owns transpilation and forbidden-syntax rejection, so its taxonomy
@@ -155,6 +183,7 @@ const CODE_MODE_RUNTIME_CONFIG = {
   transpile: (code: string) => code,
   timeout: DEFAULT_SANDBOX_LIMITS.maxDurationMs,
   lazyToolsConfig: { includeDescription: "first-sentence" },
+  onSecretParameter: refuseSecretScriptParameter,
 } as const;
 
 /**
@@ -199,7 +228,7 @@ const buildChatReadTools = ({
   documentedReads,
   runReadTool,
 }: BuildChatReadToolsProps): CodeModeTool[] => {
-  const hiddenIds = hiddenMcpDescriptorIds(
+  const hidden = hiddenMcpDescriptors(
     featureAccessContext,
     DEFAULT_MCP_TOOL_DEFINITIONS,
   );
@@ -218,9 +247,9 @@ const buildChatReadTools = ({
 
     return toolDefinition({
       name: toolName,
-      description: scopeMcpDescriptorProse(
+      description: scopeStaticMcpDescriptorProse(
         chatReadToolDescription(toolName),
-        hiddenIds,
+        hidden,
       ),
       inputSchema: toToolInputSchema(definition.inputSchema),
       // Code Mode's latest tool type requires an output schema. The concrete
