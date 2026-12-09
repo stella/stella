@@ -33,6 +33,7 @@
     "case_law_decisions_unknown_canary_idx",
     "case_law_decisions_updated_id_idx",
     "case_law_decisions_updated_id_idx_replacement",
+    "case_law_decisions_withdrawn_source_idx",
     "case_law_population_deltas_source_kind_idx",
     "case_law_population_projection_activity_idx",
     "case_law_population_projection_arrivals_idx",
