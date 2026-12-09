@@ -35,8 +35,14 @@ test("icon paths on the same host use distinct proxies and blob images", async (
   const requests: string[] = [];
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
-      async (input: URL | RequestInfo) => {
-        const request = input instanceof Request ? input.url : input.toString();
+      async (input: URL | RequestInfo, init?: RequestInit) => {
+        // The remote icon URL travels in the request body, not the URL.
+        const method =
+          input instanceof Request ? input.method : (init?.method ?? "GET");
+        const initBody = typeof init?.body === "string" ? init.body : "";
+        const body =
+          input instanceof Request ? await input.clone().text() : initBody;
+        const request = `${method} ${body}`;
         requests.push(request);
         return new Response(
           new Blob([new Uint8Array([request.includes("first.png") ? 1 : 2])], {
@@ -64,6 +70,7 @@ test("icon paths on the same host use distinct proxies and blob images", async (
     expect(sources.every((src) => src?.startsWith("blob:"))).toBe(true);
     expect(new Set(sources).size).toBe(2);
     expect(requests).toHaveLength(2);
+    expect(requests.every((request) => request.startsWith("POST "))).toBe(true);
     expect(requests.some((request) => request.includes("first.png"))).toBe(
       true,
     );

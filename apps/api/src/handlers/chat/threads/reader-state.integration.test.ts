@@ -18,11 +18,11 @@ import type { UserRealtimeEvent } from "@stll/api-contract";
 import {
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import type {
   ChatThreadPinState,
   ChatThreadReadState,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
 import type { ScopedDb } from "@/api/db/safe-db";

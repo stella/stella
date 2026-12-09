@@ -9,7 +9,7 @@ import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
-import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat";
+import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat-prompt-improvement";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";

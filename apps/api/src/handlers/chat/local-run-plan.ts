@@ -4,6 +4,7 @@ import {
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOWEST_APPROVAL_CEILING,
   CHAT_RUN_TARGET_KIND,
+  type ChatLocalRunHarness,
   type ChatRunTarget,
   isApprovalModeWithin,
   isChatLocalRunHarness,
@@ -13,6 +14,7 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -76,6 +78,20 @@ export type ResolveChatLocalRunOptions = {
    * turn starts: the run's browser steps on those websites follow them.
    */
   readBrowserSiteGrants: () => Promise<Result<readonly string[], SafeDbError>>;
+  /**
+   * What the organization lets the run reach on the internet
+   * (`readLocalRunNetworkPolicy`), read when the turn starts so a changed
+   * policy holds the next turn.
+   */
+  readNetworkPolicy: () => Promise<Result<LocalRunNetworkPolicy, SafeDbError>>;
+  /**
+   * Audits a turn refused because its harness could not keep to the
+   * organization's network policy.
+   */
+  auditNetworkRefusal: (refusal: {
+    harness: ChatLocalRunHarness;
+    network: LocalRunNetworkPolicy["mode"];
+  }) => Promise<void>;
   /** The thread's queue, for the run's reports on queued messages it steered. */
   steeredQueue: LocalRunSteeredQueue;
   /** The gateway control; the process's own by default. */
@@ -126,6 +142,8 @@ export const resolveChatLocalRun = async ({
   readApprovalCeiling,
   readDesktopAIActionPolicy,
   readBrowserSiteGrants,
+  readNetworkPolicy,
+  auditNetworkRefusal,
   steeredQueue,
   runtime = getDesktopRunnerControl(),
 }: ResolveChatLocalRunOptions): Promise<
@@ -224,11 +242,21 @@ export const resolveChatLocalRun = async ({
   if (browserSiteGrants.isErr()) {
     return Result.err(browserSiteGrants.error);
   }
+  const network = await readNetworkPolicy();
+  if (network.isErr()) {
+    return Result.err(network.error);
+  }
   return Result.ok(
     createLocalChatRun(context, {
       type: "start",
       target: runTarget,
       browserSiteGrants: browserSiteGrants.value,
+      network: network.value,
+      auditNetworkRefusal: async () =>
+        await auditNetworkRefusal({
+          harness: runTarget.harness,
+          network: network.value.mode,
+        }),
     }),
   );
 };

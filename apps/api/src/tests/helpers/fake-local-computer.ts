@@ -250,6 +250,10 @@ export const localSource =
         approvals: DESTINATION.approvals,
         reasoningEffort: DESTINATION.reasoningEffort,
       },
+      network: { mode: "open" },
+      auditNetworkRefusal: async () => {
+        await Promise.resolve();
+      },
     }).stream({
       chatRunId: "chat-run-bound",
       chatTurnId: TURN_ID,

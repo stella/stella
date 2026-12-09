@@ -1,9 +1,9 @@
 import {
-  CHAT_TURN_ID_HEADER,
   CLAUSE_WARNINGS_HEADER,
-  REQUEST_ID_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
 } from "@stll/api-contract";
+import { CHAT_RESPONSE_HEADERS } from "@stll/api-contract/chat-response-headers";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 
 import type { CachePolicy } from "@/api/http/cache";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
@@ -18,7 +18,7 @@ export const CORS_EXPOSED_HEADERS = [
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
   REQUEST_ID_HEADER,
-  CHAT_TURN_ID_HEADER,
+  ...CHAT_RESPONSE_HEADERS,
   "x-db-transactions",
 ];
 

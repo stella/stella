@@ -2272,10 +2272,19 @@ const recordFailure = async (
   });
 };
 
+/**
+ * Why a reservation ends blocked without a terminal receipt: its decision
+ * was taken down (`rejected`), or its derivations are behind and no write of
+ * this observation derives them (`held-until-complete`). Neither is retried:
+ * a retry reads the same row and observation again.
+ */
+type BlockedReplayOutcome =
+  | typeof REPLAY_ROW_OUTCOME.REJECTED
+  | typeof REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE;
 type CheckedReplayCompletion =
   | { type: "terminal"; receipt: ReplayRowResult }
   | { type: "retryable" }
-  | { type: "blocked" };
+  | { type: "blocked"; outcome: BlockedReplayOutcome };
 type CheckReplayCompletionOptions = {
   batch: BackgroundReplayBatch;
   report: ReplayRowReport;
@@ -2287,7 +2296,7 @@ const checkReplayCompletion = ({
   decision,
 }: CheckReplayCompletionOptions): CheckedReplayCompletion => {
   if (decision === undefined || decision.redactedAt !== null) {
-    return { type: "blocked" };
+    return { type: "blocked", outcome: REPLAY_ROW_OUTCOME.REJECTED };
   }
   if (
     batch.sourceRawS3Key === null ||
@@ -2295,6 +2304,11 @@ const checkReplayCompletion = ({
     report.replayedSourceRawS3Key !== batch.sourceRawS3Key
   ) {
     return { type: "retryable" };
+  }
+  // Held on the observation the reservation names: only a complete
+  // observation, or a re-derivation, clears it, never a retry.
+  if (report.outcome === REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE) {
+    return { type: "blocked", outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE };
   }
   const moved = decision.parsedInputCurrent;
   const receipt = replayRowResult(report, batch.targetParserVersion);
@@ -2367,6 +2381,39 @@ const COMPLETION_REPORT_OUTCOME = {
   ReplayRowReport["outcome"]
 >;
 
+/**
+ * Which apply outcome a batch completes on. A row its write did not write
+ * completes as the decision's own state says: blocked once taken down,
+ * retried otherwise, since its receipt reads the stored row again. A row
+ * held until a complete observation completes blocked.
+ */
+const completesBackgroundApply = (
+  outcome: ReplayRowReport["outcome"],
+): boolean => {
+  switch (outcome) {
+    case REPLAY_ROW_OUTCOME.APPLIED:
+    case REPLAY_ROW_OUTCOME.REDERIVED:
+    case REPLAY_ROW_OUTCOME.UNCHANGED:
+    case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
+    case REPLAY_ROW_OUTCOME.REJECTED:
+    case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
+    case REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE:
+      return true;
+    case REPLAY_ROW_OUTCOME.WOULD_APPLY:
+    case REPLAY_ROW_OUTCOME.WOULD_REDERIVE:
+    case REPLAY_ROW_OUTCOME.WOULD_WITHDRAW:
+    case REPLAY_ROW_OUTCOME.RETRYABLE:
+    case REPLAY_ROW_OUTCOME.FAILED:
+    case REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS:
+    case REPLAY_ROW_OUTCOME.WITHDRAWN:
+    case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
+      return false;
+    default:
+      outcome satisfies never;
+      return panic("Unhandled background replay outcome");
+  }
+};
+
 const completeBatch = async (
   context: ReplayStoreContext,
   {
@@ -2399,12 +2446,7 @@ const completeBatch = async (
     });
     return failure;
   }
-  if (
-    report.outcome !== REPLAY_ROW_OUTCOME.APPLIED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.UNCHANGED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.REJECTED &&
-    report.outcome !== REPLAY_ROW_OUTCOME.MISSING_PAYLOAD
-  ) {
+  if (!completesBackgroundApply(report.outcome)) {
     panic("Background replay cannot complete a non-terminal apply outcome");
   }
   await beforeComplete?.();
@@ -2443,7 +2485,10 @@ const completeBatch = async (
       .update(caseLawReplayBatches)
       .set({
         status: successful ? "completed" : "blocked",
-        outcome: COMPLETION_REPORT_OUTCOME[rowDisposition],
+        outcome:
+          completion.type === "blocked"
+            ? completion.outcome
+            : COMPLETION_REPORT_OUTCOME[rowDisposition],
         applied: Number(rowDisposition === "applied"),
         blocked: Number(!successful),
         failed: 0,

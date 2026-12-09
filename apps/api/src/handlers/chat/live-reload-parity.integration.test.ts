@@ -6,13 +6,22 @@ import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";
+import {
+  approvedCallEndingOf,
+  endedApprovedCallOutput,
+} from "@stll/api-contract/chat-approved-call";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads, chatToolGrants, mcpConnectors } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatToolGrants,
+  chatTurns,
+  mcpConnectors,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
@@ -26,6 +35,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { unwrapStatus } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   APPROVAL_TOOL_NAME,
@@ -2270,18 +2280,22 @@ describe("a conversation's live view", () => {
   );
 
   test(
-    "keeps an approved call's result when the model fails before answering",
+    "keeps every answer of a batch, and the approved call's result, when the model fails before answering",
     async () => {
       const conversation = await openConversation();
       const { model, real } = conversation;
       try {
         await new SendUserMessage(
-          [[{ ...STEP, calls: ["approval"], text: true }]],
+          [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
           "Draft the NDA",
         ).run(model, real);
-        expect(real.ledger.pending).toHaveLength(1);
+        // The fixture must reach the fault: one step waits on two cards.
+        expect(real.ledger.pending).toHaveLength(2);
 
-        await new ResolveCards(["approve"], ["fail"]).run(model, real);
+        // One answer runs its call and one refuses it; the continuation that
+        // carries both then fails. The server kept both answers, so the page
+        // shows them, and the approved call's result, as a reload does.
+        await new ResolveCards(["approve", "deny"], ["fail"]).run(model, real);
         // The fixture must reach the fault: the tool ran and the turn failed.
         expect({
           executed: real.harness.executions,
@@ -2289,6 +2303,119 @@ describe("a conversation's live view", () => {
         }).toEqual({ executed: real.ledger.effects, latest: "failed" });
 
         await new ReloadPage().run(model, real);
+      } finally {
+        await closeConversation(conversation);
+      }
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "keeps every answer of a batch when its continuation fails before the model runs",
+    async () => {
+      const conversation = await openConversation();
+      const { model, real } = conversation;
+      try {
+        await new SendUserMessage(
+          [[{ ...STEP, calls: ["approval", "approval"], text: true }]],
+          "Draft the NDA",
+        ).run(model, real);
+        // The fixture must reach the fault: one step waits on two cards.
+        expect(real.ledger.pending).toHaveLength(2);
+
+        // The resumed request fails after accepting the turn stored the
+        // answers and before production: its stream refuses to open, and the
+        // run stores the turn as failed.
+        real.harness.refuseNextStream(real.threadId);
+        const batch = decideBatch(real.ledger, ["approve", "deny"]);
+        await answerBatch(real.client, real.threadId, batch);
+        // The runtime the batch's last answer ran on, as the page last
+        // showed it: it showed the refusal, so this is after the runtime's
+        // error transition, when the SDK has settled what it keeps.
+        const acted = real.client.actedRuntime();
+        expect(acted.snapshot.error).toBeDefined();
+        await approveCardsOnScreen(real);
+        // The fixture must reach the fault: the route refused the
+        // continuation, nothing ran, and the stored turn failed.
+        expect(real.harness.executions).toEqual([]);
+        expect(
+          await testDb
+            .select({
+              failureCode: chatTurns.failureCode,
+              status: chatTurns.status,
+            })
+            .from(chatTurns)
+            .where(eq(chatTurns.threadId, real.threadId))
+            .orderBy(...NEWEST_CHAT_TURN_FIRST)
+            .limit(1),
+        ).toEqual([{ failureCode: "unsupported-input", status: "failed" }]);
+
+        // Every oracle holds: the page shows what a reload shows, with the
+        // refusal reported once as the turn's failure.
+        expect(
+          await real.harness.checkWebClient({
+            client: real.client,
+            expected: { refusal: true, runFailure: true },
+            threadId: real.threadId,
+          }),
+        ).toEqual([]);
+        // The server kept both answers, so the page keeps them on their
+        // cards instead of asking again, and says the approved one never
+        // ran: its turn ended before production began.
+        const callsOf = (messages: readonly UIMessage[]) =>
+          messages.flatMap(({ parts }) =>
+            parts.flatMap((part) => (part.type === "tool-call" ? [part] : [])),
+          );
+        const answersOf = (messages: readonly UIMessage[]) =>
+          callsOf(messages).map((part) => ({
+            approved: part.approval?.approved,
+            id: part.id,
+            output: part.output,
+            state: part.state,
+          }));
+        const atRefusal = answersOf(acted.snapshot.messages);
+        real.client.dispose();
+        real.client = await real.harness.openWebClient(real.threadId);
+        const reloaded = answersOf(real.client.messages());
+        // The runtime the refusal reached kept every answer the server
+        // kept. How the server ended an approved call it never started
+        // comes with the page's next read of the stored thread, which
+        // replaced that runtime: until then it holds the call as answered.
+        expect(acted.replaced).toBe(true);
+        expect(atRefusal).toEqual(
+          reloaded.map((call) =>
+            approvedCallEndingOf(call.output) === undefined
+              ? call
+              : { ...call, output: undefined, state: "approval-responded" },
+          ),
+        );
+        const calls = callsOf(real.client.messages());
+        expect(
+          calls.map((part) => ({
+            approved: part.approval?.approved,
+            id: part.id,
+          })),
+        ).toEqual(
+          expect.arrayContaining(
+            batch.map(({ decision, id }) => ({
+              approved: decision !== "deny",
+              id,
+            })),
+          ),
+        );
+        const approved = batch.flatMap(({ decision, id }) =>
+          decision === "deny" ? [] : [id],
+        );
+        expect(
+          calls
+            .filter(({ id }) => approved.includes(id))
+            .map(({ output, state }) => ({ output, state })),
+        ).toEqual(
+          approved.map(() => ({
+            output: endedApprovedCallOutput("not-started"),
+            state: "error",
+          })),
+        );
       } finally {
         await closeConversation(conversation);
       }

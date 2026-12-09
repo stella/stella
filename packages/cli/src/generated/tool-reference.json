@@ -2253,6 +2253,27 @@
     "title": "matters.create"
   },
   {
+    "access": "write",
+    "command": ["capability", "matters", "deadlines-create"],
+    "description": "Propose a statutory deadline on the matter: the period is counted from the trigger date under Czech or Slovak rules and recorded with where it came from, either a passage quoted word for word from a document of this matter (checked against its current text and pinned to that version) or a lawyer's instruction. Optionally cite the provision that sets the period, with the version applied. The deadline stays a proposal until a member confirms it in stella.",
+    "name": "capability:matters.deadlines.create",
+    "title": "matters.deadlines.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "matters", "deadlines-list"],
+    "description": "List the matter's statutory deadlines, soonest first: each with its status (proposed, confirmed or dismissed), the computation, the provision it applies and where it came from (a quoted document passage or a lawyer's instruction). A confirmed deadline names the deadline task it was filed as.",
+    "name": "capability:matters.deadlines.list",
+    "title": "matters.deadlines.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "matters", "deadlines-preview"],
+    "description": "Count a statutory period from a trigger date under Czech or Slovak rules without recording anything: the trigger day is excluded and an end on a weekend or public holiday moves to the next working day. Returns the nominal end, the computed date, each non-working day it moved past and the counting rule's statutory basis. Record it on the matter with matters.deadlines.create.",
+    "name": "capability:matters.deadlines.preview",
+    "title": "matters.deadlines.preview"
+  },
+  {
     "access": "destructive",
     "command": ["capability", "matters", "delete"],
     "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
@@ -2680,7 +2701,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },

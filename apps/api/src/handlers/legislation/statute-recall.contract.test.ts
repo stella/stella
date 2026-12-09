@@ -139,13 +139,21 @@ const VERSIONS = v
     };
   });
 
+/** A search the way the web client sends it: a JSON body. */
+const statuteSearchRequest = (body: Record<string, unknown>) =>
+  new Request("http://localhost/law/statutes/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
 /** The public statute search route, served the way users reach it. */
 const serveStatuteSearch = (
   definition: ReturnType<typeof createPublicStatuteSearch>,
 ) =>
   serveForTest(
     createHttpApp({
-      routes: routes({ "/law/statutes/search": { GET: definition } }),
+      routes: routes({ "/law/statutes/search": { POST: definition } }),
       middleware: [errorBoundary],
     }),
   );
@@ -469,12 +477,14 @@ describe.skipIf(!runEngineTests)(
             }),
         );
         await using app = serveStatuteSearch(definition);
-        const url = new URL("http://localhost/law/statutes/search");
-        url.searchParams.set("query", protectedRelaxedQuery.query);
-        url.searchParams.set("country", "CZE");
-        url.searchParams.set("limit", "10");
         const firstRead = engineReads.length;
-        const response = await app.fetch(new Request(url.href));
+        const response = await app.fetch(
+          statuteSearchRequest({
+            query: protectedRelaxedQuery.query,
+            country: "CZE",
+            limit: 10,
+          }),
+        );
         expect(response.status).toBe(200);
         const body: unknown = await response.json();
         if (!v.is(searchLegislationSuccessResponseSchema, body)) {
@@ -528,11 +538,13 @@ describe.skipIf(!runEngineTests)(
         await using app = serveStatuteSearch(definition);
         const rows = [];
         for (const fixture of fixtureQueries) {
-          const url = new URL("http://localhost/law/statutes/search");
-          url.searchParams.set("query", fixture.query);
-          url.searchParams.set("country", "CZE");
-          url.searchParams.set("limit", "10");
-          const response = await app.fetch(new Request(url.href));
+          const response = await app.fetch(
+            statuteSearchRequest({
+              query: fixture.query,
+              country: "CZE",
+              limit: 10,
+            }),
+          );
           expect(response.status, fixture.id).toBe(200);
           const body: unknown = await response.json();
           if (!v.is(searchLegislationSuccessResponseSchema, body)) {

@@ -15,6 +15,12 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import {
+  authorizationCodeBudget,
+  authorizationCodeSchema,
+  oauthStateSchema,
+  PERCENT_ENCODED_BYTES,
+} from "@/api/lib/auth/oauth-authorization-response";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -56,10 +62,29 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 const oauthStateCutoff = () =>
   new Date(Temporal.Now.instant().epochMilliseconds - STATE_TTL_MS);
 
+/**
+ * The authorization server's issuer identifier (RFC 9207), a URL: issuers
+ * are an origin and a short path, far under 256 characters. Its `:` and `/`
+ * are percent-encoded on the wire.
+ */
+const ISSUER_MAX_CHARS = 256;
+
 const requestQuery = v.object({
-  code: v.optional(v.pipe(v.string(), v.maxLength(16_384))),
-  state: v.optional(v.pipe(v.string(), v.maxLength(512))),
-  iss: v.optional(v.pipe(v.string(), v.maxLength(2048))),
+  code: v.optional(
+    authorizationCodeSchema(
+      authorizationCodeBudget(
+        "&iss=".length + ISSUER_MAX_CHARS * PERCENT_ENCODED_BYTES,
+      ),
+    ),
+  ),
+  state: v.optional(oauthStateSchema),
+  iss: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(ISSUER_MAX_CHARS),
+      v.regex(/^[\x21-\x7E]+$/u),
+    ),
+  ),
 });
 
 const config = {

@@ -33,6 +33,7 @@ import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { API_TEST_ENVIRONMENT_PATH } from "./api-test-environment";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { changedFilesSince, comparisonBase } from "./ci-comparison-base";
@@ -123,9 +124,28 @@ export const parseScriptTestArguments = (
   return { type: "valid", timeout, depth, mode };
 };
 
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+
+/**
+ * The preload of every Bun process that runs several script tests. It refuses
+ * the API test environment, which only a process of its own may load.
+ */
+const SHARED_PROCESS_PRELOAD_PATH = "scripts/shared-script-test-preload.ts";
+
+/** The shared-process preload, as the runner passes it to Bun. */
+export const SHARED_PROCESS_PRELOAD = path.join(
+  REPO_ROOT,
+  SHARED_PROCESS_PRELOAD_PATH,
+);
+
 type UnlistedTestCommandOptions = {
   readonly files: readonly string[];
   readonly timeout: number | undefined;
+  /**
+   * Whether the commands run several tests in one process, which then
+   * preloads `SHARED_PROCESS_PRELOAD`.
+   */
+  readonly shared: boolean;
   /** Bun processes the test files are spread over; they run at once. */
   readonly groups?: number;
   /** A file's expected cost (its size); the heaviest are placed first. */
@@ -177,6 +197,7 @@ export const balanceTestFiles = (
 export const unlistedTestCommands = ({
   files,
   timeout,
+  shared,
   groups = 1,
   weightOf = () => 1,
 }: UnlistedTestCommandOptions): string[][] => {
@@ -186,6 +207,7 @@ export const unlistedTestCommands = ({
     ...balanceTestFiles(bunTests, groups, weightOf).map((group) => [
       "bun",
       "test",
+      ...(shared ? ["--preload", SHARED_PROCESS_PRELOAD] : []),
       ...(timeout === undefined ? [] : ["--timeout", String(timeout)]),
       // A path without `./` is a name filter: Bun would walk the whole tree
       // for matching files instead of loading the one named.
@@ -197,13 +219,7 @@ export const unlistedTestCommands = ({
   ];
 };
 
-/**
- * The API test environment. It seeds `process.env` before the API modules
- * parse it, and the API resolves its runtime mode once, when the first of its
- * modules loads. Another test in the same Bun process that loads an API module
- * first fixes that mode before the environment is seeded.
- */
-export const API_TEST_ENVIRONMENT_PATH = "apps/api/src/tests/setup-env.ts";
+export { API_TEST_ENVIRONMENT_PATH };
 
 /**
  * The tests that install the API test environment, each of which must start
@@ -219,8 +235,6 @@ export const apiEnvironmentTests = (
         file.endsWith(".ts") && closure(file).has(API_TEST_ENVIRONMENT_PATH),
     ),
   );
-
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
 const APT_TIMEOUT_MS = 180_000;
 /** Install strace on a CI runner, through the repository's retry owner. */
@@ -510,10 +524,15 @@ export const selectAffectedScriptTests = ({
   const graph = buildImportGraph(realRoot, [
     ...tests.filter((test) => test.endsWith(".ts")),
     RUNNER_PATH,
+    SHARED_PROCESS_PRELOAD_PATH,
   ]);
   // Only traced runs load the scan preload, and a selection never traces, so
-  // a preload change affects only the tests that import it.
-  const runnerClosure = graph.closure(RUNNER_PATH);
+  // a preload change affects only the tests that import it. The shared-process
+  // preload runs with nearly every test, so it counts as the runner.
+  const runnerClosure = new Set([
+    ...graph.closure(RUNNER_PATH),
+    ...graph.closure(SHARED_PROCESS_PRELOAD_PATH),
+  ]);
   // The declarations file is in the runner's closure, but an edit to one
   // test's entry affects only that test when the changed entries are known.
   const declarationsKnown =
@@ -1504,6 +1523,7 @@ if (import.meta.main) {
       unlistedTestCommands({
         files: [file],
         timeout: options.timeout,
+        shared: false,
       })[0] ?? panic(`No command for ${file}`);
     const commands: RunOptions[] = [
       // Each traced test runs alone, so its trace names only its accesses.
@@ -1517,6 +1537,7 @@ if (import.meta.main) {
           (file) => !traced.has(file) && !apiEnvironment.has(file),
         ),
         timeout: options.timeout,
+        shared: true,
         groups: UNLISTED_TEST_GROUPS,
         weightOf,
       }).map((command) => ({ command })),

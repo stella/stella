@@ -69,9 +69,12 @@ export const measureDesktopMatterResolve = async (fixture: ReadFixture) => {
       pg_temp."workspace_members"
       TO stella`);
     const request = new Request(
-      `https://api.example.test/v1/desktop/matter-candidates/resolve?${new URLSearchParams(
-        asked.map((id): [string, string] => ["id", id]),
-      ).toString()}`,
+      "https://api.example.test/v1/desktop/matter-candidates/resolve",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: asked }),
+      },
     );
     const desktop = await desktopScalingAccount({
       db,
@@ -87,7 +90,7 @@ export const measureDesktopMatterResolve = async (fixture: ReadFixture) => {
       const response = await endpoint.handler(
         asTestRaw<Parameters<typeof endpoint.handler>[0]>({
           request,
-          query: { id: asked },
+          body: { ids: asked },
           route: "/v1/desktop/matter-candidates/resolve" satisfies ApiRoutePath,
         }),
       );

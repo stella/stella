@@ -617,9 +617,9 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "07022d20d5cca0acfb3575d8afa2cefebffc1d933be57d1ba457cd88cdd71c66",
+    "fingerprint": "5bc0e56c0dffd77ee9e6a7149d83364572a39615d2c12acc6626dac730d4d495",
     "count": 1,
-    "reason": "The existing verification transaction now rechecks a paused checkpoint under its row lock before processing the page; the transaction boundary and lock order are unchanged."
+    "reason": "The verification transaction passes the citation step's decision window to its page; the transaction boundary, row lock and lock order are unchanged."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
@@ -3142,21 +3142,21 @@
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "36d3640344807ddfd1ecdfef59ddb9fb266ac74c3108930c5c6005912cd6b491",
+    "fingerprint": "0476e112c9c2f69df20318c469d03fbe51bb15b984ac475a10555fac2f619133",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/scheduler/runner.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+    "reason": "The due-job claim transaction also skips a job parked on this release and clears the park when another release claims it; same table, same row lock, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "942f29f7268da8a644f825633d4d9f2d840d0885fc74800e5053dedb3690740e",
+    "fingerprint": "09f007f568bbaeab8fe6bcf20f43c9965ce439a331ecdf6aad9d68bb6c8d5118",
     "count": 1,
-    "reason": "The due-job claim transaction gains an optional exclusion of jobs the sweep already ran; same table, same row lock, same count."
+    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select also skips a job parked on this release; same table, same row lock, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "ff61d45e5f412ae87867734c370b6cca2376169183c4076f355fc3d547ecabdf",
+    "fingerprint": "4a8f9244fcd3c5ee42266429f218d8799dcfa9d033b0a5ed4380790da9295338",
     "count": 1,
-    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select gains an optional exclusion of jobs the sweep already ran; same table, same row lock, same count."
+    "reason": "The run completion transaction returns whether the job row took the values; same two updates, same lease guard, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/buffer-intent-reconciliation.ts",

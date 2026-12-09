@@ -520,6 +520,8 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   case_law_court_weights: {
     country: "required",
     court_pattern: "required",
+    // The instance an authority's row is scoped to; granted in a later release.
+    instance: "permitted",
     tier: "required",
     tier_label: "required",
     weight: "required",

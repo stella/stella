@@ -87,19 +87,20 @@ export const DESKTOP_MATTER_ACCESS = ["accessible", "inaccessible"] as const;
 
 /** Matters named by id: one `id` parameter per matter, each answered once,
  * in the order asked. */
-export const desktopMatterResolveQuerySchema = v.strictObject({
-  id: v.union([
-    desktopMatterIdSchema,
-    v.pipe(
-      v.array(desktopMatterIdSchema),
-      v.minLength(1),
-      v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
-      v.check(
-        (ids) => new Set(ids).size === ids.length,
-        "Each matter is named once",
-      ),
+/**
+ * The matters a review names, up to a review's worth: more ids than a URL
+ * carries, so the request is a POST with them in its body.
+ */
+export const desktopMatterResolveBodySchema = v.strictObject({
+  ids: v.pipe(
+    v.array(desktopMatterIdSchema),
+    v.minLength(1),
+    v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
+    v.check(
+      (ids) => new Set(ids).size === ids.length,
+      "Each matter is named once",
     ),
-  ]),
+  ),
 });
 export const isDesktopMatterId = (id: string) =>
   v.is(desktopMatterIdSchema, id);

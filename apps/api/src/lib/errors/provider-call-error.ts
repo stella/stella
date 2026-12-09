@@ -98,6 +98,7 @@ export const PROVIDER_CALL_FAILURE_REASON = {
   local_runner_folder_not_approved: "provider_unavailable",
   local_runner_tools_unavailable: "provider_unavailable",
   local_runner_actions_unchecked: "provider_unavailable",
+  local_runner_network_policy_unavailable: "provider_unavailable",
   unknown: "unclassified",
 } as const satisfies Record<AIErrorKind, FailureReason>;
 

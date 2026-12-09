@@ -9,6 +9,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
   paginationCursorSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -59,7 +60,7 @@ export const listBillingKnowledgeFiles = createSafeRootHandler(
     mcp: { type: "internal", reason: "auth_plumbing" },
     response: { 200: knowledgeFilesResponseSchema },
     query: v.object({
-      query: v.optional(v.pipe(v.string(), v.maxLength(200))),
+      query: v.optional(v.pipe(searchQueryParamSchema, v.maxLength(200))),
       cursor: v.optional(paginationCursorSchema()),
     }),
   },

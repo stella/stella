@@ -637,6 +637,7 @@
       "auditLogsSentenceIssued": "{resource} ausgestellt.",
       "auditLogsSentenceLegalHoldPlaced": "{resource} angeordnet.",
       "auditLogsSentenceLegalHoldReleased": "{resource} aufgehoben.",
+      "auditLogsSentenceNetworkPolicyRefused": "Coding-Agent-Lauf wegen der Netzwerkbeschränkung in {resource} abgelehnt.",
       "auditLogsSentenceRedeemed": "{resource} eingelöst.",
       "auditLogsSentenceRefused": "{resource} abgelehnt.",
       "auditLogsSentenceReview": "{resource} geprüft.",

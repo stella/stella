@@ -2,8 +2,8 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
 import { chatRunTargetSchema } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";

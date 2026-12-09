@@ -7,7 +7,7 @@ import {
   resourceRef,
   toChatResourceHref,
 } from "@stll/api-contract";
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { assertProperty } from "@stll/property-testing";
 
 import type { Transaction } from "@/api/db/root";

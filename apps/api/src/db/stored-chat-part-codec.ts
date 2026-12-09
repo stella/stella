@@ -15,8 +15,8 @@ import type { MessagePart } from "@tanstack/ai-client";
 import {
   isUnsupportedChatPart,
   UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
-import type { UnsupportedChatPart } from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-unsupported-part";
+import type { UnsupportedChatPart } from "@stll/api-contract/chat-unsupported-part";
 import { isOwnKey } from "@stll/api-contract/own-key";
 
 /** Every part type this release reads back from a stored message. */

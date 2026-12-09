@@ -165,6 +165,7 @@ export const ANALYSIS_FAILURE_CODE_BY_KIND = {
   local_runner_folder_not_approved: "provider_unavailable",
   local_runner_tools_unavailable: "provider_unavailable",
   local_runner_actions_unchecked: "provider_unavailable",
+  local_runner_network_policy_unavailable: "provider_unavailable",
   unknown: "failed",
 } as const satisfies Record<AIErrorKind, AnalysisFailureCode>;
 
@@ -201,6 +202,7 @@ const ANALYSIS_INCOMPLETE_REASON_BY_KIND = {
   local_runner_folder_not_approved: null,
   local_runner_tools_unavailable: null,
   local_runner_actions_unchecked: null,
+  local_runner_network_policy_unavailable: null,
   unknown: null,
 } as const satisfies Record<
   AIErrorKind,

@@ -1060,6 +1060,31 @@ describe("PostHog browser analytics adapter", () => {
     });
   });
 
+  test("drops a stack the SDK marks as synthetic", () => {
+    createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
+
+    const sanitized = initOptions?.before_send({
+      event: WEB_ANALYTICS_EVENTS.exception,
+      properties: {
+        $exception_list: [
+          {
+            type: "TypeError",
+            value: "TypeError",
+            mechanism: { handled: true, synthetic: true },
+            stacktrace: {
+              type: "raw",
+              frames: [{ filename: "https://my.stll.app/assets/sdk.js" }],
+            },
+          },
+        ],
+      },
+    });
+
+    expect(sanitized?.properties?.["$exception_list"]).toEqual([
+      { type: "TypeError", value: "TypeError" },
+    ]);
+  });
+
   test("keeps only structural stack frame fields", () => {
     createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
 

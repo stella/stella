@@ -114,19 +114,30 @@ describe("public statute routes", () => {
         new Request("http://localhost/law/absent-route"),
       );
       const absentBody = await absent.text();
-      for (const path of [
-        "/law/statutes?country=CZE",
-        "/law/statutes/search?country=CZE&query=text",
+      const searchRequest = (body: string) =>
+        new Request("http://localhost/law/statutes/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+        });
+      for (const [label, request] of [
+        ["list", new Request("http://localhost/law/statutes?country=CZE")],
+        [
+          "search",
+          searchRequest(JSON.stringify({ country: "CZE", query: "text" })),
+        ],
         // Malformed input must not reach validation and answer 422.
-        "/law/statutes/search",
-      ]) {
-        const response = await server.fetch(
-          new Request(`http://localhost${path}`),
-        );
+        ["malformed search", searchRequest("{}")],
+        [
+          "malformed by-eli",
+          new Request("http://localhost/law/statutes/by-eli"),
+        ],
+      ] as const) {
+        const response = await server.fetch(request);
         // A disabled public surface is indistinguishable from an absent route.
         expect(
           { status: response.status, body: await response.text() },
-          path,
+          label,
         ).toEqual({ status: absent.status, body: absentBody });
       }
     } finally {
@@ -303,9 +314,15 @@ describe("public statute routes", () => {
     expect(source).not.toContain("scopedDb");
     expect(source).not.toContain("loadSearchConfigs:");
     const response = await server.fetch(
-      new Request(
-        "http://localhost/law/statutes/search?country=CZE&query=text&cursor=invalid-cursor",
-      ),
+      new Request("http://localhost/law/statutes/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          country: "CZE",
+          query: "text",
+          cursor: "invalid-cursor",
+        }),
+      }),
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ message: "Invalid cursor" });

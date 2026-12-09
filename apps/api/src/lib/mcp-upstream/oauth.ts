@@ -523,8 +523,6 @@ export const createPkce = () => {
   return { codeChallenge, codeVerifier };
 };
 
-export const createOAuthState = (): string => randomBase64Url(32);
-
 export const getMcpOAuthRedirectUri = (): string => {
   const publicUrl = env.PUBLIC_URL ?? env.BETTER_AUTH_URL;
   return new URL(
