@@ -28,6 +28,7 @@ import {
   caseLawDecisions,
   caseLawSources,
   corpusIndexGenerationFlips,
+  corpusIndexGenerationRouteModes,
   corpusIndexGenerations,
   corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
@@ -1484,5 +1485,103 @@ describe("retire", () => {
     });
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("--defer-cleanup belongs to retire.");
+  });
+});
+
+describe("route-mode", () => {
+  const ERASE_ONLY_USA = ["--jurisdiction", "usa", "--mode", "erase-only"];
+  const APPLY = [
+    "--apply",
+    "--actor",
+    "operator:test",
+    "--reason",
+    "a partial generation takes the jurisdiction",
+  ];
+  const modeRows = async () =>
+    await db
+      .select({
+        generation: corpusIndexGenerationRouteModes.generation,
+        jurisdiction: corpusIndexGenerationRouteModes.jurisdiction,
+        mode: corpusIndexGenerationRouteModes.mode,
+        actor: corpusIndexGenerationRouteModes.actor,
+      })
+      .from(corpusIndexGenerationRouteModes);
+
+  test("a dry run writes nothing; --apply needs a receipt, sets the mode once and reports a repeat as nothing to do", async () => {
+    await db.insert(corpusIndexGenerations).values({
+      family: "case_law",
+      generation: "case_law_v11",
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS.case_law_v11,
+      ),
+      status: "serving",
+    });
+
+    const dryRun = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA),
+    });
+    expect(dryRun.code).toBe(0);
+    expect(dryRun.out).toContain("before: upsert");
+    expect(dryRun.out).toContain("after: erase-only");
+    expect(dryRun.out).toContain("Dry run: nothing written.");
+    expect(await modeRows()).toEqual([]);
+
+    const unsigned = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, "--apply"),
+    });
+    expect(unsigned.code).toBe(1);
+    expect(await modeRows()).toEqual([]);
+
+    const applied = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain(
+      "Applied: case_law/case_law_v11 USA is erase-only.",
+    );
+    expect(await modeRows()).toEqual([
+      {
+        generation: "case_law_v11",
+        jurisdiction: "USA",
+        mode: "erase-only",
+        actor: "operator:test",
+      },
+    ]);
+
+    const repeated = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(repeated.code).toBe(0);
+    expect(repeated.out).toContain("Applied: nothing to do");
+  });
+
+  test("route-mode refuses an unregistered generation and an unknown mode, and its options belong to it alone", async () => {
+    const unregistered = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(unregistered.code).toBe(1);
+    expect(unregistered.err).toContain("CorpusIndexRouteModeRefusedError");
+
+    const unknownMode = await run({
+      args: caseLaw(
+        "route-mode",
+        "case_law_v11",
+        "--jurisdiction",
+        "USA",
+        "--mode",
+        "paused",
+      ),
+    });
+    expect(unknownMode.code).toBe(1);
+
+    const elsewhere = await run({
+      args: caseLaw("seed", "case_law_v11", "--jurisdiction", "USA"),
+    });
+    expect(elsewhere.code).toBe(1);
+    expect(elsewhere.err).toContain(
+      "--jurisdiction and --mode belong to route-mode.",
+    );
+    expect(await modeRows()).toEqual([]);
   });
 });

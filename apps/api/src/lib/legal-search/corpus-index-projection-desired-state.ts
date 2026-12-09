@@ -60,11 +60,13 @@ import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/cor
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
-  corpusIndexManifestCoversJurisdiction,
   corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  corpusIndexGenerationAccepts,
+  corpusIndexGenerationCoversJurisdiction,
+  corpusIndexGenerationTakesContent,
   type ProjectedCorpusIndexGeneration,
   readProjectedCorpusIndexGenerationsTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
@@ -556,17 +558,18 @@ const lockCorpusProjectionSourceByIdTx = async (
 };
 
 /**
- * Whether the family has a generation that takes content. Read through the
- * projected-generation owner, so a process that does not know one of the
- * registry's generations is refused here, before its caller writes the
- * canonical row, rather than told there is nothing to project.
+ * Whether the family has a generation that takes content (an active one,
+ * whatever its route modes). Read through the projected-generation owner, so
+ * a process that does not know one of the registry's generations is refused
+ * here, before its caller writes the canonical row, rather than told there is
+ * nothing to project.
  */
 const hasActiveCorpusProjectionTx = async (
   tx: Transaction,
   family: CorpusIndexProjectionSubject["family"],
 ): Promise<boolean> =>
   (await readProjectedCorpusIndexGenerationsTx(tx, family)).some(
-    ({ accepts }) => accepts === "content",
+    corpusIndexGenerationTakesContent,
   );
 
 /**
@@ -816,10 +819,12 @@ const setCanonicalProjectionEpoch = async (
 /**
  * Every generation a canonical mutation has to reach, with what it may be told.
  *
- * A building or serving generation takes the whole descriptor. A retiring one
- * is past taking new content, but its index still holds whatever it was given
- * until that index is deleted, so an erasure has to reach it as well; sending
- * it an upsert instead would re-add the text this mutation is removing. The
+ * A building or serving generation takes the whole descriptor, except on a
+ * jurisdiction its route mode makes erase-only. A retiring one is past taking
+ * new content, but its index still holds whatever it was given until that
+ * index is deleted, so an erasure has to reach it as well; sending it an
+ * upsert instead would re-add the text this mutation is removing. An
+ * erase-only route is told the same, for the same reason. The
  * set comes from the registry, and a generation this process has no manifest
  * for refuses the mutation (`CorpusIndexGenerationUnknownError`) instead of
  * being left out of it.
@@ -856,8 +861,8 @@ const projectionsFor = async (
   row: CorpusProjectionRow<CorpusIndexProjectionInput>,
 ): Promise<RowProjections> => {
   const uncovered = manifests.filter(
-    ({ manifest }) =>
-      !corpusIndexManifestCoversJurisdiction(manifest, row.jurisdiction),
+    (generation) =>
+      !corpusIndexGenerationCoversJurisdiction(generation, row.jurisdiction),
   );
   const projected =
     uncovered.length === 0
@@ -1112,20 +1117,30 @@ const projectionsFromSnapshot = (
 ): RowProjections => {
   const erase = { action: "erase" } as const;
   const owed = manifests.flatMap(
-    ({
-      generation,
-      manifest,
-      accepts,
-    }): (GenerationProjection | RowProjections["invalid"][number])[] => {
-      if (!corpusIndexManifestCoversJurisdiction(manifest, row.jurisdiction)) {
+    (
+      projectedGeneration,
+    ): (GenerationProjection | RowProjections["invalid"][number])[] => {
+      const { generation, manifest } = projectedGeneration;
+      if (
+        !corpusIndexGenerationCoversJurisdiction(
+          projectedGeneration,
+          row.jurisdiction,
+        )
+      ) {
         return projected.has(generation)
           ? [{ generation, descriptor: erase }]
           : [];
       }
       const outcome = deriveCorpusProjectionRow(manifest, row);
-      // A retiring generation takes erasures only: it owes this row nothing
-      // else, so nothing else about the row is its concern.
-      if (accepts === "erase-only" && outcome.type !== "erase") {
+      // A retiring generation, or an erase-only route of an active one,
+      // takes erasures only: it owes this row nothing else, so nothing else
+      // about the row is its concern. A copy it already holds stays as it is
+      // until an erasure removes it. The route is the row's own jurisdiction.
+      if (
+        corpusIndexGenerationAccepts(projectedGeneration, row.jurisdiction) ===
+          "erase-only" &&
+        outcome.type !== "erase"
+      ) {
         return [];
       }
       switch (outcome.type) {

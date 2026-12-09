@@ -276,6 +276,11 @@ export const ENUM_COLUMN_ROLES = {
   corpus_index_generation_flips: {
     family: ATTRIBUTE,
   },
+  // The mode is an operator setting: either value may follow the other.
+  corpus_index_generation_route_modes: {
+    family: ATTRIBUTE,
+    mode: ATTRIBUTE,
+  },
   corpus_index_generation_seeding_passes: {
     family: ATTRIBUTE,
   },

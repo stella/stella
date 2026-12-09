@@ -16,10 +16,13 @@ import {
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
-  corpusIndexManifestScopeJurisdictions,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { registeredCorpusIndexGenerationsQuery } from "@/api/lib/legal-search/corpus-index-projected-generations";
+import {
+  corpusIndexUpsertedCaseLawJurisdictions,
+  readCorpusIndexGenerationRouteModesTx,
+  registeredCorpusIndexGenerationsQuery,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
 import {
   type CorpusProjectionCanonicalInvalid,
   groupCaseLawIdentifiersByDecision,
@@ -357,6 +360,12 @@ type CorpusBootstrapPageOptions<
   /** The page: the next `limit` canonical ids after the cursor, seeded or not. */
   selectCandidates: () => Promise<CorpusBootstrapCandidate<TEntityId>[]>;
   lockUnseededRows: (unseededIds: TEntityId[]) => Promise<TRow[]>;
+  /**
+   * Whether the rows the page selected no longer match what the generation
+   * routes, read again under the projection fence; the page then seeds
+   * nothing and reports busy.
+   */
+  routingChanged?: () => Promise<boolean>;
   claimProjectionEpochs: (entityIds: TEntityId[]) => Promise<void>;
   buildDesiredStateValues: (input: {
     rows: TRow[];
@@ -385,6 +394,7 @@ const runCorpusBootstrapPage = async <
   afterEntityId,
   selectCandidates,
   lockUnseededRows,
+  routingChanged,
   claimProjectionEpochs,
   buildDesiredStateValues,
 }: CorpusBootstrapPageOptions<TEntityId, TRow>): Promise<
@@ -493,6 +503,11 @@ const runCorpusBootstrapPage = async <
     family,
     generation,
   );
+  // Route modes change only under the exclusive side of the same fence, so
+  // what this reads holds until the page commits.
+  if (routingChanged !== undefined && (await routingChanged())) {
+    return { status: "busy" };
+  }
   await claimProjectionEpochs(entityIds);
 
   const { values, invalid } = await buildDesiredStateValues({
@@ -566,6 +581,16 @@ type FamilyBootstrapOptions<TEntityId extends string> = {
   afterEntityId: TEntityId | undefined;
 };
 
+/** Both every jurisdiction, or the same list in the same (declared) order. */
+const sameJurisdictions = (
+  left: readonly string[] | null,
+  right: readonly string[] | null,
+): boolean =>
+  left === null || right === null
+    ? left === right
+    : left.length === right.length &&
+      left.every((jurisdiction, index) => right[index] === jurisdiction);
+
 const bootstrapCaseLaw = async ({
   tx,
   generation,
@@ -575,9 +600,18 @@ const bootstrapCaseLaw = async ({
 }: FamilyBootstrapOptions<SafeId<"caseLawDecision">>): Promise<
   CorpusBootstrapPage<SafeId<"caseLawDecision">>
 > => {
-  const scope = corpusIndexManifestScopeJurisdictions(
-    requireCorpusIndexManifest("case_law", generation),
-  );
+  // The jurisdictions the generation upserts: a partial generation holds some
+  // only, and an erase-only route takes no new rows. Null for every one.
+  const declared = requireCorpusIndexManifest("case_law", generation);
+  const readCountries = async () =>
+    corpusIndexUpsertedCaseLawJurisdictions(
+      declared,
+      await readCorpusIndexGenerationRouteModesTx(tx, {
+        family: "case_law",
+        generation,
+      }),
+    );
+  const countries = await readCountries();
   const projectionConditions = [
     eq(corpusIndexProjectionStates.family, "case_law"),
     eq(corpusIndexProjectionStates.generation, generation),
@@ -593,11 +627,15 @@ const bootstrapCaseLaw = async ({
       await lockCaseLawBootstrapCandidateSources(tx, {
         decisions: caseLawDecisions,
         afterId: afterEntityId,
-        // A partial generation holds some jurisdictions only; the walk
-        // never visits (or seeds) a decision it owes nothing for.
-        countries: scope === null ? null : [...scope],
+        // The walk never visits (or seeds) a decision the generation does
+        // not upsert.
+        countries: countries === null ? null : [...countries],
         limit,
       }),
+    // A route mode set after the candidates were read and before the page
+    // joined the fence: seed nothing, the next page reads the new modes.
+    routingChanged: async () =>
+      !sameJurisdictions(countries, await readCountries()),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({

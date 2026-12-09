@@ -6,7 +6,10 @@
  * projectable (its text has not settled, `corpus-projectability.ts`) and NO
  * generation of the family has a desired state for it. Put the other way:
  * each row has a desired state in every active generation that routes it, or
- * in none, and "none" happens only to a row whose text has not settled.
+ * in none, and "none" happens only to a row whose text has not settled. A
+ * generation routes a row when it upserts the row's jurisdiction
+ * (`corpusIndexGenerationUpserts`): an erase-only route takes no new rows, so
+ * a row it does not hold is not missing from it.
  *
  * What a flip reads from it (F4). A row with no state in any generation is
  * shown by no generation, so a flip can neither lose nor age it. Every row
@@ -76,8 +79,12 @@ import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/cor
 import {
   corpusIndexIdFromManifest,
   type CorpusIndexManifest,
-  corpusIndexManifestCoversJurisdiction,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  type CorpusIndexGenerationRouteModeRow,
+  corpusIndexUpsertedCaseLawJurisdictions,
+  readCorpusIndexGenerationRouteModesTx,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 import type { CorpusIndexProjectionFlipFence } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
@@ -152,19 +159,24 @@ const routeSeedings = corpusIndexRouteSeedings;
 
 /**
  * The jurisdictions a generation routes now. Case law routes the declared
- * jurisdictions its manifest covers, so its routes are code. Legislation
+ * jurisdictions the generation upserts (its manifest covers them and no route
+ * mode makes them erase-only, `corpusIndexUpsertedCaseLawJurisdictions`), so
+ * its routes are code and the modes. An erase-only jurisdiction takes no new
+ * rows, so its route is neither expected seeded nor walked. Legislation
  * routes every jurisdiction its documents carry, so its routes are data: a
  * loose scan of the country index reads one entry per jurisdiction.
  */
 const routedJurisdictionsTx = async (
   tx: Transaction,
   manifest: CorpusIndexManifest,
+  modes: readonly CorpusIndexGenerationRouteModeRow[],
 ): Promise<string[]> => {
   switch (manifest.family) {
     case "case_law":
-      return CASE_LAW_JURISDICTIONS.filter((jurisdiction) =>
-        corpusIndexManifestCoversJurisdiction(manifest, jurisdiction),
-      );
+      return [
+        ...(corpusIndexUpsertedCaseLawJurisdictions(manifest, modes) ??
+          CASE_LAW_JURISDICTIONS),
+      ];
     case "legislation": {
       const country = legislationDocuments.country;
       const rows = executedRows(
@@ -284,11 +296,23 @@ const readRouteRowsTx = async (
     : read.rows;
 };
 
+/**
+ * A route is seeded when a completed pass covered every jurisdiction it
+ * routes now. A jurisdiction whose route mode went back to upsert after that
+ * pass began was not walked as an upserted one (the writers and the walk left
+ * its rows alone while it was erase-only), so the pass does not cover it.
+ */
 const judgeRoutes = (
   routes: ReadonlyMap<string, readonly string[]>,
   rows: readonly (typeof routeSeedings.$inferSelect)[],
+  modes: readonly CorpusIndexGenerationRouteModeRow[],
 ): CorpusIndexRouteSeeding[] => {
   const byIndex = new Map(rows.map((row) => [row.indexId, row]));
+  const upsertSince = new Map(
+    modes.flatMap(({ jurisdiction, mode, setAt }) =>
+      mode === "upsert" ? [[jurisdiction, setAt.getTime()] as const] : [],
+    ),
+  );
   return (
     [...routes.entries()]
       // Index ids are ASCII identifiers, so code-unit order is their order.
@@ -304,7 +328,16 @@ const judgeRoutes = (
           };
         }
         const covered = new Set(row.jurisdictions);
-        return jurisdictions.every((jurisdiction) => covered.has(jurisdiction))
+        const passStartedAt = row.passStartedAt.getTime();
+        return jurisdictions.every((jurisdiction) => {
+          // Milliseconds, so a change in the pass's own millisecond counts
+          // as after it: the route is walked again rather than trusted.
+          const since = upsertSince.get(jurisdiction);
+          return (
+            covered.has(jurisdiction) &&
+            (since === undefined || since < passStartedAt)
+          );
+        })
           ? {
               indexId,
               jurisdictions,
@@ -382,16 +415,17 @@ const readRouteSeedingsTx = async (
   if (active.type === "inactive") {
     return null;
   }
+  const modes = await readCorpusIndexGenerationRouteModesTx(tx, target);
   const routes = routesOf(
     active.manifest,
-    await routedJurisdictionsTx(tx, active.manifest),
+    await routedJurisdictionsTx(tx, active.manifest, modes),
   );
   const passRow = (
     await tx.select().from(passes).where(isTarget(target)).limit(1)
   ).at(0);
   return {
     pass: passRow === undefined ? null : passView(passRow),
-    routes: judgeRoutes(routes, await readRouteRowsTx(tx, target)),
+    routes: judgeRoutes(routes, await readRouteRowsTx(tx, target), modes),
   };
 };
 
@@ -505,12 +539,20 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
   const locked = await lockCorpusIndexGenerationSeedingPass(tx, target);
   let pass: PassRow;
   if (locked === undefined || locked.completedAt !== null) {
+    // Read without the projection fence: a route mode set after this read
+    // is judged by its time against the pass's start (`judgeRoutes`), and
+    // the walk's pages read the modes again under the fence.
+    const modes = await readCorpusIndexGenerationRouteModesTx(tx, target);
     const routes = routesOf(
       manifest,
-      await routedJurisdictionsTx(tx, manifest),
+      await routedJurisdictionsTx(tx, manifest, modes),
     );
     if (locked !== undefined) {
-      const judged = judgeRoutes(routes, await readRouteRowsTx(tx, target));
+      const judged = judgeRoutes(
+        routes,
+        await readRouteRowsTx(tx, target),
+        modes,
+      );
       if (judged.every(({ state }) => state === "seeded")) {
         return { type: "complete", pass: passView(locked) };
       }

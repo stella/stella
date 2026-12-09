@@ -1,0 +1,515 @@
+/**
+ * Route modes against the real schema: an erase-only route of a whole
+ * generation takes no new content for its jurisdiction (bulk writes, canonical
+ * writes, sweeps and the seeding walk alike), keeps every copy it holds until
+ * an erasure removes it, and is what lets a bulk load of that jurisdiction
+ * past `refuseWholeCorpusGenerationUpsertsTx`.
+ */
+import { panic } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { asc, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+
+import type { Transaction } from "@/api/db/root";
+import {
+  caseLawDecisions,
+  caseLawSources,
+  corpusIndexGenerationRouteModes,
+  corpusIndexGenerations,
+  corpusIndexProjectionStates,
+  systemAuditRuns,
+} from "@/api/db/schema";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { CorpusIndexRouteMode } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  CorpusIndexWholeGenerationUpsertsError,
+  readCorpusIndexStaleHeldCopiesTx,
+  readCorpusIndexUpsertingGenerationsTx,
+  refuseWholeCorpusGenerationUpsertsTx,
+  setCorpusIndexRouteModeTx,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
+import {
+  advanceCorpusProjectionDesiredStateTx,
+  lockActiveCorpusProjectionSourceTx,
+  reconcileCorpusProjectionDesiredStatesTx,
+  reconcileCorpusProjectionDesiredStateTx,
+  synchronizeLockedCorpusProjectionDesiredStateTx,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  advanceCorpusIndexGenerationSeedingTx,
+  readCorpusIndexRouteSeedingsTx,
+} from "@/api/lib/legal-search/corpus-index-route-seeding";
+import {
+  lockCaseLawProjectabilitySourcesTx,
+  projectCaseLawDecisionsTx,
+} from "@/api/lib/legal-search/corpus-projectability-write";
+import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+const SOURCE_ID = toSafeId<"caseLawSource">(
+  "0198e331-e578-7000-8000-000000000501",
+);
+const decisionId = (n: number) =>
+  toSafeId<"caseLawDecision">(
+    `0198e331-e578-7000-8000-${String(600 + n).padStart(12, "0")}`,
+  );
+
+/** A whole generation (every jurisdiction) and a partial one (USA only). */
+const WHOLE = "case_law_v11";
+const PARTIAL = "case_law_v13";
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof drizzle>;
+
+const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+
+const register = async (
+  generation: "case_law_v11" | "case_law_v12" | "case_law_v13",
+  status: "building" | "serving" | "retired",
+) => {
+  const manifest = CORPUS_INDEX_MANIFESTS[generation];
+  await db.insert(corpusIndexGenerations).values({
+    family: manifest.family,
+    generation,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(manifest),
+    status,
+  });
+};
+
+const setMode = async (
+  generation: string,
+  jurisdiction: string,
+  mode: CorpusIndexRouteMode,
+) =>
+  await inTx(
+    async (tx) =>
+      await setCorpusIndexRouteModeTx(tx, {
+        family: "case_law",
+        generation,
+        jurisdiction,
+        mode,
+        actor: "operator:test",
+        reason: "route mode under test",
+      }),
+  );
+
+const setModeOk = async (
+  generation: string,
+  jurisdiction: string,
+  mode: CorpusIndexRouteMode,
+) => {
+  const set = await setMode(generation, jurisdiction, mode);
+  if (set.isErr()) {
+    return panic(`route mode refused: ${set.error.message}`);
+  }
+  return set.value;
+};
+
+const insertDecision = async (
+  tx: Transaction,
+  n: number,
+  country: "USA" | "CZE",
+) => {
+  await tx.insert(caseLawDecisions).values({
+    id: decisionId(n),
+    sourceId: SOURCE_ID,
+    ...(country === "USA"
+      ? {
+          caseNumber: `No. ${n}-1392`,
+          court: "Supreme Court of the United States",
+          courtId: "scotus",
+        }
+      : { caseNumber: `${n} As 1/2020`, court: "Nejvyšší správní soud" }),
+    country,
+    language: country === "USA" ? "en" : "cs",
+    contentHash: String(n % 10).repeat(64),
+  });
+};
+
+/** The canonical writer's projection step, in the writing transaction. */
+const project = async (tx: Transaction, n: number) => {
+  const subject = { family: "case_law", entityId: decisionId(n) } as const;
+  const lock =
+    (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+    panic("expected an active projection");
+  await synchronizeLockedCorpusProjectionDesiredStateTx(tx, { lock, subject });
+};
+
+const writeDecision = async (n: number, country: "USA" | "CZE") =>
+  await inTx(async (tx) => {
+    await insertDecision(tx, n, country);
+    await project(tx, n);
+  });
+
+const changeDecision = async (
+  n: number,
+  change: Partial<typeof caseLawDecisions.$inferInsert>,
+) =>
+  await inTx(async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set(change)
+      .where(eq(caseLawDecisions.id, decisionId(n)));
+    await project(tx, n);
+  });
+
+const statesOf = async (generation: string) =>
+  await db
+    .select({
+      entityId: corpusIndexProjectionStates.entityId,
+      action: corpusIndexProjectionStates.desiredAction,
+      epoch: corpusIndexProjectionStates.desiredEpoch,
+      fingerprint: corpusIndexProjectionStates.desiredFingerprint,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(eq(corpusIndexProjectionStates.generation, generation))
+    .orderBy(asc(corpusIndexProjectionStates.entityId));
+
+const stateOf = async (generation: string, n: number) =>
+  (await statesOf(generation)).find(
+    ({ entityId }) => entityId === decisionId(n),
+  );
+
+// timeout: builds the PGlite schema from every migration.
+beforeAll(async () => {
+  client = await createTestPglite();
+  db = drizzle({ client });
+}, 120_000);
+
+beforeEach(async () => {
+  await db.delete(corpusIndexProjectionStates).where(sql`true`);
+  await db.delete(corpusIndexGenerations).where(sql`true`);
+  await db.delete(caseLawDecisions).where(sql`true`);
+  await db.delete(caseLawSources).where(sql`true`);
+  await db.delete(systemAuditRuns).where(sql`true`);
+  await db.insert(caseLawSources).values({
+    id: SOURCE_ID,
+    adapterKey: "route-modes",
+    name: "Route modes",
+  });
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+test("a bulk write of a USA decision leaves an erase-only whole generation alone and upserts the partial one", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await setModeOk(WHOLE, "USA", "erase-only");
+
+  await inTx(async (tx) => {
+    await insertDecision(tx, 1, "USA");
+    await insertDecision(tx, 2, "CZE");
+    const ids = [decisionId(1), decisionId(2)];
+    const lock =
+      (await lockCaseLawProjectabilitySourcesTx(tx, ids)) ??
+      panic("expected an active projection");
+    await projectCaseLawDecisionsTx(tx, lock, ids);
+  });
+
+  // The whole generation still takes every other jurisdiction.
+  expect(
+    (await statesOf(WHOLE)).map(({ entityId, action }) => [entityId, action]),
+  ).toEqual([[decisionId(2), "upsert"]]);
+  expect(
+    (await statesOf(PARTIAL)).map(({ entityId, action }) => [entityId, action]),
+  ).toEqual([[decisionId(1), "upsert"]]);
+});
+
+test("an erasure still reaches a copy the erase-only generation holds", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await writeDecision(1, "USA");
+  expect((await stateOf(WHOLE, 1))?.action).toBe("upsert");
+  await setModeOk(WHOLE, "USA", "erase-only");
+
+  await changeDecision(1, {
+    redactedAt: new Date("2026-12-01T00:00:00.000Z"),
+    contentHash: null,
+  });
+
+  expect((await stateOf(WHOLE, 1))?.action).toBe("erase");
+  expect((await stateOf(PARTIAL, 1))?.action).toBe("erase");
+});
+
+test("the seeding guard expects no state in an erase-only route and still fails a missing one elsewhere", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await setModeOk(WHOLE, "USA", "erase-only");
+
+  // Settled with a state in the partial generation only: commits.
+  await writeDecision(1, "USA");
+  expect(await stateOf(WHOLE, 1)).toBeUndefined();
+  expect((await stateOf(PARTIAL, 1))?.action).toBe("upsert");
+
+  // A Czech decision committed with no state in the whole generation fails.
+  const committed = await inTx(async (tx) => {
+    await insertDecision(tx, 2, "CZE");
+  }).then(() => "committed", String);
+  expect(committed).toContain(
+    "committed with no desired state in active generation case_law_v11",
+  );
+});
+
+test("a sweep over a USA decision writes no upsert into the erase-only generation", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await writeDecision(1, "USA");
+  await setModeOk(WHOLE, "USA", "erase-only");
+  await writeDecision(2, "USA");
+  const held = await stateOf(WHOLE, 1);
+
+  // A content change the sweep finds, as a repair after a projector change.
+  await inTx(async (tx) => {
+    await tx.execute(
+      sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
+    );
+    await tx
+      .update(caseLawDecisions)
+      .set({ contentHash: "c".repeat(64) })
+      .where(eq(caseLawDecisions.id, decisionId(2)));
+  });
+  const swept = await inTx(
+    async (tx) =>
+      await reconcileCorpusProjectionDesiredStatesTx(tx, [
+        { family: "case_law", entityId: decisionId(1) },
+        { family: "case_law", entityId: decisionId(2) },
+      ]),
+  );
+  expect([...swept.keys()].toSorted()).toEqual([decisionId(1), decisionId(2)]);
+  const single = await inTx(
+    async (tx) =>
+      await reconcileCorpusProjectionDesiredStateTx(tx, {
+        family: "case_law",
+        entityId: decisionId(2),
+      }),
+  );
+  expect(single.isOk()).toBe(true);
+
+  expect(await stateOf(WHOLE, 2)).toBeUndefined();
+  expect(await stateOf(WHOLE, 1)).toEqual(held);
+  expect((await statesOf(PARTIAL)).map(({ entityId }) => entityId)).toEqual([
+    decisionId(1),
+    decisionId(2),
+  ]);
+});
+
+test("setting a mode writes no projection state and refuses what has no route", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await register("case_law_v12", "retired");
+  await writeDecision(1, "USA");
+  await writeDecision(2, "CZE");
+  const states = await db
+    .select()
+    .from(corpusIndexProjectionStates)
+    .orderBy(
+      asc(corpusIndexProjectionStates.generation),
+      asc(corpusIndexProjectionStates.entityId),
+    );
+  const epochs = await db
+    .select({
+      id: caseLawDecisions.id,
+      epoch: caseLawDecisions.projectionEpoch,
+    })
+    .from(caseLawDecisions)
+    .orderBy(asc(caseLawDecisions.id));
+
+  expect(await setModeOk(WHOLE, "USA", "erase-only")).toEqual({
+    before: "upsert",
+    after: "erase-only",
+    changed: true,
+  });
+  // The same mode again writes nothing.
+  expect(await setModeOk(WHOLE, "USA", "erase-only")).toEqual({
+    before: "erase-only",
+    after: "erase-only",
+    changed: false,
+  });
+
+  expect(
+    await db
+      .select()
+      .from(corpusIndexProjectionStates)
+      .orderBy(
+        asc(corpusIndexProjectionStates.generation),
+        asc(corpusIndexProjectionStates.entityId),
+      ),
+  ).toEqual(states);
+  expect(
+    await db
+      .select({
+        id: caseLawDecisions.id,
+        epoch: caseLawDecisions.projectionEpoch,
+      })
+      .from(caseLawDecisions)
+      .orderBy(asc(caseLawDecisions.id)),
+  ).toEqual(epochs);
+  expect(
+    await db
+      .select({
+        mode: corpusIndexGenerationRouteModes.mode,
+        actor: corpusIndexGenerationRouteModes.actor,
+      })
+      .from(corpusIndexGenerationRouteModes),
+  ).toEqual([{ mode: "erase-only", actor: "operator:test" }]);
+  expect(
+    await db
+      .select({ counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(eq(systemAuditRuns.actor, "system:corpus-index-route-mode")),
+  ).toEqual([{ counts: { eraseOnly: 1, upsert: 0 } }]);
+
+  const refusals = await Promise.all(
+    (
+      [
+        [PARTIAL, "CZE"],
+        ["case_law_v12", "USA"],
+        ["case_law_v9", "CZE"],
+        [WHOLE, "XYZ"],
+      ] as const
+    ).map(async ([generation, jurisdiction]) => {
+      const set = await setMode(generation, jurisdiction, "erase-only");
+      return set.isErr() &&
+        set.error._tag === "CorpusIndexRouteModeRefusedError"
+        ? set.error.reason
+        : "set";
+    }),
+  );
+  expect(refusals).toEqual([
+    "uncovered_jurisdiction",
+    "retired",
+    "not_registered",
+    "undeclared_jurisdiction",
+  ]);
+  expect(await db.select().from(corpusIndexGenerationRouteModes)).toHaveLength(
+    1,
+  );
+});
+
+test("a route set back to upsert reads unseeded until a pass that began after it completes", async () => {
+  await register(WHOLE, "building");
+  // Decisions that predate the generation, which the walk exists to find.
+  await inTx(async (tx) => {
+    await tx.execute(
+      sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
+    );
+    await insertDecision(tx, 1, "USA");
+    await insertDecision(tx, 2, "CZE");
+  });
+  const target = { family: "case_law", generation: WHOLE } as const;
+  const walk = async () => {
+    for (let page = 0; page < 10; page += 1) {
+      // db-await-in-loop: each page is its own transaction, in order.
+      const advanced = await inTx(
+        async (tx) =>
+          await advanceCorpusIndexGenerationSeedingTx(tx, target, {
+            limit: 10,
+          }),
+      );
+      if (advanced.type === "completed" || advanced.type === "complete") {
+        return;
+      }
+    }
+    panic("the walk did not complete");
+  };
+  const usaRoute = async () =>
+    (
+      await inTx(async (tx) => await readCorpusIndexRouteSeedingsTx(tx, target))
+    )?.routes.find(({ indexId }) => indexId === "case_law_v11_usa");
+
+  await walk();
+  expect((await usaRoute())?.state).toBe("seeded");
+
+  await setModeOk(WHOLE, "USA", "erase-only");
+  // An erase-only jurisdiction is not routed: nothing expects it seeded.
+  expect(await usaRoute()).toBeUndefined();
+
+  await setModeOk(WHOLE, "USA", "upsert");
+  expect(await usaRoute()).toMatchObject({
+    state: "unseeded",
+    reason: "jurisdiction_added",
+  });
+
+  await walk();
+  expect((await usaRoute())?.state).toBe("seeded");
+});
+
+test("a content change keeps the copy an erase-only generation holds, and the stale-held count reads it", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  await writeDecision(1, "USA");
+  await setModeOk(WHOLE, "USA", "erase-only");
+  const held = await stateOf(WHOLE, 1);
+  const before = await stateOf(PARTIAL, 1);
+  // A derived upsert, not a quarantine seed.
+  expect(held?.fingerprint).not.toBe("0".repeat(64));
+  const staleHeld = async () =>
+    await inTx(
+      async (tx) =>
+        await readCorpusIndexStaleHeldCopiesTx(tx, {
+          generation: WHOLE,
+          jurisdiction: "USA",
+        }),
+    );
+  expect(await staleHeld()).toEqual({ count: 0, bound: "exact" });
+
+  // A canonical content change, as its writer advances it.
+  await inTx(async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ contentHash: "c".repeat(64) })
+      .where(eq(caseLawDecisions.id, decisionId(1)));
+    await advanceCorpusProjectionDesiredStateTx(tx, {
+      family: "case_law",
+      entityId: decisionId(1),
+    });
+  });
+
+  // Not erased early, and not refreshed: the earlier copy stays served.
+  expect(await stateOf(WHOLE, 1)).toEqual(held);
+  const after =
+    (await stateOf(PARTIAL, 1)) ?? panic("expected the partial state");
+  expect(after.action).toBe("upsert");
+  expect(after.epoch).toBeGreaterThan(before?.epoch ?? 0n);
+  expect(await staleHeld()).toEqual({ count: 1, bound: "exact" });
+});
+
+test("a bulk load is refused while a whole generation upserts its jurisdiction", async () => {
+  await register(WHOLE, "serving");
+  await register(PARTIAL, "building");
+  const admit = async () =>
+    await inTx(async (tx) => {
+      await refuseWholeCorpusGenerationUpsertsTx(tx, "case_law", "USA");
+      return await readCorpusIndexUpsertingGenerationsTx(tx, "case_law", "USA");
+    }).then(
+      (upserting) => upserting,
+      (error: unknown) => error,
+    );
+
+  const refused = await admit();
+  expect(refused).toBeInstanceOf(CorpusIndexWholeGenerationUpsertsError);
+  expect(refused).toMatchObject({ generations: [WHOLE] });
+
+  await setModeOk(WHOLE, "USA", "erase-only");
+  expect(await admit()).toEqual([{ generation: PARTIAL, whole: false }]);
+
+  await setModeOk(WHOLE, "USA", "upsert");
+  expect(await admit()).toBeInstanceOf(CorpusIndexWholeGenerationUpsertsError);
+
+  // Another jurisdiction is not this route's concern.
+  expect(
+    await inTx(
+      async (tx) =>
+        await readCorpusIndexUpsertingGenerationsTx(tx, "case_law", "CZE"),
+    ),
+  ).toEqual([{ generation: WHOLE, whole: true }]);
+});
