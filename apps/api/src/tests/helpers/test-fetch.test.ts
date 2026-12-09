@@ -183,7 +183,7 @@ test("fetch interception restores the property descriptor after success and reje
 test("a refusal fault answers its requests without reaching the service", async () => {
   const reached: string[] = [];
   const service = installTestFetch(
-    asFetchMock(async (input) => {
+    asFetchMock(async (input: Parameters<typeof fetch>[0]) => {
       reached.push(String(input));
       return new Response("served");
     }),
