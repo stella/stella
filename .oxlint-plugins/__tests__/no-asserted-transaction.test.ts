@@ -24,8 +24,12 @@ test("rejects a database or double asserted into a transaction type", async () =
       "const qualified = db as unknown as root.Transaction;",
       "const viaAlias = db as unknown as Indirect;",
       "const wrapped = db as unknown as Promise<Transaction>;",
+      // An import type, and the other write transaction types.
+      'const viaImport = db as unknown as import("@/api/db/root").Transaction;',
+      "const removal = db as unknown as CaseLawRemovalTransaction;",
+      "const driver = db as unknown as PgTransaction<never, never, never>;",
     ]),
-  ).toEqual([6, 7, 8, 9, 10, 11, 12]);
+  ).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 });
 
 test("accepts other assertions, satisfies, and the shared helpers", async () => {
@@ -39,6 +43,8 @@ test("accepts other assertions, satisfies, and the shared helpers", async () => 
       "const reader = roleTx as unknown as CaseLawPublicReadTransaction;",
       "const shape = { tx } satisfies { tx: Transaction };",
       "const run = async (tx: Transaction) => await tx.execute(query);",
+      // A name that only ends like one is not a transaction type.
+      "const unrelated = row as unknown as BankTransaction;",
     ]),
   ).toEqual([]);
 });

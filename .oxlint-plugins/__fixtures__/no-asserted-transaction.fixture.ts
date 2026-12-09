@@ -35,6 +35,7 @@ export const typed = testTransaction(driverTransaction);
 // expect-clean: no-asserted-transaction/no-asserted-transaction
 export const double = transactionDouble({ execute: async () => [] });
 
-// Allowed: an assertion to a type that is not a write transaction.
+// Allowed: an assertion to a read pick, which tests assert role
+// transactions into; the rule names write transaction types only.
 // expect-clean: no-asserted-transaction/no-asserted-transaction
 export const reader = db as unknown as CaseLawPublicReadTransaction;

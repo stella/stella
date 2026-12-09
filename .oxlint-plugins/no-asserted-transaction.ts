@@ -9,7 +9,8 @@ import {
   isIdentifier,
 } from "./utils.ts";
 
-// Forbid a test from asserting a value into a database transaction type.
+// Forbid a test from asserting a value into a database write transaction
+// type.
 //
 // `db as unknown as Transaction` type-checks whatever `db` is, and code that
 // takes a transaction then runs on a handle that holds none: a SAVEPOINT
@@ -17,13 +18,22 @@ import {
 // locks end with the statement, and a failed write is not rolled back with
 // the rest. The test passes, or fails, on a shape production never runs.
 //
-// Flagged: an `as` or angle-bracket assertion, in a test, whose target type
-// names a transaction type (`Transaction`, `CitationGraphTransaction`,
-// `ExclusiveCitationGraphTransaction`, `DecisionResolutionWriteTransaction`)
-// anywhere in it: directly, through `as unknown as`, inside a union,
-// intersection or type argument, through an aliased import, and through a
-// local type alias that names one. Fail-closed: any reference to those names
-// counts, whatever module it was imported from.
+// Caught: an `as` or angle-bracket assertion, in a test, whose target type
+// names one of `TRANSACTION_TYPES` anywhere in it: directly, through
+// `as unknown as`, inside a union, intersection or type argument, through a
+// namespace (`root.Transaction`), an `import("...").Transaction` type, an
+// aliased import, or a local type alias that names one. The names count
+// whatever module they come from.
+//
+// Not caught, for lack of type information or because existing tests use
+// the shape on real transactions:
+// - `asTestRaw<Transaction>(value)`, which asserts as `as` does;
+// - the read-transaction picks (`CaseLawPublicReadTransaction`,
+//   `LegislationReadTransaction`, ...), which tests assert role
+//   transactions into;
+// - a type reached through inference (`Parameters<typeof f>[0]`), a type
+//   alias imported from another module, and an interface extending a
+//   transaction type.
 //
 // Accepted: assertions to any other type, and `satisfies`, which asserts
 // nothing.
@@ -35,11 +45,16 @@ import {
 
 const RULE_NAME = "no-asserted-transaction";
 
+/** The write transaction types, by declared name. */
 const TRANSACTION_TYPES: ReadonlySet<string> = new Set([
   "Transaction",
+  "TransactionOf",
+  "PgTransaction",
+  "TestDatabaseTransaction",
   "CitationGraphTransaction",
   "ExclusiveCitationGraphTransaction",
   "DecisionResolutionWriteTransaction",
+  "CaseLawRemovalTransaction",
 ]);
 
 type FileTypes = {
@@ -49,16 +64,46 @@ type FileTypes = {
   aliases: Map<string, unknown>;
 };
 
-const referencedName = (node: AstNode): string | null => {
+/** The last segment of `A`, `ns.A`, or `ns.inner.A`. */
+const lastSegment = (name: unknown): string | null => {
+  let current = name;
+  while (isAstNode(current) && current.type === "TSQualifiedName") {
+    current = current.right;
+  }
+  return isIdentifier(current) ? current.name : null;
+};
+
+/** Whether `node` names a transaction type itself, or the alias to follow. */
+const referenceOf = (
+  node: AstNode,
+  file: FileTypes,
+): { transaction: boolean; alias: string | null } => {
+  if (node.type === "TSImportType") {
+    const declared = lastSegment(node.qualifier);
+    return {
+      transaction: declared !== null && TRANSACTION_TYPES.has(declared),
+      alias: null,
+    };
+  }
   if (node.type !== "TSTypeReference") {
-    return null;
+    return { transaction: false, alias: null };
   }
-  let name: unknown = node.typeName;
-  // `db.Transaction` through a namespace import names its last segment.
-  while (isAstNode(name) && name.type === "TSQualifiedName") {
-    name = name.right;
+  // A qualified name reads a namespace: its last segment is the declared
+  // name, and no import or local alias applies to it.
+  if (isAstNode(node.typeName) && node.typeName.type === "TSQualifiedName") {
+    const declared = lastSegment(node.typeName);
+    return {
+      transaction: declared !== null && TRANSACTION_TYPES.has(declared),
+      alias: null,
+    };
   }
-  return isIdentifier(name) ? name.name : null;
+  const local = lastSegment(node.typeName);
+  return local === null
+    ? { transaction: false, alias: null }
+    : {
+        transaction: TRANSACTION_TYPES.has(file.imports.get(local) ?? local),
+        alias: local,
+      };
 };
 
 const namesTransaction = (
@@ -67,19 +112,16 @@ const namesTransaction = (
   seen: Set<string>,
 ): boolean =>
   everyNode(type).some((node) => {
-    const local = referencedName(node);
-    if (local === null) {
-      return false;
-    }
-    if (TRANSACTION_TYPES.has(file.imports.get(local) ?? local)) {
+    const { transaction, alias } = referenceOf(node, file);
+    if (transaction) {
       return true;
     }
-    const alias = file.aliases.get(local);
-    if (alias === undefined || seen.has(local)) {
+    const aliased = alias === null ? undefined : file.aliases.get(alias);
+    if (alias === null || aliased === undefined || seen.has(alias)) {
       return false;
     }
-    seen.add(local);
-    return namesTransaction(alias, file, seen);
+    seen.add(alias);
+    return namesTransaction(aliased, file, seen);
   });
 
 const fileTypesOf = (program: unknown): FileTypes => {
