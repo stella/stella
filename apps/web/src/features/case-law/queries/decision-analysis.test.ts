@@ -1,10 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, describe, expect } from "bun:test";
+import { afterEach, describe, expect, setSystemTime } from "bun:test";
 
 import type { DecisionAnalysis } from "@stll/legal-ast/analysis";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
-import { decisionAnalysisOptions } from "@/features/case-law/queries/decision-analysis";
+import {
+  decisionAnalysisOptions,
+  DONE_ANALYSIS_FRESH_MS,
+} from "@/features/case-law/queries/decision-analysis";
 import {
   decisionOptions,
   publicDecisionReadFilter,
@@ -41,6 +44,7 @@ const GENERATING_WITH_SECTION = {
 } as const;
 
 afterEach(() => {
+  setSystemTime();
   globalThis.fetch = previousFetch;
 });
 
@@ -180,5 +184,25 @@ describe("decision analysis query", () => {
     await queryClient.query(options);
 
     expect(reads.analysisReads()).toBe(3);
+  });
+
+  test("a finished analysis is asked again once its freshness ends", async () => {
+    const reads = mockReads({
+      analysisAnswers: [DONE, DONE],
+      decisionVersions: [VERSION_1],
+    });
+    const queryClient = newQueryClient();
+    const options = await analysisOfReadDecision(queryClient);
+    const readAt = new Date("2026-03-02T10:00:00Z").getTime();
+    setSystemTime(readAt);
+    await queryClient.query(options);
+
+    setSystemTime(readAt + DONE_ANALYSIS_FRESH_MS - 1);
+    await queryClient.query(options);
+    expect(reads.analysisReads()).toBe(1);
+
+    setSystemTime(readAt + DONE_ANALYSIS_FRESH_MS);
+    await queryClient.query(options);
+    expect(reads.analysisReads()).toBe(2);
   });
 });

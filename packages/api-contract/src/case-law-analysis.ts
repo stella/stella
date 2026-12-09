@@ -35,6 +35,8 @@ export const CASE_LAW_ANALYSIS_UNAVAILABLE_CODES = [
   "language_unsupported",
   "analysis_disabled",
   "source_restricted",
+  /** The publisher withdrew the decision's text; only its identity is served. */
+  "text_withdrawn",
 ] as const;
 
 export type CaseLawAnalysisUnavailableCode =

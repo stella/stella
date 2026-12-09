@@ -2,7 +2,6 @@ import {
   and,
   eq,
   inArray,
-  isNull,
   lt,
   or,
   type SQL,
@@ -35,6 +34,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
 
@@ -201,6 +201,25 @@ type AdvanceSharedTextRuleMetadataOptions = {
   target?: SharedTextRuleVersionVector;
 };
 
+/**
+ * The rows a metadata-only step may stamp: settled, at an older rule epoch
+ * with nothing for the rule to change, and with their text shown. A redacted
+ * or withdrawn row is closed to every replay step, this one included: it
+ * keeps the rule versions it has, and is neither scheduled nor counted as
+ * work. The step's selection and its write both read this one condition.
+ */
+export const sharedRuleMetadataAdmissible = (
+  target: SharedTextRuleVersionVector,
+) =>
+  and(
+    decisionTextShownSql(caseLawDecisions),
+    eq(
+      caseLawDecisions.corpusMirrorStatus,
+      CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+    ),
+    olderSharedTextRule("metadata-only", target),
+  );
+
 /** Recheck the no-replay proof after the caller locks the chosen decision. */
 export const advanceStoredSharedTextRuleMetadata = async (
   tx: Transaction,
@@ -225,12 +244,7 @@ export const advanceStoredSharedTextRuleMetadata = async (
         proof.setWhere,
         eq(caseLawDecisions.id, decisionId),
         eq(caseLawDecisions.sourceId, sourceId),
-        isNull(caseLawDecisions.redactedAt),
-        eq(
-          caseLawDecisions.corpusMirrorStatus,
-          CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-        ),
-        olderSharedTextRule("metadata-only", target),
+        sharedRuleMetadataAdmissible(target),
       ),
     )
     .returning({
@@ -273,7 +287,8 @@ export const buildSharedTextRuleBacklogQuery = (
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
-        isNull(caseLawDecisions.redactedAt),
+        // Closed rows are no rule's work (`sharedRuleMetadataAdmissible`).
+        decisionTextShownSql(caseLawDecisions),
         lt(
           storedDecisionSharedTextRuleEpoch(
             caseLawDecisions.sharedTextRuleEpoch,

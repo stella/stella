@@ -460,3 +460,20 @@ export const publisherKeywordsMetadataSql = (
   );
   return sql<string[] | null>`coalesce(${sql.join(arms, sql`, `)})`;
 };
+
+/**
+ * Every accessor that reads publisher text out of a decision's `metadata`:
+ * the one list the text census (`decision-text-surfaces.test.ts`) matches,
+ * so a module reaching such text through any of them is registered and
+ * fenced. A test holds it equal to this module's function exports, so a new
+ * accessor fails until it is listed here.
+ */
+export const PUBLISHER_METADATA_TEXT_ACCESSORS = [
+  "publisherHeadnoteOf",
+  "publisherKeywordsOf",
+  "publisherKeywordItemsOf",
+  "publisherSummaryOf",
+  "publisherSummaryMetadataSql",
+  "publisherHeadnoteMetadataSql",
+  "publisherKeywordsMetadataSql",
+] as const;
