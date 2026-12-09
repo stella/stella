@@ -140,8 +140,10 @@ export const openBulkShard = (identity: ShardIdentity) => {
     temporary: string,
     final: string,
   ): Promise<BulkShardManifest> => {
-    const jsonl = (lines: readonly string[]) =>
-      zstdCompressAsync(lines.length === 0 ? "" : `${lines.join("\n")}\n`);
+    const jsonl = async (lines: readonly string[]) =>
+      await zstdCompressAsync(
+        lines.length === 0 ? "" : `${lines.join("\n")}\n`,
+      );
     const files = {
       [BULK_SHARD_FILES.DECISIONS]: await jsonl(decisions),
       [BULK_SHARD_FILES.QUARANTINE]: await jsonl(quarantined),

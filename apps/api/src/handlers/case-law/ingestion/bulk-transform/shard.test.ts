@@ -19,12 +19,13 @@ import {
   readBulkShard,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
 import { openBulkShard } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
-import type { SafeId } from "@/api/lib/branded-types";
+import { toSafeId } from "@/api/lib/branded-types";
 import { zstdDecompressToString } from "@/api/lib/compression";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 
-const SOURCE_ID =
-  "0190c6a4-0000-7000-8000-000000000001" as SafeId<"caseLawSource">;
+const SOURCE_ID = toSafeId<"caseLawSource">(
+  "0190c6a4-0000-7000-8000-000000000001",
+);
 const SHARD_ID = "recorded-00000";
 
 /** What a read that must fail threw; a read that succeeded fails the test. */
@@ -63,7 +64,8 @@ const writeRecordedShard = async () => {
     );
   }
   await shard.write(root);
-  const source = (name: string) => readFile(path.join(root, SHARD_ID, name));
+  const source = async (name: string) =>
+    await readFile(path.join(root, SHARD_ID, name));
   return { root, records, source };
 };
 
@@ -157,8 +159,8 @@ test("an empty raw envelope travels and decodes as the empty bytes it is", async
     },
   });
   await shard.write(root);
-  const { quarantined, members } = await readBulkShard((name) =>
-    readFile(path.join(root, SHARD_ID, name)),
+  const { quarantined, members } = await readBulkShard(
+    async (name) => await readFile(path.join(root, SHARD_ID, name)),
   );
   const raw = quarantined[0]?.raw ?? expect.unreachable();
   expect((await bulkRawMemberBytes(members, raw.member)).byteLength).toBe(0);
@@ -169,9 +171,10 @@ test("a decision naming an id its row does not store is refused", async () => {
     sourceId: SOURCE_ID,
     record: recordedClusters()[0] ?? expect.unreachable(),
   });
-  if (planned.type !== "admitted") {
-    return expect.unreachable("the recorded cluster is admitted");
-  }
+  const admitted =
+    planned.type === "admitted"
+      ? planned
+      : expect.unreachable("the recorded cluster is admitted");
   const shard = openBulkShard({
     runId: "test",
     shardId: SHARD_ID,
@@ -182,10 +185,10 @@ test("a decision naming an id its row does not store is refused", async () => {
     input: { kind: "recorded-clusters" },
   });
   const mismatched = {
-    ...planned,
+    ...admitted,
     record: {
-      ...planned.record,
-      sourceDocumentId: `${planned.record.row.sourceDocumentId}0`,
+      ...admitted.record,
+      sourceDocumentId: `${admitted.record.row.sourceDocumentId}0`,
     },
   };
   expect(String(await refusal(shard.add(mismatched)))).toContain(

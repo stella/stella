@@ -5,18 +5,10 @@ import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-ident
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 
 import type { NewDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
-import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
+import { publisherIdentifiedFallbackColumnsSchema } from "@/api/lib/case-law/fallback-decision-identity";
 import { persistedCorpusAstSchema } from "@/api/lib/legal-search/corpus-ast";
 import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
 
-/**
- * A decision a bulk source names by the publisher's id holds no fallback
- * identity; its columns are the ones the fallback owner writes for it.
- */
-const PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS = decisionFallbackState({
-  storage: { type: "document", sourceDocumentId: "" },
-  persistedSourceDocumentId: undefined,
-}).columns;
 /**
  * The new-row columns of a decision named by the publisher's id: neither a
  * fallback decision key nor a cohort key, which is what tells the fallback
@@ -26,18 +18,6 @@ type PublisherIdentifiedRowColumns = Extract<
   NewDecisionRowColumns,
   { fallbackIdentityKey: null; fallbackCohortKey: null }
 > & { sourceDocumentId: string };
-// SAFETY: built from the keys of PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS, one
-// null schema per key; Object.fromEntries cannot carry the key set in its type.
-const FALLBACK_COLUMNS = Object.fromEntries(
-  Object.keys(PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS).map((column) => [
-    column,
-    v.null(),
-  ]),
-) as {
-  [
-    Column in keyof typeof PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS
-  ]: v.NullSchema<undefined>;
-};
 
 /**
  * The bulk transform's output, read by the bulk loader.
@@ -144,7 +124,8 @@ const ROW_COLUMNS = v.strictObject({
   nssRegistryAnnotation: v.nullable(v.string()),
   /** The publisher's id: a bulk decision is named by nothing else. */
   sourceDocumentId: v.pipe(v.string(), v.minLength(1)),
-  ...FALLBACK_COLUMNS,
+  // A decision named by the publisher's id holds no fallback identity.
+  ...publisherIdentifiedFallbackColumnsSchema,
   sheetNumber: v.optional(PLAIN_TEXT),
   ecli: v.optional(PLAIN_TEXT),
   court: PLAIN_TEXT,

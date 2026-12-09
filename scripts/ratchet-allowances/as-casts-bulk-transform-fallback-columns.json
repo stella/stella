@@ -1,5 +1,0 @@
-{
-  "metric": "as-casts",
-  "delta": 1,
-  "reason": "The bulk transform's row schema derives its fallback-identity columns from the fallback owner's own column set, so the schema cannot drift from it; Object.fromEntries drops the key types that the strict schema needs, and the cast restores them. The derived keys are checked against the row type by the schema's satisfies clause."
-}
