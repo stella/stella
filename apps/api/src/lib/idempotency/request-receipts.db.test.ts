@@ -105,8 +105,7 @@ test("state-specific retention drains bounded mixed expiry batches and leaves th
       db: asTestRaw<SchedulerDb>(testDb),
       now,
       signal: new AbortController().signal,
-      deadline: 100,
-      elapsedMs: () => 0,
+      deadline: Number.POSITIVE_INFINITY,
     });
   const captured = await Result.tryPromise({
     try: async () =>
@@ -117,8 +116,7 @@ test("state-specific retention drains bounded mixed expiry batches and leaves th
           ),
           now,
           signal: new AbortController().signal,
-          deadline: 100,
-          elapsedMs: () => 0,
+          deadline: Number.POSITIVE_INFINITY,
         });
         expect(deleted).toEqual({
           deleted: REQUEST_RECEIPT_RETENTION_BATCH_SIZE,
