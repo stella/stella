@@ -25,18 +25,23 @@ RUN mkdir -p /json && \
 # Prune the monorepo for the API image entrypoints.
 FROM base AS pruner
 COPY package.json .
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun scripts/ci-install.ts /tmp/pruner-install.log -g "turbo@$(bun -p 'require("./package.json").devDependencies.turbo')"
+# Each install keeps its download cache inside its own step and drops it
+# there, so no layer carries it. Railway rejects cache mounts without a
+# service-specific id, which a template cannot know.
+RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache \
+    bun scripts/ci-install.ts /tmp/pruner-install.log -g "turbo@$(bun -p 'require("./package.json").devDependencies.turbo')" && \
+    rm -rf /tmp/bun-install-cache
 COPY . .
 RUN turbo prune @stll/api @stll/collab @stll/legal-atlas-runner --docker
 
 # Install dependencies using only package manifests (cached layer)
 FROM base AS deps
 COPY --from=install-inputs /json/ .
-# The cache mount is detached after this layer, so packages must be
+# The download cache is dropped after this step, so packages must be
 # materialized under /app instead of linked into the global virtual store.
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    BUN_INSTALL_GLOBAL_STORE=0 bun scripts/ci-install.ts /tmp/deps-install.log --filter @stll/api --filter @stll/collab --filter @stll/legal-atlas-runner --frozen-lockfile --ignore-scripts --network-concurrency=8
+RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache \
+    BUN_INSTALL_GLOBAL_STORE=0 bun scripts/ci-install.ts /tmp/deps-install.log --filter @stll/api --filter @stll/collab --filter @stll/legal-atlas-runner --frozen-lockfile --ignore-scripts --network-concurrency=8 && \
+    rm -rf /tmp/bun-install-cache
 
 # Copy source code and compile the API to a Bun binary.
 #
