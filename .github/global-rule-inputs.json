@@ -377,6 +377,10 @@
       "reason": "Runs under package_checks_required in ci-checks-policy (Published package API reports); every change outside documentation selects that scope."
     },
     {
+      "path": "scripts/source-fingerprint-baseline.test.ts",
+      "reason": "Runs under package_checks_required in ci-checks-generated (source-fingerprint-guard); every change outside documentation selects that scope."
+    },
+    {
       "path": "scripts/source-fingerprint-baseline.ts",
       "reason": "Runs under package_checks_required in ci-checks-generated (source-fingerprint-guard); every change outside documentation selects that scope."
     }
