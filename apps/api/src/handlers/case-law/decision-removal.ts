@@ -1,0 +1,561 @@
+/**
+ * The one way a case-law decision row is removed.
+ *
+ * Stella never removes a decision it serves: a publisher's takedown redacts
+ * the row and keeps it as a tombstone, and a republished duplicate is retired
+ * behind an alias. Removal is for a row that should never have existed, such
+ * as an import that is rolled back. The publisher may list that record again,
+ * and a fresh import must then be able to write it. A redacted row would answer
+ * that import as taken down, so the row itself has to go.
+ *
+ * The caller runs the public erasure (`redactCaseLawDecision`) first, so the
+ * row arrives redacted, with its search documents, corpus objects and
+ * projection desired state already erased. This removal then, in the caller's
+ * transaction, takes the locks in the erasure's and ingestion's order
+ * (republication, the identities ingestion can resolve to the row, the row)
+ * and refuses if those identities moved meanwhile. Under them it:
+ *
+ * 1. refuses a row that is not erased, whose erasure left work behind
+ *    (stored object pointers, recovery items, owned withdrawal holds, pack
+ *    pointers, an active upload), that is part of an alias, or that holds
+ *    content another publisher record supplies (supplements, hosted
+ *    attachments);
+ * 2. refuses while any registered projection generation still has the
+ *    decision's erasure pending (`corpusProjectionRemovalIsPendingTx`). The
+ *    projection worker can settle an erasure only while it is still desired,
+ *    and an index document whose row is gone could still be served;
+ * 3. removes the derived rows (`removeCaseLawDerivedRowsTx`) and the
+ *    publisher identities that name the decision. Those carry no foreign key.
+ *    Left behind, a fallback identity pointing at a missing row and a later
+ *    import's row for the same key make identity resolution refuse that key
+ *    for good;
+ * 4. deletes the row. Foreign keys cascade to the remaining dependants, and
+ *    `CASE_LAW_DECISION_ROW_REMOVAL` records what happens to each reference
+ *    that has no foreign key.
+ *
+ * Tenant rows that name the decision (matter links cascade through their
+ * foreign key; chat subjects and reader or research answers keep the id) are
+ * outside the corpus census, as they are for erasure. A refusal writes
+ * nothing.
+ */
+
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
+
+import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCorpusPackRefs,
+  caseLawCorpusUploadIntents,
+  caseLawDecisionAliases,
+  caseLawDecisionFallbackIdentities,
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
+  caseLawHeldDecisionAttachments,
+  caseLawRemovalReconciliationItems,
+  caseLawWithdrawalHolds,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { lockSourceIdentitiesTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawFallbackIdentities,
+  lockCaseLawRepublication,
+} from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
+import { WITHDRAWAL_HOLD_OWNERS } from "@/api/lib/legal-search/withdrawal-hold-state";
+
+export const CASE_LAW_DECISION_REMOVAL_REFUSALS = [
+  "not-found",
+  "identities-changed",
+  "not-erased",
+  "erasure-unsettled",
+  "aliased",
+  "holds-publisher-content",
+  "removal-pending",
+] as const;
+
+export type CaseLawDecisionRemovalRefusal =
+  (typeof CASE_LAW_DECISION_REMOVAL_REFUSALS)[number];
+
+export type CaseLawDecisionRemoval =
+  | { type: "removed" }
+  | { type: "refused"; reason: CaseLawDecisionRemovalRefusal };
+
+type RowRemovalDisposition =
+  | "removed"
+  | "refused-while-present"
+  | "settled-first"
+  | "cleared-by-erasure"
+  | "kept";
+
+type RowRemovalEntry = {
+  table: string;
+  type: RowRemovalDisposition;
+  reason: string;
+};
+
+/**
+ * What removing the row does to each table that names a decision without a
+ * foreign key, and to each store the erasure keeps as a tombstone. Foreign-key
+ * dependants follow their `ON DELETE` action. `decision-removal.test.ts` fails
+ * when such a table has no row here, so a new reference cannot be left behind
+ * silently.
+ */
+export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
+  {
+    table: "case_law_decisions",
+    type: "removed",
+    reason: "The row itself, deleted last.",
+  },
+  {
+    table: "case_law_decision_source_identities",
+    type: "removed",
+    reason:
+      "Deleted here, so a later import of the publisher id inserts a fresh row instead of resolving to the missing one.",
+  },
+  {
+    table: "case_law_decision_fallback_identities",
+    type: "removed",
+    reason:
+      "Deleted here: a fallback key left pointing at a missing row would conflict with a later import's row for the same key.",
+  },
+  {
+    table: "case_law_decision_aliases",
+    type: "refused-while-present",
+    reason:
+      "An alias keeps the id resolvable, so a retired or canonical decision is retired, never removed.",
+  },
+  {
+    table: "case_law_decision_alias_moved_identities",
+    type: "refused-while-present",
+    reason: "Written only together with an alias, which refuses the removal.",
+  },
+  {
+    table: "case_law_held_decision_attachments",
+    type: "refused-while-present",
+    reason:
+      "Another publisher record supplies the attachment the decision hosts.",
+  },
+  {
+    table: "case_law_removal_reconciliation_items",
+    type: "refused-while-present",
+    reason: "The erasure still has recovery work; it settles first.",
+  },
+  {
+    table: "case_law_withdrawal_holds",
+    type: "refused-while-present",
+    reason:
+      "Holds the decision owns outlive its redaction until each judgment it withheld is rebuilt. Holds on the decision itself cascade.",
+  },
+  {
+    table: "case_law_corpus_pack_refs",
+    type: "refused-while-present",
+    reason:
+      "The erasure's pointer cleanup drops them; one left means its corpus work is unfinished.",
+  },
+  {
+    table: "case_law_corpus_upload_intents",
+    type: "refused-while-present",
+    reason:
+      "An active upload means the erasure's corpus work is unfinished. Cleanup intents name objects for their worker and never read the row.",
+  },
+  {
+    table: "corpus_index_projection_states",
+    type: "settled-first",
+    reason:
+      "Removal waits until every registered generation has settled the erasure (`corpusProjectionRemovalIsPendingTx`); the settled states stay as its record.",
+  },
+  {
+    table: "corpus_index_projection_intents",
+    type: "settled-first",
+    reason: "Removal waits until no intent for the decision is outstanding.",
+  },
+  {
+    table: "corpus_index",
+    type: "settled-first",
+    reason: "The index documents are gone once the projection erasure settled.",
+  },
+  {
+    table: "case_law_calendar_projections",
+    type: "removed",
+    reason:
+      "Keeps an unpublished entry for the redacted row; its `AFTER DELETE` trigger on `case_law_decisions` deletes it with the row.",
+  },
+  {
+    table: "case_law_population_projections",
+    type: "removed",
+    reason:
+      "Keeps an unpublished entry for the redacted row; its `AFTER DELETE` trigger on `case_law_decisions` deletes it with the row.",
+  },
+  {
+    table: "case_law_search_document_preview_passages",
+    type: "cleared-by-erasure",
+    reason: "Cascades from the search documents the erasure removed.",
+  },
+  {
+    table: "case_law_sources",
+    type: "kept",
+    reason: "The source outlives its decisions.",
+  },
+  {
+    table: "case_law_corpus_tombstones",
+    type: "kept",
+    reason: "Records the erased corpus objects; it must outlive the row.",
+  },
+  {
+    table: "corpus_objects",
+    type: "kept",
+    reason: "Erased or tombstoned by `eraseCorpusObjects` before removal.",
+  },
+  {
+    table: "case_law_raw_sweeps",
+    type: "kept",
+    reason: "The raw sweep ledger names objects, not the row.",
+  },
+  {
+    table: "case_law_isir_attachment_raw",
+    type: "kept",
+    reason:
+      "Its sweep deletes an object no live decision references; a removed host leaves none.",
+  },
+  {
+    table: "case_law_sitemap_country_generations",
+    type: "kept",
+    reason: "Invalidated by the erasure; it names no decision row.",
+  },
+  {
+    table: "case_law_analysis_failures",
+    type: "kept",
+    reason: "Diagnostics; the foreign key cascades them with the row.",
+  },
+  {
+    table: "case_law_index_jobs",
+    type: "kept",
+    reason: "The erasure's audit of index work; the foreign key cascades it.",
+  },
+  {
+    table: "case_law_provision_extractions",
+    type: "kept",
+    reason: "Lifecycle state; the foreign key cascades it.",
+  },
+  {
+    table: "case_law_sitemap_touches",
+    type: "kept",
+    reason:
+      "A change log; its fold reads the row through a left join and treats a missing row as unpublished.",
+  },
+  {
+    table: "case_law_ranking_signal_changes",
+    type: "kept",
+    reason:
+      "A change log; its drain drops a claimed decision the source read no longer finds.",
+  },
+  {
+    table: "case_law_replay_blocked",
+    type: "kept",
+    reason: "Joined to the row by id; a missing row matches nothing.",
+  },
+  {
+    table: "case_law_replay_batches",
+    type: "kept",
+    reason: "Walk bounds, not references.",
+  },
+  {
+    table: "eu_completion_receipts",
+    type: "kept",
+    reason:
+      "Its runner stops a receipt for review once the decision is missing or redacted; erasure already did the latter.",
+  },
+  ...[
+    "case_law_citation_authority_sweep",
+    "case_law_citation_resolution_census_runs",
+    "case_law_citation_resolution_progress",
+    "case_law_decision_identifier_backfills",
+    "case_law_provision_repair_cursors",
+    "case_law_provision_scope_transitions",
+    "case_law_statute_citation_count_state",
+  ].map((table): RowRemovalEntry => ({
+    table,
+    type: "kept",
+    reason: "A walk cursor, not a reference.",
+  })),
+];
+
+const refused = (
+  reason: CaseLawDecisionRemovalRefusal,
+): CaseLawDecisionRemoval => ({ type: "refused", reason });
+
+const exists = (query: SQLWrapper) => sql<boolean>`EXISTS (${query})`;
+
+/**
+ * Written as a literal, not bound: only then can PostgreSQL prove the partial
+ * index `case_law_corpus_upload_intents_active_decision_uidx` from a generic
+ * plan.
+ */
+const ACTIVE_UPLOAD_LITERAL = sql.raw(
+  `'${CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE}'`,
+);
+
+type IdentityKey = {
+  kind: "source" | "fallback";
+  sourceId: SafeId<"caseLawSource">;
+  key: string;
+};
+
+/**
+ * Every identity ingestion can resolve to the decision: its own publisher
+ * document id, its publisher identities and its fallback keys, sorted. `null`
+ * when the row is gone.
+ */
+const readIdentityKeysTx = async (
+  tx: Transaction,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<IdentityKey[] | null> => {
+  const [decision] = await tx
+    .select({
+      sourceId: caseLawDecisions.sourceId,
+      sourceDocumentId: caseLawDecisions.sourceDocumentId,
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, decisionId));
+  if (decision === undefined) {
+    return null;
+  }
+  const [sources, fallbacks] = await Promise.all([
+    tx
+      .select({
+        sourceId: caseLawDecisionSourceIdentities.sourceId,
+        key: caseLawDecisionSourceIdentities.sourceDocumentId,
+      })
+      .from(caseLawDecisionSourceIdentities)
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId)),
+    tx
+      .select({
+        sourceId: caseLawDecisionFallbackIdentities.sourceId,
+        key: caseLawDecisionFallbackIdentities.identityKey,
+      })
+      .from(caseLawDecisionFallbackIdentities)
+      .where(eq(caseLawDecisionFallbackIdentities.decisionId, decisionId)),
+  ]);
+  const keys = new Map<string, IdentityKey>();
+  for (const identity of [
+    ...(decision.sourceDocumentId === null
+      ? []
+      : [
+          {
+            kind: "source" as const,
+            sourceId: decision.sourceId,
+            key: decision.sourceDocumentId,
+          },
+        ]),
+    ...sources.map((row) => ({ kind: "source" as const, ...row })),
+    ...fallbacks.map((row) => ({ kind: "fallback" as const, ...row })),
+  ]) {
+    keys.set(JSON.stringify(identity), identity);
+  }
+  return [...keys.entries()]
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, identity]) => identity);
+};
+
+/**
+ * Lock the identities in ingestion's order (publisher identities, then
+ * fallback keys, each source's keys sorted), so an import resolving one of
+ * them either finishes before the removal reads them or starts after the
+ * row is gone.
+ */
+const lockIdentityKeysTx = async (
+  tx: Transaction,
+  identities: readonly IdentityKey[],
+): Promise<void> => {
+  for (const kind of ["source", "fallback"] as const) {
+    const bySource = Map.groupBy(
+      identities.filter((identity) => identity.kind === kind),
+      ({ sourceId }) => sourceId,
+    );
+    for (const sourceId of [...bySource.keys()].toSorted()) {
+      const keys = (bySource.get(sourceId) ?? []).map(({ key }) => key);
+      // db-await-in-loop: one bounded lock set per source, sources in sorted order
+      await (kind === "source"
+        ? lockSourceIdentitiesTx(tx, sourceId, keys.toSorted())
+        : lockCaseLawFallbackIdentities({
+            tx,
+            sourceId,
+            identityKeys: keys,
+          }));
+    }
+  }
+};
+
+/**
+ * Remove an erased decision row and the identities that name it. Runs inside
+ * the caller's transaction; a refusal leaves every row as it was.
+ */
+export const removeErasedCaseLawDecisionTx = async (
+  tx: Transaction,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<CaseLawDecisionRemoval> => {
+  // The erasure's order: republication, identities, then the row.
+  await lockCaseLawRepublication({ tx, mode: "shared" });
+  const identities = await readIdentityKeysTx(tx, decisionId);
+  if (identities === null) {
+    return refused("not-found");
+  }
+  await lockIdentityKeysTx(tx, identities);
+  await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
+  const locked = await readIdentityKeysTx(tx, decisionId);
+  if (locked === null) {
+    return refused("not-found");
+  }
+  if (JSON.stringify(locked) !== JSON.stringify(identities)) {
+    return refused("identities-changed");
+  }
+  const probe = { one: sql`1` };
+  const [state] = await tx
+    .select({
+      erased: sql<boolean>`${caseLawDecisions.redactedAt} IS NOT NULL`,
+      objectPointers: sql<boolean>`(
+        ${caseLawDecisions.textS3Key} IS NOT NULL
+        OR ${caseLawDecisions.normalizedS3Key} IS NOT NULL
+        OR ${caseLawDecisions.astS3Key} IS NOT NULL
+        OR ${caseLawDecisions.sourceRawS3Key} IS NOT NULL
+      )`,
+      identityRaw: exists(
+        tx
+          .select(probe)
+          .from(caseLawDecisionSourceIdentities)
+          .where(
+            and(
+              eq(
+                caseLawDecisionSourceIdentities.decisionId,
+                caseLawDecisions.id,
+              ),
+              isNotNull(caseLawDecisionSourceIdentities.sourceRawS3Key),
+            ),
+          ),
+      ),
+      recoveryItems: exists(
+        tx
+          .select(probe)
+          .from(caseLawRemovalReconciliationItems)
+          .where(
+            and(
+              eq(
+                caseLawRemovalReconciliationItems.sourceId,
+                caseLawDecisions.sourceId,
+              ),
+              eq(
+                caseLawRemovalReconciliationItems.decisionId,
+                caseLawDecisions.id,
+              ),
+            ),
+          ),
+      ),
+      ownedHolds: exists(
+        tx
+          .select(probe)
+          .from(caseLawWithdrawalHolds)
+          .where(
+            and(
+              inArray(caseLawWithdrawalHolds.ownerKind, WITHDRAWAL_HOLD_OWNERS),
+              eq(caseLawWithdrawalHolds.ownerDecisionId, caseLawDecisions.id),
+            ),
+          ),
+      ),
+      packRefs: exists(
+        tx
+          .select(probe)
+          .from(caseLawCorpusPackRefs)
+          .where(eq(caseLawCorpusPackRefs.decisionId, caseLawDecisions.id)),
+      ),
+      activeUpload: exists(
+        tx
+          .select(probe)
+          .from(caseLawCorpusUploadIntents)
+          .where(
+            and(
+              eq(caseLawCorpusUploadIntents.decisionId, caseLawDecisions.id),
+              sql`${caseLawCorpusUploadIntents.status} = ${ACTIVE_UPLOAD_LITERAL}`,
+            ),
+          ),
+      ),
+      retired: exists(
+        tx
+          .select(probe)
+          .from(caseLawDecisionAliases)
+          .where(
+            eq(caseLawDecisionAliases.retiredDecisionId, caseLawDecisions.id),
+          ),
+      ),
+      canonical: exists(
+        tx
+          .select(probe)
+          .from(caseLawDecisionAliases)
+          .where(
+            eq(caseLawDecisionAliases.canonicalDecisionId, caseLawDecisions.id),
+          ),
+      ),
+      supplements: exists(
+        tx
+          .select(probe)
+          .from(caseLawDecisionSupplements)
+          .where(
+            eq(caseLawDecisionSupplements.decisionId, caseLawDecisions.id),
+          ),
+      ),
+      hostedAttachments: exists(
+        tx
+          .select(probe)
+          .from(caseLawHeldDecisionAttachments)
+          .where(
+            eq(
+              caseLawHeldDecisionAttachments.hostDecisionId,
+              caseLawDecisions.id,
+            ),
+          ),
+      ),
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, decisionId));
+  if (state === undefined) {
+    return refused("not-found");
+  }
+  if (!state.erased) {
+    return refused("not-erased");
+  }
+  if (
+    state.objectPointers ||
+    state.identityRaw ||
+    state.recoveryItems ||
+    state.ownedHolds ||
+    state.packRefs ||
+    state.activeUpload
+  ) {
+    return refused("erasure-unsettled");
+  }
+  if (state.retired || state.canonical) {
+    return refused("aliased");
+  }
+  if (state.supplements || state.hostedAttachments) {
+    return refused("holds-publisher-content");
+  }
+  if (await corpusProjectionRemovalIsPendingTx(tx, [decisionId])) {
+    return refused("removal-pending");
+  }
+
+  await removeCaseLawDerivedRowsTx(tx, decisionId);
+  // audit: skip — removal of an erased public decision; its erasure is audited.
+  await tx
+    .delete(caseLawDecisionSourceIdentities)
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
+  // audit: skip — removal of an erased public decision; its erasure is audited.
+  await tx
+    .delete(caseLawDecisionFallbackIdentities)
+    .where(eq(caseLawDecisionFallbackIdentities.decisionId, decisionId));
+  // audit: skip — removal of an erased public decision; its erasure is audited.
+  await tx.delete(caseLawDecisions).where(eq(caseLawDecisions.id, decisionId));
+  return { type: "removed" };
+};

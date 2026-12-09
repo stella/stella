@@ -1,0 +1,610 @@
+import { Result } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
+
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
+
+import type { ScopedDb } from "@/api/db/safe-db";
+import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCorpusPackRefs,
+  caseLawCorpusTombstones,
+  caseLawCorpusUploadIntents,
+  caseLawDecisionAliases,
+  caseLawDecisionFallbackIdentities,
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
+  caseLawHeldDecisionAttachments,
+  caseLawIndexJobs,
+  caseLawRawSweeps,
+  caseLawRemovalReconciliationItems,
+  caseLawSources,
+  caseLawWithdrawalHolds,
+  corpusIndexGenerations,
+  corpusIndexProjectionIntents,
+  corpusIndexProjectionStates,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { removeErasedCaseLawDecisionTx } from "@/api/handlers/case-law/decision-removal";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
+import { toSafeId } from "@/api/lib/branded-types";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
+import { REMOVAL_RETRY_KIND } from "@/api/lib/legal-search/removal-reconciliation-state";
+import {
+  WITHDRAWAL_HOLD_OWNER,
+  WITHDRAWAL_HOLD_STATE,
+} from "@/api/lib/legal-search/withdrawal-hold-state";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+/**
+ * Removing an erased decision row: the removal waits for the projection
+ * erasure to settle in every generation, never removes a decision another
+ * row or alias still needs, and takes the publisher identities with the row
+ * so a later import of the same record starts from nothing.
+ */
+
+const SERVING_GENERATION = "case_law_v6";
+const BUILDING_GENERATION = "case_law_v7";
+const SOURCE_ID = toSafeId<"caseLawSource">(
+  "0198e331-e578-7000-8000-0000000003a1",
+);
+const DECISION_ID = toSafeId<"caseLawDecision">(
+  "0198e331-e578-7000-8000-0000000003a2",
+);
+const OTHER_DECISION_ID = toSafeId<"caseLawDecision">(
+  "0198e331-e578-7000-8000-0000000003a3",
+);
+const REMOVED_FALLBACK_KEY = 'case-number:v2:["decision","4 As 3/2008"]';
+const KEPT_FALLBACK_KEY = 'case-number:v2:["decision","5 As 4/2009"]';
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof drizzle>;
+let scopedDb: ScopedDb;
+let fakeS3: FakeS3;
+
+beforeAll(async () => {
+  fakeS3 = startFakeS3();
+  client = await createTestPglite();
+  db = drizzle({ client });
+  scopedDb = asTestRaw<ScopedDb>(
+    async (callback: (tx: typeof db) => Promise<unknown>) =>
+      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
+  );
+});
+
+afterAll(async () => {
+  fakeS3.stop();
+  await client.close();
+});
+
+beforeEach(async () => {
+  fakeS3.objects.clear();
+  await db.delete(caseLawRemovalReconciliationItems).where(sql`true`);
+  await db.delete(caseLawWithdrawalHolds).where(sql`true`);
+  await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+  await db.delete(caseLawDecisionSupplements).where(sql`true`);
+  await db.delete(caseLawHeldDecisionAttachments).where(sql`true`);
+  await db.delete(caseLawDecisionAliases).where(sql`true`);
+  await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
+  await db.delete(caseLawDecisionFallbackIdentities).where(sql`true`);
+  await db.delete(caseLawCorpusTombstones).where(sql`true`);
+  await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+  await db.delete(corpusIndexProjectionIntents).where(sql`true`);
+  await db.delete(corpusIndexProjectionStates).where(sql`true`);
+  await db.delete(caseLawIndexJobs).where(sql`true`);
+  await db.delete(caseLawRawSweeps).where(sql`true`);
+  await db.delete(caseLawDecisions).where(sql`true`);
+  await db.delete(caseLawSources).where(sql`true`);
+  await db.delete(corpusIndexGenerations).where(sql`true`);
+
+  await db.insert(caseLawSources).values({
+    id: SOURCE_ID,
+    adapterKey: "removal",
+    name: "Removal",
+  });
+  await db.insert(caseLawDecisions).values([
+    {
+      id: DECISION_ID,
+      sourceId: SOURCE_ID,
+      sourceDocumentId: "doc-removed",
+      caseNumber: "4 As 3/2008",
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      fulltext: "Text.",
+      contentHash: "a".repeat(64),
+    },
+    {
+      id: OTHER_DECISION_ID,
+      sourceId: SOURCE_ID,
+      sourceDocumentId: "doc-kept",
+      caseNumber: "5 As 4/2009",
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      fulltext: "Jiný text.",
+      contentHash: "b".repeat(64),
+    },
+  ]);
+  await db.insert(caseLawDecisionSourceIdentities).values([
+    {
+      sourceId: SOURCE_ID,
+      sourceDocumentId: "doc-removed",
+      decisionId: DECISION_ID,
+    },
+    {
+      sourceId: SOURCE_ID,
+      sourceDocumentId: "doc-removed-alias",
+      decisionId: DECISION_ID,
+    },
+    {
+      sourceId: SOURCE_ID,
+      sourceDocumentId: "doc-kept",
+      decisionId: OTHER_DECISION_ID,
+    },
+  ]);
+  await db.insert(caseLawDecisionFallbackIdentities).values([
+    {
+      sourceId: SOURCE_ID,
+      identityKey: REMOVED_FALLBACK_KEY,
+      decisionId: DECISION_ID,
+    },
+    {
+      sourceId: SOURCE_ID,
+      identityKey: KEPT_FALLBACK_KEY,
+      decisionId: OTHER_DECISION_ID,
+    },
+  ]);
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: SERVING_GENERATION,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(
+      CORPUS_INDEX_MANIFESTS[SERVING_GENERATION],
+    ),
+    status: "serving",
+  });
+  await db.transaction(async (tx) => {
+    for (const entityId of [DECISION_ID, OTHER_DECISION_ID]) {
+      await ensureCorpusProjectionDesiredStateTx(
+        asTestRaw(tx),
+        { family: "case_law", entityId },
+        SERVING_GENERATION,
+      );
+    }
+  });
+});
+
+const remove = async () =>
+  await db.transaction(
+    async (tx) =>
+      await removeErasedCaseLawDecisionTx(asTestRaw(tx), DECISION_ID),
+  );
+
+const erase = async () => {
+  const outcome = await redactCaseLawDecision({
+    decisionId: DECISION_ID,
+    scopedDb,
+  });
+  expect(Result.isOk(outcome)).toBe(true);
+};
+
+/**
+ * What the projection worker records once it applied the erase, in one
+ * generation or all of them.
+ */
+const settleProjectionErasure = async (generation?: string) => {
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({
+      appliedAction: "erase",
+      appliedEpoch: sql`${corpusIndexProjectionStates.desiredEpoch}`,
+      appliedRevision: null,
+      appliedFingerprint: null,
+      appliedIndexId: null,
+      appliedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.entityId, DECISION_ID),
+        generation === undefined
+          ? undefined
+          : eq(corpusIndexProjectionStates.generation, generation),
+      ),
+    );
+  await db
+    .delete(corpusIndexProjectionIntents)
+    .where(
+      and(
+        eq(corpusIndexProjectionIntents.entityId, DECISION_ID),
+        generation === undefined
+          ? undefined
+          : eq(corpusIndexProjectionIntents.generation, generation),
+      ),
+    );
+};
+
+const rowExists = async (id: typeof DECISION_ID) =>
+  (
+    await db
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+  ).length === 1;
+
+test("a decision that was never erased is refused", async () => {
+  expect(await remove()).toEqual({ type: "refused", reason: "not-erased" });
+  expect(await rowExists(DECISION_ID)).toBe(true);
+});
+
+test("removal waits until the projection erasure has settled", async () => {
+  await erase();
+  expect(await remove()).toEqual({
+    type: "refused",
+    reason: "removal-pending",
+  });
+  expect(await rowExists(DECISION_ID)).toBe(true);
+
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+  expect(await rowExists(DECISION_ID)).toBe(false);
+});
+
+test("removal takes the decision's identities and leaves every other row", async () => {
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+
+  expect(
+    await db
+      .select({
+        sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+      })
+      .from(caseLawDecisionSourceIdentities),
+  ).toEqual([{ sourceDocumentId: "doc-kept" }]);
+  expect(
+    await db
+      .select({ identityKey: caseLawDecisionFallbackIdentities.identityKey })
+      .from(caseLawDecisionFallbackIdentities),
+  ).toEqual([{ identityKey: KEPT_FALLBACK_KEY }]);
+  expect(await rowExists(OTHER_DECISION_ID)).toBe(true);
+  // The settled erasure stays as the projection's record of the removal.
+  expect(
+    await db
+      .select({ appliedAction: corpusIndexProjectionStates.appliedAction })
+      .from(corpusIndexProjectionStates)
+      .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID)),
+  ).toEqual([{ appliedAction: "erase" }]);
+});
+
+test("a decision an alias names is retired, never removed", async () => {
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: OTHER_DECISION_ID,
+    canonicalDecisionId: DECISION_ID,
+  });
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "refused", reason: "aliased" });
+  expect(await rowExists(DECISION_ID)).toBe(true);
+});
+
+test("a decision an alias retires is retired, never removed", async () => {
+  await erase();
+  await settleProjectionErasure();
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: DECISION_ID,
+    canonicalDecisionId: OTHER_DECISION_ID,
+  });
+  expect(await remove()).toEqual({ type: "refused", reason: "aliased" });
+  expect(await rowExists(DECISION_ID)).toBe(true);
+});
+
+const NOW = new Date("2026-12-09T00:00:00Z");
+
+/** Work an erasure leaves behind when it did not finish. */
+const UNSETTLED_ERASURES = {
+  "a stored payload pointer": async () => {
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: "case-law/raw/removal/doc-removed" })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+  },
+  "an identity's stored payload pointer": async () => {
+    await db
+      .update(caseLawDecisionSourceIdentities)
+      .set({ sourceRawS3Key: "case-law/raw/removal/doc-removed-alias" })
+      .where(
+        eq(
+          caseLawDecisionSourceIdentities.sourceDocumentId,
+          "doc-removed-alias",
+        ),
+      );
+  },
+  "a recovery item": async () => {
+    await db.insert(caseLawRemovalReconciliationItems).values({
+      sourceId: SOURCE_ID,
+      decisionId: DECISION_ID,
+      kind: REMOVAL_RETRY_KIND.ERASURE,
+      payload: { type: "pending" },
+      nextAttemptAt: NOW,
+      lastError: "corpus objects remain",
+      lastAttemptAt: NOW,
+    });
+  },
+  "a withdrawal hold the decision owns": async () => {
+    await db.insert(caseLawWithdrawalHolds).values({
+      decisionId: OTHER_DECISION_ID,
+      sourceId: SOURCE_ID,
+      since: NOW,
+      ownerKind: WITHDRAWAL_HOLD_OWNER.ERASURE,
+      ownerDecisionId: DECISION_ID,
+      state: WITHDRAWAL_HOLD_STATE.PENDING,
+      nextAttemptAt: NOW,
+    });
+  },
+  "a corpus pack pointer": async () => {
+    await db.insert(caseLawCorpusPackRefs).values({
+      decisionId: DECISION_ID,
+      kind: "text",
+      packKey: "case-law/packs/removal",
+      location: "case-law/packs/removal#0",
+    });
+  },
+  "an active corpus upload": async () => {
+    await db.insert(caseLawCorpusUploadIntents).values({
+      decisionId: DECISION_ID,
+      textS3Key: "case-law/text/removal",
+      normalizedS3Key: "case-law/sections/removal",
+      astS3Key: "case-law/ast/removal",
+      leaseExpiresAt: NOW,
+    });
+  },
+} satisfies Record<string, () => Promise<void>>;
+
+test.each(Object.entries(UNSETTLED_ERASURES))(
+  "a removal waits for the erasure to finish: %s",
+  async (_name, leaveBehind) => {
+    await erase();
+    await settleProjectionErasure();
+    await leaveBehind();
+    expect(await remove()).toEqual({
+      type: "refused",
+      reason: "erasure-unsettled",
+    });
+    expect(await rowExists(DECISION_ID)).toBe(true);
+  },
+);
+
+test("a hold on the decision and a cleanup upload go with the row", async () => {
+  await erase();
+  await settleProjectionErasure();
+  await db.insert(caseLawWithdrawalHolds).values({
+    decisionId: DECISION_ID,
+    sourceId: SOURCE_ID,
+    since: NOW,
+    ownerKind: WITHDRAWAL_HOLD_OWNER.ERASURE,
+    ownerDecisionId: OTHER_DECISION_ID,
+    state: WITHDRAWAL_HOLD_STATE.PENDING,
+    nextAttemptAt: NOW,
+  });
+  await db.insert(caseLawCorpusUploadIntents).values({
+    decisionId: DECISION_ID,
+    textS3Key: "case-law/text/removal",
+    normalizedS3Key: "case-law/sections/removal",
+    astS3Key: "case-law/ast/removal",
+    leaseExpiresAt: NOW,
+    status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    nextCleanupAt: NOW,
+  });
+  expect(await remove()).toEqual({ type: "removed" });
+  expect(await rowExists(DECISION_ID)).toBe(false);
+});
+
+test.each(["a supplement", "a hosted attachment"])(
+  "a decision holding %s from another record is refused",
+  async (content) => {
+    await erase();
+    await settleProjectionErasure();
+    await (content === "a supplement"
+      ? db.insert(caseLawDecisionSupplements).values({
+          sourceId: SOURCE_ID,
+          sourceDocumentId: "doc-reasons",
+          kind: DECISION_SUPPLEMENT_KIND.REASONS,
+          caseNumber: "4 As 3/2008",
+          court: "Nejvyšší správní soud",
+          language: "cs",
+          judgmentDecisionTypes: ["rozsudek"],
+          documentAst: EMPTY_AST,
+          sourceHash: "c".repeat(64),
+          metadata: {},
+          observedAt: NOW,
+          decisionId: DECISION_ID,
+          mergedSourceHash: "c".repeat(64),
+        })
+      : db.insert(caseLawHeldDecisionAttachments).values({
+          sourceId: SOURCE_ID,
+          sourceDocumentId: "doc-attachment",
+          hostDecisionId: DECISION_ID,
+          matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+          sourceUrl: "https://example.test/attachment",
+          sourceHash: "d".repeat(64),
+          sourceRawS3Key: "case-law/raw/removal/attachment",
+          sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+          observedAt: NOW,
+          observationOrder: 1n,
+        }));
+    expect(await remove()).toEqual({
+      type: "refused",
+      reason: "holds-publisher-content",
+    });
+    expect(await rowExists(DECISION_ID)).toBe(true);
+  },
+);
+
+test("removal waits for every registered generation and every intent", async () => {
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: BUILDING_GENERATION,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(
+      CORPUS_INDEX_MANIFESTS[BUILDING_GENERATION],
+    ),
+    status: "building",
+  });
+  await db.transaction(async (tx) => {
+    await ensureCorpusProjectionDesiredStateTx(
+      asTestRaw(tx),
+      { family: "case_law", entityId: DECISION_ID },
+      BUILDING_GENERATION,
+    );
+  });
+  await erase();
+  // The serving generation settled, the building one has not.
+  await settleProjectionErasure(SERVING_GENERATION);
+  expect(await remove()).toEqual({
+    type: "refused",
+    reason: "removal-pending",
+  });
+  // Every state settled, but an earlier revision is still outstanding.
+  await settleProjectionErasure(BUILDING_GENERATION);
+  await db.insert(corpusIndexProjectionIntents).values({
+    family: "case_law",
+    generation: BUILDING_GENERATION,
+    entityId: DECISION_ID,
+    epoch: 1n,
+    fingerprint: "a".repeat(64),
+    indexId: `${BUILDING_GENERATION}_cs_sk`,
+    status: "reserved",
+    leaseToken: "0198e331-e578-7000-8000-0000000003a4",
+    leaseExpiresAt: NOW,
+  });
+  expect(await remove()).toEqual({
+    type: "refused",
+    reason: "removal-pending",
+  });
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+});
+
+test("an identity bound while the removal takes its locks refuses it", async () => {
+  await erase();
+  await settleProjectionErasure();
+  const outcome = await db.transaction(async (tx) => {
+    const raw: Transaction = asTestRaw(tx);
+    // An import binds a new publisher id to the row after the removal read
+    // its identities: here, at the first lock statement after that read.
+    let read = false;
+    let bound = false;
+    const racing = new Proxy(raw, {
+      get: (target, property, receiver) => {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "select") {
+          return (...args: unknown[]): unknown => {
+            read = true;
+            const builder: unknown = Reflect.apply(value, target, args);
+            return builder;
+          };
+        }
+        if (property === "execute") {
+          return async (...args: unknown[]): Promise<unknown> => {
+            if (read && !bound) {
+              bound = true;
+              await target.insert(caseLawDecisionSourceIdentities).values({
+                sourceId: SOURCE_ID,
+                sourceDocumentId: "doc-late",
+                decisionId: DECISION_ID,
+              });
+            }
+            const result: unknown = await Reflect.apply(value, target, args);
+            return result;
+          };
+        }
+        const method: unknown = value.bind(target);
+        return method;
+      },
+    });
+    return await removeErasedCaseLawDecisionTx(racing, DECISION_ID);
+  });
+  expect(outcome).toEqual({ type: "refused", reason: "identities-changed" });
+  expect(await rowExists(DECISION_ID)).toBe(true);
+});
+
+test("removal locks republication, identities, then the row, before any delete", async () => {
+  await erase();
+  await settleProjectionErasure();
+  const dialect = new PgDialect();
+  const statements: { text: string; params: string }[] = [];
+  const outcome = await db.transaction(async (tx) => {
+    const raw: Transaction = asTestRaw(tx);
+    const recording = new Proxy(raw, {
+      get: (target, property, receiver) => {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "execute") {
+          return async (query: SQL): Promise<unknown> => {
+            const rendered = dialect.sqlToQuery(query);
+            statements.push({
+              text: rendered.sql,
+              params: JSON.stringify(rendered.params),
+            });
+            const result: unknown = await Reflect.apply(value, target, [query]);
+            return result;
+          };
+        }
+        const method: unknown = value.bind(target);
+        return method;
+      },
+    });
+    return await removeErasedCaseLawDecisionTx(recording, DECISION_ID);
+  });
+  expect(outcome).toEqual({ type: "removed" });
+  const first = (
+    matches: (statement: (typeof statements)[number]) => boolean,
+  ) => statements.findIndex(matches);
+  const republication = first(({ text }) =>
+    text.includes("pg_advisory_xact_lock_shared"),
+  );
+  const identities = ["doc-removed", "doc-removed-alias"].map((key) =>
+    first(({ params }) => params.includes(`${SOURCE_ID}:${key}`)),
+  );
+  const fallback = first(({ params }) =>
+    params.includes(
+      JSON.stringify(`${SOURCE_ID}:${REMOVED_FALLBACK_KEY}`).slice(1, -1),
+    ),
+  );
+  const row = first(
+    ({ text }) =>
+      text.includes("FROM case_law_decisions") && text.includes("FOR UPDATE"),
+  );
+  expect(republication).toBeGreaterThanOrEqual(0);
+  for (const identity of identities) {
+    expect(identity).toBeGreaterThan(republication);
+    expect(identity).toBeLessThan(fallback);
+  }
+  expect(fallback).toBeLessThan(row);
+});
+
+test("a missing decision is refused", async () => {
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+  expect(await remove()).toEqual({ type: "refused", reason: "not-found" });
+});

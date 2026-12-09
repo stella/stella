@@ -190,6 +190,9 @@ const enforcementCell = (enforcement: OwnershipEnforcement): string => {
       );
       return `write \`${columns.join("`, `")}\` in an insert, update or conflict set`;
     }
+    case "table-delete": {
+      return `delete rows of \`${enforcement.table}\``;
+    }
     case "status-set": {
       return "lifecycle updates, conflict sets and visible SQL assignments; lint errors plus measured per-file backlog and shrink-only ratchet";
     }
