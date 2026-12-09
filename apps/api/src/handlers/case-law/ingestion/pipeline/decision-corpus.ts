@@ -22,7 +22,10 @@ import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-l
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
-import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
+import {
+  fulltextBytesOf,
+  storedCorpusWrite,
+} from "@/api/lib/legal-search/corpus-storage";
 
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;
@@ -77,6 +80,9 @@ export const enqueueCorpusMirror = async ({
           CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
         ),
         isNull(caseLawDecisions.redactedAt),
+        // A withdrawal marked since this write leaves the row holding no
+        // document: its emptying settles it, never this payload.
+        isNull(caseLawDecisions.textWithdrawnAt),
         mirrorCarriesDocument
           ? undefined
           : sql`NOT ${pgPayloadCarriesDocumentFor(caseLawDecisions)}`,
@@ -113,6 +119,7 @@ export const enqueueCorpusMirror = async ({
                 mode: corpus.mode,
                 tx,
                 written: settled,
+                fulltextBytes: fulltextBytesOf(corpusPayload.text),
               });
               if (!applied) {
                 return { type: "superseded" };
@@ -151,10 +158,20 @@ export const enqueueCorpusMirror = async ({
             const winner = await scopedDb((tx) =>
               tx.query.caseLawDecisions.findFirst({
                 where: { id: { eq: decisionId } },
-                columns: { corpusMirrorStatus: true, redactedAt: true },
+                columns: {
+                  corpusMirrorStatus: true,
+                  redactedAt: true,
+                  textWithdrawnAt: true,
+                },
               }),
             );
-            if (winner?.redactedAt || !winner) {
+            // A withdrawn row holds no payload until its owner's end
+            // (`OwnWithdrawalEnd`); that end's own write settles it then.
+            if (
+              !winner ||
+              winner.redactedAt !== null ||
+              winner.textWithdrawnAt !== null
+            ) {
               return { type: "redacted-or-missing" };
             }
             if (

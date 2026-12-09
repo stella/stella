@@ -20,7 +20,18 @@ import {
   DECISION_PRIMARY_REFERENCE_TYPES,
   decisionIdentifierOmissionCountsSchema,
 } from "@stll/legal-ast/decision-identifier";
-import { DECISION_SECTION_TYPES } from "@stll/legal-ast/document-types";
+import {
+  DECISION_SECTION_TYPES,
+  emptyAstSchema,
+} from "@stll/legal-ast/document-types";
+import {
+  DOCUMENT_WINDOW_KIND,
+  type DocumentWindowKind,
+  documentWindowSchema,
+  SERVER_RENDER_DOCUMENT_WINDOW,
+  WHOLE_DOCUMENT_WINDOW,
+  windowDocumentText,
+} from "@stll/legal-ast/document-window";
 
 import type { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
@@ -176,7 +187,7 @@ const caseFileDocumentSchema = v.object({
   v.GenericSchema
 >);
 
-export const readDecisionSuccessResponseSchema = v.object({
+const readableDecisionResponseSchema = v.object({
   textIncompleteReason: v.nullable(
     v.picklist([...DECISION_TEXT_INCOMPLETE_REASONS]),
   ),
@@ -335,6 +346,13 @@ export const readDecisionSuccessResponseSchema = v.object({
   ),
 } satisfies Record<keyof ReadableDecision, v.GenericSchema>);
 
+export const readDecisionSuccessResponseSchema = v.object({
+  ...readableDecisionResponseSchema.entries,
+  // A whole read returns the complete official document; a `head` read
+  // returns its opening within a fixed budget, then the headings after it.
+  documentWindow: documentWindowSchema,
+});
+
 export const readDecisionResponseSchema =
   safePublicHandlerResponseSchemasWithStatusText(
     readDecisionSuccessResponseSchema,
@@ -407,21 +425,56 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
   return Object.fromEntries(entries);
 };
 
-export const projectDecisionReader = ({
-  identifiersOmitted = 0,
-  ...decision
-}: ReadableDecision) => {
+/**
+ * The document a read carries. `head` is what a page rendered on a server
+ * reads (see `SERVER_RENDER_DOCUMENT_WINDOW`); a document within it is
+ * returned whole.
+ */
+const decisionDocument = (
+  { documentAst, fulltext }: Pick<ReadableDecision, "documentAst" | "fulltext">,
+  window: DocumentWindowKind,
+) => {
+  if (window === DOCUMENT_WINDOW_KIND.whole) {
+    return { documentAst, fulltext, documentWindow: WHOLE_DOCUMENT_WINDOW };
+  }
+  const windowed = windowDocumentText(
+    {
+      // An absent or empty AST carries no blocks to bound.
+      documentAst:
+        documentAst !== null &&
+        !v.is(emptyAstSchema, documentAst) &&
+        documentAst.blocks.length > 0
+          ? documentAst
+          : null,
+      fulltext,
+    },
+    SERVER_RENDER_DOCUMENT_WINDOW,
+  );
+  return {
+    documentAst: windowed.documentAst ?? documentAst,
+    fulltext: windowed.fulltext,
+    documentWindow: windowed.documentWindow,
+  };
+};
+
+export const projectDecisionReader = (
+  { identifiersOmitted = 0, ...decision }: ReadableDecision,
+  window: DocumentWindowKind = DOCUMENT_WINDOW_KIND.whole,
+) => {
   const text = DECISION_READER_TEXT_BYTES;
   const identifier = (value: (typeof decision.identifiers)[number]) => ({
     ...value,
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
   });
+  const document = decisionDocument(decision, window);
   // The wire carries the AST opaque, as the schema declares: clients rebuild
   // the derivable block text with `parseDocumentAst` on arrival.
-  const documentAst: unknown = decision.documentAst;
+  const documentAst: unknown = document.documentAst;
   return {
     ...decision,
     documentAst,
+    fulltext: document.fulltext,
+    documentWindow: document.documentWindow,
     createdAt: decision.createdAt.toISOString(),
     updatedAt: decision.updatedAt.toISOString(),
     resolution:

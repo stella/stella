@@ -18,15 +18,13 @@ import {
   CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASES,
 } from "@/api/db/schema";
 import type { CaseLawDecisionIdentifierBackfillPhase } from "@/api/db/schema";
+import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import {
   type CitationKey,
   citationReferenceIdentity,
 } from "@/api/handlers/case-law/citations/decision-references";
-import {
-  activeAttachmentIdentifierClaimSql,
-  reconcileHostIdentifierClaimsTx,
-} from "@/api/handlers/case-law/decision-identifier-claims-persistence";
+import { reconcileHostIdentifierClaimsTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   decisionIdentifiersFromStoredMetadata,
   extractContextualCitationIdentities,
@@ -40,6 +38,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
+import { activeAttachmentIdentifierClaimSql } from "@/api/lib/case-law/attachment-identifier-claims";
 import {
   caseNumberKeysMatchSql,
   sameStoredCaseNumberKeySql,
@@ -523,10 +522,57 @@ type CitationCursor = Pick<
   "cursorId" | "citationCursorDecisionId"
 >;
 
+/**
+ * US decisions one citation step reads at most, past its cursor. The US pass
+ * walks decisions in id order, and long runs of them cite nothing: without a
+ * bound, one step reads decisions until it has found a full page of
+ * citations. At this size a step reads on the order of two thousand pages
+ * cold, and its cursor moves past the window whether or not it found any.
+ */
+const DECISION_IDENTIFIER_CITATION_DECISION_WINDOW = 2000;
+
+/**
+ * Where the US pass's citation walk resumes: after a citation (`cursorId`
+ * within `citationCursorDecisionId`), after a whole decision (`cursorId`
+ * null), or from the start (both null).
+ */
+const usCitationLowerBoundSql = ({
+  cursorId,
+  citationCursorDecisionId,
+}: CitationCursor) => {
+  if (citationCursorDecisionId === null) {
+    return cursorId === null
+      ? sql``
+      : panic("A US citation cursor names its citing decision");
+  }
+  return cursorId === null
+    ? sql`AND decision.id > ${citationCursorDecisionId}::uuid`
+    : sql`AND decision.id >= ${citationCursorDecisionId}::uuid`;
+};
+
+/** The last decision of the next window, or no row when none is left. */
+const usCitationDecisionWindowSql = (
+  cursor: CitationCursor,
+  decisionWindow: number,
+) => sql`
+  SELECT page.id::text AS "lastDecisionId"
+  FROM (
+    SELECT decision.id
+    FROM case_law_decisions decision
+    WHERE ${courtListenerUsDecisionSql} ${usCitationLowerBoundSql(cursor)}
+    ORDER BY decision.id
+    LIMIT ${decisionWindow}
+  ) page
+  ORDER BY page.id DESC
+  LIMIT 1
+`;
+
 type CitationRowsSqlOptions = CitationCursor & {
   batchSize: number;
   lock: boolean;
   version: BackfillVersion;
+  /** The US pass reads no decision past this one; the perpetual pass has none. */
+  windowEndDecisionId: string | null;
 };
 
 export const citationRowsSql = ({
@@ -535,15 +581,25 @@ export const citationRowsSql = ({
   batchSize,
   lock,
   version,
+  windowEndDecisionId,
 }: CitationRowsSqlOptions) => {
   const usRekey = version === DECISION_IDENTIFIER_BACKFILL_VERSION;
-  const sourceScope = usRekey ? courtListenerUsDecisionSql : sql`TRUE`;
+  if (usRekey !== (windowEndDecisionId !== null)) {
+    return panic("Only the US citation pass reads within a decision window");
+  }
+  const sourceScope = usRekey
+    ? sql`${courtListenerUsDecisionSql}
+          AND decision.id <= ${windowEndDecisionId}::uuid`
+    : sql`TRUE`;
   let cursorPredicate = sql``;
-  if (cursorId !== null) {
-    cursorPredicate = usRekey
-      ? sql`AND decision.id >= ${citationCursorDecisionId}::uuid
-            AND (decision.id, citation.id) > (${citationCursorDecisionId}::uuid, ${cursorId}::uuid)`
-      : sql`AND citation.id > ${cursorId}::uuid`;
+  if (usRekey) {
+    cursorPredicate =
+      cursorId === null
+        ? usCitationLowerBoundSql({ cursorId, citationCursorDecisionId })
+        : sql`${usCitationLowerBoundSql({ cursorId, citationCursorDecisionId })}
+            AND (decision.id, citation.id) > (${citationCursorDecisionId}::uuid, ${cursorId}::uuid)`;
+  } else if (cursorId !== null) {
+    cursorPredicate = sql`AND citation.id > ${cursorId}::uuid`;
   }
   const candidateOrder = usRekey
     ? sql`decision.id, citation.id`
@@ -594,7 +650,8 @@ export const citationRowsSql = ({
            citation.cited_court_country AS "citedCourtCountry",
            citation.citation_key AS "citationKey",
            citation.identifier_type AS "identifierType",
-           citation.normalized_identifier_value AS "normalizedIdentifierValue"
+           citation.normalized_identifier_value AS "normalizedIdentifierValue",
+           (SELECT count(*) FROM candidate_ids)::int AS "candidateCount"
     FROM packed
     JOIN case_law_citations citation ON citation.id = packed.id
     JOIN case_law_decisions decision ON decision.id = packed.citing_decision_id
@@ -602,6 +659,114 @@ export const citationRowsSql = ({
     ORDER BY packed.page_position
     ${lock ? sql`FOR UPDATE OF citation` : sql``}
   `;
+};
+
+type CitationPageOptions = {
+  batchSize: number;
+  lock: boolean;
+  /** US decisions one step reads at most; see the window constant. */
+  decisionWindow: number;
+};
+
+type CitationPage = {
+  rows: CitationRow[];
+  /** Where the next page starts, or `done` when no citation is left. */
+  next: CitationCursor | "done";
+};
+
+const candidateCountOf = (result: unknown): number => {
+  const count = executedRows(result).at(0);
+  return isRecord(count) && typeof count["candidateCount"] === "number"
+    ? count["candidateCount"]
+    : panic("Citation page row carries no candidate count");
+};
+
+/**
+ * One citation page and the cursor after it. The US pass reads within a
+ * bounded window of decisions: when the window held fewer candidates than a
+ * page and every one of them shipped, the cursor moves to the window's last
+ * decision, so a step over decisions that cite nothing still advances.
+ */
+const readCitationPage = async (
+  tx: Transaction,
+  cursor: CitationCursor & { version: BackfillVersion },
+  { batchSize, lock, decisionWindow }: CitationPageOptions,
+): Promise<CitationPage> => {
+  const { version, cursorId, citationCursorDecisionId } = cursor;
+  if (!Number.isInteger(decisionWindow) || decisionWindow < 1) {
+    // An empty window would read as the end of the walk.
+    return panic("Citation decision window must be a positive integer");
+  }
+  if (version !== DECISION_IDENTIFIER_BACKFILL_VERSION) {
+    const rows = readCitationRows(
+      await tx.execute(
+        citationRowsSql({
+          cursorId,
+          citationCursorDecisionId,
+          batchSize,
+          lock,
+          version,
+          windowEndDecisionId: null,
+        }),
+      ),
+    );
+    const last = rows.at(-1);
+    return {
+      rows,
+      next:
+        last === undefined
+          ? "done"
+          : {
+              cursorId: last.id,
+              citationCursorDecisionId: last.citingDecisionId,
+            },
+    };
+  }
+  const window = executedRows(
+    await tx.execute(
+      usCitationDecisionWindowSql(
+        { cursorId, citationCursorDecisionId },
+        decisionWindow,
+      ),
+    ),
+  ).at(0);
+  if (window === undefined) {
+    return { rows: [], next: "done" };
+  }
+  const windowEndDecisionId =
+    isRecord(window) && typeof window["lastDecisionId"] === "string"
+      ? window["lastDecisionId"]
+      : panic("Citation decision window has no last decision");
+  const result = await tx.execute(
+    citationRowsSql({
+      cursorId,
+      citationCursorDecisionId,
+      batchSize,
+      lock,
+      version,
+      windowEndDecisionId,
+    }),
+  );
+  const rows = readCitationRows(result);
+  const last = rows.at(-1);
+  // The window is done when it cited nothing, or when every citation it
+  // holds shipped in a page that was not full.
+  if (
+    last === undefined ||
+    (rows.length === candidateCountOf(result) && rows.length < batchSize)
+  ) {
+    return {
+      rows,
+      next: { cursorId: null, citationCursorDecisionId: windowEndDecisionId },
+    };
+  }
+  return {
+    rows,
+    next: {
+      cursorId: last.id,
+      citationCursorDecisionId: last.citingDecisionId,
+    },
+  };
 };
 
 type ResetCheckpointOptions = {
@@ -676,6 +841,8 @@ type BackfillPageOptions = {
 type RunBackfillPageOptions = BackfillPageOptions & {
   version: BackfillVersion;
   mode: "scheduled" | "operator";
+  /** US decisions one citation step reads at most. */
+  citationDecisionWindow: number;
 };
 
 const boundedCourtLabel = (court: string): string => {
@@ -929,7 +1096,7 @@ type AdvanceDecisionIdentifierCheckpointOptions = {
   version: BackfillVersion;
   cursorId: string | null;
   phase?: RunningBackfillPhase;
-  citationCursorDecisionId?: string;
+  citationCursorDecisionId?: string | null;
   decisionsScanned?: number;
   repairs?: number;
 };
@@ -1103,16 +1270,17 @@ type CitationPageWriteRow = {
 const projectCitationPage = async (
   tx: Transaction,
   checkpoint: RunningBackfillCheckpoint,
-  batchSize: number,
+  { batchSize, decisionWindow }: Omit<CitationPageOptions, "lock">,
 ): Promise<DecisionIdentifierBackfillPageProgress> => {
   const { version } = checkpoint;
   // audit: skip — rewrites derived public case-law identifiers; no workspace data
   // The page transaction owns the graph before any row locks.
-  const rows = readCitationRows(
-    await tx.execute(citationRowsSql({ ...checkpoint, batchSize, lock: true })),
-  );
-  const last = rows.at(-1);
-  if (last === undefined) {
+  const { rows, next } = await readCitationPage(tx, checkpoint, {
+    batchSize,
+    lock: true,
+    decisionWindow,
+  });
+  if (next === "done") {
     await tx.execute(sql`
       UPDATE case_law_decision_identifier_backfills
       SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS},
@@ -1161,8 +1329,12 @@ const projectCitationPage = async (
   ))`;
   const writtenCitationKey = sql`CASE WHEN projected.write_citation_key
     THEN projected.citation_key ELSE citation.citation_key END`;
-  const changes = executedRows(
-    await tx.execute(sql`
+  // A window that cites nothing only moves the cursor.
+  const changes =
+    rows.length === 0
+      ? []
+      : executedRows(
+          await tx.execute(sql`
     WITH projected AS (
       SELECT * FROM jsonb_to_recordset(${projected}::text::jsonb) AS row(
         id uuid, type varchar, normalized_value varchar, citation_key varchar,
@@ -1210,7 +1382,7 @@ const projectCitationPage = async (
         OR NOT ${storedCitationKeyUnchanged})
     RETURNING projected.first_typing AS "firstTyping"
   `),
-  );
+        );
   let firstTyped = 0;
   for (const change of changes) {
     if (!isRecord(change) || typeof change["firstTyping"] !== "boolean") {
@@ -1220,10 +1392,11 @@ const projectCitationPage = async (
   }
   const repaired = changes.length - firstTyped;
   const citationsScanned = checkpoint.citationsScanned + rows.length;
+  // Saved on every step, an empty one too: progress never waits on a full page.
   await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
-    SET cursor_id = ${last.id}::uuid,
-        citation_cursor_decision_id = ${last.citingDecisionId}::uuid,
+    SET cursor_id = ${next.cursorId}::uuid,
+        citation_cursor_decision_id = ${next.citationCursorDecisionId}::uuid,
         citations_scanned = ${citationsScanned},
         repaired_count = repaired_count + ${repaired},
         first_typed_citation_count = first_typed_citation_count + ${firstTyped},
@@ -1428,16 +1601,15 @@ const verifyDecisionPage = async (
 const verifyCitationPage = async (
   tx: Transaction,
   checkpoint: RunningBackfillCheckpoint,
-  batchSize: number,
+  { batchSize, decisionWindow }: Omit<CitationPageOptions, "lock">,
 ): Promise<VerificationPageResult | { status: "completed" }> => {
   const { version } = checkpoint;
-  const rows = readCitationRows(
-    await tx.execute(
-      citationRowsSql({ ...checkpoint, batchSize, lock: false }),
-    ),
-  );
-  const last = rows.at(-1);
-  if (last === undefined) {
+  const { rows, next } = await readCitationPage(tx, checkpoint, {
+    batchSize,
+    lock: false,
+    decisionWindow,
+  });
+  if (next === "done") {
     return await completeBackfill(tx, version);
   }
   if (citationMismatchCount(rows) > 0) {
@@ -1450,8 +1622,7 @@ const verifyCitationPage = async (
   }
   await advanceDecisionIdentifierCheckpoint(tx, {
     version,
-    cursorId: last.id,
-    citationCursorDecisionId: last.citingDecisionId,
+    ...next,
   });
   return {
     status: "progress",
@@ -1472,7 +1643,13 @@ type BackfillPageResult =
 
 const runBackfillPage = async (
   rootDb: CaseLawRootHandle,
-  { batchSize, now, mode, version }: RunBackfillPageOptions,
+  {
+    batchSize,
+    now,
+    mode,
+    version,
+    citationDecisionWindow,
+  }: RunBackfillPageOptions,
 ): Promise<BackfillPageResult> => {
   const selected = await withAggregateTransaction(
     rootDb,
@@ -1529,7 +1706,10 @@ const runBackfillPage = async (
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS:
               return {
                 status: "progress",
-                progress: await projectCitationPage(tx, checkpoint, batchSize),
+                progress: await projectCitationPage(tx, checkpoint, {
+                  batchSize,
+                  decisionWindow: citationDecisionWindow,
+                }),
               };
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE:
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS:
@@ -1555,7 +1735,10 @@ const runBackfillPage = async (
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS:
               return await verifyDecisionPage(tx, checkpoint, batchSize);
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS:
-              return await verifyCitationPage(tx, checkpoint, batchSize);
+              return await verifyCitationPage(tx, checkpoint, {
+                batchSize,
+                decisionWindow: citationDecisionWindow,
+              });
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE:
               return { status: "completed" };
             case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS:
@@ -1586,6 +1769,7 @@ type ReconcileDecisionIdentifiersStepOptions = {
   version?: BackfillVersion;
   now?: Date;
   batchSize?: number;
+  citationDecisionWindow?: number;
 };
 
 export const reconcileDecisionIdentifiersStep = async (
@@ -1594,6 +1778,7 @@ export const reconcileDecisionIdentifiersStep = async (
     version = DECISION_IDENTIFIER_RECONCILIATION_VERSION,
     now = new Date(),
     batchSize = DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
+    citationDecisionWindow = DECISION_IDENTIFIER_CITATION_DECISION_WINDOW,
   }: ReconcileDecisionIdentifiersStepOptions = {},
 ): Promise<DecisionIdentifierReconciliationStep> => {
   await ensureCheckpoint(rootDb, version);
@@ -1670,6 +1855,7 @@ export const reconcileDecisionIdentifiersStep = async (
     now,
     mode: "scheduled",
     version,
+    citationDecisionWindow,
   });
   switch (result.status) {
     case "completed":
@@ -1699,6 +1885,25 @@ export const reconcileDecisionIdentifiersStep = async (
   }
 };
 
+/**
+ * The pass the next scheduled step advances: the one-shot US rekey until it
+ * completes, except while its verification retry pauses it; the perpetual
+ * reconciliation otherwise.
+ */
+const dueDecisionIdentifierVersion = (
+  rekey: BackfillCheckpoint | null,
+  now: Date,
+): BackfillVersion => {
+  const retryAfter = rekey?.verificationRetryAfter ?? null;
+  const usRekeyDue =
+    rekey?.phase !== CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE &&
+    (retryAfter === null ||
+      now.getTime() >= Temporal.Instant.from(retryAfter).epochMilliseconds);
+  return usRekeyDue
+    ? DECISION_IDENTIFIER_BACKFILL_VERSION
+    : DECISION_IDENTIFIER_RECONCILIATION_VERSION;
+};
+
 /** Spend the existing page budget on the one-shot US rekey before resuming the perpetual pass. */
 export const reconcileNextDecisionIdentifiersStep = async (
   rootDb: CaseLawRootHandle,
@@ -1707,25 +1912,67 @@ export const reconcileNextDecisionIdentifiersStep = async (
     batchSize,
   }: Omit<ReconcileDecisionIdentifiersStepOptions, "version"> = {},
 ): Promise<DecisionIdentifierReconciliationStep> => {
-  const checkpoint = await withAggregateTransaction(
+  const rekey = await withAggregateTransaction(
     rootDb,
     async (tx) =>
       await loadCheckpoint(tx, "none", DECISION_IDENTIFIER_BACKFILL_VERSION),
   );
-  const retryAfter = checkpoint?.verificationRetryAfter ?? null;
-  const usRekeyDue =
-    checkpoint?.phase !==
-      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE &&
-    (retryAfter === null ||
-      now.getTime() >= Temporal.Instant.from(retryAfter).epochMilliseconds);
   return await reconcileDecisionIdentifiersStep(rootDb, {
     ...(batchSize === undefined ? {} : { batchSize }),
     now,
-    version: usRekeyDue
-      ? DECISION_IDENTIFIER_BACKFILL_VERSION
-      : DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+    version: dueDecisionIdentifierVersion(rekey, now),
   });
 };
+
+const DUE_CHECKPOINT_READ_TIMEOUTS = {
+  statementTimeoutMs: 5000,
+  lockTimeoutMs: 1000,
+} as const;
+
+/** The counters of the pass the next scheduled step advances. */
+export type DueDecisionIdentifierCheckpoint = {
+  version: BackfillVersion;
+  phase: CaseLawDecisionIdentifierBackfillPhase;
+  decisionsScanned: number;
+  citationsScanned: number;
+  repairedCount: number;
+};
+
+/**
+ * The checkpoint the next scheduled step advances, as the scheduler's
+ * backfill heartbeat reports it. Until the perpetual pass writes its first
+ * page, the rekey's checkpoint stands in; null before any page of either.
+ * This backfill keeps its checkpoint here rather than in the shared backfill
+ * state, so the heartbeat reads it through this owner.
+ */
+export const readDueDecisionIdentifierCheckpoint = async (
+  rootDb: CaseLawRootHandle,
+  now: Date,
+): Promise<DueDecisionIdentifierCheckpoint | null> =>
+  await withAggregateTransaction(rootDb, async (tx) => {
+    // The heartbeat waits for this read each minute: a stalled read ends
+    // here, and the heartbeat reports this backfill as unreadable.
+    await setSharedTransactionTimeouts(tx, DUE_CHECKPOINT_READ_TIMEOUTS);
+    const rekey = await loadCheckpoint(
+      tx,
+      "none",
+      DECISION_IDENTIFIER_BACKFILL_VERSION,
+    );
+    const version = dueDecisionIdentifierVersion(rekey, now);
+    const due =
+      version === DECISION_IDENTIFIER_BACKFILL_VERSION
+        ? rekey
+        : ((await loadCheckpoint(tx, "none", version)) ?? rekey);
+    return due === null
+      ? null
+      : {
+          version: due.version,
+          phase: due.phase,
+          decisionsScanned: due.decisionsScanned,
+          citationsScanned: due.citationsScanned,
+          repairedCount: due.repairedCount,
+        };
+  });
 
 const normalizeBatchSize = (batchSize: number | undefined): number => {
   const normalized =
@@ -1832,27 +2079,21 @@ const countExactMismatches = async (
   const citationPages = cursorPages(
     async (cursor: CitationCursor | null) =>
       await withAggregateTransaction(rootDb, async (tx) => {
-        const rows = readCitationRows(
-          await tx.execute(
-            citationRowsSql({
-              cursorId: cursor?.cursorId ?? null,
-              citationCursorDecisionId:
-                cursor?.citationCursorDecisionId ?? null,
-              batchSize,
-              version,
-              lock: false,
-            }),
-          ),
+        const { rows, next } = await readCitationPage(
+          tx,
+          {
+            version,
+            cursorId: cursor?.cursorId ?? null,
+            citationCursorDecisionId: cursor?.citationCursorDecisionId ?? null,
+          },
+          {
+            batchSize,
+            lock: false,
+            decisionWindow: DECISION_IDENTIFIER_CITATION_DECISION_WINDOW,
+          },
         );
-        const last = rows.at(-1);
         return {
-          cursor:
-            last === undefined
-              ? null
-              : {
-                  cursorId: last.id,
-                  citationCursorDecisionId: last.citingDecisionId,
-                },
+          cursor: next === "done" ? null : next,
           value: citationMismatchCount(rows),
         };
       }),
@@ -1981,6 +2222,7 @@ const advanceBackfill = async (
     now: new Date(),
     mode: "operator",
     version,
+    citationDecisionWindow: DECISION_IDENTIFIER_CITATION_DECISION_WINDOW,
   });
   if (result.status === "progress" || result.status === "phase-changed") {
     return result;

@@ -1,6 +1,5 @@
 [
   "GET /v1/case/:country/decisions/resolve",
-  "GET /v1/chat/skill-availability",
   "GET /v1/chat/threads/:threadId/turns/:turnId/join",
   "GET /v1/chat/threads/:threadId/turns/:turnId/resume",
   "GET /v1/contacts",
@@ -20,6 +19,7 @@
   "GET /v1/workspaces",
   "GET /v1/workspaces/:workspaceId/events",
   "POST /v1/case/decisions/quotes/verify",
+  "POST /v1/chat/skill-availability",
   "POST /v1/sanctions/search",
   "POST /v1/search"
 ]

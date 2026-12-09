@@ -10,6 +10,8 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SEARCH_QUERY_PARAM_MAX_BYTES } from "@stll/api-contract/limits";
+
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { clauseCategories, clauses } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -19,7 +21,6 @@ import {
 } from "@/api/handlers/clauses/read";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { LIMITS } from "@/api/lib/limits";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -158,7 +159,7 @@ describe("clause cursor ordering", () => {
 
 describe("clause search admission", () => {
   test("preserves the maximum query and refuses the next character", () => {
-    const query = "gov".padEnd(LIMITS.searchQueryMaxLength, " ");
+    const query = "gov".padEnd(SEARCH_QUERY_PARAM_MAX_BYTES, " ");
     expect(v.parse(listClausesQuerySchema, { q: query }).q).toBe(query);
     expect(
       v.safeParse(listClausesQuerySchema, { q: `${query}x` }).success,
@@ -188,7 +189,7 @@ describe("clause search admission", () => {
     const readContext = { safeDb, organizationId: ids.orgA };
     for (const { q, limit, expectedIds } of [
       {
-        q: "gov".padEnd(LIMITS.searchQueryMaxLength, " "),
+        q: "gov".padEnd(SEARCH_QUERY_PARAM_MAX_BYTES, " "),
         limit: 10,
         expectedIds: [contentMatch.id],
       },

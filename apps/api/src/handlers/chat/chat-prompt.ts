@@ -13,7 +13,6 @@ import {
   type BrowserExtensionCapability,
   CHAT_DECISION_HREF_TEMPLATE,
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
-  CHAT_THREAD_PLACEHOLDER_TITLE,
   CHAT_USER_HREF_TEMPLATE,
   type EmailCitationBlock,
   MAX_EMAIL_CITATION_BLOCK_TEXT_LENGTH,
@@ -31,6 +30,7 @@ import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type {
   ReaderAnnotationColor,
@@ -133,6 +133,11 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { formatDecisionForPrompt } from "@/api/lib/case-law/analysis-prompt";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { browserSiteNotesPromptSection } from "@/api/lib/chat/browser-site-notes/agent-surface";
@@ -2605,7 +2610,7 @@ type ActiveDecisionAstPointers = {
   contentHash: string | null;
   documentAst: unknown;
   id: SafeId<"caseLawDecision">;
-};
+} & DecisionTextAvailabilityColumns;
 
 /**
  * The decision's AST, or nothing when object storage refuses it. A trimmed
@@ -2764,6 +2769,9 @@ export const buildActiveDecisionSection = async ({
                   documentAst: publishedCaseLawDecisions.documentAst,
                   fulltext: publishedCaseLawDecisions.fulltext,
                   textS3Key: publishedCaseLawDecisions.textS3Key,
+                  ...decisionTextAvailabilitySelection(
+                    publishedCaseLawDecisions,
+                  ),
                   source: {
                     id: caseLawSources.id,
                     descriptor: caseLawSources.descriptor,
@@ -2784,7 +2792,9 @@ export const buildActiveDecisionSection = async ({
           }
           const source =
             row.source ?? panic("Case-law decision has no source relation");
-          if (!allowsDerivedAi(source.descriptor)) {
+          // A decision whose text is not shown gives the prompt its identity
+          // alone, as a source whose terms withhold derived use does.
+          if (!allowsDerivedAi(source.descriptor) || !decisionTextShown(row)) {
             return { status: "withheld", row } as const;
           }
 

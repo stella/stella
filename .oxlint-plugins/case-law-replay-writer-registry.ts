@@ -1,6 +1,13 @@
+/**
+ * Unguarded replay writes, keyed by file and `owner`: the named functions
+ * around them, outermost first (`enclosingScopePath`). `sites` counts the
+ * writes the owner holds, stated only when there is more than one; the rule
+ * reports any past that count. Entries are sorted by file, then owner.
+ */
 export type ReplayWriterOwner = {
   file: string;
-  line: number;
+  owner: string;
+  sites?: number;
 } & (
   | { kind: "pending" }
   | { kind: "transition"; invariant: { file: string; test: string } }
@@ -9,142 +16,113 @@ export type ReplayWriterOwner = {
 export const REPLAY_WRITER_REGISTRY = [
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 764,
+    owner: "advancePreviewCursor",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 927,
+    owner: "chooseSource",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1109,
+    owner: "compact",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1129,
+    owner: "completeBatch",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1342,
+    owner: "pendingInTransaction",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1738,
+    owner: "pickUpBatch",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1824,
+    owner: "previewBatch",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1859,
+    owner: "recordFailure",
+    sites: 3,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1925,
+    owner: "recordPreviewFailure",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2037,
+    owner: "recordTick",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2185,
+    owner: "recordVerifiedProgress",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2206,
+    owner: "reserveBatch",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2238,
+    owner: "resetDryRunCursor",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2442,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2466,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2505,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2569,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2590,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2699,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2819,
+    owner: "saveGateState",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts",
-    line: 239,
+    owner: "settleRuleVerdicts",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/corpus-mirror.ts",
-    line: 90,
+    owner: "settleCaseLawCorpusMirrorTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    line: 753,
+    owner: "findExistingDecisionTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    line: 1050,
+    owner: "resolveDecisionIdentityTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 794,
+    owner: "describeRowUpdateTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 458,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 524,
+    owner: "writeDecisionRow",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/source-observation.ts",
-    line: 44,
+    owner: "allocateSourceObservationOrder",
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -153,12 +131,12 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/polarity/rule-engine.ts",
-    line: 422,
+    owner: "incrementMatchCount",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/billing/invoice-send-revocation.ts",
-    line: 58,
+    owner: "revokeInvoiceSendSelection",
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/invoice-links/invoice-links.integration.test.ts",
@@ -167,87 +145,100 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 1402,
+    owner: "readjudicateAmbiguousCitations",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 1767,
+    owner: "reopenCitations",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2219,
+    owner: "reopenCitationsForDecisionKey",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2271,
+    owner: "reopenCitationsForKeys",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2306,
+    owner: "reopenCitationsFrom",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    line: 2356,
+    owner: "writeCitationResolutionCursor",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/case-law/provision-state-backfill/backfill.ts",
-    line: 152,
+    owner: "advanceCursor",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 113,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 158,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 191,
+    owner: "advanceCorpusIngestionCheckpoint",
+    sites: 3,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/partner-client-operator.ts",
-    line: 78,
+    owner: "changePartnerOAuthClientInTransaction",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/service-client-operator.ts",
-    line: 137,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/db/service-client-operator.ts",
-    line: 162,
+    owner: "changeServiceOAuthClientInTransaction",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 408,
+    owner: "claimInvoiceExpenses",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 439,
+    owner: "claimInvoiceTimeEntries",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 583,
+    owner: "deriveCaseLawParsedInputStateBatch",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 659,
+    owner: "executeScopedUpsertWrites",
+    sites: 2,
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    owner: "lifecycleUpdate",
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    owner: "releaseInvoiceTimeEntries",
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    owner: "transitionScopedBatch",
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    owner: "transitionScopedCount",
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    owner: "transitionScopedSample",
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -255,53 +246,19 @@ export const REPLAY_WRITER_REGISTRY = [
     },
   },
   {
-    file: "apps/api/src/lib/db/transitions.ts",
-    line: 765,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/db/transitions.ts",
-    line: 1586,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/db/transitions.ts",
-    line: 2169,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/db/transitions.ts",
-    line: 2243,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/db/transitions.ts",
-    line: 2309,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/db/transitions.ts",
-    line: 2358,
+    file: "apps/api/src/lib/legal-search/case-law-search-index.ts",
+    owner: "indexDecision.writeProjection",
+    sites: 2,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-search-index.ts",
-    line: 176,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/legal-search/case-law-search-index.ts",
-    line: 356,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/legal-search/case-law-search-index.ts",
-    line: 392,
+    owner: "recordSearchBackfillFailure",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 91,
+    owner: "acquireCaseLawSourceIngestionLease",
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -310,7 +267,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 156,
+    owner: "acquireCaseLawSourceIngestionLease.release",
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -319,27 +276,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 221,
+    owner: "writeCaseLawSourceLeaseRenewal",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
-    line: 304,
+    owner: "beginCorpusIndexGenerationRebuildTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
-    line: 313,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
-    line: 380,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
-    line: 490,
+    owner: "markCorpusIndexGenerationRetiredTx",
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/legal-search/corpus-index-generation-retire.db.test.ts",
@@ -347,8 +294,23 @@ export const REPLAY_WRITER_REGISTRY = [
     },
   },
   {
+    file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
+    owner: "setServingCorpusIndexGenerationTx",
+    sites: 2,
+    kind: "pending",
+  },
+  {
     file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
-    line: 170,
+    owner: "persistRemovalOutcomeTx",
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
+      test: "bounded retries leave the remainder due for the next run",
+    },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
+    owner: "retainClaimedErasureTx",
     kind: "transition",
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
@@ -356,12 +318,12 @@ export const REPLAY_WRITER_REGISTRY = [
     },
   },
   {
-    file: "apps/api/src/lib/legal-search/removal-reconciliation-store.ts",
-    line: 367,
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    owner: "deferWithdrawalHoldTx",
     kind: "transition",
     invariant: {
-      file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
-      test: "bounded retries leave the remainder due for the next run",
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "a pending absorption hold whose supplement is placed in no judgment waits for its next placement",
     },
   },
 ] as const satisfies readonly ReplayWriterOwner[];

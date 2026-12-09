@@ -4,6 +4,7 @@ import { eq, or } from "drizzle-orm";
 import {
   caseLawCitationArrivals,
   caseLawCitationDoctrineReviews,
+  caseLawCitationHostReopens,
   caseLawCitationReviews,
   caseLawCitations,
   caseLawDecisionAnchorRedirects,
@@ -76,6 +77,16 @@ export const CASE_LAW_REMOVAL_STORES = {
             eq(caseLawCitations.citedDecisionId, id),
           ),
         ),
+  },
+  // The erased decision's citations go above, so nothing is left for the
+  // drain to decide again; its queue entry is withdrawn with them.
+  case_law_citation_host_reopens: {
+    type: "remove",
+    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+      // audit: skip — derived rows belong to the canonical redaction audit.
+      await tx
+        .delete(caseLawCitationHostReopens)
+        .where(eq(caseLawCitationHostReopens.hostDecisionId, id)),
   },
   // The erased decision's own review evidence goes; a review of it by another
   // decision keeps that decision's evidence but no longer links the erased one.
@@ -236,6 +247,13 @@ export const CASE_LAW_REMOVAL_STORES = {
   case_law_removal_reconciliation_items: {
     type: "tombstone",
     owner: "removal-reconciliation-store",
+  },
+  // A hold names who holds a decision's text back and carries no text. An
+  // erasure's holds name the erased decision as their owner and outlive its
+  // redaction until each judgment it withheld is rebuilt.
+  case_law_withdrawal_holds: {
+    type: "tombstone",
+    owner: "withdrawal-hold-store",
   },
   case_law_reconciliation_items: {
     type: "removed-by-owner",

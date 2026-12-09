@@ -11,6 +11,7 @@ import {
   type AggregateLockSite,
   aggregateLockSites,
   aggregateLockSourceIncluded,
+  ownerOnlyRowLockProblems,
 } from "../.oxlint-plugins/aggregate-lock-sites.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 
@@ -526,6 +527,7 @@ export const checkAggregateLocks = () => {
   const rekeys = readAggregateLockRekeys();
   const base = aggregateLockBase();
   return [
+    ...ownerOnlyRowLockProblems(sites),
     ...rowLockHolderProblems({
       sites,
       baseline,

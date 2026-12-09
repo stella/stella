@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A replay that derives a public decision's citations and reviews again from its stored document records which derivation wrote them: background corpus bookkeeping on public data with no member action, in the same transaction as the replay's watermark write."
+}

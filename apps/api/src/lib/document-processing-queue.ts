@@ -1847,8 +1847,14 @@ const reconciliationRedis = createLazyRedisClient(() =>
 );
 
 export const readRepairScanCursor = async (
-  readCursor: () => Promise<string | null> = async () =>
-    await (await reconciliationRedis.ready()).get(REPAIR_SCAN_CURSOR_KEY),
+  readCursor: () => Promise<string | null> = async () => {
+    const reply: unknown = await (
+      await reconciliationRedis.ready()
+    ).send("GET", [REPAIR_SCAN_CURSOR_KEY]);
+    return reply === null || typeof reply === "string"
+      ? reply
+      : panic("The repair scan cursor is not a string");
+  },
   timeoutMs = REPAIR_SCAN_CURSOR_COMMAND_TIMEOUT_MS,
 ): Promise<SafeId<"field"> | null> => {
   const cursor = await withTimeout(readCursor, {

@@ -1,4 +1,4 @@
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 /**
  * True when `title` is the untitled-thread sentinel (or empty). The UI shows

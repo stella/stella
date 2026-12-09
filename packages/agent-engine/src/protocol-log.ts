@@ -1185,6 +1185,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
     reasoningEffort: vocabulary(DESKTOP_RUNNER_REASONING_EFFORTS),
     policy: object({
       network: vocabulary(DESKTOP_RUNNER_NETWORK_POLICIES),
+      allowedDomains: SIZE,
       fs: vocabulary(DESKTOP_RUNNER_FS_POLICIES),
       approvals: vocabulary(DESKTOP_RUNNER_APPROVAL_MODES),
       browserSiteGrants: SIZE,

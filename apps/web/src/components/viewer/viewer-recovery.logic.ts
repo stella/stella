@@ -25,6 +25,7 @@ const FINAL_PDFJS_ERROR_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const FINAL_PDF_VIEWER_CODES = {
+  BROWSER_UNSUPPORTED: true,
   CANCELLED: false,
   INCORRECT_PASSWORD: true,
   LOAD_FAILED: false,

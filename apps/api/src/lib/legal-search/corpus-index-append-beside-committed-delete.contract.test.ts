@@ -14,6 +14,7 @@ import {
   type CorpusProjectionCleanupSettlementLease,
   CorpusProjectionCleanupSettlementProof,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { corpusProjectionRevisionsQuery } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
   type CorpusProjectionRevision,
@@ -214,8 +215,7 @@ describe.skipIf(!runEngineTests)(
         // delete, committed while the split is immature.
         await appendRevision(OLD_REVISION);
         const task = await client.deleteByQuery(
-          INDEX_ID,
-          corpusProjectionRevisionsQuery([OLD_REVISION]),
+          coalescedCorpusProjectionDeleteBatch(INDEX_ID, [OLD_REVISION]),
           "unobserved",
         );
         if (task.isErr()) {

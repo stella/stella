@@ -516,11 +516,10 @@ test("re-parsing a holder keeps both a retyped and a not yet retyped citation of
     .set({ parserVersion: RETYPE.sinceParserVersion })
     .where(eq(caseLawDecisions.id, holder));
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
-    const reopened = await reopenCitationsResolvedTo(
-      tx,
-      [holder],
-      () => undefined,
-    );
+    const reopened = await reopenCitationsResolvedTo(tx, [holder], {
+      reason: "identity-moved",
+      recordReopened: () => undefined,
+    });
     expect(reopened.citationIds.toSorted()).toEqual(
       [retyped, notYetRetyped].toSorted(),
     );

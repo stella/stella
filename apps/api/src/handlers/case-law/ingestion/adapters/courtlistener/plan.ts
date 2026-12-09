@@ -507,7 +507,12 @@ export type CourtListenerDecisionPlan = {
   caseNumber: ReferencePlan["caseNumber"];
   caseNumberType: ReferencePlan["caseNumberType"];
   identifiers: ReferencePlan["identifiers"];
-  decisionDate: string | undefined;
+  /**
+   * The cluster's `date_filed` as a canonical day. It is not the shown
+   * decision date, which `chooseDecisionDate` picks from it and the front
+   * matter.
+   */
+  dateFiled: string | undefined;
   sourceUrl: string;
   documentUrl: SafeHref | undefined;
   judges: ReturnType<typeof planJudges>["judges"];
@@ -584,7 +589,7 @@ const decisionPlan = (
     caseNumber,
     caseNumberType,
     identifiers,
-    decisionDate: decisionDate ?? undefined,
+    dateFiled: decisionDate ?? undefined,
     sourceUrl: `${CASE_PAGE_ORIGIN}/opinion/${admitted.clusterId}/${slug}`,
     documentUrl,
     judges,

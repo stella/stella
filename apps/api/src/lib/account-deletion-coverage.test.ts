@@ -223,6 +223,8 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["legal_list_verification_read_receipts", "user_id", "cascade"],
       ["legal_list_verification_runs", "requested_by", "set null"],
       ["legal_lists", "created_by", "set null"],
+      ["matter_deadlines", "decided_by_user_id", "set null"],
+      ["matter_deadlines", "proposed_by_user_id", "set null"],
       ["matter_inbound_addresses", "created_by", "set null"],
       ["matter_inbound_addresses", "revoked_by", "set null"],
       ["notifications", "user_id", "cascade"],

@@ -21,7 +21,10 @@ import { createSelectQueryMock } from "@/api/tests/scoped-db-mock";
 import {
   AGGREGATE_CHAINS,
   AGGREGATE_LOCKS,
+  lockCaseLawDecisionRows,
+  lockCaseLawRemovalSource,
   lockCaseLawRepublication,
+  lockCaseLawSourceRows,
   lockInvoiceInStatus,
   lockRequestReceiptPrincipalRows,
   withAggregateLock,
@@ -142,11 +145,104 @@ test("case-law republication coordination preserves shared and exclusive modes",
   expect(statements.at(1)).not.toContain("pg_advisory_xact_lock_shared");
 });
 
-test("the flow cap owner opens one transaction and awaits its fence before running the decision", async () => {
+describe("case-law source lock order", () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const otherSourceId = createSafeId<"caseLawSource">();
+  const decisionId = createSafeId<"caseLawDecision">();
+  const transaction = () => {
+    const dialect = new PgDialect();
+    const statements: string[] = [];
+    const tx = asTestRaw<Transaction>({
+      execute: async (statement: SQL) => {
+        statements.push(dialect.sqlToQuery(statement).sql);
+        return [];
+      },
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            for: () => ({ limit: async () => [{ id: sourceId }] }),
+          }),
+        }),
+      }),
+    });
+    return { tx, statements };
+  };
+
+  test("a removal source comes before decision rows", async () => {
+    const { tx, statements } = transaction();
+    await lockCaseLawRemovalSource({ tx, sourceId });
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
+    // Held exclusively already: taking it again sends nothing.
+    await lockCaseLawRemovalSource({ tx, sourceId });
+    expect(statements).toHaveLength(2);
+    expect(statements.at(0)).toContain("FROM case_law_sources");
+    expect(statements.at(0)).toContain("FOR NO KEY UPDATE");
+
+    expect(
+      await rejectionOf(
+        lockCaseLawRemovalSource({ tx, sourceId: otherSourceId }),
+      ),
+    ).toMatchObject({
+      message: "Lock a removal's sources before its decision rows",
+    });
+    expect(statements).toHaveLength(2);
+  });
+
+  test("a source the transaction shares is never upgraded to a removal lock", async () => {
+    const { tx, statements } = transaction();
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "share",
+    });
+    expect(
+      await rejectionOf(lockCaseLawRemovalSource({ tx, sourceId })),
+    ).toMatchObject({
+      message: "A shared case-law source cannot be upgraded to a removal lock",
+    });
+    expect(statements).toEqual([]);
+    // Another transaction starts with nothing held.
+    const fresh = transaction();
+    await lockCaseLawRemovalSource({ tx: fresh.tx, sourceId });
+    expect(fresh.statements).toHaveLength(1);
+  });
+
+  test("a key share, which a removal lock never waits on, may precede it", async () => {
+    const { tx, statements } = transaction();
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "key share",
+    });
+    await lockCaseLawRemovalSource({ tx, sourceId });
+    expect(statements).toHaveLength(1);
+    expect(statements.at(0)).toContain("FOR NO KEY UPDATE");
+  });
+
+  test("an exclusive source keeps its strength when shared again", async () => {
+    const { tx, statements } = transaction();
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "update",
+    });
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "share",
+    });
+    await lockCaseLawRemovalSource({ tx, sourceId });
+    expect(statements).toEqual([]);
+  });
+});
+
+test("the flow cap owner opens one transaction and holds the organization, then its fence, before running the decision", async () => {
   const events: string[] = [];
+  const statements: string[] = [];
   const tx = asTestRaw<Transaction>({
     execute: async (statement: SQL) => {
       events.push("locked");
+      statements.push(new PgDialect().sqlToQuery(statement).sql);
       return aggregateExecutionRows(statement);
     },
   });
@@ -163,16 +259,31 @@ test("the flow cap owner opens one transaction and awaits its fence before runni
     },
   });
   const result = await withAutomatedFlowRunCapLock(
-    { definitionId: createSafeId<"flowDefinition">(), database },
+    {
+      definitionId: createSafeId<"flowDefinition">(),
+      organizationId: mintAuthProviderId<"organization">(),
+      database,
+    },
     async (transaction) => {
       expect(transaction).toBe(tx);
-      expect(events).toEqual(["opened", "locked"]);
+      expect(events).toEqual(["opened", "locked", "locked"]);
       events.push("decision");
       return "started";
     },
   );
   expect(result).toBe("started");
-  expect(events).toEqual(["opened", "locked", "decision", "committed"]);
+  expect(events).toEqual([
+    "opened",
+    "locked",
+    "locked",
+    "decision",
+    "committed",
+  ]);
+  // The organization's row first, in a mode a change of its sign-in
+  // requirements (which holds it for no-key update) waits on; then the cap
+  // fence.
+  expect(statements.at(0)).toMatch(/FOR SHARE\s*$/u);
+  expect(statements.at(1)).toContain("pg_advisory_xact_lock(");
 });
 
 test("skip-locked batches preserve their bound and close the blocking acquisition path", async () => {

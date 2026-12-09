@@ -90,6 +90,9 @@ Every comparison of recorded and current reader markup first removes the
 bytes. Text, element structure, ids, anchors, aria-* and data-* attributes are
 compared exactly. Styling is deliberately out of this oracle's scope: the UI
 suites own it, so a presentation change in `@stll/ui` needs no capture update.
+The API response of a whole read is compared without its `documentWindow`,
+which says how much of the document a read carries; every recorded read is
+whole, and a head read would keep its window and differ.
 
 The full-output comparisons preserve 63 stored or hydrated states exactly.
 Another 21 states deliberately expose an empty stored AST as null with typed

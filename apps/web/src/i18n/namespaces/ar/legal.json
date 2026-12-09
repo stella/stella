@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} غير متاح حالياً لمفتاح مؤسستك.} other {مزوّد الذكاء الاصطناعي غير متاح حالياً.}}",
         "retryAfter": "يمكنك المحاولة مرة أخرى بعد {time}.",
         "sourceRestricted": "لا يسمح المصدر بالتحليل بالذكاء الاصطناعي. اقرأ نص الحكم أو المصدر الأصلي.",
+        "textWithdrawn": "سُحب نص القرار، لذلك لا يتوفر تحليل له.",
         "timedOut": "{source, select, organization {لم يُجب {provider} في الوقت المحدد باستخدام مفتاح مؤسستك.} other {لم يُجب نموذج الذكاء الاصطناعي في الوقت المحدد.}}"
       },
       "generate": "توليد خلاصات الحكم بالذكاء الاصطناعي",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, zero {لا توجد خلايا قيد الإجابة…} one {تجري الإجابة عن خلية واحدة…} two {تجري الإجابة عن خليتين…} few {تجري الإجابة عن # خلايا…} many {تجري الإجابة عن # خلية…} other {تجري الإجابة عن # خلية…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "تغيّر نص القرار منذ ذلك الحين. أعد تشغيل السؤال.",
           "decisionUnavailable": "الحكم غير متاح",
           "missingAnswer": "لم يُجب النموذج",
           "modelError": "خطأ في النموذج",
@@ -311,6 +313,8 @@
       "savedQuestions": "الأسئلة المحفوظة",
       "title": "جداول البحث"
     },
+    "restFailed": "تعذّر تحميل بقية القرار.",
+    "restLoading": "جارٍ تحميل بقية القرار…",
     "results": {
       "excerpt": {
         "label": "المقتطف",
@@ -1531,6 +1535,8 @@
     "provisionWordingEarliest": "أقدم صيغة متاحة",
     "publisherWindowInconsistent": "لا يمكن تحديد النص النافذ في هذا التاريخ: بيانات الناشر متعارضة.",
     "resolvedAlias": "تم التعرف عليه باسم {label}",
+    "restFailed": "تعذّر تحميل بقية النص.",
+    "restLoading": "جارٍ تحميل بقية النص…",
     "searchLabel": "البحث في التشريعات",
     "searchPlaceholder": "الرقم أو الاسم أو العنوان، مثل 89/2012 Sb.",
     "showCitedPartOnly": "عرض الجزء المستشهد به فقط",

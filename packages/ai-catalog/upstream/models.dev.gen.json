@@ -3914,6 +3914,40 @@
         "temperature": true,
         "tool_call": true
       },
+      "jp.anthropic.claude-sonnet-5-5": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
+        },
+        "limit": {
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-09-28",
+        "temperature": false,
+        "tool_call": true
+      },
       "meta.llama3-1-70b-instruct-v1:0": {
         "cost": {
           "input": 0.72,
@@ -11237,6 +11271,37 @@
         "temperature": true,
         "tool_call": true
       },
+      "amazon/ergo-1.0:tee": {
+        "cost": {
+          "cache_read": 0.025628,
+          "input": 0.765,
+          "output": 2.385
+        },
+        "limit": {
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-01",
+        "temperature": true,
+        "tool_call": true
+      },
       "amazon/nova-2-lite-v1": {
         "cost": {
           "input": 0.33,
@@ -11297,26 +11362,6 @@
         },
         "reasoning": false,
         "release_date": "2024-12-05",
-        "temperature": true,
-        "tool_call": true
-      },
-      "amazon/nova-premier-v1": {
-        "cost": {
-          "cache_read": 0.625,
-          "input": 2.5,
-          "output": 12.5
-        },
-        "limit": {
-          "output": 32000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ]
-        },
-        "reasoning": false,
-        "release_date": "2025-04-30",
         "temperature": true,
         "tool_call": true
       },
@@ -12013,7 +12058,7 @@
           "output": 2.5
         },
         "limit": {
-          "output": 256000
+          "output": 262144
         },
         "modalities": {
           "input": [
@@ -12432,9 +12477,9 @@
       },
       "deepseek/deepseek-v4-flash-0731": {
         "cost": {
-          "cache_read": 0.015,
-          "input": 0.06,
-          "output": 0.18
+          "cache_read": 0.035,
+          "input": 0.0458,
+          "output": 0.27
         },
         "limit": {
           "output": 384000
@@ -12552,12 +12597,12 @@
       },
       "deepseek/deepseek-v4.1-flash": {
         "cost": {
-          "cache_read": 0.018,
-          "input": 0.0503,
+          "cache_read": 0.0024,
+          "input": 0.12,
           "output": 0.48
         },
         "limit": {
-          "output": 384000
+          "output": 393216
         },
         "modalities": {
           "input": [
@@ -13512,6 +13557,35 @@
         "temperature": true,
         "tool_call": true
       },
+      "google/gemini-nano-banana-3": {
+        "cost": {
+          "input": 1.5,
+          "output": 7.5
+        },
+        "limit": {
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "image",
+            "text"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "none",
+              "minimal",
+              "high"
+            ]
+          }
+        ],
+        "release_date": "2026-12-08",
+        "temperature": true,
+        "tool_call": true
+      },
       "google/gemini-omni-1.1-flash": {
         "cost": {
           "input": 1.5,
@@ -13648,9 +13722,9 @@
       },
       "google/gemma-4-26b-a4b-it": {
         "cost": {
-          "cache_read": 0.0125,
-          "input": 0.04455,
-          "output": 0.16335
+          "cache_read": 0.03825,
+          "input": 0.0765,
+          "output": 0.2295
         },
         "limit": {
           "output": 32768
@@ -13699,9 +13773,9 @@
       },
       "google/gemma-4-26b-a4b-it:tee": {
         "cost": {
-          "cache_read": 0.0045,
-          "input": 0.045,
-          "output": 0.165
+          "cache_read": 0.00433,
+          "input": 0.0433,
+          "output": 0.159
         },
         "limit": {
           "output": 65536
@@ -13755,6 +13829,32 @@
         },
         "limit": {
           "output": 32768
+        },
+        "modalities": {
+          "input": [
+            "image",
+            "text",
+            "video"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "toggle"
+          }
+        ],
+        "release_date": "2026-04-02",
+        "temperature": true,
+        "tool_call": true
+      },
+      "google/gemma-4-31b-it:tee": {
+        "cost": {
+          "cache_read": 0.0096,
+          "input": 0.096,
+          "output": 0.296
+        },
+        "limit": {
+          "output": 65536
         },
         "modalities": {
           "input": [
@@ -14263,6 +14363,7 @@
       "meta/muse-ember": {
         "cost": {
           "cache_read": 0.004,
+          "cache_write": 0.125,
           "input": 0.1,
           "output": 0.5
         },
@@ -14293,6 +14394,41 @@
           }
         ],
         "release_date": "2026-11-09",
+        "temperature": true,
+        "tool_call": true
+      },
+      "meta/muse-ember-1.1:free": {
+        "cost": {
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "output": 524288
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video",
+            "pdf",
+            "audio"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-08",
         "temperature": true,
         "tool_call": true
       },
@@ -15131,7 +15267,7 @@
           "output": 8.1
         },
         "limit": {
-          "output": 1048576
+          "output": 770000
         },
         "modalities": {
           "input": [
@@ -15327,11 +15463,11 @@
       "nvidia/nemotron-3-ultra-550b-a55b": {
         "cost": {
           "cache_read": 0.1,
-          "input": 0.25,
-          "output": 2
+          "input": 0.5,
+          "output": 2.2
         },
         "limit": {
-          "output": 128000
+          "output": 16384
         },
         "modalities": {
           "input": [
@@ -18180,8 +18316,8 @@
       },
       "qwen/qwen3-coder-30b-a3b-instruct": {
         "cost": {
-          "input": 0.07,
-          "output": 0.28
+          "input": 0.15,
+          "output": 0.6
         },
         "limit": {
           "output": 65536
@@ -18385,6 +18521,32 @@
         "temperature": true,
         "tool_call": true
       },
+      "qwen/qwen3.5-27b:tee": {
+        "cost": {
+          "cache_read": 0.018,
+          "input": 0.18,
+          "output": 1.5
+        },
+        "limit": {
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "toggle"
+          }
+        ],
+        "release_date": "2026-02-23",
+        "temperature": true,
+        "tool_call": true
+      },
       "qwen/qwen3.5-35b-a3b": {
         "cost": {
           "cache_read": 0.05,
@@ -18439,9 +18601,9 @@
       },
       "qwen/qwen3.5-9b": {
         "cost": {
-          "cache_read": 0.075,
-          "input": 0.083,
-          "output": 0.122
+          "cache_read": 0.0765,
+          "input": 0.085,
+          "output": 0.125
         },
         "limit": {
           "output": 40960
@@ -18571,8 +18733,34 @@
       },
       "qwen/qwen3.6-27b": {
         "cost": {
-          "cache_read": 0.025,
-          "input": 0.25,
+          "cache_read": 0.0249,
+          "input": 0.249,
+          "output": 2.43
+        },
+        "limit": {
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "toggle"
+          }
+        ],
+        "release_date": "2026-04-22",
+        "temperature": true,
+        "tool_call": true
+      },
+      "qwen/qwen3.6-27b:tee": {
+        "cost": {
+          "cache_read": 0.0249,
+          "input": 0.249,
           "output": 2.43
         },
         "limit": {
@@ -18597,8 +18785,8 @@
       },
       "qwen/qwen3.6-35b-a3b": {
         "cost": {
-          "cache_read": 0.108,
-          "input": 0.12,
+          "cache_read": 0.05,
+          "input": 0.1,
           "output": 0.9
         },
         "limit": {
@@ -18784,22 +18972,22 @@
       },
       "qwen/qwen3.7-plus": {
         "cost": {
-          "cache_read": 0.064,
-          "cache_write": 0.4,
+          "cache_read": 0.0448,
+          "cache_write": 0.2752,
           "context_over_200k": {
-            "cache_read": 0.192,
-            "cache_write": 1.2,
-            "input": 0.96,
-            "output": 3.84
+            "cache_read": 0.1328,
+            "cache_write": 0.8256,
+            "input": 0.6608,
+            "output": 2.6408
           },
-          "input": 0.32,
-          "output": 1.28,
+          "input": 0.2208,
+          "output": 0.8808,
           "tiers": [
             {
-              "cache_read": 0.192,
-              "cache_write": 1.2,
-              "input": 0.96,
-              "output": 3.84,
+              "cache_read": 0.1328,
+              "cache_write": 0.8256,
+              "input": 0.6608,
+              "output": 2.6408,
               "tier": {
                 "size": 256000,
                 "type": "context"
@@ -18887,11 +19075,44 @@
         "temperature": true,
         "tool_call": true
       },
+      "qwen/qwen3.8-27b:tee": {
+        "cost": {
+          "cache_read": 0.0034,
+          "input": 0.034,
+          "output": 1.25
+        },
+        "limit": {
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "none",
+              "low",
+              "medium",
+              "xhigh"
+            ]
+          }
+        ],
+        "release_date": "2026-08-14",
+        "temperature": true,
+        "tool_call": true
+      },
       "qwen/qwen3.8-flash": {
         "cost": {
-          "cache_read": 0.016,
-          "input": 0.15,
-          "output": 0.47
+          "cache_read": 0.014,
+          "cache_write": 0.177,
+          "input": 0.113,
+          "output": 0.382
         },
         "limit": {
           "output": 131072
@@ -19519,36 +19740,6 @@
         "temperature": false,
         "tool_call": true
       },
-      "stealth/tinsel-alpha": {
-        "cost": {
-          "input": 0,
-          "output": 0
-        },
-        "limit": {
-          "output": 943718
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "video",
-            "pdf",
-            "audio"
-          ]
-        },
-        "reasoning": true,
-        "reasoning_options": [
-          {
-            "type": "effort",
-            "values": [
-              "max"
-            ]
-          }
-        ],
-        "release_date": "2026-12-04",
-        "temperature": true,
-        "tool_call": true
-      },
       "stepfun/step-3.7-flash": {
         "cost": {
           "cache_read": 0.04,
@@ -19872,9 +20063,9 @@
       },
       "thinkingmachines/inkling-2-mini": {
         "cost": {
-          "cache_read": 0.01176,
-          "input": 0.02475,
-          "output": 0.099
+          "cache_read": 0.012,
+          "input": 0.06,
+          "output": 0.24
         },
         "limit": {
           "output": 65536
@@ -19905,9 +20096,9 @@
       },
       "thinkingmachines/inkling-2-mini:tee": {
         "cost": {
-          "cache_read": 0.0025,
-          "input": 0.025,
-          "output": 0.1
+          "cache_read": 0.00241,
+          "input": 0.0241,
+          "output": 0.0965
         },
         "limit": {
           "output": 65536
@@ -20051,7 +20242,7 @@
             ]
           }
         ],
-        "release_date": "2026-11-24",
+        "release_date": "2026-12-03",
         "temperature": true,
         "tool_call": true
       },
@@ -20823,35 +21014,6 @@
         "temperature": true,
         "tool_call": true
       },
-      "z-ai/glm-5.2:tee": {
-        "cost": {
-          "cache_read": 0.055,
-          "input": 0.55,
-          "output": 1.75
-        },
-        "limit": {
-          "output": 65535
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ]
-        },
-        "reasoning": true,
-        "reasoning_options": [
-          {
-            "type": "effort",
-            "values": [
-              "none",
-              "high",
-              "xhigh"
-            ]
-          }
-        ],
-        "release_date": "2026-06-13",
-        "temperature": true,
-        "tool_call": true
-      },
       "z-ai/glm-5.3": {
         "cost": {
           "cache_read": 0.0689,
@@ -20883,9 +21045,9 @@
       },
       "z-ai/glm-5.3-flash": {
         "cost": {
-          "cache_read": 0.03,
-          "input": 0.0399,
-          "output": 0.0784
+          "cache_read": 0.02,
+          "input": 0.105,
+          "output": 0.34
         },
         "limit": {
           "output": 131072

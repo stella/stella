@@ -4,7 +4,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { stellaCorpusSampleReader } from "@/api/db/rls";
-import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import {
+  caseLawCitationHostReopens,
+  caseLawDecisions,
+  caseLawSources,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { CORPUS_SAMPLE_READER_SELECT_COLUMNS } from "@/api/tests/pglite-test-db";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -376,7 +380,7 @@ const READER_GRANT_PATTERN =
   /^(?<verb>GRANT|REVOKE) SELECT \((?<columns>[^)]+)\) ON TABLE "?(?<table>[a-z_]+)"? (?:TO|FROM) "?stella_corpus_sample_reader"?$/iu;
 const READER_ROLE_NAME_PATTERN = /\bstella_corpus_sample_reader\b/iu;
 const READER_DDL_PATTERN =
-  /^(?:CREATE ROLE "?stella_corpus_sample_reader"? NOLOGIN|GRANT USAGE ON SCHEMA public TO "?stella_corpus_sample_reader"?|CREATE POLICY "\w+" ON "?[a-z_]+"? AS PERMISSIVE FOR SELECT TO "?stella_corpus_sample_reader"? USING \((?:true|redacted_at IS NULL)\)|DROP POLICY (?:IF EXISTS )?"\w+" ON "?[a-z_]+"?)$/iu;
+  /^(?:CREATE ROLE "?stella_corpus_sample_reader"? NOLOGIN|GRANT USAGE ON SCHEMA public TO "?stella_corpus_sample_reader"?|GRANT EXECUTE ON FUNCTION public\.case_law_citation_host_queued\(uuid\) TO "?stella_corpus_sample_reader"?|CREATE POLICY "\w+" ON "?[a-z_]+"? AS PERMISSIVE FOR SELECT TO "?stella_corpus_sample_reader"? USING \((?:true|redacted_at IS NULL)\)|DROP POLICY (?:IF EXISTS )?"\w+" ON "?[a-z_]+"?)$/iu;
 
 /** Fold every migration's column grants for the role into one effective map. */
 const foldReaderGrants = (
@@ -426,6 +430,60 @@ const sortedRecord = (entries: Iterable<[string, Iterable<string>]>) =>
       ])
       .toSorted(([a], [b]) => (a < b ? -1 : 1)),
   );
+
+describe("corpus sample reader and the citation host queue", () => {
+  // The role reads citations directly, so it asks the owner's gate whether a
+  // host's citations are still being decided again; it reads nothing else of
+  // the queue.
+  test("the gate answers per host, and the queue itself stays closed", async () => {
+    const sourceId = createSafeId<"caseLawSource">();
+    const queuedId = createSafeId<"caseLawDecision">();
+    const settledId = createSafeId<"caseLawDecision">();
+    let answers: unknown[] = [];
+
+    await testDb
+      .transaction(async (tx) => {
+        await tx.insert(caseLawSources).values({
+          id: sourceId,
+          adapterKey: `corpus-sample-reader-queue-${sourceId}`,
+          name: "Corpus sample reader queue",
+        });
+        await tx.insert(caseLawDecisions).values(
+          [queuedId, settledId].map((id) => ({
+            id,
+            sourceId,
+            caseNumber: `CASE-${id}`,
+            court: "Test Court",
+            country: "CZE",
+            language: "cs",
+          })),
+        );
+        await tx.insert(caseLawCitationHostReopens).values({
+          hostDecisionId: queuedId,
+          reason: "identity-moved",
+          cursorCitationId: createSafeId<"caseLawCitation">(),
+        });
+        await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(READER_ROLE)}`));
+        const result = await tx.execute<{ queued: boolean; settled: boolean }>(
+          sql`SELECT public.case_law_citation_host_queued(${queuedId}) AS queued,
+                     public.case_law_citation_host_queued(${settledId}) AS settled`,
+        );
+        answers = result.rows;
+        tx.rollback();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof TransactionRollbackError)) {
+          throw error;
+        }
+      });
+
+    expect(answers).toEqual([{ queued: true, settled: false }]);
+    const read = await rejection(
+      "SELECT host_decision_id FROM case_law_citation_host_reopens",
+    );
+    expect(errorMessageChain(read)).toContain("permission denied");
+  });
+});
 
 describe("corpus sample reader migrations", () => {
   test("effective migration grants equal the source-of-truth map", () => {

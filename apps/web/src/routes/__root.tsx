@@ -21,6 +21,11 @@ import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { AppProviders } from "@/app-providers";
+import {
+  BROWSER_SYNTAX_PROBE_SCRIPT,
+  browserGateScript,
+} from "@/boot/browser-gate.gen";
+import { documentBootSessionPlaceholder } from "@/boot/session-read-attributes";
 import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
 import {
@@ -41,6 +46,7 @@ import {
   selectReadyCatalog,
   useI18nStore,
 } from "@/i18n/i18n-store";
+import { markBooted } from "@/lib/browser-support/boot-watchdog";
 import "@/fonts.css";
 import { BootChainLinks } from "@/boot/chain-preloads.server";
 import {
@@ -273,10 +279,18 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  const bootSessionScript = documentBootSessionScript({
-    pathname,
-    acceptLanguage: interfaceLocale,
-  });
+  const bootSessionScript = import.meta.env.SSR
+    ? documentBootSessionScript({
+        pathname,
+        acceptLanguage: interfaceLocale,
+      })
+    : documentBootSessionPlaceholder({
+        pathname,
+        acceptLanguage: interfaceLocale,
+      });
+  // Hydrated: the boot gate's watchdog stands down. Errors from here on are
+  // the route error boundary's.
+  useMountEffect(markBooted);
 
   // Synchronize later language changes and navigations with the document.
   const catalogReady = readyCatalog !== null;
@@ -302,9 +316,42 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         suppressHydrationWarning
       >
         <head>
+          {/* Before any script, so the gate's text decodes as UTF-8. */}
+          <meta charSet="utf-8" />
+          {/* Next: in a browser too old for the app the gate stops the page
+              and says what to do before anything else loads; it then watches
+              the boot. Public pages keep their content and get a banner.
+              Both are inline, so they cost the session read below no network
+              time. Server only: the client bundle never carries their text,
+              and hydration keeps the server's. */}
+          <script
+            nonce={nonce}
+            suppressHydrationWarning
+            dangerouslySetInnerHTML={{
+              // safe-html: generated at build time from source constants.
+              __html: import.meta.env.SSR ? BROWSER_SYNTAX_PROBE_SCRIPT : "",
+            }}
+          />
+          <script
+            nonce={nonce}
+            suppressHydrationWarning
+            dangerouslySetInnerHTML={{
+              // safe-html: generated from source constants and escaped catalogs.
+              __html: import.meta.env.SSR
+                ? browserGateScript(
+                    interfaceLocale,
+                    isPublicSsrPath(pathname) ? "banner" : "page",
+                  )
+                : "",
+            }}
+          />
           {/* Before the blocking scripts, so the read leaves at once. */}
           {bootSessionScript === undefined ? null : (
-            <script nonce={nonce} {...bootSessionScript} />
+            <script
+              nonce={nonce}
+              suppressHydrationWarning
+              {...bootSessionScript}
+            />
           )}
           <HeadContent />
           {documentBootChainLinks({ nonce, locale: interfaceLocale }) ?? null}

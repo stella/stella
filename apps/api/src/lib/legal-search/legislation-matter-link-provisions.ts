@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
+import * as v from "valibot";
 
-import { normalizeCountry } from "@stll/agent-input";
+import { agentInputNormalization, normalizeCountry } from "@stll/agent-input";
+import { apiDateSchema } from "@stll/api-contract/api-date";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
@@ -19,8 +21,24 @@ import {
   readVersionBlocksBatch,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { tPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
+/** One statute provision a matter cites, at the version applied. */
+export const legislationMatterLinkItemSchema = v.strictObject({
+  statuteId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  provisionId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  version: apiDateSchema,
+  jurisdiction: v.pipe(
+    tPublicLawCountry,
+    v.metadata(
+      agentInputNormalization({
+        kind: "country",
+        country: { spelling: "alpha-3" },
+      }),
+    ),
+  ),
+});
 type MatterLinkProvisionRequest = {
   statuteId: string;
   provisionId: string;

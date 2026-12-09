@@ -490,7 +490,7 @@ describe("dates, links and order", () => {
       }),
     );
 
-    expect(planned.decisionDate).toBe("1795-07-15");
+    expect(planned.dateFiled).toBe("1795-07-15");
     expect(planned.metadata["dateFiled"]).toEqual({
       value: "1795-07-15",
       approximate: true,
@@ -508,7 +508,7 @@ describe("dates, links and order", () => {
       }),
     );
 
-    expect(planned.decisionDate).toBeUndefined();
+    expect(planned.dateFiled).toBeUndefined();
     expect(planned.diagnostics).toContainEqual({
       code: "date-filed-out-of-policy",
       path: "cluster.date_filed",

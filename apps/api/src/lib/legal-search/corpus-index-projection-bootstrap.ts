@@ -3,14 +3,16 @@ import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
 
 import {
   caseLawDecisions,
-  caseLawSources,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCaseLawProjectionRepairIdentifiers } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawBootstrapCandidateSources,
+  lockCaseLawProjectionRepairIdentifiers,
+} from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -32,9 +34,9 @@ import {
   lockActiveCorpusProjectionManifestForMutation,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
-import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { corpusProjectionSeedDescriptor } from "@/api/lib/legal-search/corpus-index-projection-row";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import { CORPUS_ROW_PROJECTABLE } from "@/api/lib/legal-search/corpus-projectability";
 import type { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import {
@@ -519,8 +521,11 @@ const runCorpusBootstrapPage = async <
   // projects them until a writer can derive them.
   await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
     family,
-    generations: [generation],
-    invalid,
+    refusals: Array.from(invalid, ([entityId, refused]) => ({
+      generation,
+      entityId,
+      invalid: refused,
+    })),
   });
   return {
     status: "advanced",
@@ -585,32 +590,14 @@ const bootstrapCaseLaw = async ({
     seedLimit,
     afterEntityId,
     selectCandidates: async () =>
-      await tx
-        .select({
-          documentId: caseLawDecisions.id,
-          sourceId: caseLawDecisions.sourceId,
-          sourceDescriptor: caseLawSources.descriptor,
-        })
-        .from(caseLawDecisions)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, caseLawDecisions.sourceId),
-        )
-        .where(
-          and(
-            afterEntityId === undefined
-              ? undefined
-              : gt(caseLawDecisions.id, afterEntityId),
-            // A partial generation holds some jurisdictions only; the walk
-            // never visits (or seeds) a decision it owes nothing for.
-            scope === null
-              ? undefined
-              : inArray(caseLawDecisions.country, [...scope]),
-          ),
-        )
-        .orderBy(asc(caseLawDecisions.id))
-        .limit(limit)
-        .for("key share", { of: caseLawSources }),
+      await lockCaseLawBootstrapCandidateSources(tx, {
+        decisions: caseLawDecisions,
+        afterId: afterEntityId,
+        // A partial generation holds some jurisdictions only; the walk
+        // never visits (or seeds) a decision it owes nothing for.
+        countries: scope === null ? null : [...scope],
+        limit,
+      }),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({

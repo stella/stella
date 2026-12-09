@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 
 import { storedDecisionDocketOf } from "@stll/api-contract/decision-docket-grammar";
 import { DECISION_DOCUMENT_ROLE_METADATA_KEY } from "@stll/api-contract/decision-document-role";
+import { DECISION_INSTANCE_METADATA_KEY } from "@stll/api-contract/decision-instance";
 import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   EMPTY_AST,
@@ -22,6 +23,10 @@ import {
   withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
+import {
+  normalizeWordHyphens,
+  normalizeWordHyphensInDecision,
+} from "@stll/legal-ast/word-hyphens";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
 import { fitsCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
@@ -301,6 +306,16 @@ const isPreparedDocumentAst = (
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
 
 /**
+ * Metadata keys only the pipeline writes, from the typed result: whatever an
+ * adapter's own metadata holds under them is dropped first.
+ */
+const PIPELINE_OWNED_METADATA_KEYS: ReadonlySet<string> = new Set([
+  PARTIAL_OBSERVATION_KEY,
+  DECISION_DOCUMENT_ROLE_METADATA_KEY,
+  DECISION_INSTANCE_METADATA_KEY,
+]);
+
+/**
  * Sanitize text fields before DB insertion. Postgres rejects null bytes in
  * text columns. Keeping this at the ingestion boundary means adapters and
  * backfill jobs produce the same canonical representation.
@@ -317,11 +332,16 @@ const isPreparedDocumentAst = (
  * Whether the source can identify the decision is not asked here but where
  * a decision is observed (`readObservedDecision`), which every path that
  * keys a row goes through; the direct callers refresh a row already stored.
+ *
+ * Word's hyphen codes are read before the controls are stripped, for a
+ * direct caller's text and for the stored raw alike, so a replay of the
+ * stored raw reads the same text the first read stored.
  */
 export const sanitizeResult = (
-  result: RawIngestionResult,
+  input: RawIngestionResult,
   metadataUrlSchema?: unknown,
 ): Result<IngestionResult, StoredCorpusValidationError> => {
+  const result = normalizeWordHyphensInDecision(input);
   const strip = (value: string | undefined): string | undefined =>
     value ? stripDangerousChars(value) : undefined;
 
@@ -337,7 +357,7 @@ export const sanitizeResult = (
 
   const deepSanitize = (value: unknown): unknown => {
     if (typeof value === "string") {
-      return value.replace(DANGEROUS_CHARS, "").replace(/\u00A0/gu, " ");
+      return stripDangerousChars(value);
     }
     if (Array.isArray(value)) {
       return value.map((item) => deepSanitize(item));
@@ -415,15 +435,16 @@ export const sanitizeResult = (
   const metadata = storeDecisionIdentifiersInMetadata(
     Object.fromEntries(
       Object.entries(sanitizeMetadata(storedMetadata)).filter(
-        ([key]) =>
-          key !== PARTIAL_OBSERVATION_KEY &&
-          key !== DECISION_DOCUMENT_ROLE_METADATA_KEY,
+        ([key]) => !PIPELINE_OWNED_METADATA_KEYS.has(key),
       ),
     ),
     identifiers,
   );
   if (result.documentRole !== undefined) {
     metadata[DECISION_DOCUMENT_ROLE_METADATA_KEY] = result.documentRole;
+  }
+  if (result.instance !== undefined) {
+    metadata[DECISION_INSTANCE_METADATA_KEY] = result.instance;
   }
   // Adapter metadata describes the publisher. Keep ingestion quality in a
   // reserved pipeline-owned marker so every court gets the same partial-row
@@ -528,7 +549,11 @@ export const sanitizeResult = (
         documentAst,
         citationScopes:
           preparedAst.type === "text-only" ? undefined : result.citationScopes,
-        sourceRaw: strip(result.sourceRaw),
+        sourceRaw: strip(
+          result.sourceRaw === undefined
+            ? undefined
+            : normalizeWordHyphens(result.sourceRaw),
+        ),
       },
       metadataUrlSchema,
     ),

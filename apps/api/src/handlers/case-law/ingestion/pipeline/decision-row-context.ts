@@ -28,7 +28,10 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import type { CaseLawJudgeDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { OwnCollectionPart } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import type { DecisionInputProvenance } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type {
+  DecisionInputProvenance,
+  OwnWithdrawalEnd,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -67,6 +70,8 @@ export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
     observationOrder: bigint;
     sourceFingerprintVersion: number;
     inputProvenance: DecisionInputProvenance;
+    /** See `OwnWithdrawalEnd`. */
+    endsWithdrawal?: OwnWithdrawalEnd | undefined;
     shape: ObservationShape;
     plan: DecisionWritePlan;
     rawArtifact: SourceRawArtifact;

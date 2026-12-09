@@ -787,6 +787,23 @@ describe("PostHog browser analytics adapter", () => {
   });
 
   test.each([
+    ["without a code", undefined],
+    ["coded permission_denied", "permission_denied"],
+  ])("drops a session refusal a boundary wrapped, %s", (_label, code) => {
+    expect(
+      isNoiseException(
+        exceptionEvent(
+          { type: "ClientTelemetryError", value: "x" },
+          {
+            error_status: 401,
+            ...(code === undefined ? {} : { error_code: code }),
+          },
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  test.each([
     ["AuthClientError", undefined],
     ["ApiError", 403],
   ])("keeps a user-visible %s", (type, status) => {
@@ -847,6 +864,16 @@ describe("PostHog browser analytics adapter", () => {
       "a 404 a viewer boundary caught",
       { type: "ClientTelemetryError", value: "x" },
       { error_status: 404 },
+    ],
+    [
+      "a 403 a viewer boundary caught",
+      { type: "ClientTelemetryError", value: "x" },
+      { error_status: 403, error_code: "permission_denied" },
+    ],
+    [
+      "another 401 refusal a boundary caught",
+      { type: "ClientTelemetryError", value: "x" },
+      { error_status: 401, error_code: "INVALID_CODE" },
     ],
     [
       "a TypeError of ours",
@@ -1058,6 +1085,31 @@ describe("PostHog browser analytics adapter", () => {
         $exception_type: "TypeError",
       },
     });
+  });
+
+  test("drops a stack the SDK marks as synthetic", () => {
+    createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
+
+    const sanitized = initOptions?.before_send({
+      event: WEB_ANALYTICS_EVENTS.exception,
+      properties: {
+        $exception_list: [
+          {
+            type: "TypeError",
+            value: "TypeError",
+            mechanism: { handled: true, synthetic: true },
+            stacktrace: {
+              type: "raw",
+              frames: [{ filename: "https://my.stll.app/assets/sdk.js" }],
+            },
+          },
+        ],
+      },
+    });
+
+    expect(sanitized?.properties?.["$exception_list"]).toEqual([
+      { type: "TypeError", value: "TypeError" },
+    ]);
   });
 
   test("keeps only structural stack frame fields", () => {

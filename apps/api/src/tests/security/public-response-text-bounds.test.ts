@@ -310,8 +310,8 @@ describe("anonymous response text bounds", () => {
     expect(
       isWholeReaderRefinement({
         ...refinement,
-        field: "GET /v1/law/statutes/search 200.fulltext",
-        prior: { "GET /v1/law/statutes/search response-schema": "existing" },
+        field: "POST /v1/law/statutes/search 200.fulltext",
+        prior: { "POST /v1/law/statutes/search response-schema": "existing" },
       }),
     ).toBe(false);
   });

@@ -72,6 +72,7 @@ import {
   installPgliteCorpusIndexSeedingLifecycle,
   installPgliteCorpusProjectionDeleteTasks,
   installPgliteCorpusProjectionRevisionFence,
+  installPgliteCorpusProjectionWorkGuard,
   installPgliteCorrespondenceSources,
   installPgliteDecisionAliases,
   installPgliteDecisionCitationStats,
@@ -467,15 +468,8 @@ export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
 
-const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
   getTableName(schema.caseLawDecisionAliases),
-  getTableName(schema.caseLawCalendarCounts),
-  getTableName(schema.caseLawCalendarDeltas),
-  getViewConfig(schema.caseLawCalendarCountsLive).name,
-  getTableName(schema.caseLawIngestionFailureEvidence),
-  getTableName(schema.caseLawIngestionFailures),
-  getTableName(schema.caseLawReconciliationItems),
-  getTableName(schema.euCompletionReceipts),
 ]);
 
 /**
@@ -503,6 +497,7 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT (source_id, slice, phase, pages_done, total_pages, expires_at) ON TABLE "case_law_reconciliation_walks" TO stella`,
   `GRANT SELECT, INSERT ON TABLE "case_law_reconciliation_walk_pages" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_alias_moved_identities" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_citation_host_reopens" TO stella_ingestion`,
   caseLawDecisionViewGrantStatement("later", "stella_ingestion"),
   `
     GRANT SELECT (${AUTH_USER_STELLA_SELECT_COLUMNS_SQL})
@@ -629,7 +624,8 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_citation_authority_sweep",
       "case_law_decision_citation_stats",
       "case_law_decision_citation_stats_state",
-      "case_law_decision_anchor_redirects"
+      "case_law_decision_anchor_redirects",
+      "case_law_withdrawal_holds"
     TO stella_ingestion
   `,
   `
@@ -849,8 +845,8 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT USAGE ON SCHEMA public TO stella_public_law_reader
   `,
-  // Alias and calendar reader grants land only after the release declaring
-  // them optional; a suite that reads them as the reader grants them itself.
+  // Alias reader grants land only after the release declaring them optional;
+  // a suite that reads them as the reader grants them itself.
   ...Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
     .filter(
       ([relation, columns]) =>
@@ -1065,6 +1061,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAiMemoryActiveUserGuard(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
+  await installPgliteCorpusProjectionWorkGuard(db);
   await installPgliteCorpusIndexGenerationRetire(db);
   await installPgliteServiceClientCredentialCascade(db);
   await installPgliteStatuteCitationCounts(db);

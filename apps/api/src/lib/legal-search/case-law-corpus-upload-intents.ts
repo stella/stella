@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -868,35 +869,43 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
       );
     // Is anything still reaching into these packs? Two indexed equality
     // lookups: the pointer columns hold addresses, so asking the decisions
-    // table the same question would mean a pattern scan of it.
-    const packRefs =
+    // table the same question would mean a pattern scan of it. They are one
+    // statement, so one snapshot: a settle commits its pack reference and
+    // drops its reservation together, and two statements could each miss
+    // the side the other did not see yet.
+    const referencedPackKeys = new Set(
       claimedPackKeys.length === 0
         ? []
-        : await tx
-            .select({ packKey: caseLawCorpusPackRefs.packKey })
-            .from(caseLawCorpusPackRefs)
-            .where(inArray(caseLawCorpusPackRefs.packKey, claimedPackKeys));
-    const packReservations =
-      claimedPackKeys.length === 0
-        ? []
-        : await tx
-            .select({ packKey: caseLawCorpusUploadIntents.packKey })
-            .from(caseLawCorpusUploadIntents)
-            .where(
-              and(
-                inArray(caseLawCorpusUploadIntents.packKey, claimedPackKeys),
-                eq(
-                  caseLawCorpusUploadIntents.status,
-                  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+        : (
+            await unionAll(
+              tx
+                .select({ packKey: caseLawCorpusPackRefs.packKey })
+                .from(caseLawCorpusPackRefs)
+                .where(inArray(caseLawCorpusPackRefs.packKey, claimedPackKeys)),
+              tx
+                .select({
+                  // Never null here: the filter below names the pack.
+                  packKey:
+                    sql<string>`${caseLawCorpusUploadIntents.packKey}`.as(
+                      "pack_key",
+                    ),
+                })
+                .from(caseLawCorpusUploadIntents)
+                .where(
+                  and(
+                    inArray(
+                      caseLawCorpusUploadIntents.packKey,
+                      claimedPackKeys,
+                    ),
+                    eq(
+                      caseLawCorpusUploadIntents.status,
+                      CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+                    ),
+                  ),
                 ),
-              ),
-            );
-    const referencedPackKeys = new Set([
-      ...packRefs.map(({ packKey }) => packKey),
-      ...packReservations.flatMap(({ packKey }) =>
-        packKey === null ? [] : [packKey],
-      ),
-    ]);
+            )
+          ).map(({ packKey }) => packKey),
+    );
 
     const currentKeys = new Set(
       decisions.flatMap(({ astKey, sectionsKey, textKey }) =>

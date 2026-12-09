@@ -11,6 +11,7 @@ import { Streamdown } from "streamdown";
 import type { Pluggable } from "unified";
 import { useTranslations } from "use-intl";
 
+import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import {
   ASK_USER_SELECTION,
   type AskUserAnswer,
@@ -368,7 +369,8 @@ export const AskUserCard = ({
     ...(pairs.length > 0 ? [[rehypeAnonSpans, pairs] satisfies Pluggable] : []),
     rehypeChatLinks,
   ];
-  const answeredOutput = part.state === "complete" ? part.output : null;
+  const answeredOutput =
+    part.state === "complete" ? (toolReturnOf(part.output) ?? null) : null;
   const isLoading =
     part.state === "awaiting-input" || part.state === "input-streaming";
 

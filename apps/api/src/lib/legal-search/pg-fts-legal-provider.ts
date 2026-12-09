@@ -1,18 +1,22 @@
 import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import {
   caseLawPublicReadDb,
   type CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import {
-  courtTierSqlFromMap,
   type CourtWeightMap,
+  decisionCourtStandingSql,
+  decisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { decisionTypeFilterSql } from "@/api/lib/case-law/decision-type-filter-sql";
 import {
   loadPublicCourtWeights,
@@ -57,6 +61,9 @@ import {
 
 type RawRow = Record<string, unknown>;
 type RawRows = RawRow[];
+
+/** The query's decision row, as `d`, for predicates over its columns. */
+const searchDecision = alias(publishedCaseLawDecisions, "d");
 
 const toNullableString = (x: unknown): string | null =>
   x === null ? null : JSON.stringify(x);
@@ -135,10 +142,12 @@ export const providerSearchPlan = ({
   // pagination is only stable while the two are the same expression.
   const scoreExpr = blendedRankSql({
     authority: sql`d.citation_authority`,
-    courtTier: courtTierSqlFromMap({
+    courtStanding: decisionCourtStandingSql({
       countryColumn: "d.country",
       courtColumn: "d.court",
       courtIdColumn: "d.court_id",
+      // Read only inside an instance-scoped branch, after its court matched.
+      instanceColumn: decisionInstanceSql("d"),
       map: courtWeights,
     }),
     lexicalRank: ftsSearch.rank,
@@ -181,16 +190,19 @@ export const providerSearchPlan = ({
       d.decision_date,
       d.decision_type,
       d.source_url,
-      ts_headline(
-        ${headlineRegconfig},
-        left(
-          -- Whitespace-only previews are still excerpt input.
-          coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
-          ${LIMITS.searchHeadlineDocumentMaxChars}
-        ),
-        ${ftsSearch.headlineQuery},
-        ${TS_HEADLINE_CONFIG}
-      ) AS headline,
+      -- Read from the text: none of it is served while the text is not shown.
+      CASE WHEN ${decisionTextShownSql(searchDecision)}
+        THEN ts_headline(
+          ${headlineRegconfig},
+          left(
+            -- Whitespace-only previews are still excerpt input.
+            coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
+            ${LIMITS.searchHeadlineDocumentMaxChars}
+          ),
+          ${ftsSearch.headlineQuery},
+          ${TS_HEADLINE_CONFIG}
+        )
+      END AS headline,
       ${scoreExpr} AS score,
       d.citation_count,
       d.citation_authority,

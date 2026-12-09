@@ -3,8 +3,8 @@ import { Result } from "better-result";
  * Live smoke test for the CJEU adapter.
  *
  * Hits real Cellar SPARQL + EUR-Lex endpoints to verify
- * upstream APIs haven't changed. Run daily in CI via
- * `bun test --test-name-pattern smoke`.
+ * upstream APIs haven't changed. Run nightly in CI via
+ * `bun run test:smoke`, the API runner that sets the gate.
  *
  * Skipped unless SMOKE_TEST=1 is set (to avoid hitting
  * external services on every push).

@@ -204,7 +204,7 @@ const inspect = (line: string) => {
     caseNumber: plan.caseNumber,
     caseNumberType: plan.caseNumberType,
     identifiers: plan.identifiers.length,
-    decisionDate: plan.decisionDate ?? null,
+    dateFiled: plan.dateFiled ?? null,
     judges: plan.judges?.length ?? null,
     opinions: plan.opinions.map(
       ({ opinionId, type }) => `${opinionId}:${type}`,

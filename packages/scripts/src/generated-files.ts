@@ -25,6 +25,8 @@ export const MCP_APP_DIRECTORY_OUTPUTS = [
 ] as const;
 
 export const CI_GENERATED_OUTPUTS = {
+  // The input hash the shard export stamps; registry codegen checks it.
+  capabilityCatalog: ["packages/cli/.cache/capability-catalog-input-hash"],
   capabilityRuntime: [
     "apps/api/src/mcp/generated/capability-dispatch.ts",
     "apps/api/src/mcp/generated/capability-catalog.ts",
@@ -36,6 +38,7 @@ export const CI_GENERATED_OUTPUTS = {
     "packages/cli/src/generated/tool-annotations.ts",
   ],
   webMessages: [
+    "apps/web/src/boot/browser-gate.gen.ts",
     "apps/web/src/i18n/langs/messages.gen.ts",
     "apps/web/src/i18n/langs/loaders.gen.ts",
     "apps/web/src/i18n/langs/ar.json",

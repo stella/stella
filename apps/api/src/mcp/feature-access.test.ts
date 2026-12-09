@@ -336,6 +336,7 @@ for (const kind of [
     const { context, scopedDb } = contextFor(kind);
     const handler = createMcpHttpRequestHandler({
       actionSizePolicy: () => Result.ok(undefined),
+      admitStreamMember: async () => await Promise.resolve(true),
       authenticateMcpRequest: async () =>
         Result.ok({
           organizationId: context.organizationId,

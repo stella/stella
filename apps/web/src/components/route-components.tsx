@@ -18,6 +18,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
+import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
 import {
@@ -37,6 +38,8 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { reportErrorOnce } from "@/lib/analytics/reported-error";
 import { resolveCaughtRouteTemplate } from "@/lib/analytics/route-error-lifecycle";
 import { useRouteErrorLifecycle } from "@/lib/analytics/route-error-lifecycle-context";
+import { isOutdatedBrowserError } from "@/lib/browser-support/browser-update";
+import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
@@ -111,7 +114,37 @@ const useNetworkRetry = ({
   };
 };
 
-export const DefaultErrorComponent = ({
+/**
+ * A route's failure. One that means the browser is too old (a gated feature
+ * it lacks, or what the boot gate's classifier judges a missing built-in or
+ * syntax) says how to update instead of offering a retry that cannot work.
+ */
+export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => {
+  const { error, className } = props;
+  if (BrowserFeatureUnsupportedError.is(error)) {
+    return (
+      <OutdatedBrowserError className={className} missing={error.missing} />
+    );
+  }
+  if (isOutdatedBrowserError(error)) {
+    return <OutdatedBrowserError className={className} />;
+  }
+  return <RouteErrorDetails {...props} />;
+};
+
+const OutdatedBrowserError = ({
+  className,
+  missing,
+}: {
+  className?: string | undefined;
+  missing?: readonly string[];
+}) => (
+  <div className={cn("flex w-full items-center justify-center", className)}>
+    <BrowserUpdateNotice missing={missing} scope="app" />
+  </div>
+);
+
+const RouteErrorDetails = ({
   error,
   reset,
   className,

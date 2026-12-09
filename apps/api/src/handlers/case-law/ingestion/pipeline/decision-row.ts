@@ -21,6 +21,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
@@ -70,10 +71,12 @@ import {
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { markListingOnly } from "@/api/lib/legal-search/ingestion-normalization";
+import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
@@ -89,7 +92,7 @@ const insertedRowValues = (
     observedAt,
     observationOrder,
     sourceFingerprintVersion,
-    shape: { storesUnpublishedWithoutDocument },
+    shape: { incomingCarriesDocument, storesUnpublishedWithoutDocument },
     plan: { docketColumns, languageGroupKey, payloadColumns, preparedMetadata },
     rawArtifact: { sourceRawS3Key, sourceRawContentType, partPresence },
   }: DecisionRowWrite,
@@ -120,6 +123,11 @@ const insertedRowValues = (
     ? markListingOnly(preparedMetadata)
     : preparedMetadata,
   parserVersion: result.parserVersion ?? 0,
+  // The derivation of the citation graph this insert writes, if it writes one.
+  citationExtractionVersion: citationExtractionVersionOf({
+    country: result.country,
+    incomingCarriesDocument,
+  }),
   sourceRaw: null,
   sourceRawS3Key,
   sourceRawContentType,
@@ -368,6 +376,27 @@ const lockRowParkIdentitiesTx = async (
   return fence;
 };
 
+/**
+ * The owner's end cleared the mark with this update: every hold at that
+ * instant ends with it, in the same transaction.
+ */
+const releaseEndedWithdrawalHolds = async (
+  tx: Pick<Transaction, "delete">,
+  {
+    updated,
+    decisionId,
+    since,
+  }: {
+    updated: boolean;
+    decisionId: SafeId<"caseLawDecision">;
+    since: TimestampCasToken | null;
+  },
+) => {
+  if (updated && since !== null) {
+    await releaseWithdrawalHoldsAtTx(tx, { decisionId, since });
+  }
+};
+
 const clearOwnedUnreadDetail = async (
   tx: Transaction,
   fence: UnreadDetailFence | null,
@@ -448,6 +477,7 @@ const writeDecisionRow = async (
         staleCitationScopePayload,
         staleDatePolicyBasis,
         where,
+        endsWithdrawalAt,
       } = await describeRowUpdateTx(tx, write, existing);
       if (!staleDatePolicyBasis && staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
@@ -460,6 +490,12 @@ const writeDecisionRow = async (
             .set(set)
             .where(where)
             .returning({ id: caseLawDecisions.id });
+
+      await releaseEndedWithdrawalHolds(tx, {
+        updated: updated.length > 0,
+        decisionId: existing.id,
+        since: endsWithdrawalAt,
+      });
 
       if (updated.length > 0 && composition !== null) {
         const merged = {

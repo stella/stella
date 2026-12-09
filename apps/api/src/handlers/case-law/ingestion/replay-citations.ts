@@ -1,12 +1,16 @@
 import { countDistinct, eq, sql } from "drizzle-orm";
 
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawProvisionCitations } from "@/api/db/schema";
-import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
-import { decisionProceduralKeys } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
+import {
+  type DecisionReference,
+  deriveDecisionReferences,
+} from "@/api/handlers/case-law/citations/decision-references";
+import { writeRewritesCitations } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
+import type { CitationPlan } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 
@@ -121,7 +125,9 @@ export const plannedReplayCitations = ({
     "citations" | "sections"
   >;
 }): ReplayPlannedCitations => {
-  if (!incomingCarriesDocument || readsUsReporterCitations(input.country)) {
+  if (
+    !writeRewritesCitations({ country: input.country, incomingCarriesDocument })
+  ) {
     return { type: "untouched" };
   }
   const { references } = deriveDecisionReferences({
@@ -131,16 +137,32 @@ export const plannedReplayCitations = ({
     proceduralKeys: decisionProceduralKeys(input.metadata),
     sections: projection.sections,
   });
-  return {
-    type: "rewritten",
-    ...keySetOf(
-      references.map((reference) => ({
-        normalizedIdentifierValue: reference.identifiers[0].normalizedValue,
-        citationKey: reference.citationKey,
-      })),
-    ),
-  };
+  return rewrittenTo(references);
 };
+
+const rewrittenTo = (
+  references: readonly Pick<DecisionReference, "identifiers" | "citationKey">[],
+): ReplayPlannedCitations => ({
+  type: "rewritten",
+  ...keySetOf(
+    references.map((reference) => ({
+      normalizedIdentifierValue: reference.identifiers[0].normalizedValue,
+      citationKey: reference.citationKey,
+    })),
+  ),
+});
+
+/**
+ * The citations a stored document's derivation would store
+ * (`planStoredDerivations`), keyed as an observation's write is, so the run
+ * weighs what it drops by the same rule.
+ */
+export const storedPlanCitations = (plan: {
+  citations: CitationPlan;
+}): ReplayPlannedCitations =>
+  plan.citations.disposition === "legacy-graph"
+    ? rewrittenTo(plan.citations.references.map(({ reference }) => reference))
+    : { type: "untouched" };
 
 /** The row's stored citations against the planned ones. */
 export const compareReplayCitations = async ({

@@ -61,6 +61,7 @@ import {
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -784,6 +785,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(hostRow);
@@ -861,6 +863,7 @@ describe("an observation reaching another source's decision", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       searchVectorFailed: false,
     });
     expect(await onlyRow(host.id)).toEqual(erased);
@@ -1186,8 +1189,10 @@ describe("source-declared date observations", () => {
     const observedAt = new Date("2026-11-02T10:00:00Z");
     const observationOrder = 20n;
     // Frozen no-read-outcome statement from 6e253b98, before the optional
-    // date fence. Compare the real owner's compiled UPDATE, including every
-    // parameter and its order, rather than only testing a predicate helper.
+    // date fence, returning whether the write changed the metadata, plus the
+    // withdrawal as read (none here). Compare the real owner's compiled
+    // UPDATE, including every parameter and its order, rather than only
+    // testing a predicate helper.
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -1207,6 +1212,7 @@ describe("source-declared date observations", () => {
           eq(caseLawDecisions.sourceId, source.id),
           storedObservationPrecedes({ order: observationOrder }),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
           eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
           eq(caseLawDecisions.caseNumber, existing.caseNumber),
@@ -1214,7 +1220,12 @@ describe("source-declared date observations", () => {
           sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
         ),
       )
-      .returning({ id: caseLawDecisions.id })
+      .returning({
+        id: caseLawDecisions.id,
+        metadataChanged: sql<boolean>`old."metadata" IS DISTINCT FROM new."metadata"`,
+        citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+        reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+      })
       .toSQL();
     const evidenceQueries: string[] = [];
     const updates: { sql: string; params: unknown[] }[] = [];
@@ -1252,6 +1263,14 @@ describe("source-declared date observations", () => {
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.OBSERVATION,
+      changed: false,
+      // The watermark leaves the row's derivations as stored.
+      derived: {
+        citationExtractionVersion: existing.citationExtractionVersion,
+        reviewExtractionVersion: existing.reviewExtractionVersion,
+      },
+      rederived: false,
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);

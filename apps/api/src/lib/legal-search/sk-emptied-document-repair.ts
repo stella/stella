@@ -64,6 +64,7 @@ const storedAstHasNoBlocks = sql`coalesce(
 const emptiedDocumentPredicate = (since: Date) =>
   and(
     isNull(caseLawDecisions.redactedAt),
+    isNull(caseLawDecisions.textWithdrawnAt),
     isNotNull(caseLawDecisions.documentUrl),
     isNotNull(caseLawDecisions.fulltext),
     not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),

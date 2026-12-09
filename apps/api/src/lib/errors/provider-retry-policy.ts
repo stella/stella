@@ -122,6 +122,7 @@ export const isTransientProviderFailure = (error: unknown): boolean => {
     case "local_runner_folder_not_approved":
     case "local_runner_tools_unavailable":
     case "local_runner_actions_unchecked":
+    case "local_runner_network_policy_unavailable":
       return false;
     case "unknown": {
       const status = statusOf(error);

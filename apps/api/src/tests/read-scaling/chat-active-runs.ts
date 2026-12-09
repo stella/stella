@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { inArray } from "drizzle-orm";
 
-import type { ChatTurnInteractionType } from "@stll/api-contract/chat";
+import type { ChatTurnInteractionType } from "@stll/api-contract/chat-thread-state";
 
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";

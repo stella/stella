@@ -69,6 +69,8 @@ const { ActionCapabilitiesProvider } =
 const { resolveActionCapabilities } =
   await import("@/lib/organization/feature-access/action-capabilities.logic");
 const { DecisionWorkspace } = await import("./decision-workspace");
+const { DOCUMENT_REST_COMPLETE } =
+  await import("@/components/legal-reader/document-rest-status");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 
@@ -349,6 +351,7 @@ test("an inline holding reference highlights its full range and scrolls to its s
           aiMode="enabled"
           decision={rangeDecision}
           decisionId={rangeDecision.id}
+          rest={DOCUMENT_REST_COMPLETE}
           ensureAIAvailable={async () => true}
         />
       </ChatEditorProvider>

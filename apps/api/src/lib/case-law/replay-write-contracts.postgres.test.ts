@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -710,13 +710,12 @@ if (!databaseUrl || !enabled) {
             const reopened = await runCitationGraphTransaction(
               db.transaction.bind(db),
               async (tx) =>
-                await reopenCitationsResolvedTo(
-                  tx,
-                  [decisionId],
-                  (_tx, count) => {
+                await reopenCitationsResolvedTo(tx, [decisionId], {
+                  reason: "identity-moved",
+                  recordReopened: (_tx, count) => {
                     recorded.push(count);
                   },
-                ),
+                }),
             );
             const after = await versions();
             const moved = rows.filter(
@@ -754,7 +753,7 @@ if (!databaseUrl || !enabled) {
         .where(eq(caseLawCitations.citingDecisionId, decisionId));
     });
   });
-  test("a reopen across many hosts moves every resolved citation in one statement", async () => {
+  test("a reopen across many hosts decides its budget and queues every host past it", async () => {
     await fixture(async (db, sourceId, decisionId) => {
       const sizes = [1, 100, 1000] as const;
       const perHost = 20;
@@ -803,13 +802,12 @@ if (!databaseUrl || !enabled) {
                 await tx.execute(sql`SELECT clock_timestamp()::text AS at`),
               ).at(0),
             );
-            const result = await reopenCitationsResolvedTo(
-              tx,
-              batch,
-              (_tx, count) => {
+            const result = await reopenCitationsResolvedTo(tx, batch, {
+              reason: "identity-moved",
+              recordReopened: (_tx, count) => {
                 recorded.push(count);
               },
-            );
+            });
             const { ms } = v.parse(
               v.object({ ms: v.number() }),
               executedRows(
@@ -821,11 +819,13 @@ if (!databaseUrl || !enabled) {
             return { reopened: result, elapsedMs: ms };
           },
         );
-        expect(reopened.reopened).toBe(size * perHost);
-        expect(recorded).toEqual([size * perHost]);
-        expect(reopened.citationIds).toHaveLength(
-          Math.min(size * perHost, CITATION_ARRIVAL_SETTLE_CAP),
-        );
+        // The write decides its budget, hosts in order, each from its first
+        // citation; every host with citations past it waits for the drain.
+        const inline = Math.min(size * perHost, CITATION_ARRIVAL_SETTLE_CAP);
+        expect(reopened.reopened).toBe(inline);
+        expect(recorded).toEqual([inline]);
+        expect(reopened.citationIds).toHaveLength(inline);
+        expect(reopened.queuedHosts).toBe(size - Math.floor(inline / perHost));
         // Times and the plan are logged for diagnosis only: timings on shared
         // runners are noise. The counts above gate.
         console.info(
@@ -841,6 +841,10 @@ if (!databaseUrl || !enabled) {
       await db
         .delete(caseLawCitations)
         .where(eq(caseLawCitations.citingDecisionId, decisionId));
+      // Their queue entries go with them, before another test's drain runs.
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, hosts));
     });
   });
   test("ordered hold transitions preserve the publication cursor under the source lease", async () => {

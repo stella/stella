@@ -7,7 +7,6 @@ import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-re
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { GLOBAL_SEARCH_RESULT_LIMIT } from "@stll/api-contract/search";
 
-import { CONTACT_DISPLAY_NAME_MAX_LENGTH } from "@/api/handlers/contacts/list-query";
 import { encodeVersionCursor } from "@/api/handlers/entities/version-cursor";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { pageFileDeliveryText } from "@/api/lib/file-delivery/text";
@@ -191,10 +190,7 @@ const cursorFixtures: Readonly<Record<string, string | number>> = {
     id: brandPersistedEntityVersionId(UUID),
   }),
   "advanced.list_properties.nextCursor": timestampCursor,
-  "advanced.list_contacts.nextCursor": encodePaginationCursor([
-    "\u0001".repeat(CONTACT_DISPLAY_NAME_MAX_LENGTH),
-    UUID,
-  ]),
+  "advanced.list_contacts.nextCursor": encodePaginationCursor([UUID]),
   "advanced.list_tasks.nextCursor": encodePaginationCursor([DATE, UUID]),
   "advanced.list_clauses.nextCursor": timestampCursor,
   "advanced.list_playbooks.nextCursor": idCursor,

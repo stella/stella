@@ -118,6 +118,66 @@ export const signInHuman = async (
   return await toHumanBrowser(email, signInRes);
 };
 
+/**
+ * Sign an account that has two-factor authentication in: the email code
+ * answers with the second-factor challenge, and the factor completes it as
+ * the sign-in page posts it. `factor` is a code from the authenticator app
+ * (`totp`) or one of the account's recovery codes (`backup`).
+ */
+export const signInHumanWithSecondFactor = async (
+  email: string,
+  factor: { kind: "totp" | "backup"; code: () => Promise<string> },
+): Promise<HumanBrowser> => {
+  const auth = getAuth();
+  await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });
+  const otp =
+    readDevOtp(email) ??
+    panic(
+      "dev OTP not stashed; run the suite through `bun run test`, which opts into local development access.",
+    );
+  const challenged = await auth.api.signInEmailOTP({
+    body: {
+      email,
+      otp,
+      [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
+        PROFESSIONAL_USE_STATEMENT_VERSION,
+    },
+    asResponse: true,
+  });
+  if (!challenged.ok) {
+    panic(`sign-in failed: ${String(challenged.status)}`);
+  }
+  // A sign-in that did not ask for the second factor fails the parse.
+  v.parse(
+    v.looseObject({ twoFactorRedirect: v.literal(true) }),
+    await challenged.clone().json(),
+  );
+  const challengeCookie = responseCookiePairs(challenged)
+    .map(([name, value]) => `${name}=${value}`)
+    .join("; ");
+  const completed = await auth.handler(
+    new Request(
+      getAuthEndpointUrl(
+        factor.kind === "totp"
+          ? "two-factor/verify-totp"
+          : "two-factor/verify-backup-code",
+      ),
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: challengeCookie,
+        },
+        body: JSON.stringify({ code: await factor.code() }),
+      },
+    ),
+  );
+  if (!completed.ok) {
+    panic(`second factor refused: ${String(completed.status)}`);
+  }
+  return await toHumanBrowser(email, completed);
+};
+
 type SignInHumanFromOAuthPageOptions = {
   email: string;
   /** The signed request the sign-in page received. */

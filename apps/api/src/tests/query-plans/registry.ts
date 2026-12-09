@@ -11,6 +11,7 @@ import {
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { CITATION_DIGEST_TOP_CITING } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
   decisionCitationPageQuery,
@@ -71,6 +72,10 @@ import {
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
+import {
+  corpusProjectionQueryOnlyReplacementClaimQuery,
+  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
+} from "@/api/lib/db/aggregate-lock";
 import {
   corpusIndexFlipBehindCursorQuery,
   corpusIndexFlipCoveragePageQuery,
@@ -450,6 +455,9 @@ export const QUERY_PLAN_REGISTRY = [
       unresolvedCandidateDecisionRowsStatement(tx, {
         admission: "indexed",
         body: { country: sampleCountry },
+        // The seeded registry, so the plan reads the instance its scoped
+        // rows name, as production does.
+        courtWeights: courtWeightMapFromSeed(),
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
         ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
       }),
@@ -466,6 +474,9 @@ export const QUERY_PLAN_REGISTRY = [
     build: (tx) =>
       servableCandidateRevisionsStatement(tx, {
         body: { country: sampleCountry },
+        // The seeded registry, so the plan carries the instance projection
+        // for the scoped courts it names, as production does.
+        courtWeights: courtWeightMapFromSeed(),
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
         ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
       }),
@@ -832,6 +843,44 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["corpus-index.projection-erasure-claim"],
+  },
+  {
+    // The erasure turn's walk of the named copies query_only replacements
+    // wait behind, one desired index at a time: the partial replacement
+    // index in its own order, once for each index's head to rank it and once
+    // stopping at its share, never the generation.
+    id: "corpus-index.projection-query-only-replacement-claim",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+        desiredIndexIds: [
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_svk`,
+        ],
+        limit: 64,
+        scopedEntityIds: null,
+      }),
+    seed: "case-law",
+    contract:
+      planContracts["corpus-index.projection-query-only-replacement-claim"],
+  },
+  {
+    // The desired indexes that walk runs over: a loose scan of the same
+    // index, one entry per distinct index id.
+    id: "corpus-index.projection-query-only-replacement-index-ids",
+    class: "page",
+    role: "root",
+    build: () =>
+      corpusProjectionQueryOnlyReplacementIndexIdsQuery({
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+      }),
+    seed: "case-law",
+    contract:
+      planContracts["corpus-index.projection-query-only-replacement-index-ids"],
   },
   {
     // Scheduler gauge: a bounded walk of one served generation's queue

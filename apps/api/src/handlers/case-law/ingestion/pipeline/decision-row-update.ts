@@ -19,6 +19,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   payloadChangedSql,
@@ -44,8 +45,15 @@ import {
   observationStillOwns,
   storedObservationPrecedes,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import {
+  DECISION_ROW_WRITE_STATUS,
+  withdrawalEndFor,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type {
+  DecisionInputProvenance,
+  DecisionRowWriteStatus,
+  WithdrawalEnd,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
@@ -70,12 +78,14 @@ import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-iden
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
+import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   metadataMarkedListingOnly,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
+import { withdrawalHeldBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { sortDeep } from "@/api/lib/sort-deep";
 
 type IdentifierType = DecisionWritePlan["identifierRows"][number]["type"];
@@ -477,6 +487,50 @@ const plannedPayloadFence = ({
     : undefined;
 };
 
+/**
+ * The row write's part in a withdrawal (`withdraw-document.ts`): the rows
+ * this attempt may write. An attempt carrying its owner's end
+ * (`OwnWithdrawalEnd`) writes one under no withdrawal or under exactly the
+ * one that owner holds, its hold at that instant read in the same statement
+ * (`withdrawalHeldBySql`). Otherwise a document read from the publisher writes
+ * any row and a write built from stored bytes only one under no withdrawal,
+ * including when the withdrawal came after the attempt read the row.
+ */
+const withdrawalGuard = (
+  provenance: DecisionInputProvenance,
+  end: WithdrawalEnd,
+) => {
+  switch (end.type) {
+    case "own-mark":
+      return or(
+        isNull(caseLawDecisions.textWithdrawnAt),
+        and(
+          timestampMatchesCasToken(caseLawDecisions.textWithdrawnAt, end.since),
+          withdrawalHeldBySql(caseLawDecisions, end.owner),
+        ),
+      );
+    case "none":
+      return provenance.type === "observation"
+        ? undefined
+        : isNull(caseLawDecisions.textWithdrawnAt);
+    default:
+      end satisfies never;
+      return panic("Unhandled withdrawal end");
+  }
+};
+
+/**
+ * Only its owner's end, on a document the attempt writes, ends a withdrawal:
+ * any other write onto a withdrawn row leaves it withdrawn.
+ */
+const withdrawalClear = (
+  end: WithdrawalEnd,
+  incomingCarriesDocument: boolean,
+) =>
+  incomingCarriesDocument && end.type === "own-mark"
+    ? { textWithdrawnAt: null }
+    : {};
+
 /** What {@link describeDecisionRow} reads of a planned write. */
 type DescribedDecisionWrite = Pick<
   DecisionRowWrite,
@@ -577,10 +631,21 @@ export const describeDecisionRow = ({
   // Which parser read the observation: provenance, not what the decision
   // says. Replay's input proof, not its comparison, answers for it. A
   // result that states no version leaves the row's in place.
-  const provenance =
-    preservesExistingDetail || result.parserVersion === undefined
+  // A write that rewrites the row's citation graph from its document
+  // (`finishRefreshedRowTx`) also records which derivation did; one that
+  // leaves the graph leaves its version.
+  const citationExtractionVersion = citationExtractionVersionOf({
+    country: result.country,
+    incomingCarriesDocument,
+  });
+  const provenance = {
+    ...(preservesExistingDetail || result.parserVersion === undefined
       ? {}
-      : { parserVersion: result.parserVersion };
+      : { parserVersion: result.parserVersion }),
+    ...(citationExtractionVersion === null
+      ? {}
+      : { citationExtractionVersion }),
+  };
   const metadata = preservesExistingDetail
     ? undefined
     : preserveStoredTextAfterParseFailure({
@@ -671,6 +736,11 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${comparedMetadata}
   )`;
 
+  const withdrawalEnd = withdrawalEndFor(write.endsWithdrawal, existing.id);
+  const withdrawalCleared = withdrawalClear(
+    withdrawalEnd,
+    incomingCarriesDocument,
+  );
   const retainedInputChanged = sql`(
     ${caseLawDecisions.sourceRawS3Key} IS DISTINCT FROM ${sourceRawS3Key}
     OR ${caseLawDecisions.sourceHash} IS DISTINCT FROM ${result.rawHash}
@@ -701,6 +771,7 @@ export const describeRowUpdateTx = async (
               }),
         }),
     ...writtenPayload,
+    ...withdrawalCleared,
     // Partial observations preserve the authoritative detail hash.
     // When S3 upload failed, keeping the old hash also makes the next
     // cycle retry instead of permanently accepting a stale raw source.
@@ -768,6 +839,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
+    withdrawalGuard(write.inputProvenance, withdrawalEnd),
     corpusPlan.type === "preserve-stored"
       ? eq(
           caseLawDecisions.corpusMirrorStatus,
@@ -801,6 +873,14 @@ export const describeRowUpdateTx = async (
     ),
     staleCitationScopePayload: scopeState.stale,
     where,
+    /**
+     * The withdrawal this write ends when it lands, whose holds go with it
+     * (`releaseWithdrawalHoldsAtTx`); null when it ends none.
+     */
+    endsWithdrawalAt:
+      withdrawalEnd.type === "own-mark" && incomingCarriesDocument
+        ? withdrawalEnd.since
+        : null,
   };
 };
 
@@ -850,11 +930,10 @@ const reopenMovedIdentityTx = async (
   // against the identity this decision no longer has, and the announce
   // path deliberately excludes its own links, so nothing else would
   // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(
-    tx,
-    [existing.id],
-    recordCitationReopenRun,
-  );
+  const incoming = await reopenCitationsResolvedTo(tx, [existing.id], {
+    reason: "identity-moved",
+    recordReopened: recordCitationReopenRun,
+  });
   // And, when this source writes graph rows, the edges this decision
   // *makes*. Its jurisdiction and date are the resolver's policy and time
   // filters, so moving either changes what those citations may match.
@@ -893,6 +972,42 @@ const reopenMovedIdentityTx = async (
     affectedIdentifiers,
   );
   await settleReopenedCitations(tx, [incoming, keyed]);
+};
+
+/**
+ * Rewrite a stored row's citations from its document's plan: its graph rows
+ * where its country keeps them there, nothing where the document's own
+ * annotations hold them. The one owner of that rewrite: a refresh that
+ * replaces the document and a stored re-derivation both write through it.
+ */
+export const rewriteStoredDecisionCitationsTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  {
+    decisionId,
+    citations,
+    observedAt,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    citations: DecisionWritePlan["citations"];
+    observedAt: Date;
+  },
+): Promise<void> => {
+  switch (citations.disposition) {
+    case "annotation-only":
+      return;
+    case "legacy-graph":
+      // The row writer owns the graph before any decision or citation rows.
+      await writeDecisionCitations(tx, {
+        decisionId,
+        citations,
+        observedAt,
+        stored: true,
+      });
+      return;
+    default:
+      citations satisfies never;
+      panic("Unhandled citation disposition");
+  }
 };
 
 type FinishRefreshedRowOptions = {
@@ -961,22 +1076,11 @@ export const finishRefreshedRowTx = async ({
     });
   }
 
-  switch (citations.disposition) {
-    case "annotation-only":
-      break;
-    case "legacy-graph":
-      // The row writer owns the graph before any decision or citation rows.
-      await writeDecisionCitations(tx, {
-        decisionId: existing.id,
-        citations,
-        observedAt,
-        stored: true,
-      });
-      break;
-    default:
-      citations satisfies never;
-      panic("Unhandled citation disposition");
-  }
+  await rewriteStoredDecisionCitationsTx(tx, {
+    decisionId: existing.id,
+    citations,
+    observedAt,
+  });
 
   await runDecisionWriteExtension(tx, existing.id, {
     payload: {

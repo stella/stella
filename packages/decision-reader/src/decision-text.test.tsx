@@ -1535,7 +1535,7 @@ test("a margin card's ranges are the cited words of its paragraph", () => {
     ({
       id: `provision-${String(section)}`,
       sentenceText: sentence,
-      spanStart: 0,
+      spanStart: sentence.indexOf(`§ ${String(section)}`),
       reference: {
         section,
         sectionSuffix: null,

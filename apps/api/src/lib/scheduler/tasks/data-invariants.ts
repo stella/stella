@@ -10,6 +10,7 @@ import {
   type DataInvariantOutcome,
   runDataInvariants,
 } from "@/api/lib/observability/data-invariants/invariant";
+import { schedulerParkedJobsInvariant } from "@/api/lib/observability/data-invariants/scheduler-parked-jobs";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const CHECK_DATA_INVARIANTS_TASK =
@@ -35,6 +36,9 @@ export const checkDataInvariants: SchedulerTask = async ({
       caseLawRedistributionUnlistedInvariant({ db: systemDb }),
     [DATA_INVARIANT_ID.caseLawRedistributionWithheldListed]:
       caseLawRedistributionWithheldListedInvariant({ db: systemDb }),
+    [DATA_INVARIANT_ID.schedulerParkedJobs]: schedulerParkedJobsInvariant({
+      db: systemDb,
+    }),
   };
   const reports = await runDataInvariants(
     productionDataInvariants(db, systemInvariants),

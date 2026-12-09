@@ -9,6 +9,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
@@ -17,7 +18,10 @@ import {
   clearUnreadDetailEvidenceTx,
   supersedableUnreadDetailTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import { takeGraphTurnAlone } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import {
+  type DerivedOutputVersions,
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -26,17 +30,22 @@ import {
   DECISION_REFRESH,
   FOREIGN_OWNER,
   RECONCILE_CONTENTION,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
   DecisionRefresh,
+  OwnWithdrawalEnd,
+  ProcessDecisionAttemptOptions,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
+import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
@@ -179,6 +188,19 @@ type WatermarkOptions = {
   observationOrder: bigint;
 };
 
+/**
+ * The row's withdrawal as the attempt read it. A mark written since then
+ * leaves a watermark unwritten; the attempt then reads the row again, and
+ * input rebuilt from stored bytes writes nothing onto a withdrawn row.
+ */
+const withdrawalAsRead = (existing: ExistingDecision) =>
+  existing.textWithdrawnToken === null
+    ? isNull(caseLawDecisions.textWithdrawnAt)
+    : timestampMatchesCasToken(
+        caseLawDecisions.textWithdrawnAt,
+        existing.textWithdrawnToken,
+      );
+
 /** Write an unread item's typed outcome under its metadata key. */
 const recordReadOutcome = (outcome: PlainTextMetadataValue) =>
   sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${READ_OUTCOME_METADATA_KEY}}`}::text[], ${JSON.stringify(outcome)}::text::jsonb)`;
@@ -216,69 +238,171 @@ export const partialObservationMetadata = (result: IngestionResult) => {
     : recordReadOutcome(unreadOutcome);
 };
 
+const METADATA_COLUMN = sql.identifier(caseLawDecisions.metadata.name);
+
+/**
+ * What a watermark update reports of the row it advanced: whether it
+ * changed the row's metadata, read from the update's own old and new row,
+ * so no write is reported as changing what it did not, and the versions of
+ * the derivations the row holds, which the update leaves as they are.
+ */
+const watermarkAdvance = {
+  id: caseLawDecisions.id,
+  metadataChanged: sql<boolean>`old.${METADATA_COLUMN} IS DISTINCT FROM new.${METADATA_COLUMN}`,
+  citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+  reviewExtractionVersion: caseLawDecisions.reviewExtractionVersion,
+};
+
+/**
+ * What a watermark advance completes as: the observation moved, and with
+ * it the metadata or not. One whose retained evidence claim was lost wrote
+ * nothing, and the row stands.
+ */
+const observationKept = (
+  advanced:
+    | ({ metadataChanged: boolean; rederived: boolean } & DerivedOutputVersions)
+    | null,
+): AttemptStep =>
+  advanced === null
+    ? {
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.NOTHING,
+        searchVectorFailed: false,
+      }
+    : {
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.OBSERVATION,
+        changed: advanced.metadataChanged,
+        derived: {
+          citationExtractionVersion: advanced.citationExtractionVersion,
+          reviewExtractionVersion: advanced.reviewExtractionVersion,
+        },
+        rederived: advanced.rederived,
+        searchVectorFailed: false,
+      };
+
+type PartialWatermarkOptions = WatermarkOptions &
+  Pick<ProcessDecisionAttemptOptions, "graphTurn" | "storedRederivation">;
+
 /**
  * Advance only the observation watermark of a row a partial observation
  * reached, while the row's corpus mirror is settled. An observation of an
  * unread item also records its typed outcome under one metadata key; the
  * row's detail, text and payload stay as stored.
+ *
+ * With a stored re-derivation (a replay's), the advance takes the citation
+ * graph in turn, and derives the row's citations and reviews again from its
+ * stored document when the versions its update returns are still behind and
+ * the row still holds the document the plan read. A row with current
+ * derivations reads nothing more than the update returns.
  */
-const advancePartialObservationWatermark = async ({
-  scopedDb,
-  sourceId,
-  existing,
-  result,
-  observedAt,
-  observationOrder,
-  retainedEvidenceClaim,
-}: WatermarkOptions) =>
-  await scopedDb(async (tx) => {
-    const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
-      family: "case_law",
-      entityId: existing.id,
-    });
-    if (
-      !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
-        claim: retainedEvidenceClaim,
-        existing,
-      }))
-    ) {
-      return null;
-    }
-    const write = replayWrite(caseLawDecisions, {
-      sourceObservedAt: observedAt,
-      sourceObservationOrder: observationOrder,
-      sourceObservationHash: result.rawHash,
-      metadata: partialObservationMetadata(result),
-      updatedAt: sql`${caseLawDecisions.updatedAt}`,
-    });
-    // audit: skip — background case-law observation watermark; public data
-    const advanced = (
-      await tx
-        .update(caseLawDecisions)
-        .set(write.set)
-        .where(
-          and(
-            write.setWhere,
-            eq(caseLawDecisions.id, existing.id),
-            eq(caseLawDecisions.sourceId, sourceId),
-            storedObservationPrecedes({ order: observationOrder }),
-            isNull(caseLawDecisions.redactedAt),
-            eq(
-              caseLawDecisions.corpusMirrorStatus,
-              CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-            ),
-          ),
-        )
-        .returning({ id: caseLawDecisions.id })
-    ).at(0);
-    if (advanced !== undefined && projectionActive !== null) {
-      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-        lock: projectionActive,
-        subject: { family: "case_law", entityId: existing.id },
-      });
-    }
-    return advanced;
+const advancePartialObservationWatermark = async (
+  options: PartialWatermarkOptions,
+) => {
+  const { storedRederivation } = options;
+  if (storedRederivation === undefined) {
+    const advanced = await options.scopedDb(
+      async (tx) => await advancePartialObservationWatermarkTx(tx, options),
+    );
+    return advanced && { ...advanced, rederived: false };
+  }
+  const graphTurn = options.graphTurn ?? takeGraphTurnAlone;
+  return await graphTurn(
+    async () =>
+      await runCitationGraphTransaction(options.scopedDb, async (tx) => {
+        const advanced = await advancePartialObservationWatermarkTx(
+          tx,
+          options,
+        );
+        if (!advanced) {
+          return advanced;
+        }
+        if (
+          advanced.asPlanned !== true ||
+          !storedRederivation.behind(advanced)
+        ) {
+          return { ...advanced, rederived: false };
+        }
+        return {
+          ...advanced,
+          ...(await storedRederivation.write(tx, {
+            observedAt: options.observedAt,
+          })),
+          rederived: true,
+        };
+      }),
+  );
+};
+
+const advancePartialObservationWatermarkTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    existing,
+    result,
+    observedAt,
+    observationOrder,
+    retainedEvidenceClaim,
+    storedRederivation,
+  }: PartialWatermarkOptions,
+) => {
+  const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
+    family: "case_law",
+    entityId: existing.id,
   });
+  if (
+    !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
+      claim: retainedEvidenceClaim,
+      existing,
+    }))
+  ) {
+    return null;
+  }
+  const write = replayWrite(caseLawDecisions, {
+    sourceObservedAt: observedAt,
+    sourceObservationOrder: observationOrder,
+    sourceObservationHash: result.rawHash,
+    metadata: partialObservationMetadata(result),
+    updatedAt: sql`${caseLawDecisions.updatedAt}`,
+  });
+  // audit: skip — background case-law observation watermark; public data
+  const advanced = (
+    await tx
+      .update(caseLawDecisions)
+      .set(write.set)
+      .where(
+        and(
+          write.setWhere,
+          eq(caseLawDecisions.id, existing.id),
+          eq(caseLawDecisions.sourceId, sourceId),
+          storedObservationPrecedes({ order: observationOrder }),
+          isNull(caseLawDecisions.redactedAt),
+          withdrawalAsRead(existing),
+          eq(
+            caseLawDecisions.corpusMirrorStatus,
+            CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+          ),
+        ),
+      )
+      .returning({
+        ...watermarkAdvance,
+        // Read from the same update, so a stored re-derivation is applied
+        // only to the row version its document was read from.
+        ...(storedRederivation === undefined
+          ? {}
+          : { asPlanned: storedRederivation.asPlanned }),
+      })
+  ).at(0);
+  if (advanced !== undefined && projectionActive !== null) {
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+      lock: projectionActive,
+      subject: { family: "case_law", entityId: existing.id },
+    });
+  }
+  return advanced;
+};
 
 /**
  * Advance only the observation watermark of a row an unchanged observation
@@ -344,6 +468,7 @@ const advanceUnchangedObservationWatermark = async ({
             eq(caseLawDecisions.sourceId, sourceId),
             storedObservationPrecedes({ order: observationOrder }),
             isNull(caseLawDecisions.redactedAt),
+            withdrawalAsRead(existing),
             sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
             eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
             // The reference the skip compared, so a concurrent correction of
@@ -364,7 +489,7 @@ const advanceUnchangedObservationWatermark = async ({
                 ]),
           ),
         )
-        .returning({ id: caseLawDecisions.id })
+        .returning(watermarkAdvance)
     ).at(0);
     if (advanced === undefined) {
       return undefined;
@@ -423,6 +548,7 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       searchVectorFailed: false,
     };
   }
@@ -444,6 +570,10 @@ const watermarkMissOutcome = async ({
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: false,
+      kept:
+        current === undefined
+          ? PROCESS_DECISION_KEPT.TAKEN_DOWN
+          : PROCESS_DECISION_KEPT.NOTHING,
       searchVectorFailed: false,
     };
   }
@@ -495,13 +625,18 @@ export const publisherDetailsMatch = ({
   existing.caseNumber === result.caseNumber &&
   existing.caseNumberType === parsePrimaryReferenceType(result.caseNumberType);
 
-type ResolveExistingDecisionPolicyOptions = Omit<WatermarkOptions, "existing"> &
+type ResolveExistingDecisionPolicyOptions = Omit<
+  PartialWatermarkOptions,
+  "existing"
+> &
   Pick<DecisionRowWrite, "datePolicyBasis"> & {
     existing: ExistingDecision | undefined;
     shape: ObservationShape;
     refresh: DecisionRefresh;
     sourceFingerprintVersion: number;
     sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+    /** See `OwnWithdrawalEnd`. */
+    endsWithdrawal?: OwnWithdrawalEnd | undefined;
   };
 
 /**
@@ -520,8 +655,11 @@ export const resolveExistingDecisionPolicy = async ({
   refresh,
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
+  endsWithdrawal,
   datePolicyBasis,
   retainedEvidenceClaim,
+  graphTurn,
+  storedRederivation,
 }: ResolveExistingDecisionPolicyOptions): Promise<AttemptStep | null> => {
   if (
     shape.preservesExistingDetail &&
@@ -542,6 +680,8 @@ export const resolveExistingDecisionPolicy = async ({
       observedAt,
       observationOrder,
       retainedEvidenceClaim,
+      graphTurn,
+      storedRederivation,
     });
     if (watermarkAdvanced === undefined) {
       return await watermarkMissOutcome({
@@ -551,17 +691,18 @@ export const resolveExistingDecisionPolicy = async ({
         observationOrder,
       });
     }
-    return {
-      status: PROCESS_DECISION_STATUS.COMPLETE,
-      inserted: false,
-      searchVectorFailed: false,
-    };
+    return observationKept(watermarkAdvanced);
   }
 
   const couldSkip =
     existing !== undefined &&
     existing.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED &&
     refresh === DECISION_REFRESH.WHEN_SOURCE_CHANGED &&
+    // A matching publisher hash cannot settle a withdrawn row its owner's
+    // end reached: only the row write that stores the document again ends
+    // that withdrawal. Any other attempt leaves the row withdrawn either way.
+    (existing.textWithdrawnToken === null ||
+      withdrawalEndFor(endsWithdrawal, existing.id).type === "none") &&
     publisherDetailsMatch({ existing, result, shape });
   if (!couldSkip) {
     return null;
@@ -623,11 +764,9 @@ export const resolveExistingDecisionPolicy = async ({
         observationOrder,
       });
     }
-    return {
-      status: PROCESS_DECISION_STATUS.COMPLETE,
-      inserted: false,
-      searchVectorFailed: false,
-    };
+    return observationKept(
+      watermarkAdvanced && { ...watermarkAdvanced, rederived: false },
+    );
   }
 
   return null;

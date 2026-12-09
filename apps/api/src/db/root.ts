@@ -111,6 +111,20 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
+  readSessionTwoFactorAccess,
+  twoFactorRefusingOrganization,
+} from "@/api/lib/db/two-factor-access";
+import type {
+  SessionTwoFactorLookup,
+  TwoFactorRequestLookup,
+} from "@/api/lib/db/two-factor-access";
+import {
+  readOrganizationTwoFactorSettings,
+  recordTwoFactorRefusalAudit,
+  resetMemberTwoFactor,
+  updateOrganizationTwoFactorRequirement,
+} from "@/api/lib/db/two-factor-policy";
+import {
   createSecurityEmailLogStore,
   type RecordSecurityEmailDispatchOptions,
 } from "@/api/lib/email/security-email-log";
@@ -431,6 +445,39 @@ export const readConsentSsoAccess = async (
 export const readSignedAccessTokenSsoAccess = async (
   lookup: Omit<Parameters<typeof readSessionSsoAccess>[1], "session">,
 ) => await readSessionSsoAccess(rootDb, { ...lookup, session: "recorded" });
+
+/**
+ * The two-factor decision for the same surfaces as the SSO decision above:
+ * the auth framework's organization endpoints, OAuth consent and grants, and
+ * the account's own view of its active organization.
+ */
+export const readOrganizationRequestTwoFactorRefusal = async (
+  lookup: TwoFactorRequestLookup,
+) => await twoFactorRefusingOrganization(rootDb, lookup);
+export const readLiveSessionTwoFactorAccess = async (
+  lookup: Omit<SessionTwoFactorLookup, "session">,
+) => await readSessionTwoFactorAccess(rootDb, { ...lookup, session: "live" });
+/** A grant is decided against the session it recorded, live or expired. */
+export const readGrantTwoFactorAccess = async (
+  lookup: Omit<SessionTwoFactorLookup, "session">,
+) =>
+  await readSessionTwoFactorAccess(rootDb, { ...lookup, session: "recorded" });
+
+export const readOrgTwoFactorSettings = async (
+  organizationId: Parameters<typeof readOrganizationTwoFactorSettings>[1],
+) => await readOrganizationTwoFactorSettings(rootDb, organizationId);
+
+export const updateOrgTwoFactorRequirement = async (
+  params: Parameters<typeof updateOrganizationTwoFactorRequirement>[1],
+) => await updateOrganizationTwoFactorRequirement(rootDb, params);
+
+export const resetOrgMemberTwoFactor = async (
+  params: Parameters<typeof resetMemberTwoFactor>[1],
+) => await resetMemberTwoFactor(rootDb, params);
+
+export const recordOrgTwoFactorRefusal = async (
+  audit: Parameters<typeof recordTwoFactorRefusalAudit>[1],
+) => await recordTwoFactorRefusalAudit(rootDb, audit);
 
 export const readOrgSsoSettings = async (
   organizationId: Parameters<typeof readOrganizationSsoSettings>[1],

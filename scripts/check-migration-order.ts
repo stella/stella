@@ -4,8 +4,10 @@ import { panic } from "better-result";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -23,9 +25,10 @@ import {
   validateRequires,
 } from "../apps/api/src/lib/db/migration-ledger";
 import {
-  findMigrationTimestampViolations,
+  findFutureMigrationStamps,
   MIGRATION_FILE,
   MIGRATION_RESTAMP_COMMAND,
+  MIGRATION_STAMP_FUTURE_TOLERANCE_MS,
   MIGRATION_TIMESTAMP,
   type MigrationIdentityChanges,
   readMigrationBaseSnapshot,
@@ -33,6 +36,7 @@ import {
 } from "./migration-stamps";
 
 export {
+  findFutureMigrationStamps,
   findMigrationTimestampViolations,
   readMigrationBaseSnapshot,
   readMigrationChanges,
@@ -43,6 +47,7 @@ type MigrationIdentityViolation =
   | { type: "removed-base-migration"; directory: string }
   | { type: "stale-timestamp"; directory: string; newestBaseDirectory: string };
 
+const ONLINE_MIGRATION_ENTRIES = "apps/api/src/db/online-migration-entries";
 const HASH = /^[0-9a-f]{64}$/u;
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const SNAPSHOT_FILE = /^apps\/api\/drizzle\/[0-9]{14}_[^/]+\/snapshot\.json$/u;
@@ -373,17 +378,93 @@ export const formatAliasSummary = (
   ].join("\n");
 };
 
+/**
+ * Order violations of added migrations that sort before a base migration.
+ * The SQL reader loads only here: most branches stamp after every base one.
+ */
+const readOrderViolations = async ({
+  addedDirectories,
+  mergeBaseDirectories,
+  baseDirectories,
+  baseRef,
+}: {
+  addedDirectories: readonly string[];
+  mergeBaseDirectories: readonly string[];
+  baseDirectories: readonly string[];
+  baseRef: string;
+}) => {
+  const { findMigrationOrderViolations } = await import("./migration-commute");
+  // Entries this branch adds sit in the working tree; entries merged since it
+  // started sit only at the base. A tree without the folder has none.
+  const baseEntryFiles = new TextDecoder()
+    .decode(
+      runGit({
+        arguments_: [
+          "ls-tree",
+          "--name-only",
+          baseRef,
+          "--",
+          `${ONLINE_MIGRATION_ENTRIES}/`,
+        ],
+        cwd: REPO_ROOT,
+      }),
+    )
+    .split("\n")
+    .filter(Boolean);
+  const entriesDirectory = path.join(REPO_ROOT, ONLINE_MIGRATION_ENTRIES);
+  const workingEntryFiles = existsSync(entriesDirectory)
+    ? readdirSync(entriesDirectory)
+    : [];
+  const onlineEntries = [
+    ...workingEntryFiles.map((file) =>
+      readFileSync(path.join(entriesDirectory, file), "utf-8"),
+    ),
+    ...baseEntryFiles.map((file) =>
+      new TextDecoder().decode(
+        readGitFile({ ref: baseRef, file, cwd: REPO_ROOT }),
+      ),
+    ),
+  ];
+  // Added migrations come from the working tree, as the change list does.
+  return findMigrationOrderViolations({
+    addedDirectories,
+    mergeBaseDirectories,
+    baseDirectories,
+    readAddedSql: (directory) =>
+      readFileSync(path.join(REPO_ROOT, directory, "migration.sql"), "utf-8"),
+    readBaseSql: (directory) =>
+      new TextDecoder().decode(
+        readGitFile({
+          ref: baseRef,
+          file: `${directory}/migration.sql`,
+          cwd: REPO_ROOT,
+        }),
+      ),
+    introducesOnlineStep: (folder) =>
+      onlineEntries.some(
+        (entry) =>
+          entry.includes(`"${folder}"`) || entry.includes(`'${folder}'`),
+      ),
+  });
+};
+
 if (import.meta.main) {
   const baseRef = Bun.argv.at(2);
   if (baseRef === undefined) {
     panic("Usage: bun scripts/check-migration-order.ts <base-ref>");
   }
 
-  const { mergeBase, changes, baseInventory, baseHashes, baseDirectories } =
-    readMigrationBaseSnapshot({
-      baseRef,
-      cwd: REPO_ROOT,
-    });
+  const {
+    mergeBase,
+    changes,
+    baseInventory,
+    baseHashes,
+    baseDirectories,
+    mergeBaseDirectories,
+  } = readMigrationBaseSnapshot({
+    baseRef,
+    cwd: REPO_ROOT,
+  });
   const violation = findMigrationIdentityViolation(changes);
   if (violation?.type === "invalid-name") {
     panic(
@@ -399,16 +480,49 @@ if (import.meta.main) {
     );
   }
 
-  const timestampViolations = findMigrationTimestampViolations({
+  // A migration stamped after every base one is in order; only one that sorts
+  // before a base migration needs the SQL reader, which loads on demand.
+  const stampOf = (directory: string) =>
+    MIGRATION_TIMESTAMP.exec(directory)?.[1] ?? "";
+  const newestBaseStamp = baseDirectories.map(stampOf).toSorted().at(-1) ?? "";
+  const sortsEarly = changes.addedDirectories.some(
+    (directory) => stampOf(directory) <= newestBaseStamp,
+  );
+  const orderViolations = sortsEarly
+    ? await readOrderViolations({
+        addedDirectories: changes.addedDirectories,
+        mergeBaseDirectories,
+        baseDirectories,
+        baseRef,
+      })
+    : [];
+  if (orderViolations.length > 0) {
+    panic(
+      orderViolations
+        .map((found) =>
+          found.type === "stale-timestamp"
+            ? `New migration ${found.directory} must be stamped later than ${found.newestBaseDirectory}, which this branch already had. Re-stamp the unmerged migration; never re-stamp a merged migration.`
+            : `New migration ${found.directory} sorts before ${found.newerBaseDirectory}, merged since this branch started, and the two may not commute: ${found.reason}. Fresh databases would apply them in the other order. Re-stamp the unmerged migration; never re-stamp a merged migration.`,
+        )
+        .concat(`Fix on the branch: ${MIGRATION_RESTAMP_COMMAND}`)
+        .join("\n"),
+    );
+  }
+
+  // Only the branch's own new migrations, against this run's clock and the
+  // base: the bound never falls, so a branch that passes keeps passing.
+  const now = new Date();
+  const futureStamps = findFutureMigrationStamps({
     addedDirectories: changes.addedDirectories,
     baseDirectories,
+    now,
   });
-  if (timestampViolations.length > 0) {
+  if (futureStamps.length > 0) {
     panic(
-      timestampViolations
+      futureStamps
         .map(
-          ({ directory, newestBaseDirectory }) =>
-            `New migration ${directory} must be stamped later than the newest base migration ${newestBaseDirectory}. Re-stamp the unmerged migration later than that one; never re-stamp a merged migration.`,
+          ({ directory }) =>
+            `New migration ${directory} is stamped more than ${String(MIGRATION_STAMP_FUTURE_TOLERANCE_MS / 60_000)} minutes after this check ran (${now.toISOString()}) and after the newest base migration. Every branch that adds a migration before then would sort before it and have to re-stamp once it lands.`,
         )
         .concat(`Fix on the branch: ${MIGRATION_RESTAMP_COMMAND}`)
         .join("\n"),

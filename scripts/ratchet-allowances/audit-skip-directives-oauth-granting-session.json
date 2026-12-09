@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Grant provenance with no member action of its own: when an app is authorized, and when a refresh token is written for a grant that has none, the grant records the session that authorized it so later token decisions can read it; the authorization itself and every refusal are audited by their owners."
+}

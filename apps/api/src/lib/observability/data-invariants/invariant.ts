@@ -38,14 +38,17 @@ export const DATA_INVARIANT_ID = {
   caseLawRedistributionWithheldListed:
     "case_law.redistribution_withheld_listed",
   caseLawCalendarCounts: "case_law.calendar_counts",
+  caseLawCitationQueues: "case_law.citation_queues",
   queryExpansionDictionaries: "legal_search.expansion_dictionaries",
+  schedulerParkedJobs: "scheduler.parked_jobs",
 } as const;
 
 export type DataInvariantId =
   (typeof DATA_INVARIANT_ID)[keyof typeof DATA_INVARIANT_ID];
 
 /** The slice that answers for an invariant's subject. */
-type DataInvariantOwner = "sanctions" | "case-law-ingestion" | "legal-search";
+type DataInvariantOwner =
+  "sanctions" | "case-law-ingestion" | "legal-search" | "scheduler";
 
 /**
  * `critical`: output a user relies on is wrong now. `warning`: output is

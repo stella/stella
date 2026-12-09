@@ -18,7 +18,8 @@ const DATABASE_PROVIDER_IMPORTS = [
   /^@\/api\/tests\/pglite-test-db$/u,
   /^@\/api\/tests\/gated-test-database$/u,
 ];
-const DATABASE_SUITE_NAME = /\.(?:postgres|db)\.test\.ts$/u;
+// The API batch planner runs `.integration.test.ts` files as DB tests too.
+const DATABASE_SUITE_NAME = /\.(?:postgres|db|integration)\.test\.ts$/u;
 const DATABASE_SOURCE_MARKERS = [
   "DATABASE_URL",
   "databaseUrl",

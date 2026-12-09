@@ -10,6 +10,8 @@ import {
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+  CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+  corpusProjectionDeleteTaskQuery,
   corpusProjectionRevisionsQuery,
   planCorpusProjectionAppendRequests,
   proveCorpusProjectionRevisionsPresent,
@@ -54,6 +56,26 @@ test("projection deletes select exact unique append attempts", () => {
     ]),
   ).toThrow("invalid corpus projection revision");
   expect(() => corpusProjectionRevisionsQuery([])).toThrow(
+    `requires 1-${CORPUS_PROJECTION_DELETE_MAX_REVISIONS} revisions`,
+  );
+});
+
+test("one delete task names up to a whole task's revisions, a read a chunk of them", () => {
+  const revisions = Array.from(
+    { length: CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS + 1 },
+    (_, index) =>
+      toSafeId<"corpusIndexProjectionIntent">(
+        `0198e331-e578-7000-8000-${index.toString(16).padStart(12, "0")}`,
+      ),
+  );
+  const whole = revisions.slice(0, CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS);
+  expect(corpusProjectionDeleteTaskQuery(whole).split(" OR ")).toHaveLength(
+    CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+  );
+  expect(() => corpusProjectionDeleteTaskQuery(revisions)).toThrow(
+    `requires 1-${CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS} revisions`,
+  );
+  expect(() => corpusProjectionRevisionsQuery(whole)).toThrow(
     `requires 1-${CORPUS_PROJECTION_DELETE_MAX_REVISIONS} revisions`,
   );
 });

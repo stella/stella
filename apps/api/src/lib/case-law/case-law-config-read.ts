@@ -19,8 +19,8 @@ export type CaseLawConfigReadTransaction = Pick<Transaction, "select">;
 /**
  * The whole registry, unordered on purpose. The court-weight cache puts every
  * list a lookup walks into `compareCourtWeightPrecedence` order, and that
- * order is total — tier, then country, then pattern, over rows unique in
- * `(country, pattern)` — so the rank a court resolves to does not depend on
+ * order is total — tier, then country, then pattern, then instance, over rows
+ * unique in `(country, pattern, instance)` — so the rank a court resolves to does not depend on
  * the order these rows arrive in. Ordering here as well would buy nothing and
  * cost a `require-query-limit` suppression for a read that wants every row.
  */
@@ -31,6 +31,7 @@ export const readCourtWeightRowsQuery = definePublicLawSharedQuery(
       .select({
         country: caseLawCourtWeights.country,
         courtPattern: caseLawCourtWeights.courtPattern,
+        instance: caseLawCourtWeights.instance,
         tier: caseLawCourtWeights.tier,
         tierLabel: caseLawCourtWeights.tierLabel,
         weight: caseLawCourtWeights.weight,

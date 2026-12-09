@@ -57,6 +57,10 @@ const platform = (module: string, reason: string) =>
   }) as const satisfies SchedulerTaskAuthorityEntry;
 
 export const SCHEDULER_TASK_AUTHORITY = {
+  "caseLaw.reconcileAbsorptionHolds": platform(
+    "case-law-absorption-holds.ts",
+    "Completes supplement absorptions in the public legal corpus.",
+  ),
   "caseLaw.reconcileClaimedErasures": platform(
     "case-law-publisher-removals.ts",
     "Completes accepted erasures in the public legal corpus.",
@@ -148,6 +152,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "caseLaw.mirrorSourceRedistribution": platform(
     "case-law-source-redistribution-mirror.ts",
     "Mirrors public legal corpus source policy onto decisions under the load governor.",
+  ),
+  "caseLaw.drainCitationHostReopens": platform(
+    "case-law-citation-host-reopen-drain.ts",
+    "Decides the public legal corpus citations of hosts queued for another pass, under the load governor.",
   ),
   "caseLaw.refreshSitemapShards": platform(
     "case-law-sitemap-shard-refresh.ts",

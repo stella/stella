@@ -29,6 +29,8 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { DecisionWorkspace } = await import("./decision-workspace");
+const { DOCUMENT_REST_COMPLETE } =
+  await import("@/components/legal-reader/document-rest-status");
 const { dockedChatLegalPayloads } =
   await import("../../../../../e2e/helpers/docked-chat-legal-payloads");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -84,6 +86,7 @@ test.each([400, 580, 1440])(
           <DecisionWorkspace
             aiMode="gated"
             decision={decision}
+            rest={DOCUMENT_REST_COMPLETE}
             decisionId={decision.id}
           />
         </>

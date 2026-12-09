@@ -1,10 +1,50 @@
 # @stll/cli
 
+## 8.17.4
+
+### Patch Changes
+
+- [#10135](https://github.com/stella/stella/pull/10135) [`b3c33cf`](https://github.com/stella/stella/commit/b3c33cf5c3b5be5aaa0310ae36a0d62a58834e3e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refine the case-law ingestion health tool description.
+
+## 8.17.3
+
+### Patch Changes
+
+- Organizations can require two-factor authentication of their members, and an administrator can reset a member's two-factor authentication.
+
+## 8.17.2
+
+### Patch Changes
+
+- [#10486](https://github.com/stella/stella/pull/10486) [`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Query inputs declare the longest values the API accepts, and the filing id pattern is exported.
+
+- [#10487](https://github.com/stella/stella/pull/10487) [`a04a712`](https://github.com/stella/stella/commit/a04a712187d17ad78f321267e6a3b7f1b9179bb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `organization-settings.get` describes `localRunNetwork`, what the coding agents on members' computers may reach on the internet.
+
+- [#10475](https://github.com/stella/stella/pull/10475) [`b09e35b`](https://github.com/stella/stella/commit/b09e35bac3eacb2edeb7e025954b56e2475fc7d8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Matter deadline capabilities (list, preview, create) are available to organizations with the matter deadlines feature.
+- Updated dependencies [[`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5)]:
+  - @stll/agent-input@0.6.2
+
+## 8.17.1
+
+### Patch Changes
+
+- [#10311](https://github.com/stella/stella/pull/10311) [`daa7fc9`](https://github.com/stella/stella/commit/daa7fc933bf003c654ce52ad1f6f6ed22c00b8d4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A resolved statute provision whose version opens after today reports `versionStatus: not_yet_in_force` instead of `outdated`.
+
+## 8.17.0
+
+### Minor Changes
+
+- [#10362](https://github.com/stella/stella/pull/10362) [`c2746ba`](https://github.com/stella/stella/commit/c2746ba98b1fc61a153f29fa4d3600b3f05f4f4c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella seller-profile set-logo` sets an issuer profile's invoice logo (SVG, PNG or JPEG), and the `seller-profiles.logo.*` capabilities upload, store and remove it.
+
+### Patch Changes
+
+- [#10467](https://github.com/stella/stella/pull/10467) [`d3edb37`](https://github.com/stella/stella/commit/d3edb376da483541cd8d5dd06cb2cc78b9437ed7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Path parameters and numeric inputs declare the longest values the API accepts.
+
 ## 8.16.1
 
 ### Patch Changes
 
-- [#10401](https://github.com/stella/stella/pull/10401) [`a1b4a22`](https://github.com/stella/stella/commit/a1b4a22706daf693bb4269d9e8510abfb9c0263f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law search returns each result as its decision's version in the caller's reading order: `preferred_language`, then the organization's practice-jurisdiction languages, then English. The snippet stays in the language that matched.
+- [#10401](https://github.com/stella/stella/pull/10401) [`a1b4a22`](https://github.com/stella/stella/commit/a1b4a22706daf693bb4269d9e8510abfb9c0263f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law search without a `language` filter returns each result as its decision's version in the first language of the caller's reading order that the decision has: `preferred_language`, then the organization's practice-jurisdiction languages, then English, at most eight languages with English always among them. A decision in none of them, and every result with `language`, stays in the version that matched. The snippet, matching passages, headnote and keywords stay those of the version that matched.
 - Updated dependencies []:
   - @stll/agent-input@0.6.1
 

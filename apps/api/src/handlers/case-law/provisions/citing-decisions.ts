@@ -6,7 +6,6 @@ import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
-import { numberFromString } from "@stll/api-contract/http-input";
 import {
   PROVISION_CITING_DECISION_SORTS,
   PROVISION_CITING_FILTER_LIMITS,
@@ -26,6 +25,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import type { CourtRegistry } from "@/api/lib/case-law/court-presentation";
+import { extractedSentencesShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { provisionAnchorSubtreeSql } from "@/api/lib/case-law/provision-anchor-lineage";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
@@ -54,6 +54,16 @@ import {
 } from "./version-response";
 
 /**
+ * The longest cursor `encodeCitingDecisionsCursor` writes: a request digest,
+ * a decision date and a decision id.
+ */
+const CITING_DECISIONS_CURSOR_MAX_CHARS = encodePaginationCursor([
+  "0".repeat(64),
+  "0000-00-00",
+  "00000000-0000-0000-0000-000000000000",
+]).length;
+
+/**
  * The two keys a work is asked about by, and never both at once.
  *
  * `work` is the display citation the corpus records (`89/2012 Sb.`), which is
@@ -62,25 +72,26 @@ import {
  * display citation to offer, and deriving one from the ELI would be guessing
  * at another producer's formatting. Both are indexed keys on the citation
  * table, so either answers from the same access path.
+ *
+ * The read is a body: a work's identifier, a provision anchor and a court
+ * name together run past what a query string carries through the edge.
  */
-export const listCitingDecisionsQuerySchema = v.object({
+export const listCitingDecisionsBodySchema = v.object({
   jurisdiction: tPublicLawCountry,
   work: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
   eli: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),
   anchor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
   limit: v.optional(
-    numberFromString(
-      paginationLimitSchema(
-        Math.max(
-          LIMITS.caseLawSearchPageSizeMax,
-          PROVISION_CITING_SNAPSHOT_LIMIT,
-        ),
+    paginationLimitSchema(
+      Math.max(
+        LIMITS.caseLawSearchPageSizeMax,
+        PROVISION_CITING_SNAPSHOT_LIMIT,
       ),
     ),
   ),
   cursor: v.optional(
     v.pipe(
-      paginationCursorSchema(),
+      paginationCursorSchema({ maxChars: CITING_DECISIONS_CURSOR_MAX_CHARS }),
       v.check(
         (cursor) => decodeCitingDecisionsCursor(cursor) !== null,
         "Invalid cursor",
@@ -98,20 +109,18 @@ export const listCitingDecisionsQuerySchema = v.object({
     ),
   ),
   year: v.optional(
-    numberFromString(
-      v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(PROVISION_CITING_FILTER_LIMITS.yearMin),
-        v.maxValue(PROVISION_CITING_FILTER_LIMITS.yearMax),
-      ),
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(PROVISION_CITING_FILTER_LIMITS.yearMin),
+      v.maxValue(PROVISION_CITING_FILTER_LIMITS.yearMax),
     ),
   ),
   excerpt: v.optional(v.literal("required")),
 });
 
 type ListCitingDecisionsQuery = v.InferOutput<
-  typeof listCitingDecisionsQuerySchema
+  typeof listCitingDecisionsBodySchema
 >;
 
 /**
@@ -299,6 +308,11 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
       decisionDate: publishedCaseLawDecisions.decisionDate,
       citationAuthority: publishedCaseLawDecisions.citationAuthority,
+      // Its citing sentence only while the document it was cut from is held.
+      textShown:
+        sql<boolean>`${extractedSentencesShownSql(publishedCaseLawDecisions)}`.as(
+          "text_shown",
+        ),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -333,6 +347,7 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: decision.languageGroupKey,
       decisionDate: decision.decisionDate,
       citationAuthority: decision.citationAuthority,
+      textShown: decision.textShown,
     })
     .from(citing)
     .innerJoinLateral(decision, sql`true`)
@@ -401,8 +416,13 @@ export const citingDecisionsPageQuery = ({
       languageGroupKey: page.languageGroupKey,
       decisionDate: page.decisionDate,
       citationAuthority: page.citationAuthority,
-      sentenceText: firstMention.sentenceText,
-      printText: firstMention.printText,
+      // Read from the citing decision's own text: none while it is not shown.
+      sentenceText: sql<
+        string | null
+      >`CASE WHEN ${page.textShown} THEN ${firstMention.sentenceText} END`,
+      printText: sql<
+        string | null
+      >`CASE WHEN ${page.textShown} THEN ${firstMention.printText} END`,
       mentionCount: page.mentionCount,
       spanStart: firstMention.spanStart,
       spanEnd: firstMention.spanEnd,

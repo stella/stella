@@ -10,6 +10,9 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { DecisionTextState } from "@/api/lib/case-law/decision-text-availability";
+import { readPublishedDecisionTextStates } from "@/api/lib/case-law/published-decision-text-states";
+import { researchTextFailure } from "@/api/lib/case-law/research-answers";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -28,9 +31,30 @@ const config = {
   body: lookupResearchAnswersBodySchema,
 } satisfies HandlerConfig;
 
+type ReadTextStates = (
+  ids: readonly SafeId<"caseLawDecision">[],
+) => Promise<ReadonlyMap<SafeId<"caseLawDecision">, DecisionTextState>>;
+
+/**
+ * Why a stored answer may no longer stand: only an answer that recorded the
+ * revision of the text it was read from can be compared (`researchTextFailure`).
+ */
+const storedAnswerTextFailure = (
+  row: Pick<
+    Parameters<typeof toResearchAnswerResponse>[0],
+    "run" | "state" | "decisionId"
+  >,
+  states: ReadonlyMap<SafeId<"caseLawDecision">, DecisionTextState>,
+) =>
+  row.run?.version === 2 &&
+  (row.state === "answered" || row.state === "not_stated")
+    ? researchTextFailure(states.get(row.decisionId), row.run.revision)
+    : null;
+
 type ReadResearchAnswersOptions = {
   safeDb: SafeDb;
   readCopies?: typeof readWithdrawnCopyProjection | undefined;
+  readTextStates?: ReadTextStates | undefined;
   organizationId: SafeId<"organization">;
   decisionIds: SafeId<"caseLawDecision">[];
 };
@@ -38,6 +62,7 @@ type ReadResearchAnswersOptions = {
 export const readResearchAnswers = async ({
   safeDb,
   readCopies = readWithdrawnCopyProjection,
+  readTextStates = readPublishedDecisionTextStates,
   organizationId,
   decisionIds,
 }: ReadResearchAnswersOptions) =>
@@ -64,6 +89,15 @@ export const readResearchAnswers = async ({
     const withdrawal = yield* Result.await(
       Result.tryPromise(async () => await readCopies({ values: rows })),
     );
+    // One read for the decisions whose answers recorded a revision.
+    const recorded = [
+      ...new Set(
+        rows.flatMap((row) => (row.run?.version === 2 ? [row.decisionId] : [])),
+      ),
+    ];
+    const states = yield* Result.await(
+      Result.tryPromise(async () => await readTextStates(recorded)),
+    );
     const now = new Date();
     return Result.ok(
       rows.map((row) =>
@@ -71,6 +105,7 @@ export const readResearchAnswers = async ({
           row,
           now,
           withdrawal.marker(row, row.decisionId),
+          storedAnswerTextFailure(row, states),
         ),
       ),
     );
@@ -78,12 +113,14 @@ export const readResearchAnswers = async ({
 
 export const createLookupResearchAnswers = ({
   readCopies,
-}: Pick<ReadResearchAnswersOptions, "readCopies"> = {}) =>
+  readTextStates,
+}: Pick<ReadResearchAnswersOptions, "readCopies" | "readTextStates"> = {}) =>
   createSafeRootHandler(config, async function* ({ body, safeDb, session }) {
     const answers = yield* Result.await(
       readResearchAnswers({
         safeDb,
         readCopies,
+        readTextStates,
         organizationId: session.activeOrganizationId,
         decisionIds: [...new Set(body.decisionIds)],
       }),

@@ -21,6 +21,7 @@ import {
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
+  settleReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
@@ -29,6 +30,7 @@ import {
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { decisionDateOutOfBoundsSql } from "@/api/lib/decision-date-bounds-sql";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
@@ -350,7 +352,22 @@ const reopenAffectedCitations = async (
   row: CorruptDecisionDateRow,
   repaired: DecisionDateRepair,
 ): Promise<boolean> => {
-  await reopenCitationsResolvedTo(tx, [row.id], recordCitationReopenRun);
+  // The repaired date is already written, so the edges reopened inline can
+  // be decided now; the rest wait, hidden, for the host reopen drain. The
+  // repair connects as the owner, and the queue and the citation stats force
+  // row security for the ingestion role.
+  const reopened = await asIngestionRole(tx, async () => {
+    const incoming = await reopenCitationsResolvedTo(tx, [row.id], {
+      reason: "date-repaired",
+      recordReopened: () => undefined,
+    });
+    await settleReopenedCitations(tx, [incoming]);
+    return incoming.reopened;
+  });
+  // A run record is written for a run that changed something.
+  if (reopened > 0) {
+    await recordCitationReopenRun(tx, reopened);
+  }
   await reopenCitationsFrom(tx, row.id);
   if (row.citationKey === null) {
     return true;

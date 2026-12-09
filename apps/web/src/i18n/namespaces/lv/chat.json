@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "Programmēšanas aģents jūsu datorā ir sasniedzis lietojuma limitu. Vēlreiz mēģināt varēsiet pēc {time}.",
       "errorLost": "Jūsu dators pārņēma šo atbildi un pēc tam pārstāja reaģēt. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
       "errorNeedsLogin": "Programmēšanas aģents jūsu datorā prasa pieteikties vēlreiz. Piesakieties lietotnē stella desktop un mēģiniet vēlreiz.",
+      "errorNetworkPolicyUnavailable": "Jūsu organizācija ierobežo, kam programmēšanas aģents drīkst piekļūt internetā, un aģents jūsu datorā nevar ievērot šo ierobežojumu, tāpēc tas netika palaists. Atjauniniet Claude Code Mac datorā un izvēlieties to šai tērzēšanai vai jautājiet administratoram par ierobežojumu, un nosūtiet vēlreiz.",
       "errorNotReached": "Jūsu dators nepārņēma šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
@@ -1089,6 +1090,7 @@
         "runBudgetReached": "Nav saglabāts: šī izpilde jau bija saglabājusi tik daudz, cik drīkst viena izpilde"
       },
       "lookupCount": "{count, plural, zero {# vaicājumu} one {# vaicājums} other {# vaicājumi}}",
+      "notStarted": "Šis solis netika izpildīts.",
       "output": "Izvade",
       "patternInPath": "{pattern} ({path})",
       "proposedPlan": "Plāna priekšlikums",
