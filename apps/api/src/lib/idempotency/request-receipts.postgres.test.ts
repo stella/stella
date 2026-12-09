@@ -16,6 +16,7 @@ import {
   claimRequestReceipt,
   completeRequestReceipt,
   fingerprintRequest,
+  REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS,
   runWithRequestReceipt,
   sweepExpiredRequestReceipts,
 } from "@/api/lib/idempotency/request-receipts";
@@ -558,7 +559,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
             db,
             now: retryAt,
             signal: new AbortController().signal,
-            deadline: performance.now() + 30_000,
+            deadline: Number.POSITIVE_INFINITY,
           }),
         ).toEqual({ deleted: 0, hasMore: false });
         const retry = await submit(
@@ -612,7 +613,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
             db,
             now,
             signal: new AbortController().signal,
-            deadline: performance.now() + 30_000,
+            deadline: Number.POSITIVE_INFINITY,
           });
         expect(await sweep(new Date("2026-10-15T10:02:00Z"))).toEqual({
           deleted: 0,
@@ -678,7 +679,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
       });
       expect(
         await sweepExpiredRequestReceipts({
-          deadline: performance.now() + 30_000,
+          deadline: Number.POSITIVE_INFINITY,
           db,
           now,
           signal: new AbortController().signal,
@@ -702,7 +703,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
       });
       expect(
         await sweepExpiredRequestReceipts({
-          deadline: performance.now() + 30_000,
+          deadline: Number.POSITIVE_INFINITY,
           db,
           now,
           signal: new AbortController().signal,
@@ -779,8 +780,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
           db,
           now: new Date("2026-10-15T10:00:00Z"),
           signal: new AbortController().signal,
-          deadline: 100,
-          elapsedMs: () => 0,
+          deadline: Number.POSITIVE_INFINITY,
         });
         expect(firstBatch.hasMore).toBe(true);
         expect([1, 2]).toContain(firstBatch.deleted);
@@ -805,7 +805,7 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
           db,
           now: new Date("2026-10-15T10:00:00Z"),
           signal: new AbortController().signal,
-          deadline: performance.now() + 30_000,
+          deadline: Number.POSITIVE_INFINITY,
         });
         expect(resumed).toEqual({
           deleted: 3 - firstBatch.deleted,
@@ -815,54 +815,82 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
     );
   });
 
-  test("retention leaves discovered receipts for continuation when its budget expires", async () => {
+  /** The sweep's database, counting the transactions that completed on it. */
+  const countingTransactions = (
+    db: ReturnType<typeof receiptFixture>["db"],
+  ) => {
+    let completed = 0;
+    const counted = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property !== "transaction") {
+          return Reflect.get(target, property, receiver) as unknown;
+        }
+        return new Proxy(target.transaction, {
+          async apply(transaction, thisArg, args) {
+            const pending: unknown = Reflect.apply(transaction, thisArg, args);
+            if (!(pending instanceof Promise)) {
+              panic("A sweep transaction must return a promise");
+            }
+            return pending.then((rows: unknown) => {
+              completed += 1;
+              return rows;
+            });
+          },
+        });
+      },
+    });
+    return { db: counted, completed: () => completed };
+  };
+  const STATEMENT_BUDGET_MS = REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS;
+
+  test("retention leaves discovered receipts for continuation when a delete no longer fits its budget", async () => {
     await withFixture(async ({ db, claim }) => {
       expect(
         (await claim(undefined, new Date("2026-10-15T09:57:59Z"))).type,
       ).toBe("claimed");
-      let completedDiscoveryTransactions = 0;
-      const discoveryDb = new Proxy(db, {
-        get(target, property, receiver) {
-          if (property !== "transaction") {
-            return Reflect.get(target, property, receiver) as unknown;
-          }
-          return new Proxy(target.transaction, {
-            async apply(transaction, thisArg, args) {
-              const pending: unknown = Reflect.apply(
-                transaction,
-                thisArg,
-                args,
-              );
-              if (!(pending instanceof Promise)) {
-                panic("Discovery must return a transaction promise");
-              }
-              return pending.then((rows: unknown) => {
-                completedDiscoveryTransactions += 1;
-                return rows;
-              });
-            },
-          });
-        },
-      });
+      const discovery = countingTransactions(db);
+      // Both discoveries fit; once they complete, the clock leaves less than
+      // the two statement budgets the delete transaction needs.
       expect(
         await sweepExpiredRequestReceipts({
-          db: discoveryDb,
+          db: discovery.db,
           now: new Date("2026-10-15T10:00:00Z"),
           signal: new AbortController().signal,
-          deadline: 100,
-          elapsedMs: () => (completedDiscoveryTransactions >= 2 ? 100 : 0),
+          deadline: 2 * STATEMENT_BUDGET_MS,
+          elapsedMs: () =>
+            discovery.completed() >= 2 ? STATEMENT_BUDGET_MS : 0,
         }),
       ).toEqual({ deleted: 0, hasMore: true });
-      expect(completedDiscoveryTransactions).toBe(2);
+      expect(discovery.completed()).toBe(2);
       expect(await claim()).toEqual({ type: "in_progress" });
       expect(
         await sweepExpiredRequestReceipts({
           db,
           now: new Date("2026-10-15T10:00:00Z"),
           signal: new AbortController().signal,
-          deadline: performance.now() + 30_000,
+          deadline: Number.POSITIVE_INFINITY,
         }),
       ).toEqual({ deleted: 1, hasMore: false });
+    });
+  });
+
+  test("retention starts no statement that its deadline would cut short", async () => {
+    await withFixture(async ({ db, claim }) => {
+      expect(
+        (await claim(undefined, new Date("2026-10-15T09:57:59Z"))).type,
+      ).toBe("claimed");
+      const sweep = countingTransactions(db);
+      expect(
+        await sweepExpiredRequestReceipts({
+          db: sweep.db,
+          now: new Date("2026-10-15T10:00:00Z"),
+          signal: new AbortController().signal,
+          deadline: STATEMENT_BUDGET_MS - 1,
+          elapsedMs: () => 0,
+        }),
+      ).toEqual({ deleted: 0, hasMore: true });
+      expect(sweep.completed()).toBe(0);
+      expect(await claim()).toEqual({ type: "in_progress" });
     });
   });
 

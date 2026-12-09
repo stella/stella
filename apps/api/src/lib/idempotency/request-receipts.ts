@@ -438,6 +438,10 @@ export const REQUEST_RECEIPT_RETENTION_BATCH_SIZE = 128;
 const REQUEST_RECEIPT_RETENTION_MS = DAY_IN_MS;
 export const REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS = 5000;
 const RETENTION_LOCK_BUDGET_MS = 1000;
+/** Statements in one discovery transaction: the skip-locked read. */
+const DISCOVERY_STATEMENTS = 1;
+/** Statements in the delete transaction: the locking read and the delete. */
+const DELETE_STATEMENTS = 2;
 
 type ReceiptRowLocation = Pick<typeof receipts.$inferSelect, "id"> & {
   tupleId: string;
@@ -475,8 +479,14 @@ export const sweepExpiredRequestReceipts = async ({
   deleted: number;
   hasMore: boolean;
 }> => {
-  const shouldStop = () => signal.aborted || elapsedMs() >= deadline;
-  if (shouldStop()) {
+  // A transaction starts only when each of its statements can spend its whole
+  // budget before the deadline, so reaching the deadline yields `hasMore`
+  // instead of a cancelled statement. The deadline never shortens a statement.
+  const shouldStop = (statements: number) =>
+    signal.aborted ||
+    elapsedMs() + statements * REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS >
+      deadline;
+  if (shouldStop(DISCOVERY_STATEMENTS)) {
     return { deleted: 0, hasMore: !signal.aborted };
   }
   const completedBefore = new Date(
@@ -509,13 +519,7 @@ export const sweepExpiredRequestReceipts = async ({
   const prepareRetention = async (tx: Pick<Transaction, "execute">) => {
     await setSharedStatementTimeout(
       tx,
-      Math.max(
-        1,
-        Math.min(
-          REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS,
-          deadline - elapsedMs(),
-        ),
-      ),
+      REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS,
     );
     await setSharedLockTimeout(tx, RETENTION_LOCK_BUDGET_MS);
   };
@@ -549,7 +553,7 @@ export const sweepExpiredRequestReceipts = async ({
       run: (_tx, rows) => rows,
     });
   const completed = await readCandidates("completed", completedBefore);
-  if (shouldStop()) {
+  if (shouldStop(DISCOVERY_STATEMENTS)) {
     return { deleted: 0, hasMore: true };
   }
   const pending = await readCandidates("pending", pendingBefore);
@@ -562,7 +566,7 @@ export const sweepExpiredRequestReceipts = async ({
   if (first === undefined) {
     return { deleted: 0, hasMore: false };
   }
-  if (shouldStop()) {
+  if (shouldStop(DELETE_STATEMENTS)) {
     return { deleted: 0, hasMore: true };
   }
   const group = candidates.filter(
