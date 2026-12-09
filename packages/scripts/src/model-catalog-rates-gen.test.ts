@@ -329,6 +329,23 @@ describe("rated model retention", () => {
       ),
     ).toEqual(["gpt-withdrawn"]);
   });
+
+  test("lets a retired model with a successor drop its rate", () => {
+    expect(
+      findDroppedRatedModelIds(
+        ["gpt-kept", "gpt-retired", "gpt-withdrawn"],
+        new Set(["gpt-kept"]),
+        new Set(["gpt-retired"]),
+      ),
+    ).toEqual(["gpt-withdrawn"]);
+    // The catalog's own retirements are recognised by default.
+    expect(
+      findDroppedRatedModelIds(
+        ["gpt-5.4-nano", "mistral-medium-latest"],
+        new Set(),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("reviewed rate corrections", () => {

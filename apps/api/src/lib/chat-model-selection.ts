@@ -24,6 +24,7 @@ import {
   getModelDisplayMetadata,
   getModelReasoningEfforts,
   ORGANIZATION_AI_PROVIDERS,
+  resolveCurrentBYOKModelId,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
@@ -119,6 +120,52 @@ export const decodeChatModelSelection = (
     return null;
   }
   return { provider: providerRaw, modelId };
+};
+
+/**
+ * A stored thread selection as it runs today: a retired catalog model reads
+ * as its successor (`RETIRED_BYOK_MODEL_SUCCESSORS`). Anything else, a
+ * malformed value included, is returned unchanged for the caller to validate.
+ */
+export const currentChatModelSelectionValue = (value: string): string => {
+  const decoded = decodeChatModelSelection(value);
+  if (decoded === null) {
+    return value;
+  }
+  const modelId = resolveCurrentBYOKModelId(decoded);
+  return modelId === decoded.modelId
+    ? value
+    : encodeChatModelSelection({ provider: decoded.provider, modelId });
+};
+
+/**
+ * A thread's stored pick as clients read it back: a retired catalog model
+ * reads as its successor, and an effort that successor does not take reads as
+ * none, matching what `resolveEffectiveChatModelSelection` sends.
+ */
+export const currentThreadModelSelection = ({
+  chatModel,
+  chatReasoningEffort,
+}: {
+  chatModel: string | null;
+  chatReasoningEffort: ReasoningEffort | null;
+}): { model: string | null; reasoningEffort: ReasoningEffort | null } => {
+  if (chatModel === null) {
+    return { model: null, reasoningEffort: chatReasoningEffort };
+  }
+  const model = currentChatModelSelectionValue(chatModel);
+  const decoded = decodeChatModelSelection(model);
+  if (model === chatModel || chatReasoningEffort === null || decoded === null) {
+    return { model, reasoningEffort: chatReasoningEffort };
+  }
+  const efforts = getModelReasoningEfforts(decoded.modelId);
+  return {
+    model,
+    reasoningEffort:
+      efforts?.includes(chatReasoningEffort) === true
+        ? chatReasoningEffort
+        : null,
+  };
 };
 
 /**
@@ -435,8 +482,9 @@ export const getDefaultChatModelValue = ({
  * override (local-only, already validated by
  * `validateTanStackDevModelOverride`) always wins; otherwise a valid
  * thread-level override is used; otherwise `undefined` so callers fall
- * through to the org's chat-task default. A stale thread override
- * (provider key removed, model dropped from the catalog) is silently
+ * through to the org's chat-task default. A retired model runs on its
+ * successor, returned re-encoded. A stale thread override (provider key
+ * removed, model dropped from the catalog without a successor) is silently
  * dropped here rather than failing the send.
  */
 export const resolveEffectiveChatModelId = ({
@@ -454,11 +502,12 @@ export const resolveEffectiveChatModelId = ({
   if (!threadChatModel) {
     return undefined;
   }
-  const decoded = decodeChatModelSelection(threadChatModel);
+  const current = currentChatModelSelectionValue(threadChatModel);
+  const decoded = decodeChatModelSelection(current);
   if (!decoded || !isChatModelSelectionAvailable({ ...decoded, orgAIConfig })) {
     return undefined;
   }
-  return threadChatModel;
+  return current;
 };
 
 /**

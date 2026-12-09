@@ -883,12 +883,55 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "oauth_resource" },
   },
-  // A grant made before its session was recorded, whose refresh token names
-  // the session that authorized it.
-  oauth_consent_granting_session: {
+  // A template counted by its former lifetime counter (3) whose usage row
+  // holds one counted use: the carry adds the counter while a writer holds
+  // the template.
+  "library-usage-all-time-template-counters": {
     kind: "row-work",
     ...repairedWhen(
-      "oauth_consent_granting_session",
+      "library-usage-all-time-template-counters",
+      "SELECT template.use_count = 0 AND item.all_time_uses = 4 AS repaired FROM templates AS template JOIN library_usage_items AS item ON item.item_id = template.id WHERE template.id = $1::uuid",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by, use_count, last_used_at) VALUES ('${ID}', 'org', 'Template', 'template.docx', 'org/templates/template.docx', 1, 'user', 3, now() - interval '30 days')`,
+        `INSERT INTO library_usage_items (organization_id, item_kind, item_id, template_id, all_time_uses) VALUES ('org', 'template', '${ID}', '${ID}', 1)`,
+      ]);
+    },
+    writerLock: { id: ID, table: "templates" },
+  },
+  // A usage row recorded before uses counted all time, its recount waiting
+  // for the window to move: the carry marks it due while a writer holds it.
+  "library-usage-all-time-uncounted": {
+    kind: "row-work",
+    ...repairedWhen(
+      "library-usage-all-time-uncounted",
+      "SELECT refresh_due_at <= now() AS repaired FROM library_usage_items WHERE item_id = $1::uuid",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Template', 'template.docx', 'org/templates/template.docx', 1, 'user')`,
+        `INSERT INTO library_usage_items (organization_id, item_kind, item_id, template_id, refresh_due_at) VALUES ('org', 'template', '${ID}', '${ID}', now() + interval '1 day')`,
+        `INSERT INTO library_usage_events (organization_id, item_kind, item_id, operation_key, user_id) VALUES ('org', 'template', '${ID}', 'entity:fixture', 'user')`,
+      ]);
+    },
+    writerLock: {
+      column: "item_id",
+      id: ID,
+      organizationId: "org",
+      table: "library_usage_items",
+    },
+  },
+  // A grant made before its session was recorded, whose refresh token names
+  // the session that authorized it.
+  "oauth-consent-granting-session": {
+    kind: "row-work",
+    ...repairedWhen(
+      "oauth-consent-granting-session",
       "SELECT granting_session_id IS NOT DISTINCT FROM 'session' AS repaired FROM oauth_consent WHERE id = $1",
     ),
     seed: async (client) => {
@@ -1608,6 +1651,31 @@ const SEEDS = {
           `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, metadata) VALUES ('${ID}', '${ID_3}', '1', 'ÚOHS', 'CZE', 'cs', '{"instance":["https://uohs.gov.cz/cs/ciselniky/instance/1.html"],"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb), ('${ID_2}', '${ID_3}', '2', 'ÚOHS', 'CZE', 'cs', '{"instance":["https://uohs.gov.cz/cs/ciselniky/instance/2.html"],"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb)`,
         );
       });
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
+  },
+  "case-law-decision-retirement": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-decision-retirement",
+      "SELECT retired_at IS NOT NULL AS repaired FROM case_law_decisions WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: two decisions an alias named before the
+      // retirement mark existed, so the alias triggers never marked them.
+      await exec(client, [
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'retirement-source', 'Source')`,
+      ]);
+      await withoutFixtureGuards(
+        client,
+        ["case_law_decisions", "case_law_decision_aliases"],
+        async () => {
+          await exec(client, [
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'CZE', 'cs'), ('${ID_2}', '${ID_3}', '2', 'Court', 'CZE', 'cs'), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'CZE', 'cs')`,
+            `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id) VALUES ('${ID}', '${ENTITY_ID}'), ('${ID_2}', '${ENTITY_ID}')`,
+          ]);
+        },
+      );
     },
     writerLock: { id: ID, table: "case_law_decisions" },
   },

@@ -1,0 +1,33 @@
+{
+  "id": "no-nested-interactive",
+  "rules": [
+    "no-nested-interactive/no-nested-interactive",
+    "suppression-hygiene/no-unwaivable-suppression"
+  ],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-13T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-nested-interactive/no-nested-interactive",
+    "--deny",
+    "suppression-hygiene/no-unwaivable-suppression",
+    "apps/web/src",
+    "apps/desktop/src",
+    "apps/landing/src",
+    "apps/outlook/src",
+    "apps/playground/src",
+    "packages/chat/src",
+    "packages/decision-reader/src",
+    "packages/markdown-editor/src",
+    "packages/mcp-apps/src",
+    "packages/ui/src",
+    "packages/workspace-ui/src"
+  ]
+}

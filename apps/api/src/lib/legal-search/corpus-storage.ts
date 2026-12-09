@@ -540,6 +540,12 @@ type CorpusMirrorState =
   | {
       status: typeof CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
       written: WriteCorpusResult | null;
+      /**
+       * The UTF-8 size of the full text this settle stores (`fulltextBytesOf`),
+       * or null when it stores none. Once the columns are trimmed it is the
+       * only record of the text's size, so every settle declares it.
+       */
+      fulltextBytes: number | null;
     };
 
 type CorpusMirrorColumns =
@@ -556,7 +562,15 @@ type CorpusMirrorColumns =
       normalizedS3Key: string | null;
       astS3Key: string | null;
       contentHash: string | null;
+      fulltextBytes: number | null;
     };
+
+/**
+ * The UTF-8 size a settling writer declares for the full text it stored, as
+ * Postgres's `octet_length` measures the same text in the column.
+ */
+export const fulltextBytesOf = (text: string | null): number | null =>
+  text === null ? null : Buffer.byteLength(text, "utf-8");
 
 /**
  * The only application-level constructor for the decision mirror columns.
@@ -582,6 +596,7 @@ export const corpusMirrorColumns = (
         normalizedS3Key: state.written?.sectionsKey ?? null,
         astS3Key: state.written?.astKey ?? null,
         contentHash: state.written?.contentHash ?? null,
+        fulltextBytes: state.fulltextBytes,
       };
     default: {
       state satisfies never;

@@ -1,12 +1,15 @@
 import { useMatch } from "@tanstack/react-router";
 
-import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import type { PublicCaseLawDecisionHeader } from "@/features/case-law/public-decision";
 
 /**
  * The decision the main view currently renders, when the active route
- * is one of the public decision pages; `undefined` everywhere else.
+ * is one of the public decision pages; `undefined` everywhere else. The
+ * route's loader carries the decision without its document, which the page
+ * reads from the query cache.
  */
-export const useMainCaseLawDecision = (): PublicCaseLawDecision | undefined => {
+export const useMainCaseLawDecision = ():
+  PublicCaseLawDecisionHeader | undefined => {
   const canonicalMatch = useMatch({
     from: "/law/$country/cases/$court/$slug",
     shouldThrow: false,
@@ -15,5 +18,6 @@ export const useMainCaseLawDecision = (): PublicCaseLawDecision | undefined => {
     from: "/law/$country/cases/$court/$language/$slug",
     shouldThrow: false,
   });
-  return canonicalMatch?.loaderData ?? languageVariantMatch?.loaderData;
+  return (canonicalMatch?.loaderData ?? languageVariantMatch?.loaderData)
+    ?.decision;
 };

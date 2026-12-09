@@ -78,6 +78,7 @@ import {
   timeEntriesKeys,
   timeEntriesOptions,
 } from "@/lib/workspaces/queries/time-entries";
+import { RESOURCE_MUTATION_WRITES } from "@/lib/workspaces/realtime-mutation-writes";
 import { applyResourceQueryActions } from "@/testing/resource-query-actions.test-fixtures";
 
 const WORKSPACE_ID = "workspace-rename";
@@ -448,11 +449,20 @@ type PublicTokenMutation = (typeof PUBLIC_TOKEN_MUTATIONS)[number];
 const isPublicTokenMutation = (name: string): name is PublicTokenMutation =>
   PUBLIC_TOKEN_MUTATIONS.some((mutation) => mutation === name);
 
+test("every contract has its writes, and every writes entry a contract", () => {
+  expect(Object.keys(RESOURCE_MUTATION_WRITES).toSorted()).toEqual(
+    Object.keys(RESOURCE_MUTATION_CONTRACTS).toSorted(),
+  );
+  for (const writes of Object.values(RESOURCE_MUTATION_WRITES)) {
+    expect(writes.length).toBeGreaterThan(0);
+  }
+});
+
 test("public token contracts write only public routes", () => {
-  for (const [name, contract] of Object.entries(RESOURCE_MUTATION_CONTRACTS)) {
-    expect(
-      contract.writes.every(({ route }) => route.startsWith("/public/")),
-    ).toBe(isPublicTokenMutation(name));
+  for (const [name, writes] of Object.entries(RESOURCE_MUTATION_WRITES)) {
+    expect(writes.every(({ route }) => route.startsWith("/public/"))).toBe(
+      isPublicTokenMutation(name),
+    );
   }
 });
 
@@ -1195,7 +1205,7 @@ test("every mutation resource declaration agrees with its registered backend rou
   };
   const registeredRoutes = new Map<string, string[]>();
   const expectedRoutes = new Set(
-    Object.values(RESOURCE_MUTATION_CONTRACTS).flatMap(({ writes }) =>
+    Object.values(RESOURCE_MUTATION_WRITES).flatMap((writes) =>
       writes.flatMap((write) =>
         write.type === "handler-route"
           ? [`${write.method} ${write.route}`]
@@ -1292,11 +1302,15 @@ test("every mutation resource declaration agrees with its registered backend rou
       ["SESSION_SIGN_INS_PATH", SESSION_SIGN_INS_PATH],
     ]),
   });
-  for (const contract of Object.values(RESOURCE_MUTATION_CONTRACTS)) {
-    expect(contract.writes.length).toBeGreaterThan(0);
+  for (const [name, writes] of Object.entries(RESOURCE_MUTATION_WRITES)) {
+    if (!isContractName(name)) {
+      throw new TypeError(`Writes without a contract: ${name}`);
+    }
+    const contract = RESOURCE_MUTATION_CONTRACTS[name];
+    expect(writes.length).toBeGreaterThan(0);
     const observedResources = new Set<ResourceType>();
     let registeredWriteCount = 0;
-    for (const write of contract.writes) {
+    for (const write of writes) {
       if (
         write.type === "auth-core-endpoint" &&
         write.endpoint === "revokeOtherSessions"
@@ -1467,7 +1481,7 @@ test("every mutation resource declaration agrees with its registered backend rou
     if (registeredWriteCount === 0) {
       continue;
     }
-    expect(registeredWriteCount).toBe(contract.writes.length);
+    expect(registeredWriteCount).toBe(writes.length);
     expect([...observedResources].toSorted()).toEqual(
       [...contract.resources].toSorted(),
     );

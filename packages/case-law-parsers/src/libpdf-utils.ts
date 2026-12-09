@@ -20,12 +20,154 @@ export type PdfTextPage = ReturnType<
   ReturnType<PDF["getPages"]>[number]["extractText"]
 >;
 
-/** Every page's text layer, in page order. */
+export type PdfTextLine = PdfTextPage["lines"][number];
+type PdfTextSpan = PdfTextLine["spans"][number];
+type PdfTextChar = PdfTextSpan["chars"][number];
+
+/**
+ * Letters set this far apart, as a share of the font size, are letter-spaced
+ * (tracked); text set solid keeps its letters within a few hundredths.
+ */
+const TRACKED_GAP_EM = 0.1;
+/** How much wider than the tracking a gap must be to part two words. */
+const WORD_GAP_EM = 0.05;
+
+const isBlank = (char: PdfTextChar) => char.char.trim() === "";
+const LETTER = /^\p{L}\p{M}*$/u;
+
+/** The ink gap from one glyph to the next, in reading order. */
+const gapBetween = (left: PdfTextChar, right: PdfTextChar) =>
+  right.bbox.x - (left.bbox.x + left.bbox.width);
+
+/**
+ * The blank glyphs a line's geometry does not support, by identity.
+ *
+ * Some producers set letter-spaced type with a space glyph after some letters
+ * (the ones drawn from a second font, such as accented ones), at a position
+ * inside or right after that letter, while the page shows every letter the
+ * same distance apart. Ordered by position, those spaces stand where the page
+ * prints no word gap, and two of them read as a wide gap that parts a word
+ * (`Odů  vodně  ní`). A blank between two letters is therefore read from the
+ * page: when the ink gap it sits in is no wider than the tracking of the
+ * letters on both sides of it, it separates no words, and it takes the
+ * separator those letters have (none, or the one space libpdf gives a wide
+ * tracking). A real word gap is a space wider than the tracking, so words
+ * stay apart.
+ */
+const untrackedBlanks = (chars: readonly PdfTextChar[]) => {
+  const dropped = new Set<PdfTextChar>();
+  // Each letter with the blanks that follow it up to the next letter.
+  const ink = chars.flatMap((char, index) =>
+    isBlank(char) ? [] : [{ char, index }],
+  );
+  const blanksAfter = (at: number) => {
+    const here = ink[at];
+    const next = ink[at + 1];
+    return here === undefined || next === undefined
+      ? []
+      : chars.slice(here.index + 1, next.index);
+  };
+  for (let at = 1; at + 2 < ink.length; at += 1) {
+    const [before, left, right, after] = ink.slice(at - 1, at + 3);
+    const blanks = blanksAfter(at);
+    if (
+      before === undefined ||
+      left === undefined ||
+      right === undefined ||
+      after === undefined ||
+      blanks.length === 0
+    ) {
+      continue;
+    }
+    const em = (left.char.fontSize + right.char.fontSize) / 2;
+    const leftTracking = gapBetween(before.char, left.char);
+    const rightTracking = gapBetween(right.char, after.char);
+    const blanksBefore = blanksAfter(at - 1).length;
+    const blanksBeyond = blanksAfter(at + 1).length;
+    // Letter-spaced type tracks every letter alike: the letters on both sides
+    // are tracked the same, with the same separator (none, or libpdf's one
+    // space), and the gap in question is no wider than that tracking.
+    const tracked =
+      em > 0 &&
+      [before, left, right, after].every(
+        ({ char }) => LETTER.test(char.char) && char.bbox.width > 0,
+      ) &&
+      blanksBefore === blanksBeyond &&
+      blanksBefore <= 1 &&
+      Math.min(leftTracking, rightTracking) >= TRACKED_GAP_EM * em &&
+      Math.abs(leftTracking - rightTracking) <= WORD_GAP_EM * em;
+    const gap = gapBetween(left.char, right.char);
+    const kept = blanksBefore;
+    // The evidence that these blanks are no gap: one is drawn over the
+    // letter before it rather than after it.
+    const inkEnd = left.char.bbox.x + left.char.bbox.width;
+    const isMisplaced = ({ bbox }: PdfTextChar) =>
+      bbox.x < inkEnd - WORD_GAP_EM * em;
+    if (
+      tracked &&
+      blanks.some(isMisplaced) &&
+      gap <= Math.min(leftTracking, rightTracking) + WORD_GAP_EM * em
+    ) {
+      // The separator kept is one drawn in the gap, not over the letter.
+      const byPlace = [
+        ...blanks.filter((blank) => !isMisplaced(blank)),
+        ...blanks.filter(isMisplaced),
+      ];
+      for (const blank of byPlace.slice(kept)) {
+        dropped.add(blank);
+      }
+    }
+  }
+  return dropped;
+};
+
+const withoutChars = (
+  span: PdfTextSpan,
+  dropped: ReadonlySet<PdfTextChar>,
+): PdfTextSpan | undefined => {
+  const chars = span.chars.filter((char) => !dropped.has(char));
+  if (chars.length === span.chars.length) {
+    return span;
+  }
+  const first = chars[0];
+  if (first === undefined) {
+    return undefined;
+  }
+  const x = Math.min(...chars.map((char) => char.bbox.x));
+  const right = Math.max(...chars.map((char) => char.bbox.x + char.bbox.width));
+  return {
+    ...span,
+    text: chars.map((char) => char.char).join(""),
+    bbox: { ...span.bbox, x, width: right - x },
+    chars,
+  };
+};
+
+/** One text-layer line with its letter-spaced runs read by glyph position. */
+export const readTrackedLine = (line: PdfTextLine): PdfTextLine => {
+  const dropped = untrackedBlanks(line.spans.flatMap((span) => span.chars));
+  if (dropped.size === 0) {
+    return line;
+  }
+  const spans = line.spans.flatMap((span) => withoutChars(span, dropped) ?? []);
+  return { ...line, spans, text: spans.map((span) => span.text).join("") };
+};
+
+/**
+ * Every page's text layer, in page order, with letter-spaced runs read by
+ * their glyph positions (see {@link untrackedBlanks}).
+ */
 export const readPdfTextPages = async (
   pdfBytes: Uint8Array,
 ): Promise<PdfTextPage[]> => {
   const pdf = await PDF.load(pdfBytes);
-  return pdf.getPages().map((page) => page.extractText());
+  return pdf.getPages().map((page) => {
+    const text = page.extractText();
+    const lines = text.lines.map(readTrackedLine);
+    return lines.every((line, index) => line === text.lines[index])
+      ? text
+      : { ...text, lines, text: lines.map((line) => line.text).join("\n") };
+  });
 };
 
 // ── Types ────────────────────────────────────────────────

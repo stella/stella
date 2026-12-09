@@ -32,6 +32,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { mapWithConcurrency } from "@stll/concurrency";
 
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { DIGEST_VERSION, type FailedTest } from "./ci-failure-digest";
@@ -1000,6 +1001,40 @@ const jobPagesSchema = v.array(
 
 const ARTIFACT_PAGE_SIZE = 100;
 
+/**
+ * GitHub reads the scan keeps in flight. Measured on a week's digests (1,729):
+ * one at a time took 2.05 s each, eight in flight 0.33 s each.
+ */
+const GH_DOWNLOADS_IN_FLIGHT = 8;
+
+/**
+ * Each item's GitHub read, {@link GH_DOWNLOADS_IN_FLIGHT} at a time, in input
+ * order. The first failure starts no further reads: a broken read would
+ * otherwise retry once for every item left.
+ */
+const readEach = async <Item, Value>(
+  items: readonly Item[],
+  read: (item: Item) => Promise<Result<Value, GhCommandError>>,
+): Promise<Result<Value[], GhCommandError>> => {
+  let failure: GhCommandError | undefined;
+  const values = await mapWithConcurrency({
+    items,
+    limit: GH_DOWNLOADS_IN_FLIGHT,
+    operation: async (item): Promise<readonly Value[]> => {
+      if (failure !== undefined) {
+        return [];
+      }
+      const result = await read(item);
+      if (result.isErr()) {
+        failure ??= result.error;
+        return [];
+      }
+      return [result.value];
+    },
+  });
+  return failure === undefined ? Result.ok(values.flat()) : Result.err(failure);
+};
+
 const artifactPagesSchema = v.array(
   v.object({
     total_count: v.number(),
@@ -1205,6 +1240,71 @@ const listWorkflowRuns = async ({
   return Result.ok(workflowRuns);
 };
 
+type ReadReceiptsOptions = {
+  readonly gh: Gh;
+  readonly repository: string;
+  readonly workflowRuns: readonly WorkflowRun[];
+  /** Commits a run failed on, and when that failure was recorded. */
+  readonly failedCommits: readonly {
+    readonly headSha: string;
+    readonly createdAt: string;
+  }[];
+};
+
+/**
+ * The checks each passing run proved: every full-depth run, and a run that
+ * passed a commit an earlier run had failed.
+ */
+const readReceipts = async ({
+  gh,
+  repository,
+  workflowRuns,
+  failedCommits,
+}: ReadReceiptsOptions): Promise<
+  Result<
+    Map<number, { readonly job: string; readonly step: string }[]>,
+    GhCommandError
+  >
+> => {
+  // A run passed a failed commit when it started after that commit's first
+  // recorded failure.
+  const firstFailure = new Map<string, number>();
+  for (const failed of failedCommits) {
+    const failedAt = Date.parse(failed.createdAt);
+    firstFailure.set(
+      failed.headSha,
+      Math.min(firstFailure.get(failed.headSha) ?? failedAt, failedAt),
+    );
+  }
+  const receiptRuns = workflowRuns.filter((run) => {
+    const failedAt = firstFailure.get(run.head_sha);
+    return (
+      run.conclusion === "success" &&
+      (run.fullDepth ||
+        (failedAt !== undefined && Date.parse(run.run_started_at) > failedAt))
+    );
+  });
+  const jobs = await readEach(receiptRuns, async (run) =>
+    (
+      await gh([
+        "api",
+        "--paginate",
+        "--slurp",
+        `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+      ])
+    ).map((jobsJson) => ({ runId: run.id, jobsJson })),
+  );
+  return jobs.map(
+    (read) =>
+      new Map(
+        read.map(({ runId, jobsJson }) => [
+          runId,
+          successfulJobFamilySteps(jobsJson),
+        ]),
+      ),
+  );
+};
+
 export const collectEvidence = async ({
   gh,
   repository,
@@ -1233,7 +1333,6 @@ export const collectEvidence = async ({
     if (listed.isErr()) {
       return listed;
     }
-    const located: Located[] = [];
     const pages = v.parse(artifactPagesSchema, JSON.parse(listed.value));
     const artifacts = pages.flatMap((page) => page.artifacts);
     const total = pages.at(0)?.total_count ?? 0;
@@ -1253,6 +1352,10 @@ export const collectEvidence = async ({
         }),
       );
     }
+    const sources: {
+      readonly runId: number;
+      readonly source: ArtifactSource;
+    }[] = [];
     for (const artifact of artifacts) {
       const run = artifact.workflow_run;
       const workflowRun = run === null ? undefined : runsById.get(run.id);
@@ -1272,14 +1375,18 @@ export const collectEvidence = async ({
         createdAt: artifact.created_at,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
       };
-      if (!keep(source)) {
-        continue;
+      if (keep(source)) {
+        sources.push({ runId: run.id, source });
       }
-      const dir = path.join(workdir, `${run.id}-${name}`);
-      const fetched = await gh([
+    }
+    // A week holds one digest per failed CI run, and each download is a
+    // listing and a fetch: one at a time, the scan outlasts its step.
+    return await readEach(sources, async ({ runId, source }) => {
+      const dir = path.join(workdir, `${runId}-${name}`);
+      const response = await gh([
         "run",
         "download",
-        String(run.id),
+        String(runId),
         "--repo",
         repository,
         "--name",
@@ -1287,12 +1394,8 @@ export const collectEvidence = async ({
         "--dir",
         dir,
       ]);
-      if (fetched.isErr()) {
-        return fetched;
-      }
-      located.push({ ...source, dir });
-    }
-    return Result.ok(located);
+      return response.map((): Located => ({ ...source, dir }));
+    });
   };
 
   let skipped = 0;
@@ -1331,32 +1434,14 @@ export const collectEvidence = async ({
           },
         ];
   });
-  const receipts = new Map<
-    number,
-    { readonly job: string; readonly step: string }[]
-  >();
-  for (const run of workflowRuns) {
-    const needsReceipt =
-      run.conclusion === "success" &&
-      (run.fullDepth ||
-        parsedDigests.some(
-          (digest) =>
-            digest.headSha === run.head_sha &&
-            Date.parse(run.run_started_at) > Date.parse(digest.createdAt),
-        ));
-    if (!needsReceipt) {
-      continue;
-    }
-    const jobsJson = await gh([
-      "api",
-      "--paginate",
-      "--slurp",
-      `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-    ]);
-    if (jobsJson.isErr()) {
-      return jobsJson;
-    }
-    receipts.set(run.id, successfulJobFamilySteps(jobsJson.value));
+  const receipts = await readReceipts({
+    gh,
+    repository,
+    workflowRuns,
+    failedCommits: parsedDigests,
+  });
+  if (receipts.isErr()) {
+    return receipts;
   }
   const flakeReports = await download(FLAKE_REPORT_ARTIFACT, () => true);
   if (flakeReports.isErr()) {
@@ -1380,7 +1465,7 @@ export const collectEvidence = async ({
         conclusion: run.conclusion,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
         startedAt: run.run_started_at,
-        successfulChecks: receipts.get(run.id) ?? [],
+        successfulChecks: receipts.value.get(run.id) ?? [],
       })),
       digests: parsedDigests,
       flakeReports: flakeReports.value.flatMap(({ dir, ...source }) => {

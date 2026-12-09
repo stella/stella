@@ -11,6 +11,10 @@ import {
 } from "./.oxlint-plugins/no-native-ui-registry.ts";
 import { GLOBALLY_MOUNTED_UI } from "./.oxlint-plugins/no-route-context-in-panel-tabs.ts";
 import { PUBLIC_LAW_MIXED_MODULES } from "./.oxlint-plugins/public-law-decision-surface-modules.ts";
+import {
+  RAW_HASH_ADAPTER_EXCLUDES,
+  RAW_HASH_ADAPTER_FILES,
+} from "./.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
 import auditMutationLedger from "./.oxlint-plugins/require-audit-on-mutation-ledger.json" with { type: "json" };
 import { factoriesWhere } from "./apps/api/src/lib/safe-handler-factories.ts";
 import { SYSTEM_AUDIT_MODULES } from "./apps/api/src/lib/system-audit/modules.ts";
@@ -416,6 +420,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
     "no-eager-message-catalog/no-eager-message-catalog",
   ]),
+  fixtureRuleOverride("mutation-writes-type-only.fixture.ts", [
+    "mutation-writes-type-only/mutation-writes-type-only",
+  ]),
   fixtureRuleOverride("retention-source-independence.fixture.ts", [
     "retention-source-independence/retention-source-independence",
   ]),
@@ -723,6 +730,9 @@ const fixtureRuleOverrides = [
     "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
   ]),
   fixtureRuleOverride("no-native-ui.fixture.tsx", NO_NATIVE_UI_RULE_IDS),
+  fixtureRuleOverride("no-nested-interactive.fixture.tsx", [
+    "no-nested-interactive/no-nested-interactive",
+  ]),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
@@ -1005,6 +1015,10 @@ const fixtureRuleOverrides = [
     "require-query-options-key/require-query-options-key",
   ]),
   fixtureRuleOverride("stella-toast.fixture.ts", ["stella-toast/stella-toast"]),
+  fixtureRuleOverride("suppression-hygiene.fixture.tsx", [
+    "no-nested-interactive/no-nested-interactive",
+    "suppression-hygiene/no-unwaivable-suppression",
+  ]),
   fixtureRuleOverride("suppression-hygiene.fixture.ts", [
     "suppression-hygiene/no-foreign-directive",
     "suppression-hygiene/require-description",
@@ -2225,6 +2239,7 @@ const config = defineConfig({
     "./scripts/oxlint-presets/no-raw-colors-plugin.mjs",
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
+    "./.oxlint-plugins/no-nested-interactive.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
@@ -2290,6 +2305,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
     "./.oxlint-plugins/no-eager-message-catalog.ts",
+    "./.oxlint-plugins/mutation-writes-type-only.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
     "./.oxlint-plugins/retention-oracle-owner.ts",
     "./.oxlint-plugins/settings-layout-primitives.ts",
@@ -2485,6 +2501,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-dropped-fake-timers.ts",
     "./.oxlint-plugins/no-internal-module-mock.ts",
     "./.oxlint-plugins/no-direct-test-state.ts",
+    "./.oxlint-plugins/no-unmigrated-test-grant.ts",
     "./.oxlint-plugins/no-ambient-time-in-tests.ts",
     "./.oxlint-plugins/no-real-timers-in-tests.ts",
     "./.oxlint-plugins/no-wallclock-assertions-in-tests.ts",
@@ -2798,6 +2815,9 @@ const config = defineConfig({
       ],
       rules: {
         "no-eager-message-catalog/no-eager-message-catalog": "error",
+        // The routes each resource mutation writes stay out of the startup
+        // bundle; see the rule's row in .oxlint-plugins/restricted-import.ts.
+        "mutation-writes-type-only/mutation-writes-type-only": "error",
       },
     },
     // Settings and admin pages compose from @stll/ui/settings; see the rule's
@@ -7808,15 +7828,10 @@ const config = defineConfig({
       // Files that predate the owner are listed, shrink-only, in
       // scripts/source-fingerprint-baseline.json.
       files: [
-        "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
-        "packages/case-law-adapters/src/**/*.ts",
+        ...RAW_HASH_ADAPTER_FILES,
         ".oxlint-plugins/__fixtures__/raw-hash-from-source-fingerprint.fixture.ts",
       ],
-      excludeFiles: [
-        "apps/api/src/**/*.test.ts",
-        "packages/case-law-adapters/src/**/*.test.ts",
-        "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
-      ],
+      excludeFiles: RAW_HASH_ADAPTER_EXCLUDES,
       rules: {
         "raw-hash-from-source-fingerprint/raw-hash-from-source-fingerprint": [
           "error",
@@ -8035,6 +8050,7 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {
@@ -8043,6 +8059,7 @@ const config = defineConfig({
       files: ["apps/api/src/tests/**/*.{ts,tsx}"],
       rules: {
         "no-direct-test-state/no-direct-test-state": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {
@@ -8807,6 +8824,28 @@ const config = defineConfig({
       rules: Object.fromEntries(
         NO_NATIVE_UI_RULE_IDS.map((rule) => [rule, "error"] as const),
       ),
+    },
+    {
+      // A control never contains another control, and neither that rule nor
+      // no-native-button can be waived (UNWAIVABLE_RULES in
+      // .oxlint-plugins/suppression-hygiene.ts). The design system is in
+      // scope for nesting: it composes controls too.
+      files: [...DESIGN_SYSTEM_CONSUMER_FILES, "packages/ui/src/**/*.tsx"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/__tests__/**",
+        "**/__fixtures__/**",
+      ],
+      rules: {
+        "no-nested-interactive/no-nested-interactive": "error",
+      },
+    },
+    {
+      files: [...DESIGN_SYSTEM_CONSUMER_FILES, "packages/ui/src/**/*.tsx"],
+      excludeFiles: ["**/__fixtures__/**"],
+      rules: {
+        "suppression-hygiene/no-unwaivable-suppression": "error",
+      },
     },
     {
       // The React Native app renders through @stll/ui's native renderers

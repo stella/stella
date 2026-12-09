@@ -96,6 +96,13 @@ export const libraryUsageItems = p.pgTable(
     refreshDueAt: timestamptz("refresh_due_at"),
     /** When the counts were last derived. */
     refreshedAt: timestamptz("refreshed_at"),
+    /** Uses of the item whatever their age: the recount adds each recorded
+     *  use once, and nothing (expiry, erasure, a later recount) takes one
+     *  away. A template's uses before uses were recorded are carried in. */
+    allTimeUses: p.integer("all_time_uses").notNull().default(0),
+    /** When the item was last used, whatever the window; null until a use
+     *  is counted. */
+    lastUsedAt: timestamptz("last_used_at"),
   },
   (table) => [
     p.primaryKey({
@@ -228,6 +235,9 @@ export const libraryUsageEvents = p.pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** When the use happened. */
     occurredAt: timestamptz("occurred_at").notNull().defaultNow(),
+    /** Whether the recount has added this use to its item's all-time count;
+     *  an uncounted use is never purged. */
+    allTimeCounted: p.boolean("all_time_counted").notNull().default(false),
   },
   (table) => [
     p.primaryKey({

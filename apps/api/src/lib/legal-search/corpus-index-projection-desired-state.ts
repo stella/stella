@@ -38,6 +38,8 @@ import {
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
   lockCaseLawProjectionRepairSources,
+  lockCaseLawProjectionSubjectSource,
+  lockCaseLawSourceRows,
   lockCorpusProjectionRepairStates,
   lockCorpusProjectionRevisionsAfterStates,
   lockCorpusProjectionStatesNamingStalledCopies,
@@ -201,6 +203,8 @@ export type CaseLawProjectionCanonicalInput = {
   documentType: string | null;
   contentHash: string | null;
   redactedAt: Date | null;
+  /** Set by the decision alias triggers only; see `retired` on the input. */
+  retiredAt: Date | null;
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
   /** Every identifier the decision stores, in any order. */
@@ -252,6 +256,7 @@ export const caseLawProjectionInputFromCanonical = ({
   documentType,
   contentHash,
   redactedAt,
+  retiredAt,
   caseNumber,
   caseNumberType,
   identifiers,
@@ -268,6 +273,7 @@ export const caseLawProjectionInputFromCanonical = ({
   ...caseLawProjectionErasureGate({
     contentHash,
     redactedAt,
+    retiredAt,
     metadata,
     vacatedFrom,
     sourceDescriptor,
@@ -301,12 +307,18 @@ export const caseLawProjectionInputFromCanonical = ({
 const caseLawProjectionErasureGate = ({
   contentHash,
   redactedAt,
+  retiredAt,
   metadata,
   vacatedFrom,
   sourceDescriptor,
 }: Pick<
   CaseLawProjectionCanonicalInput,
-  "contentHash" | "redactedAt" | "metadata" | "vacatedFrom" | "sourceDescriptor"
+  | "contentHash"
+  | "redactedAt"
+  | "retiredAt"
+  | "metadata"
+  | "vacatedFrom"
+  | "sourceDescriptor"
 >) =>
   ({
     family: "case_law",
@@ -316,6 +328,7 @@ const caseLawProjectionErasureGate = ({
     listingOnly:
       partialObservationFromMetadata(metadata).detail ===
       OBSERVATION_DETAIL.LISTING_ONLY,
+    retired: retiredAt !== null,
     vacatedFrom,
   }) as const;
 
@@ -443,20 +456,10 @@ const lockCaseLawProjectionSource = async (
   tx: Transaction,
   subject: Extract<CorpusIndexProjectionSubject, { family: "case_law" }>,
 ): Promise<LockedCaseLawProjectionSource> => {
-  const rows = await tx
-    .select({
-      sourceId: caseLawSources.id,
-      sourceDescriptor: caseLawSources.descriptor,
-    })
-    .from(caseLawSources)
-    .innerJoin(
-      caseLawDecisions,
-      eq(caseLawDecisions.sourceId, caseLawSources.id),
-    )
-    .where(eq(caseLawDecisions.id, subject.entityId))
-    .limit(1)
-    .for("share", { of: caseLawSources });
-  const source = rows.at(0);
+  const source = await lockCaseLawProjectionSubjectSource(tx, {
+    decisions: caseLawDecisions,
+    decisionId: subject.entityId,
+  });
   if (source === undefined) {
     throw new CorpusIndexProjectionSubjectMissingError({
       message: `Case-law projection subject does not exist: ${subject.entityId}`,
@@ -518,15 +521,12 @@ const lockCorpusProjectionSourceByIdTx = async (
 ): Promise<void> => {
   switch (source.family) {
     case "case_law": {
-      const row = (
-        await tx
-          .select({ id: caseLawSources.id })
-          .from(caseLawSources)
-          .where(eq(caseLawSources.id, source.sourceId))
-          .for("share")
-          .limit(1)
-      ).at(0);
-      if (row === undefined) {
+      const locked = await lockCaseLawSourceRows({
+        tx,
+        sourceIds: [source.sourceId],
+        strength: "share",
+      });
+      if (locked.length === 0) {
         return panic(
           `Case-law projection source does not exist: ${source.sourceId}`,
         );
@@ -2321,7 +2321,26 @@ type ReconcileProjectionPlanOptions = {
    * written beside the projections at the same epoch; a repair owes none.
    */
   seeds?: readonly GenerationRefusal[];
+  /**
+   * Generations whose state names a copy whose cleanup stalled: a canonical
+   * write passes their upserts by (`holdStalledCleanupStatesTx`). Every
+   * canonical plan reads them from its locked states (`stalledGenerationsOf`);
+   * a repair, held whole on such a state before it writes, passes none.
+   */
+  passedBy: ReadonlySet<string>;
 };
+
+const PASSES_NONE: ReadonlySet<string> = new Set();
+
+/** The generations among a subject's locked states that name a stalled copy. */
+const stalledGenerationsOf = (
+  existing: readonly { generation: string; namesStalledCopy: boolean }[],
+): ReadonlySet<string> =>
+  new Set(
+    existing.flatMap(({ generation, namesStalledCopy }) =>
+      namesStalledCopy ? [generation] : [],
+    ),
+  );
 
 const reconcileProjectionPlan = ({
   subject,
@@ -2329,10 +2348,17 @@ const reconcileProjectionPlan = ({
   existing,
   projections,
   seeds = [],
+  passedBy,
 }: ReconcileProjectionPlanOptions) => {
   const byGeneration = new Map(
     existing.map((state) => [state.generation, state]),
   );
+  // A state the write will pass by keeps its old tuple, so it reads as drift
+  // on every write until its cleanup is requeued. Counted, that drift would
+  // move every other generation to a new epoch on each canonical write, and
+  // each move resets that generation's work: a new revision, a new append and
+  // a delete of the copy it replaces, for content that did not change. It
+  // moves nothing: only drift the write can apply moves the epoch.
   const existingDrifted = [
     ...projections,
     ...seeds.map(({ generation, seed }) => ({ generation, descriptor: seed })),
@@ -2340,6 +2366,7 @@ const reconcileProjectionPlan = ({
     const state = byGeneration.get(generation);
     return (
       state !== undefined &&
+      !(passedBy.has(generation) && descriptor.action !== "erase") &&
       !corpusProjectionDesiredStateHolds(state, currentEpoch, descriptor)
     );
   });
@@ -2432,12 +2459,17 @@ const planSubjectReconciliationTx = async (
   if (projections.length === 0 && seeds.length === 0) {
     return unwritten;
   }
+  // A canonical write passes by a state naming a stalled copy
+  // (`holdStalledCleanupStatesTx`); a repair is held whole on one before it
+  // writes (`readNamedCopiesTx`), so only the canonical plan reads them.
+  const passedBy = quarantine ? stalledGenerationsOf(existing) : PASSES_NONE;
   const { epoch, values } = reconcileProjectionPlan({
     subject,
     currentEpoch: locked.epoch,
     existing,
     projections,
     seeds,
+    passedBy,
   });
   return {
     locked,
@@ -2630,47 +2662,6 @@ export const synchronizeAfterStalledCleanupRequeueTx = async <R>(
   }
   await synchronizeCorpusProjectionDesiredStateTx(tx, subject);
   return { outcome: "rederived", requeued };
-};
-
-/**
- * Retire a canonical row from every active projection without deleting its
- * database record. Decision aliases use this to keep old UUIDs resolvable
- * while ensuring only the survivor remains searchable.
- */
-export const synchronizeRetiredCaseLawProjectionDesiredStateTx = async (
-  tx: Transaction,
-  {
-    lock,
-    subject,
-  }: {
-    lock: ActiveCorpusProjectionSourceLock;
-    subject: Extract<CorpusIndexProjectionSubject, { family: "case_law" }>;
-  },
-): Promise<void> => {
-  if (lock.family !== subject.family) {
-    return panic(
-      `Corpus projection source lock family ${lock.family} cannot retire ${subject.family}`,
-    );
-  }
-  const locked = await lockProjectionInput(tx, subject);
-  const manifests = await projectionManifests(tx, subject.family);
-  if (manifests.length === 0) {
-    return;
-  }
-  const epoch = locked.epoch + 1n;
-  await setCanonicalProjectionEpoch(tx, projectionEpochUpdate(subject, epoch));
-  await writeDesiredStates(
-    tx,
-    manifests.map(({ generation }) =>
-      buildCorpusIndexProjectionDesiredStateValues({
-        subject,
-        generation,
-        epoch,
-        descriptor: { action: "erase" },
-      }),
-    ),
-    "canonical",
-  );
 };
 
 /** Seed one newly registered generation without invalidating existing ones. */
@@ -2973,6 +2964,7 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
       existing,
       projections,
       seeds,
+      passedBy: stalledGenerationsOf(existing),
     });
     if (plan.epoch !== row.projectionEpoch) {
       advanced.push({ id: row.documentId, epoch: plan.epoch });
@@ -3283,6 +3275,7 @@ export const reconcileCorpusProjectionDesiredStatesTx = async (
       currentEpoch,
       existing,
       projections,
+      passedBy: PASSES_NONE,
     });
     return {
       subject,

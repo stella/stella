@@ -44,6 +44,7 @@ import {
   isChatPdfAttachmentModelSupported,
   isTanStackDeploymentAIProvider,
   MODEL_TASK_OVERRIDE_GROUP,
+  resolveCurrentBYOKModelId,
   resolveDefaultModel,
   resolveReasoningEffort,
   shouldEmitTemperature,
@@ -2543,10 +2544,13 @@ const instanceModelIdForTask = ({
   modelTier: ManagedModelTier;
 }): string => {
   const servingTask = managedModelTask(task, modelTier);
+  const override = MODEL_OVERRIDES[MODEL_TASK_OVERRIDE_GROUP[servingTask]];
+  // A deployment setting naming a retired model runs on its successor.
   const modelId =
-    MODEL_OVERRIDES[MODEL_TASK_OVERRIDE_GROUP[servingTask]] ??
-    resolveDefaultModel({ task: servingTask, orgProviders: [provider] })
-      ?.modelId;
+    override === undefined
+      ? resolveDefaultModel({ task: servingTask, orgProviders: [provider] })
+          ?.modelId
+      : resolveCurrentBYOKModelId({ provider, modelId: override });
   if (modelId === undefined) {
     return panic("Supported instance task has no catalog default");
   }

@@ -4,7 +4,7 @@
   "scenario": "rate-limit",
   "source": "synthetic",
   "basis": "Mistral API error reference: {object:error, message, type, param, code} JSON bodies",
-  "model": "mistral-medium-latest",
+  "model": "mistral-large-4",
   "exchanges": [
     {
       "request": {
@@ -15,7 +15,7 @@
             "content-type": "application/json"
           },
           "body": {
-            "model": "mistral-medium-latest",
+            "model": "mistral-large-4",
             "temperature": 0,
             "tools": [
               {

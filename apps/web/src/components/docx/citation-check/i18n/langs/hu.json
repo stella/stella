@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Hivatkozás ellenőrzése",
-    "alternatives": "{count, plural, one {Erre a jelzetre még # határozat felel} other {Erre a jelzetre még # határozat felel}}",
+    "ambiguous": "{citation} több határozatra is utalhat. Válassza ki azt, amelyikre gondol:",
+    "ambiguousTruncated": "Több határozat felel meg, mint amennyi itt szerepel.",
+    "checkThisOne": "Ennek ellenőrzése",
     "checking": "{citation} ellenőrzése …",
     "contradicts": "Ellentmond",
     "doesNotAddress": "Nem foglalkozik vele",
     "earlier": "Korábbi ellenőrzések",
     "failed": "A hivatkozás ellenőrzése nem fejeződött be. Próbálja újra.",
     "goToParagraph": "Ugrás a bekezdésre",
+    "heldAsOtherKind": "Az ítélkezési adatbázisban {citation} jelzettel csak ez szerepel:",
     "noPassage": "A határozat egyetlen szövegrésze sem hordozza ezt a megállapítást.",
     "notFound": "Nincs {citation} jelzetű határozat az ítélkezési adatbázisban",
     "probability": "{probability, number, percent} valószínűség",

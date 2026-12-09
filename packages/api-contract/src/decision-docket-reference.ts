@@ -1,5 +1,8 @@
+// parser-output-unchanged: [case-law-citations] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
+// parser-output-unchanged: [case-law-reviews] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
 import { stripCitationPrefix } from "@stll/legal-ast/citation-prefix";
 
+import type { DecisionTypeKind } from "./case-law-decision-types";
 import {
   canonicalDecisionIdentifierKey,
   CZE_SHEET_NUMBER_SOURCE,
@@ -53,6 +56,30 @@ export const DECISION_DOCKETS_STORED_WITH_SHEETS = {
   SVK: true,
   USA: false,
 } as const satisfies Record<DecisionDocketJurisdiction, boolean>;
+
+/**
+ * The kinds a jurisdiction stores under a case number that are not the
+ * court's own decision, so a citation names them only by saying so. An
+ * Advocate General's opinion is filed under the number of the case the Court
+ * of Justice then decides: `C-131/12` cites the judgment, and the opinion is
+ * cited as `Opinion of Advocate General … in C-131/12`. A court's own opinion
+ * (the Czech plenary `stanovisko`) is its decision and is not listed. Total
+ * over the grammars, so a new one has to say which it stores.
+ */
+export const DECISION_KINDS_CITED_BY_NAME = {
+  AUT: [],
+  BRA: [],
+  CZE: [],
+  EU: ["opinion"],
+  GBR: [],
+  HUN: [],
+  POL: [],
+  SVK: [],
+  USA: [],
+} as const satisfies Record<
+  DecisionDocketJurisdiction,
+  readonly DecisionTypeKind[]
+>;
 
 /**
  * Which decision of a case file a reference names, beside the docket.

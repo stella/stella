@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Check citation",
-    "alternatives": "{count, plural, one {# other decision answers to this reference} other {# other decisions answer to this reference}}",
+    "ambiguous": "{citation} can refer to more than one decision. Choose the one you mean:",
+    "ambiguousTruncated": "More decisions match than are listed here.",
+    "checkThisOne": "Check this one",
     "checking": "Checking {citation} …",
     "contradicts": "Contradicts",
     "doesNotAddress": "Does not address",
     "earlier": "Earlier checks",
     "failed": "The citation check did not complete. Try again.",
     "goToParagraph": "Go to the paragraph",
+    "heldAsOtherKind": "The case-law database holds {citation} only as:",
     "noPassage": "No single passage in the decision carries this reading.",
     "notFound": "No decision matching {citation} in the case-law database",
     "probability": "{probability, number, percent} likely",

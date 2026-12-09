@@ -55,6 +55,7 @@ import {
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
@@ -468,11 +469,8 @@ export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
 
-const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
   getTableName(schema.caseLawDecisionAliases),
-  getTableName(schema.caseLawCalendarCounts),
-  getTableName(schema.caseLawCalendarDeltas),
-  getViewConfig(schema.caseLawCalendarCountsLive).name,
 ]);
 
 /**
@@ -848,8 +846,8 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT USAGE ON SCHEMA public TO stella_public_law_reader
   `,
-  // Alias and calendar reader grants land only after the release declaring
-  // them optional; a suite that reads them as the reader grants them itself.
+  // Alias reader grants land only after the release declaring them optional;
+  // a suite that reads them as the reader grants them itself.
   ...Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
     .filter(
       ([relation, columns]) =>
@@ -1082,6 +1080,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawRankingSignalChanges(db);
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
+  await installPgliteCaseLawRetiredDecisions(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);

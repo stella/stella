@@ -40,7 +40,13 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { repoRelativePath } from "@stll/portable-path";
 
+import {
+  RAW_HASH_ADAPTER_EXCLUDES,
+  RAW_HASH_ADAPTER_FILES,
+  RAW_HASH_ADAPTER_ROOTS,
+} from "../.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
 import {
   type Node,
   type ObjectLiteralProperty as Property,
@@ -57,7 +63,6 @@ import {
 const ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE = BASELINE_PATHS.sourceFingerprint;
 const RULE = "raw-hash-from-source-fingerprint";
-const ADAPTERS_DIR = "apps/api/src/handlers/case-law/ingestion/adapters";
 const API_SOURCE_DIR = "apps/api/src";
 const SCHEMA_DIR = "apps/api/src/db/schema";
 const GUARD_TEST =
@@ -65,23 +70,28 @@ const GUARD_TEST =
 const CENSUS_OUT_ENV = "SOURCE_FINGERPRINT_CENSUS_OUT";
 
 const REASONED = v.record(v.string(), v.pipe(v.string(), v.nonEmpty()));
-const BASELINE_SCHEMA = v.object({
-  comment: v.string(),
-  drivers: REASONED,
-  fingerprints: v.optional(
-    v.record(
-      v.string(),
-      v.object({
-        fingerprint: v.string(),
-        storedInputIdentity: v.optional(v.string(), ""),
-        version: v.number(),
-      }),
-    ),
-    {},
-  ),
-  files: REASONED,
-  writers: REASONED,
-});
+const FINGERPRINT_ROW = {
+  fingerprint: v.string(),
+  storedInputIdentity: v.optional(v.string(), ""),
+  version: v.number(),
+};
+const baselineSchema = <TRow extends v.GenericSchema>(row: TRow) =>
+  v.object({
+    comment: v.string(),
+    drivers: REASONED,
+    fingerprints: v.optional(v.record(v.string(), row), {}),
+    files: REASONED,
+    writers: REASONED,
+  });
+/**
+ * A driver's row records the parser version its fingerprint was taken at, the
+ * only version a driver's moved fingerprint is judged against. Other rows do
+ * not depend on parser output, so they record none and a parser bump leaves
+ * them current. The staleness check holds the tree to exactly that shape.
+ */
+const BASELINE_SCHEMA = baselineSchema(
+  v.object({ ...FINGERPRINT_ROW, parserVersion: v.optional(v.number()) }),
+);
 type Baseline = v.InferOutput<typeof BASELINE_SCHEMA>;
 const SECTIONS = ["drivers", "files", "writers"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -96,6 +106,7 @@ const DRIVER_CENSUS = v.object({
       fingerprint: v.string(),
       storedInputIdentity: v.string(),
       version: v.number(),
+      parserVersion: v.number(),
     }),
   ),
   misses: DRIVER_ROWS,
@@ -378,7 +389,16 @@ const fileCensus = (): string[] => {
   const directory = mkdtempSync(path.join(tmpdir(), "source-fingerprint-"));
   const config = path.join(directory, "oxlint.config.ts");
   const report = path.join(directory, "report.json");
-  const files = gitFiles([`${ADAPTERS_DIR}/*.ts`]).filter(isProductionSource);
+  // The lint rule's own file scope, so the census and the rule agree.
+  const included = RAW_HASH_ADAPTER_FILES.map((glob) => new Bun.Glob(glob));
+  const excluded = RAW_HASH_ADAPTER_EXCLUDES.map((glob) => new Bun.Glob(glob));
+  const files = gitFiles(
+    RAW_HASH_ADAPTER_ROOTS.map((root) => `${root}/`),
+  ).filter(
+    (file) =>
+      included.some((glob) => glob.match(file)) &&
+      !excluded.some((glob) => glob.match(file)),
+  );
   for (const file of files) {
     const destination = path.join(directory, file);
     mkdirSync(path.dirname(destination), { recursive: true });
@@ -407,7 +427,9 @@ const fileCensus = (): string[] => {
       "-c",
       config,
       "--format=json",
-      ADAPTERS_DIR,
+      ...RAW_HASH_ADAPTER_ROOTS.filter((root) =>
+        files.some((file) => file.startsWith(`${root}/`)),
+      ),
     ],
     { cwd: directory, stdout: Bun.file(report), stderr: "pipe" },
   );
@@ -422,9 +444,12 @@ const fileCensus = (): string[] => {
     if (!code.startsWith(`${RULE}(`)) {
       panic(`Unexpected rawHash census diagnostic: ${code}`);
     }
-    const at = filename.indexOf(`${ADAPTERS_DIR}/`);
+    const member = repoRelativePath(
+      directory,
+      path.resolve(directory, filename),
+    );
     flagged.add(
-      at === -1 ? panic(`Census reported ${filename}`) : filename.slice(at),
+      files.includes(member) ? member : panic(`Census reported ${filename}`),
     );
   }
   return [...flagged].toSorted();
@@ -470,8 +495,11 @@ export const sectionDifference = (
   };
 };
 
-const readBaseline = (): Baseline =>
-  parseBaseline(readFileSync(path.join(ROOT, BASELINE), "utf-8"), BASELINE);
+const baselineText = (): string =>
+  readFileSync(path.join(ROOT, BASELINE), "utf-8");
+
+export const readBaseline = (): Baseline =>
+  parseBaseline(baselineText(), BASELINE);
 
 const reasoned = (
   rows: readonly { key: string; reason: string }[],
@@ -483,20 +511,30 @@ const reasoned = (
       .map(({ key, reason }) => [key, previous[key] ?? reason]),
   );
 
+/** The census as rows: only a driver's row carries its parser version. */
+const recordedFingerprints = (
+  census: v.InferOutput<typeof DRIVER_CENSUS>,
+): Baseline["fingerprints"] => {
+  const drivers = new Set(census.misses.map(({ key }) => key));
+  return Object.fromEntries(
+    census.fingerprints.map(
+      ({ key, fingerprint, storedInputIdentity, version, parserVersion }) => [
+        key,
+        drivers.has(key)
+          ? { fingerprint, storedInputIdentity, version, parserVersion }
+          : { fingerprint, storedInputIdentity, version },
+      ],
+    ),
+  );
+};
+
 const write = (): number => {
   const previous = readBaseline();
   const census = driverCensus();
   const next: Baseline = {
     comment: previous.comment,
     drivers: reasoned(census.misses, previous.drivers),
-    fingerprints: Object.fromEntries(
-      census.fingerprints.map(
-        ({ key, fingerprint, storedInputIdentity, version }) => [
-          key,
-          { fingerprint, storedInputIdentity, version },
-        ],
-      ),
-    ),
+    fingerprints: recordedFingerprints(census),
     files: reasoned(
       fileCensus().map((key) => ({ key, reason: FILE_REASON })),
       previous.files,
@@ -521,9 +559,32 @@ const write = (): number => {
 
 type RecordedFingerprint = Baseline["fingerprints"][string];
 
+/**
+ * Whether new parser output may account for a driver's moved fingerprint: its
+ * parser version advanced, or its base row predates recorded parser versions
+ * (the one migration that records them; a source that newly becomes a driver
+ * fails as a new drivers member instead).
+ */
+const parserVersionAdvanced = (
+  recorded: RecordedFingerprint,
+  previous: RecordedFingerprint,
+): boolean =>
+  recorded.parserVersion !== undefined &&
+  (previous.parserVersion === undefined ||
+    recorded.parserVersion > previous.parserVersion);
+
+/**
+ * A fingerprint that moves over the same stored bytes needs a fingerprint
+ * version bump, so stored rows re-derive their hash instead of reading as
+ * changed. A driver the census observes is the exception when its parser
+ * version advanced: its hash covers parsed fields, so new parser output moves
+ * it by design, and a fingerprint bump would only send every stored row
+ * through the changed write.
+ */
 export const fingerprintEvolutionFailures = (
   current: Readonly<Record<string, RecordedFingerprint>>,
   base: Readonly<Record<string, RecordedFingerprint>>,
+  drivers: ReadonlySet<string>,
 ): string[] => {
   const failures: string[] = [];
   for (const [key, recorded] of Object.entries(current)) {
@@ -536,9 +597,18 @@ export const fingerprintEvolutionFailures = (
       continue;
     }
     if (
+      recorded.parserVersion !== undefined &&
+      previous.parserVersion !== undefined &&
+      recorded.parserVersion < previous.parserVersion
+    ) {
+      failures.push(`${key}: parser version decreased`);
+      continue;
+    }
+    if (
       recorded.storedInputIdentity === previous.storedInputIdentity &&
       recorded.fingerprint !== previous.fingerprint &&
-      recorded.version <= previous.version
+      recorded.version <= previous.version &&
+      !(drivers.has(key) && parserVersionAdvanced(recorded, previous))
     ) {
       failures.push(
         `${key}: fixture fingerprint changed without a version bump`,
@@ -585,14 +655,7 @@ const check = (args: readonly string[]): number => {
   const baseline = readBaseline();
   const failures: string[] = [];
   const census = driverCensus();
-  const fingerprints = Object.fromEntries(
-    census.fingerprints.map(
-      ({ key, fingerprint, storedInputIdentity, version }) => [
-        key,
-        { fingerprint, storedInputIdentity, version },
-      ],
-    ),
-  );
+  const fingerprints = recordedFingerprints(census);
   if (
     Object.keys(fingerprints).length !==
       Object.keys(baseline.fingerprints).length ||
@@ -602,7 +665,8 @@ const check = (args: readonly string[]): number => {
         recorded === undefined ||
         current.fingerprint !== recorded.fingerprint ||
         current.storedInputIdentity !== recorded.storedInputIdentity ||
-        current.version !== recorded.version
+        current.version !== recorded.version ||
+        current.parserVersion !== recorded.parserVersion
       );
     })
   ) {
@@ -611,14 +675,20 @@ const check = (args: readonly string[]): number => {
   const base = baselineAt(args);
   if (base !== null) {
     failures.push(
-      ...fingerprintEvolutionFailures(baseline.fingerprints, base.fingerprints),
+      ...fingerprintEvolutionFailures(
+        baseline.fingerprints,
+        base.fingerprints,
+        // The drivers the census observes now, not the rows the file lists.
+        new Set(census.misses.map(({ key }) => key)),
+      ),
     );
   }
-  const observed: Record<Exclude<Section, "drivers">, string[]> = {
+  const observed: Record<Section, string[]> = {
+    drivers: census.misses.map(({ key }) => key),
     files: fileCensus(),
     writers: writerCensus().map(({ key }) => key),
   };
-  for (const section of ["files", "writers"] as const) {
+  for (const section of SECTIONS) {
     const { added, stale } = sectionDifference(
       observed[section],
       Object.keys(baseline[section]),

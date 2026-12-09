@@ -82,6 +82,7 @@ const usedTimes = (uses: number): LibraryUsage => ({
   uses,
   people: Math.min(uses, 3),
   weekly: [...Array.from({ length: 12 }, () => 0), uses],
+  allTime: { uses, lastUsedAt: null },
 });
 
 const titled = (kind: LibraryKind, count: number): LibraryEntry[] =>

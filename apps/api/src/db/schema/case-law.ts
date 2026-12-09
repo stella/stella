@@ -331,11 +331,6 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",
-  /**
-   * Written only by the ingestion-cycle refresh, which is gone; kept while
-   * stored rows may carry it. Nothing writes it now.
-   */
-  HELD_NO_BUDGET: "held_no_budget",
   /** Claimed, but the count did not finish; the claim's backoff stands. */
   COUNT_FAILED: "count_failed",
   /**
@@ -1304,6 +1299,15 @@ export const caseLawDecisions = p.pgTable(
     parsedInputState: p.text("parsed_input_state", {
       enum: PARSED_INPUT_STATES,
     }),
+    /**
+     * Whether the decision is a listing-only observation: derived from the
+     * metadata marker (`case_law_listing_only()`) by the trigger
+     * `case_law_decisions_zz_listing_only` on every insert and every write
+     * that names metadata or this column; a value a writer sets is replaced.
+     * NULL only for rows written before it existed and not yet derived by
+     * the backfill. Unindexed, so deriving it keeps an update HOT.
+     */
+    listingOnly: p.boolean("listing_only"),
     sourceObservedAt: timestamptz("source_observed_at"),
     sourceObservationOrder: p.bigint("source_observation_order", {
       mode: "bigint",
@@ -1320,6 +1324,13 @@ export const caseLawDecisions = p.pgTable(
      * `lib/case-law/decision-text-availability.ts`, never this column.
      */
     textWithdrawnAt: timestamptz("text_withdrawn_at"),
+    /**
+     * When the decision was retired into a canonical copy. Only the decision
+     * alias triggers write it: an alias naming the decision sets it, removing
+     * the alias clears it, and a guard refuses any other change. A retired
+     * decision is erased from every search generation.
+     */
+    retiredAt: timestamptz("retired_at"),
     /**
      * The decision's source's redistribution policy, mirrored so a public
      * walk's index can leave a withheld source's rows out. A migration-owned
@@ -1370,6 +1381,15 @@ export const caseLawDecisions = p.pgTable(
     astS3Key: p.varchar("ast_s3_key", { length: 512 }),
     /** sha256 of the canonical payload; what object storage is keyed on. */
     contentHash: p.varchar("content_hash", { length: 64 }),
+    /**
+     * The full text's size in UTF-8 bytes, wherever the text is stored. The
+     * trigger `case_law_decisions_zx_fulltext_bytes` measures it whenever
+     * `fulltext` holds the text; once only object storage does, it keeps the
+     * size the settling writer declared (`corpusMirrorColumns`). NULL: no
+     * full text, or a size not known (rows trimmed before this column).
+     * Unindexed, so writing it keeps an update HOT.
+     */
+    fulltextBytes: p.integer("fulltext_bytes"),
     /**
      * Markers of the retired index projection. Nothing reads or writes them;
      * they stay for one release so a task from the previous one can still
@@ -1727,6 +1747,11 @@ const {
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
   citationExtractionVersion: _citationExtractionVersion,
+  // Not read through the views until every row is derived; the views then
+  // move their predicate onto it in the same migration that recreates them.
+  listingOnly: _listingOnly,
+  // Publication reads move to a typed published flag that includes it.
+  retiredAt: _retiredAt,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 
@@ -4612,6 +4637,11 @@ export const caseLawCalendarCounts = p.pgTable(
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
     }),
+    p.pgPolicy("public_law_reader_access", {
+      for: "select",
+      to: stellaPublicLawReader,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS calendar_source WHERE calendar_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`calendar_source.descriptor`)})`,
+    }),
   ],
 );
 
@@ -4638,6 +4668,11 @@ export const caseLawCalendarDeltas = p.pgTable(
       to: "public",
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
+    }),
+    p.pgPolicy("public_law_reader_access", {
+      for: "select",
+      to: stellaPublicLawReader,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS calendar_source WHERE calendar_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`calendar_source.descriptor`)})`,
     }),
   ],
 );

@@ -12,6 +12,7 @@ import {
   MODELS_DEV_RATE_SOURCE_ALIASES,
   normalizeModelCatalogId,
   RETAINED_MODELS_DEV_RATE_ENTRIES,
+  RETIRED_BYOK_MODEL_SUCCESSORS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
@@ -152,16 +153,32 @@ export const listModelRateTargetIds = (): ReadonlySet<string> =>
   new Set(collectRateSources().map((source) => source.modelId));
 
 /**
+ * First-party IDs of retired models with a successor. Every stored choice
+ * that names one reads as its successor (`resolveCurrentBYOKModelId`), so
+ * nothing dispatches the retired ID and its rate may go.
+ */
+const retiredModelIdsWithSuccessor = (): ReadonlySet<string> =>
+  new Set(
+    TANSTACK_AI_PROVIDERS.flatMap((provider) =>
+      Object.keys(RETIRED_BYOK_MODEL_SUCCESSORS[provider]),
+    ),
+  );
+
+/**
  * Rated model IDs that the rate targets no longer cover. A deployment
  * override or a stored selection can still name a model after it leaves the
  * picker, and instance dispatch refuses an unrated ID, so generation refuses
- * to drop a rate until the model is retained.
+ * to drop a rate until the model is retained or mapped to a successor.
  */
 export const findDroppedRatedModelIds = (
   ratedModelIds: Iterable<string>,
   targetModelIds: ReadonlySet<string>,
+  retiredWithSuccessor: ReadonlySet<string> = retiredModelIdsWithSuccessor(),
 ): string[] =>
-  [...ratedModelIds].filter((modelId) => !targetModelIds.has(modelId));
+  [...ratedModelIds].filter(
+    (modelId) =>
+      !targetModelIds.has(modelId) && !retiredWithSuccessor.has(modelId),
+  );
 
 const buildRateSources = (): RateSource[] => {
   const sources = collectRateSources();
@@ -171,8 +188,8 @@ const buildRateSources = (): RateSource[] => {
   );
   if (dropped.length > 0) {
     return panic(
-      `rated models are neither offered nor retained: ${dropped.join(", ")}; ` +
-        "add them to RETAINED_MODELS_DEV_RATE_ENTRIES",
+      `rated models are neither offered, retained, nor mapped to a successor: ${dropped.join(", ")}; ` +
+        "add them to RETAINED_MODELS_DEV_RATE_ENTRIES or RETIRED_BYOK_MODEL_SUCCESSORS",
     );
   }
   return sources;

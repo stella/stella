@@ -380,7 +380,6 @@ test("a declared corpus gap succeeds only with a passed preflight and skipped MC
     );
   }
 });
-// timeout: The matrix executes the status writer in a separate shell per outcome.
 test("unused waiver keeps normal success and every unrelated failure remains blocking", () => {
   const unused = record({ CORPUS_PREFLIGHT: "success", MCP_SMOKE: "success" });
   expect(statuses(unused).at(0)).toMatchObject({
@@ -417,7 +416,7 @@ test("unused waiver keeps normal success and every unrelated failure remains blo
       JSON.stringify(overrides),
     ).toBe(true);
   }
-}, 15_000);
+});
 test("waiver scope, required reason and manual-only boundary mutations are rejected", () => {
   const widened = structuredClone(workflow);
   findStep("Run staging web smoke", widened)["continue-on-error"] =

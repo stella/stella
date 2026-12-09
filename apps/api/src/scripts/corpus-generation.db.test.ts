@@ -29,7 +29,9 @@ import {
   caseLawSources,
   corpusIndexGenerationFlips,
   corpusIndexGenerations,
+  corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
+  corpusIndexProjectionRevisions,
   corpusIndexProjectionStates,
   databaseBackfillStates,
   systemAuditRuns,
@@ -42,6 +44,7 @@ import {
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexFlipEngine } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import type { CorpusIndexRetireEngine } from "@/api/lib/legal-search/corpus-index-generation-retire";
+import { purgeRetiredCorpusIndexGenerationBookkeepingPageTx } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -1039,7 +1042,9 @@ describe("retire", () => {
   const clearCleanupCheckpoints = async () => {
     await db
       .delete(databaseBackfillStates)
-      .where(sql`${databaseBackfillStates.name} LIKE 'corpus-retire:%'`);
+      .where(
+        sql`${databaseBackfillStates.name} LIKE 'corpus-retire:%' OR ${databaseBackfillStates.name} LIKE 'corpus-retire-bookkeeping:%'`,
+      );
   };
   beforeEach(clearCleanupCheckpoints);
   const registerRow = async (
@@ -1064,6 +1069,22 @@ describe("retire", () => {
         .where(eq(systemAuditRuns.actor, "system:corpus-generation-retire"))
         .orderBy(systemAuditRuns.id)
     ).map(({ counts }) => counts);
+  /** The bookkeeping a generation keeps beside its entity history. */
+  const seedBookkeeping = async (generation: "case_law_v6" | "case_law_v7") => {
+    await db.insert(corpusIndexProjectionDeleteTasks).values({
+      family: "case_law",
+      generation,
+      indexId: `${generation}_cs_sk`,
+      deleteOpstamp: 7n,
+      taskCreatedAt: NOW,
+      cleanupStartedAt: NOW,
+    });
+    await db.insert(corpusIndexProjectionRevisions).values({
+      family: "case_law",
+      generation,
+      transactionId: generation === "case_law_v6" ? 61 : 71,
+    });
+  };
   const historyOf = async (generation: string) => ({
     states: (
       await db
@@ -1077,6 +1098,25 @@ describe("retire", () => {
         .from(corpusIndexProjectionIntents)
         .where(eq(corpusIndexProjectionIntents.generation, generation))
     ).length,
+    deleteTasks: (
+      await db
+        .select({ indexId: corpusIndexProjectionDeleteTasks.indexId })
+        .from(corpusIndexProjectionDeleteTasks)
+        .where(eq(corpusIndexProjectionDeleteTasks.generation, generation))
+    ).length,
+    revisions: (
+      await db
+        .select({ revision: corpusIndexProjectionRevisions.revision })
+        .from(corpusIndexProjectionRevisions)
+        .where(eq(corpusIndexProjectionRevisions.generation, generation))
+    ).length,
+    cleared:
+      (
+        await db
+          .select({ at: corpusIndexGenerations.historyClearedAt })
+          .from(corpusIndexGenerations)
+          .where(eq(corpusIndexGenerations.generation, generation))
+      ).at(0)?.at instanceof Date,
   });
   const APPLY = [
     "--apply",
@@ -1091,6 +1131,8 @@ describe("retire", () => {
     await registerRow("case_law_v6", "building");
     await seedConvergedProjection("case_law_v7");
     await seedConvergedProjection("case_law_v6");
+    await seedBookkeeping("case_law_v7");
+    await seedBookkeeping("case_law_v6");
     const engine = retireEngineWith([
       "case_law_v6_cs_sk",
       "case_law_v6_eu",
@@ -1106,7 +1148,13 @@ describe("retire", () => {
     expect(report.out).toContain(
       "plan: case_law_v6 building -> retired; no writer projects it from that commit on",
     );
-    expect(report.out).toContain("holds: 1 projection states, 1 revisions");
+    // The writes' own triggers add revision log rows beside the seeded one.
+    const before = await historyOf("case_law_v6");
+    const keptBefore = await historyOf("case_law_v7");
+    expect(before.revisions).toBeGreaterThan(0);
+    expect(report.out).toContain(
+      `holds: 1 projection states, 1 revisions, 1 delete tasks, ${String(before.revisions)} revision log rows`,
+    );
     expect(report.out).toContain(
       "plan: delete 2 engine indexes: case_law_v6_cs_sk (2 splits), case_law_v6_eu (2 splits)",
     );
@@ -1131,17 +1179,44 @@ describe("retire", () => {
       "Applied: case_law/case_law_v6 is retired as of",
     );
     expect(applied.out).toContain("deleted engine index case_law_v6_cs_sk");
-    expect(applied.out).toContain("left: 0 projection states, 0 revisions");
+    expect(applied.out).toContain(
+      "left: 0 projection states, 0 revisions, 0 delete tasks, 0 revision log rows",
+    );
     expect(await statusOf("case_law_v6")).toBe("retired");
     expect([...engine.indexes].toSorted()).toEqual([
       "case_law_v60_cze",
       "case_law_v7_cs_sk",
     ]);
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
-    expect(await historyOf("case_law_v7")).toEqual({ states: 1, intents: 1 });
-    expect(await retireAuditCounts()).toEqual([
-      { retired: 1, deletedIndexes: 0, deletedStates: 0, deletedIntents: 0 },
-      { retired: 0, deletedIndexes: 2, deletedStates: 1, deletedIntents: 1 },
+    expect(await historyOf("case_law_v6")).toEqual({
+      states: 0,
+      intents: 0,
+      deleteTasks: 0,
+      revisions: 0,
+      cleared: true,
+    });
+    // The generation still serving keeps all of its history.
+    expect(await historyOf("case_law_v7")).toEqual(keptBefore);
+    const audited = await retireAuditCounts();
+    // Every revision log row it held, and the one each purge page appended.
+    const deletedRevisions = audited.at(1)?.["deletedRevisions"];
+    expect(deletedRevisions).toBeGreaterThanOrEqual(before.revisions);
+    expect(audited).toEqual([
+      {
+        retired: 1,
+        deletedIndexes: 0,
+        deletedStates: 0,
+        deletedIntents: 0,
+        deletedDeleteTasks: 0,
+        deletedRevisions: 0,
+      },
+      {
+        retired: 0,
+        deletedIndexes: 2,
+        deletedStates: 1,
+        deletedIntents: 1,
+        deletedDeleteTasks: 1,
+        deletedRevisions: expect.any(Number),
+      },
     ]);
 
     const rerun = await run({
@@ -1175,7 +1250,30 @@ describe("retire", () => {
     expect(braked.err).toContain("run retire again to resume");
     // Retired at once; the history waits for the brake.
     expect(await statusOf("case_law_v6")).toBe("retired");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 1, intents: 1 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 1,
+      intents: 1,
+      cleared: false,
+    });
+    // The bookkeeping waits for the entity pages; it never runs ahead of them.
+    expect(
+      await rejectionOf(
+        db.transaction(
+          async (tx) =>
+            await purgeRetiredCorpusIndexGenerationBookkeepingPageTx(
+              asTestRaw<Transaction>(tx),
+              { family: "case_law", generation: "case_law_v6" },
+              { limit: 10 },
+            ),
+        ),
+      ),
+    ).toMatchObject({
+      cause: expect.objectContaining({
+        message: expect.stringContaining(
+          "runs after the entity history of case_law/case_law_v6 is gone",
+        ),
+      }),
+    });
     // The hold the brake left on the run's checkpoint has run out.
     await clearCleanupCheckpoints();
 
@@ -1183,7 +1281,11 @@ describe("retire", () => {
       args: caseLaw("retire", "case_law_v6", ...APPLY),
     });
     expect(resumed.code).toBe(0);
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 0,
+      intents: 0,
+      cleared: true,
+    });
   });
   test("an engine that cannot delete leaves the history cleanup to run, exits engine, and a rerun finishes the indexes", async () => {
     await registerRow("case_law_v6", "building");
@@ -1205,7 +1307,10 @@ describe("retire", () => {
     expect(failed.code).toBe(15);
     expect(failed.err).toContain("did not delete case_law_v6_cs_sk");
     expect(await statusOf("case_law_v6")).toBe("retired");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 0,
+      intents: 0,
+    });
     expect([...engine.indexes].toSorted()).toEqual([
       "case_law_v6_cs_sk",
       "case_law_v7_cs_sk",
@@ -1243,7 +1348,10 @@ describe("retire", () => {
     });
     expect(applied.code).toBe(15);
     expect(await statusOf("case_law_v6")).toBe("retired");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 0,
+      intents: 0,
+    });
   });
   test("--defer-cleanup retires and deletes the indexes but leaves the history, which takes no writes, for a later run", async () => {
     await registerRow("case_law_v7", "serving");
@@ -1269,11 +1377,15 @@ describe("retire", () => {
     expect(deferred.err).toBe("");
     expect(deferred.code).toBe(0);
     expect(deferred.out).toContain(
-      "Deferred: history cleanup of case_law/case_law_v6 is left for a later run",
+      "Deferred: the history cleanup of case_law/case_law_v6 stays owed",
     );
     expect(await statusOf("case_law_v6")).toBe("retired");
     expect([...engine.indexes]).toEqual(["case_law_v7_cs_sk"]);
-    expect(await historyOf("case_law_v6")).toEqual({ states: 1, intents: 1 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 1,
+      intents: 1,
+      cleared: false,
+    });
     // The history it left takes no write.
     expect(
       await rejectionOf(
@@ -1290,8 +1402,22 @@ describe("retire", () => {
       }),
     });
     expect(await retireAuditCounts()).toEqual([
-      { retired: 1, deletedIndexes: 0, deletedStates: 0, deletedIntents: 0 },
-      { retired: 0, deletedIndexes: 1, deletedStates: 0, deletedIntents: 0 },
+      {
+        retired: 1,
+        deletedIndexes: 0,
+        deletedStates: 0,
+        deletedIntents: 0,
+        deletedDeleteTasks: 0,
+        deletedRevisions: 0,
+      },
+      {
+        retired: 0,
+        deletedIndexes: 1,
+        deletedStates: 0,
+        deletedIntents: 0,
+        deletedDeleteTasks: 0,
+        deletedRevisions: 0,
+      },
     ]);
 
     const cleaned = await run({
@@ -1300,14 +1426,28 @@ describe("retire", () => {
     });
     expect(cleaned.code).toBe(0);
     expect(cleaned.out).toContain("checked: already retired at");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
-    expect(await historyOf("case_law_v7")).toEqual({ states: 1, intents: 1 });
-    expect((await retireAuditCounts()).at(-1)).toEqual({
+    // The owed cleanup ends with the bookkeeping, and says so.
+    expect(await historyOf("case_law_v6")).toEqual({
+      states: 0,
+      intents: 0,
+      deleteTasks: 0,
+      revisions: 0,
+      cleared: true,
+    });
+    expect(await historyOf("case_law_v7")).toMatchObject({
+      states: 1,
+      intents: 1,
+    });
+    const cleanup = (await retireAuditCounts()).at(-1);
+    expect(cleanup).toMatchObject({
       retired: 0,
       deletedIndexes: 0,
       deletedStates: 1,
       deletedIntents: 1,
+      deletedDeleteTasks: 0,
     });
+    // The revision log rows its writes and the purge page appended.
+    expect(cleanup?.["deletedRevisions"]).toBeGreaterThan(0);
   });
 
   test("--defer-cleanup belongs to retire", async () => {

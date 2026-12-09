@@ -863,6 +863,7 @@ describe("notice publication outcomes", () => {
           documentType: "judgment",
           contentHash: "refused-secondary-with-complete-primary-text",
           redactedAt: null,
+          retiredAt: null,
           caseNumber: refused.caseNumber,
           caseNumberType:
             refused.caseNumberType ?? DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

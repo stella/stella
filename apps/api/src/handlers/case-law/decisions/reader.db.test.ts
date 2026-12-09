@@ -189,6 +189,7 @@ beforeAll(
       PROVISION_LINK_STATUS_COLUMN_GRANTS_BY_RELATION,
     )) {
       await db.execute(
+        // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- the reader's migrated provision link status columns
         sql`GRANT SELECT (${sql.identifier(column)}) ON TABLE ${sql.identifier(relation)} TO stella_public_law_reader`,
       );
     }
@@ -569,6 +570,7 @@ describe("public decision reader database boundary", () => {
               ...result.decision,
               identifiers: [],
               decisionType: null,
+              decisionTypeKind: null,
             },
           ],
           read: readSource,

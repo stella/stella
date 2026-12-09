@@ -39,6 +39,9 @@ const CUSTOM_LISTINGS = [
   "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
 ];
 const LISTING_WRAPPER = "MatterContextMenu";
+// The picker's row is the matter's tile and name; beside it sits the same
+// matter's link for the pointer (new tab, middle-click, copy), hidden from
+// assistive tech and the tab order, where the row's own shortcut opens it.
 const CHAT_MATTER_PICKER =
   "apps/web/src/components/chat/chat-matter-picker.tsx";
 
@@ -51,6 +54,53 @@ const getStringAttrValue = (value: unknown): string | null =>
       ? value.expression
       : value,
   );
+
+/** An attribute's static value: `true` for a bare flag, the literal (a
+ *  negative number included) otherwise; undefined when absent or dynamic. */
+const literalAttribute = (opening: unknown, name: string): unknown => {
+  const attr =
+    isAstNode(opening) && Array.isArray(opening.attributes)
+      ? opening.attributes.find(
+          (candidate: unknown) =>
+            isAstNode(candidate) &&
+            candidate.type === "JSXAttribute" &&
+            jsxName(candidate.name) === name,
+        )
+      : undefined;
+  if (!isAstNode(attr)) {
+    return undefined;
+  }
+  if (attr.value === null) {
+    return true;
+  }
+  const expression =
+    isAstNode(attr.value) && attr.value.type === "JSXExpressionContainer"
+      ? attr.value.expression
+      : attr.value;
+  if (!isAstNode(expression)) {
+    return undefined;
+  }
+  if (expression.type === "Literal") {
+    return expression.value;
+  }
+  return expression.type === "UnaryExpression" &&
+    expression.operator === "-" &&
+    isAstNode(expression.argument) &&
+    typeof expression.argument.value === "number"
+    ? -expression.argument.value
+    : undefined;
+};
+
+/** A new-tab link out of the tab order and hidden from assistive tech: the
+ *  pointer's twin of a row that already names the matter. */
+const isPointerOnlyNewTabLink = (opening: unknown): boolean => {
+  const ariaHidden = literalAttribute(opening, "aria-hidden");
+  return (
+    literalAttribute(opening, "target") === "_blank" &&
+    literalAttribute(opening, "tabIndex") === -1 &&
+    (ariaHidden === true || ariaHidden === "true")
+  );
+};
 
 const hasListingWrapperAncestor = (node: unknown): boolean => {
   let current = isAstNode(node) ? node.parent : null;
@@ -109,31 +159,9 @@ export default eslintCompatPlugin({
             ) {
               return;
             }
-
-            // The picker already displays the tile and name in its checkbox row.
-            // Its separate icon button opens the same matter in a new tab.
-            const element = opening.parent;
-            const expression = isAstNode(element) ? element.parent : null;
-            const render = isAstNode(expression) ? expression.parent : null;
-            const button = isAstNode(render) ? render.parent : null;
             if (
-              tag === "Link" &&
-              opening.selfClosing &&
               isFileIn(context, [CHAT_MATTER_PICKER]) &&
-              isAstNode(render) &&
-              render.type === "JSXAttribute" &&
-              jsxName(render.name) === "render" &&
-              isAstNode(button) &&
-              button.type === "JSXOpeningElement" &&
-              jsxName(button.name) === "Button" &&
-              Array.isArray(opening.attributes) &&
-              opening.attributes.some(
-                (attr: unknown) =>
-                  isAstNode(attr) &&
-                  attr.type === "JSXAttribute" &&
-                  jsxName(attr.name) === "target" &&
-                  getStringAttrValue(attr.value) === "_blank",
-              )
+              isPointerOnlyNewTabLink(opening)
             ) {
               return;
             }

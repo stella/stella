@@ -566,6 +566,7 @@ const restoreSchemaPolicies = async (
       await db.execute(
         sql.raw(
           [
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the schema's own policies, which role-policy-schema.test.ts holds equal to the migrated census
             `CREATE POLICY "${policy.name}" ON "${tableName}"`,
             `AS ${(policy.as ?? "permissive").toUpperCase()}`,
             `FOR ${(policy.for ?? "all").toUpperCase()}`,
@@ -1749,6 +1750,7 @@ export const installPgliteCaseLawParsedSourceInvalidation = async (
     ...storageMove,
     // The parsed-input state is derived from the row the invalidation leaves.
     ...caseLawParsedInputStateStatements(),
+    ...caseLawListingOnlyStatements(),
   ]) {
     await db.execute(sql.raw(statement));
   }
@@ -1786,6 +1788,34 @@ export const caseLawParsedInputStateStatements = (): string[] => {
 };
 
 /**
+ * The listing-only column's derivation function, trigger function and
+ * trigger, read from the production migration; the column itself comes from
+ * the schema push.
+ */
+const caseLawListingOnlyStatements = (): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209090911_case_law_listing_only",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION case_law_listing_only") ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION derive_case_law_listing_only",
+      ) ||
+      source.startsWith("CREATE TRIGGER case_law_decisions_zz_listing_only")
+    );
+  });
+  if (statements.length !== 3) {
+    panic("Expected the listing-only functions and trigger");
+  }
+  return statements;
+};
+
+/**
  * Install the content-change stamp's function and trigger from the production
  * migration after schema push, which already holds the column.
  */
@@ -1810,11 +1840,41 @@ export const installPgliteCaseLawContentChangedAt = async (
   if (statements.length !== 2) {
     panic("Expected the content-change stamp function and trigger");
   }
+  // The size column comes from the schema push; its trigger and the stamp
+  // that compares it come from their migration.
+  const fulltextBytes = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055808_case_law_fulltext_bytes",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION derive_case_law_fulltext_bytes") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zx_fulltext_bytes",
+      ) ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+      ) ||
+      source.startsWith("CREATE FUNCTION stamp_case_law_structure_change") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zy_content_changed_at_structure",
+      )
+    );
+  });
+  if (fulltextBytes.length !== 5) {
+    panic(
+      "Expected the full-text size function and trigger, the stamp, and the structure stamp's function and trigger",
+    );
+  }
   for (const statement of [
     ...statements,
     ...payloadStorageMoveStatements(
       "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
     ),
+    ...fulltextBytes,
   ]) {
     await db.execute(sql.raw(statement));
   }
@@ -2312,6 +2372,7 @@ export const installPgliteDecisionAliases = async (
   const statements = [
     "20261003123000_case_law_decision_aliases",
     "20261020130000_cross_source_decision_aliases",
+    "20261209080142_case_law_decision_uuid_guard_shared",
   ]
     .flatMap((migration) =>
       readMigrationStatements(
@@ -2614,6 +2675,34 @@ export const installPgliteCaseLawPopulationCounts = async (
   await installPgliteCaseLawCalendarCounts(db);
 };
 
+/**
+ * The alias retirement triggers and the guard that keeps them the only
+ * writer of `retired_at`. Schema push already made the column.
+ */
+export const installPgliteCaseLawRetiredDecisions = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209110213_case_law_decision_retired_at",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("CREATE TRIGGER")
+    );
+  });
+  if (statements.length !== 7) {
+    panic("Expected the three retirement functions and their four triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** The calendar counts' triggers, functions and view, beside the population's. */
 const installPgliteCaseLawCalendarCounts = async (
   db: PgliteSchemaDb,
@@ -2635,7 +2724,21 @@ const installPgliteCaseLawCalendarCounts = async (
       source.startsWith("CREATE VIEW public.case_law_calendar_counts_live")
     );
   });
-  for (const statement of statements) {
+  // The reader's EXECUTE grants; its policies come from the schema and its
+  // column grants from the public-law map.
+  const readerGrants = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055549_case_law_calendar_reader_grant",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    executableSql(statement).startsWith("GRANT EXECUTE ON FUNCTION"),
+  );
+  if (readerGrants.length !== 2) {
+    panic("Expected the calendar reader's two EXECUTE grants");
+  }
+  for (const statement of [...statements, ...readerGrants]) {
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);
@@ -2699,6 +2802,12 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209055510_corpus_index_retire_cleanup",
+  "migration.sql",
+);
+
 /**
  * Apply what schema push omits from the retire migration: the guard that
  * refuses every projection write to a retired generation and the page
@@ -2723,7 +2832,20 @@ export const installPgliteCorpusIndexGenerationRetire = async (
       `Corpus index generation retire migration statements changed: ${statements.length}`,
     );
   }
-  for (const statement of statements) {
+  // The bookkeeping page that finishes the history, and records it cleared.
+  const bookkeeping = readMigrationStatements(
+    CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH,
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "purge_retired_corpus_index_generation_bookkeeping_page",
+    ),
+  );
+  if (bookkeeping.length !== 3) {
+    panic(
+      `Corpus index retire cleanup migration statements changed: ${bookkeeping.length}`,
+    );
+  }
+  for (const statement of [...statements, ...bookkeeping]) {
     await db.execute(sql.raw(statement));
   }
 };

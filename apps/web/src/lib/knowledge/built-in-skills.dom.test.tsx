@@ -64,6 +64,7 @@ const UNUSED = {
   uses: 0,
   people: 0,
   weekly: Array.from({ length: 13 }, () => 0),
+  allTime: { uses: 0, lastUsedAt: null },
 };
 
 const installedRow = {

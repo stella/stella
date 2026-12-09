@@ -1,10 +1,12 @@
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
+// parser-output-unchanged: [case-law-citations] a file is narrowed by kind only for hits that carry one or a citation that states one, and the ingestion read passes neither.
 import { panic } from "better-result";
 
 import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import type { DecisionTypeKind } from "./case-law-decision-types";
 import {
   caseNumberKeysMatch,
   caseNumberMatchKey,
@@ -22,6 +24,7 @@ import type {
 } from "./decision-docket-grammar";
 import {
   DECISION_DOCKETS_STORED_WITH_SHEETS,
+  DECISION_KINDS_CITED_BY_NAME,
   formatDecisionDocketReference,
   readDecisionDocketReference,
   trimDecisionReferenceEdges,
@@ -30,6 +33,7 @@ import type {
   DecisionDocketReference,
   DecisionDocketSelector,
 } from "./decision-docket-reference";
+import type { StatedDecisionKind } from "./decision-stated-kind";
 import { US_REPORTER_JURISDICTION } from "./us-reporter-citation";
 
 /**
@@ -609,6 +613,8 @@ type DecisionHitIdentity = {
   publishedCaseNumber?: string | null | undefined;
   /** The sheet the court published the decision on, if recorded. */
   sheetNumber?: string | null | undefined;
+  /** The decision's kind, as its stated type reads; null when none does. */
+  decisionTypeKind?: DecisionTypeKind | null | undefined;
 };
 
 /**
@@ -741,6 +747,18 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
  *   `ambiguous`, never a bare request for a sheet.
  * - `none`: nothing answers to it, which includes a sheet where every
  *   candidate is known under another sheet.
+ * - `other_kind_held`: the number is held, but only as a document the
+ *   citation does not name: every decision held is of a kind cited only by
+ *   name (`DECISION_KINDS_CITED_BY_NAME`: an Advocate General's opinion held
+ *   without the judgment), or the citation names such a kind and none is
+ *   held. It carries what is held, so a reader can say so and the caller can
+ *   choose it by name; it is never the answer itself.
+ *
+ * Before any of this, a docket's file is narrowed to the kind it names. A
+ * citation that states a kind (`StatedDecisionKind`) names the decisions of
+ * that kind, or the court's own when the file holds none of it; one that
+ * states none names the court's own decisions, never a kind cited only by
+ * name. An ECLI names one document, so it is not narrowed.
  *
  * A docket, a court and a date together are still not a decision: two
  * decisions of one file can be issued on one day, so nothing here ever
@@ -770,7 +788,8 @@ export type DecisionIdentityResolution<THit> =
       readonly status: "incomplete_identifier";
       readonly decision: THit;
       readonly missing: readonly ["sheet"];
-    };
+    }
+  | { readonly status: "other_kind_held"; readonly held: readonly THit[] };
 
 /** A digit run as a number would read it, so `05` and `5` compare equal. */
 const numeral = (digits: string): string => digits.replace(/^0+(?=\d)/u, "");
@@ -1013,6 +1032,56 @@ type ResolveDecisionIdentityOptions = ExactDecisionMatchesOptions & {
    * resolver's SQL) is held to the answer a lookup gives over the same ones.
    */
   readonly sheetSources?: ReadonlySet<DecisionSheetSource> | undefined;
+  /** The kind the citation states, read by `statedDecisionKindBefore`. */
+  readonly statedKind?: StatedDecisionKind | null | undefined;
+};
+
+/**
+ * A docket's file narrowed to the kind its citation names: the stated kind,
+ * or, with none stated, the court's own decisions (every kind but those
+ * cited only by name); a decision of unrecorded kind is kept either way.
+ *
+ * A stated kind the file does not hold falls back to the court's own
+ * decisions. A court numbers its decisions by case, so a judgment cited
+ * under a number that holds only an order is as often the author's word for
+ * that order as another decision of the case; the stated date, not the kind
+ * word, tells the two apart. A kind cited only by name is never such a slip:
+ * citing it, or citing the court's decision where only it is held, names a
+ * document the file does not hold. `held` is the file then.
+ */
+const familyOfNamedKind = <THit extends DecisionHitIdentity>(
+  identifier: DecisionIdentifierIntent,
+  family: readonly THit[],
+  statedKind: StatedDecisionKind | null | undefined,
+): { family: readonly THit[] } | { held: readonly THit[] } => {
+  if (identifier.kind !== "docket" || family.length === 0) {
+    return { family };
+  }
+  const citedByName: readonly DecisionTypeKind[] =
+    DECISION_KINDS_CITED_BY_NAME[identifier.jurisdiction];
+  // A decision of unrecorded kind may be of any kind, so neither a stated
+  // kind nor a kind cited only by name rules it out.
+  const ofKind = (keep: (kind: DecisionTypeKind) => boolean) =>
+    family.filter(
+      ({ decisionTypeKind }) =>
+        decisionTypeKind === null ||
+        decisionTypeKind === undefined ||
+        keep(decisionTypeKind),
+    );
+  const courtOwn = ofKind((kind) => !citedByName.includes(kind));
+  const named =
+    statedKind === null || statedKind === undefined
+      ? courtOwn
+      : ofKind((kind) => kind === statedKind);
+  if (named.length > 0) {
+    return { family: named };
+  }
+  return statedKind === null ||
+    statedKind === undefined ||
+    citedByName.includes(statedKind) ||
+    courtOwn.length === 0
+    ? { held: family }
+    : { family: courtOwn };
 };
 
 export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
@@ -1020,14 +1089,21 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
   hits: readonly THit[],
   options: ResolveDecisionIdentityOptions = {},
 ): DecisionIdentityResolution<THit> => {
-  const family = exactDecisionMatches(identifier, hits, options);
+  const read = exactDecisionMatches(identifier, hits, options);
+  const narrowed = familyOfNamedKind(identifier, read, options.statedKind);
   if (options.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED) {
+    // A cut read cannot tell what else the file holds, so it offers what it
+    // read of the kind named, or all of it when none was that kind.
     return {
       status: "ambiguous",
-      candidates: family,
+      candidates: "family" in narrowed ? narrowed.family : read,
       reason: "candidate_limit",
     };
   }
+  if ("held" in narrowed) {
+    return { status: "other_kind_held", held: narrowed.held };
+  }
+  const { family } = narrowed;
   if (identifier.kind !== "docket") {
     return resolvedAmong(family, "identifier");
   }
@@ -1132,6 +1208,91 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
 };
 
 /**
+ * What a reader is answered from a resolution: the decision, the candidates
+ * to choose between, or nothing. Every surface that answers one reference
+ * (the resolver, the citation check) reads its resolution through this, so
+ * none of them guesses where another offers a choice.
+ */
+export type DecisionIdentityAnswer<THit> =
+  | { readonly type: "decision"; readonly decision: THit }
+  | {
+      readonly type: "candidates";
+      readonly candidates: readonly THit[];
+      readonly reason: Extract<
+        DecisionIdentityResolution<THit>,
+        { status: "ambiguous" }
+      >["reason"];
+    }
+  | { readonly type: "none" }
+  | { readonly type: "other_kind"; readonly held: readonly THit[] };
+
+/**
+ * The answer a resolution gives a reader.
+ *
+ * - One decision (`unique`) is it. So is the one decision a bare docket's
+ *   file was found to hold (`incomplete_identifier`): asking for a sheet the
+ *   reader does not have only hides it.
+ * - An ambiguous answer admits its lone candidate in two cases. A printed
+ *   sheet no stored decision is known to carry: one decision in the file is
+ *   the one asked for (a part leaves the file open, so a lone candidate may
+ *   be a sibling under another part). A number that leaves its court open,
+ *   read with the court the reader named: the court is no longer open.
+ * - A printed sheet or part no stored decision carries, with no lone
+ *   candidate admitted, is answered by nothing.
+ * - Every other ambiguity, a number that leaves its court open among them,
+ *   offers its candidates, even one, and never picks among them.
+ * - A number held only as another kind than the one named answers with what
+ *   is held (`other_kind`), never as the decision: an Advocate General's
+ *   opinion is not the judgment a bare number cites.
+ */
+export const decisionIdentityAnswer = <THit>(
+  resolution: DecisionIdentityResolution<THit>,
+  {
+    constrained,
+    printedSheet,
+  }: {
+    /** Whether the reader named the court the number leaves open. */
+    constrained: boolean;
+    /** Whether the reference printed a sheet. */
+    printedSheet: boolean;
+  },
+): DecisionIdentityAnswer<THit> => {
+  switch (resolution.status) {
+    case "none":
+      return { type: "none" };
+    case "other_kind_held":
+      return { type: "other_kind", held: resolution.held };
+    case "unique":
+    case "incomplete_identifier":
+      return { type: "decision", decision: resolution.decision };
+    case "ambiguous": {
+      const [only, ...rest] = resolution.candidates;
+      // A read cut before any of it matched offers nothing to choose.
+      if (only === undefined) {
+        return { type: "none" };
+      }
+      const admitted =
+        rest.length === 0 &&
+        ((resolution.reason === "selector_unmatched" && printedSheet) ||
+          (resolution.reason === "court_unnamed" && constrained));
+      if (admitted) {
+        return { type: "decision", decision: only };
+      }
+      return resolution.reason === "selector_unmatched"
+        ? { type: "none" }
+        : {
+            type: "candidates",
+            candidates: resolution.candidates,
+            reason: resolution.reason,
+          };
+    }
+    default:
+      resolution satisfies never;
+      return panic("Unhandled decision identity resolution");
+  }
+};
+
+/**
  * What a hit's own records say about the selector a docket printed: it
  * carries it, records nothing for the file, or records only other sheets or
  * parts (a contradiction). A reference without a selector, or one that is not
@@ -1177,7 +1338,10 @@ export const namedDecisionsOf = <THit extends DecisionHitIdentity>(
   }
   const resolution = resolveDecisionIdentity(intent, hits, options);
   switch (resolution.status) {
+    // A decision of another kind is held, not named: it stays among the
+    // hits without being listed first.
     case "none":
+    case "other_kind_held":
       return [];
     case "unique":
     case "incomplete_identifier":
