@@ -1382,6 +1382,8 @@
   "caseLaw.research.runTitle": "Answer this page",
   "caseLaw.research.savedQuestions": "Saved questions",
   "caseLaw.research.title": "Research tables",
+  "caseLaw.restFailed": "The rest of the decision did not load.",
+  "caseLaw.restLoading": "Loading the rest of the decision…",
   "caseLaw.results.excerpt.label": "Excerpt",
   "caseLaw.results.excerpt.long": "Long",
   "caseLaw.results.excerpt.medium": "Medium",

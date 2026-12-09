@@ -45,6 +45,7 @@ import path from "node:path";
 // Relative: CI runs this before the dependency install.
 import { compareCodeUnit } from "../packages/collation/src/collation";
 import { deriveRevisionCatalog } from "./capability-catalog-revision";
+import { parseChangesetReleases } from "./changeset-entry";
 import { isChangesetEntry } from "./changeset-guard";
 
 // Computed filesystem reads retain these repository Markdown inputs.
@@ -395,8 +396,10 @@ export type CliReleaseVerdict =
     }
   | { readonly status: "blocked"; readonly message: string };
 
-const REMEDY_PENDING =
-  "Merge the pending Version Packages pull request first (or revert the changeset), then dispatch release-tag with the verified commit from the Actions tab.";
+/** Versions what main brought into a cut release branch. */
+export const REFRESH_COMMAND = "bun run release:maintenance --refresh";
+
+const REMEDY_PENDING = `On the release branch, run \`${REFRESH_COMMAND}\` and commit its files (or revert the changeset); the release pull request's next head becomes the next candidate.`;
 
 export const verdictFromClassification = (
   classification: CliReleaseClassification,
@@ -565,6 +568,25 @@ const releasedTagCommit = (
   );
   return contained.ok ? commit : undefined;
 };
+
+/**
+ * Pending changesets that still bump a package, as Changesets reads them:
+ * a release commit versions every entry, so on a release head these are
+ * entries main brought in after the cut. Empty entries (a cut's
+ * `release-vX.Y.Z.md` marker, a hand-prepared release's empty changeset)
+ * bump nothing and pass. Only the exact release head is read: a merge
+ * result also holds main's later entries, which wait for the next release.
+ */
+export const readUnversionedChangesets = (root: string): readonly string[] =>
+  readdirSync(path.join(root, CHANGESET_DIRECTORY))
+    .map((name) => `${CHANGESET_DIRECTORY}/${name}`)
+    .filter(isChangesetEntry)
+    .filter(
+      (entry) =>
+        parseChangesetReleases(readFileSync(path.join(root, entry), "utf-8"))
+          .length > 0,
+    )
+    .toSorted();
 
 const readPendingCliChangesets = (root: string): readonly string[] =>
   readdirSync(path.join(root, CHANGESET_DIRECTORY))
@@ -770,6 +792,17 @@ const main = (args: readonly string[]): number => {
       return report({
         status: "not-a-release",
         reason: `v${version} is already tagged at ${released}, which release-tag checked`,
+      });
+    }
+  }
+
+  // The tag workflow passes no base: it reads the candidate head itself.
+  if (base === null && STABLE_VERSION_PATTERN.test(version)) {
+    const unversioned = readUnversionedChangesets(REPO_ROOT);
+    if (unversioned.length > 0) {
+      return report({
+        status: "blocked",
+        message: `release v${version} holds changesets it did not version (${unversioned.join(", ")}). Run \`${REFRESH_COMMAND}\` on release/v${version} and commit its files.`,
       });
     }
   }

@@ -2635,7 +2635,21 @@ const installPgliteCaseLawCalendarCounts = async (
       source.startsWith("CREATE VIEW public.case_law_calendar_counts_live")
     );
   });
-  for (const statement of statements) {
+  // The reader's EXECUTE grants; its policies come from the schema and its
+  // column grants from the public-law map.
+  const readerGrants = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055549_case_law_calendar_reader_grant",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    executableSql(statement).startsWith("GRANT EXECUTE ON FUNCTION"),
+  );
+  if (readerGrants.length !== 2) {
+    panic("Expected the calendar reader's two EXECUTE grants");
+  }
+  for (const statement of [...statements, ...readerGrants]) {
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);
@@ -2699,6 +2713,12 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209055510_corpus_index_retire_cleanup",
+  "migration.sql",
+);
+
 /**
  * Apply what schema push omits from the retire migration: the guard that
  * refuses every projection write to a retired generation and the page
@@ -2723,7 +2743,20 @@ export const installPgliteCorpusIndexGenerationRetire = async (
       `Corpus index generation retire migration statements changed: ${statements.length}`,
     );
   }
-  for (const statement of statements) {
+  // The bookkeeping page that finishes the history, and records it cleared.
+  const bookkeeping = readMigrationStatements(
+    CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH,
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "purge_retired_corpus_index_generation_bookkeeping_page",
+    ),
+  );
+  if (bookkeeping.length !== 3) {
+    panic(
+      `Corpus index retire cleanup migration statements changed: ${bookkeeping.length}`,
+    );
+  }
+  for (const statement of [...statements, ...bookkeeping]) {
     await db.execute(sql.raw(statement));
   }
 };

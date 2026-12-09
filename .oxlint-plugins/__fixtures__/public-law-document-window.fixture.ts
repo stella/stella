@@ -16,6 +16,13 @@ import {
   type PublicStatute,
 } from "../../apps/web/src/features/statutes/queries/statutes";
 
+import {
+  // oxlint-disable-next-line public-law-document-window/public-law-document-window
+  decisionOptions as wholeDecision,
+  // expect-clean: public-law-document-window/public-law-document-window
+  decisionPageOptions,
+} from "../../apps/web/src/features/case-law/queries/decisions";
+
 // oxlint-disable-next-line public-law-document-window/public-law-document-window
 export { statuteOptions } from "../../apps/web/src/features/statutes/queries/statutes";
 
@@ -31,4 +38,6 @@ export const fixtureReads = (statute: PublicStatute) => [
   wholeStatute(statute.id),
   publicStatuteOptions(statute.id),
   statuteBySlugOptions({ country: statute.country, slug: "act" }),
+  wholeDecision(statute.id),
+  decisionPageOptions({ kind: "id", decisionId: statute.id }),
 ];

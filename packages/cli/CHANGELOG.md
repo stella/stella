@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.17.4
+
+### Patch Changes
+
+- [#10135](https://github.com/stella/stella/pull/10135) [`b3c33cf`](https://github.com/stella/stella/commit/b3c33cf5c3b5be5aaa0310ae36a0d62a58834e3e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refine the case-law ingestion health tool description.
+
 ## 8.17.3
 
 ### Patch Changes

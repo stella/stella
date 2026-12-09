@@ -2871,6 +2871,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.style_sets",
   "SELECT 1 FROM public.agent_skills",
   "SELECT 1 FROM public.playbook_definitions",
+  // No grant is left owed the session its refresh tokens name.
+  "SELECT 1 FROM public.oauth_consent",
 ] as const;
 
 const createHarness = ({
@@ -3268,8 +3270,7 @@ const createHarness = ({
           if (query.includes("legal_list_item_source_decisions event")) {
             return [];
           }
-          // The OAuth repairs' probes, among them the granting-session
-          // backfill's: no grant is left to fill.
+          // The OAuth repairs' probes: nothing is left to repair.
           if (
             query.includes("oauth_resource") ||
             query.includes("oauth_client") ||
