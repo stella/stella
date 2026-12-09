@@ -468,7 +468,7 @@ export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
 
-const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
   getTableName(schema.caseLawDecisionAliases),
 ]);
 
