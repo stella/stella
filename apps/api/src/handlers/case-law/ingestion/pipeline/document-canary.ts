@@ -906,8 +906,10 @@ const readCanaryOutcome = async ({
         });
 
   // The first candidate that is not stepped over ends the publisher search.
-  for (let index = 0; index < cycleCanaryLimit(state); index += 1) {
-    const candidate = candidates.at(index);
+  // At most MAX_CANARY_SKIPS_PER_CYCLE rounds; a reconciliation hold takes one.
+  const limit = cycleCanaryLimit(state);
+  for (let index = 0; index < MAX_CANARY_SKIPS_PER_CYCLE; index += 1) {
+    const candidate = index < limit ? candidates.at(index) : undefined;
     if (candidate === undefined) {
       break;
     }
