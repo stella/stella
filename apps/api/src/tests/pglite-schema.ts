@@ -1749,6 +1749,7 @@ export const installPgliteCaseLawParsedSourceInvalidation = async (
     ...storageMove,
     // The parsed-input state is derived from the row the invalidation leaves.
     ...caseLawParsedInputStateStatements(),
+    ...caseLawListingOnlyStatements(),
   ]) {
     await db.execute(sql.raw(statement));
   }
@@ -1781,6 +1782,34 @@ export const caseLawParsedInputStateStatements = (): string[] => {
   });
   if (statements.length !== 3) {
     panic("Expected the parsed-input state functions and trigger");
+  }
+  return statements;
+};
+
+/**
+ * The listing-only column's derivation function, trigger function and
+ * trigger, read from the production migration; the column itself comes from
+ * the schema push.
+ */
+export const caseLawListingOnlyStatements = (): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209070452_case_law_listing_only",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION case_law_listing_only") ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION derive_case_law_listing_only",
+      ) ||
+      source.startsWith("CREATE TRIGGER case_law_decisions_zz_listing_only")
+    );
+  });
+  if (statements.length !== 3) {
+    panic("Expected the listing-only functions and trigger");
   }
   return statements;
 };
