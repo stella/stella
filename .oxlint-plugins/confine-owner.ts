@@ -1220,14 +1220,27 @@ const createColumnWriteReporter =
 const SQL_DELETE_TARGET =
   /(?:\bdelete\s+from|\btruncate(?:\s+table)?)(?:\s+only)?\s*$/iu;
 
+const TRUNCATE_LIST_CHAR = /[\w\s.",]/u;
+const TRUNCATE_KEYWORD = /(?:^|\W)truncate\s/u;
+
 /**
- * SQL text that ends at a later entry of a `TRUNCATE` list: after the last
- * `truncate`, only names, quotes, dots and commas, ending in a comma.
+ * SQL text that ends at a later entry of a `TRUNCATE` list, which may carry
+ * its own `ONLY`: the trailing run of names, quotes, dots, commas and spaces
+ * ends in a comma and holds the `truncate` keyword. Linear on purpose.
  */
 const endsInTruncateList = (text: string): boolean => {
-  const start = text.toLowerCase().lastIndexOf("truncate");
-  const list = text.slice(start + "truncate".length).trimEnd();
-  return start !== -1 && list.endsWith(",") && /^[\w\s.",]*$/u.test(list);
+  let list = text.toLowerCase().trimEnd();
+  if (/\sonly$/u.test(list)) {
+    list = list.slice(0, -"only".length).trimEnd();
+  }
+  if (!list.endsWith(",")) {
+    return false;
+  }
+  let start = list.length;
+  while (start > 0 && TRUNCATE_LIST_CHAR.test(list.charAt(start - 1))) {
+    start -= 1;
+  }
+  return TRUNCATE_KEYWORD.test(list.slice(start));
 };
 
 /**

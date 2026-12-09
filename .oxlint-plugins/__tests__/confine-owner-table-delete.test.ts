@@ -51,9 +51,11 @@ describe.serial("case-law decision removal ownership", () => {
         `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, ${slot("decisions")}\`);`,
         "await tx.execute(sql`TRUNCATE case_law_sources, case_law_decisions`);",
         "await tx.execute(sql`DELETE FROM CASE_LAW_DECISIONS`);",
+        `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, ONLY ${slot("decisions")}\`);`,
+        `await tx.execute(sql\`TRUNCATE ONLY a, "public".b,  ${slot("decisions")}\`);`,
       ]),
       // Line 9 continues the multi-line statement reported at 8.
-    ).toEqual([3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    ).toEqual([3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   });
 
   test("allows other tables, other calls and the owner", async () => {
@@ -69,6 +71,10 @@ describe.serial("case-law decision removal ownership", () => {
         "await tx.execute(sql`TRUNCATE case_law_decisions_archive`);",
         `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, case_law_sitemap_touches\`);`,
         'await tx.execute(sql`DELETE FROM "case_law_decisions_v2"`);',
+        `await tx.execute(sql\`SELECT foo_truncate, ${slot("decisions.id")}\`);`,
+        `await tx.execute(sql\`SELECT truncated, ${slot("decisions.id")}\`);`,
+        `await tx.execute(sql\`SELECT truncate, ${slot("decisions.id")}\`);`,
+        `await tx.execute(sql\`TRUNCATE a; SELECT b, ${slot("decisions.id")}\`);`,
       ]),
     ).toEqual([]);
     expect(
