@@ -82,7 +82,7 @@ const USA_SEED = migrationPath("20260927200200_case_law_court_weight_seed_usa");
 const SVK_SEED = migrationPath("20261003122700_case_law_court_weight_seed_svk");
 const CZE_SEED = migrationPath("20261208234306_case_law_court_weight_seed_cze");
 const CZE_DISTRICT_SEED = migrationPath(
-  "20261208220651_case_law_court_weight_seed_cze_district",
+  "20261209010933_case_law_court_weight_seed_cze_district",
 );
 /** The Czech regional pattern the full seed wrote before the district seed. */
 const CZ_FULL_SEED_REGIONAL_PATTERN = "vrchní soud|krajský soud|městský soud";
