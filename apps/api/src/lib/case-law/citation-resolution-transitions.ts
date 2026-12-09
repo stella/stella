@@ -99,6 +99,41 @@ const reopenSelected = async <TTx extends CitationGraphTransaction>(
 };
 
 /**
+ * Put every resolved citation of the holders back into the pending queue,
+ * each keeping its link until the walk answers again. For a write that
+ * changes a page of holders at once: most of those links still hold, and
+ * hiding them would empty the decisions they point at until the walk returns.
+ * Returns how many it requeued, recorded once through `recordReopened`.
+ */
+export const requeueCitationsResolvedTo = async <
+  TTx extends CitationGraphTransaction,
+>(
+  tx: TTx,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  recordReopened: (tx: TTx, count: number) => void | Promise<void>,
+): Promise<number> => {
+  if (decisionIds.length === 0) {
+    return 0;
+  }
+  // One scalar parameter, as for `reopenCitationsResolvedTo`.
+  const { count } = await transitionScopedSample({
+    tx,
+    spec: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
+    where: sql`${caseLawCitations.citedDecisionId} = ANY (string_to_array(${[
+      ...new Set(decisionIds),
+    ].join(",")}, ',')::uuid[])`,
+    sample: 0,
+    options: {
+      from: ["resolved"],
+      to: "pending",
+      set: { resolutionRuleId: null, resolutionAttemptedAt: null },
+    },
+    recordTransitionAuditEvent: recordReopened,
+  });
+  return count;
+};
+
+/**
  * Re-queue the edges drawn to decisions whose identity just changed.
  *
  * A refresh rewriting the case number, the jurisdiction or the date changes

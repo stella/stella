@@ -4,7 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
-import { citationArrivalsOf } from "@/api/handlers/case-law/citation-arrivals";
+import { citationArrivalsOf } from "@/api/lib/case-law/citation-arrival-queue";
 import {
   arrivingRowsOf,
   reopenForArrivalsSql,

@@ -37,20 +37,20 @@ import {
 } from "@/api/db/case-law-decision-trigger-inputs";
 import { stellaIngestion } from "@/api/db/rls";
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
-import { enqueueCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import type { SafeId } from "@/api/lib/branded-types";
+import { enqueueCitationArrivals } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
 import {
   isDecisionIdentifierType,
   reopenCitationsForKeys,
   reopenCitationsFrom,
-  requeueCitationsResolvedTo,
   settleReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,
+  requeueCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
 import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
 import { identifierRetypeReadsSql } from "@/api/lib/case-law/identifier-retypes";
@@ -349,19 +349,6 @@ const NOTHING_REOPENED: ReopenedCitations = {
  */
 export type HolderReopen = "settle" | "keep-links";
 
-/** `keep-links`: requeue, and record the count as `settle` does, once per write. */
-const requeueRecorded = async <TTx extends CitationGraphTransaction>(
-  tx: TTx,
-  holders: readonly SafeId<"caseLawDecision">[],
-  recordReopened: (tx: TTx, count: number) => void | Promise<void>,
-): Promise<ReopenedCitations> => {
-  const requeued = await requeueCitationsResolvedTo(tx, holders);
-  if (requeued > 0) {
-    await recordReopened(tx, requeued);
-  }
-  return { ...NOTHING_REOPENED, reopened: requeued };
-};
-
 const invalidate = async <TTx extends CitationGraphTransaction>(
   tx: TTx,
   states: readonly {
@@ -398,7 +385,14 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
             reason: reopenReason,
             recordReopened,
           })
-        : await requeueRecorded(tx, stillPresent, recordReopened);
+        : {
+            ...NOTHING_REOPENED,
+            reopened: await requeueCitationsResolvedTo(
+              tx,
+              stillPresent,
+              recordReopened,
+            ),
+          };
     const keyed = await reopenCitationsForKeys(tx, [
       ...new Set(
         movedHolders.flatMap(({ before, after }) =>

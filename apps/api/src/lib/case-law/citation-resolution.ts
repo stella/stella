@@ -2374,40 +2374,6 @@ export const reopenCitations = async (
   return isRecord(row) ? toCount(row["reopened"]) : 0;
 };
 
-/**
- * Put every resolved citation of the holders back into the pending queue,
- * each keeping its link until the walk answers again. For a write that
- * changes a page of holders at once: most of those links still hold, and
- * hiding or clearing them would empty the decisions they point at until the
- * walk returns.
- */
-export const requeueCitationsResolvedTo = async (
-  tx: CitationGraphTransaction,
-  decisionIds: readonly SafeId<"caseLawDecision">[],
-): Promise<number> => {
-  if (decisionIds.length === 0) {
-    return 0;
-  }
-  // audit: skip — derived citation graph, not a user action
-  const result: unknown = await tx.execute(sql`
-    WITH requeued AS (
-      UPDATE ${caseLawCitations}
-         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}::text,
-             resolution_rule_id = NULL,
-             resolution_attempted_at = NULL
-       WHERE cited_decision_id = ANY (ARRAY[${sql.join(
-         decisionIds.map((id) => sql`${id}`),
-         sql`, `,
-       )}]::uuid[])
-         AND resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-      RETURNING id
-    )
-    SELECT count(*)::int AS requeued FROM requeued
-  `);
-  const row = executedRows(result).at(0);
-  return isRecord(row) ? toCount(row["requeued"]) : 0;
-};
-
 export type ReadjudicateAmbiguousCitationsOptions = {
   limit: number;
   /** Cursor from the previous batch; null starts at the beginning. */

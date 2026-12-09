@@ -705,17 +705,40 @@ const builderLevel = (
 
 // --- SQL templates ----------------------------------------------------------
 
-const SQL_WRITE =
-  /\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE(?:\s+ONLY)?)\s+(?:"?public"?\.)?"?(\w+)"?([\s\S]*?)(?=\bINSERT\s+INTO\b|\bDELETE\s+FROM\b|\bUPDATE\b|$)/giu;
+/** A write's head: its verb and the table it writes. */
+const SQL_WRITE_HEAD =
+  /\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE(?:\s+ONLY)?)\s+(?:"?public"?\.)?"?(\w+)"?/giu;
+/** Where a write's body ends: the next write verb, or the end of the text. */
+const SQL_WRITE_VERB = /\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\b/giu;
 const SQL_SET = /\bSET\b([\s\S]*?)(?:\bFROM\b|\bWHERE\b|\bRETURNING\b|$)/iu;
 /** A column an UPDATE's SET list assigns: `col =` after SET or a comma. */
 const SQL_ASSIGNED_COLUMN = /(?:^|,)\s*"?(\w+)"?\s*=(?!=)/gu;
 const SQL_PLACEHOLDER = " x ";
 
+/**
+ * Each write statement in a SQL text: its verb, table and body up to the next
+ * write verb. Two linear scans; one pattern with a lazy body bounded by a
+ * lookahead backtracks quadratically on a long template.
+ */
+const sqlWriteStatements = (
+  text: string,
+): { verb: string; table: string; body: string }[] => {
+  const verbs = [...text.matchAll(SQL_WRITE_VERB)].map(({ index }) => index);
+  return [...text.matchAll(SQL_WRITE_HEAD)].map((match) => {
+    const start = match.index + match[0].length;
+    const end = verbs.find((index) => index >= start) ?? text.length;
+    return {
+      verb: match[1] ?? "",
+      table: match[2] ?? "",
+      body: text.slice(start, end),
+    };
+  });
+};
+
 /** The level a SQL text's writes need, and the tables it writes. */
 const sqlWrites = (text: string): { level: Level; table: string }[] =>
-  [...text.matchAll(SQL_WRITE)].flatMap((match) => {
-    const table = TABLES_BY_SQL_NAME.get((match[2] ?? "").toLowerCase());
+  sqlWriteStatements(text).flatMap((statement) => {
+    const table = TABLES_BY_SQL_NAME.get(statement.table.toLowerCase());
     if (table === undefined) {
       return [];
     }
@@ -723,10 +746,10 @@ const sqlWrites = (text: string): { level: Level; table: string }[] =>
     if (level !== undefined) {
       return [{ level, table }];
     }
-    if (!/^UPDATE/iu.test(match[1] ?? "")) {
+    if (!/^UPDATE/iu.test(statement.verb)) {
       return [{ level: "resolution" as const, table }];
     }
-    const set = SQL_SET.exec(match[3] ?? "")?.at(1);
+    const set = SQL_SET.exec(statement.body)?.at(1);
     const assigned =
       set === undefined
         ? []

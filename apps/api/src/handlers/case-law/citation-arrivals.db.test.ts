@@ -20,9 +20,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import {
-  citationArrivalsOf,
   drainCitationArrivals,
-  enqueueCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
 import { CASE_LAW_REMOVAL_STORES } from "@/api/handlers/case-law/removal-stores";
@@ -34,6 +32,10 @@ import {
   caseNumberMatchKey,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import {
+  citationArrivalsOf,
+  enqueueCitationArrivals,
+} from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
