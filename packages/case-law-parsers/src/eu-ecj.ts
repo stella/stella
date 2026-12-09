@@ -49,6 +49,10 @@
 import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  noteCallHref,
+  resolveNoteCallLinks,
+} from "@stll/case-law-parsers/note-call-links";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   ANONYMIZED_CLASS,
@@ -125,6 +129,7 @@ export const parseEcjDecisionHtml = (
   const $ = load(input.html);
   const { boundary, root: $document } = ecjDocumentRoot($);
   const blocks = buildBlocks($, $document);
+  resolveNoteCallLinks(blocks);
   const keywords = extractKeywords($document);
 
   const validationHtml = documentSource($, $document, input.html);
@@ -479,14 +484,21 @@ const classDepth = (
 // ── Inline walking ─────────────────────────────────────────
 
 /**
- * Cellar XHTML carries emphasis on classed `<span>`s and uses `<a>`
- * both for external ECLI/OJ references and for intra-document footnote
- * anchors. `sanitizeUrl` keeps the former (http/https) and flattens the
- * latter (`#fragment`) to text, which is what the reader wants: the
- * footnote targets are not part of the AST.
+ * A footnote call (`<a id="c-…" href="#t-…">`) names its note by the
+ * note's anchor, which is the note's `noteId`; it becomes a placeholder
+ * that `resolveNoteCallLinks` points at the note's block. Every other
+ * fragment (the note's link back to its call) is flattened to text, and
+ * `sanitizeUrl` keeps external ECLI/OJ references (http/https).
+ */
+const ecjHref = (href: string): string | undefined =>
+  href.startsWith("#t-") ? noteCallHref(href.slice(1)) : sanitizeUrl(href);
+
+/**
+ * Cellar XHTML carries emphasis on classed `<span>`s and uses `<a>` both
+ * for external references and for its footnote calls (`ecjHref`).
  */
 const ECJ_INLINE_OPTIONS = {
-  sanitizeHref: sanitizeUrl,
+  sanitizeHref: ecjHref,
   superscripts: true,
   superscriptClasses: ["super", `${CLASS_PREFIX}super`],
   emphasisClasses: {

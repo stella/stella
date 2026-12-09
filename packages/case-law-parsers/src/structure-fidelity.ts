@@ -40,6 +40,8 @@ import {
   readPrintedLabel,
 } from "@stll/legal-ast/printed-paragraph-labels";
 
+import { inDocumentLinkTargets } from "./note-call-links";
+
 export const STRUCTURE_FIDELITY_RULES = {
   /** A paragraph that is only a page number: the page's, not the court's. */
   PAGE_NUMBER_BLOCK: "page-number-block",
@@ -81,6 +83,17 @@ export const STRUCTURE_FIDELITY_RULES = {
    * the parser carried the operative part on past the ruling's end.
    */
   INSTRUCTION_AS_HOLDING: "instruction-as-holding",
+  /**
+   * A labelled note no in-document link reaches: the parser read the
+   * note but dropped the call that points to it, so a reader meets the
+   * mark in the text and cannot reach what it marks.
+   */
+  UNCALLED_NOTE: "uncalled-note",
+  /**
+   * An in-document link to an anchor no block of the document carries:
+   * the reader's jump lands nowhere.
+   */
+  DANGLING_LINK: "dangling-link",
 } as const;
 
 type StructureFidelityRule =
@@ -452,6 +465,47 @@ export const structureFidelityIn = (
       anchorId: opening.anchorId,
       excerpt: excerptOf(opening.plainText.trim()),
     });
+  }
+  findings.push(...noteLinkFindings(blocks));
+  return findings;
+};
+
+/** Notes no link reaches, and in-document links that reach no block. */
+const noteLinkFindings = (
+  blocks: readonly Block[],
+): StructureFidelityFinding[] => {
+  const findings: StructureFidelityFinding[] = [];
+  const targets = inDocumentLinkTargets(blocks);
+  const notes = new Set<string>();
+  for (const block of blocks) {
+    const note = "note" in block ? block.note : undefined;
+    if (note === undefined || note.label.trim() === "") {
+      continue;
+    }
+    // A note spread over several blocks is called once, at its first.
+    if (note.noteId !== undefined) {
+      if (notes.has(note.noteId)) {
+        continue;
+      }
+      notes.add(note.noteId);
+    }
+    if (!targets.has(block.anchorId)) {
+      findings.push({
+        rule: STRUCTURE_FIDELITY_RULES.UNCALLED_NOTE,
+        anchorId: block.anchorId,
+        excerpt: excerptOf(`[${note.label}] ${block.plainText.trim()}`),
+      });
+    }
+  }
+  const anchors = new Set(blocks.map(({ anchorId }) => anchorId));
+  for (const target of targets) {
+    if (!anchors.has(target)) {
+      findings.push({
+        rule: STRUCTURE_FIDELITY_RULES.DANGLING_LINK,
+        anchorId: target,
+        excerpt: excerptOf(`#${target}`),
+      });
+    }
   }
   return findings;
 };

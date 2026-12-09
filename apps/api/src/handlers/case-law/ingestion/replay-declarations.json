@@ -986,5 +986,23 @@
     "type": "no-stored-row-effect",
     "reason": "stored-raw-unavailable",
     "explanation": "PDF text reads letter-spaced type by glyph position. The source has never been enabled, so no stored row or raw payload exists to replay."
+  },
+  {
+    "source": "cz-nss",
+    "parserVersion": 45,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 29,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "pl-uodo",
+    "parserVersion": 23,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
   }
 ]
