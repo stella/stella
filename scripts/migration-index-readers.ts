@@ -44,7 +44,9 @@ export const currentOnlineIndexReaderInput = (): Omit<
   ),
   scannedIndexes: new Set(
     Object.values(planContracts).flatMap(({ scans }) =>
-      scans.flatMap((scan) => ("index" in scan ? [scan.index] : [])),
+      scans.flatMap((scan) =>
+        "index" in scan && typeof scan.index === "string" ? [scan.index] : [],
+      ),
     ),
   ),
   ledger,
