@@ -201,9 +201,16 @@ const withdrawalAsRead = (existing: ExistingDecision) =>
         existing.textWithdrawnToken,
       );
 
-/** Write an unread item's typed outcome under its metadata key. */
-const recordReadOutcome = (outcome: PlainTextMetadataValue) =>
-  sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${READ_OUTCOME_METADATA_KEY}}`}::text[], ${JSON.stringify(outcome)}::text::jsonb)`;
+/**
+ * Write an unread item's typed outcome under its metadata key. An outcome
+ * already stored keeps the stored value itself: a rebuilt copy of a TOASTed
+ * value counts as a change of every index reading `metadata`, so the update
+ * could not be heap-only.
+ */
+const recordReadOutcome = (outcome: PlainTextMetadataValue) => {
+  const value = sql`${JSON.stringify(outcome)}::text::jsonb`;
+  return sql`CASE WHEN ${caseLawDecisions.metadata} -> ${READ_OUTCOME_METADATA_KEY}::text IS NOT DISTINCT FROM ${value} THEN ${caseLawDecisions.metadata} ELSE jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${READ_OUTCOME_METADATA_KEY}}`}::text[], ${value}) END`;
+};
 
 /**
  * The read-outcome marker an unchanged observation leaves on its row: an
