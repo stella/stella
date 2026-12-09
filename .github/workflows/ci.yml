@@ -2413,7 +2413,9 @@ jobs:
           # canonical branch on a dispatch.
           base="$(bun scripts/check-parser-versions.ts --print-comparison-base)"
           : "${base:?source-fingerprint-guard could not resolve the comparison base}"
-          bun scripts/source-fingerprint-baseline.ts --check --base "$base"
+          # The nightly's own test file: it runs the check against
+          # RATCHET_BASE_REF, and its unit cases pin the evolution rules.
+          RATCHET_BASE_REF="$base" bun test scripts/source-fingerprint-baseline.test.ts
 
       - name: Load merge base measurement
         timeout-minutes: 6
