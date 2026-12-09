@@ -304,6 +304,7 @@ describe("compareTwinCandidates", () => {
   test("a look-alike object never stands in for counted shingles", () => {
     const left = cluster("1", { text: NEAR });
     const right = cluster("2", { publisherSource: "U", text: NEAR });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the forgery a cast lets through is what the runtime brand check must refuse
     const forged = {
       belongsTo: () => true,
       containedIn: () => 1,
