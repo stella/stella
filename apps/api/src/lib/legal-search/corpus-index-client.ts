@@ -2592,6 +2592,23 @@ export const estimatedCorpusSearchWaitMs = (): number =>
     ),
   );
 
+/**
+ * A client of its own whose ingest retry reads `ingestSchedule` instead of
+ * the process clock, so a test can answer a send at once on a virtual clock
+ * that a loaded machine cannot stretch.
+ */
+export const createCorpusIndexClientForTesting = (
+  cluster: QuickwitCluster,
+  ingestSchedule: CorpusIndexIngestSchedule,
+): CorpusIndexClient =>
+  buildClient(
+    cluster,
+    createCorpusSearchAdmission({
+      slots: LIMITS.corpusIndexSearchConcurrency,
+    }),
+    ingestSchedule,
+  );
+
 export const getCorpusIndexClient = (
   cluster: QuickwitCluster,
 ): CorpusIndexClient => {
