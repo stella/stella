@@ -3322,7 +3322,7 @@ const isDeferredServiceTier = (serviceTier: AIRequestServiceTier): boolean =>
 
 // `prompt_cache_retention` is omitted because no explicit value is valid across
 // this catalogue: gpt-5.5 accepts only "24h", while OpenAI's extended-retention
-// model list does not include gpt-5.4-mini or gpt-5.4-nano, so "24h" is not
+// model list does not include gpt-5.4-mini, so "24h" is not
 // portable either. Omission takes the provider default, which also adapts to
 // the org's data-retention posture: "24h" without ZDR, "in_memory" with it.
 // Retention is a per-model capability (gpt-5.6+ replaces this field with

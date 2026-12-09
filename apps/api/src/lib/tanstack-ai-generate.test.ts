@@ -1108,7 +1108,7 @@ describe("TanStack AI structured output generation", () => {
     const model = {
       adapter: {},
       keySource: "instance",
-      modelId: "google/gemini-3.5-flash",
+      modelId: "google/gemini-3.8-flash",
       modelOptions: { temperature: 0 },
       provider: "openrouter",
     } as ResolvedTanStackTextModel;
@@ -2365,9 +2365,9 @@ describe("prompt caching at the layer boundaries", () => {
   const stringModels = [
     modelOf("openai", "gpt-5.5"),
     modelOf("openrouter", "openai/gpt-5.5"),
-    modelOf("google", "gemini-3.5-flash"),
+    modelOf("google", "gemini-3.8-flash"),
     modelOf("bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0"),
-    modelOf("mistral", "mistral-medium-latest"),
+    modelOf("mistral", "mistral-large-4"),
   ];
 
   test("organization instructions preserve enabled and disabled caching decisions", () => {
