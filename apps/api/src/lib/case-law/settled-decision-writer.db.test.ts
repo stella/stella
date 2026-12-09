@@ -41,6 +41,7 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { setCorpusIndexRouteModeTx } from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { stageNewCorpusPayloads } from "@/api/lib/legal-search/corpus-pack-batch";
@@ -259,10 +260,12 @@ const statesOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
       corpusIndexProjectionStates.generation,
     );
 
+const LANGUAGE_OF = { CZE: "cs", POL: "pl", USA: "en" } as const;
+
 /** `count` new decisions in `country`, staged as the loader stages them. */
 const stagedChunk = async (
   count: number,
-  country: "CZE" | "POL",
+  country: keyof typeof LANGUAGE_OF,
 ): Promise<SettledDecisionRow[]> => {
   const ids = Array.from({ length: count }, () =>
     toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
@@ -281,7 +284,11 @@ const stagedChunk = async (
       ...settled.row,
       caseNumber: `${country} ${String(index)}/2026 ${settled.row.id}`,
       country,
-      language: country === "CZE" ? "cs" : "pl",
+      language: LANGUAGE_OF[country],
+      // A US decision names its court by its identifier as well.
+      ...(country === "USA"
+        ? { court: "Supreme Court of the United States", courtId: "scotus" }
+        : {}),
     },
   }));
 };
@@ -935,4 +942,121 @@ test("under its source's projection lock a declined row gets no state and the ro
     { projectionEpoch: 7n },
   ]);
   expect((await statesOf([first.row.id])).length).toBe(3);
+});
+
+/**
+ * What a US load meets: the serving whole generation, whose USA route is
+ * erase-only (set through its one owner, as the operator sets it), and the
+ * partial generation the load is built into.
+ */
+const registerUsLoadGenerations = async () => {
+  await db.insert(corpusIndexGenerations).values(
+    (
+      [
+        ["case_law_v11", "serving"],
+        ["case_law_v13", "building"],
+      ] as const
+    ).map(([generation, status]) => ({
+      family: "case_law" as const,
+      generation,
+      cluster: "q09" as const,
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS[generation],
+      ),
+      status,
+    })),
+  );
+  const set = await db.transaction(
+    async (tx) =>
+      await setCorpusIndexRouteModeTx(asTestRaw(tx), {
+        family: "case_law",
+        generation: "case_law_v11",
+        jurisdiction: "USA",
+        mode: "erase-only",
+        actor: "operator:test",
+        reason: "a US load builds into the partial generation",
+      }),
+  );
+  expect(set.isOk() ? set.value : set.error.message).toEqual({
+    before: "upsert",
+    after: "erase-only",
+    changed: true,
+  });
+};
+
+/** One `generation@action@epoch` per desired state of the decision. */
+const routedStatesOf = (
+  states: Awaited<ReturnType<typeof statesOf>>,
+  decisionId: SafeId<"caseLawDecision">,
+) =>
+  states
+    .filter(({ entityId }) => entityId === decisionId)
+    .map(
+      ({ generation, desiredAction, desiredEpoch }) =>
+        `${generation}@${desiredAction}@${desiredEpoch}`,
+    );
+
+test("a US chunk commits no state into a generation whose USA route is erase-only and an upsert per row into the one that upserts USA", async () => {
+  await registerUsLoadGenerations();
+  // Past one projection batch, so the rows are synchronized in two.
+  const chunk = await stagedChunk(40, "USA");
+  const ids = chunk.map(({ row }) => row.id);
+
+  // The commit is checked by the seeding guard: a settled US row with no
+  // state in v11 commits only because v11's USA route is erase-only.
+  const result = await write(chunk, "canonical");
+
+  expect(result).toEqual({ inserted: ids, declined: [] });
+  const states = await statesOf(ids);
+  expect(
+    states.filter(
+      ({ generation, desiredAction }) =>
+        generation === "case_law_v11" && desiredAction !== "erase",
+    ),
+  ).toEqual([]);
+  for (const id of ids) {
+    expect(routedStatesOf(states, id)).toEqual(["case_law_v13@upsert@1"]);
+  }
+
+  // The guard is live in this database and still expects v11 to hold every
+  // jurisdiction it upserts: a settled Czech decision with no state in it
+  // fails its commit.
+  const committed = await db
+    .transaction(async (tx) => {
+      await tx.insert(caseLawDecisions).values({
+        id: toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+        sourceId: SOURCE_ID,
+        caseNumber: "9 As 9/2009",
+        court: "Nejvyšší správní soud",
+        country: "CZE",
+        language: "cs",
+        slug: "rozsudek-unprojected",
+      });
+    })
+    .then(() => "committed", String);
+  expect(committed).toContain(
+    "committed with no desired state in active generation case_law_v11",
+  );
+});
+
+test("an erase-only USA route leaves a chunk's Czech row its upsert in the same whole generation", async () => {
+  await registerUsLoadGenerations();
+  const us = await stagedChunk(3, "USA");
+  const [czech] = await stagedChunk(1, "CZE");
+  const czechRow = czech ?? panic("No Czech row");
+  const chunk = [...us, czechRow];
+  const ids = chunk.map(({ row }) => row.id);
+
+  const result = await write(chunk, "canonical");
+
+  expect(result).toEqual({ inserted: ids, declined: [] });
+  const states = await statesOf(ids);
+  // The mode is per jurisdiction: v11 still upserts the Czech row, and v13,
+  // which records only US decisions, holds none of it.
+  expect(routedStatesOf(states, czechRow.row.id)).toEqual([
+    "case_law_v11@upsert@1",
+  ]);
+  for (const { row } of us) {
+    expect(routedStatesOf(states, row.id)).toEqual(["case_law_v13@upsert@1"]);
+  }
 });
