@@ -4630,7 +4630,9 @@ export const lockMemberBillingAccessRows = async ({
  * Lock the accepted source predicate before distinguishing a replay no-op
  * from a lost fence. The write that follows changes no key, so the lock is
  * FOR NO KEY UPDATE: it excludes other writers of the row, never a key-share
- * holder such as a bootstrap page.
+ * holder such as a bootstrap page. A predicate may match several sources,
+ * locked in id order like every other multi-source lock, and every match is
+ * held.
  */
 export const lockCaseLawReplaySource = async ({
   tx,
@@ -4639,16 +4641,25 @@ export const lockCaseLawReplaySource = async ({
   tx: Pick<Transaction, "select">;
   where: SQL;
 }) => {
-  const rows = await tx
-    .select({ id: caseLawSources.id })
-    .from(caseLawSources)
-    .where(where)
-    // SAFETY: a predicate may match several sources, which are locked in id
-    // order like every other multi-source lock; the sources are a registry of
-    // publishers, and the caller needs every matching row held.
-    // oxlint-disable-next-line require-query-limit/require-query-limit -- id order is the lock order across sources, and every match must be held; see SAFETY above
-    .orderBy(asc(caseLawSources.id))
-    .for("no key update");
+  const result = await readBounded(
+    {
+      limit: (cap) =>
+        tx
+          .select({ id: caseLawSources.id })
+          .from(caseLawSources)
+          .where(where)
+          .orderBy(asc(caseLawSources.id))
+          .limit(cap)
+          .for("no key update"),
+    },
+    LIMITS.caseLawSourceLockCap,
+  );
+  if (result.type === "overflow") {
+    return panic(
+      "A replay source predicate matched more sources than a lock holds",
+    );
+  }
+  const { rows } = result;
   recordCaseLawSourceLocks(
     tx,
     rows.map(({ id }) => id),
