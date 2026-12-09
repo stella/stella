@@ -297,29 +297,48 @@ const storageMoves: StorageMove[] = Object.keys(STORAGE_MOVES).filter((move) =>
 
 /**
  * One write to a decision's payload or its storage: a move the storage owners
- * make, the trim alone, a settle under another content hash, or a new payload.
+ * make, the trim alone, a settle under another content hash, the mirror reset
+ * to pending, a new payload, or new sections alone.
  */
 type PayloadStep =
   | { type: "move"; move: StorageMove }
   | { type: "trim" }
   | { type: "new-hash" }
-  | { type: "new-payload" };
+  | { type: "pending" }
+  | { type: "new-payload" }
+  | { type: "new-sections" };
 
-/** What the test knows of the row: its content hash and whether it holds a payload. */
-type PayloadModel = { contentHash: string | null; payload: boolean };
+/**
+ * What the test knows of the row: its content hash, whether its full text
+ * column holds a value, and whether its sections or AST columns do.
+ */
+type PayloadModel = {
+  contentHash: string | null;
+  text: boolean;
+  structure: boolean;
+};
 
 const INITIAL_PAYLOAD_MODEL: PayloadModel = {
   contentHash: null,
-  payload: true,
+  text: true,
+  structure: true,
 };
 
 /**
  * A step's write, whether it moves the stamp and whether it clears the parse
- * proof: the model the triggers must agree with. Only an equal content hash
- * proves a write left the content as it was; a first hash may record a new
- * document, so it is judged as before (the full text's stored size for the
- * stamp, any payload or storage column for the proof). `pass` is unique per
- * step, so each new hash, key and payload differs from every earlier one.
+ * proof: the model the triggers must agree with.
+ *
+ * - Under an equal content hash, a trim or repack leaves the content as it
+ *   was: neither moves.
+ * - A first hash may record a new document, so it always clears the proof.
+ *   It moves the stamp when the row held no full text (the document arrived
+ *   straight into object storage) or when it trims the full text (its stored
+ *   size changes, as before).
+ * - A changed or cleared hash, or a new payload, is new content: both move.
+ * - New sections alone clear the proof only: the stamp does not follow them.
+ *
+ * `pass` is unique per step, so each new hash, key and payload differs from
+ * every earlier one.
  */
 const planPayloadStep = (
   step: PayloadStep,
@@ -345,30 +364,59 @@ const planPayloadStep = (
       // The owners settle under the hash the row has, or its first one.
       const contentHash = model.contentHash ?? freshHash;
       const trims = step.move === "settleAndTrim";
-      const settled = model.contentHash !== null;
+      const first = model.contentHash === null;
+      const trimmedText = trims && model.text;
       return {
         write: set(STORAGE_MOVES[step.move](contentHash, pass)),
-        stamps: !settled && trims && model.payload,
-        clearsProof: !settled,
-        next: { contentHash, payload: !trims && model.payload },
+        stamps: first && (!model.text || trimmedText),
+        clearsProof: first,
+        next: trims
+          ? { contentHash, text: false, structure: false }
+          : { ...model, contentHash },
       };
     }
     case "trim": {
       // Without a content hash, nothing else holds the payload: it is lost.
-      const lost = model.contentHash === null && model.payload;
+      const pending = model.contentHash === null;
       return {
         write: set(TRIMMED_CORPUS_PAYLOAD_COLUMNS),
-        stamps: lost,
-        clearsProof: lost,
-        next: { ...model, payload: false },
+        stamps: pending && model.text,
+        clearsProof: pending && (model.text || model.structure),
+        next: { ...model, text: false, structure: false },
       };
     }
     case "new-hash":
       return {
         write: set(STORAGE_MOVES.settleAndRetain(freshHash, pass)),
-        stamps: model.contentHash !== null,
+        stamps: model.contentHash !== null || !model.text,
         clearsProof: true,
         next: { ...model, contentHash: freshHash },
+      };
+    case "pending": {
+      const settled = model.contentHash !== null;
+      return {
+        write: set(
+          corpusMirrorColumns({
+            status: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+          }),
+        ),
+        stamps: settled,
+        clearsProof: settled,
+        next: { ...model, contentHash: null },
+      };
+    }
+    case "new-sections":
+      return {
+        write: async (tx, id) => {
+          await update(
+            tx,
+            id,
+            sql`sections = ${JSON.stringify([{ title: `sections ${String(pass)}` }])}::text::jsonb`,
+          );
+        },
+        stamps: false,
+        clearsProof: true,
+        next: { ...model, structure: true },
       };
     case "new-payload":
       return {
@@ -383,7 +431,7 @@ const planPayloadStep = (
         },
         stamps: true,
         clearsProof: true,
-        next: { ...model, payload: true },
+        next: { ...model, text: true, structure: true },
       };
     default: {
       step satisfies never;
@@ -398,7 +446,9 @@ const payloadStep: fc.Arbitrary<PayloadStep> = fc.oneof(
     .map((move) => ({ type: "move" as const, move })),
   fc.constant({ type: "trim" as const }),
   fc.constant({ type: "new-hash" as const }),
+  fc.constant({ type: "pending" as const }),
   fc.constant({ type: "new-payload" as const }),
+  fc.constant({ type: "new-sections" as const }),
 );
 
 if (!databaseUrl || !runPostgresTests) {
@@ -596,6 +646,27 @@ if (!databaseUrl || !runPostgresTests) {
         name: "a trim without a content hash moves the stamp and clears the parse proof",
         steps: [{ type: "trim" }] satisfies PayloadStep[],
       },
+      {
+        name: "a first content hash on a row without full text moves the stamp and clears the parse proof",
+        steps: [
+          { type: "trim" },
+          { type: "move", move: "settleAndTrim" },
+        ] satisfies PayloadStep[],
+      },
+      {
+        name: "a cleared content hash moves the stamp and clears the parse proof",
+        steps: [
+          { type: "move", move: "settleAndTrim" },
+          { type: "pending" },
+        ] satisfies PayloadStep[],
+      },
+      {
+        name: "new sections under a settled hash clear the parse proof",
+        steps: [
+          { type: "move", move: "settleAndRetain" },
+          { type: "new-sections" },
+        ] satisfies PayloadStep[],
+      },
     ];
 
     for (const { name, steps } of NAMED_PAYLOAD_CASES) {
@@ -613,6 +684,8 @@ if (!databaseUrl || !runPostgresTests) {
               const setup = planPayloadStep(step, model, pass + 1);
               // db-await-in-loop: each step builds on the row the last one left.
               await setup.write(tx, id);
+              // A first settle clears the proof; the checked step starts proven.
+              await reprove(tx, id);
               model = setup.next;
             }
             const plan = planPayloadStep(checked, model, steps.length);
@@ -638,6 +711,7 @@ if (!databaseUrl || !runPostgresTests) {
             INITIAL_PAYLOAD_MODEL,
             1,
           ).write(tx, id);
+          await reprove(tx, id);
           const before = await moveSnapshotOf(tx, id);
           await update(
             tx,
@@ -646,6 +720,32 @@ if (!databaseUrl || !runPostgresTests) {
           );
           const after = await moveSnapshotOf(tx, id);
           expect(before.proven).toBe(true);
+          expect(after.stamp).not.toBe(before.stamp);
+          expect(after.proven).toBe(false);
+        });
+      });
+    });
+
+    // A move in the same write as another change is judged by that change.
+    test("a trim that also changes the court moves the stamp and clears the parse proof", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        await rolledBack(db, async (tx) => {
+          const id = await insertProvenDecision(tx, await insertSource(tx));
+          await planPayloadStep(
+            { type: "move", move: "settleAndRetain" },
+            INITIAL_PAYLOAD_MODEL,
+            1,
+          ).write(tx, id);
+          await reprove(tx, id);
+          const before = await moveSnapshotOf(tx, id);
+          await tx
+            .update(caseLawDecisions)
+            .set({ ...TRIMMED_CORPUS_PAYLOAD_COLUMNS, court: "another court" })
+            .where(eq(caseLawDecisions.id, id));
+          const after = await moveSnapshotOf(tx, id);
+          expect(before.proven).toBe(true);
+          expect(after.content_hash).toBe(before.content_hash);
           expect(after.stamp).not.toBe(before.stamp);
           expect(after.proven).toBe(false);
         });

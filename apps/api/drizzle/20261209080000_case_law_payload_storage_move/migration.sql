@@ -1,7 +1,7 @@
 -- requires: 20261117160000_case_law_content_changed_at
 -- requires: 20261030044733_case_law_extraction_warnings_generation
-SET lock_timeout = '1s';--> statement-breakpoint
-SET statement_timeout = '5s';--> statement-breakpoint
+SET LOCAL lock_timeout = '1s';--> statement-breakpoint
+SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- Once object storage holds a decision's payload under its content hash (a
 -- digest of the text, sections and AST), the payload columns are only a
@@ -32,7 +32,9 @@ $function$;--> statement-breakpoint
 
 -- The content stamp: full text still counts by its stored size, except where
 -- the write is a storage move; a content hash that changes or is cleared is a
--- content change in its own right, since it digests the content.
+-- content change in its own right, since it digests the content. So is a
+-- first hash on a row that held no full text: a document arrived straight
+-- into object storage.
 CREATE OR REPLACE FUNCTION stamp_case_law_content_change()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -75,6 +77,11 @@ BEGIN
     OR (
       OLD.content_hash IS NOT NULL
       AND NEW.content_hash IS DISTINCT FROM OLD.content_hash
+    )
+    OR (
+      OLD.content_hash IS NULL
+      AND OLD.fulltext IS NULL
+      AND NEW.content_hash IS NOT NULL
     )
   THEN
     NEW.content_changed_at := clock_timestamp();

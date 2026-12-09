@@ -50,7 +50,8 @@ export type CaseLawContentColumn =
  * 20261209080000_case_law_payload_storage_move): a trim or repack under the
  * same content hash clears full text or rewrites its object keys without
  * changing the content, so it does not move the stamp. A content hash that
- * changes or is cleared does: it digests the content.
+ * changes or is cleared does: it digests the content. So does a first hash on
+ * a row without full text, whose document went straight to object storage.
  */
 export const CASE_LAW_CONTENT_COLUMNS = {
   source_id: CONTENT_COMPARISON.value,
