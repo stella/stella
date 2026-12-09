@@ -815,7 +815,7 @@
     },
     "packages/ai-catalog": {
       "name": "@stll/ai-catalog",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "dependencies": {
         "valibot": "catalog:",
       },
@@ -1085,7 +1085,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.38",
+      "version": "0.6.39",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1134,7 +1134,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "8.17.4",
+      "version": "8.17.5",
       "bin": {
         "stella": "./dist/cli.js",
       },
