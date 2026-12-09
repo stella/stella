@@ -1005,9 +1005,15 @@ const sameStoredValue = (locked: unknown, read: unknown): boolean =>
     ? locked.getTime() === read.getTime()
     : locked === read;
 
-/** Every field the locked re-read returned holds what the first read saw. */
+/**
+ * Every field the locked re-read returned holds what the first read saw. The
+ * `Pick` keeps the re-read inside what the first read selects.
+ */
 const lockedRowMatchesRead = (
-  locked: Readonly<Record<string, unknown>>,
+  locked: Pick<
+    IdentityRow,
+    keyof typeof LOCKED_IDENTITY_COLUMNS | "textWithdrawnToken"
+  >,
   read: IdentityRow,
 ): boolean =>
   Object.entries(locked).every(([key, value]) => {
