@@ -193,12 +193,12 @@ export const AICellSourceCard = ({
         render={
           onOpen === undefined ? (
             // Static provenance card (verdict rationale): the children carry no
-            // interactive control, so without a focusable trigger keyboard users
-            // have no way to reach the popup. It stays a role="button" div rather
-            // than a real <button> because some cells nest interactive flag
-            // controls in `children`, which <button> cannot legally wrap.
-            <div
+            // control (callers keep a cell's flag buttons beside the card), so
+            // the trigger itself is the button keyboard users reach the popup
+            // through. Enter and Space open it; a pointer press dismisses it.
+            <Button
               className={cn(triggerClassName ?? "w-full min-w-0")}
+              focusRing="inside"
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -213,9 +213,7 @@ export const AICellSourceCard = ({
               onPointerLeave={() => {
                 dismissedRef.current = false;
               }}
-              // oxlint-disable-next-line no-native-ui/no-native-button -- the trigger wraps cell children that can hold their own flag buttons, and neither <button> nor Button may contain interactive content
-              role="button"
-              tabIndex={0}
+              variant="plain"
             />
           ) : (
             <div

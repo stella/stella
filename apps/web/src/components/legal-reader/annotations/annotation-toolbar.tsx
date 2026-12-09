@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -357,6 +358,13 @@ export const AnnotationToolbar = ({
       if (event.key !== "Enter" && event.key !== " ") {
         return;
       }
+      // An answer opens from its own button.
+      if (
+        event.target instanceof Element &&
+        event.target.closest(READER_ANSWER_SELECTOR) !== null
+      ) {
+        return;
+      }
       const element = event.target instanceof Element ? event.target : null;
       const mark = element?.closest("[data-annotation-id]") ?? null;
       const id =
@@ -392,6 +400,13 @@ export const AnnotationToolbar = ({
         clicked.parentElement instanceof Element
       ) {
         element = clicked.parentElement;
+      }
+      // An answer's words are its button's: the button opens it.
+      if (
+        element !== null &&
+        element.closest(READER_ANSWER_SELECTOR) !== null
+      ) {
+        return;
       }
       const mark =
         element?.closest<HTMLElement>("[data-annotation-id]") ?? null;
@@ -481,7 +496,7 @@ export const AnnotationToolbar = ({
     }
     const updateGeometry = () => {
       const element = root.querySelector(
-        `[data-annotation-id="${CSS.escape(activeAnnotationId)}"]`,
+        `[data-annotation-id="${CSS.escape(activeAnnotationId)}"]:not(button)`,
       );
       if (element === null) {
         setActiveGeometry(null);

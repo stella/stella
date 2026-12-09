@@ -726,6 +726,9 @@ const fixtureRuleOverrides = [
     "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
   ]),
   fixtureRuleOverride("no-native-ui.fixture.tsx", NO_NATIVE_UI_RULE_IDS),
+  fixtureRuleOverride("no-nested-interactive.fixture.tsx", [
+    "no-nested-interactive/no-nested-interactive",
+  ]),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
@@ -1008,6 +1011,10 @@ const fixtureRuleOverrides = [
     "require-query-options-key/require-query-options-key",
   ]),
   fixtureRuleOverride("stella-toast.fixture.ts", ["stella-toast/stella-toast"]),
+  fixtureRuleOverride("suppression-hygiene.fixture.tsx", [
+    "no-nested-interactive/no-nested-interactive",
+    "suppression-hygiene/no-unwaivable-suppression",
+  ]),
   fixtureRuleOverride("suppression-hygiene.fixture.ts", [
     "suppression-hygiene/no-foreign-directive",
     "suppression-hygiene/require-description",
@@ -2228,6 +2235,7 @@ const config = defineConfig({
     "./scripts/oxlint-presets/no-raw-colors-plugin.mjs",
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
+    "./.oxlint-plugins/no-nested-interactive.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
@@ -8814,6 +8822,28 @@ const config = defineConfig({
       rules: Object.fromEntries(
         NO_NATIVE_UI_RULE_IDS.map((rule) => [rule, "error"] as const),
       ),
+    },
+    {
+      // A control never contains another control, and neither that rule nor
+      // no-native-button can be waived (UNWAIVABLE_RULES in
+      // .oxlint-plugins/suppression-hygiene.ts). The design system is in
+      // scope for nesting: it composes controls too.
+      files: [...DESIGN_SYSTEM_CONSUMER_FILES, "packages/ui/src/**/*.tsx"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/__tests__/**",
+        "**/__fixtures__/**",
+      ],
+      rules: {
+        "no-nested-interactive/no-nested-interactive": "error",
+      },
+    },
+    {
+      files: [...DESIGN_SYSTEM_CONSUMER_FILES, "packages/ui/src/**/*.tsx"],
+      excludeFiles: ["**/__fixtures__/**"],
+      rules: {
+        "suppression-hygiene/no-unwaivable-suppression": "error",
+      },
     },
     {
       // The React Native app renders through @stll/ui's native renderers

@@ -30,6 +30,13 @@ export default defineConfig({
     browserName: "chromium",
     baseURL: "http://127.0.0.1:4174",
   },
+  // Every spec runs in Chromium. A test tagged `@webkit` also runs in WebKit,
+  // for behaviour that differs there (a label forwarding the click that ends
+  // a drag over its words), so the rest of the suite does not run twice.
+  projects: [
+    { name: "chromium" },
+    { name: "webkit", grep: /@webkit/u, use: { browserName: "webkit" } },
+  ],
   webServer: {
     command: "bun --bun vite --host 127.0.0.1 --port 4174",
     port: 4174,
