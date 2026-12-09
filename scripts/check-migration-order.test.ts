@@ -900,9 +900,17 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     });
     expect(result.exitCode).toBe(0);
   };
+  // The fixture is a local repository: the CI event of the run that hosts
+  // this test names commits the fixture does not have.
+  const {
+    GITHUB_EVENT_NAME: _eventName,
+    GITHUB_EVENT_PATH: _eventPath,
+    ...localEnv
+  } = Bun.env;
   const runGate = () =>
     Bun.spawnSync([process.execPath, scriptPath, "main"], {
       cwd,
+      env: localEnv,
       stdout: "pipe",
       stderr: "pipe",
     });
