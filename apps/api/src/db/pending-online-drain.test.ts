@@ -200,11 +200,7 @@ describe("pending online drain", () => {
       reason: "Online repair a: its completion could not be read (57014)",
       code: "57014",
     } as const;
-    const result = await drain([
-      ran("a", unread),
-      ran("c", COMPLETE),
-      IDLE,
-    ]);
+    const result = await drain([ran("a", unread), ran("c", COMPLETE), IDLE]);
     expect(result.units).toBe(2);
     expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
     expect(result.blocked).toEqual([{ step: step("a"), outcome: unread }]);
