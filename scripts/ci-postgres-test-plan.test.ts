@@ -542,7 +542,7 @@ test("verification suites participate in general Postgres discovery and changed-
   }
 }, 30_000);
 
-// Measured p95 is 25.0 s; this test must rebuild the real API graph for each declaration.
+// timeout: Measured p95 is 25.0 s untraced (~63 s under nightly strace); rebuilds the real API graph for each declaration.
 test("a change to any online lock-taking declaration selects the contention suite", async () => {
   const suite = "src/db/online-ddl-contention.postgres.test.ts";
   const runner = packageJson.ciGateTestRunners["test:postgres"];
@@ -581,4 +581,4 @@ test("a change to any online lock-taking declaration selects the contention suit
       expect(selection.files, file).toContain(suite);
     }
   }
-}, 50_000);
+}, 120_000);
