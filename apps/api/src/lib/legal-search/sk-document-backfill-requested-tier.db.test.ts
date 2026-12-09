@@ -19,7 +19,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { loadRequestedDocuments } from "@/api/lib/legal-search/sk-document-backfill";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -52,10 +52,7 @@ const suffix = Bun.randomUUIDv7().slice(0, 8);
 
 beforeAll(async () => {
   testDb = await getTestDb();
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: TestDatabase) => Promise<unknown>) =>
-      await callback(testDb),
-  );
+  scopedDb = autocommitScopedDb(() => testDb);
 
   const [source] = await testDb
     .insert(caseLawSources)
