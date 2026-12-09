@@ -271,16 +271,17 @@ const graphql = async (
   query: string,
   variables: Record<string, unknown>,
 ) => {
-  const response = await fetchWithRetry(() =>
-    fetch(RAILWAY_GRAPHQL_URL, {
-      method: "POST",
-      headers: {
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(RAILWAY_GRAPHQL_TIMEOUT_MS),
-    }),
+  const response = await fetchWithRetry(
+    async () =>
+      await fetch(RAILWAY_GRAPHQL_URL, {
+        method: "POST",
+        headers: {
+          ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(RAILWAY_GRAPHQL_TIMEOUT_MS),
+      }),
   );
 
   let payload: unknown;
@@ -539,7 +540,9 @@ const deploySetting = (key: string, value: unknown) => {
   if (key !== "preDeployCommand") {
     return value;
   }
-  const commands = Array.isArray(value) ? value.map(String) : [String(value)];
+  const commands = (Array.isArray(value) ? value : [value]).map((command) =>
+    typeof command === "string" ? command : JSON.stringify(command),
+  );
   return commands.length === 0 ? null : commands;
 };
 
@@ -592,7 +595,7 @@ export const serviceSourceViolations = ({
   }
   const actual = source["repo"] ?? source["image"] ?? "no source";
   return [
-    `${serviceName} builds from ${String(actual)} in the template draft; expected ${repository}`,
+    `${serviceName} builds from ${typeof actual === "string" ? actual : JSON.stringify(actual)} in the template draft; expected ${repository}`,
   ];
 };
 
