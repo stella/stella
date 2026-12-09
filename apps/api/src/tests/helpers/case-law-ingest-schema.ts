@@ -108,11 +108,13 @@ export const cloneCaseLawSchema = async (
     // `LIKE` copies no privileges. A role that writes the copy (the ingestion
     // role a write switches to, as it does on public) must resolve its
     // unqualified names there: PostgreSQL skips a search_path schema the role
-    // has no USAGE on, and would write the public original instead.
+    // has no USAGE on, and would write the public original instead. Role
+    // names are read bare (`pg_get_userbyid`, not `::regrole`, which quotes
+    // them) so `sql.identifier` quotes each once.
     const grants = executedRows(
       await tx.execute(sql`
         SELECT c.relname::text AS "table", NULL::text AS "column",
-               g.grantee::regrole::text AS grantee, g.privilege_type AS privilege
+               pg_get_userbyid(g.grantee)::text AS grantee, g.privilege_type AS privilege
           FROM pg_class c
           CROSS JOIN LATERAL aclexplode(c.relacl) g
          WHERE c.relnamespace = 'public'::regnamespace
@@ -120,7 +122,7 @@ export const cloneCaseLawSchema = async (
            AND g.grantee <> 0 AND g.grantee <> c.relowner
         UNION ALL
         SELECT c.relname::text, a.attname::text,
-               g.grantee::regrole::text, g.privilege_type
+               pg_get_userbyid(g.grantee)::text, g.privilege_type
           FROM pg_class c
           JOIN pg_attribute a ON a.attrelid = c.oid AND NOT a.attisdropped
           CROSS JOIN LATERAL aclexplode(a.attacl) g
