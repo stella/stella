@@ -1,3 +1,4 @@
+// parser-output-unchanged: the CourtListener note call helpers moved here unchanged; sources whose output changes bump their parser version.
 /**
  * Links from a note call to its note.
  *
