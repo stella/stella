@@ -711,6 +711,7 @@ const settleOnExistingDecision = async (
     | "sourceFingerprintFromStoredRaw"
     | "graphTurn"
     | "storedRederivation"
+    | "endsWithdrawal"
   >,
 ): Promise<AttemptStep | null> =>
   (await archivePreservedObservationRaw(rawOptions)) ??
