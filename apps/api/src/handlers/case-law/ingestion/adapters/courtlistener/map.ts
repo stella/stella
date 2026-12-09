@@ -33,12 +33,13 @@ import {
 } from "@/api/lib/case-law/decision-text";
 
 import { planCourtListenerRecord } from "./plan";
+import { chooseDecisionDate } from "./printed-decision-date";
 import { decodeCourtListenerRaw } from "./raw";
 import { admitCourtListenerRecord } from "./record";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;
-export const COURTLISTENER_PARSER_VERSION = 28;
+export const COURTLISTENER_PARSER_VERSION = 29;
 
 const textField = (value: string) =>
   hasVisibleText(value)
@@ -119,6 +120,10 @@ export const mapCourtListenerRecord = (
     );
   }
   const plan = planned.value;
+  const decisionDate = chooseDecisionDate({
+    blocks: composed.blocks,
+    dateFiled: plan.decisionDate,
+  });
   const decisionType = {
     status: "not-stated",
     asPublished: null,
@@ -133,7 +138,7 @@ export const mapCourtListenerRecord = (
     caseNumber: plan.caseNumber,
     caseNumberType: plan.caseNumberType,
     identifiers: plan.identifiers,
-    decisionDate: plan.decisionDate,
+    decisionDate: decisionDate.date,
     sourceUrl: plan.sourceUrl,
     documentUrl: plan.documentUrl,
     judges: plan.judges,
@@ -145,6 +150,7 @@ export const mapCourtListenerRecord = (
     },
     metadata: checkedDecisionMetadata({
       ...plan.metadata,
+      decisionDateSource: decisionDate,
       decisionType,
       structure: {
         principalLength: composed.principal.length,
@@ -170,7 +176,7 @@ export const mapCourtListenerRecord = (
         caseNumber: plan.caseNumber,
         ecli: null,
         court: plan.court,
-        decisionDate: plan.decisionDate ?? null,
+        decisionDate: decisionDate.date ?? null,
         decisionType: null,
         keywords: [],
         statutes: [],
