@@ -58,7 +58,7 @@ const { openBulkShard } = await import("@/api/handlers/case-law/ingestion/bulk-t
 const { readBulkShard } = await import("@/api/handlers/case-law/ingestion/bulk-transform/shard-reader");
 const { readFile } = await import("node:fs/promises");
 const path = await import("node:path");
-const shard = openBulkShard({ runId: "env-free", shardId: "env-free-00000", sourceKey: "us-courtlistener", parserVersion: 0, sourceFingerprintVersion: 0, stellaSha: "test", input: { kind: "recorded-clusters" } });
+const shard = openBulkShard({ runId: "env-free", shardId: "env-free-00000", sourceKey: "us-courtlistener", parserVersion: 0, sourceFingerprintVersion: 0, stellaSha: "test", input: { kind: "fixture", name: "recorded-clusters" } });
 for (const record of recordedClusters()) {
   await shard.add(await planCourtListenerBulkDecision({ sourceId: "0190c6a4-0000-7000-8000-000000000001", record }));
 }
