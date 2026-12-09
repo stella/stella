@@ -716,8 +716,7 @@ const isExecuted = (
     if (parent.type === "VariableDeclarator" && parent.init === child) {
       const reads = depth < 4 ? readsOf(parent) : null;
       return (
-        reads !== null &&
-        reads.some((read) => isExecuted(read, readsOf, depth + 1))
+        reads?.some((read) => isExecuted(read, readsOf, depth + 1)) === true
       );
     }
     const call = isAstNode(parent.parent) ? parent.parent : null;

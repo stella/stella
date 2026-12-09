@@ -196,7 +196,9 @@ describe.serial("grants a test runs for production roles", () => {
         ].join("\n"),
       ),
     ]);
-    expect(results).toEqual(Array.from({ length: 16 }, (): number[] => []));
+    expect(results.map((lines) => lines.length)).toEqual(
+      Array.from({ length: 16 }, () => 0),
+    );
   });
 
   test("a created name is only what runs creates", async () => {
