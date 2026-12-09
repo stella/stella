@@ -1557,6 +1557,104 @@ describe("route-mode", () => {
     expect(repeated.out).toContain("Applied: nothing to do");
   });
 
+  test("a dry run refuses what --apply refuses, with the same message", async () => {
+    const register = async (
+      generation: "case_law_v11" | "case_law_v12" | "case_law_v13",
+      status: "serving" | "building" | "retired",
+    ) => {
+      await db.insert(corpusIndexGenerations).values({
+        family: "case_law",
+        generation,
+        cluster: "q09",
+        manifestDigest: corpusIndexManifestDigest(
+          CORPUS_INDEX_MANIFESTS[generation],
+        ),
+        status,
+      });
+    };
+    await register("case_law_v11", "serving");
+    await register("case_law_v12", "retired");
+    await register("case_law_v13", "building");
+    const both = async (
+      family: string,
+      generation: string,
+      flags: readonly string[],
+    ) => {
+      const args = [
+        "route-mode",
+        "--family",
+        family,
+        "--generation",
+        generation,
+        ...flags,
+      ];
+      return {
+        dry: await run({ args }),
+        apply: await run({ args: [...args, ...APPLY] }),
+      };
+    };
+    const cases = [
+      // Not registered.
+      ["case_law", "case_law_v10", ERASE_ONLY_USA, "not registered"],
+      // Retired.
+      ["case_law", "case_law_v12", ERASE_ONLY_USA, "is retired"],
+      // Uncovered: the partial generation holds USA only.
+      [
+        "case_law",
+        "case_law_v13",
+        ["--jurisdiction", "CZE", "--mode", "erase-only"],
+        "does not hold CZE decisions",
+      ],
+      // Undeclared.
+      [
+        "case_law",
+        "case_law_v11",
+        ["--jurisdiction", "XYZ", "--mode", "erase-only"],
+        "XYZ is not a declared case-law jurisdiction",
+      ],
+      // Legislation takes no route modes.
+      [
+        "legislation",
+        "legislation_v2",
+        ["--jurisdiction", "CZE", "--mode", "erase-only"],
+        "only case-law generations take route modes",
+      ],
+    ] as const;
+    for (const [family, generation, flags, message] of cases) {
+      // db-await-in-loop: each case is its own pair of runs, in order.
+      const { dry, apply } = await both(family, generation, flags);
+      expect([dry.code, apply.code]).toEqual([1, 1]);
+      expect(dry.err).toContain(message);
+      expect(apply.err).toContain(message);
+      expect(dry.err.split("\n").at(0)).toBe(apply.err.split("\n").at(0));
+    }
+
+    // One-way: set erase-only, then both refuse going back.
+    const set = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(set.code).toBe(0);
+    const back = await both("case_law", "case_law_v11", [
+      "--jurisdiction",
+      "USA",
+      "--mode",
+      "upsert",
+    ]);
+    expect([back.dry.code, back.apply.code]).toEqual([1, 1]);
+    expect(back.dry.err).toContain("erase-only for good");
+    expect(back.dry.err.split("\n").at(0)).toBe(
+      back.apply.err.split("\n").at(0),
+    );
+    expect(await modeRows()).toEqual([
+      {
+        generation: "case_law_v11",
+        jurisdiction: "USA",
+        mode: "erase-only",
+        actor: "operator:test",
+      },
+    ]);
+  });
+
   test("route-mode refuses an unregistered generation and an unknown mode, and its options belong to it alone", async () => {
     const unregistered = await run({
       args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),

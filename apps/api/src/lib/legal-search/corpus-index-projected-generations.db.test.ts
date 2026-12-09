@@ -71,7 +71,7 @@ const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
   await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
 
 const register = async (
-  generation: "case_law_v11" | "case_law_v12" | "case_law_v13",
+  generation: "case_law_v10" | "case_law_v11" | "case_law_v12" | "case_law_v13",
   status: "building" | "serving" | "retired",
 ) => {
   const manifest = CORPUS_INDEX_MANIFESTS[generation];
@@ -492,7 +492,7 @@ test("setting a mode writes no projection state and refuses what has no route", 
       .select({ counts: systemAuditRuns.counts })
       .from(systemAuditRuns)
       .where(eq(systemAuditRuns.actor, "system:corpus-index-route-mode")),
-  ).toEqual([{ counts: { eraseOnly: 1, upsert: 0 } }]);
+  ).toEqual([{ counts: { eraseOnly: 1 } }]);
 
   const refusals = await Promise.all(
     (
@@ -521,7 +521,7 @@ test("setting a mode writes no projection state and refuses what has no route", 
   );
 });
 
-test("a route set back to upsert reads unseeded until a pass that began after it completes", async () => {
+test("an erase-only route is final: setting it back to upsert is refused and changes nothing", async () => {
   await register(WHOLE, "building");
   // Decisions that predate the generation, which the walk exists to find.
   await inTx(async (tx) => {
@@ -559,14 +559,38 @@ test("a route set back to upsert reads unseeded until a pass that began after it
   // An erase-only jurisdiction is not routed: nothing expects it seeded.
   expect(await usaRoute()).toBeUndefined();
 
-  await setModeOk(WHOLE, "USA", "upsert");
-  expect(await usaRoute()).toMatchObject({
-    state: "unseeded",
-    reason: "jurisdiction_added",
-  });
+  const modeRows = async () =>
+    await db
+      .select({
+        jurisdiction: corpusIndexGenerationRouteModes.jurisdiction,
+        mode: corpusIndexGenerationRouteModes.mode,
+        actor: corpusIndexGenerationRouteModes.actor,
+        reason: corpusIndexGenerationRouteModes.reason,
+        setAt: corpusIndexGenerationRouteModes.setAt,
+      })
+      .from(corpusIndexGenerationRouteModes);
+  const rowsBefore = await modeRows();
+  const statesBefore = await statesOf(WHOLE);
 
-  await walk();
-  expect((await usaRoute())?.state).toBe("seeded");
+  // Erase-only is final: the copies it kept are behind their rows.
+  const back = await setMode(WHOLE, "USA", "upsert");
+  expect(
+    back.isErr() && back.error._tag === "CorpusIndexRouteModeRefusedError"
+      ? back.error.reason
+      : "set",
+  ).toBe("erase_only_is_final");
+  expect(back.isErr() ? back.error.message : "").toContain(
+    "Register a new generation that covers USA",
+  );
+  expect(await modeRows()).toEqual(rowsBefore);
+  expect(await statesOf(WHOLE)).toEqual(statesBefore);
+  expect(await usaRoute()).toBeUndefined();
+  expect(
+    await db
+      .select({ counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(eq(systemAuditRuns.actor, "system:corpus-index-route-mode")),
+  ).toHaveLength(1);
 });
 
 test("a content change keeps the copy an erase-only generation holds, and the stale-held count reads it", async () => {
@@ -668,8 +692,9 @@ test("a bulk load is refused while a whole generation upserts its jurisdiction",
   await setModeOk(WHOLE, "USA", "erase-only");
   expect(await admit()).toEqual([{ generation: PARTIAL, whole: false }]);
 
-  await setModeOk(WHOLE, "USA", "upsert");
-  expect(await admit()).toBeInstanceOf(CorpusIndexWholeGenerationUpsertsError);
+  // A new whole generation that covers USA upserts it again.
+  await register("case_law_v10", "building");
+  expect(await admit()).toMatchObject({ generations: ["case_law_v10"] });
 
   // Another jurisdiction is not this route's concern.
   expect(
@@ -677,5 +702,8 @@ test("a bulk load is refused while a whole generation upserts its jurisdiction",
       async (tx) =>
         await readCorpusIndexUpsertingGenerationsTx(tx, "case_law", "CZE"),
     ),
-  ).toEqual([{ generation: WHOLE, whole: true }]);
+  ).toEqual([
+    { generation: "case_law_v10", whole: true },
+    { generation: WHOLE, whole: true },
+  ]);
 });

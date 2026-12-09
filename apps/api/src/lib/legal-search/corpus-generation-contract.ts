@@ -46,7 +46,8 @@ export const isActiveCorpusIndexGenerationStatus = (
  * What an active generation is told about one jurisdiction it covers.
  * `upsert` (the manifest's default, and what no recorded mode means): every
  * change. `erase-only`: erasures only, so a copy it already holds stays as it
- * is until an erasure removes it, and nothing new is added.
+ * is until an erasure removes it, and nothing new is added. Erase-only is
+ * final: a route never goes back to upsert (`planCorpusIndexRouteModeTx`).
  */
 export const CORPUS_INDEX_ROUTE_MODES = ["upsert", "erase-only"] as const;
 export type CorpusIndexRouteMode = (typeof CORPUS_INDEX_ROUTE_MODES)[number];

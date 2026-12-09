@@ -296,23 +296,11 @@ const readRouteRowsTx = async (
     : read.rows;
 };
 
-/**
- * A route is seeded when a completed pass covered every jurisdiction it
- * routes now. A jurisdiction whose route mode went back to upsert after that
- * pass began was not walked as an upserted one (the writers and the walk left
- * its rows alone while it was erase-only), so the pass does not cover it.
- */
 const judgeRoutes = (
   routes: ReadonlyMap<string, readonly string[]>,
   rows: readonly (typeof routeSeedings.$inferSelect)[],
-  modes: readonly CorpusIndexGenerationRouteModeRow[],
 ): CorpusIndexRouteSeeding[] => {
   const byIndex = new Map(rows.map((row) => [row.indexId, row]));
-  const upsertSince = new Map(
-    modes.flatMap(({ jurisdiction, mode, setAt }) =>
-      mode === "upsert" ? [[jurisdiction, setAt.getTime()] as const] : [],
-    ),
-  );
   return (
     [...routes.entries()]
       // Index ids are ASCII identifiers, so code-unit order is their order.
@@ -328,16 +316,7 @@ const judgeRoutes = (
           };
         }
         const covered = new Set(row.jurisdictions);
-        const passStartedAt = row.passStartedAt.getTime();
-        return jurisdictions.every((jurisdiction) => {
-          // Milliseconds, so a change in the pass's own millisecond counts
-          // as after it: the route is walked again rather than trusted.
-          const since = upsertSince.get(jurisdiction);
-          return (
-            covered.has(jurisdiction) &&
-            (since === undefined || since < passStartedAt)
-          );
-        })
+        return jurisdictions.every((jurisdiction) => covered.has(jurisdiction))
           ? {
               indexId,
               jurisdictions,
@@ -425,7 +404,7 @@ const readRouteSeedingsTx = async (
   ).at(0);
   return {
     pass: passRow === undefined ? null : passView(passRow),
-    routes: judgeRoutes(routes, await readRouteRowsTx(tx, target), modes),
+    routes: judgeRoutes(routes, await readRouteRowsTx(tx, target)),
   };
 };
 
@@ -539,20 +518,17 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
   const locked = await lockCorpusIndexGenerationSeedingPass(tx, target);
   let pass: PassRow;
   if (locked === undefined || locked.completedAt !== null) {
-    // Read without the projection fence: a route mode set after this read
-    // is judged by its time against the pass's start (`judgeRoutes`), and
-    // the walk's pages read the modes again under the fence.
+    // Read without the projection fence: an erase-only mode set after this
+    // read only takes a jurisdiction out of the routes (the mode is final),
+    // so these routes ask for no less than the walk owes, and the walk's
+    // pages read the modes again under the fence.
     const modes = await readCorpusIndexGenerationRouteModesTx(tx, target);
     const routes = routesOf(
       manifest,
       await routedJurisdictionsTx(tx, manifest, modes),
     );
     if (locked !== undefined) {
-      const judged = judgeRoutes(
-        routes,
-        await readRouteRowsTx(tx, target),
-        modes,
-      );
+      const judged = judgeRoutes(routes, await readRouteRowsTx(tx, target));
       if (judged.every(({ state }) => state === "seeded")) {
         return { type: "complete", pass: passView(locked) };
       }

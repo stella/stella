@@ -102,10 +102,12 @@ import { panic, Result, TaggedError } from "better-result";
  * `route-mode` sets what a generation is told about one jurisdiction it
  * covers (`setCorpusIndexRouteModeTx`): `erase-only` keeps the copies it
  * holds until an erasure removes them and adds nothing new; `upsert` is the
- * manifest's default. A dry run (the default) prints the mode now and the one
- * asked for; `--apply` sets it under the activation and exclusive projection
- * fences with its receipt and a system audit run. No projection state is
- * written either way.
+ * manifest's default. Erase-only is final: setting such a route back to
+ * upsert is refused. A dry run (the default) runs every check `--apply` runs
+ * (`planCorpusIndexRouteModeTx`), refuses what it would, and prints the mode
+ * now and the one asked for; `--apply` sets it under the activation and
+ * exclusive projection fences with its receipt and a system audit run. No
+ * projection state is written either way.
  *
  * `stale-held` only reads: how many decisions of one jurisdiction a case-law
  * generation holds an upsert copy of that is older than the decision's
@@ -202,7 +204,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusIndexRouteModeRefusedError,
-  readCorpusIndexGenerationRouteModesTx,
+  planCorpusIndexRouteModeTx,
   readCorpusIndexStaleHeldCopiesTx,
   setCorpusIndexRouteModeTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
@@ -351,8 +353,8 @@ Commands:
   route-mode             Set what a case-law generation is told about one
                          jurisdiction it covers: erase-only keeps the copies
                          it holds until an erasure removes them and adds
-                         nothing new; upsert is the default. Writes no
-                         projection state.
+                         nothing new; upsert is the default. Erase-only is
+                         final. Writes no projection state.
   stale-held             Count the decisions of one jurisdiction a case-law
                          generation holds an older copy of than the decision
                          (exact up to a cap). Probes every decision of the
@@ -3477,25 +3479,33 @@ const runRouteMode = async (
   write(`route-mode ${label} (${mode})`);
   write(declaredLine(target));
   if (mode === MODES.dryRun) {
-    const read = await withDatabase(
+    // The validation --apply runs, so the dry run refuses what it would.
+    const planned = await withDatabase(
       ACCESS.read,
       async (rootDb) =>
         await withAggregateTransaction(
           rootDb,
-          async (tx) => await readCorpusIndexGenerationRouteModesTx(tx, target),
+          async (tx) =>
+            await planCorpusIndexRouteModeTx(tx, {
+              family: target.family,
+              generation: target.generation,
+              jurisdiction,
+              mode: routeMode,
+            }),
         ),
     );
-    if (read.isErr()) {
-      return Result.err(read.error);
+    if (planned.isErr()) {
+      return Result.err(planned.error);
     }
-    const before =
-      read.value.find((row) => row.jurisdiction === jurisdiction)?.mode ??
-      "upsert";
+    if (planned.value.isErr()) {
+      return Result.err(planned.value.error);
+    }
+    const { before, after, changed } = planned.value.value;
     write(`before: ${before}`);
     write(
-      before === routeMode
-        ? `after: ${routeMode} (already set; --apply writes nothing)`
-        : `after: ${routeMode}`,
+      changed
+        ? `after: ${after}`
+        : `after: ${after} (already set; --apply writes nothing)`,
     );
     write(modeLine(mode, ""));
     return Result.ok();

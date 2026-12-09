@@ -15,7 +15,6 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
-import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
@@ -61,6 +60,17 @@ import { recordSystemAudit } from "@/api/lib/system-audit/record";
 // rule and the admission check of a bulk load read the answer from here, so
 // "generation G holds jurisdiction J's changes" means one thing to all of
 // them.
+//
+// An erase-only route is final: the copies it keeps fall behind their rows,
+// and setting it back to upsert would serve them as current. A generation
+// that covers the jurisdiction again is a new generation.
+//
+// The copies an erase-only route keeps behind their rows are counted from
+// the canonical projection epoch (`corpus_index.stale_held_copy` from the
+// writers, `readCorpusIndexStaleHeldCopiesTx` on demand). When every
+// generation that covers a jurisdiction is erase-only for it, a content
+// change of one of its rows is owed to no generation, so the writer moves
+// no epoch and neither count can see the change.
 
 /**
  * The statuses a canonical writer owes something. A building or serving
@@ -380,7 +390,6 @@ export const refuseWholeCorpusGenerationUpsertsTx = async (
 export type CorpusIndexGenerationRouteModeRow = {
   jurisdiction: string;
   mode: CorpusIndexRouteMode;
-  setAt: Date;
 };
 
 /**
@@ -396,7 +405,6 @@ export const readCorpusIndexGenerationRouteModesTx = async (
       .select({
         jurisdiction: corpusIndexGenerationRouteModes.jurisdiction,
         mode: corpusIndexGenerationRouteModes.mode,
-        setAt: corpusIndexGenerationRouteModes.setAt,
       })
       .from(corpusIndexGenerationRouteModes)
       .where(
@@ -446,7 +454,8 @@ export type CorpusIndexRouteModeRefusal =
   | "not_registered"
   | "retired"
   | "undeclared_jurisdiction"
-  | "uncovered_jurisdiction";
+  | "uncovered_jurisdiction"
+  | "erase_only_is_final";
 
 export class CorpusIndexRouteModeRefusedError extends TaggedError(
   "CorpusIndexRouteModeRefusedError",
@@ -456,11 +465,15 @@ export class CorpusIndexRouteModeRefusedError extends TaggedError(
   }
 }
 
-export type CorpusIndexRouteModeChange = {
+/** The route a mode is asked for, and the mode. */
+export type CorpusIndexRouteModeRequest = {
   family: CorpusFamily;
   generation: string;
   jurisdiction: string;
   mode: CorpusIndexRouteMode;
+};
+
+export type CorpusIndexRouteModeChange = CorpusIndexRouteModeRequest & {
   actor: string;
   reason: string;
 };
@@ -477,38 +490,16 @@ const refuseRouteMode = (
   message: string,
 ) => Result.err(new CorpusIndexRouteModeRefusedError({ message, reason }));
 
-/**
- * Set what one generation is told about one jurisdiction it covers, and
- * record a system audit run. Takes the activation fence (the family's source
- * table), then the exclusive projection fence, as registration does: every
- * canonical writer has committed, and none reads the generation's modes
- * until this commits, so no writer projects with the mode it had before. The
- * stored projection states are not touched: an erase-only route keeps the
- * copies it holds until an erasure removes them, and a route set back to
- * upsert reads unseeded (`jurisdiction_added`) until a seeding pass that
- * began after this change completes (`corpus-index-route-seeding.ts`).
- *
- * Refuses a family other than case law (its routes are code; legislation's
- * are data and take no modes), a generation that is not registered or is
- * retired, a jurisdiction that is not declared, and one the generation's
- * manifest does not cover. `busy` when writers do not finish within the lock
- * timeout. Setting the mode a generation already has writes nothing.
- */
-export const setCorpusIndexRouteModeTx = async (
-  tx: Transaction,
-  change: CorpusIndexRouteModeChange,
-): Promise<
-  Result<
-    CorpusIndexRouteModeOutcome,
-    CorpusIndexRouteModeRefusedError | CorpusIndexProjectionFenceBusyError
-  >
-> => {
-  const { family, generation, jurisdiction, mode, actor, reason } = change;
-  const target = `${family}/${generation}`;
+/** The refusal a request earns before anything is read, or null. */
+const routeModeRequestRefusal = ({
+  family,
+  generation,
+  jurisdiction,
+}: CorpusIndexRouteModeRequest) => {
   if (family !== "case_law") {
     return refuseRouteMode(
       "not_case_law",
-      `${target}: only case-law generations take route modes`,
+      `${family}/${generation}: only case-law generations take route modes`,
     );
   }
   if (!isCaseLawJurisdiction(jurisdiction)) {
@@ -517,11 +508,35 @@ export const setCorpusIndexRouteModeTx = async (
       `${jurisdiction} is not a declared case-law jurisdiction; name one of ${CASE_LAW_JURISDICTIONS.join(", ")}`,
     );
   }
-  await lockCorpusIndexGenerationActivationTx(tx, family);
-  const fenced = await lockCorpusIndexProjectionFlipTx(tx);
-  if (fenced.isErr()) {
-    return Result.err(fenced.error);
+  return null;
+};
+
+/**
+ * What setting the mode would do, or why it is refused: the one validation
+ * the operator's dry run and `setCorpusIndexRouteModeTx` both run, so a dry
+ * run refuses exactly what the change would. Reads only; the setter runs it
+ * again under its fences.
+ *
+ * Refuses a family other than case law (its routes are code; legislation's
+ * are data and take no modes), a jurisdiction that is not declared, a
+ * generation that is not registered or is retired, a jurisdiction the
+ * generation's manifest does not cover, and an erase-only route set back to
+ * upsert: erase-only is final, because the copies the route kept fell behind
+ * their decisions, and serving them as current again would be wrong. A
+ * generation that covers the jurisdiction again is a new generation.
+ */
+export const planCorpusIndexRouteModeTx = async (
+  tx: Pick<Transaction, "select">,
+  request: CorpusIndexRouteModeRequest,
+): Promise<
+  Result<CorpusIndexRouteModeOutcome, CorpusIndexRouteModeRefusedError>
+> => {
+  const refused = routeModeRequestRefusal(request);
+  if (refused !== null) {
+    return refused;
   }
+  const { family, generation, jurisdiction, mode } = request;
+  const target = `${family}/${generation}`;
   const registered = (
     await tx
       .select({
@@ -574,32 +589,72 @@ export const setCorpusIndexRouteModeTx = async (
         )
         .limit(1)
     ).at(0)?.mode ?? "upsert";
-  if (before === mode) {
-    return Result.ok({ before, after: mode, changed: false });
+  if (before === "erase-only" && mode === "upsert") {
+    return refuseRouteMode(
+      "erase_only_is_final",
+      `${target} ${jurisdiction} is erase-only for good: the copies it kept fell behind their decisions, and setting it back to upsert would serve them as current. Register a new generation that covers ${jurisdiction} instead.`,
+    );
   }
-  // The time the change took effect, under both fences: a seeding pass that
-  // began earlier did not walk the jurisdiction under this mode.
-  const values = {
+  return Result.ok({ before, after: mode, changed: before !== mode });
+};
+
+/**
+ * Set what one generation is told about one jurisdiction it covers, and
+ * record a system audit run. Takes the activation fence (the family's source
+ * table), then the exclusive projection fence, as registration does: every
+ * canonical writer has committed, and none reads the generation's modes
+ * until this commits, so no writer projects with the mode it had before. The
+ * stored projection states are not touched: an erase-only route keeps the
+ * copies it holds until an erasure removes them.
+ *
+ * Refuses what `planCorpusIndexRouteModeTx` refuses. `busy` when writers do
+ * not finish within the lock timeout. Setting the mode a generation already
+ * has writes nothing.
+ *
+ * The only change is upsert to erase-only, so a mode row is written once and
+ * never updated: it records the route (family, generation, jurisdiction), the
+ * mode it moved to from upsert, the actor, the reason and when. The system
+ * audit run counts the change; the audit trail takes counts and a run id
+ * only, never content.
+ */
+export const setCorpusIndexRouteModeTx = async (
+  tx: Transaction,
+  change: CorpusIndexRouteModeChange,
+): Promise<
+  Result<
+    CorpusIndexRouteModeOutcome,
+    CorpusIndexRouteModeRefusedError | CorpusIndexProjectionFenceBusyError
+  >
+> => {
+  const refused = routeModeRequestRefusal(change);
+  if (refused !== null) {
+    return refused;
+  }
+  const { family, generation, jurisdiction, mode, actor, reason } = change;
+  await lockCorpusIndexGenerationActivationTx(tx, family);
+  const fenced = await lockCorpusIndexProjectionFlipTx(tx);
+  if (fenced.isErr()) {
+    return Result.err(fenced.error);
+  }
+  const planned = await planCorpusIndexRouteModeTx(tx, change);
+  if (planned.isErr() || !planned.value.changed) {
+    return planned;
+  }
+  // The time the change took effect, under both fences.
+  await tx.insert(corpusIndexGenerationRouteModes).values({
+    family,
+    generation,
+    jurisdiction,
     mode,
     actor,
     reason,
     setAt: sql`clock_timestamp()`,
-  };
-  await tx
-    .insert(modes)
-    .values({ family, generation, jurisdiction, ...values })
-    .onConflictDoUpdate({
-      target: [modes.family, modes.generation, modes.jurisdiction],
-      ...replayWrite(modes, values),
-    });
+  });
   await recordSystemAudit(tx, "system:corpus-index-route-mode", {
     subject: createSafeId<"systemScriptRun">(),
-    counts: {
-      eraseOnly: mode === "erase-only" ? 1 : 0,
-      upsert: mode === "upsert" ? 1 : 0,
-    },
+    counts: { eraseOnly: 1 },
   });
-  return Result.ok({ before, after: mode, changed: true });
+  return planned;
 };
 
 /** Held copies one count reads at most; past it the count is a lower bound. */
