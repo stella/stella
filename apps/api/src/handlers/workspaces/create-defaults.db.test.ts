@@ -88,8 +88,11 @@ const createOverHttp = async (
 const createOverMcp = async (
   browser: HumanBrowser,
   call:
-    | { toolName: "write_capability"; body: Record<string, unknown> }
-    | { toolName: "save_matter"; args: Record<string, unknown> },
+    | {
+        toolName: "write_capability";
+        body: { name: string; filePropertyName?: string };
+      }
+    | { toolName: "save_matter"; name: string },
 ) => {
   const session = await getAuth().api.getSession({
     headers: browser.headers(),
@@ -106,15 +109,20 @@ const createOverMcp = async (
     },
     { request: new Request("http://localhost/mcp", { method: "POST" }) },
   );
-  const result = await handleMcpToolCall({
-    mode: "advanced",
-    toolName: call.toolName,
-    context,
-    args:
-      call.toolName === "write_capability"
-        ? { capability: "matters.create", input: { body: call.body } }
-        : call.args,
-  });
+  const result =
+    call.toolName === "write_capability"
+      ? await handleMcpToolCall({
+          mode: "advanced",
+          toolName: "write_capability",
+          context,
+          args: { capability: "matters.create", input: { body: call.body } },
+        })
+      : await handleMcpToolCall({
+          mode: "advanced",
+          toolName: "save_matter",
+          context,
+          args: { name: call.name },
+        });
   const text = result.content.at(0);
   if (text?.type !== "text") {
     panic("MCP create must return text evidence");
@@ -224,7 +232,7 @@ test("save_matter creates through the same defaults", async () => {
   const browser = await owner();
   const created = await createOverMcp(browser, {
     toolName: "save_matter",
-    args: { name: "Curated matter" },
+    name: "Curated matter",
   });
   const matterId =
     "matterId" in created ? created.matterId : panic("save_matter result");
