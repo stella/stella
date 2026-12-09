@@ -672,20 +672,40 @@ export const templateLookup = ({
 
 const TEMPLATE_FIELDS = "code id name serializedConfig status";
 
-const fetchTemplate = async (lookup: TemplateLookup) => {
-  const data =
-    lookup.by === "id"
-      ? await graphql(
+/** A draft is read by id with the account token; a published template by code needs none. */
+const requestTemplate = async (lookup: TemplateLookup) => {
+  switch (lookup.by) {
+    case "id": {
+      return {
+        label: lookup.id,
+        data: await graphql(
           readRailwayToken(),
           `query ($id: String!) { template(id: $id) { ${TEMPLATE_FIELDS} } }`,
           { id: lookup.id },
-        )
-      : await graphql(
+        ),
+      };
+    }
+    case "code": {
+      return {
+        label: lookup.code,
+        data: await graphql(
           undefined,
           `query ($code: String!) { template(code: $code) { ${TEMPLATE_FIELDS} } }`,
           { code: lookup.code },
-        );
-  const label = lookup.by === "id" ? lookup.id : lookup.code;
+        ),
+      };
+    }
+    default: {
+      lookup satisfies never;
+      throw new RailwayTemplateDraftError(
+        "A template lookup is by id or by code",
+      );
+    }
+  }
+};
+
+const fetchTemplate = async (lookup: TemplateLookup) => {
+  const { label, data } = await requestTemplate(lookup);
   const template = data["template"];
   if (template === null || template === undefined) {
     throw new RailwayTemplateDraftError(`Railway template ${label} not found`);
