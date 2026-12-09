@@ -86,7 +86,7 @@ describe("parseLiveCapabilityCatalog", () => {
       return panic("Expected a catalog entry");
     }
     // `a.b-c` and `a.b.c` both become `capability a b-c`.
-    const [domain, ...action] = first.id.split(".");
+    const [domain = "", ...action] = first.id.split(".");
     const colliding = [
       { ...first, id: `${domain}.${action.join("-")}-x` },
       { ...first, id: `${domain}.${[...action, "x"].join(".")}` },

@@ -353,9 +353,11 @@ export const readCapabilityCatalogFile = async (
   // A catalog in use stays among the kept ones: pruning goes by last use.
   // Best effort; a file another process just removed is read again later.
   const now = new Date();
-  await Result.tryPromise(async () => {
-    await utimes(filePath, now, now);
-  });
+  (
+    await Result.tryPromise(async () => {
+      await utimes(filePath, now, now);
+    })
+  ).unwrapOr(undefined);
   return text.value;
 };
 
@@ -399,7 +401,9 @@ export const writeCapabilityCatalogFile = async (
   await writeFile(temp, text, { mode: 0o600, flag: "wx" });
   await rename(temp, target);
   // The catalog is cached once renamed; a failed prune leaves extra files.
-  await Result.tryPromise(async () => {
-    await pruneCapabilityCatalogs(directory);
-  });
+  (
+    await Result.tryPromise(async () => {
+      await pruneCapabilityCatalogs(directory);
+    })
+  ).unwrapOr(undefined);
 };

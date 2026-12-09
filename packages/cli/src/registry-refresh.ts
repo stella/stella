@@ -419,13 +419,21 @@ export const discardRegistryProjection = async ({
   token: string;
   currentVersion?: string;
 }): Promise<void> => {
-  await Result.tryPromise(
-    async () =>
-      await rm(
-        projectionCachePath({ configDir, serverOrigin, token, currentVersion }),
-        { force: true },
-      ),
-  );
+  // Best effort: a projection that stays expires on its own.
+  (
+    await Result.tryPromise(
+      async () =>
+        await rm(
+          projectionCachePath({
+            configDir,
+            serverOrigin,
+            token,
+            currentVersion,
+          }),
+          { force: true },
+        ),
+    )
+  ).unwrapOr(undefined);
 };
 
 type FetchRaw = () => Promise<Result<RawToolsList, McpClientError>>;
