@@ -46,6 +46,7 @@ export const TAGGED_FAILURE_REASON = {
   BackfillFailedError: "tagged_failure",
   BackfillHeldError: "tagged_failure",
   BackfillLockWaitError: "tagged_failure",
+  BackfillStoppedError: "tagged_failure",
   BatchInputError: "request_invalid",
   BatchSourceError: "request_invalid",
   BenchmarkFetchError: "tagged_failure",

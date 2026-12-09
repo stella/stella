@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -139,8 +140,16 @@ export type FileTreeProps = {
   /** Per-node icon override (e.g. mime/extension icons). Return `undefined` for a
    * node to fall back to the default folder/file icon. */
   renderIcon?: (node: FileTreeNode, expanded: boolean) => ReactNode;
-  /** Name-slot override (e.g. an inline rename field). Defaults to the name. */
+  /**
+   * The row's name, shown inside the row's button; never a control. Defaults
+   * to the name.
+   */
   renderName?: (node: FileTreeNode) => ReactNode;
+  /**
+   * An inline rename field for a node being renamed, or null. While it
+   * returns one, the field takes the row's place: a button cannot hold it.
+   */
+  renderRenameField?: (node: FileTreeNode) => ReactNode | null;
   /** Trailing hover actions (rename, delete, new file…) for a row. */
   renderActions?: (node: FileTreeNode) => ReactNode;
   className?: string;
@@ -159,6 +168,7 @@ export const FileTree = ({
   onSelect,
   renderIcon,
   renderName,
+  renderRenameField,
   renderActions,
   className,
 }: FileTreeProps) => {
@@ -168,50 +178,51 @@ export const FileTree = ({
       {rows.map(({ node, depth }) => {
         const isFolder = node.kind === "folder";
         const expanded = isFolder && expandedIds.has(node.id);
+        const renameField = renderRenameField?.(node) ?? null;
+        const rowSurface = cn(
+          "hover:bg-muted flex h-full min-w-0 flex-1 items-center rounded-sm px-2 text-start text-sm",
+          selectedId === node.id && "bg-accent",
+        );
+        const nameCell = (content: ReactNode) => (
+          <FileTreeNameCell
+            depth={depth}
+            expanded={expanded}
+            icon={renderIcon?.(node, expanded) ?? defaultIcon(node, expanded)}
+            isFolder={isFolder}
+          >
+            {content}
+          </FileTreeNameCell>
+        );
         return (
           <div
             className="group/row relative flex items-center"
             key={node.id}
             style={{ height: `${FILE_TREE_ROW_HEIGHT_PX}px` }}
           >
-            {/* Row is a div (not button) so a name slot can host an inline
-                rename input — interactive elements can't nest inside a button. */}
-            <div
-              className={cn(
-                "hover:bg-muted flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-sm px-2 text-start text-sm",
-                selectedId === node.id && "bg-accent",
-              )}
-              onClick={() => (isFolder ? onToggle(node.id) : onSelect(node))}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  if (isFolder) {
-                    onToggle(node.id);
-                  } else {
-                    onSelect(node);
-                  }
-                }
-              }}
-              role="button"
-              tabIndex={0}
-            >
-              <FileTreeNameCell
-                depth={depth}
-                expanded={expanded}
-                icon={
-                  renderIcon?.(node, expanded) ?? defaultIcon(node, expanded)
-                }
-                isFolder={isFolder}
+            {renameField === null ? (
+              <Button
+                aria-expanded={isFolder ? expanded : undefined}
+                className="flex h-full min-w-0 flex-1"
+                focusRing="inside"
+                onClick={() => (isFolder ? onToggle(node.id) : onSelect(node))}
+                variant="plain"
               >
-                {renderName ? (
-                  renderName(node)
-                ) : (
-                  <TruncatedText render={<BidiText as="span" />}>
-                    {node.name}
-                  </TruncatedText>
-                )}
-              </FileTreeNameCell>
-            </div>
+                <span className={rowSurface}>
+                  {nameCell(
+                    renderName ? (
+                      renderName(node)
+                    ) : (
+                      <TruncatedText render={<BidiText as="span" />}>
+                        {node.name}
+                      </TruncatedText>
+                    ),
+                  )}
+                </span>
+              </Button>
+            ) : (
+              // Renaming: the field takes the row's place, beside no button.
+              <span className={rowSurface}>{nameCell(renameField)}</span>
+            )}
             {renderActions && (
               <span className="invisible absolute end-1 flex gap-0.5 group-hover/row:visible pointer-coarse:visible">
                 {renderActions(node)}

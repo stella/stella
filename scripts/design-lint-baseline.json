@@ -481,7 +481,7 @@
     "apps/api/src/lib/report-export-notification-recovery.ts": 1,
     "apps/api/src/lib/report-export-recovery.ts": 2,
     "apps/api/src/lib/scheduler/runner.ts": 1,
-    "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": 2,
+    "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": 1,
     "apps/api/src/lib/scheduler/tasks/desktop-edit-session-expiry.ts": 1,
     "apps/api/src/lib/scheduler/tasks/memory-curator.ts": 1,
     "apps/api/src/lib/scheduler/tasks/template-deletion-cleanup.ts": 3,
@@ -516,11 +516,6 @@
     "scripts/product-media.ts": 1,
     "scripts/sync-railway-template-source.ts": 1,
     "scripts/tanstack-drift.ts": 3
-  },
-  "no-native-ui/no-native-button": {
-    "apps/web/src/components/catalogue/catalogue-row.tsx": 1,
-    "apps/web/src/components/file-tree/file-tree.tsx": 1,
-    "packages/decision-reader/src/annotation-anchors.tsx": 1
   },
   "no-native-ui/no-native-dialog": {
     "apps/web/src/components/ai-suggestions/host.tsx": 1,

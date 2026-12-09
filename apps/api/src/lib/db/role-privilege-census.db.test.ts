@@ -491,7 +491,10 @@ describePostgres("database role privilege census", () => {
         SELECT * FROM public.purge_rebuilding_corpus_index_projection_history('case_law', 'case_law_v999998', 1)
         UNION ALL
         SELECT deleted_state_count, deleted_intent_count
-        FROM public.purge_retired_corpus_index_generation_page('case_law', 'case_law_v999997', NULL, 1)
+        FROM public.purge_retired_corpus_index_generation_entities(
+          'case_law', 'case_law_v999997',
+          ARRAY['00000000-0000-4000-8000-000000000002']::uuid[], ARRAY[]::uuid[]
+        )
       `),
       ).toEqual([
         { deleted_state_count: 1, deleted_intent_count: 0 },
@@ -611,6 +614,7 @@ describePostgres("database role privilege census", () => {
   test("reports a database CREATE grant to an existing restricted role", async () => {
     await withMigratedDatabase(async (database, baseline) => {
       await database.unsafe(
+        // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- drift on purpose: the census must report it
         `GRANT CREATE ON DATABASE stella TO stella_public_law_reader`,
       );
       const mutated = await readRolePrivilegeCensus(database);
@@ -1038,6 +1042,7 @@ describePostgres("database role privilege census", () => {
     await withMigratedDatabase(async (database, baseline) => {
       const policy = `stella_census_fixture_${Bun.randomUUIDv7().replaceAll("-", "")}`;
       await database.unsafe(
+        // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- drift on purpose: the census must report it
         `CREATE POLICY "${policy}" ON public.account_audit_logs AS PERMISSIVE FOR SELECT TO stella USING (false)`,
       );
       const mutated = await readRolePrivilegeCensus(database);

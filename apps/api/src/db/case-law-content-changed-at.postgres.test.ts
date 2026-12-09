@@ -1188,8 +1188,9 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     // Row triggers of one timing fire in name order. Every before-row
-    // trigger that can write a content column must fire first; the only one
-    // after it derives the parsed-input state and writes no content column.
+    // trigger that can write a content column must fire first; after the
+    // stamps, the listing-only and parsed-input state triggers write no
+    // content column.
     test("the stamp fires after every before-row trigger that writes content", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
@@ -1207,6 +1208,7 @@ if (!databaseUrl || !runPostgresTests) {
           CASE_LAW_CONTENT_CHANGE_TRIGGER,
           // It only ever moves the stamp the one before has settled.
           CASE_LAW_STRUCTURE_CHANGE_TRIGGER,
+          "case_law_decisions_zz_listing_only",
           "case_law_decisions_zz_parsed_input_state",
         ]);
       });

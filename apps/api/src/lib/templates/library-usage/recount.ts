@@ -104,9 +104,10 @@ const weeklyCounts = sql.join(
  * an item with no use left in or after it has nothing due. A change of the
  * organization's zone moves its window, so it marks every item due
  * ({@link LIBRARY_USAGE_DUE_NOW}).
- * The result depends on the uses alone, so running it again writes the same
- * row. Callers hold the rows' locks: a use recorded meanwhile waits and then
- * marks the row due.
+ * The window's counts depend on the uses alone, so running it again writes
+ * the same row; the all-time count gains each use not yet counted, and
+ * marks it, so running it again adds nothing. Callers hold the rows' locks:
+ * a use recorded meanwhile waits and then marks the row due.
  */
 export const recountLibraryUsageItems = async (
   tx: Pick<Transaction, "execute" | "select">,
@@ -167,12 +168,32 @@ export const recountLibraryUsageItems = async (
             AND event.occurred_at < target.window_end
         ) AS counted
       ) AS window_uses
+    ),
+    -- Each use is added to the all-time count once, whatever its age, and
+    -- marked so no later recount adds it again.
+    newly_counted AS (
+      UPDATE ${libraryUsageEvents} AS event
+      SET all_time_counted = true
+      FROM target
+      WHERE event.organization_id = target.organization_id
+        AND event.item_kind = target.item_kind
+        AND event.item_id = target.item_id
+        AND NOT event.all_time_counted
+      RETURNING event.organization_id, event.item_kind, event.item_id, event.occurred_at
+    ),
+    added AS (
+      SELECT organization_id, item_kind, item_id,
+        count(*)::integer AS uses, max(occurred_at) AS last_used_at
+      FROM newly_counted
+      GROUP BY organization_id, item_kind, item_id
     )
     UPDATE ${libraryUsageItems} AS item
     SET uses_90d = counted.uses,
       people_90d = counted.people,
       weekly_uses = counted.weekly,
       window_end_on = counted.end_on,
+      all_time_uses = item.all_time_uses + COALESCE(added.uses, 0),
+      last_used_at = GREATEST(item.last_used_at, added.last_used_at),
       refreshed_at = ${now.toISOString()}::timestamptz,
       -- Due again when the window moves, or at once for a use recorded after
       -- the window this run judged (a run claimed late, a clock behind the
@@ -183,6 +204,10 @@ export const recountLibraryUsageItems = async (
           THEN LEAST(counted.window_end, counted.first_later_use)
       END
     FROM counted
+    LEFT JOIN added
+      ON added.organization_id = counted.organization_id
+      AND added.item_kind = counted.item_kind
+      AND added.item_id = counted.item_id
     WHERE item.organization_id = counted.organization_id
       AND item.item_kind = counted.item_kind
       AND item.item_id = counted.item_id
@@ -261,7 +286,8 @@ export const purgeExpiredLibraryUses = async (
   db: SchedulerDb,
   { now, runId }: LibraryUsageRun,
 ): Promise<number> => {
-  const expired = sql`${libraryUsageEvents.occurredAt} < ${libraryUsageExpiryCutoff(now)}::timestamptz`;
+  // A use the all-time count has not taken yet is kept until a recount does.
+  const expired = sql`${libraryUsageEvents.occurredAt} < ${libraryUsageExpiryCutoff(now)}::timestamptz AND ${libraryUsageEvents.allTimeCounted}`;
   return await withSkipLockedBatch({
     database: db,
     limit: LIBRARY_USAGE_PURGE_BATCH_SIZE,

@@ -1262,6 +1262,78 @@ describe("directory scan coverage", () => {
     expect(scanInputDeclaration(path.resolve("."))).toBe("**");
   });
 
+  test("module-resolution getdents64 listings along the static import closure are not flagged", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      const closure = new Set([
+        "scripts/subject.test.ts",
+        "packages/portable-path/src/index.ts",
+      ]);
+      const trace = [
+        `1 getdents64(3<${root}>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 getdents64(4<${root}/scripts>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 getdents64(5<${root}/packages/portable-path>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 getdents64(6<${root}/packages/portable-path/src>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 getdents64(7<${root}/data>, 0x5555 /* 3 entries */, 32768) = 80`,
+      ].join("\n");
+      // Non-closure directory is still flagged; closure directories are exempt.
+      expect(
+        uncoveredScans({
+          scanLog: "",
+          trace,
+          closure,
+          declared: [],
+          tracked,
+          root,
+        }),
+      ).toEqual([{ directory: path.join(root, "data"), listing: true }]);
+      // Explicit JS-level scans (scanLog) on a closure directory are still caught.
+      const scanLog = `${JSON.stringify({ directory: path.join(root, "scripts") })}\n`;
+      expect(
+        uncoveredScans({
+          scanLog,
+          trace,
+          closure,
+          declared: ["data/**"],
+          tracked,
+          root,
+        }),
+      ).toEqual([{ directory: path.join(root, "scripts") }]);
+    });
+  });
+
+  test("glob scan coverage honors the pattern static directory prefix", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      const scanLog = `${JSON.stringify({
+        directory: root,
+        pattern: "data/*.txt",
+      })}\n`;
+      expect(
+        uncoveredScans({ scanLog, declared: ["data/**"], tracked, root }),
+      ).toEqual([]);
+      expect(
+        uncoveredScans({ scanLog, declared: ["other/**"], tracked, root }),
+      ).toEqual([{ directory: root, pattern: "data/*.txt" }]);
+    });
+  });
+
+  test("tsconfig extends probes for @stll/typescript-config are exempt", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      const trace = [
+        `1 openat(AT_FDCWD, "${path.join(root, "@stll/typescript-config/base.json")}", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+        `1 openat(AT_FDCWD, "${path.join(root, "packages/sha256/@stll/typescript-config/base.json")}", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+      ].join("\n");
+      expect(
+        undeclaredTracedFiles({
+          trace,
+          root,
+          tracked,
+          closure: new Set(),
+          declared: [],
+        }),
+      ).toEqual([]);
+    });
+  });
+
   test("a directory listing through any API is a scan", () => {
     withTrackedFixture(({ root, tracked }) => {
       // A named node:fs import bypasses the preload; the listing still

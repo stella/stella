@@ -77,9 +77,9 @@ const OPENROUTER_DEFAULTS = {
   browse: { provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" },
 } satisfies RoleModelSelections;
 const MISTRAL_DEFAULTS = {
-  chat: { provider: "mistral", modelId: "mistral-medium-latest" },
+  chat: { provider: "mistral", modelId: "mistral-large-4" },
   fast: { provider: "mistral", modelId: "mistral-small-latest" },
-  reasoning: { provider: "mistral", modelId: "mistral-medium-latest" },
+  reasoning: { provider: "mistral", modelId: "mistral-large-4" },
   pdf: null,
   browse: { provider: "mistral", modelId: "mistral-small-latest" },
 } satisfies RoleModelSelections;
@@ -165,8 +165,8 @@ describe("BYOK provider and model configuration", () => {
     });
     expect(modelOptions).toContainEqual({
       provider: "google",
-      modelId: "gemini-3.7-flash",
-      value: "google::gemini-3.7-flash",
+      modelId: "gemini-3.8-flash",
+      value: "google::gemini-3.8-flash",
     });
     expect(modelOptions).toContainEqual({
       provider: "openai",
@@ -193,7 +193,7 @@ describe("BYOK provider and model configuration", () => {
   test("serializes every role as a provider-qualified model selection", () => {
     const roleModels: RoleModelSelections = {
       ...ANTHROPIC_DEFAULTS,
-      fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+      fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     };
 
     expect(
@@ -203,7 +203,7 @@ describe("BYOK provider and model configuration", () => {
       }),
     ).toEqual({
       chat: { provider: "anthropic", modelId: "claude-opus-5-5" },
-      fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+      fast: { provider: "openai", modelId: "gpt-5.4-mini" },
       reasoning: { provider: "anthropic", modelId: "claude-opus-5-5" },
       pdf: { provider: "anthropic", modelId: "claude-opus-5-5" },
       browse: { provider: "anthropic", modelId: "claude-haiku-5-5" },
@@ -307,7 +307,7 @@ describe("BYOK provider and model configuration", () => {
     // would otherwise show.
     expect(ANTHROPIC_DEFAULTS.browse).not.toEqual({
       provider: "openai",
-      modelId: "gpt-5.4-nano",
+      modelId: "gpt-5.4-mini",
     });
     expect(
       roleModelsFromOverrideModels({
@@ -315,16 +315,40 @@ describe("BYOK provider and model configuration", () => {
         defaultModels: ANTHROPIC_DEFAULTS,
         overrideModels: {
           chat: { provider: "anthropic", modelId: "claude-opus-4-5" },
-          fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+          fast: { provider: "openai", modelId: "gpt-5.4-mini" },
         },
       }),
     ).toEqual({
       chat: { provider: "anthropic", modelId: "claude-opus-4-5" },
-      fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+      fast: { provider: "openai", modelId: "gpt-5.4-mini" },
       reasoning: { provider: "anthropic", modelId: "claude-opus-5-5" },
       pdf: { provider: "anthropic", modelId: "claude-opus-5-5" },
-      browse: { provider: "openai", modelId: "gpt-5.4-nano" },
+      browse: { provider: "openai", modelId: "gpt-5.4-mini" },
     });
+  });
+
+  test("shows a retired stored model as its successor", () => {
+    const overrideModels = {
+      chat: { provider: "google", modelId: "gemini-3.7-flash" },
+      fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    } as const;
+    const successors = {
+      chat: { provider: "google", modelId: "gemini-3.8-flash" },
+      fast: { provider: "openai", modelId: "gpt-5.4-mini" },
+    } as const;
+    expect(
+      roleModelsFromOverrideModels({
+        providers: sources("anthropic", "google", "openai"),
+        defaultModels: ANTHROPIC_DEFAULTS,
+        overrideModels,
+      }),
+    ).toMatchObject({ ...successors, browse: successors.fast });
+    expect(
+      roleOverridesFromStoredModels({
+        providers: sources("anthropic", "google", "openai"),
+        overrideModels,
+      }),
+    ).toEqual(successors);
   });
 
   test("keeps a browsing model the admin picked", () => {
@@ -333,7 +357,7 @@ describe("BYOK provider and model configuration", () => {
         providers: sources("anthropic", "openai"),
         defaultModels: ANTHROPIC_DEFAULTS,
         overrideModels: {
-          fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+          fast: { provider: "openai", modelId: "gpt-5.4-mini" },
           browse: { provider: "anthropic", modelId: "claude-opus-5-5" },
         },
       }).browse,
@@ -528,7 +552,7 @@ describe("BYOK provider and model configuration", () => {
       providers: sources("anthropic", "openai"),
       roleModels: {
         ...ANTHROPIC_DEFAULTS,
-        fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+        fast: { provider: "openai", modelId: "gpt-5.4-mini" },
       },
     });
 
@@ -543,7 +567,7 @@ describe("BYOK provider and model configuration", () => {
       provider: "anthropic",
       modelId: "claude-opus-5-5",
     });
-    expect(rows.at(1)?.value).toBe("openai::gpt-5.4-nano");
+    expect(rows.at(1)?.value).toBe("openai::gpt-5.4-mini");
     expect(rows.at(0)?.modelOptions).toContainEqual({
       provider: "openai",
       modelId: "gpt-5.2",

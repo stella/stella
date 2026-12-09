@@ -50,11 +50,26 @@ const cases = [
       "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
   },
   {
-    title: "allows the separate open-in-new-tab icon in the chat matter picker",
+    title:
+      "allows the chat matter picker's pointer-only new-tab link beside its row",
     source:
-      'const view = <Button render={<Link to="/workspaces/$workspaceId" target="_blank" />} />;',
+      'const view = <Link aria-hidden tabIndex={-1} target="_blank" to="/workspaces/$workspaceId" />;',
     lines: [],
     sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
+  },
+  {
+    title: "reports a picker new-tab link that is still a tab stop",
+    source:
+      'const view = <Link aria-hidden target="_blank" to="/workspaces/$workspaceId" />;',
+    lines: [1],
+    sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
+  },
+  {
+    title: "reports the same pointer-only link outside the picker",
+    source:
+      'const view = <Link aria-hidden tabIndex={-1} target="_blank" to="/workspaces/$workspaceId" />;',
+    lines: [1],
+    sourcePath: "apps/web/src/components/matters/matter-row.tsx",
   },
   {
     title: "reports a bare name link in the chat matter picker",

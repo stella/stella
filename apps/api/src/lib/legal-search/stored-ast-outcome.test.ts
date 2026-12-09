@@ -300,6 +300,7 @@ const SK_INPUT = {
   redistributionEligible: true,
   redacted: false,
   listingOnly: false,
+  retired: false,
   provisionKeys: [],
   rankingSignals: {
     citationAuthorityBucket: 0,

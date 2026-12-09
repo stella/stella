@@ -14,7 +14,10 @@ import {
   readCiCheckCommandText,
 } from "./ci-check-pool-registry";
 import depthTests from "./depth-script-tests.json" with { type: "json" };
-import { unlistedTests } from "./run-unlisted-script-tests";
+import {
+  discoverScriptTests,
+  unlistedTests,
+} from "./run-unlisted-script-tests";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const TEST_CALLS = new Set([
@@ -522,6 +525,30 @@ describe("depth-list scope", () => {
   test("contains only files in the script runner's discovery scope", () => {
     expect(
       invalidDepthTestEntries(Object.keys(depthTests), scriptRunnerTestFiles()),
+    ).toEqual([]);
+  });
+
+  // The depth runner runs only unlisted tests: an entry a check or workflow
+  // step already runs by path is never run by it.
+  test("reports an entry a step runs by path", () => {
+    const tests = ["scripts/depth.test.ts", "scripts/by-path.test.ts"];
+    expect(
+      invalidDepthTestEntries(
+        tests,
+        unlistedTests(tests, "run: bun test scripts/by-path.test.ts"),
+      ),
+    ).toEqual(["scripts/by-path.test.ts"]);
+  });
+
+  test("names only tests the depth runner runs", () => {
+    expect(
+      invalidDepthTestEntries(
+        Object.keys(depthTests),
+        unlistedTests(
+          discoverScriptTests(repoRoot),
+          readCiCheckCommandText(repoRoot),
+        ),
+      ),
     ).toEqual([]);
   });
 });

@@ -158,13 +158,11 @@ import {
   runCorpusIndexGenerationFlip,
 } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import {
-  type BoundedHistoryCount,
   corpusIndexBelongsToGeneration,
   type CorpusIndexGenerationRetireRefusedError,
   type CorpusIndexRetireDecision,
   type CorpusIndexRetireEngine,
   type CorpusIndexRetireRefusal,
-  countCorpusIndexGenerationHistoryTx,
   deleteRetiredCorpusIndexGenerationIndexes,
   readCorpusIndexRetireTx,
   recordCorpusIndexRetireCleanupTx,
@@ -172,8 +170,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-generation-retire";
 import {
   lockCorpusIndexGenerationActivationTx,
-  purgeRetiredCorpusIndexGenerationBookkeepingPageTx,
-  purgeRetiredCorpusIndexGenerationPageTx,
   registerCorpusIndexGenerationTx,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -198,6 +194,19 @@ import {
   wakeDeferredAppendStatesBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-deferred-wake";
 import { readQuarantinedCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
+import {
+  type BoundedHistoryCount,
+  CORPUS_INDEX_RETIRED_HISTORY_PAGE_SIZE,
+  countRetiredHistoryTx,
+  formatRetiredBookkeepingKeyset,
+  formatRetiredEntityKeyset,
+  parseRetiredBookkeepingKeyset,
+  parseRetiredEntityKeyset,
+  purgeRetiredBookkeepingPageTx,
+  purgeRetiredEntityPageTx,
+  readRetiredHistoryClearedTx,
+  retiredHistoryCheckpointNames,
+} from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import {
   acceptCorpusIndexRouteProofAge,
   CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
@@ -417,8 +426,8 @@ refused past 15 minutes: run it again to resume), 15 engine, 1 refused.
 
 /** The retire receipt's reason column holds this many characters. */
 const RETIRE_REASON_MAX_LENGTH = 2048;
-/** Entities one retired-history page deletes at most. */
-const RETIRE_PAGE_LIMIT = 1000;
+/** Rows of each kind one retired-history page deletes at most. */
+const RETIRE_PAGE_LIMIT = CORPUS_INDEX_RETIRED_HISTORY_PAGE_SIZE;
 /** How often the cleanup prints its progress, in pages. */
 const RETIRE_PROGRESS_EVERY_PAGES = 100;
 
@@ -2552,7 +2561,7 @@ const retireHistoryLine = async (
         async (rootDb) =>
           await withAggregateTransaction(
             rootDb,
-            async (tx) => await countCorpusIndexGenerationHistoryTx(tx, target),
+            async (tx) => await countRetiredHistoryTx(tx, target),
           ),
       ),
     catch: (cause) => cause,
@@ -2711,45 +2720,59 @@ const purgeRetiredHistory = async (
         await runtime.close();
       }
     };
+    const names = retiredHistoryCheckpointNames(target);
+    // A part recorded cleared is not walked again: its runtime reset its
+    // cursor when it finished, so a walk would start at the range start.
+    const cleared = await withAggregateTransaction(
+      rootDb,
+      async (tx) => await readRetiredHistoryClearedTx(tx, target),
+    );
     // Set by the passes below before any read; a throw skips every read.
     let end: RetirePassEnd = { kind: "paused" };
     try {
-      end = await runPass(
-        {
-          name: `corpus-retire:${target.family}:${target.generation}`,
-          tableName: "corpus_index_projection_states",
-        },
-        async ({ tx, limit, cursor }) => {
-          const page = await purgeRetiredCorpusIndexGenerationPageTx(
-            tx,
-            target,
-            { after: cursor, limit },
+      end = cleared.entities
+        ? { kind: "finished" }
+        : await runPass(
+            {
+              name: names.entities,
+              tableName: "corpus_index_projection_states",
+            },
+            async ({ tx, limit, cursor }) => {
+              const page = await purgeRetiredEntityPageTx(tx, target, {
+                keyset: parseRetiredEntityKeyset(cursor),
+                limit,
+              });
+              return {
+                cursor: formatRetiredEntityKeyset(page.keyset),
+                done: page.cleared,
+                value: page,
+              };
+            },
+            (page) => {
+              if (page.cleared) {
+                return;
+              }
+              deleted.states += page.deletedStates;
+              deleted.intents += page.deletedIntents;
+              progress(page.keyset.intent?.entityId ?? page.keyset.state ?? "");
+            },
           );
-          return { cursor: page.last, done: page.last === null, value: page };
-        },
-        (page) => {
-          if (page.last === null) {
-            return;
-          }
-          deleted.states += page.deletedStates;
-          deleted.intents += page.deletedIntents;
-          progress(page.last);
-        },
-      );
-      if (end.kind === "finished") {
+      if (end.kind === "finished" && !cleared.history) {
         end = await runPass(
           {
-            name: `corpus-retire-bookkeeping:${target.family}:${target.generation}`,
+            name: names.bookkeeping,
             tableName: "corpus_index_projection_revisions",
           },
-          async ({ tx, limit }) => {
-            const page =
-              await purgeRetiredCorpusIndexGenerationBookkeepingPageTx(
-                tx,
-                target,
-                { limit },
-              );
-            return { cursor: null, done: page.cleared, value: page };
+          async ({ tx, limit, cursor }) => {
+            const page = await purgeRetiredBookkeepingPageTx(tx, target, {
+              keyset: parseRetiredBookkeepingKeyset(cursor),
+              limit,
+            });
+            return {
+              cursor: formatRetiredBookkeepingKeyset(page.keyset),
+              done: page.cleared,
+              value: page,
+            };
           },
           (page) => {
             if (page.cleared) {
@@ -2897,7 +2920,7 @@ const runRetire = async (
   write(
     command.deferCleanup
       ? "plan: leave its projection history for a later run of retire (--defer-cleanup)"
-      : `plan: delete its projection history in pages of at most ${String(RETIRE_PAGE_LIMIT)} decisions, under the database-load brake`,
+      : `plan: delete its projection history in pages of at most ${String(RETIRE_PAGE_LIMIT)} rows of each kind, under the database-load brake`,
   );
   if (mode === MODES.dryRun || receipt === null) {
     write(modeLine(MODES.dryRun, ""));

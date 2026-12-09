@@ -17,7 +17,7 @@ Create these services in one Railway project:
   does not.
 - `Postgres`: builds from `docker/postgres/Dockerfile`, with a persistent volume
   mounted at `/var/lib/postgresql` and private networking.
-- `Redis`: Railway Redis or Valkey.
+- `Redis`: Railway Redis or Valkey, with private networking.
 - `gotenberg`: image service using `gotenberg/gotenberg:8`, no public domain.
 - Storage bucket, for example `stella-files`.
 
@@ -247,6 +247,8 @@ publishing. Check these items before the first publish:
 - SMTP/SES variables are absent from the template by default and can be added
   later by operators who want email OTP sign-in or invitations.
 - Gotenberg has no public domain.
+- Postgres and Redis have no TCP proxy; the services reach them over the
+  private network only.
 - The API passes `/ready`; both public domains pass `/health`.
 - The marketplace overview uses `railway/template-readme.md`.
 

@@ -495,7 +495,7 @@ const providerRequestProbes: ProviderRequestProbe[] = [
   {
     provider: "google",
     capture: async (tools) => {
-      const adapter = createGeminiChat("gemini-3.5-flash", "test-key");
+      const adapter = createGeminiChat("gemini-3.8-flash", "test-key");
       let request: unknown;
       Reflect.set(adapter, "client", {
         models: {

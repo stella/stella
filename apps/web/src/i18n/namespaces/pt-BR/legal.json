@@ -880,7 +880,10 @@
       "newLabel": "Novo item",
       "searchPlaceholder": "Pesquisar na biblioteca",
       "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} por {people, plural, one {# pessoa} many {# pessoas} other {# pessoas}} nos últimos 90 dias",
+      "usageAllTime": "{uses, plural, one {# uso} many {# usos} other {# usos}} no total",
+      "usageAllTimeLast": "{uses, plural, one {# uso} many {# usos} other {# usos}} no total, o último em {date}",
       "usageNone": "Sem uso nos últimos 90 dias",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Ver todos ({count})"
     },
     "mcp": {
@@ -1255,6 +1258,7 @@
         "undoShortcut": "Desfazer alteração de destaque ou comentário",
         "visibilityRestored": "Compartilhamento restaurado"
       },
+      "openWithQuote": "{label}: “{quote}”",
       "orphaned": {
         "description": "O texto deste documento foi atualizado desde que foram criados: os trechos marcados não puderam ser encontrados nele novamente ou agora aparecem em mais de um lugar. Eles não são exibidos no texto.",
         "summary": "{count, plural, one {# destaque ou comentário não corresponde mais ao texto} other {# destaques e comentários não correspondem mais ao texto} many {# destaques e comentários não correspondem mais ao texto}}"

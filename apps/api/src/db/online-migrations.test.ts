@@ -2634,10 +2634,12 @@ describe("online migrations", () => {
         expect.objectContaining({
           event: "online_repair_pending",
           repair: repair.name,
+          // The timed-out smallest batch holds durably for the first
+          // backoff, so the next drain waits it out instead of retrying.
           completion: expect.objectContaining({
             type: "pending",
-            holdUntil: null,
-            heldSince: null,
+            holdUntil: 30_000,
+            heldSince: 0,
           }),
         }),
       ]),
@@ -2873,6 +2875,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.playbook_definitions",
   // No grant is left owed the session its refresh tokens name.
   "SELECT 1 FROM public.oauth_consent",
+  // No library item is left with uses its all-time count has not taken.
+  "SELECT 1 FROM public.library_usage_items",
 ] as const;
 
 const createHarness = ({

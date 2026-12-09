@@ -32,6 +32,10 @@ export const _flagged = ({ id, label }: { id: string; label: string }) => (
     <Box role="alertdialog" />
     {/* oxlint-disable-next-line no-native-ui/no-native-button */}
     <button type="button">{label}</button>
+    {/* oxlint-disable-next-line no-native-ui/no-native-button */}
+    <Box role="link" tabIndex={0}>
+      {label}
+    </Box>
     {/* oxlint-disable-next-line no-native-ui/no-native-checkbox */}
     <Input aria-label={label} type="checkbox" />
     {/* oxlint-disable-next-line no-native-ui/no-native-color-picker */}

@@ -365,7 +365,7 @@ test("a team skill is authored, used in chat, read by members, and removed", asy
 
     // 5. The owner removes the team skill from the catalogue, confirming first.
     await page.goto("/knowledge/tools?kind=skill", { waitUntil: "commit" });
-    const teamSkillRow = page.getByRole("button", {
+    const teamSkillRow = page.getByRole("group", {
       name: new RegExp(escapeRegExp(teamSkillName), "u"),
     });
     await expect(teamSkillRow).toBeVisible({

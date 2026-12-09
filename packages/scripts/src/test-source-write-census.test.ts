@@ -1,29 +1,37 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { runSourceWriteCensus } from "./test-source-write-census";
+import {
+  reportedCensusWork,
+  runSourceWriteCensus,
+} from "./test-source-write-census";
 
-test("a census deadline reports its budget instead of an interrupted ledger diagnostic", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "stella-census-deadline-"));
+test("a census reports the work it did on its last output line", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "stella-census-work-"));
   const entrypoint = path.join(root, "census.ts");
-  const ready = path.join(root, "ready");
+  const work = { files: 2, bytes: 40 };
   try {
     writeFileSync(
       entrypoint,
-      [
-        'import { writeFileSync } from "node:fs";',
-        `writeFileSync(${JSON.stringify(ready)}, "started");`,
-        'process.stderr.write("Source-write ledger merge base unavailable: ");',
-        "Bun.sleepSync(10_000);",
-      ].join("\n"),
+      `process.stdout.write("note\\n" + ${JSON.stringify(JSON.stringify(work))} + "\\n");`,
     );
-    const issues = runSourceWriteCensus({ entrypoint, budgetMs: 1000 });
-    expect(readFileSync(ready, "utf-8")).toBe("started");
-    expect(issues).toEqual(["Source-write census exceeded budget 1s"]);
+    expect(runSourceWriteCensus({ entrypoint })).toEqual({ issues: [], work });
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a work line that is not a complete count of integers reports no work", () => {
+  for (const line of [
+    "",
+    "not json",
+    '{"files":1}',
+    '{"files":1,"bytes":1.5}',
+    '{"files":"1","bytes":2}',
+  ]) {
+    expect(reportedCensusWork(`${line}\n`)).toBeUndefined();
   }
 });
 
@@ -37,7 +45,7 @@ test("a failed census preserves ledger failures and cannot become a pass", () =>
       entrypoint,
       `process.stderr.write(${JSON.stringify(diagnostic)});\nprocess.exitCode = 1;`,
     );
-    expect(runSourceWriteCensus({ entrypoint, budgetMs: 1000 })).toEqual([
+    expect(runSourceWriteCensus({ entrypoint }).issues).toEqual([
       `Source-write census failed: ${diagnostic}`,
     ]);
   } finally {

@@ -250,6 +250,7 @@ beforeAll(async () => {
         redistributionEligible: true,
         redacted: false,
         listingOnly: false,
+        retired: false,
         provisionKeys: [],
         rankingSignals: signals.get(id) ?? panic("No signals for a fixture"),
         vacatedFrom: null,

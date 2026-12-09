@@ -1,0 +1,3 @@
+{
+  "add-column": "library_usage_items and library_usage_events gain columns with a constant default or none, a catalog-only change that rewrites no row; each attempt is bounded by the migration runner's lock timeout (at most 2s on its retry ladder)."
+}

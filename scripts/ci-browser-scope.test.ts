@@ -89,7 +89,10 @@ test("analytics imports stay independent of generated web route projections", ()
   const tree = new Map(files.map((file) => [`/app/${file}`, file]));
   const routeTree = GENERATORS.find(({ id }) => id === "route-tree");
   expect(routeTree).toBeDefined();
-  for (const output of routeTree?.outputs ?? []) {
+  for (const output of [
+    ...(routeTree?.outputs ?? []),
+    ...generatedOutputs("i18n-messages-web"),
+  ]) {
     tree.set(`/app/${output}`, output);
   }
   const seen = new Set<string>();
@@ -124,13 +127,17 @@ test("browser scope skips unrelated API implementation and preserves every serve
   // Vite starts after this producer restores every declared route projection.
   const routeTree = GENERATORS.find(({ id }) => id === "route-tree");
   expect(routeTree).toBeDefined();
-  for (const output of generatedOutputs("route-tree")) {
+  for (const output of [
+    ...generatedOutputs("route-tree"),
+    ...generatedOutputs("i18n-messages-web"),
+  ]) {
     tree.set(`/app/${output}`, output);
   }
   const entries = files.filter(
     (file) =>
       /\.[cm]?[jt]sx?$/u.test(file) &&
-      (frontendRoots.some((root) => file.startsWith(root)) ||
+      ((frontendRoots.some((root) => file.startsWith(root)) &&
+        !/\.test\.[cm]?[jt]sx?$/u.test(file)) ||
         configFiles.includes(file) ||
         file.startsWith("apps/desktop/tests/browser/") ||
         file.startsWith("apps/web/e2e/ui-playground/") ||

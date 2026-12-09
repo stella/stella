@@ -53,6 +53,7 @@ import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decisi
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
+import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
@@ -894,6 +895,9 @@ const findExistingDecisionTx = async (
  * Take the transaction-scoped locks on a record's publisher identities: every
  * writer that decides what those identities name (a decision of their own,
  * or a held decision they enrich) holds them while it decides.
+ *
+ * The two-integer addresses are still taken first, one per statement in the
+ * callers' sorted order, until no running release locks only those.
  */
 export const lockSourceIdentitiesTx = async (
   tx: Transaction,
@@ -908,6 +912,11 @@ export const lockSourceIdentitiesTx = async (
       sql`SELECT pg_advisory_xact_lock(hashtext('case_law_source_identity'), hashtext(${`${sourceId}:${identity}`}))`,
     );
   }
+  await lockCaseLawKeys({
+    tx,
+    namespace: "sourceIdentity",
+    keys: sortedIdentities.map((identity) => `${sourceId}:${identity}`),
+  });
 };
 
 /**

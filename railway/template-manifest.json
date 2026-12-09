@@ -16,7 +16,6 @@
   "services": {
     "Postgres": {
       "variables": {
-        "DATABASE_PUBLIC_URL": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_TCP_PROXY_DOMAIN}}:${{RAILWAY_TCP_PROXY_PORT}}/${{PGDATABASE}}",
         "DATABASE_URL": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}",
         "PGDATA": "/var/lib/postgresql/18/docker",
         "PGDATABASE": "${{POSTGRES_DB}}",
@@ -44,9 +43,9 @@
         "REDISPORT": "6379",
         "REDISUSER": "default",
         "REDIS_PASSWORD": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\")}}",
-        "REDIS_PUBLIC_URL": "redis://default:${{REDIS_PASSWORD}}@${{RAILWAY_TCP_PROXY_DOMAIN}}:${{RAILWAY_TCP_PROXY_PORT}}",
         "REDIS_URL": "redis://${{REDISUSER}}:${{REDIS_PASSWORD}}@${{REDISHOST}}:${{REDISPORT}}"
-      }
+      },
+      "publicNetworking": false
     },
     "api": {
       "configFile": "/railway/api.railway.json",

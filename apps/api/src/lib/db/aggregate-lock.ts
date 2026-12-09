@@ -231,6 +231,33 @@ export const pendingRowRepairPickSql = ({
      LIMIT $1
        FOR UPDATE SKIP LOCKED`;
 
+/**
+ * The decision retirement repair's pick: up to `$1` aliased decisions that
+ * carry no mark, in the alias table's key order after the id bound as `$2`,
+ * each with its alias's registration time, locked through the batch's update.
+ * The alias is held too, after its decision as the redaction fence takes
+ * them, so a removal waits for the batch and its unretire trigger then sees
+ * the mark.
+ * With `skipLocked`, a row a writer holds is passed over and the repair
+ * comes back for it; without it, the pick waits for that row.
+ */
+export const aliasedDecisionRetirementPickSql = ({
+  after,
+  skipLocked,
+}: {
+  after: boolean;
+  skipLocked: boolean;
+}): string =>
+  `SELECT decision.id, alias.created_at
+      FROM public.case_law_decisions AS decision
+      JOIN public.case_law_decision_aliases AS alias
+        ON alias.retired_decision_id = decision.id
+     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
+     ORDER BY alias.retired_decision_id
+     LIMIT $1
+       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
+       FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
+
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
   connection: Pick<OnlineMigrationConnection, "query">,
@@ -3274,6 +3301,28 @@ export const lockCaseLawReplayDailyBudget = async (
  * refusals in a window then cannot both find no recent entry and both log.
  * Other members and surfaces keep their own windows and never wait.
  */
+/**
+ * Account erasure takes the usage row of every library item the person used,
+ * in key order, before it counts and erases their uses in a later statement:
+ * the recount claims rows with SKIP LOCKED, so it counts none of the uses
+ * being erased, and a use recorded meanwhile waits.
+ */
+export const lockLibraryUsageItemsUsedBy = async (
+  tx: ExecuteTransaction,
+  userId: SafeId<"user">,
+): Promise<void> => {
+  await tx.execute(sql`
+    SELECT 1 FROM public.library_usage_items AS item
+    WHERE EXISTS (
+      SELECT 1 FROM public.library_usage_events AS used
+      WHERE used.user_id = ${userId}
+        AND used.organization_id = item.organization_id
+        AND used.item_kind = item.item_kind
+        AND used.item_id = item.item_id)
+    ORDER BY item.organization_id, item.item_kind, item.item_id
+    FOR UPDATE`);
+};
+
 export const lockTwoFactorRefusalAudit = async (
   tx: ExecuteTransaction,
   {
@@ -4670,10 +4719,119 @@ export const lockCaseLawReplaySource = async ({
 };
 
 /**
+ * The case-law advisory lock schemes. A scheme's number fills the top byte of
+ * its int8 keys and the key text's `hashtextextended` the low 56 bits, so keys
+ * of two schemes never meet. Numbers stay below 128 so keys stay positive.
+ * Two-integer advisory locks are a separate key space in Postgres.
+ */
+export const CASE_LAW_LOCK_NAMESPACE = {
+  /** A publisher identity (document id or alias) of one source. */
+  sourceIdentity: 1,
+  /** A fallback publication identity of one source. */
+  fallbackIdentity: 2,
+  /** The supplements of one docket of one source. */
+  decisionSupplement: 3,
+  /** The citation authority sweep: one key. */
+  citationAuthority: 4,
+  /** The deferred document fetch of one decision. */
+  documentFetch: 5,
+} as const;
+
+type CaseLawLockNamespace = keyof typeof CASE_LAW_LOCK_NAMESPACE;
+
+const CASE_LAW_LOCK_HASH_MASK = (2n ** 56n - 1n).toString();
+
+const caseLawLockKey = (namespace: CaseLawLockNamespace, key: SQL) =>
+  sql`((${CASE_LAW_LOCK_NAMESPACE[namespace]}::bigint << 56) | (hashtextextended(${key}, 0) & ${CASE_LAW_LOCK_HASH_MASK}::bigint))`;
+
+// One transaction-scoped lock orders graph snapshots and every decision,
+// identifier and citation mutation that can change their resolution.
+const CITATION_GRAPH_GATE = sql`hashtext('case_law'), hashtext('citation_resolution_walk')`;
+
+/**
+ * Admit a transaction to the citation graph: exclusive waits for every other
+ * holder, shared only for exclusive ones.
+ */
+export const lockCitationGraphGate = async ({
+  tx,
+  mode,
+}: {
+  tx: ExecuteTransaction;
+  mode: "shared" | "exclusive";
+}): Promise<void> => {
+  await tx.execute(
+    mode === "shared"
+      ? sql`SELECT pg_advisory_xact_lock_shared(${CITATION_GRAPH_GATE})`
+      : sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_GATE})`,
+  );
+};
+
+/** Admit a transaction to the citation graph exclusive, or decline at once. */
+export const tryLockCitationGraphGate = async (
+  tx: ExecuteTransaction,
+): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${CITATION_GRAPH_GATE}) AS locked`,
+    ),
+  ).at(0);
+  return isRecord(row) && row["locked"] === true;
+};
+
+/**
+ * Take every key of one scheme in one statement: each distinct encoded key
+ * once, in encoded order. Every holder of overlapping sets waits in that one
+ * order, so two key texts that share an encoding cannot deadlock.
+ */
+export const lockCaseLawKeys = async ({
+  tx,
+  namespace,
+  keys,
+}: {
+  tx: ExecuteTransaction;
+  namespace: CaseLawLockNamespace;
+  keys: readonly string[];
+}): Promise<void> => {
+  if (keys.length === 0) {
+    return;
+  }
+  // The volatile lock call runs after the sort: Postgres evaluates volatile
+  // output expressions above ORDER BY.
+  await tx.execute(sql`
+    WITH encoded AS MATERIALIZED (
+      SELECT DISTINCT ${caseLawLockKey(namespace, sql`keys.key`)} AS lock_key
+      FROM unnest(ARRAY[${sql.join(
+        keys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS keys(key)
+    )
+    SELECT pg_advisory_xact_lock(encoded.lock_key)
+    FROM encoded
+    ORDER BY encoded.lock_key
+  `);
+};
+
+/** Take one key of a scheme without waiting: false when another holds it. */
+export const tryLockCaseLawKey = async ({
+  tx,
+  namespace,
+  key,
+}: {
+  tx: ExecuteTransaction;
+  namespace: CaseLawLockNamespace;
+  key: string;
+}): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${caseLawLockKey(namespace, sql`${key}`)}) AS locked`,
+    ),
+  ).at(0);
+  return isRecord(row) && row["locked"] === true;
+};
+
+/**
  * Serialize fallback publication enrichment through the decision row write,
- * including absent rows: several identities of one source in one statement,
- * in the order given. Callers pass them sorted, so overlapping sets never
- * wait on each other in inverse order.
+ * including absent rows: several identities of one source in one statement.
  */
 export const lockCaseLawFallbackIdentities = async ({
   tx,
@@ -4684,15 +4842,11 @@ export const lockCaseLawFallbackIdentities = async ({
   sourceId: SafeId<"caseLawSource">;
   identityKeys: readonly string[];
 }): Promise<void> => {
-  if (identityKeys.length === 0) {
-    return;
-  }
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext('case_law_fallback_identity'), hashtext(keys.key)) FROM unnest(ARRAY[${sql.join(
-      identityKeys.map((identityKey) => sql`${`${sourceId}:${identityKey}`}`),
-      sql`, `,
-    )}]::text[]) WITH ORDINALITY AS keys(key, position) ORDER BY keys.position`,
-  );
+  await lockCaseLawKeys({
+    tx,
+    namespace: "fallbackIdentity",
+    keys: identityKeys.map((identityKey) => `${sourceId}:${identityKey}`),
+  });
 };
 
 type LockBillingCodeOptions = {
@@ -5077,6 +5231,7 @@ const caseLawProjectionCanonicalColumns = (
   documentType: decisions.decisionType,
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
+  retiredAt: decisions.retiredAt,
   caseNumber: decisions.caseNumber,
   caseNumberType: decisions.caseNumberType,
   court: decisions.court,
@@ -6380,6 +6535,7 @@ export const lockCorpusProjectionSubjectStates = async (
       desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
       workStatus: corpusIndexProjectionStates.workStatus,
       lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
     })
     .from(corpusIndexProjectionStates)
     .where(
@@ -6399,7 +6555,10 @@ export const lockCorpusProjectionRepairStates = async (
   { family, entityIds, generations }: CorpusProjectionRepairStatesOptions,
 ) =>
   await tx
-    .select()
+    .select({
+      ...getColumns(corpusIndexProjectionStates),
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
+    })
     .from(corpusIndexProjectionStates)
     .where(
       and(

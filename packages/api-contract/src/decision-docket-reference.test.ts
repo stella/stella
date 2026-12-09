@@ -561,6 +561,9 @@ const idsOf = (resolution: ReturnType<typeof resolve>): string[] => {
       return [resolution.decision.id];
     case "ambiguous":
       return resolution.candidates.map(({ id }) => id).toSorted();
+    // These hits carry no kind, so none is held as another kind.
+    case "other_kind_held":
+      return expect.unreachable("no hit here carries a kind");
     default: {
       resolution satisfies never;
       return panic("Unhandled resolution");

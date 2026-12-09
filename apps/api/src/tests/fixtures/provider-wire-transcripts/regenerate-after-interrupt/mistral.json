@@ -2,7 +2,7 @@
   "format": 1,
   "scenario": "regenerate-after-interrupt",
   "provider": "mistral",
-  "model": "mistral-medium-latest",
+  "model": "mistral-large-4",
   "entries": [
     {
       "type": "expect_outbound",
@@ -13,7 +13,7 @@
           "content-type": "application/json"
         },
         "body": {
-          "model": "mistral-medium-latest",
+          "model": "mistral-large-4",
           "temperature": 0,
           "tools": [
             "show_app",
@@ -103,7 +103,7 @@
           "content-type": "application/json"
         },
         "body": {
-          "model": "mistral-medium-latest",
+          "model": "mistral-large-4",
           "temperature": 0,
           "tools": [
             "show_app",

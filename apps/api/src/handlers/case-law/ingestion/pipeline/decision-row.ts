@@ -48,6 +48,7 @@ import {
   type UnreadDetailFence,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  admitDecisionRowWrite,
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
@@ -61,7 +62,6 @@ import {
   selectComposableSupplements,
 } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
@@ -416,7 +416,7 @@ const writeDecisionRow = async (
   write: DecisionRowWrite,
   slugLadder?: DecisionSlugLadder,
 ): Promise<DecisionRowWriteStatus> =>
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await admitDecisionRowWrite(scopedDb, write, async (tx, heldDecision) => {
     const {
       sourceId,
       decisionId,
@@ -432,11 +432,11 @@ const writeDecisionRow = async (
       return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
     }
     const { existing } = fallbackWinner;
-    if (existing === undefined && write.heldDecisionCheck !== undefined) {
-      // The graph admission precedes every canonical row insert. Recheck
-      // after admission so concurrent publisher posts cannot both create a row.
-      const candidate = await matchHostDecisionsTx(tx, {
-        ...write.heldDecisionCheck,
+    if (existing === undefined && heldDecision !== null) {
+      // The exclusive admission precedes every canonical row insert. Recheck
+      // under it so no host insert or other publisher post lands beside it.
+      const candidate = await matchHostDecisionsTx(heldDecision.tx, {
+        ...heldDecision.check,
         sourceId,
       });
       if (candidate.type !== "none") {
@@ -619,7 +619,7 @@ const writeDecisionRow = async (
     await tx
       .insert(caseLawDecisionIdentifiers)
       .values(insertedIdentifierRows(insertedId, write.plan.identifierRows));
-    await persistOwnCollectionPartTx(tx, write, scopedDb);
+    await persistOwnCollectionPartTx(heldDecision, write, scopedDb);
     await clearOwnedUnreadDetail(tx, unread);
     return await finishInsertedRowTx(tx, write, insertedId, projectionLock);
   });

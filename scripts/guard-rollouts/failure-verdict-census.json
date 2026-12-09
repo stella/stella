@@ -1,7 +1,6 @@
 {
   "id": "failure-verdict-census",
-  "type": "changed-lines",
-  "expiresAt": "2026-11-16T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--cwd=apps/api",

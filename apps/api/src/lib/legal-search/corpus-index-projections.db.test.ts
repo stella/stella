@@ -650,14 +650,22 @@ test("the ingestion role purges retired history only through the bounded functio
   ).toContain("permission denied");
 
   const purged = await db.transaction(async (tx) => {
+    const keys = await tx.execute<{ entities: string; intents: string }>(sql`
+      SELECT
+        (SELECT array_agg(entity_id)::text FROM corpus_index_projection_states
+          WHERE family = 'case_law' AND generation = 'case_law_v8') AS entities,
+        (SELECT array_agg(id)::text FROM corpus_index_projection_intents
+          WHERE family = 'case_law' AND generation = 'case_law_v8') AS intents
+    `);
+    const [{ entities, intents } = panic("no purge keys")] = keys.rows;
     await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
     const result = await tx.execute<{
       deleted_state_count: number;
       deleted_intent_count: number;
     }>(sql`
       SELECT deleted_state_count, deleted_intent_count
-      FROM purge_retired_corpus_index_generation_page(
-        'case_law', 'case_law_v8', NULL, 100
+      FROM purge_retired_corpus_index_generation_entities(
+        'case_law', 'case_law_v8', ${entities}::uuid[], ${intents}::uuid[]
       )
     `);
     await tx.execute(sql`
