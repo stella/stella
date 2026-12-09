@@ -1107,6 +1107,22 @@ test.each([
     "sql`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', ${value}) WHERE id = ${id} AND source_hash IS NOT DISTINCT FROM ${hash}`",
   ],
   [
+    "a CASE branch that rewrites the column it names",
+    "sql`CASE WHEN ${cond} THEN ${caseLawDecisions.metadata} - 'k'::text ELSE ${other} END`",
+  ],
+  [
+    "a rewrite whose WHERE compares another column after naming it",
+    "sql`UPDATE case_law_decisions SET metadata = metadata - 'k'::text WHERE id = ${id} AND source_hash IS NOT DISTINCT FROM ${hash}`",
+  ],
+  [
+    "a plain-string jsonb parameter",
+    'db.execute("UPDATE case_law_decisions SET metadata = metadata || $1::text::jsonb WHERE id = $2")',
+  ],
+  [
+    "an assignment after a subquery in SET",
+    "sql`UPDATE case_law_decisions d SET court = (SELECT c.name FROM courts c WHERE c.id = d.court_id), metadata = jsonb_set(d.metadata, '{k}', ${value}) WHERE d.id = ${id}`",
+  ],
+  [
     "a plain-string UPDATE",
     "db.execute(`UPDATE case_law_decisions SET metadata = jsonb_set(metadata, '{k}', '1') WHERE id = $1`)",
   ],
@@ -1159,6 +1175,16 @@ test("a json self-rewrite takes a changes reason", () => {
   const result = analyzeSqlPerf(source, "apps/api/src/handlers/example.ts");
   expect(result.hits).toEqual([]);
   expect(result.commentErrors).toEqual([]);
+});
+
+// A polynomial backtrack on this input runs past the default test timeout.
+test("a long blanked literal after a concatenation is read in linear time", () => {
+  const literal = "x".repeat(20_000);
+  expect(
+    kinds(
+      `sql\`UPDATE case_law_decisions SET case_number = case_number || '${literal}' WHERE id = \${id}\``,
+    ),
+  ).not.toContain("json-self-rewrite");
 });
 
 test("a changes reason bounds no scan, and a scan reason answers no self-rewrite", () => {

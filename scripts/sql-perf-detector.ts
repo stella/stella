@@ -1560,12 +1560,37 @@ const JSON_SET_OF = String.raw`\bjsonb_(?:set|set_lax|insert)\s*\(\s*(?:coalesce
 // call (`jsonb_build_object(`, `to_jsonb(`) or a `::jsonb` cast of a literal
 // or placeholder. String literals are blanked before matching, so a literal
 // is only spaces before its cast, and a removed key's literal only spaces
-// before its `::text` cast.
-const JSONB_OPERAND = String.raw`\(?\s*(?:(?:to_)?jsonb(?:_[a-z_]+)?\s*\(|(?:__SQL_EXPR_\d+__)?\s*::\s*jsonb\b)`;
-const JSON_EDIT_OF = String.raw`\s*(?:#-|\|\|\s*${JSONB_OPERAND}|-\s*(?:__SQL_EXPR_\d+__)?\s*::\s*text\b)`;
+// before its `::text` cast. No two unbounded whitespace runs may meet: a long
+// blanked literal would make the match backtrack polynomially.
+const PLACEHOLDER = String.raw`(?:__SQL_EXPR_\d+__|\$\d+)`;
+const JSONB_OPERAND = String.raw`(?:\(\s*)?(?:(?:to_)?jsonb(?:_[a-z_]+)?\s*\(|(?:${PLACEHOLDER}\s*)?(?:::\s*text\s*)?::\s*jsonb\b)`;
+const JSON_EDIT_OF = String.raw`\s*(?:#-|\|\|\s*${JSONB_OPERAND}|-\s*(?:${PLACEHOLDER}\s*)?::\s*text\b)`;
 const UPDATE_TARGET =
   /\bUPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:__SQL_EXPR_(\d+)__|"([a-z_]\w*)"|([a-z_]\w*))([\s\S]*?)(?=\bUPDATE\b|$)/giu;
-const SET_CLAUSE = /\bSET\b([\s\S]*?)(?:\bWHERE\b|\bRETURNING\b|\bFROM\b|$)/iu;
+const SET_END = /\b(?:WHERE|RETURNING|FROM)\b/iuy;
+
+/** The SET clause of one UPDATE: up to its own WHERE, RETURNING or FROM. */
+const setClause = (statement: string): string | undefined => {
+  const start = /\bSET\b/iu.exec(statement);
+  if (start === null) {
+    return undefined;
+  }
+  let depth = 0;
+  for (let index = start.index + 3; index < statement.length; index += 1) {
+    const character = statement[index];
+    if (character === "(") {
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+    } else if (depth === 0) {
+      SET_END.lastIndex = index;
+      if (SET_END.test(statement)) {
+        return statement.slice(start.index + 3, index);
+      }
+    }
+  }
+  return statement.slice(start.index + 3);
+};
 const escapeRegExp = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
 
@@ -1622,7 +1647,7 @@ const jsonSelfRewriteOffsets = (
       update[2] ??
       update[3] ??
       interpolatedTable(expressions[Number(update[1] ?? Number.NaN)]);
-    const set = SET_CLAUSE.exec(update[4] ?? "")?.[1];
+    const set = setClause(update[4] ?? "");
     if (
       table === undefined ||
       !HIGH_VOLUME.has(table.toLowerCase()) ||
@@ -1644,11 +1669,13 @@ const jsonSelfRewriteOffsets = (
     const end = String.raw`(?![\w"])`;
     const guarded = [
       new RegExp(
-        String.raw`\b(?:THEN\s+${column}${end}|ELSE\s+${column}${end}\s*END\b)`,
+        String.raw`\b(?:THEN|ELSE)\s+${column}${end}\s*(?:WHEN|ELSE|END)\b`,
         "iu",
       ),
+      // The column itself, or one key of it, compared: `col IS DISTINCT
+      // FROM`, `col -> 'k' IS NOT DISTINCT FROM`, with an optional cast.
       new RegExp(
-        String.raw`(?<![\w."])${column}${end}[^,;]{0,160}?\bIS\s+(?:NOT\s+)?DISTINCT\s+FROM\b`,
+        String.raw`(?<![\w."])${column}${end}(?:\s*->>?(?:\s*${PLACEHOLDER})?)?(?:\s*::\s*\w+)?\s*IS\s+(?:NOT\s+)?DISTINCT\s+FROM\b`,
         "iu",
       ),
     ].some((pattern) => pattern.test(sql));
