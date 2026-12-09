@@ -27,6 +27,10 @@ import {
 import { panic, Result } from "better-result";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
+import {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} from "@stll/api-contract/ai-client-access";
 import { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "@stll/api-contract/billing-money";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
@@ -63,6 +67,7 @@ import {
 import {
   bindOwnerSyntheticSessionAuthorityReader,
   bindOwnerSyntheticSessionAuthorizer,
+  endOrgMemberAiClientsAfterRoleChange,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
   recordSecurityEmailDispatch,
@@ -96,6 +101,7 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createAuditRecorder,
+  recordAuditGroups,
 } from "@/api/lib/audit-log";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -123,7 +129,11 @@ import {
 import { addressProof } from "@/api/lib/auth/address-proof";
 import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
-import { getDeploymentVerifiedOAuthOrigins } from "@/api/lib/auth/ai-client-connection";
+import {
+  getAiClientPolicyExemptClientIds,
+  getDeploymentVerifiedOAuthOrigins,
+  oauthClientAiClientLookup,
+} from "@/api/lib/auth/ai-client-connection";
 import {
   admitApiAccessTokenRoute,
   authenticateApiAccessToken,
@@ -223,6 +233,10 @@ import {
 } from "@/api/lib/auth/organization-grant-guard";
 import { requireOrganizationLogo } from "@/api/lib/auth/organization-logo-hooks";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
+import {
+  recordAiClientRefusal,
+  recordTwoFactorRefusal,
+} from "@/api/lib/auth/organization-refusal-audit";
 import {
   beforeOrganizationSlugCreation,
   beforeOrganizationSlugUpdate,
@@ -330,7 +344,6 @@ import {
   ssoSessionProvenance,
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
@@ -367,11 +380,13 @@ import {
 import {
   aiClientAccessColumn,
   aiClientAccessOf,
+  aiClientRefuses,
 } from "@/api/lib/db/ai-client-access";
 import {
   resolveWorkspaceMemberAccess,
   resolveWorkspaceMemberAuthority,
 } from "@/api/lib/db/member-authority";
+import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   liveSessionAdapterWhere,
@@ -390,7 +405,6 @@ import {
   twoFactorRefuses,
 } from "@/api/lib/db/two-factor-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
-import type { TwoFactorRefusal } from "@/api/lib/db/two-factor-policy";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
@@ -2368,6 +2382,22 @@ export const createAuth = (
         user: updatedUser,
         organization: org,
       }) {
+        // A role that leaves the member refused by the organization's AI
+        // assistant policy (an admin demoted to a member nobody allowed)
+        // ends their assistants' connections, as disallowing them would.
+        const roleChangeEndpoint = tryGetCurrentAuthEndpointContext();
+        await endOrgMemberAiClientsAfterRoleChange({
+          organizationId: brandPersistedOrganizationId(org.id),
+          memberId: updatedMember.id,
+          previousRole,
+          exemptClientIds: getAiClientPolicyExemptClientIds(),
+          recordAuditEvent: roleChangeAuditRecorder({
+            organizationId: brandPersistedOrganizationId(org.id),
+            actorUserId: roleChangeEndpoint?.context.session?.user.id,
+            changedUserId: brandPersistedUserId(updatedMember.userId),
+            request: roleChangeEndpoint?.request,
+          }),
+        });
         const event = organizationRoleElevationAlertEvent({
           organizationName: org.name,
           previousRole,
@@ -3682,6 +3712,7 @@ const getSessionAndMemberAuthorization = async ({
             professionalUse: authorization.professionalUse,
             ssoAccess: authorization.ssoAccess,
             twoFactorAccess: authorization.twoFactorAccess,
+            aiClientAccess: authorization.aiClientAccess,
           };
         })
       : Result.ok(null);
@@ -3754,13 +3785,76 @@ export const TWO_FACTOR_SETUP_REJECTION_BODY = {
   message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
 } as const;
 
+/**
+ * Records what a member's role change ended: by the administrator who made
+ * it, from their request; a change no signed-in request made (provisioning)
+ * is the server's, with the changed member accountable.
+ */
+const roleChangeAuditRecorder = ({
+  organizationId,
+  actorUserId,
+  changedUserId,
+  request,
+}: {
+  organizationId: SafeId<"organization">;
+  actorUserId: string | undefined;
+  changedUserId: SafeId<"user">;
+  request: Request | undefined;
+}): AuditRecorder => {
+  if (actorUserId !== undefined && request !== undefined) {
+    return createAuditRecorder({
+      organizationId,
+      workspaceId: null,
+      userId: brandPersistedUserId(actorUserId),
+      request,
+      server: null,
+    });
+  }
+  // A session's change made without an HTTP request (a server-side call)
+  // still names the administrator; only a change with no session at all is
+  // the service's.
+  const actor =
+    actorUserId === undefined ? null : brandPersistedUserId(actorUserId);
+  return async (tx, events) => {
+    await recordAuditGroups({
+      tx,
+      groups: [
+        {
+          bindings: {
+            organizationId,
+            workspaceId: null,
+            userId: actor ?? changedUserId,
+            execution: {
+              performer:
+                actor === null
+                  ? {
+                      type: "service",
+                      id: "organization_role_change",
+                      name: null,
+                    }
+                  : { type: "user", id: actor },
+              trigger: { type: "direct" },
+            },
+          },
+          events: Array.isArray(events) ? events : [events],
+        },
+      ],
+    });
+  };
+};
+
+export const AI_CLIENT_ACCESS_REJECTION_BODY = {
+  code: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} as const;
+
 const refusedCredentialOf = ({
   execution,
   grantedScopes,
 }: {
   execution: AuditExecutionContext | undefined;
   grantedScopes: readonly string[] | undefined;
-}): TwoFactorRefusal["credential"] => {
+}): OrganizationRefusal["credential"] => {
   if (execution !== undefined) {
     return "server";
   }
@@ -3778,7 +3872,8 @@ type ValidateAuthRefusal =
       body?:
         | typeof PROFESSIONAL_USE_REJECTION_BODY
         | typeof SSO_SIGN_IN_REJECTION_BODY
-        | typeof TWO_FACTOR_SETUP_REJECTION_BODY;
+        | typeof TWO_FACTOR_SETUP_REJECTION_BODY
+        | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
   | { statusCode: 500; cause: unknown };
 
@@ -4505,6 +4600,7 @@ export type ResolvedIdentity = {
     | "professionalUse"
     | "ssoAccess"
     | "twoFactorAccess"
+    | "aiClientAccess"
   >;
 };
 
@@ -4629,6 +4725,8 @@ const resolveAccessTokenIdentity = async ({
         organizationId,
         workspaceId: initialWorkspaceId ?? undefined,
         appGrant,
+        // Answered by resolveValidateAuth, with its body.
+        aiClient: oauthClientAiClientLookup(tokenSession.clientId),
       }),
   );
   if (Result.isError(authorizationResult)) {
@@ -4691,8 +4789,12 @@ const resolveAccessTokenIdentity = async ({
             organizationId,
             workspaceId: undefined,
             appGrant,
+            aiClient: oauthClientAiClientLookup(tokenSession.clientId),
           });
-          return current?.memberId === tokenSession.memberId;
+          return (
+            current?.memberId === tokenSession.memberId &&
+            !aiClientRefuses(current.aiClientAccess)
+          );
         },
       },
       organizationId,
@@ -4787,6 +4889,22 @@ export const resolveValidateAuth = async ({
     return rejectValidateAuth({
       statusCode: 403,
       body: TWO_FACTOR_SETUP_REJECTION_BODY,
+    });
+  }
+  // An app's token, when the app is an AI assistant the organization does
+  // not allow this member to connect; a browser session is never one.
+  if (aiClientRefuses(authorization.aiClientAccess)) {
+    await recordAiClientRefusal({
+      organizationId: activeOrganizationId,
+      userId,
+      surface: "route",
+      credential: refusedCredentialOf({ execution, grantedScopes }),
+      request,
+      server,
+    });
+    return rejectValidateAuth({
+      statusCode: 403,
+      body: AI_CLIENT_ACCESS_REJECTION_BODY,
     });
   }
   const { role } = authorization;

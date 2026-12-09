@@ -15,7 +15,10 @@ import {
   readLiveSessionTwoFactorAccess,
 } from "@/api/db/root";
 import { isAiClientOAuthClient } from "@/api/lib/auth/ai-client-connection";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
+import {
+  recordAiClientRefusal,
+  recordTwoFactorRefusal,
+} from "@/api/lib/auth/organization-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
@@ -42,6 +45,32 @@ import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 export const TWO_FACTOR_SETUP_REQUIRED_MESSAGE =
   "This organization requires two-factor authentication. Set up an authenticator app under Settings, Account, Security in stella, then try again.";
 
+/**
+ * Why a token request was refused for the organization, carried beside the
+ * OAuth error (`invalid_grant`) so a caller of the token endpoint in this
+ * process (the agent token exchange) can name the refusal and its next
+ * step instead of a generic failure.
+ */
+export const ORGANIZATION_GRANT_REFUSALS = {
+  [TWO_FACTOR_SETUP_REQUIRED_CODE]: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+  [AI_CLIENT_ACCESS_NOT_ALLOWED_CODE]: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} as const;
+
+export type OrganizationGrantRefusal = keyof typeof ORGANIZATION_GRANT_REFUSALS;
+
+const isOrganizationGrantRefusal = (
+  value: unknown,
+): value is OrganizationGrantRefusal =>
+  typeof value === "string" &&
+  Object.keys(ORGANIZATION_GRANT_REFUSALS).includes(value);
+
+/** The organization refusal a token endpoint error carries, if it is one. */
+export const organizationGrantRefusalOf = (
+  error: unknown,
+): OrganizationGrantRefusal | null => {
+  const refusal = error instanceof APIError ? error.body?.["refusal"] : null;
+  return isOrganizationGrantRefusal(refusal) ? refusal : null;
+};
 
 /**
  * The one exemption from an organization's SSO and two-factor rules an
@@ -114,15 +143,25 @@ export type OrganizationGrantLookup = {
   clientId: string | null;
 };
 
+/**
+ * Records a grant step's refusal, once per window like every refusal of the
+ * policy. Two-factor is decided against the session that granted the app,
+ * so its refusals name the session; the AI assistant policy names the
+ * session at consent and the app's token request after it.
+ */
 const recordGrantRefusal = async (
+  record: typeof recordTwoFactorRefusal,
   { organizationId, userId }: OrganizationGrantLookup,
-  request: Request | null,
+  {
+    request,
+    credential,
+  }: { request: Request | null; credential: "session" | "app_token" },
 ): Promise<void> => {
-  await recordTwoFactorRefusal({
+  await record({
     organizationId,
     userId,
     surface: "oauth_grant",
-    credential: "session",
+    credential,
     request,
     server: null,
   });
@@ -182,13 +221,20 @@ export const refuseConsentUnlessOrganizationAdmits = async (
     clientId: await authorizationRequestClientId(),
   };
   if (twoFactorRefuses(await readLiveSessionTwoFactorAccess(lookup))) {
-    await recordGrantRefusal(lookup, request);
+    await recordGrantRefusal(recordTwoFactorRefusal, lookup, {
+      request,
+      credential: "session",
+    });
     throw new APIError("FORBIDDEN", {
       error: TWO_FACTOR_SETUP_REQUIRED_CODE,
       message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
     });
   }
   if (!beforeConsent() && (await aiClientGrantRefused(lookup))) {
+    await recordGrantRefusal(recordAiClientRefusal, lookup, {
+      request,
+      credential: "session",
+    });
     throw new APIError("FORBIDDEN", {
       error: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
       message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
@@ -209,16 +255,25 @@ export const refuseGrantUnlessOrganizationAdmits = async (
   request: Request | null,
 ): Promise<void> => {
   if (twoFactorRefuses(await readGrantTwoFactorAccess(lookup))) {
-    await recordGrantRefusal(lookup, request);
+    await recordGrantRefusal(recordTwoFactorRefusal, lookup, {
+      request,
+      credential: "session",
+    });
     throw new APIError("BAD_REQUEST", {
       error: "invalid_grant",
       error_description: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+      refusal: TWO_FACTOR_SETUP_REQUIRED_CODE,
     });
   }
   if (await aiClientGrantRefused(lookup)) {
+    await recordGrantRefusal(recordAiClientRefusal, lookup, {
+      request,
+      credential: "app_token",
+    });
     throw new APIError("BAD_REQUEST", {
       error: "invalid_grant",
       error_description: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+      refusal: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
     });
   }
 };

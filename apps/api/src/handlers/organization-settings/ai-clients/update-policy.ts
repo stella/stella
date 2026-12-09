@@ -6,7 +6,7 @@ import { updateOrganizationAiClientPolicyBodySchema } from "@stll/api-contract/a
 import { updateOrgAiClientMode } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { getFirstPartyOAuthClientIds } from "@/api/lib/auth/ai-client-connection";
+import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { mapAiClientPolicyError } from "./error-map";
@@ -37,7 +37,7 @@ const updateOrganizationAiClientPolicyHandler = createSafeRootHandler(
         organizationId: session.activeOrganizationId,
         mode: body.mode,
         actor: { userId: user.id, memberRole },
-        firstPartyClientIds: getFirstPartyOAuthClientIds(),
+        exemptClientIds: getAiClientPolicyExemptClientIds(),
         recordAuditEvent,
       }).then((result) => Result.mapError(result, mapAiClientPolicyError)),
     );

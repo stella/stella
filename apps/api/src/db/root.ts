@@ -35,6 +35,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { readMemberAiClientAccess } from "@/api/lib/db/ai-client-access";
 import {
+  endAiClientsAfterRoleChange,
   readOrganizationAiClientSettings,
   setMemberAiClientAccess,
   updateOrganizationAiClientMode,
@@ -65,6 +66,7 @@ import type { RegistrationQuery } from "@/api/lib/db/operator-registrations/inpu
 import { readAuditedRegistrationPage } from "@/api/lib/db/operator-registrations/read";
 import { createOrganizationWithEvaluation } from "@/api/lib/db/organization-creation";
 import type { OrganizationEvaluation } from "@/api/lib/db/organization-creation";
+import { recordOrganizationRefusalAudit } from "@/api/lib/db/organization-refusal-audit";
 import { runWithOrganizationSlugUpdate } from "@/api/lib/db/organization-slug-update-scope";
 import { PARTNER_CLIENT_TYPE } from "@/api/lib/db/partner-client-contract";
 import {
@@ -134,7 +136,6 @@ import type {
 } from "@/api/lib/db/two-factor-access";
 import {
   readOrganizationTwoFactorSettings,
-  recordTwoFactorRefusalAudit,
   resetMemberTwoFactor,
   updateOrganizationTwoFactorRequirement,
 } from "@/api/lib/db/two-factor-policy";
@@ -489,9 +490,9 @@ export const resetOrgMemberTwoFactor = async (
   params: Parameters<typeof resetMemberTwoFactor>[1],
 ) => await resetMemberTwoFactor(rootDb, params);
 
-export const recordOrgTwoFactorRefusal = async (
-  audit: Parameters<typeof recordTwoFactorRefusalAudit>[1],
-) => await recordTwoFactorRefusalAudit(rootDb, audit);
+export const recordOrgAccessRefusal = async (
+  audit: Parameters<typeof recordOrganizationRefusalAudit>[1],
+) => await recordOrganizationRefusalAudit(rootDb, audit);
 
 /** The auto-connect issuers: deny-stella control-plane rows, owner only. */
 export const readOrgAutoConnectSettings = async (
@@ -528,8 +529,8 @@ export const readGrantAiClientAccess = async (
 ) => await readMemberAiClientAccess(rootDb, lookup);
 
 export const readOrgAiClientSettings = async (
-  organizationId: Parameters<typeof readOrganizationAiClientSettings>[1],
-) => await readOrganizationAiClientSettings(rootDb, organizationId);
+  params: Parameters<typeof readOrganizationAiClientSettings>[1],
+) => await readOrganizationAiClientSettings(rootDb, params);
 
 export const updateOrgAiClientMode = async (
   params: Parameters<typeof updateOrganizationAiClientMode>[1],
@@ -538,6 +539,10 @@ export const updateOrgAiClientMode = async (
 export const setOrgMemberAiClientAccess = async (
   params: Parameters<typeof setMemberAiClientAccess>[1],
 ) => await setMemberAiClientAccess(rootDb, params);
+
+export const endOrgMemberAiClientsAfterRoleChange = async (
+  params: Parameters<typeof endAiClientsAfterRoleChange>[1],
+) => await endAiClientsAfterRoleChange(rootDb, params);
 
 export const readOrgSsoSettings = async (
   organizationId: Parameters<typeof readOrganizationSsoSettings>[1],

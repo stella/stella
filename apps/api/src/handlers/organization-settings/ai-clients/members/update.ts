@@ -10,7 +10,7 @@ import { setOrgMemberAiClientAccess } from "@/api/db/root";
 import { mapAiClientPolicyError } from "@/api/handlers/organization-settings/ai-clients/error-map";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { getFirstPartyOAuthClientIds } from "@/api/lib/auth/ai-client-connection";
+import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
@@ -48,7 +48,7 @@ const updateMemberAiClientAccessHandler = createSafeRootHandler(
         memberId: params.memberId,
         allowed: body.allowed,
         actor: { userId: user.id, memberRole },
-        firstPartyClientIds: getFirstPartyOAuthClientIds(),
+        exemptClientIds: getAiClientPolicyExemptClientIds(),
         recordAuditEvent,
       }).then((result) => Result.mapError(result, mapAiClientPolicyError)),
     );

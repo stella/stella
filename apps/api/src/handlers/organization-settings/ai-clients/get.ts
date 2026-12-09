@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { readOrgAiClientSettings } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
 
 // Read with the settings permission that changes the policy, as the members
 // it allows are the page's to manage.
@@ -19,7 +20,10 @@ const readOrganizationAiClientsHandler = createSafeRootHandler(
   async function* ({ session }) {
     return Result.ok(
       yield* Result.ok(
-        await readOrgAiClientSettings(session.activeOrganizationId),
+        await readOrgAiClientSettings({
+          organizationId: session.activeOrganizationId,
+          exemptClientIds: getAiClientPolicyExemptClientIds(),
+        }),
       ),
     );
   },

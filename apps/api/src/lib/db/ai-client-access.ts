@@ -152,6 +152,13 @@ export const aiClientRefuses = (access: AiClientAccess): boolean => {
 };
 
 /**
+ * The SQL condition on a `member` row (the table's own name) that only
+ * selected members would leave out: neither an owner or admin nor allowed.
+ */
+export const memberNotAllowedAiClients: SQL<boolean> = sql<boolean>`(${member.role} not in (${ALWAYS_ALLOWED_ROLES})
+    and not ${member.aiClientAccess})`;
+
+/**
  * The SQL condition on a `member` row (the table's own name) that the
  * policy refuses it: what revoking a member's assistants selects. Owners
  * and admins are never selected.
@@ -160,8 +167,7 @@ export const memberRefusedAiClients = (
   organizationId: SafeId<"organization">,
 ): SQL<boolean> =>
   sql<boolean>`(${organizationRestrictsAiClients(organizationId)}
-    and ${member.role} not in (${ALWAYS_ALLOWED_ROLES})
-    and not ${member.aiClientAccess})`;
+    and ${memberNotAllowedAiClients})`;
 
 type AiClientDecisionDb = Pick<Transaction, "execute">;
 

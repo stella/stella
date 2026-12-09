@@ -25,7 +25,7 @@ import { routes } from "@/api/http/route";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
 import {
-  getFirstPartyOAuthClientIds,
+  getAiClientPolicyExemptClientIds,
   mcpCredentialAiClientLookup,
 } from "@/api/lib/auth/ai-client-connection";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
@@ -126,7 +126,7 @@ const setModeAs = async (
     organizationId: toSafeId<"organization">(organizationId),
     mode,
     actor: await actorOf(organizationId, person),
-    firstPartyClientIds: getFirstPartyOAuthClientIds(),
+    exemptClientIds: getAiClientPolicyExemptClientIds(),
     recordAuditEvent: recorderOf(organizationId, person),
   });
 
@@ -141,7 +141,7 @@ const allowAs = async (
     memberId: (await memberRowOf(organizationId, target.userId)).id,
     allowed,
     actor: await actorOf(organizationId, person),
-    firstPartyClientIds: getFirstPartyOAuthClientIds(),
+    exemptClientIds: getAiClientPolicyExemptClientIds(),
     recordAuditEvent: recorderOf(organizationId, person),
   });
 
@@ -286,6 +286,25 @@ const policyAudits = async (organizationId: string) =>
       action === AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED,
   );
 
+/** The AI assistant refusals recorded for one member, by where they happened. */
+const refusalAudits = async (organizationId: string, userId: string) =>
+  (
+    await testDb
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(
+            auditLogs.organizationId,
+            toSafeId<"organization">(organizationId),
+          ),
+          eq(auditLogs.userId, toSafeId<"user">(userId)),
+          eq(auditLogs.action, AUDIT_ACTION.AI_CLIENT_ACCESS_REFUSED),
+        ),
+      )
+      .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id))
+  ).map(({ metadata }) => metadata);
+
 describe("an organization's AI assistant policy", () => {
   test("refuses members it does not allow at every surface an assistant reaches, and ends their connections", async () => {
     const owner = await signInHuman(`ai-owner-${unique()}@harbrook.example`);
@@ -334,8 +353,15 @@ describe("an organization's AI assistant policy", () => {
       // Every member, by default: each one connects, refreshes and calls
       // the MCP server as before.
       expect(
-        await readOrgAiClientSettings(toSafeId<"organization">(organizationId)),
-      ).toEqual({ mode: "all_members", allowedMemberIds: [] });
+        await readOrgAiClientSettings({
+          organizationId: toSafeId<"organization">(organizationId),
+          exemptClientIds: getAiClientPolicyExemptClientIds(),
+        }),
+      ).toEqual({
+        mode: "all_members",
+        allowedMemberIds: [],
+        membersToDisconnect: 0,
+      });
       const grants = new Map<HumanBrowser, Grant>();
       for (const person of [owner, associate, partner, admin]) {
         const client = await registerOAuthClient();
@@ -373,6 +399,17 @@ describe("an organization's AI assistant policy", () => {
       expect(
         Result.isOk(await allowAs(organizationId, owner, partner, true)),
       ).toBe(true);
+
+      // Before the switch, the page can say whom it would disconnect: the
+      // associate alone (the partner is allowed, owner and admin always are).
+      expect(
+        (
+          await readOrgAiClientSettings({
+            organizationId: toSafeId<"organization">(organizationId),
+            exemptClientIds: getAiClientPolicyExemptClientIds(),
+          })
+        ).membersToDisconnect,
+      ).toBe(1);
 
       // Only allowed members: the associate's connection ends in the same
       // change; the partner's, the owner's and the admin's stay.
@@ -435,6 +472,25 @@ describe("an organization's AI assistant policy", () => {
           await mcpWithCredential(organizationId, associate, undefined),
         ),
       ).toBe(true);
+      // Each refusal is in the organization's log once per surface and
+      // window, however often the assistant retries.
+      expect(
+        refusedAtMcp(
+          await mcpWithCredential(organizationId, associate, personalKey()),
+        ),
+      ).toBe(true);
+      expect(await refusalAudits(organizationId, associate.userId)).toEqual([
+        expect.objectContaining({
+          setting: "ai_client_policy",
+          surface: "oauth_grant",
+          credential: "session",
+        }),
+        expect.objectContaining({
+          setting: "ai_client_policy",
+          surface: "mcp",
+          credential: "credential",
+        }),
+      ]);
 
       // The owner, the admin and the allowed partner keep connecting,
       // refreshing and calling the MCP server.
@@ -555,6 +611,7 @@ describe("an organization's AI assistant policy", () => {
         body: {
           error: "invalid_grant",
           error_description: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+          refusal: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
         },
       });
 
@@ -571,19 +628,49 @@ describe("an organization's AI assistant policy", () => {
       expect(await refusedExchange.json()).toMatchObject({
         error: "invalid_grant",
         error_description: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+        refusal: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
       });
+      // The token refusals share the consent refusal's row: one per
+      // member and surface in the window, however often a client retries.
+      expect(
+        (await refusalAudits(organizationId, associate.userId)).filter(
+          (metadata) => metadata?.["surface"] === "oauth_grant",
+        ),
+      ).toHaveLength(1);
 
-      // Demoted from admin, a member no longer allowed is refused too.
-      await testDb
-        .update(member)
-        .set({ role: "member" })
-        .where(
-          and(
-            eq(member.organizationId, organizationId),
-            eq(member.userId, admin.userId),
-          ),
-        );
+      // Demoted from admin, a member nobody allowed loses their assistants
+      // with the role change itself, recorded with the administrator.
+      expect(await grantsOf(organizationId, admin.userId)).toEqual({
+        consents: 1,
+        // The grant and the two tokens its refreshes rotated in.
+        refreshTokens: 3,
+      });
+      const demotion = await getAuth().api.updateMemberRole({
+        body: {
+          organizationId,
+          memberId: (await memberRowOf(organizationId, admin.userId)).id,
+          role: "member",
+        },
+        headers: owner.headers(),
+        asResponse: true,
+      });
+      expect(demotion.status).toBe(200);
+      expect(await grantsOf(organizationId, admin.userId)).toEqual({
+        consents: 0,
+        refreshTokens: 0,
+      });
       expect((await refresh(grantOf(admin))).status).toBe(400);
+      expect((await policyAudits(organizationId)).at(-1)).toEqual({
+        action: AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED,
+        userId: owner.userId,
+        metadata: {
+          setting: "ai_client_member_access",
+          cause: "role_changed",
+          memberId: (await memberRowOf(organizationId, admin.userId)).id,
+          endedConnections: 1,
+          endedRefreshTokens: 3,
+        },
+      });
 
       // Every member again: the associate connects without being allowed,
       // nothing is ended, and the stored allowances read back.
@@ -610,12 +697,17 @@ describe("an organization's AI assistant policy", () => {
       };
       expect((await refresh(reopenedGrant)).status).toBe(200);
       expect(
-        await readOrgAiClientSettings(toSafeId<"organization">(organizationId)),
+        await readOrgAiClientSettings({
+          organizationId: toSafeId<"organization">(organizationId),
+          exemptClientIds: getAiClientPolicyExemptClientIds(),
+        }),
       ).toEqual({
         mode: "all_members",
         allowedMemberIds: [
           (await memberRowOf(organizationId, partner.userId)).id,
         ],
+        // The associate connected again and is not allowed.
+        membersToDisconnect: 1,
       });
 
       // Each change is in the organization's log, with the administrator.
@@ -654,6 +746,14 @@ describe("an organization's AI assistant policy", () => {
           metadata: expect.objectContaining({ endedConnections: 0 }),
         },
         {
+          action: AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED,
+          userId: owner.userId,
+          metadata: expect.objectContaining({
+            cause: "role_changed",
+            endedConnections: 1,
+          }),
+        },
+        {
           action: AUDIT_ACTION.AI_CLIENT_POLICY_CHANGED,
           userId: owner.userId,
           metadata: expect.objectContaining({
@@ -682,7 +782,7 @@ describe("an organization's AI assistant policy", () => {
       memberId: outsiderMemberId,
       allowed: true,
       actor: await actorOf(organization.id, owner),
-      firstPartyClientIds: getFirstPartyOAuthClientIds(),
+      exemptClientIds: getAiClientPolicyExemptClientIds(),
       recordAuditEvent: recorderOf(organization.id, owner),
     });
     expect(Result.isError(outcome) && outcome.error.reason).toBe(

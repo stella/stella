@@ -29,7 +29,7 @@ import { deletePushDevices } from "@/api/lib/account-deletion-steps";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
-import type { TwoFactorRefusalAudit } from "@/api/lib/auth/two-factor-refusal-audit";
+import type { OrganizationRefusalAudit } from "@/api/lib/auth/organization-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { authorizeTimerActivityKey } from "@/api/lib/push/timer-activity-actions";
@@ -424,7 +424,7 @@ describe("registering a phone for the Lock Screen timer", () => {
       .insert(organizationTwoFactorPolicy)
       .values({ organizationId: ids.orgA, requirement: "required" });
     try {
-      const refusals: TwoFactorRefusalAudit[] = [];
+      const refusals: OrganizationRefusalAudit[] = [];
       const authorized = await authorizeTimerActivityKey(
         { deviceId: PHONE, key: issued.key },
         {

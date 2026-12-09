@@ -79,10 +79,13 @@ import { checkDemoAccountOperation } from "@/api/lib/auth/demo-account";
 import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member-authorization";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
+import {
+  recordAiClientRefusal,
+  recordTwoFactorRefusal,
+} from "@/api/lib/auth/organization-refusal-audit";
 import { checkReviewAccountOrganization } from "@/api/lib/auth/review-account";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -739,6 +742,14 @@ const admitMcpMember = async ({
   // not allow to connect one; stella's own apps and agent runs are never
   // asked (`mcpCredentialAiClientLookup`).
   if (aiClientRefuses(authorization.aiClientAccess)) {
+    await recordAiClientRefusal({
+      organizationId,
+      userId,
+      surface: "mcp",
+      credential: refusedMcpCredentialOf(session.credential),
+      request,
+      server: null,
+    });
     return Result.err(
       new McpOrganizationAccessError({
         message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,

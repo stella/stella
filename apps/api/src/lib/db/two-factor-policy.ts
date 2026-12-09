@@ -25,14 +25,12 @@ import {
   twoFactor,
   user,
 } from "@/api/db/auth-schema";
-import { auditLogs } from "@/api/db/schema";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockMemberAccessRow,
-  lockTwoFactorRefusalAudit,
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -596,65 +594,4 @@ export const resetMemberTwoFactor = async (
       },
     });
     return Result.ok({ memberId, userId });
-  });
-
-/** One refusal audit per member, organization and surface in this window. */
-const TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS = 15 * 60;
-
-export type TwoFactorRefusal = {
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  /**
-   * Where the refusal happened: a member route, MCP, the organization
-   * endpoints, an OAuth grant, or another credential boundary.
-   */
-  surface:
-    | "route"
-    | "mcp"
-    | "organization_endpoint"
-    | "oauth_grant"
-    | "credential_lookup";
-  /** What the caller presented. */
-  credential: "session" | "app_token" | "credential" | "server";
-};
-
-/**
- * Records that the organization refused a member for two-factor. A client
- * that keeps retrying is recorded once per window (concurrent refusals
- * wait for each other), so the log shows every member and surface that was
- * blocked without one row per request. `recordAuditEvent` describes the
- * request or server work that was refused.
- */
-export const recordTwoFactorRefusalAudit = async (
-  db: TwoFactorPolicyDb,
-  {
-    refusal: { organizationId, userId, surface, credential },
-    recordAuditEvent,
-  }: { refusal: TwoFactorRefusal; recordAuditEvent: AuditRecorder },
-): Promise<void> =>
-  await withAggregateTransaction(db, async (tx) => {
-    await lockTwoFactorRefusalAudit(tx, { organizationId, userId, surface });
-    // The window is measured on the database clock the rows are stamped by.
-    const recent = await tx
-      .select({ id: auditLogs.id })
-      .from(auditLogs)
-      .where(
-        and(
-          eq(auditLogs.organizationId, organizationId),
-          eq(auditLogs.userId, userId),
-          sql`${auditLogs.createdAt} > now() - make_interval(secs => ${TWO_FACTOR_REFUSAL_AUDIT_WINDOW_SECONDS})`,
-          eq(auditLogs.action, AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED),
-          sql`${auditLogs.metadata} ->> 'surface' = ${surface}`,
-        ),
-      )
-      .limit(1);
-    if (recent.length > 0) {
-      return;
-    }
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED,
-      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-      resourceId: organizationId,
-      metadata: { setting: "two_factor_policy", surface, credential },
-    });
   });

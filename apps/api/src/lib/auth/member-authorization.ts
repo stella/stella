@@ -46,18 +46,28 @@ export type MemberAuthorizationLookup = {
   workspaceId?: SafeId<"workspace"> | undefined;
   authentication: MemberAuthentication;
   /**
-   * Whether the credential is an AI assistant the organization's policy
-   * decides (`aiClientAccess`); absent for every other lookup, which reads
-   * `not_evaluated` at no cost.
+   * Whether the caller is an AI assistant the organization's policy decides
+   * (`aiClientAccess`). A credential boundary must state it
+   * ({@link CredentialMemberAuthorizationLookup}); left out, the lookup is
+   * a browser session's, which is never one, and reads `not_evaluated` at
+   * no cost.
    */
   aiClient?: AiClientLookup | undefined;
 };
 
-/** The lookup a credential boundary makes; see {@link MemberAuthentication}. */
+/**
+ * The lookup a credential boundary makes; see {@link MemberAuthentication}.
+ * Every credential states whether it is an AI assistant, so no new
+ * credential path is exempt from the organization's policy by leaving it
+ * out: `not_ai_client` is right only for stella's own surfaces (a
+ * first-party app, a desktop or phone action, work the server or a stella
+ * agent run started).
+ */
 export type CredentialMemberAuthorizationLookup = Omit<
   MemberAuthorizationLookup,
-  "authentication"
+  "authentication" | "aiClient"
 > & {
+  aiClient: AiClientLookup;
   /** Present for an app's token: what it names about the grant behind it. */
   appGrant?: AppGrantAuthentication | undefined;
 };

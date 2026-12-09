@@ -258,7 +258,7 @@ export const readScalingScenarios = [
       return await runWithMeasuredQueryCounter(async (counter) => {
         const settings = await readOrganizationAiClientSettings(
           asTestRaw<AiClientPolicyDb>(fixture.db),
-          fixture.organizationId,
+          { organizationId: fixture.organizationId, exemptClientIds: [] },
         );
         // The seeded members were never allowed one by one.
         if (settings.allowedMemberIds.length !== 0) {

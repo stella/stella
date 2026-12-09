@@ -207,6 +207,13 @@ type FirstPartyOAuthClientEntry = {
   readonly documentPath: `/${string}`;
   readonly redirect: FirstPartyRedirect;
   readonly brand: FirstPartyBrand;
+  /**
+   * Whether the organization's AI assistant policy decides the client
+   * (`ai-client-connection.ts`). stella's own app surfaces are exempt; the
+   * stella CLI is decided like any assistant, since it hands its tokens to
+   * coding agents and any script can present its public id.
+   */
+  readonly aiClientPolicy: "decided" | "exempt";
 };
 
 /**
@@ -222,22 +229,26 @@ export const FIRST_PARTY_OAUTH_CLIENTS = {
     documentPath: CLI_CLIENT_METADATA_PATH,
     redirect: { type: "loopback", path: LOOPBACK_REDIRECT_PATH },
     brand: "stella_cli",
+    aiClientPolicy: "decided",
   },
   mobile: {
     documentPath: MOBILE_CLIENT_METADATA_PATH,
     redirect: { type: "exact", uris: MOBILE_REDIRECT_URIS },
     brand: "stella_ios",
+    aiClientPolicy: "exempt",
   },
   outlook: {
     documentPath: OUTLOOK_CLIENT_METADATA_PATH,
     redirect: { type: "outlook_addin" },
     brand: "stella_outlook",
+    aiClientPolicy: "exempt",
   },
   // stella connecting to an MCP server as a client.
   mcp_connector: {
     documentPath: "/v1/mcp/oauth/client-metadata.json",
     redirect: { type: "document_origin", path: "/v1/mcp/oauth/callback" },
     brand: "stella",
+    aiClientPolicy: "exempt",
   },
 } as const satisfies Record<string, FirstPartyOAuthClientEntry>;
 
@@ -267,14 +278,28 @@ export const findFirstPartyOAuthClient = (
   return entry && { entry, origin: url.origin };
 };
 
-/** Every first-party client id: each entry's document URL on each of stella's own origins. */
-export const firstPartyOAuthClientIds = (
+/**
+ * Whether the organization's AI assistant policy decides an OAuth client:
+ * every client but the first-party ones marked exempt.
+ */
+export const isAiClientPolicyClient = (
+  clientId: string,
+  verifiedOrigins: readonly string[],
+): boolean =>
+  findFirstPartyOAuthClient(clientId, verifiedOrigins)?.entry.aiClientPolicy !==
+  "exempt";
+
+/**
+ * The client ids the AI assistant policy never decides: each exempt
+ * entry's document URL on each of stella's own origins.
+ */
+export const aiClientPolicyExemptClientIds = (
   verifiedOrigins: readonly string[],
 ): string[] =>
   verifiedOrigins.flatMap((origin) =>
-    Object.values(FIRST_PARTY_OAUTH_CLIENTS).map(
-      ({ documentPath }) => new URL(documentPath, origin).href,
-    ),
+    Object.values(FIRST_PARTY_OAUTH_CLIENTS)
+      .filter(({ aiClientPolicy }) => aiClientPolicy === "exempt")
+      .map(({ documentPath }) => new URL(documentPath, origin).href),
   );
 
 /** Whether a first-party client may be sent its code at `redirectUri`. */
@@ -474,10 +499,7 @@ const consentAiClientAccess = async ({
   verifiedOrigins: readonly string[];
 }): Promise<"allowed" | "not_allowed"> => {
   const organizationId = session.activeOrganizationId;
-  if (
-    !organizationId ||
-    findFirstPartyOAuthClient(clientId, verifiedOrigins) !== undefined
-  ) {
+  if (!organizationId || !isAiClientPolicyClient(clientId, verifiedOrigins)) {
     return "allowed";
   }
   const access = await readGrantAiClientAccess({

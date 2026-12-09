@@ -12,6 +12,10 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { CryptoKey, JWK } from "jose";
 import * as v from "valibot";
 
+import {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} from "@stll/api-contract/ai-client-access";
 import { OPAQUE_ORGANIZATION_SLUG_PATTERN } from "@stll/auth-model";
 import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
@@ -31,7 +35,13 @@ import {
   agentRegistration,
   agentTrustedIssuer,
 } from "@/api/db/agent-auth-schema";
-import { oauthClient, organization, user } from "@/api/db/auth-schema";
+import {
+  member,
+  oauthClient,
+  organization,
+  organizationAiClientPolicy,
+  user,
+} from "@/api/db/auth-schema";
 import { registrationDailyBudget } from "@/api/db/registration-budget-schema";
 import { rootDb } from "@/api/db/root";
 import { env } from "@/api/env";
@@ -651,6 +661,73 @@ describe("agent-auth ID-JAG existing email (step-up, no silent bind)", () => {
 });
 
 describe("agent-auth ID-JAG full exchange", () => {
+  test("an organization's refusal names itself and the next step, not a mint failure", async () => {
+    enableFeature();
+    await trustIssuer();
+    const sub = `sub-refused-${Bun.randomUUIDv7()}`;
+    const idRes = await postIdentity(
+      identityAssertionBody(
+        await mintIdJag({
+          email: `idjag-refused-${Bun.randomUUIDv7()}@harbrook.example`,
+          sub,
+        }),
+      ),
+    );
+    expect(idRes.status).toBe(200);
+    const serviceAssertion = String(
+      (await readJson(idRes))["identity_assertion"],
+    );
+    const delegation =
+      (
+        await rootDb
+          .select({
+            userId: agentDelegation.userId,
+            organizationId: agentDelegation.organizationId,
+          })
+          .from(agentDelegation)
+          .where(eq(agentDelegation.sub, sub))
+          .limit(1)
+      ).at(0) ?? panic("Expected the created delegation");
+    // The organization allows only selected members, and the agent's member
+    // is neither an owner or admin nor allowed; another person owns it.
+    const ownerId = Bun.randomUUIDv7();
+    await rootDb.insert(user).values({
+      id: ownerId,
+      name: "Harbrook owner",
+      email: `idjag-owner-${Bun.randomUUIDv7()}@harbrook.example`,
+    });
+    await rootDb.insert(member).values({
+      id: Bun.randomUUIDv7(),
+      organizationId: delegation.organizationId,
+      userId: ownerId,
+      role: "owner",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    });
+    await rootDb
+      .update(member)
+      .set({ role: "member" })
+      .where(
+        and(
+          eq(member.organizationId, delegation.organizationId),
+          eq(member.userId, delegation.userId),
+        ),
+      );
+    await rootDb.insert(organizationAiClientPolicy).values({
+      organizationId: delegation.organizationId,
+      mode: "allowed_members",
+    });
+
+    const tokenRes = await postToken({
+      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      assertion: serviceAssertion,
+    });
+    expect(tokenRes.status).toBe(403);
+    expect(await readJson(tokenRes)).toMatchObject({
+      error: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+      message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+    });
+  });
+
   test("completes an exchange when a stored-value update is deferred", async () => {
     enableFeature();
     await trustIssuer();

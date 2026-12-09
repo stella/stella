@@ -16,6 +16,7 @@ import {
 } from "@/api/lib/auth";
 import type { CallerOutcome, SessionCaller } from "@/api/lib/auth";
 import { hasAccountExportAuthority } from "@/api/lib/auth/account-export-policy";
+import { mcpCredentialAiClientLookup } from "@/api/lib/auth/ai-client-connection";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
@@ -110,7 +111,12 @@ const authenticateAccountExportDownload = async (
     return { ok: false, answer: status(403, AUTH_REJECTION_BODY[403]) };
   }
   const membership = await Result.tryPromise(
-    async () => await resolveOAuthMembership({ userId, organizationId }),
+    async () =>
+      await resolveOAuthMembership({
+        userId,
+        organizationId,
+        aiClient: mcpCredentialAiClientLookup(authenticated.value.credential),
+      }),
   );
   if (Result.isError(membership)) {
     return {

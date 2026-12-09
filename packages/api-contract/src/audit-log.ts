@@ -38,6 +38,7 @@ export const AUDIT_ACTION = {
    * that away; connections it ended are counted in the entry.
    */
   AI_CLIENT_MEMBER_ACCESS_CHANGED: "ai_client.member_access_changed",
+  AI_CLIENT_ACCESS_REFUSED: "ai_client.access_refused",
   /**
    * A chat turn on a member's computer was refused because its harness could
    * not keep to the organization's network policy.
