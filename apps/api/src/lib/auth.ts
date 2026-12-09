@@ -3992,9 +3992,12 @@ type CredentialTwoFactorRefusal =
   /** The authorization comes back refused; the caller answers the refusal. */
   | "caller_answers";
 
-/** Resolves a member the two-factor requirement refuses as none, audited. */
+/**
+ * Reads a credential's member and resolves one the two-factor requirement
+ * refuses as none, audited.
+ */
 const answerCredentialTwoFactorRefusal = async (
-  authorization: MemberAuthorization | null,
+  readAuthorization: () => Promise<MemberAuthorization | null>,
   {
     lookup,
     appToken,
@@ -4008,6 +4011,7 @@ const answerCredentialTwoFactorRefusal = async (
     twoFactorRefusal: CredentialTwoFactorRefusal;
   },
 ): Promise<MemberAuthorization | null> => {
+  const authorization = await readAuthorization();
   if (
     authorization === null ||
     twoFactorRefusal === "caller_answers" ||
@@ -4027,26 +4031,6 @@ const answerCredentialTwoFactorRefusal = async (
   return null;
 };
 
-/** The member a credential names, read on the owner connection. */
-const readCredentialMemberAuthorization = async ({
-  appGrant,
-  ...lookup
-}: CredentialMemberAuthorizationLookup): Promise<MemberAuthorization | null> =>
-  await resolveMemberAuthorization(
-    {
-      ...lookup,
-      authentication:
-        appGrant === undefined
-          ? { kind: "credential" }
-          : {
-              kind: "app_grant",
-              sessionId: appGrant.sessionId,
-              grantId: appGrant.grantId,
-            },
-    },
-    rootDb,
-  );
-
 /**
  * {@link resolveMemberAuthorization} for a credential boundary (a registry
  * key, a desktop or phone action, an app's token, work the server started)
@@ -4055,17 +4039,29 @@ const readCredentialMemberAuthorization = async ({
  * member, so no such boundary can admit them by not asking.
  */
 export const resolveCredentialMemberAuthorization = async (
-  credential: CredentialMemberAuthorizationLookup,
+  { appGrant, ...lookup }: CredentialMemberAuthorizationLookup,
   {
     twoFactorRefusal = "resolve_as_none",
   }: { twoFactorRefusal?: CredentialTwoFactorRefusal } = {},
-): Promise<MemberAuthorization | null> => {
-  const { appGrant, ...lookup } = credential;
-  return await answerCredentialTwoFactorRefusal(
-    await readCredentialMemberAuthorization(credential),
+): Promise<MemberAuthorization | null> =>
+  await answerCredentialTwoFactorRefusal(
+    async () =>
+      await resolveMemberAuthorization(
+        {
+          ...lookup,
+          authentication:
+            appGrant === undefined
+              ? { kind: "credential" }
+              : {
+                  kind: "app_grant",
+                  sessionId: appGrant.sessionId,
+                  grantId: appGrant.grantId,
+                },
+        },
+        rootDb,
+      ),
     { lookup, appToken: appGrant !== undefined, twoFactorRefusal },
   );
-};
 
 /**
  * {@link resolveCredentialMemberAuthorization} for the boundaries that answer
