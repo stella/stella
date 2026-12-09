@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] retype reads serve the resolution write owner's snapshot; extracted citations are unchanged.
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";

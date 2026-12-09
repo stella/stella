@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] keep-links requeues go through the resolution transition; extracted citations are unchanged.
 /**
  * A citation's resolution lifecycle, owned by the transitions owner: the
  * resolver answers a pending row, and a change to what a decision is puts
