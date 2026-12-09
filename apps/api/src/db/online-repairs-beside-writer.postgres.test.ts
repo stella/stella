@@ -1492,6 +1492,28 @@ const SEEDS = {
     },
     writerLock: { id: ID_2, organizationId: "org", table: "contacts" },
   },
+  // A connection stored before the granted scope was recorded.
+  "sharepoint-connection-scope": {
+    kind: "row-work",
+    ...repairedWhen(
+      "sharepoint-connection-scope",
+      "SELECT status = 'reconnect_required' AS repaired FROM sharepoint_connections WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+      await invalidateConstraint(
+        client,
+        "sharepoint_connections",
+        "sharepoint_connections_state_fields_check",
+        async () => {
+          await client.unsafe(
+            `INSERT INTO sharepoint_connections (id, organization_id, user_id, access_token_encrypted, access_token_iv, status) VALUES ('${ID_2}', 'org', 'user', decode('0a0b', 'hex'), decode('0c', 'hex'), 'connected')`,
+          );
+        },
+      );
+    },
+    writerLock: { id: ID_2, table: "sharepoint_connections" },
+  },
   case_law_decisions_parsed_source_complete: {
     kind: "no-row-work",
     tables: ["case_law_decisions"],
