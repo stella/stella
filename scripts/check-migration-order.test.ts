@@ -918,6 +918,10 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     );
     copyFileSync(path.join(import.meta.dir, "migration-stamps.ts"), stampsPath);
     copyFileSync(
+      path.join(import.meta.dir, "migration-order-refs.ts"),
+      path.join(cwd, "scripts/migration-order-refs.ts"),
+    );
+    copyFileSync(
       path.resolve(
         import.meta.dir,
         "../apps/api/src/lib/db/migration-ledger.ts",
