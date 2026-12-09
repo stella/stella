@@ -114,6 +114,37 @@ const analyzeAndValidate = async (
     },
   });
 
+const POLICY_NAME = "workspace_entity_feature";
+
+/**
+ * Whether a `pg_policies` row is the row-local gate policy the cutover
+ * installs: the entities fence reads the list item type, every other relation
+ * its backfilled gate column.
+ */
+const CUT_OVER_POLICY = `(CASE WHEN tablename = 'entities' THEN coalesce(
+    qual LIKE '%list_item_type IS NULL%' AND qual LIKE '%list_item_type = ''task''%'
+    AND qual LIKE '%app.enabled_features%' AND qual LIKE '%? ''legal-lists''%', false)
+  ELSE coalesce(qual LIKE '%entity_feature_gate%', false) END)
+  AND permissive = 'RESTRICTIVE' AND cmd = 'ALL' AND 'stella' = ANY(roles)`;
+
+const readCutOver = async (
+  connection: OnlineMigrationConnection,
+  tableName: string,
+): Promise<boolean> => {
+  const row = (
+    await connection.query(
+      `SELECT coalesce(bool_and(${CUT_OVER_POLICY}), false) AS "cutOver"
+      FROM pg_catalog.pg_policies
+      WHERE schemaname = 'public' AND policyname = $1 AND tablename = $2`,
+      [POLICY_NAME, tableName],
+    )
+  ).at(0);
+  if (!isRecord(row) || typeof row["cutOver"] !== "boolean") {
+    return panic("Invalid entity feature relation cutover state");
+  }
+  return row["cutOver"];
+};
+
 const backfillRelation = async (
   connection: OnlineMigrationConnection,
   tables: OnlineTableGate,
@@ -128,11 +159,14 @@ const backfillRelation = async (
     return panic("Invalid entity feature backfill readiness");
   }
   if (!pendingRow["pending"]) {
-    // Checks validated after the backfill, by an earlier run or by the
-    // migration that added an empty relation, leave nothing to analyze or
-    // validate: the relation takes no lock.
+    // A relation already on its row-local policy with both checks validated
+    // has nothing left to analyze or validate, and takes no lock. One still
+    // awaiting cutover is analyzed first, whoever validated its checks.
     const unvalidated = await readUnvalidatedChecks(connection, tableName);
-    if (unvalidated.length === 0) {
+    if (
+      unvalidated.length === 0 &&
+      (await readCutOver(connection, tableName))
+    ) {
       return { type: "complete" };
     }
     return await analyzeAndValidate(tables, tableName, unvalidated);
@@ -189,37 +223,6 @@ const backfillRelation = async (
     tableName,
     await readUnvalidatedChecks(connection, tableName),
   );
-};
-
-const POLICY_NAME = "workspace_entity_feature";
-
-/**
- * Whether a `pg_policies` row is the row-local gate policy the cutover
- * installs: the entities fence reads the list item type, every other relation
- * its backfilled gate column.
- */
-const CUT_OVER_POLICY = `(CASE WHEN tablename = 'entities' THEN coalesce(
-    qual LIKE '%list_item_type IS NULL%' AND qual LIKE '%list_item_type = ''task''%'
-    AND qual LIKE '%app.enabled_features%' AND qual LIKE '%? ''legal-lists''%', false)
-  ELSE coalesce(qual LIKE '%entity_feature_gate%', false) END)
-  AND permissive = 'RESTRICTIVE' AND cmd = 'ALL' AND 'stella' = ANY(roles)`;
-
-const readCutOver = async (
-  connection: OnlineMigrationConnection,
-  tableName: string,
-): Promise<boolean> => {
-  const row = (
-    await connection.query(
-      `SELECT coalesce(bool_and(${CUT_OVER_POLICY}), false) AS "cutOver"
-      FROM pg_catalog.pg_policies
-      WHERE schemaname = 'public' AND policyname = $1 AND tablename = $2`,
-      [POLICY_NAME, tableName],
-    )
-  ).at(0);
-  if (!isRecord(row) || typeof row["cutOver"] !== "boolean") {
-    return panic("Invalid entity feature relation cutover state");
-  }
-  return row["cutOver"];
 };
 
 /**

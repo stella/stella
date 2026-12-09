@@ -205,6 +205,27 @@ describe("entity feature gate cutover", () => {
     ).toContain('VALIDATE CONSTRAINT "entity_feature_gate_ready_check"');
   });
 
+  test("analyzes a relation awaiting cutover even when its checks hold", async () => {
+    const state = fixture(new Set(["alpha", "gamma"]));
+    const { ran, tables } = recordingGate(state);
+    expect(await repair.repair(state.connection, tables)).toEqual({
+      type: "complete",
+    });
+    expect(ran).toEqual([
+      {
+        step: "beta.entity_feature_gate",
+        statements: ['ANALYZE public."beta"'],
+      },
+      {
+        step: "beta.workspace_entity_feature",
+        statements: [
+          `DROP POLICY IF EXISTS "workspace_entity_feature" ON "public"."beta"`,
+          `CREATE POLICY "workspace_entity_feature" ON "public"."beta" AS RESTRICTIVE FOR ALL TO "stella" USING ("beta"."entity_feature_gate" = 'open') WITH CHECK ("beta"."entity_feature_gate" = 'open')`,
+        ],
+      },
+    ]);
+  });
+
   test("the schema defines the policy of every gate relation", () => {
     const tables = schemaTables(schema);
     const policies = new Set(
