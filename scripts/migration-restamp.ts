@@ -2,12 +2,13 @@
 
 import { panic } from "better-result";
 import { Glob } from "bun";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
   findFutureMigrationStamps,
   findMigrationTimestampViolations,
+  latestAllowedMigrationStamp,
   MIGRATION_RESTAMP_COMMAND,
   MIGRATION_STAMP_FUTURE_TOLERANCE_MS,
   MIGRATION_TIMESTAMP,
@@ -169,6 +170,75 @@ export const verifyRestampedMigrations = ({
   }
 };
 
+/**
+ * The stamp each added migration takes, in order: each keeps its own unless
+ * it is stale, or, when a kept stamp would land past the bound (a stale
+ * one's move can push the next one there), the whole set takes consecutive
+ * stamps from the earliest free one. Planned in full before anything moves.
+ */
+const planRestampTargets = ({
+  owned,
+  earliest,
+  limit,
+}: {
+  owned: readonly number[];
+  earliest: number;
+  limit: number;
+}) => {
+  const targetsOf = (consecutive: boolean) => {
+    let next = earliest;
+    return owned.map((own) => {
+      const target = consecutive ? next : Math.max(own, next);
+      next = target + SECOND;
+      return target;
+    });
+  };
+  const kept = targetsOf(false);
+  const targets = kept.every((target) => target <= limit)
+    ? kept
+    : targetsOf(true);
+  if (targets.some((target) => target > limit)) {
+    throw new StaleMigrationStampError(
+      `${String(owned.length)} added migrations do not fit between ${new Date(earliest).toISOString()} and ${new Date(limit).toISOString()}; fold some of them together, then run: ${MIGRATION_RESTAMP_COMMAND}`,
+    );
+  }
+  return targets;
+};
+
+/**
+ * Renames every pair through a parking name first, since a target can equal
+ * another moving path's current name, forward or back. The parking name
+ * starts with a dot, so it never reads as a migration, and one left by an
+ * interrupted run stops the re-stamp before anything moves.
+ */
+const renameThroughParking = (
+  cwd: string,
+  groups: readonly (readonly { from: string; to: string }[])[],
+) => {
+  const parked = (file: string) =>
+    path.posix.join(
+      path.posix.dirname(file),
+      `.restamping-${path.posix.basename(file)}`,
+    );
+  const occupied = groups
+    .flat()
+    .map(({ from }) => parked(from))
+    .filter((file) => existsSync(path.join(cwd, file)));
+  if (occupied.length > 0) {
+    throw new MigrationRestampScopeError(
+      `Re-stamp parking paths already exist, likely from an interrupted run; restore or remove them, then run: ${MIGRATION_RESTAMP_COMMAND}: ${occupied.join(", ")}`,
+    );
+  }
+  for (const pairs of groups) {
+    for (const { from } of pairs) {
+      renameSync(path.join(cwd, from), path.join(cwd, parked(from)));
+    }
+    for (const { from, to } of pairs) {
+      renameSync(path.join(cwd, parked(from)), path.join(cwd, to));
+    }
+  }
+};
+
 export const restampMigrations = ({
   baseRef,
   cwd,
@@ -229,25 +299,31 @@ export const restampMigrations = ({
   // no earlier than the clock, in whole seconds. A clock behind the base
   // still yields a stamp after it.
   const clock = Math.floor(now.getTime() / SECOND) * SECOND;
-  let earliest = Math.max(
+  const earliest = Math.max(
     baseStamp === undefined
       ? Number.NEGATIVE_INFINITY
       : stampToDate(baseStamp).getTime() + SECOND,
     clock,
   );
-  const moves = added.flatMap((directory) => {
+  const owned = added.map((directory) => {
     const stamp = MIGRATION_TIMESTAMP.exec(path.posix.basename(directory))?.at(
       1,
     );
     if (stamp === undefined) {
       panic(`Added migration ${directory} has no timestamp`);
     }
-    const own = stampToDate(stamp).getTime();
-    // When any stamp is too far ahead, the whole set takes consecutive stamps
-    // from the earliest free one: a stamp kept near the bound would push the
-    // next one past it. Otherwise each keeps its place unless it is stale.
-    const target = future.length > 0 ? earliest : Math.max(own, earliest);
-    earliest = target + SECOND;
+    return { directory, own: stampToDate(stamp).getTime() };
+  });
+  const targets = planRestampTargets({
+    owned: owned.map(({ own }) => own),
+    earliest,
+    limit: latestAllowedMigrationStamp({
+      baseDirectories: snapshot.baseDirectories,
+      now,
+    }),
+  });
+  const moves = owned.flatMap(({ directory, own }, index) => {
+    const target = targets[index] ?? panic(`No target for ${directory}`);
     return target === own ? [] : [{ directory, target: new Date(target) }];
   });
   const plan = moves.map(({ directory, target }) => {
@@ -286,27 +362,13 @@ export const restampMigrations = ({
       `Migration references outside the re-stamp outputs; move them with the migration: ${MIGRATION_RESTAMP_COMMAND}: ${outside.join(", ")}`,
     );
   }
-  // A target can equal another moving migration's current name, forward or
-  // back, so every move goes through a name of its own first: no rename
-  // lands on a path another move has yet to vacate.
-  const parked = (file: string) => `${file}.restamping`;
-  const moveAll = (pairs: readonly { from: string; to: string }[]) => {
-    for (const { from } of pairs) {
-      renameSync(path.join(cwd, from), path.join(cwd, parked(from)));
-    }
-    for (const { from, to } of pairs) {
-      renameSync(path.join(cwd, parked(from)), path.join(cwd, to));
-    }
-  };
-  moveAll(
+  renameThroughParking(cwd, [
     plan.map(({ directory, movedDirectory }) => ({
       from: directory,
       to: movedDirectory,
     })),
-  );
-  moveAll(
     namedFiles.map(({ file, movedFile }) => ({ from: file, to: movedFile })),
-  );
+  ]);
   const movedPath = (file: string) => {
     const named = namedFiles.find((entry) => entry.file === file);
     if (named !== undefined) {

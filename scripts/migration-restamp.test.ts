@@ -782,6 +782,52 @@ test("pulls the whole set back when one stamp is too far ahead, so a kept stamp 
   }
 });
 
+test("moves the whole set together when a stale stamp's move would push a kept one past the bound, before renaming anything", () => {
+  const root = fixture();
+  try {
+    migration(root, "20260101010000_stale");
+    migration(root, "20260101031500_kept_b");
+    migration(root, "20260101031500_kept_c");
+    commitFeature(root);
+    advanceBase(root);
+    const now = new Date("2026-01-01T03:00:00Z");
+    expect(restampMigrations({ baseRef: "base", cwd: root, now })).toEqual([
+      { oldName: "20260101010000_stale", newName: "20260101030000_stale" },
+      { oldName: "20260101031500_kept_b", newName: "20260101030001_kept_b" },
+      { oldName: "20260101031500_kept_c", newName: "20260101030002_kept_c" },
+    ]);
+    expect(() =>
+      checkMigrationStamps({ baseRef: "base", cwd: root, now }),
+    ).not.toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses before moving anything when a parking path from an interrupted run exists", () => {
+  const root = fixture();
+  try {
+    migration(root, "20260101090000_far");
+    commitFeature(root);
+    advanceBase(root);
+    mkdirSync(
+      path.join(root, "apps/api/drizzle/.restamping-20260101090000_far"),
+    );
+    expect(() =>
+      restampMigrations({
+        baseRef: "base",
+        cwd: root,
+        now: new Date("2026-01-01T03:00:00Z"),
+      }),
+    ).toThrow(MigrationRestampScopeError);
+    expect(
+      existsSync(path.join(root, "apps/api/drizzle/20260101090000_far")),
+    ).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("moves a migration onto the name another one is leaving, keeping each one's SQL", () => {
   const root = fixture();
   try {
