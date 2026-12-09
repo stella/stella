@@ -92,6 +92,7 @@ import { isRecord } from "@/api/lib/type-guards";
 
 import {
   type AnalysisInputResolution,
+  analysisTextShownNow,
   resolveAnalysisInput,
 } from "./analysis-input";
 import {
@@ -985,6 +986,10 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
+      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+        await store.clear({ decisionId, sentinel });
+        return;
+      }
       await runGeneration({
         admission,
         anchorIds,

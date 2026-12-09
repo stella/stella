@@ -74,6 +74,33 @@ type AnalysisInputResult = Result<
   AnalysisInputVersionChangedError
 >;
 
+type AnalysisDecisionRead = {
+  decisionId: SafeId<"caseLawDecision">;
+  scopedDb: ScopedDb;
+};
+
+const readAnalysisDecision = async ({
+  decisionId,
+  scopedDb,
+}: AnalysisDecisionRead) =>
+  envBase.PUBLIC_LAW_DATABASE_URL === undefined
+    ? await scopedDb(async (tx) => await readDecisionAnalysis(tx, decisionId))
+    : await caseLawPublicReadDb(
+        async (tx) => await readDecisionAnalysis(tx, decisionId),
+      );
+
+/**
+ * Whether the decision's text is shown now. The input was resolved before
+ * the claim; a run asks again once it holds the claim, so a withdrawal that
+ * committed in between sends no text to the model.
+ */
+export const analysisTextShownNow = async (
+  read: AnalysisDecisionRead,
+): Promise<boolean> => {
+  const decision = await readAnalysisDecision(read);
+  return decision !== undefined && decisionTextShown(decision);
+};
+
 export const resolveAnalysisInput = defineWindowedRead(
   "analysis-input",
   async ({
@@ -86,14 +113,7 @@ export const resolveAnalysisInput = defineWindowedRead(
     const resolveAttempt = async (
       attempt: number,
     ): Promise<AnalysisInputResult> => {
-      const decision =
-        envBase.PUBLIC_LAW_DATABASE_URL === undefined
-          ? await scopedDb(
-              async (tx) => await readDecisionAnalysis(tx, decisionId),
-            )
-          : await caseLawPublicReadDb(
-              async (tx) => await readDecisionAnalysis(tx, decisionId),
-            );
+      const decision = await readAnalysisDecision({ decisionId, scopedDb });
 
       if (!decision) {
         return Result.ok({ kind: "decision-not-found" });
