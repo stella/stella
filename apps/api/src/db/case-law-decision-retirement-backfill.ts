@@ -1,6 +1,6 @@
 /**
  * A decision an alias already named before migration
- * 20261209092745_case_law_decision_retired_at gets its retirement mark: the
+ * 20261209110213_case_law_decision_retired_at gets its retirement mark: the
  * online repair behind that migration, whose alias triggers mark every alias
  * written after it. The mark is the alias's own registration time, the time
  * the trigger would have written.
@@ -31,7 +31,7 @@ const BATCH = 500;
 
 /** The migration whose alias triggers the marked rows join. */
 const CASE_LAW_DECISION_RETIRED_AT_MIGRATION =
-  "20261209092745_case_law_decision_retired_at";
+  "20261209110213_case_law_decision_retired_at";
 
 /** A decision owed its mark: an alias names it and it carries none. */
 const OWED = `retired_at IS NULL
