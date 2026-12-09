@@ -342,7 +342,7 @@ const attempt = async (
 type Decision = "approve" | "deny";
 
 /** A fixture's name in test titles: its release, else main, and commit. */
-export const savedStateFixtureLabel = (fixture: SavedStateFixture): string =>
+const savedStateFixtureLabel = (fixture: SavedStateFixture): string =>
   `${fixture.release ?? "main"} (${fixture.sourceCommit.slice(0, 10)})`;
 
 /**

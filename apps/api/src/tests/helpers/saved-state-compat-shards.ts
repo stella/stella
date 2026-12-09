@@ -8,7 +8,7 @@
 import { sha256Hex } from "@stll/sha256/bun";
 
 /** How many test files continue the saved-state fixtures. */
-export const SAVED_STATE_COMPAT_SHARD_COUNT = 6;
+const SAVED_STATE_COMPAT_SHARD_COUNT = 6;
 
 /** The test file of shard `index`, relative to `apps/api`. */
 const savedStateCompatShardPath = (index: number): string =>

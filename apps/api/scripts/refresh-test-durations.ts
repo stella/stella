@@ -99,7 +99,7 @@ export const serializeTestDurations = (
  * saved-state compatibility suite is split
  * (`src/tests/helpers/saved-state-compat-shards.ts`).
  */
-export const TEST_FILE_PROCESS_BUDGET_SHARE = 0.5;
+const TEST_FILE_PROCESS_BUDGET_SHARE = 0.5;
 
 /** Files whose recorded median takes more than
  *  `TEST_FILE_PROCESS_BUDGET_SHARE` of `processBudgetSeconds`, slowest first. */
@@ -137,11 +137,11 @@ const checkDurations = (durationsPath: string) => {
   );
 };
 
-if (import.meta.main && process.argv[2] === "--check") {
+if (import.meta.main && process.argv[2] === "--within-process-budget") {
   checkDurations(
     process.argv[3] ??
       panic(
-        "Usage: bun apps/api/scripts/refresh-test-durations.ts --check <durations.json>",
+        "Usage: bun apps/api/scripts/refresh-test-durations.ts --within-process-budget <durations.json>",
       ),
   );
 } else if (import.meta.main) {

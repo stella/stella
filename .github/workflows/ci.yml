@@ -3397,7 +3397,7 @@ jobs:
 
       # Last, so every refreshed weight is saved either way.
       - name: Check API test file durations against the process budget
-        run: bun apps/api/scripts/refresh-test-durations.ts --check "$RUNNER_TEMP/api-test-durations.json"
+        run: bun --preload ./scripts/offline-network-preload.ts apps/api/scripts/refresh-test-durations.ts --within-process-budget "$RUNNER_TEMP/api-test-durations.json"
 
   # Browser-backed suites (shared Playwright container).
   ci-browser:

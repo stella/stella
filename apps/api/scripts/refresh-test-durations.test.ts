@@ -169,7 +169,7 @@ test("the duration check fails on a file past half the process budget and passes
         [
           process.execPath,
           path.join(import.meta.dir, "refresh-test-durations.ts"),
-          "--check",
+          "--within-process-budget",
           durations,
         ],
         { env: { ...process.env, API_TEST_CHILD_TIMEOUT_MS: "600000" } },
