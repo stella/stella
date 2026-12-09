@@ -53,12 +53,37 @@ export const installTestRefusal = ({
     const url = new URL(
       typeof input === "string" || input instanceof URL ? input : input.url,
     );
-    const body = typeof init?.body === "string" ? init.body : "";
+    const body = await refusalBodyOf(input, init);
     return refuses({ url, body }) ? answer() : await passThrough(input, init);
   };
-  return installTestFetch(
+  const { restore } = installTestFetch(
     Object.assign(fault, { preconnect: passThrough.preconnect }),
   );
+  // No `install`: the pass-through is the fetch this fault was installed
+  // over, so it cannot move into another scope.
+  return { restore };
+};
+
+/**
+ * The text a refusal fault matches on. A body it cannot read as text fails
+ * the test: read as empty, its request would pass through unrefused.
+ */
+const refusalBodyOf = async (
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+): Promise<string> => {
+  const body = init?.body;
+  if (typeof body === "string") {
+    return body;
+  }
+  if (body === null) {
+    // An explicit null clears a request's own body.
+    return "";
+  }
+  if (body !== undefined) {
+    return panic("A refusal fault reads string request bodies only");
+  }
+  return input instanceof Request ? await input.clone().text() : "";
 };
 
 type FetchInstallation = ReturnType<typeof installTestFetch>;

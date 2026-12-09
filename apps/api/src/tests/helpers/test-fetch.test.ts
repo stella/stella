@@ -184,7 +184,11 @@ test("a refusal fault answers its requests without reaching the service", async 
   const reached: string[] = [];
   const service = installTestFetch(
     asFetchMock(async (input: Parameters<typeof fetch>[0]) => {
-      reached.push(input instanceof Request ? input.url : new URL(input).href);
+      reached.push(
+        input instanceof Request
+          ? `${input.url} ${await input.text()}`
+          : new URL(input).href,
+      );
       return new Response("served");
     }),
   );
@@ -205,11 +209,39 @@ test("a refusal fault answers its requests without reaching the service", async 
         body: "kept",
       });
       expect(await passed.text()).toBe("served");
+      const requested = await fetch(
+        new Request("http://engine.test/ingest", {
+          method: "POST",
+          body: "stray",
+        }),
+      );
+      expect(requested.status).toBe(503);
+      // A passed request keeps the body the fault read.
+      const kept = await fetch(
+        new Request("http://engine.test/ingest", {
+          method: "POST",
+          body: "kept",
+        }),
+      );
+      expect(await kept.text()).toBe("served");
+      expect(
+        await rejectionOf(
+          fetch("http://engine.test/ingest", {
+            method: "POST",
+            body: new TextEncoder().encode("stray"),
+          }),
+        ),
+      ).toMatchObject({
+        message: "A refusal fault reads string request bodies only",
+      });
     } finally {
       fault.restore();
     }
   } finally {
     service.restore();
   }
-  expect(reached).toEqual(["http://engine.test/ingest"]);
+  expect(reached).toEqual([
+    "http://engine.test/ingest",
+    "http://engine.test/ingest kept",
+  ]);
 });
