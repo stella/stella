@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
@@ -20,7 +19,10 @@ import {
 import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { isRecord } from "@/api/lib/type-guards";
 import { planLines } from "@/api/tests/helpers/explain-plan";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const INDEX_ID = "case_law_v5_cs_sk";
@@ -143,7 +145,7 @@ type ClaimPlan = {
 
 const explainClaim = async (generation: string): Promise<ClaimPlan> =>
   await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     const claim = corpusProjectionErasureClaimQuery(tx, {
       family: "case_law",
       generation,
@@ -296,7 +298,7 @@ const claimReplacements = async (
   limit: number,
 ): Promise<{ entityId: string; indexId: string }[]> =>
   db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     const claimed = await tx.execute(
       corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
         family: "case_law",
@@ -365,7 +367,7 @@ test("the replacement claim walks one desired index in order and stops at the li
     blocked: BLOCKED_REPLACEMENTS,
   });
   const plans = await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     const explain = async (statement: SQL) =>
       planLines(
         await tx.execute(
@@ -483,15 +485,17 @@ test("a replacement limit below the number of desired indexes serves each index 
 });
 
 test("the erasure claim writes its desired action as a literal", async () => {
-  const { params, sql: text } = corpusProjectionErasureClaimQuery(
-    asTestRaw<Transaction>(db),
-    {
-      family: "case_law",
-      generation: ERASING,
-      limit: LIMIT,
-      scopedEntityIds: null,
-    },
-  ).toSQL();
+  const { params, sql: text } = await transactionScopedDb(db)(
+    async (tx) =>
+      await Promise.resolve(
+        corpusProjectionErasureClaimQuery(tx, {
+          family: "case_law",
+          generation: ERASING,
+          limit: LIMIT,
+          scopedEntityIds: null,
+        }).toSQL(),
+      ),
+  );
 
   // A bound action would leave the planner nothing to prove the partial
   // index's predicate from once the statement plans generically, and the

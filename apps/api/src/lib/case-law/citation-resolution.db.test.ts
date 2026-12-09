@@ -57,7 +57,10 @@ import {
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -111,7 +114,7 @@ const courtMissedCitation = createSafeId<"caseLawCitation">();
 // Each unit of work runs in a transaction of its own, as a scoped handle's
 // does: the graph gate waits in a savepoint, which needs one.
 const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx)));
+  await transactionScopedDb(db)(fn);
 
 const base = {
   sourceId,
@@ -1854,13 +1857,16 @@ test("a host cited past the write's budget is hidden from readers until the drai
     ).at(0)?.count;
   // What a recount gives with every citation decided; zeroed, so only the
   // drain's own recount can restore it.
-  await recomputeCitationAuthorityBatch(asTestRaw<Transaction>(db), {
-    after: null,
-    limit: 1,
-    decisionIds: [host],
-    now: { type: "database" },
-    courtWeightEntries: [],
-  });
+  await scopedDb(
+    async (tx) =>
+      await recomputeCitationAuthorityBatch(tx, {
+        after: null,
+        limit: 1,
+        decisionIds: [host],
+        now: { type: "database" },
+        courtWeightEntries: [],
+      }),
+  );
   const counted = await hostCount();
   expect(counted).toBeGreaterThan(0);
   await db
@@ -1896,7 +1902,7 @@ test("a host cited past the write's budget is hidden from readers until the drai
   // Two pages: three citations, then the last two with the row.
   const page = async () =>
     await db.transaction(async (tx) => {
-      const owner = asTestRaw<Transaction>(tx);
+      const owner = testTransaction(tx);
       const claim = await claimNextHostReopen(owner);
       expect(claim?.host).toBe(host);
       return claim === null
