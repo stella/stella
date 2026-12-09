@@ -60,7 +60,9 @@ export const OAUTH_GRANTING_SESSION_BACKFILL = {
             AND target.granting_session_id IS NULL
           RETURNING target.id`,
       );
-      if (filled.length < BATCH) {
+      // A grant live traffic changed between this statement's read and its
+      // write is skipped, so a short batch alone does not prove the end.
+      if (filled.length < BATCH && !(await hasUnfilledGrant(connection))) {
         return { type: "complete" };
       }
     }

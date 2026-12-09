@@ -2880,9 +2880,10 @@ type AutomatedFlowRunCapLockOptions = {
 
 /**
  * Own the cap transaction so the decision and insert share its advisory fence.
- * The organization's row is held first: a change of its sign-in requirements
- * holds it for update, so a run's actor is decided in this transaction against
- * the requirement as committed, never one a concurrent change is replacing.
+ * The organization's row is held first, shared: a change of its sign-in
+ * requirements holds it for no-key update, so a run's actor is decided in this
+ * transaction against the requirement as committed, never one a concurrent
+ * change is replacing.
  */
 export const withAutomatedFlowRunCapLock = async <T>(
   { definitionId, organizationId, database }: AutomatedFlowRunCapLockOptions,
@@ -2892,7 +2893,7 @@ export const withAutomatedFlowRunCapLock = async <T>(
     await withAggregateLock({
       aggregate: "organization",
       id: organizationId,
-      mode: "key share",
+      mode: "share",
       tx,
     });
     await withAggregateLock({

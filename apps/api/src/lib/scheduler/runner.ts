@@ -1178,6 +1178,7 @@ export const finishRunDeclined = async ({
     db,
     jobId: job.id,
     jobValues: {
+      consecutiveStatementTimeouts: 0,
       lastError: reason,
       lastRunAt: startedAt,
       lockedAt: null,

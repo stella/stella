@@ -248,6 +248,12 @@ test.each([
 test("a declined tick is recorded as skipped with its reason and scheduled on", async () => {
   const taskName = "test.declined";
   const id = await seedJob({ task: taskName });
+  // A run that times out on a statement, then one that declines: the streak
+  // ends, as it does on any outcome but another statement timeout.
+  await testDb
+    .update(schedulerJobs)
+    .set({ consecutiveStatementTimeouts: 1 })
+    .where(eq(schedulerJobs.id, id));
   const result = await runSchedulerOnce({
     db,
     leaseMs: LEASE_MS,
@@ -275,6 +281,7 @@ test("a declined tick is recorded as skipped with its reason and scheduled on", 
   expect(job.lockedBy).toBeNull();
   expect(job.nextRunAt.getTime()).toBeGreaterThan(PAST.getTime());
   expect(job.parkedReason).toBeNull();
+  expect(job.consecutiveStatementTimeouts).toBe(0);
   const run = await readLatestRun(id);
   expect(run.status).toBe("skipped");
   expect(run.error).toBe("ActorTwoFactorSetupRequired");

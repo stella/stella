@@ -291,7 +291,10 @@ export const updateOrganizationTwoFactorRequirement = async (
       tx,
       aggregate: "organization",
       id: organizationId,
-      mode: "update",
+      // Not "update": a write that holds a member row and then inserts a
+      // row naming the organization takes its key share, which this mode
+      // admits, so holding the member rows below cannot deadlock with it.
+      mode: "no key update",
     });
     const actorRole = await lockPermittedActorRole(tx, {
       organizationId,
@@ -452,7 +455,10 @@ export const resetMemberTwoFactor = async (
       tx,
       aggregate: "organization",
       id: organizationId,
-      mode: "update",
+      // Not "update": a write that holds a member row and then inserts a
+      // row naming the organization takes its key share, which this mode
+      // admits, so holding the member rows below cannot deadlock with it.
+      mode: "no key update",
     });
     const target = (
       await tx
@@ -614,8 +620,8 @@ export type TwoFactorRefusal = {
 
 /**
  * Records that the organization refused a member for two-factor. A client
- * that keeps retrying is recorded once per window (two refusals racing may
- * each write one), so the log shows every member and surface that was
+ * that keeps retrying is recorded once per window (concurrent refusals
+ * wait for each other), so the log shows every member and surface that was
  * blocked without one row per request. `recordAuditEvent` describes the
  * request or server work that was refused.
  */
