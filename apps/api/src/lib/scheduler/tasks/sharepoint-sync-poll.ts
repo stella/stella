@@ -361,6 +361,17 @@ const checkGroup = async ({
         signal,
       }),
   );
+  const empty = {
+    unchanged: 0,
+    written: 0,
+    superseded: 0,
+    failed: 0,
+    paused: 0,
+  } satisfies LinkCheckTally;
+  if (Result.isError(checked) && signal.aborted) {
+    // A stopped run leaves its links due as claimed; it is no failure of theirs.
+    return { tally: empty, end: LINK_CHECK_END.done };
+  }
   if (Result.isError(checked)) {
     // One member's failing check backs off their links and leaves the
     // other members' checks to run.
@@ -375,13 +386,7 @@ const checkGroup = async ({
       now,
     });
     return {
-      tally: {
-        unchanged: 0,
-        written: 0,
-        superseded: 0,
-        failed: group.linkIds.length,
-        paused: 0,
-      },
+      tally: { ...empty, failed: group.linkIds.length },
       end: LINK_CHECK_END.done,
     };
   }

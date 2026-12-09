@@ -430,6 +430,56 @@ describe("checking a synced link", () => {
     );
   });
 
+  test("a member check that throws backs its links off and the run still ends", async () => {
+    const linkId = await seedEditedLink("01LEASE");
+    let opened = 0;
+    // The member's first transaction fails outright; later ones go through.
+    const faulty = new Proxy(testDb, {
+      get: (target, key, receiver): unknown => {
+        if (key === "transaction" && opened === 0) {
+          return async () => {
+            opened += 1;
+            throw new Error("Connection reset while opening the transaction");
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const faultyPoll = createSharepointSyncPollTask({
+      database: asTestRaw<RlsDatabase<Transaction>>(faulty),
+      clock: () => 0,
+    });
+    const runFaulty = async (due: Date) => {
+      await withTestFetch(graph.fetch, async () => {
+        await faultyPoll(
+          asTestRaw<SchedulerTaskContext>({
+            db: testDb,
+            dueAt: DueSlot.of({ nextRunAt: due, lockedAt: due }),
+            logger,
+            runId: createSafeId<"schedulerJobRun">(),
+            signal: new AbortController().signal,
+          }),
+        );
+      });
+    };
+
+    await runFaulty(at(0));
+
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      nextCheckAt: at(1),
+      checkFailures: 1,
+    });
+
+    await runFaulty(at(1));
+
+    expect(await readLink(linkId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+      checkFailures: 0,
+    });
+  });
+
   test("a link Graph keeps failing waits longer each time, up to an hour, and is back on the interval once read", async () => {
     const linkId = await seedEditedLink("01LEASE");
     graph.refuseItem(DRIVE_ID, "01LEASE", { status: 500 });
