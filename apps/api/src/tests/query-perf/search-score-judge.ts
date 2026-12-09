@@ -58,9 +58,18 @@ const measurementSchema = v.strictObject({
 
 export type SearchScoreMeasurement = v.InferOutput<typeof measurementSchema>;
 
+const baselineShapeSchema = v.strictObject({
+  ...measurementSchema.entries,
+  /**
+   * Why the pinned page is what it is, written when a re-anchor changed it
+   * on purpose. A later re-anchor that keeps the page keeps the reason.
+   */
+  reason: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1))),
+});
+
 export const searchScoreBaselineSchema = v.strictObject({
   version: v.literal(1),
-  shapes: v.record(v.string(), measurementSchema),
+  shapes: v.record(v.string(), baselineShapeSchema),
 });
 
 export type SearchScoreBaseline = v.InferOutput<
@@ -163,9 +172,68 @@ const stageVerdict = (base: number, branch: number): SearchScoreVerdict => {
     : SEARCH_SCORE_VERDICT.ok;
 };
 
-const samePage = (base: readonly string[], branch: readonly string[]) =>
+export const samePage = (base: readonly string[], branch: readonly string[]) =>
   base.length === branch.length &&
   base.every((id, rank) => branch[rank] === id);
+
+/** A decision whose place differs between two pages: its 1-based rank in each, null where absent. */
+export type SearchScorePageMove = {
+  id: string;
+  base: number | null;
+  branch: number | null;
+};
+
+const rankOn = (page: readonly string[], id: string) => {
+  const index = page.indexOf(id);
+  return index === -1 ? null : index + 1;
+};
+
+/**
+ * Every decision of either page whose rank differs between them, in the
+ * branch page's order, then those only the base page holds: what a reader
+ * checks before a changed page is re-anchored.
+ */
+export const searchScorePageMoves = (
+  base: readonly string[],
+  branch: readonly string[],
+): SearchScorePageMove[] =>
+  [...new Set([...branch, ...base])]
+    .map((id) => ({ id, base: rankOn(base, id), branch: rankOn(branch, id) }))
+    .filter((move) => move.base !== move.branch);
+
+/** What a reader needs to judge a move: the decision's court and the instance it states. */
+export type SearchScoreDecisionFacts = {
+  court: string;
+  instance: string | null;
+};
+
+const rankCell = (rank: number | null) => (rank === null ? "-" : String(rank));
+
+/**
+ * One changed page for review: each moved decision with its court and
+ * instance, then the whole branch page, the value a re-anchor would pin.
+ */
+export const searchScorePageMovesTable = ({
+  shape,
+  moves,
+  facts,
+  branchPage,
+}: {
+  shape: string;
+  moves: readonly SearchScorePageMove[];
+  facts: ReadonlyMap<string, SearchScoreDecisionFacts>;
+  branchPage: readonly string[];
+}): string =>
+  [
+    `Moved on ${shape}:`,
+    "| id | base rank | branch rank | court | instance |",
+    "|---|---|---|---|---|",
+    ...moves.map(({ id, base, branch }) => {
+      const fact = facts.get(id);
+      return `| ${id} | ${rankCell(base)} | ${rankCell(branch)} | ${fact?.court ?? "?"} | ${fact?.instance ?? ""} |`;
+    }),
+    `Branch page of ${shape}: ${JSON.stringify(branchPage)}`,
+  ].join("\n");
 
 /**
  * Every shape and stage against the baseline. Pass or fail is lexicographic,
