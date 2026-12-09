@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -16,7 +17,9 @@ import {
   timerActivityDeviceRegistrationSchema,
 } from "@stll/api-contract/timer-activity";
 import type { TimerActivityDeviceRegistration } from "@stll/api-contract/timer-activity";
+import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
+import { organizationTwoFactorPolicy } from "@/api/db/auth-schema";
 import { timerActivityDevices } from "@/api/db/schema";
 import { createMembershipSafeDb } from "@/api/db/scoped";
 import registerTimerActivityDevice from "@/api/handlers/me/timer-activity-devices/register";
@@ -24,8 +27,12 @@ import unregisterTimerActivityDevice from "@/api/handlers/me/timer-activity-devi
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { deletePushDevices } from "@/api/lib/account-deletion-steps";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { resolveMemberAuthorization } from "@/api/lib/auth";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import type { TwoFactorRefusalAudit } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { authorizeTimerActivityKey } from "@/api/lib/push/timer-activity-actions";
 import {
   claimTimerActivityStart,
   forgetTimerActivityToken,
@@ -404,6 +411,56 @@ describe("registering a phone for the Lock Screen timer", () => {
     ]);
     await register(actor, registration({ actionKeyHeld: true }));
     expect((await listed(actor)).map(({ actions }) => actions)).toEqual([true]);
+  });
+
+  test("a key whose organization asks for two-factor first says to set it up, not to register again", async () => {
+    const actor = { userId: ids.userA1, organizationId: ids.orgA };
+    const issued = (await register(actor, registration({ actionKey: true })))
+      .actionKey;
+    if (issued === null) {
+      expect.unreachable("a signed-in phone gets a key");
+    }
+    await testDb
+      .insert(organizationTwoFactorPolicy)
+      .values({ organizationId: ids.orgA, requirement: "required" });
+    try {
+      const refusals: TwoFactorRefusalAudit[] = [];
+      const authorized = await authorizeTimerActivityKey(
+        { deviceId: PHONE, key: issued.key },
+        {
+          verifyKey: async (presented) =>
+            await verifyTimerActivityActionKey(ownerDb(), presented),
+          resolveMember: async ({ appGrant: _appGrant, ...lookup }) =>
+            await resolveMemberAuthorization(
+              { ...lookup, authentication: { kind: "credential" } },
+              asTestRaw<Parameters<typeof resolveMemberAuthorization>[1]>(
+                testDb,
+              ),
+            ),
+          recordRefusal: async (refusal) => {
+            refusals.push(refusal);
+          },
+        },
+      );
+      expect(
+        Result.isError(authorized) && {
+          status: authorized.error.status,
+          code: authorized.error.code,
+          message: authorized.error.message,
+        },
+      ).toEqual({
+        status: 403,
+        code: TWO_FACTOR_SETUP_REQUIRED_CODE,
+        message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+      });
+      expect(refusals).toMatchObject([
+        { ...actor, surface: "credential_lookup", credential: "credential" },
+      ]);
+    } finally {
+      await testDb
+        .delete(organizationTwoFactorPolicy)
+        .where(eq(organizationTwoFactorPolicy.organizationId, ids.orgA));
+    }
   });
 
   test("a registration that arrives after a newer one gets no key", async () => {

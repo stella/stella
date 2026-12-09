@@ -244,10 +244,15 @@ const hasCaughtUpParts = ({
 };
 
 /** Keep the assistant's displayed parts until replay has caught up to all of
- * them. Equal or progressed tool states then replace the held message. */
+ * them. Equal or progressed tool states then replace the held message.
+ * `stored` is the same transcript as the server stored it, when the page
+ * draws more on it than the stream restates: replay is compared with that,
+ * so a drawing the stream later withdraws (a local run's pending approval)
+ * never holds the replay back. */
 export const keepShownRejoinMessages = <Message extends UIMessage>(
   shown: readonly Message[],
   replayed: Message[],
+  stored: readonly UIMessage[] = shown,
 ): Message[] => {
   const assistant = shown.at(-1);
   if (assistant?.role !== "assistant") {
@@ -257,7 +262,9 @@ export const keepShownRejoinMessages = <Message extends UIMessage>(
   if (candidate === undefined) {
     return [...replayed, assistant];
   }
-  if (hasCaughtUpParts({ shown: assistant.parts, replayed: candidate.parts })) {
+  const compared =
+    stored.find(({ id }) => id === assistant.id)?.parts ?? assistant.parts;
+  if (hasCaughtUpParts({ shown: compared, replayed: candidate.parts })) {
     return replayed;
   }
   return replayed.map((message) =>

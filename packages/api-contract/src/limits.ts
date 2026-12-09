@@ -159,6 +159,56 @@ export const PUBLIC_LAW_PAGE_SIZES = [25, 50, 100] as const;
 /** Shared search bounds enforced by the API and its clients. */
 export const SEARCH_QUERY_MAX_LENGTH = 500;
 
+/**
+ * UTF-8 bytes of a search query carried in a URL. Each byte may be
+ * percent-encoded to three, so the query stays inside the edge's query-string
+ * limit beside the route's other parameters: 400 ASCII characters, or about
+ * 200 to 300 accented ones.
+ */
+export const SEARCH_QUERY_PARAM_MAX_BYTES = 400;
+
+const utf8ByteLengthOf = (codePoint: number): number => {
+  if (codePoint < 0x80) {
+    return 1;
+  }
+  if (codePoint < 0x8_00) {
+    return 2;
+  }
+  return codePoint < 0x1_00_00 ? 3 : 4;
+};
+
+/**
+ * A statute list's title filter, in UTF-8 bytes: the list's other filters and
+ * its cursor take the rest of what a query string carries. A title matches a
+ * fragment of itself, so a cut filter still finds what the whole one would.
+ */
+export const STATUTE_TITLE_QUERY_MAX_BYTES = 128;
+
+/**
+ * A search query cut to what a URL parameter admits: at most
+ * `SEARCH_QUERY_MAX_LENGTH` UTF-16 units and `maxBytes` UTF-8 bytes
+ * (`SEARCH_QUERY_PARAM_MAX_BYTES` unless the parameter takes fewer), never
+ * splitting a character. A lone surrogate counts as the three-byte
+ * replacement character it is encoded as.
+ */
+export const clampSearchQueryParam = (
+  text: string,
+  maxBytes: number = SEARCH_QUERY_PARAM_MAX_BYTES,
+): string => {
+  let units = 0;
+  let bytes = 0;
+  for (const character of text) {
+    const nextBytes = bytes + utf8ByteLengthOf(character.codePointAt(0) ?? 0);
+    const nextUnits = units + character.length;
+    if (nextUnits > SEARCH_QUERY_MAX_LENGTH || nextBytes > maxBytes) {
+      break;
+    }
+    units = nextUnits;
+    bytes = nextBytes;
+  }
+  return text.slice(0, units);
+};
+
 /** Display title of a saved law-history document, shared with its writer. */
 export const SEARCH_HISTORY_TITLE_MAX_LENGTH = 512;
 

@@ -9,6 +9,7 @@ import { LAW_YEAR_BOUNDS } from "@stll/api-contract/law-year";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-status";
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
+import { STATUTE_TITLE_QUERY_MAX_BYTES } from "@stll/api-contract/limits";
 import { MAGYAR_KOZLONY_NUMBERED_WORK_PATTERN } from "@stll/api-contract/magyar-kozlony-designation";
 import { STATUTE_ELI_IDENTITY_PATTERN } from "@stll/api-contract/statute-identity";
 import {
@@ -86,9 +87,59 @@ import {
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
 
+/**
+ * The orderings the list serves, each with its own cursor protocol. A cursor
+ * from one cannot continue another: the sort keys differ.
+ */
+export const LEGISLATION_LIST_CURSOR_KIND = {
+  /** No text: newest consolidation first. */
+  recent: "recent-v1",
+  /** A typed name: works named by it first, then works mentioning it. */
+  search: "search-v1",
+  /** One column's value, either way, Works without one last. */
+  column: "column-v1",
+} as const;
+
+const CURSOR_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * The longest cursor `encodeListCursor` writes. A search position carries a
+ * title sort key of up to `LEGISLATION_TITLE_SORT_KEY_CHARS` code points, each
+ * at most six JSON characters (`\u0000`); the other kinds carry a date or a
+ * safe integer.
+ */
+const LIST_CURSOR_MAX_CHARS = Math.max(
+  encodePaginationCursor([
+    LEGISLATION_LIST_CURSOR_KIND.search,
+    "1",
+    "\u0000".repeat(LEGISLATION_TITLE_SORT_KEY_CHARS),
+    CURSOR_ID_PLACEHOLDER,
+  ]).length,
+  ...STATUTE_LIST_SORTS.map(
+    (sort) =>
+      encodePaginationCursor([
+        LEGISLATION_LIST_CURSOR_KIND.column,
+        sort,
+        Number.MIN_SAFE_INTEGER,
+        CURSOR_ID_PLACEHOLDER,
+      ]).length,
+  ),
+  encodePaginationCursor([
+    LEGISLATION_LIST_CURSOR_KIND.recent,
+    "0000-00-00",
+    CURSOR_ID_PLACEHOLDER,
+  ]).length,
+);
+
 export const listStatutesQuerySchema = v.object({
   country: tPublicLawCountry,
-  query: v.optional(v.pipe(v.string(), v.maxLength(256))),
+  query: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(STATUTE_TITLE_QUERY_MAX_BYTES),
+      v.maxBytes(STATUTE_TITLE_QUERY_MAX_BYTES),
+    ),
+  ),
   /** Year in the act number, not the consolidation date. */
   year: v.optional(
     numberFromString(
@@ -123,9 +174,12 @@ export const listStatutesQuerySchema = v.object({
   /** Calendar date whose applicable consolidation each work should return. */
   asOf: v.optional(apiDateSchema),
   language: v.optional(v.pipe(v.string(), v.maxLength(8))),
-  /** The kind of act, exactly as the publisher names it (`zákon`, `vyhláška`). */
+  /**
+   * The kind of act, exactly as the publisher names it (`zákon`, `vyhláška`):
+   * at most the 128 characters the column holds, in UTF-8 bytes.
+   */
   documentType: v.optional(
-    v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+    v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.maxBytes(128)),
   ),
   /** Works still in force on `asOf`, or works that no longer are; both when absent. */
   validity: v.optional(v.picklist(LEGISLATION_LIST_VALIDITIES)),
@@ -137,23 +191,12 @@ export const listStatutesQuerySchema = v.object({
   limit: v.optional(
     numberFromString(paginationLimitSchema(LIMITS.legislationListPageSizeMax)),
   ),
-  cursor: v.optional(paginationCursorSchema()),
+  cursor: v.optional(
+    paginationCursorSchema({ maxChars: LIST_CURSOR_MAX_CHARS }),
+  ),
 });
 
 type ListStatutesQuery = v.InferOutput<typeof listStatutesQuerySchema>;
-
-/**
- * The orderings the list serves, each with its own cursor protocol. A cursor
- * from one cannot continue another: the sort keys differ.
- */
-export const LEGISLATION_LIST_CURSOR_KIND = {
-  /** No text: newest consolidation first. */
-  recent: "recent-v1",
-  /** A typed name: works named by it first, then works mentioning it. */
-  search: "search-v1",
-  /** One column's value, either way, Works without one last. */
-  column: "column-v1",
-} as const;
 
 /** A column order's key at the cursor: a count, an ISO date, or none. */
 type ColumnSortKeyValue = number | string | null;

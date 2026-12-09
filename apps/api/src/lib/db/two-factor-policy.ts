@@ -31,12 +31,20 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
+  lockMemberAccessRow,
+  lockTwoFactorRefusalAudit,
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { providerOfOrganization } from "@/api/lib/db/sso-access";
 import { readSessionTwoFactorCoverage } from "@/api/lib/db/two-factor-access";
+import { isMemberRole } from "@/api/lib/member-roles";
+import {
+  hasMemberPermission,
+  withCurrentMemberRole,
+} from "@/api/lib/permission-authorization";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 /**
@@ -190,11 +198,69 @@ export const readOrganizationTwoFactorSettings = async (
     return await readSettingsSnapshot(tx, organizationId);
   });
 
+/**
+ * The administrator's role as it stands under the organization's lock, when
+ * it still grants `permissions` through the credential the request was
+ * admitted with; null once it no longer does. Their membership row is held
+ * until the change commits, so a role change made meanwhile waits for it and
+ * one committed first is the one decided on.
+ */
+const lockPermittedActorRole = async (
+  tx: Transaction,
+  {
+    organizationId,
+    userId,
+    memberRole,
+    permissions,
+  }: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+    memberRole: AuthorizedMemberRole;
+    permissions: Parameters<typeof hasMemberPermission>[1];
+  },
+): Promise<string | null> => {
+  const membership = await lockMemberAccessRow({
+    tx,
+    organizationId,
+    userId,
+    mode: "share",
+  });
+  if (membership === undefined || !isMemberRole(membership.role)) {
+    return null;
+  }
+  return hasMemberPermission(
+    withCurrentMemberRole({
+      authority: memberRole,
+      role: membership.role,
+      billingAccess: membership.billingAccess,
+    }),
+    permissions,
+  )
+    ? membership.role
+    : null;
+};
+
+const actorNotPermitted = () =>
+  Result.err(
+    new TwoFactorPolicyError({
+      message:
+        "Your role in this organization no longer allows this change. Reload the page to see what you can do.",
+      reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.actorNotPermitted,
+    }),
+  );
+
 type UpdateRequirementParams = {
   organizationId: SafeId<"organization">;
   requirement: OrganizationTwoFactorRequirement;
-  /** The administrator making the change, and the session they make it from. */
-  actor: { userId: SafeId<"user">; sessionId: string | null };
+  /**
+   * The administrator making the change, the session they make it from, and
+   * the authority the request was admitted with.
+   */
+  actor: {
+    userId: SafeId<"user">;
+    sessionId: string | null;
+    memberRole: AuthorizedMemberRole;
+  };
   /** Records the change in the organization's log, in the write's transaction. */
   recordAuditEvent: AuditRecorder;
 };
@@ -225,8 +291,20 @@ export const updateOrganizationTwoFactorRequirement = async (
       tx,
       aggregate: "organization",
       id: organizationId,
-      mode: "update",
+      // Not "update": a write that holds a member row and then inserts a
+      // row naming the organization takes its key share, which this mode
+      // admits, so holding the member rows below cannot deadlock with it.
+      mode: "no key update",
     });
+    const actorRole = await lockPermittedActorRole(tx, {
+      organizationId,
+      userId: actor.userId,
+      memberRole: actor.memberRole,
+      permissions: { organizationSettings: ["update"] },
+    });
+    if (actorRole === null) {
+      return actorNotPermitted();
+    }
     const current = await readRequirement(tx, organizationId);
     const previousRequirement =
       current ?? DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT;
@@ -298,8 +376,11 @@ type ResetMemberTwoFactorDb = {
 type ResetMemberTwoFactorParams = {
   organizationId: SafeId<"organization">;
   memberId: string;
-  /** The administrator; their role is read under the organization's lock. */
-  actorUserId: SafeId<"user">;
+  /**
+   * The administrator and the authority the request was admitted with; their
+   * role is read again under the organization's lock.
+   */
+  actor: { userId: SafeId<"user">; memberRole: AuthorizedMemberRole };
   /**
    * Ends every session, key and token of the account, locking its row first
    * (`revokeAllUserDurableCredentials`). Passed in so this module stays out
@@ -333,7 +414,7 @@ export const resetMemberTwoFactor = async (
   {
     organizationId,
     memberId,
-    actorUserId,
+    actor,
     revokeCredentials,
     recordAuditEvent,
   }: ResetMemberTwoFactorParams,
@@ -374,13 +455,18 @@ export const resetMemberTwoFactor = async (
       tx,
       aggregate: "organization",
       id: organizationId,
-      mode: "update",
+      // Not "update": a write that holds a member row and then inserts a
+      // row naming the organization takes its key share, which this mode
+      // admits, so holding the member rows below cannot deadlock with it.
+      mode: "no key update",
     });
     const target = (
       await tx
         .select({
           userId: member.userId,
           role: member.role,
+          name: user.name,
+          email: user.email,
           // sql-perf-allow: bounded by one member row read by primary key; two_factor is read by its unique user_id index
           enrolled: sql<boolean>`(${user.twoFactorEnabled} or exists (
             select 1 from ${twoFactor} where ${twoFactor.userId} = ${member.userId}
@@ -399,7 +485,7 @@ export const resetMemberTwoFactor = async (
     if (target === undefined || target.userId !== targetAccount.userId) {
       return memberNotFound();
     }
-    if (target.userId === actorUserId) {
+    if (target.userId === actor.userId) {
       return Result.err(
         new TwoFactorPolicyError({
           message:
@@ -408,20 +494,30 @@ export const resetMemberTwoFactor = async (
         }),
       );
     }
-    const actorRole = (
-      await tx
-        .select({ role: member.role })
-        .from(member)
-        .where(
-          and(
-            eq(member.userId, actorUserId),
-            eq(member.organizationId, organizationId),
-          ),
-        )
-        .limit(1)
-    ).at(0)?.role;
-    const actorRank = actorRole === undefined ? -1 : roleRank(actorRole);
-    const targetRank = roleRank(target.role);
+    const actorRole = await lockPermittedActorRole(tx, {
+      organizationId,
+      userId: actor.userId,
+      memberRole: actor.memberRole,
+      permissions: { member: ["update"] },
+    });
+    if (actorRole === null) {
+      return actorNotPermitted();
+    }
+    // The member's role as it stands now: a promotion that commits first is
+    // seen, and one still on its way waits for the reset.
+    const targetRole = (
+      await lockMemberAccessRow({
+        tx,
+        organizationId,
+        userId: brandPersistedUserId(target.userId),
+        mode: "share",
+      })
+    )?.role;
+    if (targetRole === undefined) {
+      return memberNotFound();
+    }
+    const actorRank = roleRank(actorRole);
+    const targetRank = roleRank(targetRole);
     if (actorRank === -1 || targetRank === -1 || targetRank < actorRank) {
       return Result.err(
         new TwoFactorPolicyError({
@@ -485,6 +581,14 @@ export const resetMemberTwoFactor = async (
       action: AUDIT_ACTION.TWO_FACTOR_RESET,
       resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
       resourceId: organizationId,
+      // The entry names whose two-factor was removed, in the log and its
+      // export alike, as the member read when it was removed.
+      changes: {
+        deleted: {
+          old: { memberId, name: target.name, email: target.email },
+          new: null,
+        },
+      },
       metadata: {
         setting: "two_factor_policy",
         memberId,
@@ -516,8 +620,8 @@ export type TwoFactorRefusal = {
 
 /**
  * Records that the organization refused a member for two-factor. A client
- * that keeps retrying is recorded once per window (two refusals racing may
- * each write one), so the log shows every member and surface that was
+ * that keeps retrying is recorded once per window (concurrent refusals
+ * wait for each other), so the log shows every member and surface that was
  * blocked without one row per request. `recordAuditEvent` describes the
  * request or server work that was refused.
  */
@@ -529,6 +633,7 @@ export const recordTwoFactorRefusalAudit = async (
   }: { refusal: TwoFactorRefusal; recordAuditEvent: AuditRecorder },
 ): Promise<void> =>
   await withAggregateTransaction(db, async (tx) => {
+    await lockTwoFactorRefusalAudit(tx, { organizationId, userId, surface });
     // The window is measured on the database clock the rows are stamped by.
     const recent = await tx
       .select({ id: auditLogs.id })

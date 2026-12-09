@@ -29,7 +29,7 @@ import {
   twoFactor,
 } from "better-auth/plugins";
 import { panic, Result } from "better-result";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "@stll/api-contract/billing-money";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
@@ -60,6 +60,7 @@ import { isUuid } from "@stll/uuid-codec";
 
 import {
   member,
+  oauthConsent,
   session as authSession,
   user as authUser,
 } from "@/api/db/auth-schema";
@@ -419,6 +420,7 @@ import {
   mapMembershipInvariantError,
   ownerRequiredError,
 } from "@/api/lib/membership-role-invariants";
+import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -1891,12 +1893,14 @@ export const createAuth = (
     if (model !== "oauthAccessToken" && model !== "oauthRefreshToken") {
       return undefined;
     }
-    const { userId, sessionId, authorizationCodeId, referenceId } = data;
+    const { userId, sessionId, authorizationCodeId, referenceId, clientId } =
+      data;
     if (typeof userId !== "string") {
       return undefined;
     }
     return {
       userId: brandPersistedUserId(userId),
+      clientId: typeof clientId === "string" ? clientId : null,
       sessionId: typeof sessionId === "string" ? sessionId : null,
       grantId:
         typeof authorizationCodeId === "string" ? authorizationCodeId : null,
@@ -1981,6 +1985,26 @@ export const createAuth = (
               userId: grant.userId,
               sessionId: grant.sessionId,
             });
+          }
+          // A grant that predates its recorded session takes the one its own
+          // token names; a recorded one is never replaced by a refresh.
+          if (
+            grant !== undefined &&
+            grant.organizationId !== null &&
+            grant.sessionId !== null &&
+            grant.clientId !== null
+          ) {
+            await tx
+              .update(oauthConsent)
+              .set({ grantingSessionId: grant.sessionId })
+              .where(
+                and(
+                  eq(oauthConsent.clientId, grant.clientId),
+                  eq(oauthConsent.userId, grant.userId),
+                  eq(oauthConsent.referenceId, grant.organizationId),
+                  isNull(oauthConsent.grantingSessionId),
+                ),
+              );
           }
           if (clientId) {
             const clients = await tx.execute(
@@ -3070,6 +3094,14 @@ export const createAuth = (
                       grantLookup,
                       tryGetCurrentAuthEndpointContext()?.request ?? null,
                     );
+                    if (input.sessionId !== undefined) {
+                      await recordOAuthGrantingSession({
+                        clientId: input.client.clientId,
+                        userId: input.user.id,
+                        referenceId: input.referenceId,
+                        sessionId: input.sessionId,
+                      });
+                    }
                   }
                   const claims = await getServiceOAuthClaims(input);
                   if (Result.isError(claims)) {
@@ -3953,56 +3985,90 @@ export const resolveMemberAuthorization = async (
   };
 };
 
+type CredentialTwoFactorRefusal =
+  /** A refused member resolves as no member, and the refusal is audited. */
+  | "resolve_as_none"
+  /** The authorization comes back refused; the caller answers the refusal. */
+  | "caller_answers";
+
+/** Resolves a member the two-factor requirement refuses as none, audited. */
+const answerCredentialTwoFactorRefusal = async (
+  authorization: MemberAuthorization | null,
+  {
+    lookup,
+    appToken,
+    twoFactorRefusal,
+  }: {
+    lookup: Pick<
+      CredentialMemberAuthorizationLookup,
+      "organizationId" | "userId"
+    >;
+    appToken: boolean;
+    twoFactorRefusal: CredentialTwoFactorRefusal;
+  },
+): Promise<MemberAuthorization | null> => {
+  if (
+    authorization === null ||
+    twoFactorRefusal === "caller_answers" ||
+    !twoFactorRefuses(authorization.twoFactorAccess)
+  ) {
+    return authorization;
+  }
+  await recordTwoFactorRefusal({
+    organizationId: lookup.organizationId,
+    userId: lookup.userId,
+    surface: "credential_lookup",
+    // An app token names its grant whether or not a session granted it.
+    credential: appToken ? "app_token" : "credential",
+    request: null,
+    server: null,
+  });
+  return null;
+};
+
 /**
- * {@link resolveMemberAuthorization} for the credential boundaries that
- * answer the organization's two-factor refusal themselves (an app's access
- * token on a route, MCP): the authorization comes back with its
- * `twoFactorAccess`, refused or not. Reads through the same connection as
- * the session resolve in this module.
+ * {@link resolveMemberAuthorization} for a credential boundary (a registry
+ * key, a desktop or phone action, an app's token, work the server started)
+ * that resolves an identity before any request scope exists. By default a
+ * member the organization's two-factor requirement refuses resolves as no
+ * member, so no such boundary can admit them by not asking.
  */
-export const resolveCredentialMemberAdmission = async ({
-  appGrant,
-  ...lookup
-}: CredentialMemberAuthorizationLookup): Promise<MemberAuthorization | null> =>
-  await resolveMemberAuthorization(
-    {
-      ...lookup,
-      authentication:
-        appGrant === undefined
-          ? { kind: "credential" }
-          : { kind: "app_grant", sessionId: appGrant.sessionId },
-    },
-    rootDb,
+export const resolveCredentialMemberAuthorization = async (
+  { appGrant, ...lookup }: CredentialMemberAuthorizationLookup,
+  {
+    twoFactorRefusal = "resolve_as_none",
+  }: { twoFactorRefusal?: CredentialTwoFactorRefusal } = {},
+): Promise<MemberAuthorization | null> =>
+  await answerCredentialTwoFactorRefusal(
+    await resolveMemberAuthorization(
+      {
+        ...lookup,
+        authentication:
+          appGrant === undefined
+            ? { kind: "credential" }
+            : {
+                kind: "app_grant",
+                sessionId: appGrant.sessionId,
+                grantId: appGrant.grantId,
+              },
+      },
+      rootDb,
+    ),
+    { lookup, appToken: appGrant !== undefined, twoFactorRefusal },
   );
 
 /**
- * {@link resolveMemberAuthorization} for every other credential boundary (a
- * registry key, a desktop or phone action, work the server started) that
- * resolves an identity before any request scope exists. A member the
- * organization's two-factor requirement refuses resolves as no member, so
- * no such boundary can admit them by not asking.
+ * {@link resolveCredentialMemberAuthorization} for the boundaries that answer
+ * the organization's two-factor refusal themselves (an app's access token on
+ * a route, MCP): the authorization comes back with its `twoFactorAccess`,
+ * refused or not.
  */
-export const resolveCredentialMemberAuthorization = async (
+export const resolveCredentialMemberAdmission = async (
   lookup: CredentialMemberAuthorizationLookup,
-): Promise<MemberAuthorization | null> => {
-  const authorization = await resolveCredentialMemberAdmission(lookup);
-  if (authorization === null) {
-    return null;
-  }
-  if (twoFactorRefuses(authorization.twoFactorAccess)) {
-    await recordTwoFactorRefusal({
-      organizationId: lookup.organizationId,
-      userId: lookup.userId,
-      surface: "credential_lookup",
-      // An app token names its grant whether or not a session granted it.
-      credential: lookup.appGrant === undefined ? "credential" : "app_token",
-      request: null,
-      server: null,
-    });
-    return null;
-  }
-  return authorization;
-};
+): Promise<MemberAuthorization | null> =>
+  await resolveCredentialMemberAuthorization(lookup, {
+    twoFactorRefusal: "caller_answers",
+  });
 
 /**
  * The signed-in account's own professional-use state, read on the owner
@@ -4023,34 +4089,22 @@ export const readAccountProfessionalUse = async (
 export const readActiveOrganizationTwoFactorAccess = async ({
   headers,
   responseHeaders,
-  userId,
 }: {
   headers: Headers;
   responseHeaders: ResponseHeaders;
-  userId: SafeId<"user">;
-}): Promise<TwoFactorAccess> => {
-  const resolved = await getAuth().api.getSession({
-    headers,
-    returnHeaders: true,
-  });
-  appendSetCookieHeaders(responseHeaders, resolved.headers);
-  const activeSession = resolved.response?.session;
-  const activeOrganizationId = getSessionActiveOrganizationId(activeSession);
-  if (activeSession === undefined || activeOrganizationId === undefined) {
-    return { status: TWO_FACTOR_ACCESS_STATUS.notRequired };
+}): Promise<Result<TwoFactorAccess, unknown>> => {
+  const { sessionResult, memberAuthorizationResult } =
+    await getSessionAndMemberAuthorization({ headers, responseHeaders });
+  if (Result.isError(sessionResult)) {
+    return Result.err(sessionResult.error);
   }
-  const authorization = await resolveMemberAuthorization(
-    {
-      organizationId: brandPersistedOrganizationId(activeOrganizationId),
-      userId,
-      authentication: { kind: "browser_session", sessionId: activeSession.id },
-    },
-    rootDb,
-  );
-  return (
-    authorization?.twoFactorAccess ?? {
+  if (Result.isError(memberAuthorizationResult)) {
+    return Result.err(memberAuthorizationResult.error);
+  }
+  return Result.ok(
+    memberAuthorizationResult.value?.twoFactorAccess ?? {
       status: TWO_FACTOR_ACCESS_STATUS.notRequired,
-    }
+    },
   );
 };
 
@@ -4514,6 +4568,7 @@ const resolveAccessTokenIdentity = async ({
   // Single sign-on covers the token only through the session that granted it.
   const appGrant = {
     sessionId: tokenSession.credential.grantSessionId ?? null,
+    grantId: tokenSession.credential.grantId ?? null,
   };
   // The two-factor refusal is answered by resolveValidateAuth, with its body.
   const authorizationResult = await Result.tryPromise(

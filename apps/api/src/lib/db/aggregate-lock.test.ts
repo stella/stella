@@ -186,8 +186,9 @@ test("the flow cap owner opens one transaction and holds the organization, then 
     "committed",
   ]);
   // The organization's row first, in a mode a change of its sign-in
-  // requirements (which holds it for update) waits on; then the cap fence.
-  expect(statements.at(0)).toContain("FOR KEY SHARE");
+  // requirements (which holds it for no-key update) waits on; then the cap
+  // fence.
+  expect(statements.at(0)).toMatch(/FOR SHARE\s*$/u);
   expect(statements.at(1)).toContain("pg_advisory_xact_lock(");
 });
 

@@ -4,7 +4,6 @@ import {
   listOrgSsoProvidersForMember,
   listRecentSecurityEmailsForUser,
   readUserSsoSignIn,
-  rootDb,
 } from "@/api/db/root";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
@@ -21,12 +20,18 @@ import {
 } from "@/api/handlers/organization-settings/billing-drafts";
 import readBillingDraftConfiguration from "@/api/handlers/organization-settings/billing-drafts/get";
 import readOrganizationSsoHandler from "@/api/handlers/organization-settings/sso/get";
+import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import readOrganizationTwoFactorHandler from "@/api/handlers/organization-settings/two-factor/get";
 import readMatterNumbering from "@/api/handlers/workspaces/matter-numbering/get";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
+import { listOrganizationScimTokens } from "@/api/lib/auth/scim-management";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { readOrganizationSsoSettings } from "@/api/lib/db/sso-management";
+import type { SsoManagementDb } from "@/api/lib/db/sso-management";
+import { readOrganizationTwoFactorSettings } from "@/api/lib/db/two-factor-policy";
+import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { measureDesktopBillingDraftSettings } from "@/api/tests/read-scaling/desktop-billing-drafts";
@@ -38,6 +43,7 @@ import {
   measureBillingKnowledgeFile,
   measureBillingKnowledgeFiles,
 } from "@/api/tests/read-scaling/organization-billing-drafts";
+import { seedOrganizationMembers } from "@/api/tests/read-scaling/organization-members";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
@@ -171,69 +177,63 @@ export const readScalingScenarios = [
       }),
   },
   {
+    // The route reads the settings and the SCIM tokens; the settings are
+    // read on the fixture's connection, where its members live.
     name: "organization sso settings",
     expectedRows: 1,
     definition: readOrganizationSsoHandler,
-    measure: async (fixture: ReadFixture) =>
-      await runWithMeasuredQueryCounter(async (counter) => {
-        const response = await readOrganizationSsoHandler.handler(
-          asTestRaw<Parameters<typeof readOrganizationSsoHandler.handler>[0]>({
-            safeDb: fixture.safeDb,
-            user: { id: fixture.userId },
-            session: { activeOrganizationId: fixture.organizationId },
-            memberRole: sessionMemberRole("owner"),
-            request: new Request(
-              "https://example.test/v1/organization-settings/sso",
-            ),
-            route: "/v1/organization-settings/sso" satisfies ApiRoutePath,
-          }),
-        );
-        if (response instanceof HttpStatusResponse) {
+    measure: async (fixture: ReadFixture) => {
+      await seedOrganizationMembers(fixture);
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const [settings, scimTokens] = await Promise.all([
+          readOrganizationSsoSettings(
+            asTestRaw<SsoManagementDb>(fixture.db),
+            fixture.organizationId,
+            ssoProviderUrls,
+          ),
+          listOrganizationScimTokens(fixture.organizationId),
+        ]);
+        if (scimTokens.isErr() || settings.membersWithoutSsoCount === 0) {
           return panic(
-            "Organization SSO settings scaling requires a successful handler response",
+            "Organization SSO settings scaling requires the seeded members and the SCIM tokens",
           );
         }
         return {
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
-          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          responseBytes: Buffer.byteLength(
+            JSON.stringify({ ...settings, scimTokens: scimTokens.value }),
+          ),
           rows: 1,
         };
-      }),
+      });
+    },
   },
   {
     name: "organization two-factor settings",
     expectedRows: 1,
     definition: readOrganizationTwoFactorHandler,
-    measure: async (fixture: ReadFixture) =>
-      await runWithMeasuredQueryCounter(async (counter) => {
-        const response = await readOrganizationTwoFactorHandler.handler(
-          asTestRaw<
-            Parameters<typeof readOrganizationTwoFactorHandler.handler>[0]
-          >({
-            safeDb: fixture.safeDb,
-            user: { id: fixture.userId },
-            session: { activeOrganizationId: fixture.organizationId },
-            memberRole: sessionMemberRole("owner"),
-            request: new Request(
-              "https://example.test/v1/organization-settings/two-factor",
-            ),
-            route:
-              "/v1/organization-settings/two-factor" satisfies ApiRoutePath,
-          }),
+    measure: async (fixture: ReadFixture) => {
+      await seedOrganizationMembers(fixture);
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const settings = await readOrganizationTwoFactorSettings(
+          asTestRaw<TwoFactorPolicyDb>(fixture.db),
+          fixture.organizationId,
         );
-        if (response instanceof HttpStatusResponse) {
+        // Everyone the fixture seeded has yet to set two-factor up.
+        if (settings.memberCounts.not_set_up !== fixture.size + 1) {
           return panic(
-            "Organization two-factor settings scaling requires a successful handler response",
+            "Organization two-factor settings scaling requires the seeded members",
           );
         }
         return {
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
-          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          responseBytes: Buffer.byteLength(JSON.stringify(settings)),
           rows: 1,
         };
-      }),
+      });
+    },
   },
   {
     // The route's database work is the member lookup it decides with; the
@@ -243,8 +243,9 @@ export const readScalingScenarios = [
     // One member lookup outside any transaction, as the route makes it.
     opensNoTransaction: true,
     definition: readTwoFactorRequirement,
-    measure: async (fixture: ReadFixture) =>
-      await runWithMeasuredQueryCounter(async (counter) => {
+    measure: async (fixture: ReadFixture) => {
+      await seedOrganizationMembers(fixture);
+      return await runWithMeasuredQueryCounter(async (counter) => {
         const authorization = await resolveMemberAuthorization(
           {
             organizationId: fixture.organizationId,
@@ -254,17 +255,25 @@ export const readScalingScenarios = [
               sessionId: Bun.randomUUIDv7(),
             },
           },
-          rootDb,
+          asTestRaw<Parameters<typeof resolveMemberAuthorization>[1]>(
+            fixture.db,
+          ),
         );
+        if (authorization === null) {
+          return panic(
+            "Account two-factor requirement scaling requires the fixture's membership",
+          );
+        }
         return {
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
           responseBytes: Buffer.byteLength(
-            JSON.stringify({ status: authorization?.twoFactorAccess.status }),
+            JSON.stringify({ status: authorization.twoFactorAccess.status }),
           ),
           rows: 1,
         };
-      }),
+      });
+    },
   },
   {
     name: "member organization sso providers",

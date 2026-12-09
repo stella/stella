@@ -21,12 +21,12 @@ import {
   type McpFeatureAccessContext,
   projectMcpFeatureInput,
 } from "@/api/mcp/feature-access";
-import { toMcpTools } from "@/api/mcp/gateway/list-tools";
 import { CAPABILITY_FEATURE_BINDINGS } from "@/api/mcp/generated/capability-feature-bindings";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
+import { toExportedMcpTools } from "@/api/mcp/surface-export";
 import type { McpToolDefinition } from "@/api/mcp/tool-types";
 
 const principal = {
@@ -105,7 +105,7 @@ const projectTools = ({
     )
     .map((tool) => projectMcpFeatureInput(context, tool));
 
-  return toMcpTools(offered, { mode, context }).map(
+  return toExportedMcpTools(offered, { mode, context }).map(
     ({ name, inputSchema, outputSchema }) => {
       const feature = featureByName.get(name);
       return {

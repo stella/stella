@@ -39,9 +39,11 @@ import {
   SCHEDULER_MAX_RUNTIME_MS,
 } from "@/api/lib/scheduler/run-limits";
 import { computeNextRunAt } from "@/api/lib/scheduler/schedule";
+import { SchedulerTaskDeclined } from "@/api/lib/scheduler/types";
 import type {
   SchedulerDb,
   SchedulerJob,
+  SchedulerTaskDeclineReason,
   SchedulerTaskRegistry,
 } from "@/api/lib/scheduler/types";
 import { APP_COMMIT_SHA } from "@/api/lib/version";
@@ -740,6 +742,7 @@ export const runJob = async ({
       let raceError: unknown;
       let raceRejected = false;
       let continuationAt: Date | undefined;
+      let declined: SchedulerTaskDeclineReason | undefined;
 
       try {
         if (!task) {
@@ -785,8 +788,12 @@ export const runJob = async ({
           timeout,
         ]);
         if (outcome instanceof Err) {
-          raceError = outcome.error.cause;
-          raceRejected = true;
+          if (outcome.error instanceof SchedulerTaskDeclined) {
+            declined = outcome.error.reason;
+          } else {
+            raceError = outcome.error.cause;
+            raceRejected = true;
+          }
         }
       } catch (error: unknown) {
         raceError = error;
@@ -843,6 +850,7 @@ export const runJob = async ({
         runnerId,
         startedAt,
         continuationAt,
+        declined,
         timeoutError,
       });
     },
@@ -851,6 +859,8 @@ export const runJob = async ({
 type ResolveRunOutcomeOptions = {
   aborted: boolean;
   continuationAt: Date | undefined;
+  /** The task declined the tick; recorded as skipped, scheduled on. */
+  declined: SchedulerTaskDeclineReason | undefined;
   db: SchedulerDb;
   job: SchedulerJob;
   leaseLost: boolean;
@@ -881,6 +891,7 @@ type ResolveRunOutcomeOptions = {
 const resolveRunOutcome = async ({
   aborted,
   continuationAt,
+  declined,
   db,
   job,
   leaseLost,
@@ -928,6 +939,25 @@ const resolveRunOutcome = async ({
       job,
       leaseToken,
       reason: "SchedulerLeaseLost",
+      runId,
+      startedAt,
+    });
+    return "skipped";
+  }
+
+  if (!raceRejected && declined !== undefined) {
+    logger.info("scheduler.job_declined", {
+      "scheduler.job_id": job.id,
+      "scheduler.run_id": runId,
+      "scheduler.task": job.task,
+      "scheduler.decline_reason": declined,
+    });
+    await finishRunDeclined({
+      db,
+      job,
+      leaseToken,
+      ...(continuationAt ? { nextRunAt: continuationAt } : {}),
+      reason: declined,
       runId,
       startedAt,
     });
@@ -1119,6 +1149,50 @@ export const finishRunSuccess = async ({
       durationMs: durationMs(startedAt, finishedAt),
       finishedAt,
       status: "success",
+    },
+  });
+};
+
+type FinishRunDeclinedOptions = FinishRunSuccessOptions & {
+  reason: SchedulerTaskDeclineReason;
+};
+
+/**
+ * A tick the task declined: the run is skipped with the task's reason, the
+ * job keeps its last success and shows the reason, and the next tick is
+ * scheduled as after a success, so the job neither retries at once nor backs
+ * off.
+ */
+export const finishRunDeclined = async ({
+  db,
+  job,
+  leaseToken,
+  nextRunAt,
+  reason,
+  runId,
+  startedAt,
+}: FinishRunDeclinedOptions): Promise<void> => {
+  const finishedAt = new Date();
+
+  await completeRun({
+    db,
+    jobId: job.id,
+    jobValues: {
+      consecutiveStatementTimeouts: 0,
+      lastError: reason,
+      lastRunAt: startedAt,
+      lockedAt: null,
+      lockedBy: null,
+      lockedUntil: null,
+      nextRunAt: nextRunAt ?? computeNextRunAt(job.schedule, finishedAt),
+    },
+    leaseToken,
+    runId,
+    runValues: {
+      durationMs: durationMs(startedAt, finishedAt),
+      error: reason,
+      finishedAt,
+      status: "skipped",
     },
   });
 };

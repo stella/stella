@@ -360,6 +360,13 @@
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
   },
   {
+    "id": "apps/api/src/lib/auth.ts::createAuth.membershipAuthAdapter.protectCreate",
+    "writes": {
+      "update:oauthConsent": 1
+    },
+    "reason": "Grant provenance bookkeeping: records which session authorized an app grant so later token decisions can read it; the grant itself and every refusal are audited by their owners."
+  },
+  {
     "id": "apps/api/src/lib/auth.ts::createAuth.membershipAuthAdapter.touchClient",
     "writes": {
       "update:oauth_client": 1
@@ -1337,6 +1344,13 @@
       "insert:notifications": 1
     },
     "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
+  },
+  {
+    "id": "apps/api/src/lib/oauth-connections.ts::recordOAuthGrantingSession",
+    "writes": {
+      "update:oauthConsent": 1
+    },
+    "reason": "Grant provenance bookkeeping: records which session authorized an app grant so later token decisions can read it; the grant itself and every refusal are audited by their owners."
   },
   {
     "id": "apps/api/src/lib/properties/property-status.ts::markPropertiesFresh",

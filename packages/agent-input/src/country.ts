@@ -143,8 +143,40 @@ type CountryIndex = {
  */
 let cachedIndex: CountryIndex | null = null;
 
-const buildIndex = (): CountryIndex => {
+/**
+ * Every name the reader reads, with the region it names: each CLDR name in
+ * each read locale and style, then the official long forms CLDR omits.
+ */
+export function* countryNameSpellings(): Generator<
+  readonly [name: string, region: string]
+> {
   const regions: readonly string[] = [...COUNTRY_CODES, SUPRANATIONAL_REGION];
+  for (const locale of NAME_LOCALES) {
+    // `long` is the full name and `short` the abbreviation a locale actually
+    // writes (`UK` for GB); `fallback: "none"` keeps a region CLDR cannot name
+    // out of the index instead of indexing its own code as its name.
+    for (const style of ["long", "short"] as const) {
+      const display = new Intl.DisplayNames([locale], {
+        type: "region",
+        style,
+        fallback: "none",
+      });
+      for (const region of regions) {
+        const name = display.of(region);
+        if (name !== undefined && name !== region) {
+          yield [name, region];
+        }
+      }
+    }
+  }
+  for (const [region, names] of Object.entries(OFFICIAL_NAMES)) {
+    for (const name of names) {
+      yield [name, region];
+    }
+  }
+}
+
+const buildIndex = (): CountryIndex => {
   const collected = new Map<string, string[]>();
 
   const add = (name: string, region: string): void => {
@@ -162,29 +194,8 @@ const buildIndex = (): CountryIndex => {
     }
   };
 
-  for (const locale of NAME_LOCALES) {
-    // `long` is the full name and `short` the abbreviation a locale actually
-    // writes (`UK` for GB); `fallback: "none"` keeps a region CLDR cannot name
-    // out of the index instead of indexing its own code as its name.
-    for (const style of ["long", "short"] as const) {
-      const display = new Intl.DisplayNames([locale], {
-        type: "region",
-        style,
-        fallback: "none",
-      });
-      for (const region of regions) {
-        const name = display.of(region);
-        if (name !== undefined && name !== region) {
-          add(name, region);
-        }
-      }
-    }
-  }
-
-  for (const [region, names] of Object.entries(OFFICIAL_NAMES)) {
-    for (const name of names) {
-      add(name, region);
-    }
+  for (const [name, region] of countryNameSpellings()) {
+    add(name, region);
   }
 
   return { regionsByName: collected };
@@ -230,6 +241,14 @@ const valueOfCode = (
  * the declared bound and what can be read cannot drift apart.
  */
 export const COUNTRY_INPUT_MAX_CHARS = 64;
+
+/**
+ * The longest country spelling a URL parameter carries, in UTF-8 bytes. The
+ * longest name the reader reads is 47 bytes (`Francuskie Terytoria Południowe
+ * i Antarktyczne`); a byte bound, not a character one, is what keeps the
+ * parameter inside a query string's limit whatever the script.
+ */
+export const COUNTRY_INPUT_MAX_BYTES = 64;
 
 /** Which ISO spelling the calling surface stores. */
 export type CountrySpelling = "alpha-3" | "alpha-2";

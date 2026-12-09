@@ -10,6 +10,7 @@ import {
   account,
   invitation,
   member,
+  oauthConsent,
   organization,
   organizationTwoFactorPolicy,
   session,
@@ -63,6 +64,35 @@ const enrolledMember = alias(member, "two_factor_enrolled_member");
 const enrolledFactor = alias(twoFactor, "two_factor_enrolled_factor");
 const ssoAccount = alias(account, "two_factor_sso_account");
 const coveringSession = alias(session, "two_factor_covering_session");
+const grantConsent = alias(oauthConsent, "two_factor_grant_consent");
+
+/**
+ * The session that granted an app token: the one its signed `sid` names,
+ * else the one its grant recorded at its latest authorization. The
+ * provider drops `sid` from a refreshed token once that browser session
+ * has expired, while the grant itself still stands.
+ */
+const appGrantSession = ({
+  sessionId,
+  grantId,
+  userId,
+  organizationId,
+}: {
+  sessionId: string | null;
+  grantId: string | null;
+  userId: SQLWrapper;
+  organizationId: SQLWrapper;
+}): SQL | string | null => {
+  if (sessionId !== null || grantId === null) {
+    return sessionId;
+  }
+  return sql`(
+    select ${grantConsent.grantingSessionId} from ${oauthConsent} as ${grantConsent}
+    where ${grantConsent.id} = ${grantId}
+      and ${grantConsent.userId} = ${userId}
+      and ${grantConsent.referenceId} = ${organizationId}
+  )`;
+};
 
 /** Whether the organization's two-factor requirement admits this caller. */
 export type TwoFactorAccess = { status: TwoFactorAccessStatus };
@@ -187,7 +217,12 @@ export const twoFactorAccessColumn = (
         organizationId: member.organizationId,
         userId: member.userId,
         ssoCovered: sessionCreatedByOrganizationProvider({
-          sessionId: authentication.sessionId,
+          sessionId: appGrantSession({
+            sessionId: authentication.sessionId,
+            grantId: authentication.grantId,
+            userId: member.userId,
+            organizationId: member.organizationId,
+          }),
           userId: member.userId,
           organizationId: member.organizationId,
           liveness: "recorded",

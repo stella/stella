@@ -52,6 +52,28 @@ export const findOAuthGrantIdentity = async ({
     .limit(1)
     .then((rows) => rows.at(0));
 
+/**
+ * Records the session a grant was just authorized from, so a token refreshed
+ * after that session expired is still decided by the session that granted it.
+ */
+export const recordOAuthGrantingSession = async ({
+  clientId,
+  userId,
+  referenceId,
+  sessionId,
+}: FindOAuthGrantIdentityOptions & { sessionId: string }): Promise<void> => {
+  await rootDb
+    .update(oauthConsent)
+    .set({ grantingSessionId: sessionId })
+    .where(
+      and(
+        eq(oauthConsent.clientId, clientId),
+        eq(oauthConsent.userId, userId),
+        eq(oauthConsent.referenceId, referenceId),
+      ),
+    );
+};
+
 export type OAuthConnectionSummary = {
   id: string;
   clientId: string;

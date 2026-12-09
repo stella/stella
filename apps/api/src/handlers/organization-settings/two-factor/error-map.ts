@@ -19,6 +19,7 @@ export const mapTwoFactorPolicyError = (
       });
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberRoleOutranks:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberInOtherOrganizations:
+    case TWO_FACTOR_SETTINGS_REFUSAL_CODE.actorNotPermitted:
       return new HandlerError({
         status: 403,
         code: error.reason,

@@ -18,7 +18,7 @@ import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
  */
 export type MemberAuthentication =
   | { kind: "browser_session"; sessionId: string }
-  | { kind: "app_grant"; sessionId: string | null }
+  | { kind: "app_grant"; sessionId: string | null; grantId: string | null }
   | { kind: "credential" };
 
 /**
@@ -39,7 +39,9 @@ export type CredentialMemberAuthorizationLookup = Omit<
   "authentication"
 > & {
   /** Present for an app's token: the session that granted it, if any is named. */
-  appGrant?: { readonly sessionId: string | null } | undefined;
+  appGrant?:
+    | { readonly sessionId: string | null; readonly grantId: string | null }
+    | undefined;
 };
 
 export type MemberAuthorization = {

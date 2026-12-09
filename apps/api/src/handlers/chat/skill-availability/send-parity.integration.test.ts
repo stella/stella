@@ -216,7 +216,7 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
     >({
       audit: NO_AUDIT,
       ...callerContext(),
-      query: {
+      body: {
         anonymized: chat.anonymized,
         browserExtension: chat.browserExtension,
         webSearch: chat.webSearch,

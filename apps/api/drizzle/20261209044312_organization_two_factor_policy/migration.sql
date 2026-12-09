@@ -12,6 +12,11 @@ CREATE TABLE "organization_two_factor_policy" (
   CONSTRAINT "organization_two_factor_policy_requirement_check" CHECK ("requirement" IN ('optional', 'required'))
 );--> statement-breakpoint
 
+-- The session each app grant was last authorized from, so a token refreshed
+-- after that browser session expired is still decided by it. Nullable and
+-- without a default: no row is rewritten.
+ALTER TABLE "oauth_consent" ADD COLUMN "granting_session_id" text;--> statement-breakpoint
+
 -- Only the owner connection the auth layer uses reaches the policy; the
 -- request role reads and writes no row.
 ALTER TABLE "organization_two_factor_policy" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

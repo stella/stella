@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["holidays==0.109"]
+# dependencies = ["holidays==0.110"]
 # ///
 """Exports global public holidays (national and subnational) from vacanza/holidays.
 

@@ -1,7 +1,7 @@
 import { symmetricEncrypt } from "better-auth/crypto";
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import { AUDIT_ACTION } from "@stll/api-contract/audit-log";
 import {
@@ -16,7 +16,13 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
-import { member, twoFactor, user } from "@/api/db/auth-schema";
+import {
+  member,
+  oauthConsent,
+  session,
+  twoFactor,
+  user,
+} from "@/api/db/auth-schema";
 import {
   readOrgTwoFactorSettings,
   resetOrgMemberTwoFactor,
@@ -42,10 +48,15 @@ import {
 import { revokeAllUserDurableCredentials } from "@/api/lib/auth-artifacts";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { defineEndpoint } from "@/api/lib/endpoints";
+import { isMemberRole } from "@/api/lib/member-roles";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
@@ -54,6 +65,7 @@ import {
   signInHuman,
   signInHumanWithSecondFactor,
 } from "@/api/tests/helpers/human-session";
+import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -165,11 +177,34 @@ const memberIdOf = async (organizationId: string, userId: string) =>
 const sessionIdOf = async (person: HumanBrowser) =>
   (await sessionOf(person.cookieHeader()))?.session.id ?? null;
 
+/** The authority a request is admitted with: the person's role as it stands. */
+const admittedAuthority = async (organizationId: string, userId: string) => {
+  const role =
+    (
+      await testDb
+        .select({ role: member.role })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            eq(member.userId, userId),
+          ),
+        )
+        .limit(1)
+    ).at(0)?.role ?? panic("the fixture member is missing");
+  return sessionMemberRole(
+    isMemberRole(role) ? role : panic(`unknown fixture role ${role}`),
+  );
+};
+
 const requireAs = async (
   organizationId: string,
   person: HumanBrowser,
   requirement: "optional" | "required",
-  { appToken = false }: { appToken?: boolean } = {},
+  {
+    appToken = false,
+    memberRole,
+  }: { appToken?: boolean; memberRole?: AuthorizedMemberRole } = {},
 ) =>
   await updateOrgTwoFactorRequirement({
     organizationId: toSafeId<"organization">(organizationId),
@@ -177,6 +212,8 @@ const requireAs = async (
     actor: {
       userId: person.userId,
       sessionId: appToken ? null : await sessionIdOf(person),
+      memberRole:
+        memberRole ?? (await admittedAuthority(organizationId, person.userId)),
     },
     recordAuditEvent: recorderOf(organizationId, person.userId),
   });
@@ -390,11 +427,12 @@ describe("an organization's two-factor requirement", () => {
         { sessionIds: [sessionId], workspaceId: matterId },
         testDb,
       );
-      const access = await readActiveOrganizationTwoFactorAccess({
-        headers: browser.headers(),
-        responseHeaders: {},
-        userId: browser.userId,
-      });
+      const access = (
+        await readActiveOrganizationTwoFactorAccess({
+          headers: browser.headers(),
+          responseHeaders: {},
+        })
+      ).unwrap();
       return {
         memberRoute: memberRoute.status,
         organizationMembers: organizationMembers.status,
@@ -470,9 +508,7 @@ describe("an organization's two-factor requirement", () => {
             ),
           catch: (cause) => cause,
         });
-      const refusedAppToken = (
-        outcome: Awaited<ReturnType<typeof appTokenContext>>,
-      ) =>
+      const refusedAppToken = (outcome: Result<unknown, unknown>) =>
         Result.isError(outcome) &&
         outcome.error instanceof McpOrganizationAccessError &&
         outcome.error.message === TWO_FACTOR_SETUP_REQUIRED_MESSAGE;
@@ -596,6 +632,71 @@ describe("an organization's two-factor requirement", () => {
       expect(await surfaces(ssoPerson)).toEqual(
         admitted(TWO_FACTOR_ACCESS_STATUS.notRequired),
       );
+
+      // An app's token refreshed after the browser session that granted it
+      // expired names no session. Its grant still records that session, so
+      // the organization's single sign-on keeps covering the token, decided
+      // from the token itself at the MCP boundary.
+      expect(
+        Result.isOk(await requireAs(organization.id, owner, "required")),
+      ).toBe(true);
+      const ssoGrant =
+        grants.get(ssoPerson) ??
+        panic("the fixture has no grant for this person");
+      const grantingSessionId =
+        (await sessionIdOf(ssoPerson)) ?? panic("the person's session ended");
+      await testDb
+        .update(session)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(session.id, grantingSessionId));
+      const afterExpiry = await refreshOAuthGrant(ssoGrant);
+      expect(afterExpiry.status).toBe(200);
+      const refreshedBody: unknown = await afterExpiry.json();
+      const accessToken =
+        typeof refreshedBody === "object" &&
+        refreshedBody !== null &&
+        "access_token" in refreshedBody &&
+        typeof refreshedBody.access_token === "string"
+          ? refreshedBody.access_token
+          : panic("the refresh returned no access token");
+      const tokenClaims: unknown = JSON.parse(
+        Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString(),
+      );
+      expect(tokenClaims).not.toHaveProperty("sid");
+      const tokenAtMcp = async () => {
+        const authenticated = await authenticateMcpRequest(accessToken, {
+          verifyToken: await verifyWithLocalJwks(),
+          resolveApiKeySession: async () =>
+            panic("an app's token is not an API key"),
+        });
+        if (Result.isError(authenticated)) {
+          return authenticated;
+        }
+        return await Result.tryPromise({
+          try: async () =>
+            await resolveMcpSessionContext(authenticated.value, {
+              request: new Request("https://example.test/mcp"),
+            }),
+          catch: (cause) => cause,
+        });
+      };
+      expect(Result.isOk(await tokenAtMcp())).toBe(true);
+      // A grant whose recorded session is not the organization's single
+      // sign-on, or that records none, is not covered by it.
+      const grantRow = and(
+        eq(oauthConsent.clientId, ssoGrant.client.clientId),
+        eq(oauthConsent.userId, ssoPerson.userId),
+      );
+      await testDb
+        .update(oauthConsent)
+        .set({ grantingSessionId: await sessionIdOf(ssoEmailSession) })
+        .where(grantRow);
+      expect(refusedAppToken(await tokenAtMcp())).toBe(true);
+      await testDb
+        .update(oauthConsent)
+        .set({ grantingSessionId: null })
+        .where(grantRow);
+      expect(refusedAppToken(await tokenAtMcp())).toBe(true);
     } finally {
       await server.stop();
     }
@@ -762,11 +863,20 @@ describe("an organization's two-factor requirement", () => {
     ).toBe(true);
     const loggedBeforeResets = (await settingAudits(organization.id)).length;
 
-    const reset = async (actorUserId: SafeId<"user">, memberId: string) =>
+    const reset = async (
+      actorUserId: SafeId<"user">,
+      memberId: string,
+      memberRole?: AuthorizedMemberRole,
+    ) =>
       await resetOrgMemberTwoFactor({
         organizationId: toSafeId<"organization">(organization.id),
         memberId,
-        actorUserId,
+        actor: {
+          userId: actorUserId,
+          memberRole:
+            memberRole ??
+            (await admittedAuthority(organization.id, actorUserId)),
+        },
         revokeCredentials: revokeAllUserDurableCredentials,
         recordAuditEvent: recorderOf(organization.id, actorUserId),
       });
@@ -810,14 +920,50 @@ describe("an organization's two-factor requirement", () => {
         await reset(
           toSafeId<"user">(`user_${unique()}`),
           await memberIdOf(organization.id, lost.browser.userId),
+          sessionMemberRole("owner"),
         ),
       ),
-    ).toBe(TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberRoleOutranks);
+    ).toBe(TWO_FACTOR_SETTINGS_REFUSAL_CODE.actorNotPermitted);
+
+    // An administrator demoted after their request was admitted is decided
+    // by the role they hold when the change takes its locks: neither the
+    // reset nor a policy change goes through, and neither is logged.
+    const admittedAdmin = await admittedAuthority(
+      organization.id,
+      admin.browser.userId,
+    );
+    await setRole(organization.id, admin.browser.userId, "member");
+    const lostMemberId = await memberIdOf(organization.id, lost.browser.userId);
+    expect(
+      reasonOf(await reset(admin.browser.userId, lostMemberId, admittedAdmin)),
+    ).toBe(TWO_FACTOR_SETTINGS_REFUSAL_CODE.actorNotPermitted);
+    const demotedPolicyChange = await requireAs(
+      organization.id,
+      admin.browser,
+      "optional",
+      { memberRole: admittedAdmin },
+    );
+    expect(
+      Result.isError(demotedPolicyChange) && demotedPolicyChange.error.reason,
+    ).toBe(TWO_FACTOR_SETTINGS_REFUSAL_CODE.actorNotPermitted);
+    expect(
+      (
+        await readOrgTwoFactorSettings(
+          toSafeId<"organization">(organization.id),
+        )
+      ).requirement,
+    ).toBe("required");
+    expect(
+      await testDb
+        .select({ id: twoFactor.id })
+        .from(twoFactor)
+        .where(eq(twoFactor.userId, lost.browser.userId)),
+    ).toHaveLength(1);
+    await setRole(organization.id, admin.browser.userId, "admin");
 
     // An administrator resets the member who lost their device: the factor is
     // gone, every session they held ends, and their next sign-in asks for
     // the email code only and routes them to set two-factor up again.
-    const lostMemberId = await memberIdOf(organization.id, lost.browser.userId);
     expect(Result.isOk(await reset(admin.browser.userId, lostMemberId))).toBe(
       true,
     );
@@ -835,6 +981,34 @@ describe("an organization's two-factor requirement", () => {
         }),
       },
     ]);
+    // The entry names the member whose two-factor was removed.
+    expect(
+      await testDb
+        .select({ changes: auditLogs.changes })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(
+              auditLogs.organizationId,
+              toSafeId<"organization">(organization.id),
+            ),
+            eq(auditLogs.action, AUDIT_ACTION.TWO_FACTOR_RESET),
+          ),
+        ),
+    ).toEqual([
+      {
+        changes: {
+          deleted: {
+            old: {
+              memberId: lostMemberId,
+              name: expect.any(String),
+              email: lost.email,
+            },
+            new: null,
+          },
+        },
+      },
+    ]);
     expect(
       await testDb
         .select({ id: twoFactor.id })
@@ -849,9 +1023,71 @@ describe("an organization's two-factor requirement", () => {
         await readActiveOrganizationTwoFactorAccess({
           headers: again.headers(),
           responseHeaders: {},
-          userId: again.userId,
         })
-      ).status,
+      ).unwrap().status,
     ).toBe(TWO_FACTOR_ACCESS_STATUS.setupRequired);
+  });
+
+  test("records a refusal the server's own work met as that work, with the member accountable", async () => {
+    const person = await signInHuman(
+      `tfa-refusal-performer-${unique()}@stella.dev`,
+    );
+    const organization = await createOrganization(
+      person,
+      "tfa-refusal-performer",
+    );
+    const organizationId = toSafeId<"organization">(organization.id);
+    // A flow the server started on the member's behalf.
+    await recordTwoFactorRefusal({
+      organizationId,
+      userId: person.userId,
+      surface: "credential_lookup",
+      credential: "server",
+      request: null,
+      server: null,
+      execution: {
+        performer: { type: "agent", id: "flow:fixture", name: "Fixture flow" },
+        trigger: { type: "system", source: "file-upload" },
+      },
+    });
+    // A credential the member presented without a request.
+    await recordTwoFactorRefusal({
+      organizationId,
+      userId: person.userId,
+      surface: "mcp",
+      credential: "credential",
+      request: null,
+      server: null,
+    });
+    expect(
+      await testDb
+        .select({
+          userId: auditLogs.userId,
+          performerType: auditLogs.performerType,
+          performerId: auditLogs.performerId,
+          triggerType: auditLogs.triggerType,
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.organizationId, organizationId),
+            eq(auditLogs.action, AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED),
+          ),
+        )
+        .orderBy(asc(auditLogs.performerType)),
+    ).toEqual([
+      {
+        userId: person.userId,
+        performerType: "agent",
+        performerId: "flow:fixture",
+        triggerType: "system",
+      },
+      {
+        userId: person.userId,
+        performerType: "user",
+        performerId: person.userId,
+        triggerType: "direct",
+      },
+    ]);
   });
 });
