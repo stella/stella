@@ -1328,6 +1328,14 @@ export const caseLawDecisions = p.pgTable(
      */
     retiredAt: timestamptz("retired_at"),
     /**
+     * Whether the decision is public: not redacted, not listing-only and not
+     * retired (`case_law_published()`). The trigger
+     * `case_law_decisions_zz_published` derives it on every insert and every
+     * write that names one of those columns, metadata or this one; a value a
+     * writer sets is replaced. NULL while `listing_only` is not derived.
+     */
+    published: p.boolean("published"),
+    /**
      * The decision's source's redistribution policy, mirrored so a public
      * walk's index can leave a withheld source's rows out. A migration-owned
      * trigger derives it on every insert and source change; when the policy
@@ -1741,6 +1749,9 @@ const {
   listingOnly: _listingOnly,
   // Publication reads move to a typed published flag that includes it.
   retiredAt: _retiredAt,
+  // That flag: the views select only published rows, so it is not a read
+  // column; their predicate moves onto it once every row is derived.
+  published: _published,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 

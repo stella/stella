@@ -477,6 +477,9 @@ const NOT_DESCRIBED_COLUMNS = {
   redactedAt: false,
   textWithdrawnAt: false,
   retiredAt: false,
+  // Derived by its trigger; a replay moves it only through the listing-only
+  // marker in the metadata, which the metadata flag covers.
+  published: true,
   sourceRedistribution: false,
   corpusMirrorStatus: true,
   citationAuthority: false,

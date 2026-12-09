@@ -1210,6 +1210,8 @@ if (!databaseUrl || !runPostgresTests) {
           CASE_LAW_STRUCTURE_CHANGE_TRIGGER,
           "case_law_decisions_zz_listing_only",
           "case_law_decisions_zz_parsed_input_state",
+          // Reads the listing-only value derived above.
+          "case_law_decisions_zz_published",
         ]);
       });
     });
