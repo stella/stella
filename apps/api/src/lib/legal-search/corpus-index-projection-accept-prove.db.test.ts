@@ -40,11 +40,11 @@ import {
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   corpusIndexAppendPublishDelayMs,
-  corpusProjectionRevisionsQuery,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
@@ -363,7 +363,7 @@ const engineClient = (
       },
     });
   },
-  deleteByQuery: async (_indexId: string, query: string) => {
+  deleteByQuery: async ({ query }: { query: string }) => {
     const { engine } = harness;
     const revisions = revisionsNamedIn(query);
     for (const revision of revisions) {
@@ -845,8 +845,7 @@ const cleanupTurn = async (run: ModelRun) => {
   }
   const intentIds = claim.leases.map(({ intentId }) => intentId);
   const receipt = await engineClient(run.harness, PROVER_ENGINE).deleteByQuery(
-    run.indexId,
-    corpusProjectionRevisionsQuery(intentIds),
+    coalescedCorpusProjectionDeleteBatch(run.indexId, intentIds),
   );
   const task = receipt.isOk() ? receipt.value : panic("Fake delete failed");
   await runTx(

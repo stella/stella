@@ -14,8 +14,8 @@ import { caseLawDecisions } from "@/api/db/schema";
 import { CITATION_SUMMARY_SCAN_LIMIT } from "@/api/handlers/case-law/decisions/citation-graph";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
-  DOCUMENT_OUTSTANDING_DATE_INDEX,
-  DOCUMENT_OUTSTANDING_INDEX,
+  DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX,
+  DOCUMENT_OPEN_OUTSTANDING_INDEX,
 } from "@/api/lib/legal-search/sk-document-outstanding-index";
 import { pendingDeferredDocumentSql } from "@/api/lib/legal-search/sk-document-pending-sql";
 import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
@@ -226,7 +226,7 @@ test("outstanding-document fixture keeps the exact pending set selective", async
 
   const index = executedRows(
     await db.execute(sql`
-      SELECT pg_relation_size('case_law_decisions_document_outstanding_idx')::integer AS bytes
+      SELECT pg_relation_size('case_law_decisions_document_open_outstanding_idx')::integer AS bytes
     `),
   ).at(0);
   const bytes =
@@ -238,8 +238,8 @@ test("outstanding-document fixture keeps the exact pending set selective", async
 
 test("outstanding-document schema definitions match their online index repairs", async () => {
   for (const index of [
-    DOCUMENT_OUTSTANDING_INDEX,
-    DOCUMENT_OUTSTANDING_DATE_INDEX,
+    DOCUMENT_OPEN_OUTSTANDING_INDEX,
+    DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX,
   ]) {
     const row = executedRows(
       await db.execute(sql`
@@ -322,11 +322,11 @@ test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
   expect(scans).toHaveLength(1);
   expect(paths).toHaveLength(1);
   expect(paths[0]?.branches.map(({ indexName }) => indexName)).toEqual([
-    "case_law_decisions_document_outstanding_idx",
+    "case_law_decisions_document_open_outstanding_idx",
   ]);
   expect(scans[0]).toMatchObject({
     relation: "case_law_decisions",
-    index: "case_law_decisions_document_outstanding_idx",
+    index: "case_law_decisions_document_open_outstanding_idx",
     limitAbove: true,
   });
   expect(scans[0]?.limitRows).toBeLessThanOrEqual(1);

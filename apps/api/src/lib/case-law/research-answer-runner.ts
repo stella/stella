@@ -27,6 +27,13 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextRevisionSql,
+  decisionTextShown,
+  readDecisionTextStates,
+} from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
 import type {
   ResearchAnswerCell,
@@ -38,6 +45,7 @@ import {
   buildResearchUserMessage,
   parseResearchAnswers,
   RESEARCH_SYSTEM_PROMPT,
+  researchTextFailure,
   selectPassagesWithinBudget,
 } from "@/api/lib/case-law/research-answers";
 import type {
@@ -322,8 +330,10 @@ export type ResearchDecisionRow = {
   textS3Key: string | null;
   contentHash: string | null;
   fulltext: string | null;
+  /** The revision of the text read with this row (`decisionTextRevisionSql`). */
+  revision: string;
   source: { descriptor: CorpusSourceDescriptor | null } | null;
-};
+} & DecisionTextAvailabilityColumns;
 
 const answerDecision = async (
   decisionId: SafeId<"caseLawDecision">,
@@ -357,7 +367,8 @@ const answerDecision = async (
   const decision = await caseLawDb(
     async (tx) => await readResearchDecision(tx, decisionId),
   );
-  if (decision === null) {
+  // A decision whose text is not shown is not sent to a model.
+  if (decision === null || !decisionTextShown(decision)) {
     await fail("decision_unavailable");
     return;
   }
@@ -461,8 +472,15 @@ const answerDecision = async (
   });
   const settled = tier.outcomes;
   const generativeQuestions = tier.remaining;
+  const writeAnswered = async (answered: readonly ColumnOutcome[]) =>
+    await writeOutcomes(
+      safeDb,
+      input,
+      decisionId,
+      await againstCurrentText(caseLawDb, decision, answered),
+    );
   if (generativeQuestions.length === 0) {
-    await writeOutcomes(safeDb, input, decisionId, settled);
+    await writeAnswered(settled);
     return;
   }
 
@@ -520,7 +538,7 @@ const answerDecision = async (
     aiAnalytics.captureError(generated.error);
     // Only what the generative model was asked failed; a cell the typed tier
     // already settled keeps its answer.
-    await writeOutcomes(safeDb, input, decisionId, [
+    await writeAnswered([
       ...settled,
       ...generativeQuestions.map((question): ColumnOutcome => ({
         columnId: question.columnId,
@@ -567,7 +585,8 @@ const answerDecision = async (
       continue;
     }
     const run: CaseLawResearchAnswerRun = {
-      version: 1,
+      version: 2,
+      revision: decision.revision,
       model: generated.value.modelId,
       completedAt,
       retrieved: text.retrieved,
@@ -586,7 +605,7 @@ const answerDecision = async (
           : { state: "not_stated", run },
     });
   }
-  await writeOutcomes(safeDb, input, decisionId, outcomes);
+  await writeAnswered(outcomes);
 };
 
 /**
@@ -641,6 +660,8 @@ export const readResearchDecision = async (
       textS3Key: publishedCaseLawDecisions.textS3Key,
       contentHash: publishedCaseLawDecisions.contentHash,
       fulltext: publishedCaseLawDecisions.fulltext,
+      ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
+      revision: decisionTextRevisionSql(publishedCaseLawDecisions),
       // Flat, not a nested `source` object: a left-joined nested object whose
       // columns are all null reads back as null, and a source row with no
       // descriptor (no reuse restrictions) would then look like no source.
@@ -677,6 +698,11 @@ export const resolveDecisionText = async (
   caseLawDb: CaseLawPublicReadDb,
   budgetChars: number,
 ): Promise<DecisionTextSource> => {
+  // Every reader of a research row's text asks here first, the citation
+  // check included.
+  if (!decisionTextShown(decision)) {
+    return { kind: "none" };
+  }
   const blocks = await readDecisionBlocks(decision);
   const passages: ResearchPassage[] =
     blocks === null
@@ -943,7 +969,13 @@ type SystemOnePassOptions = {
   orgAIConfig: OrgAIConfig | null;
   decision: Pick<
     ResearchDecisionRow,
-    "id" | "caseNumber" | "court" | "country" | "language" | "decisionType"
+    | "id"
+    | "caseNumber"
+    | "court"
+    | "country"
+    | "language"
+    | "decisionType"
+    | "revision"
   >;
   questions: readonly ResearchRunColumn[];
   text: {
@@ -1047,6 +1079,7 @@ export const answerWithSystemOne = async ({
         fractionalSecondDigits: 3,
       }),
       retrieved: text.retrieved || ranked.length > 0,
+      revision: decision.revision,
     },
   });
   const byColumn = new Map(
@@ -1085,6 +1118,39 @@ type AnswerOutcome =
 type ColumnOutcome = {
   columnId: SafeId<"caseLawResearchColumn">;
   outcome: AnswerOutcome;
+};
+
+/**
+ * An answer is written only against the text it was read from: the decision
+ * is read again right before the write, and an answer whose text is no
+ * longer shown, or has changed since, is written failed instead. The two
+ * databases share no transaction, so the lookup compares revisions as well.
+ */
+const againstCurrentText = async (
+  caseLawDb: CaseLawPublicReadDb,
+  decision: ResearchDecisionRow,
+  outcomes: readonly ColumnOutcome[],
+): Promise<readonly ColumnOutcome[]> => {
+  if (!outcomes.some(({ outcome }) => "run" in outcome)) {
+    return outcomes;
+  }
+  const current = (
+    await caseLawDb(
+      async (tx) => await readDecisionTextStates(tx, [decision.id]),
+    )
+  ).get(decision.id);
+  const failureReason = researchTextFailure(current, decision.revision);
+  if (failureReason === null) {
+    return outcomes;
+  }
+  return outcomes.map((entry) =>
+    "run" in entry.outcome
+      ? {
+          columnId: entry.columnId,
+          outcome: { state: "failed", failureReason },
+        }
+      : entry,
+  );
 };
 
 const answerRowValues = (outcome: AnswerOutcome) => {

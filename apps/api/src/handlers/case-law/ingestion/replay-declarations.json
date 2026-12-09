@@ -933,6 +933,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "us-courtlistener",
+    "parserVersion": 28,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "eu-ecj",
     "parserVersion": 29,
     "type": "pending-enrolment-wave",

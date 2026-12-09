@@ -75,6 +75,7 @@ describe("readRowAst", () => {
     contentHash: "c".repeat(64),
     analysis: null,
     redactedAt: null,
+    textWithdrawnAt: null,
     source: { descriptor: null },
     ...overrides,
   });

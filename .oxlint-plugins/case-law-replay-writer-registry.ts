@@ -317,4 +317,13 @@ export const REPLAY_WRITER_REGISTRY = [
       test: "a claimed retry classifies a restored decision without a publisher probe",
     },
   },
+  {
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    owner: "deferWithdrawalHoldTx",
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "a pending absorption hold whose supplement is placed in no judgment waits for its next placement",
+    },
+  },
 ] as const satisfies readonly ReplayWriterOwner[];
