@@ -1839,7 +1839,9 @@ const caseLawPublishedStatements = (): string[] => {
       source.startsWith(
         "CREATE OR REPLACE FUNCTION derive_case_law_listing_only",
       ) ||
-      source.startsWith("CREATE TRIGGER case_law_decisions_zz_published")
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zz_listing_only_published",
+      )
     );
   });
   if (statements.length !== 4) {

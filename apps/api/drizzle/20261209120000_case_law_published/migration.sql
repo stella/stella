@@ -54,10 +54,11 @@ $function$;--> statement-breakpoint
 -- Fires on every insert and on every update that names an input or the
 -- column itself, so a direct write is re-derived rather than trusted.
 -- `metadata` is named because the listing-only trigger derives
--- `listing_only` from it in the same write. The name sorts after
--- `case_law_decisions_zz_listing_only` (and every other BEFORE trigger), so
--- it reads the listing-only value that write leaves.
-CREATE TRIGGER case_law_decisions_zz_published
+-- `listing_only` from it in the same write. The name sorts right after
+-- `case_law_decisions_zz_listing_only`, so it reads the listing-only value
+-- that write leaves, and before the parsed-input state trigger, which stays
+-- last. No trigger in between writes an input.
+CREATE TRIGGER case_law_decisions_zz_listing_only_published
 BEFORE INSERT OR UPDATE OF "redacted_at", "listing_only", "retired_at", "metadata", "published" ON "case_law_decisions"
 FOR EACH ROW
 EXECUTE FUNCTION derive_case_law_published();

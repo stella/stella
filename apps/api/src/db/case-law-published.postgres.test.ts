@@ -162,34 +162,36 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    // A row written before either column holds NULL in both until the
-    // listing-only backfill names `listing_only`; that one write derives both.
-    test("a row the backfill has not reached stays unknown until it is", async () => {
+    // A row stored before `listing_only` is derived must read as unknown,
+    // never as published: the rule answers NULL whatever the other inputs.
+    // (The listing-only backfill test covers such a row and the write that
+    // derives both columns.)
+    test("the rule is unknown exactly while listing-only is", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
-        await rolledBack(db, async (tx) => {
-          const id = await insertDecision(tx, await insertSource(tx), null);
-          await tx.execute(sql`SET LOCAL session_replication_role = replica`);
-          await tx.execute(sql`UPDATE case_law_decisions
-            SET listing_only = NULL, published = NULL WHERE id = ${id}`);
-          await tx.execute(sql`SET LOCAL session_replication_role = origin`);
-
-          await tx.execute(sql`UPDATE case_law_decisions
-            SET redacted_at = NULL WHERE id = ${id}`);
-          expect(await publishedOf(tx, id)).toEqual({
-            stored: null,
-            derived: null,
-            expected: null,
-          });
-
-          await tx.execute(sql`UPDATE case_law_decisions
-            SET listing_only = case_law_listing_only(metadata) WHERE id = ${id}`);
-          expect(await publishedOf(tx, id)).toEqual({
-            stored: true,
-            derived: true,
-            expected: true,
-          });
-        });
+        const rows = await db.execute<{
+          redacted: boolean;
+          listingOnly: boolean | null;
+          retired: boolean;
+          published: boolean | null;
+        }>(sql`
+          SELECT redacted, listing_only AS "listingOnly", retired,
+            case_law_published(
+              CASE WHEN redacted THEN statement_timestamp() END,
+              listing_only,
+              CASE WHEN retired THEN statement_timestamp() END
+            ) AS published
+          FROM (VALUES (false), (true)) AS r(redacted),
+            (VALUES (false), (true), (NULL::boolean)) AS l(listing_only),
+            (VALUES (false), (true)) AS t(retired)`);
+        expect(rows).toHaveLength(12);
+        for (const row of rows) {
+          expect(row.published).toBe(
+            row.listingOnly === null
+              ? null
+              : !row.redacted && !row.listingOnly && !row.retired,
+          );
+        }
       });
     });
   });

@@ -1209,9 +1209,9 @@ if (!databaseUrl || !runPostgresTests) {
           // It only ever moves the stamp the one before has settled.
           CASE_LAW_STRUCTURE_CHANGE_TRIGGER,
           "case_law_decisions_zz_listing_only",
+          // Reads the listing-only value derived just before it.
+          "case_law_decisions_zz_listing_only_published",
           "case_law_decisions_zz_parsed_input_state",
-          // Reads the listing-only value derived above.
-          "case_law_decisions_zz_published",
         ]);
       });
     });

@@ -1330,7 +1330,8 @@ export const caseLawDecisions = p.pgTable(
     /**
      * Whether the decision is public: not redacted, not listing-only and not
      * retired (`case_law_published()`). The trigger
-     * `case_law_decisions_zz_published` derives it on every insert and every
+     * `case_law_decisions_zz_listing_only_published` derives it on every
+     * insert and every
      * write that names one of those columns, metadata or this one; a value a
      * writer sets is replaced. NULL while `listing_only` is not derived.
      */
