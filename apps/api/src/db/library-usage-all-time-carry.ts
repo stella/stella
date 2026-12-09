@@ -29,7 +29,7 @@ import {
   type PendingRowBackfillOptions,
 } from "./pending-row-backfill";
 
-export const LIBRARY_USAGE_ALL_TIME_MIGRATION =
+const LIBRARY_USAGE_ALL_TIME_MIGRATION =
   "20261209064216_library_usage_all_time";
 
 const BATCH = 500;
