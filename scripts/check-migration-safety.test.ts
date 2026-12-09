@@ -11,9 +11,14 @@ import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-cont
 import {
   checkIndexReaders,
   checkMigrationSources,
+  formatIndexLedgerIssue,
+  parseIndexLedger,
   reviewedMigrationStatements,
 } from "./check-migration-safety";
-import { currentIndexReaderInput } from "./migration-index-readers";
+import {
+  currentIndexReaderInput,
+  headIndexLedger,
+} from "./migration-index-readers";
 import { parseMigrationStatements } from "./migration-statements";
 
 type CheckerResult = {
@@ -1509,7 +1514,11 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
   });
 
   describe("indexes on high-volume tables", () => {
-    const tree = currentIndexReaderInput();
+    const head = headIndexLedger();
+    if (!head.success) {
+      panic(head.issues.map(formatIndexLedgerIssue).join(" "));
+    }
+    const tree = currentIndexReaderInput(head.ledger);
     const check = (
       input: Partial<Parameters<typeof checkIndexReaders>[0]> = {},
     ) => checkIndexReaders({ ...tree, baseLedger: null, ...input });
@@ -1788,13 +1797,18 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
           panic("The ledger lists no unproven online index");
         }
         const beforeSections = {
-          ...tree.ledger,
-          schemaUnproven: null,
-          schemaStamped: null,
+          unproven: tree.ledger.unproven,
+          stamped: tree.ledger.stamped,
         };
         expect(check({ baseLedger: beforeSections })).toEqual([]);
         expect(
-          check({ baseLedger: { ...tree.ledger, unproven: null } }),
+          check({
+            baseLedger: {
+              stamped: tree.ledger.stamped,
+              schemaUnproven: tree.ledger.schemaUnproven,
+              schemaStamped: tree.ledger.schemaStamped,
+            },
+          }),
         ).toEqual([]);
         // Creating the schema sections lets no online entry in.
         expect(
@@ -1831,6 +1845,92 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
             },
           }),
         ).toEqual([]);
+      });
+    });
+
+    describe("the ledger file", () => {
+      const issuesOf = (value: unknown) => {
+        const parsed = parseIndexLedger(value);
+        return parsed.success
+          ? []
+          : parsed.issues.map((issue) => ({
+              key: issue.key,
+              text: formatIndexLedgerIssue(issue),
+            }));
+      };
+
+      it("holds exactly the four sections", () => {
+        expect(issuesOf(tree.ledger)).toEqual([]);
+      });
+
+      it("refuses a missing section", () => {
+        const { schemaStamped, ...rest } = tree.ledger;
+        expect(schemaStamped.length).toBeGreaterThan(0);
+        expect(issuesOf(rest)).toEqual([
+          {
+            key: "schemaStamped",
+            text: expect.stringContaining(
+              "section schemaStamped is missing; the ledger holds exactly unproven, stamped, schemaUnproven, schemaStamped",
+            ),
+          },
+        ]);
+      });
+
+      it("refuses an unknown section, such as an earlier name", () => {
+        expect(
+          issuesOf({ ...tree.ledger, unread: tree.ledger.unproven }),
+        ).toEqual([
+          {
+            key: "unread",
+            text: expect.stringContaining(
+              "section unread is not a ledger section",
+            ),
+          },
+        ]);
+      });
+
+      it("refuses an entry that is not an index name", () => {
+        expect(
+          issuesOf({ ...tree.ledger, stamped: [...tree.ledger.stamped, 7] }),
+        ).toEqual([
+          {
+            key: "stamped",
+            text: expect.stringContaining(
+              "section stamped holds an entry that is not an index name",
+            ),
+          },
+        ]);
+      });
+
+      it("refuses an index listed twice in one section", () => {
+        const [first] = tree.ledger.schemaUnproven;
+        if (first === undefined) {
+          panic("The ledger lists no unproven schema index");
+        }
+        expect(
+          issuesOf({
+            ...tree.ledger,
+            schemaUnproven: [...tree.ledger.schemaUnproven, first],
+          }),
+        ).toEqual([
+          {
+            key: "schemaUnproven",
+            text: expect.stringContaining(
+              `section schemaUnproven lists ${first} more than once`,
+            ),
+          },
+        ]);
+      });
+
+      it("refuses a ledger that is not an object of sections", () => {
+        expect(issuesOf("unproven")).toEqual([
+          {
+            key: null,
+            text: expect.stringContaining(
+              "is not an object of ledger sections",
+            ),
+          },
+        ]);
       });
     });
   });

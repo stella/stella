@@ -17,10 +17,13 @@ import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/required-mig
 import planContracts from "../apps/api/src/tests/query-plans/contracts.json" with { type: "json" };
 import {
   checkIndexReaders,
+  formatIndexLedgerIssue,
+  type IndexLedger,
   type IndexReaderInput,
+  parseIndexLedger,
   readBaseIndexLedger,
 } from "./check-migration-safety";
-import ledger from "./migration-index-ledger.json" with { type: "json" };
+import ledgerSource from "./migration-index-ledger.json" with { type: "json" };
 
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
 
@@ -65,10 +68,9 @@ const schemaIndex = (
  * migration, either with its table or before the rule that builds them
  * online.
  */
-export const currentIndexReaderInput = (): Omit<
-  IndexReaderInput,
-  "baseLedger"
-> => {
+export const currentIndexReaderInput = (
+  ledger: IndexLedger,
+): Omit<IndexReaderInput, "baseLedger"> => {
   const tables = new Map(
     Object.values(schema)
       .filter((value) => is(value, PgTable))
@@ -111,6 +113,9 @@ export const currentIndexReaderInput = (): Omit<
   };
 };
 
+/** The branch's ledger, validated before any run reads it. */
+export const headIndexLedger = () => parseIndexLedger(ledgerSource);
+
 // Its own entry, so the migration safety check never loads the schema.
 if (import.meta.main) {
   const [flag, baseRef, ...rest] = Bun.argv.slice(2);
@@ -123,8 +128,15 @@ if (import.meta.main) {
     );
     process.exit(2);
   }
+  const head = headIndexLedger();
+  if (!head.success) {
+    for (const issue of head.issues) {
+      console.error(`ERROR: ${formatIndexLedgerIssue(issue)}`);
+    }
+    process.exit(1);
+  }
   const problems = checkIndexReaders({
-    ...currentIndexReaderInput(),
+    ...currentIndexReaderInput(head.ledger),
     baseLedger: baseRef === undefined ? null : readBaseIndexLedger(baseRef),
   });
   for (const problem of problems) {

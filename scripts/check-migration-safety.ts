@@ -23,6 +23,7 @@ import {
   statSync,
 } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 import { createSha256 } from "@stll/sha256/node";
@@ -929,26 +930,87 @@ const usage = () => {
   );
 };
 
+const duplicatesIn = (names: readonly string[]): string[] => [
+  ...new Set(names.filter((name, at) => names.indexOf(name) !== at)),
+];
+
+const indexLedgerSection = v.pipe(
+  v.array(
+    v.string("holds an entry that is not an index name"),
+    "is not a list of index names",
+  ),
+  v.check(
+    (names) => duplicatesIn(names).length === 0,
+    ({ input }) => `lists ${duplicatesIn(input).join(", ")} more than once`,
+  ),
+);
+
 /**
  * An unproven entry means no query-plan contract proves a reader of the index
  * yet, not that nothing reads it: dropping one needs production scan evidence
  * (`pg_stat_user_indexes.idx_scan`), never the entry alone.
  */
-type IndexLedger = {
+const indexLedgerSchema = v.strictObject({
   /** Online indexes no committed query plan scans yet. */
-  unproven: readonly string[];
+  unproven: indexLedgerSection,
   /** Online indexes keyed or filtered on a column every update stamps. */
-  stamped: readonly string[];
+  stamped: indexLedgerSection,
   /** Schema indexes no committed query plan scans yet. */
-  schemaUnproven: readonly string[];
+  schemaUnproven: indexLedgerSection,
   /** Schema indexes keyed or filtered on a column every update stamps. */
-  schemaStamped: readonly string[];
+  schemaStamped: indexLedgerSection,
+});
+
+export type IndexLedger = Readonly<v.InferOutput<typeof indexLedgerSchema>>;
+
+/** The ledger at a base: a section the base does not have yet is absent. */
+const baseIndexLedgerSchema = v.partial(v.object(indexLedgerSchema.entries));
+
+type BaseIndexLedger = Readonly<v.InferOutput<typeof baseIndexLedgerSchema>>;
+
+/** What is wrong with the ledger, under the section key it concerns. */
+export type IndexLedgerIssue = {
+  /** The section key, or null when the ledger is not an object at all. */
+  key: string | null;
+  message: string;
 };
 
-/** A section the base does not have yet is null. */
-type BaseIndexLedger = Readonly<
-  Record<keyof IndexLedger, readonly string[] | null>
->;
+const INDEX_LEDGER_SECTIONS = Object.keys(indexLedgerSchema.entries).join(", ");
+
+const indexLedgerIssue = (issue: v.BaseIssue<unknown>): IndexLedgerIssue => {
+  const key = issue.path?.at(0)?.key;
+  if (typeof key !== "string") {
+    return { key: null, message: "is not an object of ledger sections" };
+  }
+  if (issue.type !== "strict_object") {
+    return { key, message: issue.message };
+  }
+  return {
+    key,
+    message: `${issue.expected === "never" ? "is not a ledger section" : "is missing"}; the ledger holds exactly ${INDEX_LEDGER_SECTIONS}`,
+  };
+};
+
+export const formatIndexLedgerIssue = ({
+  key,
+  message,
+}: IndexLedgerIssue): string =>
+  `${INDEX_LEDGER_FILE}${key === null ? "" : ` section ${key}`} ${message}.`;
+
+/**
+ * The ledger as the branch holds it: exactly the four sections, each a list
+ * of index names without repeats.
+ */
+export const parseIndexLedger = (
+  value: unknown,
+):
+  | { success: true; ledger: IndexLedger }
+  | { success: false; issues: IndexLedgerIssue[] } => {
+  const parsed = v.safeParse(indexLedgerSchema, value);
+  return parsed.success
+    ? { success: true, ledger: parsed.output }
+    : { success: false, issues: parsed.issues.map(indexLedgerIssue) };
+};
 
 const UNPROVEN_MEANING =
   "an unproven entry means no query-plan contract proves a reader yet, not that nothing reads the index, so dropping one needs production scan evidence (pg_stat_user_indexes.idx_scan), never the entry alone";
@@ -1062,9 +1124,11 @@ export const checkIndexReaders = ({
   checkOrigin(schemaIndexes, "schema index", "schemaUnproven", "schemaStamped");
   if (baseLedger !== null) {
     // A section the base lacks is created once, by the change that adds it,
-    // and only shrinks from then on. An entry may move between the online
-    // and schema sections of one kind: an index rebuilt online under its own
-    // name stays the same index.
+    // and only shrinks from then on: the branch's own ledger always holds all
+    // four sections (`parseIndexLedger`), so once this layout lands every
+    // base has all four keys and no section is created again. An entry may
+    // move between the online and schema sections of one kind: an index
+    // rebuilt online under its own name stays the same index.
     const gained = (
       current: readonly string[],
       base: readonly string[],
@@ -1090,22 +1154,17 @@ export const checkIndexReaders = ({
   return problems;
 };
 
+// A base may predate a section, or hold one under an earlier name: it is
+// read for the sections it has, which the branch's ledger then may not grow.
 const parseBaseIndexLedger = (source: string): BaseIndexLedger => {
-  const parsed: unknown = JSON.parse(source);
-  const names = (value: unknown): string[] =>
-    Array.isArray(value) && value.every((name) => typeof name === "string")
-      ? value
-      : panic(`${INDEX_LEDGER_FILE} holds a non-string entry`);
-  return typeof parsed === "object" && parsed !== null
-    ? {
-        unproven: "unproven" in parsed ? names(parsed.unproven) : null,
-        stamped: "stamped" in parsed ? names(parsed.stamped) : null,
-        schemaUnproven:
-          "schemaUnproven" in parsed ? names(parsed.schemaUnproven) : null,
-        schemaStamped:
-          "schemaStamped" in parsed ? names(parsed.schemaStamped) : null,
-      }
-    : panic(`${INDEX_LEDGER_FILE} is not an object`);
+  const parsed = v.safeParse(baseIndexLedgerSchema, JSON.parse(source));
+  return parsed.success
+    ? parsed.output
+    : panic(
+        `At the base, ${parsed.issues
+          .map((issue) => formatIndexLedgerIssue(indexLedgerIssue(issue)))
+          .join(" ")}`,
+      );
 };
 
 // The ledger where the branch left the base: entries the base dropped since
