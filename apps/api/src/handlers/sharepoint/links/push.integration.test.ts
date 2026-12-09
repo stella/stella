@@ -20,6 +20,10 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
 } from "@stll/api-contract/sharepoint";
+import {
+  WORKSPACE_STATUS,
+  type WorkspaceStatus,
+} from "@stll/api-contract/workspace-status";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -155,9 +159,17 @@ const grantWrite = async () => {
 const safeDbOf = () =>
   executeRowsSafeDb(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
 
+type PushOptions = {
+  fetch?: typeof globalThis.fetch;
+  workspaceStatus?: WorkspaceStatus;
+};
+
 const push = async (
   entityId: SafeId<"entity">,
-  fetch: typeof globalThis.fetch = graph.fetch,
+  {
+    fetch = graph.fetch,
+    workspaceStatus = WORKSPACE_STATUS.active,
+  }: PushOptions = {},
 ) =>
   await withTestFetch(
     fetch,
@@ -177,7 +189,7 @@ const push = async (
           getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
             await Promise.resolve(
               workspaceId === ids.wsA1
-                ? { id: workspaceId, status: "active" as const }
+                ? { id: workspaceId, status: workspaceStatus }
                 : null,
             ),
           params: { workspaceId: ids.wsA1, entityId },
@@ -319,6 +331,21 @@ describe("pushing a document to its file", () => {
     expect(await attemptsOf(entityId)).toEqual([]);
   });
 
+  test("in an archived matter it is refused before any Graph call", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const before = await storedLink(entityId);
+
+    const refusal = refusalOf(
+      await push(entityId, { workspaceStatus: WORKSPACE_STATUS.archived }),
+    );
+
+    expect(refusal.status).toBe(409);
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
+    expect(await storedLink(entityId)).toEqual(before);
+  });
+
   test("writes the current version once and records it; a second push writes nothing", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
@@ -453,7 +480,7 @@ describe("pushing a document to its file", () => {
       { preconnect: globalThis.fetch.preconnect },
     );
 
-    expect(await push(entityId, racing)).toMatchObject({
+    expect(await push(entityId, { fetch: racing })).toMatchObject({
       result: "superseded",
     });
     expect((await storedLink(entityId)).syncedVersionId).toBeNull();

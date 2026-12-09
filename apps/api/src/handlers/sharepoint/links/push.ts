@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SHAREPOINT_LINK_PUSH_RESULT } from "@stll/api-contract/sharepoint";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import { entities, fields } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -29,6 +30,10 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
+  documentWriteRefusal,
+  documentWriteRefusalHandlerError,
+} from "@/api/lib/entities/authorize-document-write";
+import {
   readEntityVersionFile,
   resolveEntityVersionFile,
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
@@ -46,7 +51,7 @@ const config = {
     "document last took it: a file changed in SharePoint is never " +
     "overwritten. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
-    "first.",
+    "first. Refused while the matter is archived.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityRealtimeUpdates,
@@ -103,6 +108,7 @@ const readCurrentFile = async (
 const pushSharepointLink = createSafeHandler(
   config,
   async function* ({
+    getWorkspaceAccess,
     params: { entityId },
     recordAuditEvent,
     request,
@@ -112,6 +118,17 @@ const pushSharepointLink = createSafeHandler(
     workspaceId,
   }) {
     yield* requireSharepointSync();
+    // The refusal a pull into an archived matter gets: neither side of the
+    // link is written while the matter is archived.
+    if (
+      !workspaceAcceptsWrites((await getWorkspaceAccess(workspaceId))?.status)
+    ) {
+      return Result.err(
+        documentWriteRefusalHandlerError(
+          documentWriteRefusal("workspace-not-active"),
+        ),
+      );
+    }
     const organizationId = session.activeOrganizationId;
     /** What the push did, with the link as it now stands. */
     const answer = async (result: SharepointLinkPushResult) =>
