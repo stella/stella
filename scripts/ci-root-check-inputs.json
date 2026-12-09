@@ -487,7 +487,8 @@
     "Check Docker source closure": ["**"],
     "Test published export artifact guard": [
       "scripts/published-export-guards*.ts",
-      "scripts/check-published-exports*.ts"
+      "scripts/check-published-exports*.ts",
+      "@stll/scan-engine"
     ],
     "Test publish manifest transformation": [
       "packages/*/package.json",
