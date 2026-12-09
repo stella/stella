@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const introducedBy = "20261209101023_case_law_unread_index_retirement";
+const introducedBy = "20261209122109_case_law_unread_index_retirement";
 
 export default {
   id: "replacements-case-law-unread-indexes",
