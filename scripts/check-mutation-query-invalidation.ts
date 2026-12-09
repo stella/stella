@@ -3238,17 +3238,17 @@ const main = () => {
     file,
     text: readFileSync(path.join(ROOT, file), "utf-8"),
   }));
-  if (!sources.some(({ file }) => file === API_CONTRACT_MODULE)) {
-    sources.push({
-      file: API_CONTRACT_MODULE,
-      text: readFileSync(path.join(ROOT, API_CONTRACT_MODULE), "utf-8"),
-    });
-  }
-  if (!sources.some(({ file }) => file === CONTRACT_MODULE)) {
-    sources.push({
-      file: CONTRACT_MODULE,
-      text: readFileSync(path.join(ROOT, CONTRACT_MODULE), "utf-8"),
-    });
+  for (const file of [
+    API_CONTRACT_MODULE,
+    CONTRACT_MODULE,
+    RESOURCE_MUTATION_WRITES.file,
+  ]) {
+    if (!sources.some((source) => source.file === file)) {
+      sources.push({
+        file,
+        text: readFileSync(path.join(ROOT, file), "utf-8"),
+      });
+    }
   }
   const observed = inspectMutationQueryInvalidation(census, sources);
   const baselinePath = path.join(ROOT, BASELINE);

@@ -133,6 +133,24 @@ test("the canonical mutation and reader helpers satisfy the AST guard", () => {
   expect(violations(validSources)).toEqual([]);
 });
 
+test("a contract without its writes, or writes without a contract, reads as no contracts", () => {
+  const WRITES_FILE = "apps/web/src/lib/workspace-realtime-writes.ts";
+  const withWrites = (text: string) =>
+    validSources.map((source) =>
+      source.file === WRITES_FILE ? { ...source, text } : source,
+    );
+  for (const sources of [
+    withWrites("export const RESOURCE_MUTATION_WRITES = {} as const;"),
+    withWrites(`export const RESOURCE_MUTATION_WRITES = {
+  renameEntity: [{ method: "PATCH", route: "/entities/:workspaceId/rename" }],
+  archiveEntity: [{ method: "POST", route: "/entities/:workspaceId/archive" }],
+} as const;`),
+    validSources.filter(({ file }) => file !== WRITES_FILE),
+  ]) {
+    assertInvalidCannotBeBaselined(violations(sources));
+  }
+});
+
 const organizationWrites = [
   {
     type: "auth-plugin-endpoint",
