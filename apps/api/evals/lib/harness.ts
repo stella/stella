@@ -36,6 +36,9 @@ export type EvalRunResult<TDetail extends JsonValue> = {
   issues: readonly string[];
   latencyMs: number;
   usage: TokenUsage | null;
+  /** Set when a model call was made but reported no tokens: the run's cost
+   *  is unknown, even when it ended in an error. */
+  usageUnknown?: true;
   /** Everything else the eval measured; kept whole in the JSON record. */
   detail: TDetail;
 };
@@ -146,6 +149,8 @@ export type EvalRunRecord<TDetail extends JsonValue> = {
   issues: readonly string[];
   latencyMs: number;
   usage: TokenUsage | null;
+  /** As on `EvalRunResult`. */
+  usageUnknown?: true;
   /** Null when no run happened to measure. */
   detail: TDetail | null;
   /** The detail of a recorded run whose replay failed, kept so that a later
@@ -606,8 +611,9 @@ const EVAL_MODEL_SUMMARY_SCHEMA = v.object({
   latencyMs: v.number(),
   /** Estimated, judge calls included; null when it is unknown: the model or
    *  the judge model has no catalog rate, a run that did not end in an error
-   *  reported no tokens, or the file came from `--rescore`. An errored run
-   *  that reported no tokens adds nothing. */
+   *  reported no tokens, a run marked `usageUnknown`, or the file came from
+   *  `--rescore`. Any other errored run that reported no tokens adds
+   *  nothing. */
   costUsd: v.nullable(v.number()),
 });
 export type EvalModelSummary = v.InferOutput<typeof EVAL_MODEL_SUMMARY_SCHEMA>;
@@ -641,6 +647,7 @@ export const EVAL_FILE_SCHEMA = v.object({
           totalTokens: v.number(),
         }),
       ),
+      usageUnknown: v.optional(v.literal(true)),
       detail: v.unknown(),
       recordedDetail: v.optional(v.unknown()),
     }),
@@ -814,7 +821,10 @@ const modelCostUsd = (
     for (const part of runCostParts(record, testedPrice, judgePrice)) {
       if (part !== null) {
         cost += part;
-      } else if (record.outcome !== EVAL_OUTCOME.error) {
+      } else if (
+        record.outcome !== EVAL_OUTCOME.error ||
+        record.usageUnknown === true
+      ) {
         return null;
       }
     }

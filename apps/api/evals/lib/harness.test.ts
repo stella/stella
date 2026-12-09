@@ -898,6 +898,16 @@ describe("summarizeEvalRuns", () => {
     ).toMatchObject([{ errors: 1, costUsd: 0 }]);
   });
 
+  test("an errored run whose model call reported no tokens makes the cost unknown", async () => {
+    const records = (await run({ scenarioFilter: "throws" }))
+      .unwrap()
+      .map((record) => ({ ...record, usageUnknown: true as const }));
+
+    expect(
+      summarizeEvalRuns(records, { priceFor, judgeModelId: null }),
+    ).toMatchObject([{ errors: 1, costUsd: null }]);
+  });
+
   test("a finished run that reported no tokens makes the cost unknown", async () => {
     const records = (await run())
       .unwrap()

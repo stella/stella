@@ -63,7 +63,7 @@ import {
   countGenerationUsage,
   generationUsageNow,
   generationUsageSince,
-  toTokenUsage,
+  runUsage,
 } from "./lib/generation-usage";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalColumn, EvalRunResult } from "./lib/harness";
@@ -722,14 +722,14 @@ const runTask = async ({
     serviceTier: "standard",
   });
   const latencyMs = Math.round(performance.now() - start);
-  const usage = toTokenUsage(generationUsageSince(usageBefore));
+  const usage = runUsage(generationUsageSince(usageBefore));
 
   if (Result.isError(result)) {
     return {
       outcome: EVAL_OUTCOME.error,
       issues: [result.error.message],
       latencyMs,
-      usage,
+      ...usage,
       detail: { ...summarizeFields([]), rawOutput: null },
     };
   }
@@ -743,7 +743,7 @@ const runTask = async ({
     outcome: issues.length === 0 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
     issues,
     latencyMs,
-    usage,
+    ...usage,
     detail: { ...summarizeFields(fields), rawOutput: output },
   };
 };

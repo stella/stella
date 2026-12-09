@@ -60,6 +60,18 @@ export const generationUsageSince = (
   outputTokens: totals.outputTokens - before.outputTokens,
 });
 
+/** A run's usage as the harness records it: when a model call was made but
+ *  reported no counts, the usage is unknown, so even an errored run's cost
+ *  stays unknown instead of reading as none. */
+export const runUsage = (
+  usage: GenerationUsage,
+): { usage: TokenUsage | null; usageUnknown?: true } => {
+  const tokens = toTokenUsage(usage);
+  return tokens === null && usage.requests > 0
+    ? { usage: null, usageUnknown: true }
+    : { usage: tokens };
+};
+
 /** Null when no model call reported in, or one reported no counts, so the
  *  cost reads as unknown. */
 export const toTokenUsage = ({

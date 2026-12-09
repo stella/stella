@@ -10,6 +10,7 @@ import {
   countGenerationUsage,
   generationUsageNow,
   generationUsageSince,
+  runUsage,
   toTokenUsage,
 } from "./generation-usage";
 
@@ -53,4 +54,16 @@ test("a run that made no call has unknown usage", () => {
   const before = generationUsageNow();
 
   expect(toTokenUsage(generationUsageSince(before))).toBeNull();
+});
+
+test("the recorded usage tells a call without counts from no call at all", () => {
+  const before = generationUsageNow();
+  expect(runUsage(generationUsageSince(before))).toEqual({ usage: null });
+
+  generation({ $ai_input_tokens: 120, $ai_output_tokens: 30 });
+  generation({ $ai_is_error: true });
+  expect(runUsage(generationUsageSince(before))).toEqual({
+    usage: null,
+    usageUnknown: true,
+  });
 });
