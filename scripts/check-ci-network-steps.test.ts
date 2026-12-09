@@ -892,6 +892,25 @@ runs:
     ]);
   });
 
+  test("a step deadline never extends a shorter job deadline", () => {
+    const job = (jobMinutes: number) => `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${String(jobMinutes)}
+    steps:
+      - name: Start services
+        timeout-minutes: ${String(minutes(imagePull) + 3)}
+        run: bun scripts/ci-service-images.ts --pull-images "$IMAGE"
+`;
+
+    expect(check({ [WORKFLOW]: job(minutes(imagePull) - 1) }).errors).toEqual([
+      `${WORKFLOW}: build: Start services: pinned image work (--pull-images) (${WORKFLOW}) retries for up to ${String(Math.round(imagePull / 1000))} s; its job needs a numeric timeout-minutes of at least ${String(minutes(imagePull))} too, since a step deadline never extends the job's`,
+    ]);
+    expect(check({ [WORKFLOW]: job(minutes(imagePull)) }).errors).toEqual([]);
+  });
+
   test("a build counts the trusted stages of the Dockerfile it names", () => {
     expect(buildBudgetMs("apps/api/Dockerfile")).toBe(
       buildBudgetMs("apps/web/Dockerfile") +

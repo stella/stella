@@ -767,6 +767,40 @@ const hasTimeout = (step: Record<string, unknown>): boolean => {
   );
 };
 
+/**
+ * Why a step's deadlines cut its budgeted retries short, or undefined when
+ * they do not. The step's own deadline, else its job's, must cover them; a
+ * job deadline beside the step's must too, since a longer step deadline never
+ * extends the job's. An expression cannot be read statically, so a budgeted
+ * step needs numbers.
+ */
+const budgetMessage = (
+  budgeted: readonly BudgetedUse[],
+  step: Record<string, unknown>,
+  job: Record<string, unknown>,
+): string | undefined => {
+  const budget = budgeted.reduce((total, use) => total + use.budgetMs, 0);
+  if (budget === 0) {
+    return undefined;
+  }
+  const needed = budget + STEP_HEADROOM_MS;
+  const short = (deadline: unknown) =>
+    typeof deadline !== "number" || deadline * MINUTE_MS < needed;
+  const stepOwn = hasTimeout(step);
+  const stepShort = short(
+    stepOwn ? step["timeout-minutes"] : job["timeout-minutes"],
+  );
+  const jobShort = stepOwn && hasTimeout(job) && short(job["timeout-minutes"]);
+  if (!stepShort && !jobShort) {
+    return undefined;
+  }
+  const minutes = String(Math.ceil(needed / MINUTE_MS));
+  const retries = `${[...new Set(budgeted.map(({ kind, source }) => `${kind} (${source})`))].join(", ")} retries for up to ${String(Math.round(budget / 1000))} s`;
+  return stepShort
+    ? `${retries}; declare a numeric timeout-minutes of at least ${minutes} (the retries plus a minute of its own work) so a retry is never cut short`
+    : `${retries}; its job needs a numeric timeout-minutes of at least ${minutes} too, since a step deadline never extends the job's`;
+};
+
 const describe = (fetches: readonly NetworkFetch[]): string =>
   [...new Set(fetches.map((fetch) => `${fetch.kind} (${fetch.source})`))].join(
     ", ",
@@ -1169,22 +1203,12 @@ export const networkViolations = (
           fetches.push(...summary.fetches);
           budgeted.push(...summary.budgeted);
         }
-        const budget = budgeted.reduce((total, use) => total + use.budgetMs, 0);
-        // The step's own deadline, else its job's. An expression cannot be
-        // read statically, so a budgeted step needs a number.
-        const deadline = hasTimeout(step)
-          ? step["timeout-minutes"]
-          : rawJob["timeout-minutes"];
-        const needed = budget + STEP_HEADROOM_MS;
-        if (
-          budget > 0 &&
-          (typeof deadline !== "number" || deadline * MINUTE_MS < needed)
-        ) {
-          const minutes = Math.ceil(needed / MINUTE_MS);
+        const message = budgetMessage(budgeted, step, rawJob);
+        if (message !== undefined) {
           add({
             id: violationId(file, job, name, "budget"),
             rule: "budget",
-            message: `${file}: ${job}: ${name}: ${[...new Set(budgeted.map(({ kind, source }) => `${kind} (${source})`))].join(", ")} retries for up to ${String(Math.round(budget / 1000))} s; declare a numeric timeout-minutes of at least ${String(minutes)} (the retries plus a minute of its own work) so a retry is never cut short`,
+            message: `${file}: ${job}: ${name}: ${message}`,
           });
         }
         if (fetches.length > 0 && !hasTimeout(step)) {
