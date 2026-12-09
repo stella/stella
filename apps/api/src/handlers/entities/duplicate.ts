@@ -40,6 +40,7 @@ import {
   lockCopyPublicationIntentsInTransaction,
   retirePublishedCopyIntentsInTransaction,
 } from "@/api/lib/files/copy-organization-files";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -161,20 +162,24 @@ const findDuplicateReplay = async ({
 const startCopyDerivatives = (
   file: Parameters<typeof enqueuePdfDerivativeOrMarkFailed>[0],
 ) => {
-  detached(
-    async () =>
-      enqueuePdfDerivativeOrMarkFailed(file).catch(
-        createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.pdfDerivative),
-      ),
-    "entities-duplicate.enqueue-pdf-derivative-or-mark-failed",
-  );
-  detached(
-    async () =>
-      enqueueImageThumbnailOrMarkFailed(file).catch(
-        createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.imageThumbnail),
-      ),
-    "entities-duplicate.enqueue-image-thumbnail-or-mark-failed",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        enqueuePdfDerivativeOrMarkFailed(file).catch(
+          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.pdfDerivative),
+        ),
+      "entities-duplicate.enqueue-pdf-derivative-or-mark-failed",
+    );
+  });
+  afterCommit(() => {
+    detached(
+      async () =>
+        enqueueImageThumbnailOrMarkFailed(file).catch(
+          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.imageThumbnail),
+        ),
+      "entities-duplicate.enqueue-image-thumbnail-or-mark-failed",
+    );
+  });
 };
 
 const duplicateEntityHandler = async function* ({
@@ -350,20 +355,22 @@ const duplicateEntityHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  detached(
-    async () =>
-      dependencies
-        .flushEntitySearchRepairs([
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.searchMark
-          ],
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.durableExtraction
-          ],
-        ])
-        .catch(createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.searchRepair)),
-    "entities-duplicate.flush-entity-search-repairs",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushEntitySearchRepairs([
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.searchMark
+            ],
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.durableExtraction
+            ],
+          ])
+          .catch(createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.searchRepair)),
+      "entities-duplicate.flush-entity-search-repairs",
+    );
+  });
 
   detached(
     async () =>

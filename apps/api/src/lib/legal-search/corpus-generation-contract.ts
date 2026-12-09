@@ -70,6 +70,7 @@ const CORPUS_GENERATIONS = {
     "case_law_v10",
     "case_law_v11",
     "case_law_v12",
+    "case_law_v13",
   ],
   legislation: ["legislation_v2", "legislation_v3"],
 } as const satisfies {

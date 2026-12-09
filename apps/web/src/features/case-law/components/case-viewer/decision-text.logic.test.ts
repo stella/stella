@@ -184,6 +184,16 @@ describe("the reference line's reference", () => {
     ).toBe("sp. zn. 1 As 1/2026");
   });
 
+  test("a reference number primary keeps the spelling its decision prints", () => {
+    expect(
+      decisionDisplayReference({
+        ast: astOf([caseNumberHeader("DECYZJA nr DOK - 1/2020")]),
+        caseNumber: "DOK-1/2020",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      }),
+    ).toBe("DECYZJA nr DOK - 1/2020");
+  });
+
   test("a citation primary is not displaced by the docket header", () => {
     expect(
       decisionDisplayReference({
@@ -345,6 +355,15 @@ describe("visible decision blocks", () => {
       visibleDecisionBlocks(ast, DECISION_IDENTIFIER_TYPES.CASE_NUMBER).map(
         (block) => block.id,
       ),
+    ).toEqual(["title", "body"]);
+  });
+
+  test("an authority's reference number primary is its printed number line", () => {
+    expect(
+      visibleDecisionBlocks(
+        ast,
+        DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      ).map((block) => block.id),
     ).toEqual(["title", "body"]);
   });
 

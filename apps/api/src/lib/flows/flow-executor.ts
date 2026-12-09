@@ -85,6 +85,7 @@ import type {
   FlowStepOutput,
   FlowTriggerSource,
 } from "@/api/lib/flows/flow-types";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
@@ -1240,15 +1241,17 @@ const pauseAtReviewGate = async ({
   }
   broadcastUpdate(workspaceId, payload);
   pingNotificationRecipients(pings);
-  detached(
-    async () =>
-      flushSearchRepairs([task.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext("pauseAtReviewGate.flushSearchRepairs"),
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushSearchRepairs([task.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext("pauseAtReviewGate.flushSearchRepairs"),
+          ),
         ),
-      ),
-    "flow-executor.flush-search-repairs",
-  );
+      "flow-executor.flush-search-repairs",
+    );
+  });
 };
 
 const readRunProgress = async (

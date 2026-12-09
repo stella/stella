@@ -73,7 +73,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 let testDb: TestDatabase;
 let ids: TestIds;
 let poll: ReturnType<typeof createSharepointSyncPollTask>;
-let connectionEnabledBefore: boolean;
+let connectionEnabledBefore: Map<SafeId<"organization">, boolean>;
 
 testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -86,14 +86,19 @@ testState.beforeAll(async () => {
   });
   const settings = await testDb
     .select({
+      organizationId: organizationSettings.organizationId,
       sharepointConnectionEnabled:
         organizationSettings.sharepointConnectionEnabled,
     })
     .from(organizationSettings)
-    .where(eq(organizationSettings.organizationId, ids.orgA))
-    .limit(1);
-  connectionEnabledBefore =
-    settings.at(0)?.sharepointConnectionEnabled ?? false;
+    .where(inArray(organizationSettings.organizationId, [ids.orgA, ids.orgB]));
+  connectionEnabledBefore = new Map(
+    [ids.orgA, ids.orgB].map((organizationId) => [
+      organizationId,
+      settings.find((row) => row.organizationId === organizationId)
+        ?.sharepointConnectionEnabled ?? false,
+    ]),
+  );
 });
 
 const DRIVE_ID = "b!leaseDisputeDocuments";
@@ -133,16 +138,19 @@ const runPoll = async (
   });
 };
 
-const connect = async (userId: SafeId<"user">) => {
+const connect = async (
+  userId: SafeId<"user">,
+  organizationId: SafeId<"organization"> = ids.orgA,
+) => {
   const encrypted = await encryptSharepointSecret({
     purpose: "sharepoint_access_token",
     secret: ACCESS_TOKEN,
-    organizationId: ids.orgA,
+    organizationId,
     userId,
   });
   await testDb.insert(sharepointConnections).values({
     id: createSafeId<"sharepointConnection">(),
-    organizationId: ids.orgA,
+    organizationId,
     userId,
     accessTokenEncrypted: encrypted.ciphertext,
     accessTokenIv: encrypted.iv,
@@ -157,6 +165,11 @@ type SeedLinkOptions = {
   itemId: string;
   syncUserId?: SafeId<"user"> | null;
   mode?: SharepointFileLinkMode;
+  /** Matter A1 of organization A unless given. */
+  matter?: {
+    organizationId: SafeId<"organization">;
+    workspaceId: SafeId<"workspace">;
+  };
 };
 
 /** A document of matter A1 linked to `itemId` at its original tags. */
@@ -164,20 +177,21 @@ const seedLink = async ({
   itemId,
   syncUserId = ids.userA1,
   mode = SHAREPOINT_FILE_LINK_MODE.synced,
+  matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 },
 }: SeedLinkOptions): Promise<SafeId<"sharepointFileLink">> => {
   const entityId = createSafeId<"entity">();
   await testDb.insert(entities).values({
     id: entityId,
-    workspaceId: ids.wsA1,
+    workspaceId: matter.workspaceId,
     kind: "document",
     name: `${itemId}.docx`,
-    createdBy: ids.userA1,
+    createdBy: syncUserId ?? ids.userA1,
   });
   const linkId = createSafeId<"sharepointFileLink">();
   await testDb.insert(sharepointFileLinks).values({
     id: linkId,
-    organizationId: ids.orgA,
-    workspaceId: ids.wsA1,
+    organizationId: matter.organizationId,
+    workspaceId: matter.workspaceId,
     entityId,
     driveId: DRIVE_ID,
     itemId,
@@ -185,7 +199,7 @@ const seedLink = async ({
     remoteEtag: TAGS.original.eTag,
     remoteCtag: TAGS.original.cTag,
     remoteContentHash: "a".repeat(64),
-    createdBy: ids.userA1,
+    createdBy: syncUserId ?? ids.userA1,
     mode,
     ...(mode === SHAREPOINT_FILE_LINK_MODE.synced
       ? { syncUserId, nextCheckAt: FIRST_DUE }
@@ -253,10 +267,10 @@ beforeEach(async () => {
   testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
   await testDb
     .delete(sharepointFileLinks)
-    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+    .where(inArray(sharepointFileLinks.organizationId, [ids.orgA, ids.orgB]));
   await testDb
     .delete(sharepointConnections)
-    .where(eq(sharepointConnections.organizationId, ids.orgA));
+    .where(inArray(sharepointConnections.organizationId, [ids.orgA, ids.orgB]));
   await testDb
     .update(organizationSettings)
     .set({ sharepointConnectionEnabled: true })
@@ -272,14 +286,17 @@ afterEach(() => {
 afterAll(async () => {
   await testDb
     .delete(sharepointFileLinks)
-    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+    .where(inArray(sharepointFileLinks.organizationId, [ids.orgA, ids.orgB]));
   await testDb
     .delete(sharepointConnections)
-    .where(eq(sharepointConnections.organizationId, ids.orgA));
-  await testDb
-    .update(organizationSettings)
-    .set({ sharepointConnectionEnabled: connectionEnabledBefore })
-    .where(eq(organizationSettings.organizationId, ids.orgA));
+    .where(inArray(sharepointConnections.organizationId, [ids.orgA, ids.orgB]));
+  for (const [organizationId, enabled] of connectionEnabledBefore) {
+    // db-await-in-loop: restores the two fixture organizations' settings.
+    await testDb
+      .update(organizationSettings)
+      .set({ sharepointConnectionEnabled: enabled })
+      .where(eq(organizationSettings.organizationId, organizationId));
+  }
   await releaseRlsFixture();
 });
 
@@ -815,5 +832,144 @@ describe("who checks", () => {
 
     expect(graph.requests).toEqual([]);
     expect((await readLink(linkId)).nextCheckAt).toEqual(at(0));
+  });
+});
+
+describe("organizations sharing a run", () => {
+  afterEach(async () => {
+    // The backlog's documents; their links go with them.
+    await testDb
+      .delete(entities)
+      .where(
+        and(
+          eq(entities.workspaceId, ids.wsA1),
+          sql`${entities.name} LIKE '01BACKLOG%'`,
+        ),
+      );
+  });
+
+  /**
+   * `count` due links of matter A1, all older than any link seeded by
+   * {@link seedLink}: one organization's backlog.
+   */
+  const seedBacklog = async (count: number) => {
+    const rows = Array.from({ length: count }, (_, index) => ({
+      entityId: createSafeId<"entity">(),
+      itemId: `01BACKLOG${String(index).padStart(4, "0")}`,
+    }));
+    await testDb.insert(entities).values(
+      rows.map(({ entityId, itemId }) => ({
+        id: entityId,
+        workspaceId: ids.wsA1,
+        kind: "document" as const,
+        name: `${itemId}.docx`,
+        createdBy: ids.userA1,
+      })),
+    );
+    await testDb.insert(sharepointFileLinks).values(
+      rows.map(({ entityId, itemId }, index) => ({
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        entityId,
+        driveId: DRIVE_ID,
+        itemId,
+        webUrl: `https://contoso.sharepoint.com/${itemId}.docx`,
+        remoteEtag: TAGS.original.eTag,
+        remoteCtag: TAGS.original.cTag,
+        remoteContentHash: "a".repeat(64),
+        createdBy: ids.userA1,
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        syncUserId: ids.userA1,
+        // Due for hours, oldest first.
+        nextCheckAt: new Date(FIRST_DUE.getTime() - (count - index) * 60_000),
+      })),
+    );
+    for (const { itemId } of rows) {
+      graph.put(DRIVE_ID, itemId, TAGS.original);
+    }
+  };
+
+  test("one organization's backlog leaves another's due link to the same run", async () => {
+    await testDb
+      .update(organizationSettings)
+      .set({ sharepointConnectionEnabled: true })
+      .where(eq(organizationSettings.organizationId, ids.orgB));
+    await connect(ids.userB1, ids.orgB);
+    // More due links than a run checks, all older than organization B's.
+    await seedBacklog(1000);
+    const linkB = await seedLink({
+      itemId: "01ORGB",
+      syncUserId: ids.userB1,
+      matter: { organizationId: ids.orgB, workspaceId: ids.wsB1 },
+    });
+    graph.put(DRIVE_ID, "01ORGB", TAGS.original);
+
+    await runPoll(graph.fetch, at(0));
+
+    const backlogRequests = graph.requests.filter(({ itemId }) =>
+      itemId.startsWith("01BACKLOG"),
+    );
+    expect(backlogRequests).toHaveLength(
+      SHAREPOINT_SYNC_POLL.perOrganizationLimit,
+    );
+    // The oldest of the backlog go first.
+    expect(backlogRequests.map(({ itemId }) => itemId).toSorted()).toEqual(
+      Array.from(
+        { length: SHAREPOINT_SYNC_POLL.perOrganizationLimit },
+        (_, index) => `01BACKLOG${String(index).padStart(4, "0")}`,
+      ),
+    );
+    expect(
+      graph.requests.filter(({ itemId }) => itemId === "01ORGB"),
+    ).toHaveLength(1);
+    expect((await readLink(linkB)).nextCheckAt).toEqual(at(1));
+    const stillDue = await testDb
+      .select({ count: sql<number>`count(*)::int` })
+      .from(sharepointFileLinks)
+      .where(
+        and(
+          eq(sharepointFileLinks.organizationId, ids.orgA),
+          sql`${sharepointFileLinks.nextCheckAt} <= ${at(0).toISOString()}::timestamptz`,
+        ),
+      );
+    expect(stillDue.at(0)?.count).toBe(
+      1000 - SHAREPOINT_SYNC_POLL.perOrganizationLimit,
+    );
+  });
+
+  test("a throttled member's due links leave the organization's other member theirs", async () => {
+    await connect(ids.userA2);
+    await testDb
+      .update(sharepointConnections)
+      .set({ linkChecksResumeAt: at(3) })
+      .where(
+        and(
+          eq(sharepointConnections.organizationId, ids.orgA),
+          eq(sharepointConnections.userId, ids.userA1),
+        ),
+      );
+    await seedBacklog(100);
+    const linkA2 = await seedLink({
+      itemId: "01MEMBER2",
+      syncUserId: ids.userA2,
+      matter: { organizationId: ids.orgA, workspaceId: ids.wsA2 },
+    });
+    graph.put(DRIVE_ID, "01MEMBER2", TAGS.original);
+
+    await runPoll(graph.fetch, at(0));
+
+    expect(graph.requests.map(({ itemId }) => itemId)).toEqual(["01MEMBER2"]);
+    expect((await readLink(linkA2)).nextCheckAt).toEqual(at(1));
+    // The throttled member's links keep their schedule.
+    const rescheduled = await testDb
+      .select({ count: sql<number>`count(*)::int` })
+      .from(sharepointFileLinks)
+      .where(
+        and(
+          eq(sharepointFileLinks.syncUserId, ids.userA1),
+          sql`${sharepointFileLinks.nextCheckAt} > ${FIRST_DUE.toISOString()}::timestamptz`,
+        ),
+      );
+    expect(rescheduled.at(0)?.count).toBe(0);
   });
 });

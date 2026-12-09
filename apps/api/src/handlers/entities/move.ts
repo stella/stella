@@ -22,6 +22,7 @@ import {
   treeParentCycleError,
 } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
@@ -257,15 +258,17 @@ export const moveEntityHandler = async function* ({
   const moved = yield* attempt;
   yield* moved;
 
-  detached(
-    async () =>
-      syncSearchActivity(workspaceId).catch(
-        createErrorCapture(
-          handlerErrorContext("moveEntityHandler.syncSearchActivity"),
+  afterCommit(() => {
+    detached(
+      async () =>
+        syncSearchActivity(workspaceId).catch(
+          createErrorCapture(
+            handlerErrorContext("moveEntityHandler.syncSearchActivity"),
+          ),
         ),
-      ),
-    "entities-move.sync-search-activity",
-  );
+      "entities-move.sync-search-activity",
+    );
+  });
 
   return Result.ok({});
 };

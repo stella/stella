@@ -545,6 +545,8 @@ export const createTaskEntityHandler = async function* ({
   if (props.tx === undefined) {
     afterCommit(() => {
       fileNotifications(txResult.notifications);
+    });
+    afterCommit(() => {
       detached(
         async () =>
           flushEntitySearchRepairs([txResult.entityId]).catch(
