@@ -30,6 +30,7 @@ import {
   type HealingFailure,
   HealingRunError,
   healingWriteNeeded,
+  lapsedProbeSelection,
   readReport,
   redactProbeOutput,
   renderHealingFailureSignal,
@@ -484,7 +485,7 @@ test("after a normal exit, output an escaped descendant writes later is still co
   expect(result).toEqual({ passed: true, output: "late\n\n" });
 });
 
-test("expiry lapses without probing, removal, renewal or duplicate fix creation", async () => {
+test("an unprobed lapsed entry only alerts its existing task", async () => {
   const expired = scenario([{ entry, outcome: { status: "expired" } }]);
   await expired.run("2026-10-15T00:00:00Z");
   expect(expired.effects).toEqual(["find", "alert"]);
@@ -492,10 +493,14 @@ test("expiry lapses without probing, removal, renewal or duplicate fix creation"
   fixed.closeTask();
   await fixed.run("2026-10-16T00:00:00Z");
   expect(fixed.effects).toEqual(["find"]);
-  const staleGreen = scenario([{ entry, outcome: green }]);
-  await staleGreen.run("2026-10-15T00:00:00Z");
-  expect(staleGreen.effects).toEqual(["find", "alert"]);
-  const staleRed = scenario([
+});
+
+test("a probed lapsed entry heals by removal or a fix task, never by renewal", async () => {
+  // A lapse no longer ends healing: green evidence still removes the waiver.
+  const lapsedGreen = scenario([{ entry, outcome: green }]);
+  await lapsedGreen.run("2026-10-15T00:00:00Z");
+  expect(lapsedGreen.effects).toEqual(["remove", "resolve", "arm:42"]);
+  const lapsedRed = scenario([
     {
       entry,
       outcome: {
@@ -505,9 +510,40 @@ test("expiry lapses without probing, removal, renewal or duplicate fix creation"
       },
     },
   ]);
-  await staleRed.run("2026-10-15T00:00:00Z");
-  expect(staleRed.effects).toEqual(["find", "alert"]);
+  await lapsedRed.run("2026-10-15T00:00:00Z");
+  expect(lapsedRed.effects).toEqual(["fix", "alert"]);
+  // Partial green evidence cannot remove a lapsed waiver either.
+  const partialGreen = scenario([
+    { entry, outcome: { ...green, evidence: { ...evidence, passed: 2 } } },
+  ]);
+  expect(
+    await rejectionOf(partialGreen.run("2026-10-15T00:00:00Z")),
+  ).toMatchObject({ _tag: "HealingRunError" });
+  expect(partialGreen.effects).not.toContain("remove");
   expect(entry.expiresAt).toBe("2026-10-15T00:00:00.000Z");
+});
+
+test("lapsed entries are probed in a daily rotation that covers them all", () => {
+  const lapsedEntries = Array.from({ length: 5 }, (_, index) => ({
+    ...entry,
+    id: `lapsed-${index}`,
+  }));
+  const current = { ...entry, id: "current", expiresAt: "2026-11-01" };
+  const due = [...lapsedEntries, current];
+  const keys = new Set(lapsedEntries.map((item) => waiverKey(item)));
+  const seen = new Set<string>();
+  for (const day of ["2026-10-20", "2026-10-21", "2026-10-22"]) {
+    const selected = lapsedProbeSelection(due, new Date(`${day}T05:00:00Z`), 2);
+    expect(selected.size).toBe(2);
+    for (const key of selected) {
+      expect(keys.has(key)).toBe(true);
+      seen.add(key);
+    }
+  }
+  expect(seen).toEqual(keys);
+  expect(
+    lapsedProbeSelection(due, new Date("2026-10-20T05:00:00Z"), 10),
+  ).toEqual(keys);
 });
 
 test("premature expired evidence cannot alert before the owner deadline", async () => {

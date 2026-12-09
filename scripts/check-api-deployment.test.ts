@@ -87,6 +87,8 @@ describe("API deployment health receipt", () => {
     // Unset: the lookup fails.
     history?: string[] | undefined;
     jobs?: unknown;
+    // Jobs of the earlier run; unset: the same as `jobs`.
+    previousJobs?: unknown;
     annotations?: string | undefined;
     // Runs the newer-run lookup returns; unset: the lookup fails.
     newer?: WorkflowRun[] | undefined;
@@ -107,6 +109,7 @@ describe("API deployment health receipt", () => {
     jobs,
     annotations,
     newer,
+    previousJobs,
     workflow = "release.yml",
     event = "push",
   }: OutageRun) => {
@@ -114,12 +117,13 @@ describe("API deployment health receipt", () => {
       await alertWorkflow(),
       "scheduled-run-alerts.yml",
     ).find(({ run }) =>
-      run.includes('previous=$(bash "$GH_RETRY_SCRIPT" api'),
+      run.includes('previous_run=$(bash "$GH_RETRY_SCRIPT" api'),
     )?.run;
     if (script === undefined) {
       return expect.unreachable("alerts require an outage step");
     }
     const workflowRuns = (history ?? []).map((runConclusion, index) => ({
+      id: 1000 + index,
       run_number: index + 1,
       conclusion: runConclusion,
     }));
@@ -136,7 +140,8 @@ describe("API deployment health receipt", () => {
   case "$*" in
     *"/actions/workflows/"*"/runs"*"head_sha="*) [[ -n "$TEST_NEWER" ]] || return 1; printf '%s' "$TEST_NEWER" ;;
     *"/actions/workflows/"*"/runs"*) [[ -n "$TEST_HISTORY" ]] || return 1; printf '%s' "$TEST_HISTORY" ;;
-    *"/actions/runs/"*"/jobs"*) [[ -n "$TEST_JOBS" ]] || return 1; printf '%s' "$TEST_JOBS" ;;
+    *"/actions/runs/42/jobs"*) [[ -n "$TEST_JOBS" ]] || return 1; printf '%s' "$TEST_JOBS" ;;
+    *"/actions/runs/"*"/jobs"*) jobs="\${TEST_PREVIOUS_JOBS:-$TEST_JOBS}"; [[ -n "$jobs" ]] || return 1; printf '%s' "$jobs" ;;
     *"/annotations"*) [[ -n "$TEST_ANNOTATIONS" ]] || return 1; printf '%s' "$TEST_ANNOTATIONS" ;;
     *) return 1 ;;
   esac
@@ -163,6 +168,7 @@ describe("API deployment health receipt", () => {
               : JSON.stringify({ workflow_runs: workflowRuns.toReversed() }),
           // A string is a raw (possibly malformed) response body.
           TEST_JOBS: typeof jobs === "string" ? jobs : jobsBody(jobs),
+          TEST_PREVIOUS_JOBS: jobsBody(previousJobs),
           TEST_ANNOTATIONS: annotations ?? "",
           TEST_NEWER:
             newer === undefined
@@ -258,8 +264,16 @@ describe("API deployment health receipt", () => {
     for (const { history, send } of cases) {
       const outage = await detectOutage({ conclusion: "failure", history });
       expect(outage.send, JSON.stringify(history)).toBe(send);
-      // A failed run never reads a cancellation record.
-      expect(outage.calls.length, JSON.stringify(history)).toBe(1);
+      // A failed run never reads a cancellation record; after a failed run it
+      // reads its own failed steps to tell a new failure from the old one.
+      expect(
+        outage.calls.filter((call) => call.includes("/annotations")),
+        JSON.stringify(history),
+      ).toEqual([]);
+      expect(
+        outage.calls.filter((call) => call.includes("/actions/runs/")),
+        JSON.stringify(history),
+      ).toHaveLength(send ? 0 : 1);
     }
   });
 
@@ -475,6 +489,32 @@ describe("API deployment health receipt", () => {
         expect(outage.readsHistory, label).toBe(!unreadable);
       }
     }
+    // A failure in a step that passed in the previous failed run is new and
+    // alerts; the same failed step again is the continuing outage.
+    const failedJobs = (...steps: string[]) => ({
+      total_count: 1,
+      jobs: [
+        {
+          name: "heal",
+          conclusion: "failure",
+          steps: steps.map((name) => ({ name, conclusion: "failure" })),
+        },
+      ],
+    });
+    const newStep = await detectOutage({
+      conclusion: "failure",
+      history: ["failure"],
+      jobs: failedJobs("Probe dated entries", "Check every dated waiver"),
+      previousJobs: failedJobs("Check every dated waiver"),
+    });
+    expect(newStep.send).toBe(true);
+    const sameStep = await detectOutage({
+      conclusion: "failure",
+      history: ["failure"],
+      jobs: failedJobs("Check every dated waiver"),
+      previousJobs: failedJobs("Check every dated waiver"),
+    });
+    expect(sameStep.send).toBe(false);
     // An unverified cancel during a continuing outage stays suppressed.
     const continuing = await detectOutage({
       conclusion: "cancelled",
