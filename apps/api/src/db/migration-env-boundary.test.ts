@@ -129,11 +129,13 @@ test("the rule covers every validating env module but the database's own", () =>
 });
 
 test("the walk follows static chains to an application env module", () => {
-  // The logger reaches the application environment through its exporter
-  // setup, so a walk that misses this chain proves nothing above.
-  expect(staticChain("lib/observability/logger.ts", "env-base.ts")).toEqual([
+  // The logger reaches a validating environment through its exporter setup,
+  // so a walk that misses this chain proves nothing above.
+  expect(
+    staticChain("lib/observability/logger.ts", "env-telemetry.ts"),
+  ).toEqual([
     "lib/observability/logger.ts",
     "lib/observability/otel.ts",
-    "env-base.ts",
+    "env-telemetry.ts",
   ]);
 });
