@@ -39,6 +39,23 @@ const stringColumn = (row: unknown, column: string): string => {
     : panic(`Catalog row without ${column}`);
 };
 
+/** The table and column privileges `aclexplode` names, written into GRANT as is. */
+const TABLE_PRIVILEGES: ReadonlySet<string> = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "TRUNCATE",
+  "REFERENCES",
+  "TRIGGER",
+  "MAINTAIN",
+]);
+
+const tablePrivilege = (privilege: string): string =>
+  TABLE_PRIVILEGES.has(privilege)
+    ? privilege
+    : panic(`Unexpected table privilege: ${privilege}`);
+
 /**
  * The tables one run owns: every case-law and corpus table, empty, with the
  * foreign keys the deployed schema declares between them (`LIKE` copies
@@ -88,6 +105,56 @@ export const cloneCaseLawSchema = async (
         definition: stringColumn(row, "definition"),
       }))
       .filter(({ table }) => cloned.has(table));
+    // `LIKE` copies no privileges. A role that writes the copy (the ingestion
+    // role a write switches to, as it does on public) must resolve its
+    // unqualified names there: PostgreSQL skips a search_path schema the role
+    // has no USAGE on, and would write the public original instead.
+    const grants = executedRows(
+      await tx.execute(sql`
+        SELECT c.relname::text AS "table", NULL::text AS "column",
+               g.grantee::regrole::text AS grantee, g.privilege_type AS privilege
+          FROM pg_class c
+          CROSS JOIN LATERAL aclexplode(c.relacl) g
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY (${`{${tables.join(",")}}`}::text[])
+           AND g.grantee <> 0 AND g.grantee <> c.relowner
+        UNION ALL
+        SELECT c.relname::text, a.attname::text,
+               g.grantee::regrole::text, g.privilege_type
+          FROM pg_class c
+          JOIN pg_attribute a ON a.attrelid = c.oid AND NOT a.attisdropped
+          CROSS JOIN LATERAL aclexplode(a.attacl) g
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY (${`{${tables.join(",")}}`}::text[])
+           AND g.grantee <> 0 AND g.grantee <> c.relowner`),
+    ).map((row) => ({
+      table: stringColumn(row, "table"),
+      column:
+        isRecord(row) && typeof row["column"] === "string"
+          ? row["column"]
+          : null,
+      grantee: stringColumn(row, "grantee"),
+      privilege: tablePrivilege(stringColumn(row, "privilege")),
+    }));
+    const grantees = [...new Set(grants.map(({ grantee }) => grantee))];
+    if (grants.length > 0) {
+      await tx.execute(
+        sql.join(
+          [
+            ...grantees.map(
+              (grantee) =>
+                sql`GRANT USAGE ON SCHEMA ${schema} TO ${sql.identifier(grantee)};`,
+            ),
+            ...grants.map(
+              ({ table, column, grantee, privilege }) =>
+                // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the migrated public table's own ACL onto its isolated copy, read from pg_class/pg_attribute above; grants nothing the migrations did not
+                sql`GRANT ${sql.raw(privilege)}${column === null ? sql`` : sql` (${sql.identifier(column)})`} ON ${schema}.${sql.identifier(table)} TO ${sql.identifier(grantee)};`,
+            ),
+          ],
+          sql` `,
+        ),
+      );
+    }
     if (foreignKeys.length > 0) {
       // Resolved in the run's schema first: a key between two cloned
       // tables references the copy, one to any other table the original.
