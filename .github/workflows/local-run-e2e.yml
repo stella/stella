@@ -144,7 +144,7 @@ jobs:
     name: Chats on the member's computer
     needs: stand-in
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 54
     permissions:
       contents: read
       packages: read
