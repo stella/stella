@@ -194,7 +194,7 @@ const keysUnavailable = () =>
 const fetchIssuerDocument = async (
   url: string | URL,
   init: {
-    readonly headers: HeadersInit;
+    readonly headers: NonNullable<RequestInit["headers"]>;
     readonly signal?: AbortSignal | undefined;
   },
 ): Promise<Result<Uint8Array, IdJagValidationError>> => {

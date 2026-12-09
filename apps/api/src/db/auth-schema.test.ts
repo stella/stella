@@ -1,7 +1,7 @@
 import { oauthProvider as betterAuthOAuthProvider } from "@better-auth/oauth-provider";
 import { twoFactor as betterAuthTwoFactor } from "better-auth/plugins";
 import { describe, expect, test } from "bun:test";
-import { getColumns } from "drizzle-orm";
+import { getColumns, SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { AnyPgTable } from "drizzle-orm/pg-core";
 
@@ -442,7 +442,10 @@ const normalizeModel = ({
       // named by its SQL; the contract names only columns, so it can only
       // match a host extension that spells the same expression.
       if (!("name" in column)) {
-        return dialect.sqlToQuery(column).sql;
+        if (column instanceof SQL) {
+          return dialect.sqlToQuery(column).sql;
+        }
+        throw new Error(`Unnamed indexed column on ${modelName}`);
       }
       const logicalName = logicalNameByColumn.get(column.name);
       if (!logicalName) {

@@ -220,6 +220,8 @@ export const readScalingScenarios = [
     // the bound every insert holds.
     name: "organization auto-connect settings",
     expectedRows: 1,
+    // One issuer list read outside any transaction, as the route makes it.
+    opensNoTransaction: true,
     definition: readOrganizationAutoConnectHandler,
     measure: async (fixture: ReadFixture) => {
       await seedOrganizationTrustedIssuers(fixture);
