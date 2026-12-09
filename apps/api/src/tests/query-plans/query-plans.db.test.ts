@@ -411,22 +411,24 @@ for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
     const onTable = scans.filter(({ relation }) => relation === tableName);
     expect(onTable.length).toBeGreaterThan(0);
     // A scan of the page index with no index condition walks it whole
-    // unless the index itself holds only the owed rows: a partial index
-    // whose every entry the scan takes. A locking read keeps the predicate
-    // as its filter for the recheck; any other filter passes rows over.
+    // unless it stops early: a Limit stops an unfiltered scan once it has
+    // read the rows it counts (`limitAbove`, a window of the whole table),
+    // or the index itself holds only the owed rows: a partial index whose
+    // every entry the scan takes. A locking read keeps the predicate as its
+    // filter for the recheck; any other filter passes rows over.
     const predicate = await partialIndexPredicate(pageIndex);
     const takesEveryEntry = (filter: string | null) =>
       predicate !== null &&
       (filter === null ||
         compareConjuncts(conjunctsOf(filter), conjunctsOf(predicate)));
     assertPlan(
-      onTable.flatMap(({ nodeType, index, indexCond, filter }) => {
+      onTable.flatMap(({ nodeType, index, indexCond, filter, limitAbove }) => {
         if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
           return [
             `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
           ];
         }
-        return indexCond === null && !takesEveryEntry(filter)
+        return indexCond === null && !limitAbove && !takesEveryEntry(filter)
           ? [
               `${name} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
             ]
