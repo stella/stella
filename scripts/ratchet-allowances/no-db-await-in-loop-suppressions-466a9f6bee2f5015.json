@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/case-law/decision-removal.ts",
-  "delta": 1,
-  "reason": "The removal takes its identity locks one source at a time in sorted order, the order ingestion takes them, so concurrent holders cannot deadlock; the set is the one decision's identities."
-}

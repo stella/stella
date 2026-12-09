@@ -379,7 +379,7 @@ const lockIdentityKeysTx = async (
     const groups = [...bySource].toSorted(([a], [b]) => (a < b ? -1 : 1));
     for (const [sourceId, group] of groups) {
       const keys = group.map(({ key }) => key);
-      // db-await-in-loop: one bounded lock set per source, sources in sorted order
+      // One bounded lock set per source, sources in sorted order.
       await (kind === "source"
         ? lockSourceIdentitiesTx(tx, sourceId, keys.toSorted())
         : lockCaseLawFallbackIdentities({
