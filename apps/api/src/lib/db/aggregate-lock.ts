@@ -207,39 +207,112 @@ export const querySearchHistoryCountryRepairBatch = async ({
   );
 };
 
-type PendingRowRepairPickOptions = {
-  /** The repaired relation, quoted. */
+/**
+ * How a pending-row walk reads its windows; there is no other way to pick
+ * pending rows, so a pick that scans for them cannot be written.
+ *
+ * `window` reads the next rows of `pageIndex` in id order, whatever they
+ * hold: the whole table through its primary key, or the range of one value
+ * of the index's leading column (`prefix`, `source_id` of one source). The
+ * value is read as a set, so the order keeps the column and the page index
+ * alone serves it; an equality lets the planner drop the column from the
+ * order and walk the whole primary key.
+ * `pendingIndex` reads the next rows of a partial index whose predicate is
+ * the repair's own pending predicate, so it holds only rows still to write;
+ * the query-plan registry checks the two predicates are one.
+ *
+ * Either way a statement reads at most one window, however few rows are
+ * owed: a pick that reads on until it finds a batch of owed rows reads the
+ * whole table once few are left.
+ */
+export type PendingRowPick =
+  | {
+      kind: "window";
+      pageIndex: string;
+      /**
+       * `query` selects the column's one value (at most one row, with no
+       * parameter): the keyset bound is an id, so it orders one range only.
+       */
+      prefix?: { column: string; query: string };
+    }
+  | { kind: "pendingIndex"; pageIndex: string };
+
+/** Where a window starts: the first row, after `$2`, or at `$2`. */
+export type PendingRowWindowBound = "first" | "after" | "from";
+
+type PendingRowPickOptions = {
+  /** The walked relation, schema-qualified. */
   relation: string;
   /** The repair's pending predicate over that relation. */
   pending: string;
-  /** Continue after the id bound as `$2`. */
-  after: boolean;
-  /**
-   * Columns fixed to one value by `pending` that lead the page index, read
-   * before `id` in the page's order so the page index alone yields it
-   * (`["source_id"]` for one source's `(source_id, id)` range).
-   */
-  leading?: readonly string[];
+  /** The rows this pass owes: `pending`, narrowed by a watermark. */
+  owed: string;
+  pick: PendingRowPick;
+  bound: PendingRowWindowBound;
 };
 
 /**
- * A pending-row repair's pick (the citation match key, the ÚOHS decision
- * instance): up to `$1` pending rows in id order, locked through the batch's
- * update, passing over any a writer holds so one busy row never stalls the
- * walk. The repair returns for the rows it passed over.
+ * One window of a pick, unlocked: the next `$1` rows from the bound (`$2`),
+ * each with whether this pass owes it.
  */
-export const pendingRowRepairPickSql = ({
+export const pendingRowWindowSql = ({
   relation,
   pending,
-  after,
-  leading = [],
-}: PendingRowRepairPickOptions): string =>
-  `SELECT id
-      FROM ${relation}
-     WHERE ${pending}${after ? "\n       AND id > $2::uuid" : ""}
-     ORDER BY ${[...leading, "id"].join(", ")}
-     LIMIT $1
-       FOR UPDATE SKIP LOCKED`;
+  owed,
+  pick,
+  bound,
+}: PendingRowPickOptions): string => {
+  const scope: string[] = [];
+  if (pick.kind === "pendingIndex") {
+    scope.push(`(${pending})`);
+  } else if (pick.prefix !== undefined) {
+    scope.push(`${pick.prefix.column} = ANY (ARRAY(${pick.prefix.query}))`);
+  }
+  if (bound !== "first") {
+    scope.push(`id ${bound === "after" ? ">" : ">="} $2::uuid`);
+  }
+  const order =
+    pick.kind === "window" && pick.prefix !== undefined
+      ? `${pick.prefix.column}, id`
+      : "id";
+  return `SELECT id, (${owed}) AS pending
+      FROM ${relation}${scope.length === 0 ? "" : `\n     WHERE ${scope.join("\n       AND ")}`}
+     ORDER BY ${order}
+     LIMIT $1`;
+};
+
+/**
+ * A pending-row walk's pick, as three CTEs for the batch's own statement:
+ * `pending_window`, one window (`pendingRowWindowSql`); `pending_picked`,
+ * its owed rows by key, locked through the batch's update and checked again
+ * once locked; the lock is the update's own (no key change), so an insert
+ * that references a picked row does not wait for it. With `skipLocked`, an
+ * owed row a writer holds is passed over and the first such is
+ * `pending_passed`; the walk comes back for it. Without it, the pick waits.
+ */
+export const pendingRowPickSql = ({
+  skipLocked,
+  ...options
+}: PendingRowPickOptions & { skipLocked: boolean }): string =>
+  `pending_window AS MATERIALIZED (
+    ${pendingRowWindowSql(options)}
+  ),
+  pending_picked AS MATERIALIZED (
+    SELECT id
+      FROM ${options.relation}
+     WHERE id IN (SELECT id FROM pending_window WHERE pending)
+       AND ${options.owed}
+     ORDER BY id
+       FOR NO KEY UPDATE${skipLocked ? " SKIP LOCKED" : ""}
+  ),
+  pending_passed AS (
+    SELECT id
+      FROM pending_window
+     WHERE pending
+       AND id NOT IN (SELECT id FROM pending_picked)
+     ORDER BY id
+     LIMIT 1
+  )`;
 
 /**
  * The decision retirement repair's pick: up to `$1` aliased decisions that

@@ -25,16 +25,24 @@
  */
 
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
+import {
+  type PendingRowPick,
+  pendingRowPickSql,
+  type PendingRowWindowBound,
+  pendingRowWindowSql,
+} from "../lib/db/aggregate-lock";
 import { isRecord } from "../lib/type-guards";
 import { createBackfillRuntime } from "./backfill-runtime";
 import type {
   OnlineMigrationConnection,
+  OnlineMigrationParam,
   OnlineRepair,
   OnlineRepairCompletion,
 } from "./online-migration-connection";
@@ -58,17 +66,32 @@ type PendingRowBatch = (options: {
 }) => Promise<{ cursor: string | null; done: boolean; value: number }>;
 
 /**
- * How a pass reads its pages. A table that scales with the corpus names the
- * index its pages are read through, the statement of its first page (`$1`
- * is the page size, `owed` the pass's predicate), which the batch itself
- * runs, and its probe: the first owed row in the page's own order, read
- * without a lock, which completion reads. A bare `LIMIT 1` over the owed
- * rows lets the planner walk the primary key hoping for an early row, and
- * with nothing owed that reads the whole table. A table that scales with
- * workspaces says so.
+ * How a pass on a table that scales with the corpus walks it: the framework
+ * runs every batch from `pick` (`PendingRowPick`), writing `set`, a SET list
+ * over `tableName`, to each still-pending row it picks; `probe` is the first
+ * owed row in the pick's own order, read without a lock, which completion
+ * reads. A bare `LIMIT 1` over the owed rows lets the planner walk the
+ * primary key hoping for an early row, and with nothing owed that reads the
+ * whole table.
  */
+type PendingRowPickWalk = {
+  pick: PendingRowPick;
+  set: string;
+  probe: (owed: string) => string;
+};
+
+/**
+ * The corpus walks that still pick their own rows, named so the list can
+ * only shrink: each declares its page index, the statement of its first page
+ * (`$1` is the page size, `owed` the pass's predicate) and its probe.
+ */
+export const OWN_PICK_CORPUS_WALKS = ["case-law-decision-retirement"] as const;
+type OwnPickCorpusWalk = (typeof OWN_PICK_CORPUS_WALKS)[number];
+
+/** How a pass that runs its own batches reads its pages. */
 type PendingRowWalk =
   | {
+      ownPick: OwnPickCorpusWalk;
       pageIndex: string;
       firstPage: (owed: string) => string;
       probe: (owed: string) => string;
@@ -79,11 +102,191 @@ type PendingRowWalk =
 type PendingRowWalkPlan = {
   name: string;
   tableName: string;
-  walk: PendingRowWalk;
+  /** A predicate over `tableName` that holds for a row still to write. */
+  pending: string;
+  /** The index a corpus walk reads its pages through. */
+  pageIndex: string | null;
+  pick: PendingRowPick | null;
   /** The first page's statement over every pending row. */
   firstPage: string | null;
   /** The completion probe's statement over every pending row. */
   probe: string | null;
+};
+
+/** The rows a pick walk writes: its relation, pending rows, pick and write. */
+export type PendingRowWalkTarget = {
+  /** Schema-qualified. */
+  relation: string;
+  pending: string;
+  pick: PendingRowPick;
+  set: string;
+};
+
+/**
+ * Where a pick walk stands, as the checkpoint's cursor: `pass` over the rows
+ * writers hold, or `wait` for them; the window starts at `bound` (`first`
+ * when null; at it when `from`, else after it), and `passed` is the first
+ * owed row this pass passed over.
+ */
+const WalkCursorSchema = v.object({
+  mode: v.picklist(["pass", "wait"]),
+  bound: v.nullable(v.pipe(v.string(), v.uuid())),
+  from: v.boolean(),
+  passed: v.nullable(v.pipe(v.string(), v.uuid())),
+});
+type WalkCursor = v.InferOutput<typeof WalkCursorSchema>;
+
+const WALK_START: WalkCursor = {
+  mode: "pass",
+  bound: null,
+  from: false,
+  passed: null,
+};
+
+/**
+ * The checkpoint row a pick walk keeps its cursor in, apart from the row
+ * an earlier pick kept a bare id in under the repair's own name: each
+ * release reads only a cursor of its own kind, and one that finds none, as
+ * an older release after a rollback does, starts its pass over.
+ */
+export const pendingRowWalkCheckpointName = (name: string) =>
+  `${name}-window-v1`;
+
+const readWalkCursor = (cursor: string | null): WalkCursor =>
+  cursor === null
+    ? WALK_START
+    : v.parse(WalkCursorSchema, JSON.parse(cursor), { abortEarly: true });
+
+const boundOf = ({ bound, from }: WalkCursor): PendingRowWindowBound => {
+  if (bound === null) {
+    return "first";
+  }
+  return from ? "from" : "after";
+};
+
+/** The earlier of two ids, either possibly absent; uuids order as text. */
+const firstOf = (a: string | null, b: string | null): string | null => {
+  if (a === null) {
+    return b;
+  }
+  return b === null || a <= b ? a : b;
+};
+
+const WalkStepRow = v.object({
+  last_id: v.nullable(v.string()),
+  read: v.pipe(v.number(), v.integer()),
+  written: v.pipe(v.number(), v.integer()),
+  passed: v.nullable(v.string()),
+  prefix_values: v.pipe(v.number(), v.integer()),
+});
+
+/**
+ * How many values a pick's prefix selects: the keyset bound is an id, so a
+ * second value would have its rows below the bound passed over unseen.
+ */
+const prefixValuesSql = (pick: PendingRowPick) =>
+  pick.kind === "window" && pick.prefix !== undefined
+    ? `(SELECT count(*)::int FROM (${pick.prefix.query}) AS prefix_value)`
+    : "1";
+
+const walkStepText = (
+  { relation, pending, pick, set }: PendingRowWalkTarget,
+  owed: string,
+  walk: WalkCursor,
+) =>
+  `
+  WITH ${pendingRowPickSql({
+    relation,
+    pending,
+    owed,
+    pick,
+    bound: boundOf(walk),
+    skipLocked: walk.mode === "pass",
+  })},
+  written AS (
+    UPDATE ${relation} AS walked
+       SET ${set}
+      FROM pending_picked
+     WHERE walked.id = pending_picked.id
+       AND ${pending}
+    RETURNING walked.id
+  )
+  SELECT (SELECT id::text FROM pending_window ORDER BY id DESC LIMIT 1) AS last_id,
+         (SELECT count(*)::int FROM pending_window) AS read,
+         (SELECT count(*)::int FROM written) AS written,
+         (SELECT id::text FROM pending_passed) AS passed,
+         ${prefixValuesSql(pick)} AS prefix_values`;
+
+/** The statement of one step of a pick walk from `cursor`, and its values. */
+export const pendingRowWalkStatement = ({
+  target,
+  owed,
+  size,
+  cursor,
+}: {
+  target: PendingRowWalkTarget;
+  owed: string;
+  size: number;
+  cursor: string | null;
+}): { text: string; params: OnlineMigrationParam[] } => {
+  const walk = readWalkCursor(cursor);
+  return {
+    text: walkStepText(target, owed, walk),
+    params: walk.bound === null ? [size] : [size, walk.bound],
+  };
+};
+
+/**
+ * One step of a pick walk: one window, its owed rows written. A window that
+ * read nothing ends the walk: the pass is done when it passed over nothing,
+ * or it walks again from the first row it passed over, waiting for each held
+ * row under the batch's lock timeout; that second walk passes over none.
+ */
+export const pendingRowWalkStep = async ({
+  tx,
+  size,
+  cursor,
+  owed,
+  target,
+}: {
+  tx: Pick<OnlineMigrationConnection, "query">;
+  size: number;
+  cursor: string | null;
+  owed: string;
+  target: PendingRowWalkTarget;
+}): Promise<{ cursor: string | null; done: boolean; value: number }> => {
+  const walk = readWalkCursor(cursor);
+  const { text, params } = pendingRowWalkStatement({
+    target,
+    owed,
+    size,
+    cursor,
+  });
+  const [row] = await tx.query(text, params);
+  const step = v.parse(WalkStepRow, row);
+  if (step.prefix_values > 1) {
+    // Thrown inside the batch's transaction, so its writes roll back.
+    panic(`${target.relation} walk prefix selects more than one value`);
+  }
+  if (step.read > 0 && step.last_id !== null) {
+    const next: WalkCursor = {
+      mode: walk.mode,
+      bound: step.last_id,
+      from: false,
+      passed: walk.mode === "pass" ? firstOf(walk.passed, step.passed) : null,
+    };
+    return { cursor: JSON.stringify(next), done: false, value: step.written };
+  }
+  if (walk.mode === "pass" && walk.passed !== null) {
+    const again: WalkCursor = {
+      mode: "wait",
+      bound: walk.passed,
+      from: true,
+      passed: null,
+    };
+    return { cursor: JSON.stringify(again), done: false, value: 0 };
+  }
+  return { cursor: null, done: true, value: 0 };
 };
 
 type PendingRowRepair = OnlineRepair & {
@@ -104,8 +307,6 @@ type PendingRowBackfill = {
   /** What the pending rows wait for, as the phase reports it. */
   reason: string;
   batchSize: number;
-  batch: PendingRowBatch;
-  walk: PendingRowWalk;
   /**
    * Probe only rows changed since the repair was last seen complete:
    * `changedSince(at)` is a predicate over `tableName` given `at`, a
@@ -114,6 +315,17 @@ type PendingRowBackfill = {
    * after `at`. A constant bound lets the planner seek an index on it.
    */
   watermark?: { changedSince: (at: string) => string };
+} & (
+  | { walk: PendingRowPickWalk; batch?: undefined }
+  | { walk: PendingRowWalk; batch: PendingRowBatch }
+);
+
+/** The page index a corpus walk reads, or none for a workspace-sized one. */
+const pageIndexOf = (walk: PendingRowPickWalk | PendingRowWalk) => {
+  if ("pick" in walk) {
+    return walk.pick.pageIndex;
+  }
+  return "pageIndex" in walk ? walk.pageIndex : null;
 };
 
 const SQL_NAME = /^[a-z0-9-]+$/u;
@@ -130,20 +342,71 @@ const WATERMARK_LAG = "interval '1 hour'";
  */
 const TIMESTAMPTZ_TEXT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u;
 
-export const createPendingRowBackfill = (
-  {
-    name,
-    introducedBy,
-    tableName,
+/**
+ * Every step of a pick walk until it is done, without the runtime's
+ * governor: for a test that needs every pending row written. Returns the
+ * rows written.
+ */
+export const runPendingRowWalk = async ({
+  tx,
+  target,
+  size,
+}: {
+  tx: Pick<OnlineMigrationConnection, "query">;
+  target: PendingRowWalkTarget;
+  size: number;
+}): Promise<number> => {
+  /** The walk from `cursor`, each window after the one before. */
+  const walkFrom = async (cursor: string | null): Promise<number> => {
+    const step = await pendingRowWalkStep({
+      tx,
+      size,
+      cursor,
+      owed: target.pending,
+      target,
+    });
+    return step.done ? step.value : step.value + (await walkFrom(step.cursor));
+  };
+  return await walkFrom(null);
+};
+
+/** A pick walk's statements: its batch step and its first page. */
+const pickWalkOf = (
+  { tableName, pending }: Pick<PendingRowBackfill, "tableName" | "pending">,
+  walk: PendingRowPickWalk,
+) => {
+  const target: PendingRowWalkTarget = {
+    relation: `public.${tableName}`,
     pending,
-    reason,
-    batchSize,
+    pick: walk.pick,
+    set: walk.set,
+  };
+  const batch: PendingRowBatch = async (options) =>
+    await pendingRowWalkStep({ ...options, target });
+  return {
     batch,
-    walk,
-    watermark,
-  }: PendingRowBackfill,
+    firstPage: (owed: string) =>
+      pendingRowWindowSql({ ...target, owed, bound: "first" }),
+  };
+};
+
+export const createPendingRowBackfill = (
+  config: PendingRowBackfill,
   { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
 ) => {
+  const { name, introducedBy, tableName, pending, reason, batchSize, walk } =
+    config;
+  const { watermark } = config;
+  const pickWalk =
+    config.batch === undefined ? pickWalkOf(config, config.walk) : null;
+  const batch =
+    pickWalk?.batch ?? config.batch ?? panic(`${name} has no batch`);
+  /** Where the runtime keeps this pass's cursor. */
+  const checkpointName =
+    pickWalk === null ? name : pendingRowWalkCheckpointName(name);
+  if ("ownPick" in walk && walk.ownPick !== name) {
+    panic(`${name} is not the own-pick walk ${walk.ownPick}`);
+  }
   if (!SQL_NAME.test(name)) {
     panic(`Backfill name ${name} is not a plain SQL literal`);
   }
@@ -231,18 +494,25 @@ export const createPendingRowBackfill = (
     holdUntil: null,
     heldSince: null,
   } as const satisfies OnlineRepairCompletion;
+  const corpusWalk = "workspaceSized" in walk ? null : walk;
   const pendingRowWalk: PendingRowWalkPlan = {
     name,
     tableName,
-    walk,
-    firstPage: "pageIndex" in walk ? walk.firstPage(pending) : null,
-    probe: "pageIndex" in walk ? walk.probe(pending) : null,
+    pending,
+    pageIndex: pageIndexOf(walk),
+    pick: "pick" in walk ? walk.pick : null,
+    firstPage:
+      pickWalk?.firstPage(pending) ??
+      (corpusWalk !== null && "firstPage" in corpusWalk
+        ? corpusWalk.firstPage(pending)
+        : null),
+    probe: corpusWalk?.probe(pending) ?? null,
   };
   /** One owed row, read the way the walk reads its pages. */
   const probeSql = (owed: string): string =>
-    "pageIndex" in walk
-      ? walk.probe(owed)
-      : `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`;
+    corpusWalk === null
+      ? `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`
+      : corpusWalk.probe(owed);
   const repair = {
     name,
     introducedBy,
@@ -266,11 +536,11 @@ export const createPendingRowBackfill = (
         watermark === undefined
           ? await connection.query(
               "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
-              [name],
+              [checkpointName],
             )
           : await connection.query(
               "SELECT 1 FROM public.database_backfill_states WHERE name IN ($1, $2)",
-              [name, watermarkName],
+              [checkpointName, watermarkName],
             );
       if (checkpoint.length > 0) {
         return resumable;
@@ -296,7 +566,7 @@ export const createPendingRowBackfill = (
       // walks to its end, the repair reads pending.
       await openPass(connection);
       const runtime = createBackfillRuntime({
-        name,
+        name: checkpointName,
         tableName,
         initialSize: batchSize,
         config: loadGateHealthConfig(),

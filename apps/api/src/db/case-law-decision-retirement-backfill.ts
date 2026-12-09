@@ -90,6 +90,7 @@ export const createCaseLawDecisionRetirementBackfill = ({
       // pass has no watermark, so its owed rows are always `OWED`, which the
       // pick and the probe state in their own terms.
       walk: {
+        ownPick: "case-law-decision-retirement",
         pageIndex: "case_law_decisions_pkey",
         firstPage: () =>
           aliasedDecisionRetirementPickSql({ after: false, skipLocked: true }),
