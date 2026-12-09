@@ -10,7 +10,21 @@ import { rejectionCause } from "@stll/errors/rejection-cause";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { systemClock } from "@stll/test-kit";
 
-import { sellerProfiles } from "@/api/db/schema";
+import {
+  bilingualTranslationRows,
+  caseLawCitationResolutionCensus,
+  caseLawDecisionIdentifiers,
+  caseLawIndexJobs,
+  chatLocalRunStepContents,
+  chatRunLogs,
+  chatThreadShares,
+  flowRunSteps,
+  legislationAmendments,
+  legislationIndexJobs,
+  sellerProfiles,
+  templateVersions,
+  workObligations,
+} from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
@@ -22,6 +36,8 @@ import {
 } from "../../../../scripts/migration-rehearsal-writer-gap";
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { EARLIER_NOT_VALID_CONSTRAINTS } from "./earlier-not-valid-constraint-validation";
+import type { EarlierNotValidConstraintTable } from "./earlier-not-valid-constraint-validation";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
 import {
   LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
@@ -41,6 +57,7 @@ import {
   ONLINE_MIGRATION_REPAIRS,
 } from "./online-migrations";
 import unseeded from "./online-repairs-unseeded.json";
+import { INGESTION_ROLE_NAME } from "./role-names";
 import { terminateReserved } from "./sql-close";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -61,6 +78,18 @@ const FIXTURE_ORGANIZATION =
 const FIXTURE_USER = `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`;
 const FIXTURE_WORKSPACE = `INSERT INTO workspaces (id, organization_id, name, reference) VALUES ('${WORKSPACE_ID}', 'org', 'Matter', 'M-1')`;
 const FIXTURE_MEMBER = `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('member', 'org', 'user', 'owner', now())`;
+const FIXTURE_SESSION = `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`;
+const FIXTURE_CHAT_THREAD = `INSERT INTO chat_threads (id, user_id, title, organization_id) VALUES ('${ID}', 'user', 'Thread', 'org')`;
+/** A current-format message on the fixture thread. */
+const FIXTURE_CHAT_MESSAGE = `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb)`;
+const FIXTURE_CASE_LAW_SOURCE = `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`;
+/** A decision of the fixture source. */
+const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`;
+const FIXTURE_LEGISLATION_DOCUMENT = `INSERT INTO legislation_documents (id, source_id, eli, title, country, language) VALUES ('${ID_2}', '${ID_3}', 'eli/fixture', 'Statute', 'CZE', 'cs')`;
+const PLAYBOOK_UPDATE_AUDIT_LOG = `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`;
+const PAUSED_INGESTION_EVENT = `INSERT INTO case_law_ingestion_events (id, source_id, status, pause_reason, duration_ms, started_at) VALUES ('${ID}', '${ID}', 'paused', 'load_governor_yield', 1, now())`;
+const RATE_ENTRY_INSERT = `INSERT INTO rate_entries (id, workspace_id, rate_table_id, hourly_rate, effective_from, activity_code_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 100, '2026-09-30', '${ID_3}')`;
+const USAGE_EVENT_INSERT = `INSERT INTO usage_events (id, organization_id, user_id, period_start, period_end, action_type, model_role, units_consumed, service_tier) VALUES ('${ID}', 'org', 'user', '2026-09-01', '2026-10-01', 'chat', 'chat', 1, 'standard')`;
 /** The fixture organization's issuer profile, every required column set. */
 const FIXTURE_SELLER_PROFILE = {
   id: toSafeId<"sellerProfile">(ID),
@@ -69,6 +98,7 @@ const FIXTURE_SELLER_PROFILE = {
   defaultCurrency: "EUR",
 } satisfies InferInsertModel<typeof sellerProfiles>;
 const FIXTURE_CONTACT = `INSERT INTO contacts (id, organization_id, type, display_name) VALUES ('${CONTACT_ID}', 'org', 'organization', 'Client')`;
+const FIXTURE_ENTITY = `INSERT INTO entities (id, workspace_id, name, entity_feature_gate) VALUES ('${ENTITY_ID}', '${WORKSPACE_ID}', 'Source', 'open')`;
 /** A draft invoice billed to the fixture client, outside any matter. */
 const FIXTURE_CLIENT_INVOICE = `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
 /** A draft invoice on the fixture matter. */
@@ -235,14 +265,33 @@ const withFixtureAuthor = async <T>(
     return await work(tx);
   });
 
+/** Rows only the ingestion role's policy admits, written and read as it. */
+const withIngestionRole = async <T>(
+  client: SQL,
+  work: (ingestion: SQL) => Promise<T>,
+) =>
+  await client.begin(async (tx) => {
+    await tx.unsafe(`SET LOCAL ROLE ${INGESTION_ROLE_NAME}`);
+    return await work(tx);
+  });
+
 type NoRowOptions = {
   /** Parents the validated foreign key must find, written before its rows. */
   parents?: (client: SQL) => Promise<void>;
   /** Rows the insert writes, when it writes more than one. */
   rows?: number;
-  /** The table forces row security on its owner: use the application role. */
-  scoped?: boolean;
-};
+} & (
+  | {
+      /** The table forces row security on its owner: use the application role. */
+      scoped?: boolean;
+      ingestion?: never;
+    }
+  | {
+      /** The table forces row security and admits only the ingestion role. */
+      ingestion: true;
+      scoped?: never;
+    }
+);
 
 type SeedInsert = string | ((writer: SQL) => Promise<unknown>);
 
@@ -250,10 +299,17 @@ const noRowSeed = (
   table: string,
   constraint: string,
   insert: SeedInsert,
-  { parents, rows, scoped = false }: NoRowOptions = {},
+  { parents, rows, scoped = false, ingestion }: NoRowOptions = {},
 ): NoRowSeed => {
-  const inScope = async <T>(client: SQL, work: (reader: SQL) => Promise<T>) =>
-    scoped ? await withFixtureAuthor(client, work) : await work(client);
+  const inScope = async <T>(client: SQL, work: (reader: SQL) => Promise<T>) => {
+    if (scoped) {
+      return await withFixtureAuthor(client, work);
+    }
+    if (ingestion) {
+      return await withIngestionRole(client, work);
+    }
+    return await work(client);
+  };
   return {
     kind: "no-row-work",
     ...(rows === undefined ? {} : { rows }),
@@ -338,9 +394,7 @@ const withInvoice = async (client: SQL) => {
 
 const withFixtureEntity = async (client: SQL) => {
   await withoutFixtureGuards(client, ["entities"], async () => {
-    await client.unsafe(
-      `INSERT INTO entities (id, workspace_id, name, entity_feature_gate) VALUES ('${ENTITY_ID}', '${WORKSPACE_ID}', 'Source', 'open')`,
-    );
+    await client.unsafe(FIXTURE_ENTITY);
   });
 };
 
@@ -374,9 +428,7 @@ const expenseFkSeed = (constraint: string) =>
 const withLinkParents = async (client: SQL) => {
   await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_WORKSPACE]);
   await withoutFixtureGuards(client, ["legislation_documents"], async () => {
-    await client.unsafe(
-      `INSERT INTO legislation_documents (id, source_id, eli, title, country, language) VALUES ('${ID_2}', '${ID_3}', 'eli/fixture', 'Statute', 'CZE', 'cs')`,
-    );
+    await client.unsafe(FIXTURE_LEGISLATION_DOCUMENT);
   });
 };
 
@@ -485,9 +537,7 @@ const filingYearReindexSeed = (checkpoint: string): NoRowSeed => ({
   snapshot: async (client) =>
     await snapshotRows(client, ["case_law_decisions"]),
   seed: async (client) => {
-    await client.unsafe(
-      `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
-    );
+    await client.unsafe(FIXTURE_CASE_LAW_SOURCE);
     await client.unsafe(
       `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '21 Cdo 1234/2019', 'Court', 'CZE', 'cs')`,
     );
@@ -586,9 +636,7 @@ const libraryLastEditorSeed = (table: LibraryTableName): RowSeed => ({
     await withoutFixtureGuards(client, [table, "audit_logs"], async () => {
       await client.unsafe(LIBRARY_ITEM_INSERTS[table]);
       if (table === "playbook_definitions") {
-        await client.unsafe(
-          `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`,
-        );
+        await client.unsafe(PLAYBOOK_UPDATE_AUDIT_LOG);
       }
     });
   },
@@ -626,9 +674,346 @@ const LIBRARY_LAST_EDITOR_SEEDS = {
   ),
 } as const;
 
+const withFixtureUser = async (client: SQL) => {
+  await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+};
+
+const withFixtureSession = async (client: SQL) => {
+  await exec(client, [FIXTURE_USER, FIXTURE_SESSION]);
+};
+
+/** A message on the fixture user's thread. */
+const withFixtureMessage = async (client: SQL) => {
+  await exec(client, [
+    FIXTURE_ORGANIZATION,
+    FIXTURE_USER,
+    FIXTURE_CHAT_THREAD,
+    FIXTURE_CHAT_MESSAGE,
+  ]);
+};
+
+/** A version of the fixture entity and a field on it. */
+const withFixtureField = async (client: SQL) => {
+  await withoutFixtureGuards(
+    client,
+    ["entity_versions", "fields"],
+    async () => {
+      await exec(client, [
+        `INSERT INTO entity_versions (id, workspace_id, entity_id, entity_feature_gate) VALUES ('${ID_2}', '${WORKSPACE_ID}', '${ENTITY_ID}', 'open')`,
+        `INSERT INTO fields (id, workspace_id, property_id, entity_version_id, content, entity_feature_gate) VALUES ('${ID_3}', '${WORKSPACE_ID}', '${ID}', '${ID_2}', '{"type":"text","value":"Text"}', 'open')`,
+      ]);
+    },
+  );
+};
+
+type EarlierNotValidRow = (constraint: string) => NoRowSeed;
+
+/** A completed desktop run; each seed adds how its harness session ended. */
+const FINISHED_DESKTOP_RUN_INSERT =
+  "INSERT INTO desktop_runner_runs (run_id, user_id, organization_id, desktop_id, device_jkt, harness, harness_version, workspace_ids, state, outcome, lease_expires_at";
+const FINISHED_DESKTOP_RUN_VALUES = `'${ID}', 'user', 'org', '${ID_2}', 'device', 'codex', '1.0.0', '{}', 'finished', 'completed', now() + interval '1 minute'`;
+
+/**
+ * One row per table that admits every constraint an earlier migration added
+ * there NOT VALID; each constraint's seed writes it, after the parents the
+ * table's validated foreign keys name.
+ */
+const EARLIER_NOT_VALID_ROWS = {
+  audit_logs: (constraint) =>
+    noRowSeed(
+      "audit_logs",
+      constraint,
+      `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id, activity_category) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}', 'documents')`,
+    ),
+  bilingual_translation_rows: (constraint) =>
+    typedNoRowSeed(bilingualTranslationRows, constraint, {
+      id: toSafeId(ID),
+      organizationId: toSafeId("org"),
+      workspaceId: toSafeId(WORKSPACE_ID),
+      runId: toSafeId(ID_2),
+      rowId: "row-1",
+      ordinal: 0,
+      kind: "table",
+      inTable: true,
+      tableLayout: "stacked",
+      disposition: "translate",
+      dispositionOrigin: "rule",
+      sourceText: "Text",
+    }),
+  case_law_citation_resolution_census: (constraint) =>
+    typedNoRowSeed(caseLawCitationResolutionCensus, constraint, {
+      runId: toSafeId(ID),
+      country: "CZE",
+      court: "Court",
+      kind: "rule",
+      bucket: "unique-key",
+    }),
+  case_law_citations: (constraint) =>
+    noRowSeed("case_law_citations", constraint, CLASSIFIED_CITATION_INSERT),
+  case_law_decision_identifiers: (constraint) =>
+    typedNoRowSeed(caseLawDecisionIdentifiers, constraint, {
+      decisionId: toSafeId(ID_2),
+      type: "case-number",
+      value: "21 Cdo 1234/2019",
+      normalizedValue: "21 Cdo 1234/2019",
+    }),
+  case_law_decisions: (constraint) =>
+    noRowSeed("case_law_decisions", constraint, FIXTURE_CASE_LAW_DECISION),
+  case_law_held_decision_attachments: (constraint) =>
+    noRowSeed(
+      "case_law_held_decision_attachments",
+      constraint,
+      `INSERT INTO case_law_held_decision_attachments (source_id, source_document_id, match_basis, source_hash, observed_at, observation_order) VALUES ('${ID}', 'document', 'ecli', repeat('a', 64), now(), 1)`,
+      { ingestion: true },
+    ),
+  case_law_index_jobs: (constraint) =>
+    typedNoRowSeed(caseLawIndexJobs, constraint, {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "index",
+      status: "succeeded",
+    }),
+  case_law_ingestion_events: (constraint) =>
+    noRowSeed("case_law_ingestion_events", constraint, PAUSED_INGESTION_EVENT),
+  case_law_ingestion_failure_evidence: (constraint) =>
+    noRowSeed(
+      "case_law_ingestion_failure_evidence",
+      constraint,
+      `INSERT INTO case_law_ingestion_failure_evidence (source_id, record_identity, identity_kind, source_document_id, payload_hash, observation_order, observed_at, payload, error_type) VALUES ('${ID}', 'document', 'source-document', 'document', repeat('a', 64), 1, now(), 'payload', 'FixtureError')`,
+      { ingestion: true },
+    ),
+  case_law_sources: (constraint) =>
+    noRowSeed("case_law_sources", constraint, FIXTURE_CASE_LAW_SOURCE),
+  // Forced row security admits the owner; the application role writes none.
+  chat_local_run_step_contents: (constraint) =>
+    typedNoRowSeed(
+      chatLocalRunStepContents,
+      constraint,
+      {
+        threadId: ID,
+        stepKey: "a".repeat(64),
+        runId: ID_3,
+        messageId: ID_2,
+        kind: "command",
+        outcome: "too_large",
+        totalBytes: 1,
+        storedBytes: 0,
+      },
+      { parents: withFixtureMessage },
+    ),
+  chat_messages: (constraint) =>
+    noRowSeed("chat_messages", constraint, FIXTURE_CHAT_MESSAGE),
+  chat_run_log_entries: (constraint) =>
+    noRowSeed(
+      "chat_run_log_entries",
+      constraint,
+      `INSERT INTO chat_run_log_entries (organization_id, run_id, seq, batch_id, batch_index, chunk, text_message_end_seq, text_boundary_initialization) VALUES ('org', 'run', 1, '${ID}', 0, '{"type":"TEXT_MESSAGE_START","messageId":"message"}', 2, 'recorded')`,
+    ),
+  chat_run_logs: (constraint) =>
+    typedNoRowSeed(chatRunLogs, constraint, {
+      organizationId: toSafeId("org"),
+      runId: "run",
+      turnId: toSafeId(ID),
+    }),
+  chat_thread_shares: (constraint) =>
+    typedNoRowSeed(chatThreadShares, constraint, {
+      id: toSafeId(ID),
+      threadId: toSafeId(ID_2),
+      organizationId: toSafeId("org"),
+      targetKind: "member",
+      userId: "reader",
+      role: "cowork",
+      invitedByUserId: "user",
+    }),
+  chat_threads: (constraint) =>
+    noRowSeed(
+      "chat_threads",
+      constraint,
+      `INSERT INTO chat_threads (id, user_id, title, organization_id, chat_cloud_approvals, generation_provenance) VALUES ('${ID}', 'user', 'Thread', 'org', 'ask', '{"version":1,"slots":{"title":{"type":"generated","generator":"fixture","decisionIds":["${ID_2}"],"coverage":"complete"}}}'::jsonb)`,
+    ),
+  contacts: (constraint) =>
+    contactNoRowSeed(
+      constraint,
+      `INSERT INTO contacts (id, organization_id, type, display_name, date_of_birth_year, date_of_birth_month, date_of_birth_day, nationality_codes) VALUES ('${ID}', 'org', 'person', 'Contact', 1980, 2, 29, ARRAY['CZ', 'SK'])`,
+    ),
+  // A finished run ends either resumable or with its session lost.
+  desktop_runner_runs: (constraint) =>
+    noRowSeed(
+      "desktop_runner_runs",
+      constraint,
+      constraint === "desktop_runner_runs_harness_session_lost_check"
+        ? `${FINISHED_DESKTOP_RUN_INSERT}, harness_session_lost) VALUES (${FINISHED_DESKTOP_RUN_VALUES}, 'session_not_saved')`
+        : `${FINISHED_DESKTOP_RUN_INSERT}, harness_session_id, harness_boundary) VALUES (${FINISHED_DESKTOP_RUN_VALUES}, 'session', 'turn')`,
+    ),
+  entities: (constraint) => noRowSeed("entities", constraint, FIXTURE_ENTITY),
+  extracted_content: (constraint) =>
+    noRowSeed(
+      "extracted_content",
+      constraint,
+      `INSERT INTO extracted_content (entity_id, organization_id, workspace_id, source_entity_version_id, source_field_id, source_sha256_hex, ciphertext, iv, char_count, entity_feature_gate) VALUES ('${ENTITY_ID}', 'org', '${WORKSPACE_ID}', '${ID_2}', '${ID_3}', repeat('a', 64), decode('00', 'hex'), decode('00', 'hex'), 0, 'open')`,
+      { parents: withFixtureField },
+    ),
+  flow_run_steps: (constraint) =>
+    typedNoRowSeed(
+      flowRunSteps,
+      constraint,
+      {
+        id: toSafeId(ID),
+        workspaceId: toSafeId(WORKSPACE_ID),
+        runId: toSafeId(ID_2),
+        index: 0,
+        kind: "review-gate",
+        reviewTaskEntityId: toSafeId(ENTITY_ID),
+        entityFeatureGate: "open",
+      },
+      { parents: withFixtureEntity },
+    ),
+  folio_collab_room_tokens: (constraint) =>
+    noRowSeed(
+      "folio_collab_room_tokens",
+      constraint,
+      `INSERT INTO folio_collab_room_tokens (id, room_id, workspace_id, user_id, source_session_id, token_hash, generation, permissions, expires_at, entity_feature_gate) VALUES ('${ID}', '${ID_2}', '${WORKSPACE_ID}', 'user', 'session', repeat('a', 64), 0, '{}', now() + interval '1 hour', 'open')`,
+      { parents: withFixtureSession },
+    ),
+  hosted_checkout_claims: (constraint) =>
+    noRowSeed(
+      "hosted_checkout_claims",
+      constraint,
+      `INSERT INTO hosted_checkout_claims (organization_id, claim_id, hosted_session_id, hosted_checkout_url, expires_at) VALUES ('org', '${ID}', 'cs_fixture', 'https://checkout.example.invalid/cs_fixture', now() + interval '1 hour')`,
+    ),
+  invoice_lines: (constraint) => invoiceLineSeed(constraint),
+  invoices: (constraint) => invoiceFkSeed(constraint),
+  legal_list_claim_review_events: (constraint) =>
+    noRowSeed(
+      "legal_list_claim_review_events",
+      constraint,
+      `INSERT INTO legal_list_claim_review_events (id, workspace_id, run_id, claim_id, kind, payload, entity_feature_gate) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', '${ID_3}', 'override', '{"kind":"override","reason":"Checked against the source"}', 'open')`,
+      { scoped: true },
+    ),
+  legislation_amendments: (constraint) =>
+    typedNoRowSeed(
+      legislationAmendments,
+      constraint,
+      {
+        sourceId: toSafeId(ID),
+        targetEli: "eli/target",
+        language: "cs",
+        publisherId: "publisher",
+        amendingEli: "eli/amending",
+        affectedAnchor: "par-1",
+        changeKind: "changed",
+        effectiveType: "not-stated",
+      },
+      { ingestion: true },
+    ),
+  legislation_documents: (constraint) =>
+    noRowSeed(
+      "legislation_documents",
+      constraint,
+      FIXTURE_LEGISLATION_DOCUMENT,
+    ),
+  legislation_index_jobs: (constraint) =>
+    typedNoRowSeed(legislationIndexJobs, constraint, {
+      id: toSafeId(ID),
+      documentId: toSafeId(ID_2),
+      generation: "legislation_v1",
+      operation: "index",
+      status: "succeeded",
+    }),
+  // Beside the monitoring organization a migration writes.
+  organization: (constraint) =>
+    noRowSeed("organization", constraint, FIXTURE_ORGANIZATION, { rows: 2 }),
+  organization_sso_policy: (constraint) =>
+    noRowSeed(
+      "organization_sso_policy",
+      constraint,
+      `INSERT INTO organization_sso_policy (organization_id, requirement, provisioning_mode, seat_limit) VALUES ('org', 'optional', 'admin_approval', 5)`,
+    ),
+  playbook_definitions: (constraint) =>
+    noRowSeed(
+      "playbook_definitions",
+      constraint,
+      `INSERT INTO playbook_definitions (id, organization_id, name, positions, approved_at, approved_by) VALUES ('${ID}', 'org', 'Playbook', '{"version":3,"items":[]}'::jsonb, now(), 'user')`,
+      { parents: withFixtureUser },
+    ),
+  rate_entries: (constraint) =>
+    noRowSeed(
+      "rate_entries",
+      constraint,
+      `INSERT INTO rate_entries (id, workspace_id, rate_table_id, hourly_rate, effective_from, activity_code_id, role) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 100, '2026-09-30', '${ID_3}', 'member')`,
+    ),
+  report_exports: (constraint) =>
+    noRowSeed(
+      "report_exports",
+      constraint,
+      `INSERT INTO report_exports (id, workspace_id, template_ref, layout, mode, result_field_id, entity_feature_gate) VALUES ('${ID}', '${WORKSPACE_ID}', '{}', '{}', 'workspace', '${ID_3}', 'open')`,
+      { parents: withFixtureField },
+    ),
+  scheduler_jobs: (constraint) =>
+    noRowSeed(
+      "scheduler_jobs",
+      constraint,
+      `INSERT INTO scheduler_jobs (id, task, schedule, next_run_at, paused_by, paused_since, paused_until, pause_reason) VALUES ('fixture.hourly', 'fixture', '{"type":"interval","everyMs":3600000}', now(), 'operator', now(), now() + interval '1 day', 'Paused for maintenance')`,
+    ),
+  session: (constraint) => noRowSeed("session", constraint, FIXTURE_SESSION),
+  signals: (constraint) =>
+    noRowSeed(
+      "signals",
+      constraint,
+      `INSERT INTO signals (id, organization_id, kind, origin, scout_key, severity, title, summary, subject, evidence, suggestions, dedupe_key) VALUES ('${ID}', 'org', 'request.submitted', 'manual', 'fixture', 'info', 'Signal', 'Summary', '{}', '{}', '[]', 'fixture')`,
+    ),
+  sso_provider: (constraint) =>
+    noRowSeed(
+      "sso_provider",
+      constraint,
+      `INSERT INTO sso_provider (id, provider_id, organization_id, issuer, domain, oidc_config) VALUES ('provider', 'sso_fixture', 'org', 'https://idp.example.invalid', 'example.invalid', 'sealed')`,
+    ),
+  style_sets: (constraint) =>
+    noRowSeed("style_sets", constraint, LIBRARY_ITEM_INSERTS.style_sets),
+  template_versions: (constraint) =>
+    typedNoRowSeed(templateVersions, constraint, {
+      id: toSafeId(ID_2),
+      organizationId: toSafeId("org"),
+      templateId: toSafeId(ID),
+      version: 1,
+      s3Key: "org/templates/template-v1.docx",
+      createdBy: "user",
+    }),
+  templates: (constraint) =>
+    noRowSeed("templates", constraint, LIBRARY_ITEM_INSERTS.templates),
+  time_entries: (constraint) =>
+    noRowSeed(
+      "time_entries",
+      constraint,
+      `INSERT INTO time_entries (id, organization_id, workspace_id, date_worked, timezone_id, duration_minutes, billed_minutes, rate_at_entry, currency, narrative, approver_user_id) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '2026-09-30', 'Europe/Prague', 60, 60, 100, 'EUR', 'Work', 'user')`,
+      { parents: withFixtureUser },
+    ),
+  usage_events: (constraint) =>
+    noRowSeed("usage_events", constraint, USAGE_EVENT_INSERT),
+  work_obligations: (constraint) =>
+    typedNoRowSeed(workObligations, constraint, {
+      entityId: toSafeId(ENTITY_ID),
+      workspaceId: toSafeId(WORKSPACE_ID),
+      entityFeatureGate: "open",
+    }),
+} satisfies Record<EarlierNotValidConstraintTable, EarlierNotValidRow>;
+
+const earlierNotValidRows: Readonly<Record<string, EarlierNotValidRow>> =
+  EARLIER_NOT_VALID_ROWS;
+
+const EARLIER_NOT_VALID_SEEDS = Object.fromEntries(
+  EARLIER_NOT_VALID_CONSTRAINTS.map(({ tableName, constraintName }) => {
+    const row =
+      earlierNotValidRows[tableName] ??
+      panic(`No earlier NOT VALID row for ${tableName}`);
+    return [constraintName, row(constraintName)];
+  }),
+);
+
 const SEEDS = {
   ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
+  ...EARLIER_NOT_VALID_SEEDS,
   "chat-content-v3": {
     kind: "row-work",
     assertPending: async (client, id) => {
@@ -652,7 +1037,7 @@ const SEEDS = {
           await exec(client, [
             `INSERT INTO organization (id, name, slug, created_at) VALUES ('org', 'Org', 'org', now())`,
             `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`,
-            `INSERT INTO chat_threads (id, user_id, title, organization_id) VALUES ('${ID}', 'user', 'Thread', 'org')`,
+            FIXTURE_CHAT_THREAD,
             `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":1,"data":[{"type":"text","text":"old"}]}'::jsonb)`,
             `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_3}', '${ID}', 'user', 'user', '{"version":3,"data":[{"type":"text","text":"repaired"}]}'::jsonb)`,
           ]);
@@ -682,7 +1067,7 @@ const SEEDS = {
         "case_law_decisions_decision_date_bounds",
         async () => {
           await exec(client, [
-            `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+            FIXTURE_CASE_LAW_SOURCE,
             `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, decision_date) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs', '9999-01-01')`,
             `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, decision_date) VALUES ('${ID_3}', '${ID}', '2', 'Court', 'CZE', 'cs', '9999-01-01')`,
           ]);
@@ -937,7 +1322,7 @@ const SEEDS = {
     seed: async (client) => {
       await exec(client, [
         FIXTURE_USER,
-        `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`,
+        FIXTURE_SESSION,
         `INSERT INTO oauth_client (id, client_id, redirect_uris) VALUES ('client', 'client', ARRAY['https://app.example.invalid/callback'])`,
         `INSERT INTO oauth_consent (id, client_id, user_id, reference_id, scopes) VALUES ('${ID}', 'client', 'user', 'org', ARRAY['openid'])`,
         `INSERT INTO oauth_refresh_token (id, token, client_id, session_id, user_id, reference_id, expires_at, scopes) VALUES ('${ID_2}', 'refresh-token', 'client', 'session', 'user', 'org', now() + interval '1 day', ARRAY['openid'])`,
@@ -1062,17 +1447,13 @@ const SEEDS = {
     snapshot: async (client) =>
       await snapshotRows(client, ["case_law_decisions"]),
     seed: async (client) => {
-      await client.unsafe(
-        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
-      );
+      await client.unsafe(FIXTURE_CASE_LAW_SOURCE);
       await invalidateConstraint(
         client,
         "case_law_decisions",
         "case_law_decisions_parsed_source_complete",
         async () => {
-          await client.unsafe(
-            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`,
-          );
+          await client.unsafe(FIXTURE_CASE_LAW_DECISION);
         },
       );
     },
@@ -1083,17 +1464,13 @@ const SEEDS = {
     snapshot: async (client) =>
       await snapshotRows(client, ["case_law_decisions"]),
     seed: async (client) => {
-      await client.unsafe(
-        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
-      );
+      await client.unsafe(FIXTURE_CASE_LAW_SOURCE);
       await invalidateConstraint(
         client,
         "case_law_decisions",
         "case_law_decisions_source_redistribution_values",
         async () => {
-          await client.unsafe(
-            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`,
-          );
+          await client.unsafe(FIXTURE_CASE_LAW_DECISION);
         },
       );
     },
@@ -1166,10 +1543,7 @@ const SEEDS = {
     `INSERT INTO session_sign_ins (session_id, location_kind) VALUES ('session', 'unknown')`,
     {
       parents: async (client) => {
-        await exec(client, [
-          FIXTURE_USER,
-          `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`,
-        ]);
+        await exec(client, [FIXTURE_USER, FIXTURE_SESSION]);
       },
     },
   ),
@@ -1291,9 +1665,7 @@ const SEEDS = {
     `INSERT INTO case_law_replay_batches (id, source_id, first_decision_id, last_decision_id, parser_version_to, budget_day, status, attempted, failed, gate_verdict, failure_code, failure_message_class) VALUES ('fixture', '${ID}', '${ID_2}', '${ID_2}', 2, current_date, 'failed', 1, 1, '{}', 'lost-citations', 'citation-loss')`,
     {
       parents: async (client) => {
-        await exec(client, [
-          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
-        ]);
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
       },
     },
   ),
@@ -1303,9 +1675,7 @@ const SEEDS = {
     `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'kept-observation', 'kept observation')`,
     {
       parents: async (client) => {
-        await exec(client, [
-          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
-        ]);
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
       },
     },
   ),
@@ -1317,12 +1687,10 @@ const SEEDS = {
   case_law_ingestion_events_pause_reason_valid: noRowSeed(
     "case_law_ingestion_events",
     "case_law_ingestion_events_pause_reason_valid",
-    `INSERT INTO case_law_ingestion_events (id, source_id, status, pause_reason, duration_ms, started_at) VALUES ('${ID}', '${ID}', 'paused', 'load_governor_yield', 1, now())`,
+    PAUSED_INGESTION_EVENT,
     {
       parents: async (client) => {
-        await exec(client, [
-          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
-        ]);
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
       },
     },
   ),
@@ -1383,7 +1751,7 @@ const SEEDS = {
   rate_entries_activity_code_id_billing_codes_id_fk: noRowSeed(
     "rate_entries",
     "rate_entries_activity_code_id_billing_codes_id_fk",
-    `INSERT INTO rate_entries (id, workspace_id, rate_table_id, hourly_rate, effective_from, activity_code_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 100, '2026-09-30', '${ID_3}')`,
+    RATE_ENTRY_INSERT,
     {
       parents: async (client) => {
         await withoutFixtureGuards(client, ["billing_codes"], async () => {
@@ -1436,7 +1804,7 @@ const SEEDS = {
   usage_events_action_type_domain: noRowSeed(
     "usage_events",
     "usage_events_action_type_domain",
-    `INSERT INTO usage_events (id, organization_id, user_id, period_start, period_end, action_type, model_role, units_consumed, service_tier) VALUES ('${ID}', 'org', 'user', '2026-09-01', '2026-10-01', 'chat', 'chat', 1, 'standard')`,
+    USAGE_EVENT_INSERT,
   ),
   notifications_kind_check: noRowSeed(
     "notifications",

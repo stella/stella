@@ -141,6 +141,10 @@ const EARLIER_NOT_VALID_CONSTRAINT_NAMES = {
   work_obligations: ["work_obligations_source_type_check"],
 } as const satisfies Record<string, readonly string[]>;
 
+/** A table holding one of these constraints. */
+export type EarlierNotValidConstraintTable =
+  keyof typeof EARLIER_NOT_VALID_CONSTRAINT_NAMES;
+
 const INTRODUCED_BY = "20261209114652_legal_list_claim_review_reason_cutoff";
 
 export const EARLIER_NOT_VALID_CONSTRAINTS = Object.entries(
