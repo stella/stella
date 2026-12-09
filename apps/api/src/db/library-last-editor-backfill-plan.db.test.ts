@@ -85,8 +85,10 @@ const probeStatement = async (
   const recording = {
     query: async (text: string) => {
       statements.push(text);
-      // Seen complete once, so the probe reads the items changed since.
-      return text.includes("database_backfill_states")
+      // Seen complete once, so the probe reads the items changed since; no
+      // pass is open and no other checkpoint row exists.
+      return text.includes("database_backfill_states") &&
+        text.includes(" AS at")
         ? [{ at: seenCompleteAt }]
         : [];
     },
