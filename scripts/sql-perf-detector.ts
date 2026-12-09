@@ -1566,7 +1566,7 @@ const PLACEHOLDER = String.raw`(?:__SQL_EXPR_\d+__|\$\d+)`;
 const JSONB_OPERAND = String.raw`(?:\(\s*)?(?:(?:to_)?jsonb(?:_[a-z_]+)?\s*\(|(?:${PLACEHOLDER}\s*)?(?:::\s*text\s*)?::\s*jsonb\b)`;
 const JSON_EDIT_OF = String.raw`\s*(?:#-|\|\|\s*${JSONB_OPERAND}|-\s*(?:${PLACEHOLDER}\s*)?::\s*text\b)`;
 const UPDATE_TARGET =
-  /\bUPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:__SQL_EXPR_(\d+)__|"([a-z_]\w*)"|([a-z_]\w*))([\s\S]*?)(?=\bUPDATE\b|$)/giu;
+  /\bUPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:__SQL_EXPR_(\d+)__|"([a-z_]\w*)"|([a-z_]\w*)\b)/giu;
 const SET_END = /\b(?:WHERE|RETURNING|FROM)\b/iuy;
 
 /**
@@ -1663,12 +1663,19 @@ const jsonSelfRewriteOffsets = (
   const columns = [...interpolated.values()].map(
     (markers) => `(?:${markers.join("|")})`,
   );
-  for (const update of sql.matchAll(UPDATE_TARGET)) {
+  const updates = [...sql.matchAll(UPDATE_TARGET)];
+  for (const [position, update] of updates.entries()) {
     const table =
       update[2] ??
       update[3] ??
       interpolatedTable(expressions[Number(update[1] ?? Number.NaN)]);
-    const set = setClause(update[4] ?? "");
+    // The statement runs to the next UPDATE, or to the end of the SQL.
+    const set = setClause(
+      sql.slice(
+        update.index + update[0].length,
+        updates[position + 1]?.index ?? sql.length,
+      ),
+    );
     if (
       table === undefined ||
       !HIGH_VOLUME.has(table.toLowerCase()) ||
