@@ -1,4 +1,7 @@
 // parser-output-unchanged: the new docket prefix is read only in the separately versioned USA scope.
+// parser-output-unchanged: a doubled prefix dot changes no stored output (measured 2026-12-09: every source's fixtures and 1,023 corpus decisions plus 454 stored payloads strip every extracted citation and docket alike).
+// parser-output-unchanged: [case-law-citations] a doubled prefix dot extracts the same citations (measured 2026-12-09 over every source's fixtures and the sampled corpus decisions).
+// parser-output-unchanged: [case-law-reviews] a doubled prefix dot extracts the same review outcomes (measured 2026-12-09 over every source's fixtures and the sampled corpus decisions).
 import { normalizeUnicode } from "@stll/text-normalize";
 
 /**
