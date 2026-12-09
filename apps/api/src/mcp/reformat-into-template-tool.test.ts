@@ -167,8 +167,8 @@ describe("reformat_into_template", () => {
     expect(result).toMatchObject({
       status: "success",
       data: {
-        entityId: "00000000-0000-4000-8000-000000000008",
-        entityVersionId: "00000000-0000-4000-8000-000000000009",
+        documentId: "00000000-0000-4000-8000-000000000008",
+        versionId: "00000000-0000-4000-8000-000000000009",
         fileName: "Services agreement (Agreement).docx",
       },
     });

@@ -82,7 +82,10 @@ const leaveFormerHolder = async (
       supplementJudgmentReadFailed(placement, formerId, rebuiltFormer.error),
     );
   }
-  if (rebuiltFormer.type === "unreadable") {
+  if (
+    rebuiltFormer.type === "unreadable" ||
+    rebuiltFormer.type === "cannot-rebuild"
+  ) {
     logger.warn(SUPPLEMENT_JUDGMENT_UNREADABLE, {
       sourceId,
       judgmentId: formerId,
@@ -221,7 +224,8 @@ export const processSupplement = async (
     scopedDb,
   ),
 ): Promise<Result<ProcessSupplementResult, unknown>> => {
-  const { metadataUrlSchema } = await resolveSourceContract(sourceId);
+  const { metadataUrlSchema, languageIdentity } =
+    await resolveSourceContract(sourceId);
   const { sourceDocumentId } = supplement.document;
   const expectedRole = DECISION_SUPPLEMENT_DOCUMENT_ROLE[supplement.kind];
   if (
@@ -237,7 +241,7 @@ export const processSupplement = async (
     return sanitized;
   }
   const document = sanitized.value;
-  assertDocketKeyedSupplementAllowed(document.country);
+  assertDocketKeyedSupplementAllowed(languageIdentity);
   const key: SupplementTargetKey = {
     sourceId,
     court: document.court,
@@ -341,7 +345,7 @@ export const processSupplement = async (
       supplementJudgmentReadFailed(placement, judgment.id, rebuilt.error),
     );
   }
-  if (rebuilt.type === "unreadable") {
+  if (rebuilt.type === "unreadable" || rebuilt.type === "cannot-rebuild") {
     logger.warn(SUPPLEMENT_JUDGMENT_UNREADABLE, {
       sourceId,
       judgmentId: judgment.id,

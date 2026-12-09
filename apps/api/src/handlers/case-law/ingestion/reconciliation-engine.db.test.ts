@@ -905,7 +905,6 @@ test("the HUDOC crawl observes a reconciliation refusal hold before contacting t
           source: sourceLease.source,
           sourceLease,
           scopedDb: ingestionScopedDb,
-          acquireStoredTotalAdmission: async () => "held",
         }),
     );
     expect(outcome).toMatchObject({

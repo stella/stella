@@ -1,3 +1,4 @@
+// parser-output-unchanged: the non-breaking hyphen is read from its shared owner; the emitted character is the same U+2011.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 /**
  * An RTF reader that answers in folio's document model.
@@ -43,6 +44,7 @@ import type {
   TableRow,
   TextFormatting,
 } from "@stll/docx-core/model";
+import { WORD_NON_BREAKING_HYPHEN } from "@stll/legal-ast/word-hyphens";
 
 import { RTF_CONTROLS } from "./rtf-control-vocabulary";
 import {
@@ -1342,12 +1344,12 @@ const readRtfInto = (
       continue;
     }
     if (after === 0x2d) {
-      // Optional hyphen: contributes nothing to the text.
+      // Optional hyphen: reads as WORD_OPTIONAL_HYPHEN, nothing.
       cursor = lexical.next;
       continue;
     }
     if (after === 0x5f) {
-      appendText("\u2011");
+      appendText(WORD_NON_BREAKING_HYPHEN);
       cursor = lexical.next;
       continue;
     }

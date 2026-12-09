@@ -461,9 +461,28 @@
       "invalidBic": "Įveskite galiojantį BIC.",
       "invalidCurrency": "Įveskite trijų raidžių valiutos kodą.",
       "invalidIban": "Įveskite galiojantį IBAN.",
+      "invoiceLayout": "Sąskaitos išdėstymas",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Centruota antraštė šriftu su užraitais, skyrių pavadinimai šoniniame stulpelyje, eilutės pastraipomis.",
+          "title": "Klasikinis"
+        },
+        "clarity": {
+          "description": "Šriftas be užraitų, viršuje mokėtina suma šalia abiejų šalių, mokėjimo duomenys poraštėje.",
+          "title": "Aiškus"
+        }
+      },
+      "invoiceLogo": "Sąskaitų logotipas",
       "legalName": "Oficialus pavadinimas",
+      "logoInvalidFile": "Pasirinkite iki {limit, number} MB dydžio SVG, PNG arba JPEG paveikslėlį.",
+      "logoNone": "Logotipo nėra. Sąskaitose vietoj jo nurodomas oficialus pavadinimas.",
+      "logoRemoved": "Logotipas pašalintas",
+      "logoRequirements": "SVG, PNG arba JPEG, iki {limit, number} MB.",
+      "logoSaved": "Logotipas išsaugotas",
+      "logoSet": "Logotipas nustatytas. Jis spausdinamas šio profilio sąskaitų viršuje.",
       "registerEntry": "Registro įrašas",
       "registrationId": "Registracijos numeris",
+      "replaceLogo": "Pakeisti logotipą",
       "replyEmail": "El. paštas atsakymams",
       "setDefault": "Nustatyti kaip numatytąjį",
       "title": "Pardavėjo profiliai",
@@ -767,7 +786,6 @@
     "invalidNationalityCodes": "Įveskite galiojančius pilietybės kodus.",
     "mattersAsClient": "Bylos kaip klientas",
     "newContact": "Naujas klientas",
-    "noContactsDescription": "Sukurkite pirmąjį klientą ir pradėkite jį susieti su bylomis.",
     "noContactsFound": "Klientų nerasta",
     "noMattersAsClient": "Šis kontaktas nėra klientas jokioje byloje.",
     "personalDetails": "Asmens duomenys",

@@ -63,6 +63,7 @@ import { setSharedQueryTimeouts } from "./shared-pool-timeouts";
 export {
   BackfillFailedError,
   BackfillHeldError,
+  BackfillLockWaitError,
 } from "@stll/db-load-gate/backfill-pass";
 
 type Query = IndicatorQuery;
@@ -139,6 +140,43 @@ type DatabaseRuntimeOptions<BatchTransaction> = RuntimeOptions & {
     release: () => void | Promise<void>;
   };
   close: () => Promise<void>;
+};
+
+/** Every backfill checkpoint row starts from this seed; an existing row stays. */
+export const BACKFILL_SEED_SQL =
+  "INSERT INTO database_backfill_states (name, cursor, batch) VALUES ($1, $2, $3::text::jsonb) ON CONFLICT (name) DO NOTHING";
+
+export const backfillSeedParams = ({
+  name,
+  initialCursor,
+  config,
+  initialSize,
+}: {
+  name: string;
+  initialCursor: string | null;
+  config: HealthConfig;
+  initialSize: number;
+}): [string, string | null, string] => [
+  name,
+  initialCursor,
+  JSON.stringify({ ...initialBatchState(config), size: initialSize }),
+];
+
+/**
+ * Write the checkpoint row the first step would write, leaving an existing
+ * row as it is, under the batch timeouts. A task that pages only once it
+ * claims work seeds each run, so its checkpoint exists, and the heartbeat
+ * reports it, while there is no work.
+ */
+const seedCheckpoint = async (
+  q: Query,
+  seed: Parameters<typeof backfillSeedParams>[0],
+) => {
+  await setSharedQueryTimeouts(q, {
+    statementTimeoutMs: seed.config.batchStatementTimeoutMs,
+    lockTimeoutMs: seed.config.batchLockTimeoutMs,
+  });
+  await q(BACKFILL_SEED_SQL, backfillSeedParams(seed));
 };
 
 export const decodeCheckpoint = (row: unknown) => {
@@ -514,20 +552,10 @@ const createRuntime = <BatchTransaction>({
     name,
     clock,
   });
+  const seedOptions = { name, initialCursor, config, initialSize };
   const readCheckpoint = async (tx: BatchTransaction) => {
     const q = transactionQuery(tx);
-    await setSharedQueryTimeouts(q, {
-      statementTimeoutMs: config.batchStatementTimeoutMs,
-      lockTimeoutMs: config.batchLockTimeoutMs,
-    });
-    await q(
-      "INSERT INTO database_backfill_states (name, cursor, batch) VALUES ($1, $2, $3::text::jsonb) ON CONFLICT (name) DO NOTHING",
-      [
-        name,
-        initialCursor,
-        JSON.stringify({ ...initialBatchState(config), size: initialSize }),
-      ],
-    );
+    await seedCheckpoint(q, seedOptions);
     const checkpoint = decodeCheckpoint(
       (
         await q(
@@ -674,6 +702,12 @@ const createRuntime = <BatchTransaction>({
   };
   return {
     step,
+    /** Seed the checkpoint without a page; see seedCheckpoint. */
+    seed: async () => {
+      await runInTransaction(async (tx) => {
+        await seedCheckpoint(transactionQuery(tx), seedOptions);
+      });
+    },
     recordCompletion,
     close: async () => {
       try {

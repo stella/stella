@@ -461,9 +461,28 @@
       "invalidBic": "Zadajte platný BIC.",
       "invalidCurrency": "Zadajte trojpísmenový kód meny.",
       "invalidIban": "Zadajte platný IBAN.",
+      "invoiceLayout": "Rozloženie faktúry",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Hlavička na stred v pätkovom písme, názvy oddielov v bočnom stĺpci a položky ako odseky.",
+          "title": "Klasické"
+        },
+        "clarity": {
+          "description": "Bezpätkové písmo, hore suma na úhradu vedľa dodávateľa a odberateľa, platobné údaje v päte.",
+          "title": "Prehľadné"
+        }
+      },
+      "invoiceLogo": "Logo na faktúrach",
       "legalName": "Oficiálny názov",
+      "logoInvalidFile": "Vyberte obrázok SVG, PNG alebo JPEG s veľkosťou do {limit, number} MB.",
+      "logoNone": "Bez loga. Faktúry namiesto neho uvádzajú oficiálny názov.",
+      "logoRemoved": "Logo odstránené",
+      "logoRequirements": "SVG, PNG alebo JPEG, najviac {limit, number} MB.",
+      "logoSaved": "Logo uložené",
+      "logoSet": "Logo je nastavené. Tlačí sa v hlavičke faktúr tohto profilu.",
       "registerEntry": "Zápis v registri",
       "registrationId": "IČO",
+      "replaceLogo": "Nahradiť logo",
       "replyEmail": "E-mail pre odpovede",
       "setDefault": "Nastaviť ako predvolený",
       "title": "Profily dodávateľov",
@@ -767,7 +786,6 @@
     "invalidNationalityCodes": "Zadajte platné kódy štátnej príslušnosti.",
     "mattersAsClient": "Spisy ako klient",
     "newContact": "Nový klient",
-    "noContactsDescription": "Vytvorte svojho prvého klienta a začnite ho priraďovať k spisom.",
     "noContactsFound": "Žiadni klienti nenájdení",
     "noMattersAsClient": "Tento kontakt nie je klientom žiadneho spisu.",
     "personalDetails": "Osobné údaje",

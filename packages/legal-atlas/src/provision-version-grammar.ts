@@ -2,6 +2,7 @@
 import { panic } from "better-result";
 
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
+import { regExpEscape } from "@stll/text-normalize";
 
 import { printedDateOf, printedDatePattern } from "./printed-date";
 import {
@@ -12,7 +13,7 @@ import {
 const phrasePattern = (phrase: string): string =>
   phrase
     .split(/\s+/u)
-    .map((word) => RegExp.escape(word))
+    .map((word) => regExpEscape(word))
     .join("\\s+");
 
 const alternatives = (phrases: readonly string[]): string =>

@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat";
+import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -21,6 +21,7 @@ const { cleanup, render } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/cs.json");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { ChatApprovalContext } = await import("./chat-approval-context");
@@ -66,28 +67,30 @@ const activityView = ({
     <ChatThreadTestRouter>
       <QueryClientProvider client={new QueryClient()}>
         <IntlProvider locale="cs" messages={messages} timeZone="UTC">
-          <AnalyticsContext value={analytics}>
-            <ChatMattersContext
-              value={{ createDocumentMattersView: { type: "empty" } }}
-            >
-              <ChatApprovalContext value={testChatApprovalContextValue}>
-                <ChatEditorProvider>
-                  <ChatThreadMessages
-                    activitySession={activitySession}
-                    messages={[message]}
-                    onAskUserSubmit={() => {}}
-                    onCreateDocumentResolve={() => {}}
-                    onOpenCreatedDocument={() => {}}
-                    streamdownComponents={{
-                      a: ({ children, ...props }) => (
-                        <a {...props}>{children}</a>
-                      ),
-                    }}
-                  />
-                </ChatEditorProvider>
-              </ChatApprovalContext>
-            </ChatMattersContext>
-          </AnalyticsContext>
+          <FormattingProvider locale="cs" timeZone="UTC">
+            <AnalyticsContext value={analytics}>
+              <ChatMattersContext
+                value={{ createDocumentMattersView: { type: "empty" } }}
+              >
+                <ChatApprovalContext value={testChatApprovalContextValue}>
+                  <ChatEditorProvider>
+                    <ChatThreadMessages
+                      activitySession={activitySession}
+                      messages={[message]}
+                      onAskUserSubmit={() => {}}
+                      onCreateDocumentResolve={() => {}}
+                      onOpenCreatedDocument={() => {}}
+                      streamdownComponents={{
+                        a: ({ children, ...props }) => (
+                          <a {...props}>{children}</a>
+                        ),
+                      }}
+                    />
+                  </ChatEditorProvider>
+                </ChatApprovalContext>
+              </ChatMattersContext>
+            </AnalyticsContext>
+          </FormattingProvider>
         </IntlProvider>
       </QueryClientProvider>
     </ChatThreadTestRouter>

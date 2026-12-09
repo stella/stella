@@ -140,7 +140,9 @@ export const CORPUS_INDEX_LAUNCH_BLOCKING_INTENT_STATUSES =
  *   revision (`corpusIndexRevisionRetrieval` is `stored`) shows readers only
  *   the copy PostgreSQL names as applied, so a new revision may be appended
  *   beside the ones being deleted. A `query_only` generation cannot tell the
- *   copies apart and waits for every delete to settle.
+ *   copies apart and waits for every delete to settle; the erasure turn
+ *   retires a named copy whose state desires a newer epoch, so that wait
+ *   ends (`retireReplacedQueryOnlyCopiesTx`).
  * - `quiescent`: nothing of that revision remains to act on.
  *
  * Erasure never reads this: it applies only once every revision is
@@ -423,6 +425,10 @@ export const CORPUS_INDEX_PROJECTION_FAILURE_KINDS = [
   // A desired state its canonical row no longer derives, and re-deriving it
   // did not move it (`settleRejectedCorpusProjectionMaterials`).
   "canonical_input_mismatch",
+  // A canonical row that cannot become projection input at all; blocked at
+  // once, and queued again when the derivation's revision moves
+  // (`requeueQuarantinedCorpusProjectionStatesTx`).
+  "canonical_invalid",
   "append_unknown",
   "append_rejected",
   "append_transient",

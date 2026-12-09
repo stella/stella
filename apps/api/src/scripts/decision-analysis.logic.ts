@@ -40,6 +40,8 @@ export const ANALYSIS_REJECTION = {
   notFound: "not-found",
   /** The decision's text was erased on request; there is nothing to analyse. */
   redacted: "redacted",
+  /** The publisher withdrew the decision's text; only its identity remains. */
+  textWithdrawn: "text-withdrawn",
   /** The source's reuse terms withhold derived AI use of its text. */
   derivedAiNotAllowed: "derived-ai-not-allowed",
   /**
@@ -83,6 +85,7 @@ export type DecisionAnalysisRow = AnalysisSubject & {
   /** Where the canonical parse lives, when it is not in the row. */
   astS3Key: string | null;
   redactedAt: Date | null;
+  textWithdrawnAt: Date | null;
 };
 
 export type ResolvedDecisionInput =
@@ -111,6 +114,9 @@ export const resolveRowAnalysisInput = async ({
 }): Promise<ResolvedDecisionInput> => {
   if (row.redactedAt !== null) {
     return { status: "rejected", reason: ANALYSIS_REJECTION.redacted };
+  }
+  if (row.textWithdrawnAt !== null) {
+    return { status: "rejected", reason: ANALYSIS_REJECTION.textWithdrawn };
   }
   if (!allowsDerivedAiAnalysis(row)) {
     return {

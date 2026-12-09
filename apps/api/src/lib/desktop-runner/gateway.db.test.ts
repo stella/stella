@@ -50,11 +50,11 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_CHECKPOINT_EVENT,
   DESKTOP_RUNNER_CLOSE,
-  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_ID_HEADER,
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL,
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
@@ -64,8 +64,10 @@ import {
   type DesktopRunnerLimits,
   type DesktopRunnerServerMessage,
   desktopRunnerServerMessageSchema,
+  type DesktopRunnerSessionLossReason,
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
+import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -665,6 +667,9 @@ const runnerRows = async (
       ),
     );
 
+/** An organization that never limited its members' agents. */
+const OPEN_NETWORK: LocalRunNetworkPolicy = { mode: "open" };
+
 const startInput = (
   desktopId: string,
   approvals: DesktopRunnerApprovalMode = "ask",
@@ -677,6 +682,7 @@ const startInput = (
   model: MODEL,
   reasoningEffort: null,
   approvals,
+  network: OPEN_NETWORK,
   browserSiteGrants: [],
   session: { type: "fresh" } as const satisfies ChatRunSession,
   instructions: "Summarize the matter.",
@@ -2854,6 +2860,10 @@ describe("chat turns on a computer", () => {
       reasoningEffort: null,
       approvals: "ask",
     },
+    network: OPEN_NETWORK,
+    auditNetworkRefusal: async () => {
+      await Promise.resolve();
+    },
   };
 
   /** The chunks the desktop's own mapper makes of a harness turn. */
@@ -2916,12 +2926,15 @@ describe("chat turns on a computer", () => {
         sessionId: string | null,
         /** Where a completed turn ended in the session. */
         boundary: string | null = null,
+        /** Why the harness said the session cannot be resumed. */
+        lost: DesktopRunnerSessionLossReason | null = null,
       ) => {
         await sendAcked({
           type: "run.finished",
           outcome,
           harnessSessionId: sessionId,
           harnessBoundary: boundary,
+          harnessSessionLost: lost,
         });
       },
     };
@@ -3699,6 +3712,8 @@ describe("chat turns on a computer", () => {
       chatThreadId: SafeId<"chatThread">,
       turnId: SafeId<"chatTurn">,
       sessionId: string,
+      /** Why the harness says, at the run's finish, the session was lost. */
+      lost: DesktopRunnerSessionLossReason | null = null,
     ) => {
       const { desktop } = shared();
       const turn = collect(
@@ -3726,12 +3741,13 @@ describe("chat turns on a computer", () => {
       desktop.send({ type: "run.accepted", runId });
       const run = desktopRun(desktop, runId);
       await run.events(await harnessChunks(runId, completedTurn.slice(3)));
-      await run.finish("completed", sessionId, boundaryOf(turnId));
+      await run.finish("completed", sessionId, boundaryOf(turnId), lost);
       expect((await turn.done).at(-1)?.type).toBe(EventType.RUN_FINISHED);
       await answerTurn(chatThreadId, turnId, answerText);
       return {
         sessionId: start.harnessSessionId,
         forkBoundary: start.harnessForkBoundary,
+        sessionLost: start.harnessSessionLost,
       };
     };
 
@@ -3948,6 +3964,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-later-revised",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -3979,7 +3996,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(chatThreadId, edited, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -3998,6 +4019,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-plain",
           forkBoundary: null,
+          sessionLost: null,
         });
       });
     });
@@ -4024,12 +4046,17 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-edit",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
         // The fork is the session the edited history continues.
         const followUp = await startTurn(chatThreadId);
         expect(
           await runTurnStart(chatThreadId, followUp, "codex-session-forked"),
-        ).toEqual({ sessionId: "codex-session-forked", forkBoundary: null });
+        ).toEqual({
+          sessionId: "codex-session-forked",
+          forkBoundary: null,
+          sessionLost: null,
+        });
         // Editing the same message again forks the untouched source again.
         const again = await replayFrom(
           chatThreadId,
@@ -4041,6 +4068,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-edit",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -4063,6 +4091,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-regen",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -4079,7 +4108,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(chatThreadId, edited, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -4106,7 +4139,11 @@ describe("chat turns on a computer", () => {
             regenerated,
             "codex-session-new",
           ),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
 
         // The answer before the regenerated one was revised after its run.
         const revised = await answeredThread("codex-session-fork-revised");
@@ -4124,7 +4161,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(revised.chatThreadId, again, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -4220,6 +4261,113 @@ describe("chat turns on a computer", () => {
       ).toBeNull();
     });
 
+    test("a turn after a run whose session was not saved starts fresh and says why, then resumes the new session", async () => {
+      await whileForking(async () => {
+        const { chatThreadId } = await answeredThread("codex-session-unsaved");
+        const secondTurnId = await startTurn(chatThreadId);
+        // The run resumes the session, and its harness then says it could
+        // not save it.
+        expect(
+          await runTurnStart(
+            chatThreadId,
+            secondTurnId,
+            "codex-session-unsaved",
+            "session_not_saved",
+          ),
+        ).toEqual({
+          sessionId: "codex-session-unsaved",
+          forkBoundary: null,
+          sessionLost: null,
+        });
+        const [stored] = await db
+          .select({
+            harnessSessionId: desktopRunnerRuns.harnessSessionId,
+            harnessBoundary: desktopRunnerRuns.harnessBoundary,
+            harnessSessionLost: desktopRunnerRuns.harnessSessionLost,
+          })
+          .from(desktopRunnerRuns)
+          .where(eq(desktopRunnerRuns.chatTurnId, secondTurnId));
+        expect(stored).toEqual({
+          harnessSessionId: null,
+          harnessBoundary: null,
+          harnessSessionLost: "session_not_saved",
+        });
+
+        // Neither the lost session nor a fork of the one before it.
+        const thirdTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurnStart(chatThreadId, thirdTurnId, "codex-session-new"),
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: "session_not_saved",
+        });
+        const fourthTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurn(chatThreadId, fourthTurnId, "codex-session-new"),
+        ).toBe("codex-session-new");
+      });
+    });
+
+    test("a session a kept process could not save, said after its run finished, starts the next turn fresh", async () => {
+      const { chatThreadId } = await answeredThread("codex-session-late");
+      const secondTurnId = await startTurn(chatThreadId);
+      // The run finishes with its session; its process is kept for work in
+      // the background.
+      expect(
+        await runTurn(chatThreadId, secondTurnId, "codex-session-late"),
+      ).toBe("codex-session-late");
+      const storedRun = async () =>
+        (
+          await db
+            .select({
+              runId: desktopRunnerRuns.runId,
+              harnessSessionId: desktopRunnerRuns.harnessSessionId,
+              harnessBoundary: desktopRunnerRuns.harnessBoundary,
+              harnessSessionLost: desktopRunnerRuns.harnessSessionLost,
+            })
+            .from(desktopRunnerRuns)
+            .where(eq(desktopRunnerRuns.chatTurnId, secondTurnId))
+        ).at(0) ?? panic("the turn's run is stored");
+      const finished = await storedRun();
+      expect(finished.harnessSessionId).toBe("codex-session-late");
+      const { runId } = finished;
+
+      // The kept process exits and says it could not save the session.
+      shared().desktop.send({
+        type: "run.session_lost",
+        runId,
+        reason: "session_not_saved",
+      });
+      expect(
+        await waitForExternalState({
+          description: "the late loss is stored",
+          read: async () => {
+            const run = await storedRun();
+            return run.harnessSessionLost === null ? null : run;
+          },
+        }),
+      ).toEqual({
+        runId,
+        harnessSessionId: null,
+        harnessBoundary: null,
+        harnessSessionLost: "session_not_saved",
+      });
+
+      const thirdTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurnStart(chatThreadId, thirdTurnId, "codex-session-fresh"),
+      ).toEqual({
+        sessionId: null,
+        forkBoundary: null,
+        sessionLost: "session_not_saved",
+      });
+      const fourthTurnId = await startTurn(chatThreadId);
+      expect(
+        await runTurn(chatThreadId, fourthTurnId, "codex-session-fresh"),
+      ).toBe("codex-session-fresh");
+    });
+
     test("a run whose session took its prompt and ended unnamed starts the retry fresh", async () => {
       const { chatThreadId } = await answeredThread("codex-session-taken");
       const secondTurnId = await startTurn(chatThreadId);
@@ -4286,6 +4434,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-lost",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -4326,6 +4475,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-stopped",
           forkBoundary: null,
+          sessionLost: null,
         });
         // An interrupted turn names no end in the session to fork at.
         const edited = await replayFrom(
@@ -4335,7 +4485,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(chatThreadId, edited, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -8620,30 +8774,6 @@ describe("completion runs", () => {
     await desktop.close();
   });
 
-  test("a computer on the protocol before completion runs is neither routed one nor sent one it was given", async () => {
-    const olderId = Bun.randomUUIDv7();
-    const older = await openDesktop(instance, olderId);
-    await older.hello([], DESKTOP_RUNNER_COMPLETION_PROTOCOL - 1, COMPLETING);
-    expect(
-      (await control.startCompletionRun(completionInput(olderId))).unwrap(),
-    ).toMatchObject({ type: "harness_unavailable" });
-
-    // Routed one while its row says it speaks the completion protocol, the
-    // socket that said hello on the one before holds the start back, and
-    // the run ends once it is not accepted in time.
-    await db
-      .update(desktopRunners)
-      .set({ protocol: DESKTOP_RUNNER_COMPLETION_PROTOCOL })
-      .where(eq(desktopRunners.desktopId, olderId));
-    const runId = await assignCompletion(olderId);
-    await instance.gateway.sweep();
-    expect(older.received.some(ofRun(runId))).toBe(false);
-    clock.now += DESKTOP_RUNNER_LIMITS.completionAcceptMs + 1;
-    await instance.gateway.sweep();
-    expect((await runState(runId))?.state).toBe("lost");
-    await older.close();
-  });
-
   test("a completion no computer accepts ends as lost within seconds, not the unaccepted window", async () => {
     expect(DESKTOP_RUNNER_LIMITS.completionAcceptMs).toBeLessThan(
       DESKTOP_RUNNER_LIMITS.unacceptedRunMs,
@@ -8716,6 +8846,88 @@ describe("completion runs", () => {
       "assigned",
       "completion_busy",
     ]);
+    await retireRunner(desktopId);
+  });
+});
+
+describe("chat runs under the organization's network limit", () => {
+  let instance: Instance;
+
+  testState.beforeAll(async () => {
+    // The account already holds the runners the earlier tests paired.
+    instance = await startInstance("api-network-limits", sharedDoorbell, {
+      limits: { maxRunnersPerAccount: 1000 },
+    });
+  });
+
+  const KEEPS_LIMIT = [
+    "approvals",
+    "interrupt",
+    "network_policy",
+    "network_ask",
+  ] as const satisfies readonly DesktopRunnerHarnessCapability[];
+  const limited = (desktopId: string) => ({
+    ...startInput(desktopId),
+    network: { mode: "closed" } as const satisfies LocalRunNetworkPolicy,
+  });
+  const asking = (desktopId: string) => ({
+    ...startInput(desktopId),
+    network: {
+      mode: "ask",
+      domains: ["registry.npmjs.org"],
+    } as const satisfies LocalRunNetworkPolicy,
+  });
+
+  test("a computer on the protocol before ask networks is neither routed an ask run nor sent one it was given", async () => {
+    const olderId = Bun.randomUUIDv7();
+    const older = await openDesktop(instance, olderId);
+    await older.hello([], DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL - 1, KEEPS_LIMIT);
+    expect((await control.startRun(asking(olderId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+
+    // Routed one while its row says it speaks the ask protocol, the socket
+    // that said hello on the one before holds the start back, and the run
+    // ends once it is not accepted in time.
+    await db
+      .update(desktopRunners)
+      .set({ protocol: DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL })
+      .where(eq(desktopRunners.desktopId, olderId));
+    const assigned = (await control.startRun(asking(olderId))).unwrap();
+    const runId =
+      assigned.type === "assigned"
+        ? assigned.runId
+        : panic(`the run was not assigned: ${assigned.type}`);
+    await instance.gateway.sweep();
+    expect(older.received.some(ofRun(runId))).toBe(false);
+    clock.now += DESKTOP_RUNNER_LIMITS.unacceptedRunMs + 1;
+    await instance.gateway.sweep();
+    expect((await runState(runId))?.state).toBe("lost");
+    await older.close();
+  });
+
+  test("a harness that does not report the capability is never routed a limited run", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId);
+    expect((await control.startRun(limited(desktopId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+    await retireRunner(desktopId);
+  });
+
+  test("a harness that keeps a limit but cannot ask is routed a closed run and never an ask run", async () => {
+    const desktopId = Bun.randomUUIDv7();
+    await insertReadyRunner(desktopId, [
+      "approvals",
+      "interrupt",
+      "network_policy",
+    ]);
+    expect((await control.startRun(asking(desktopId))).unwrap()).toEqual({
+      type: "network_policy_unavailable",
+    });
+    expect((await control.startRun(limited(desktopId))).unwrap().type).toBe(
+      "assigned",
+    );
     await retireRunner(desktopId);
   });
 });

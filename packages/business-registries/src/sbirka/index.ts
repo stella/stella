@@ -45,4 +45,5 @@ export {
   isSbirkaAttachmentId,
   isSbirkaFilingId,
   JUSTICE_ORIGIN as SBIRKA_PORTAL_ORIGIN,
+  SBIRKA_FILING_ID_PATTERN,
 } from "./urls.js";

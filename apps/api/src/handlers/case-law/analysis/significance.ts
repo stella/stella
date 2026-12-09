@@ -33,17 +33,17 @@ import {
   CITATION_SUMMARY_SCAN_LIMIT,
   treatmentOf,
 } from "@/api/handlers/case-law/decisions/citation-graph";
-import { POLARITY } from "@/api/handlers/case-law/polarity/consts";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationTreatment } from "@/api/lib/case-law/citation-vocabulary";
-import { decisionCourtWeight } from "@/api/lib/case-law/court-weights";
+import { decisionCourtTier } from "@/api/lib/case-law/court-weights";
 import {
   isSingleManifestationWork,
   readDecisionWork,
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
+import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 
 /**
@@ -175,7 +175,7 @@ export const readCitationGraphFacts = async ({
   const facts: CitingDecisionFact[] = rows.map((row) => ({
     id: row.citingId,
     treatment: treatmentOf(row.polarity),
-    tier: decisionCourtWeight(weights, row).tier,
+    tier: decisionCourtTier(weights, row).tier,
     later:
       subjectDate !== null &&
       row.decisionDate !== null &&

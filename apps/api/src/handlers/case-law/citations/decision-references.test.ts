@@ -22,8 +22,6 @@ import * as v from "valibot";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
-import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { CITATION_KINDS } from "@/api/handlers/case-law/citation-kind";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -31,14 +29,16 @@ import {
   citationRowsOf,
   planDecisionCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
+import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
+import { toSafeId } from "@/api/lib/branded-types";
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   POLARITIES,
   POLARITY,
   POLARITY_CLASSIFIER_VERSION,
   POLARITY_RULE_KIND,
-} from "@/api/handlers/case-law/polarity/consts";
-import { compileRules } from "@/api/handlers/case-law/polarity/rule-engine";
-import { toSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/polarity/consts";
 
 const nullableString = v.nullable(v.string());
 

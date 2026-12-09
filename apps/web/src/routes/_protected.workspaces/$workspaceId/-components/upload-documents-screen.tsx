@@ -1,0 +1,43 @@
+import { useTranslations } from "use-intl";
+
+import { openFilePicker } from "@stll/ui/file-picker";
+import { UploadIcon } from "@stll/ui/icons";
+
+import { EmptyScreen } from "@/components/empty-screen";
+import { guideAnchor } from "@/features/guides/guide-anchor";
+import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
+import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
+
+/**
+ * A matter view's first-use screen: no documents yet, and the upload that
+ * adds the first. Rendered only as a `CollectionEmpty` `noRecords`, so a find
+ * or filter that hides every row never reaches it.
+ */
+export const UploadDocumentsFirstUseScreen = ({
+  workspaceId,
+}: {
+  workspaceId: string;
+}) => {
+  const t = useTranslations("workspaces");
+  const [isPending, createFileEntities] = useCreateFileEntities(workspaceId);
+
+  return (
+    <EmptyScreen
+      description={t("emptyDocuments.description")}
+      primaryAction={{
+        label: t("uploadDocuments"),
+        icon: UploadIcon,
+        disabled: isPending,
+        onClick: () =>
+          openFilePicker({
+            multiple: true,
+            onPick: (files) => {
+              createFileEntities({ files, parentId: null });
+            },
+          }),
+        ...guideAnchor(GUIDE_ANCHORS.documentsUpload),
+      }}
+      title={t("emptyDocuments.title")}
+    />
+  );
+};

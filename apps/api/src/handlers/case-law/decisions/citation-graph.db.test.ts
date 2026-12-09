@@ -9,6 +9,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
   caseLawCitationDoctrineReviews,
+  caseLawCitationHostReopens,
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
@@ -28,11 +29,6 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { DecisionCitationRow } from "@/api/handlers/case-law/decisions/citation-graph";
 import { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
-import {
-  CITATION_REVIEW_ORIGIN,
-  POLARITIES,
-  POLARITY,
-} from "@/api/handlers/case-law/polarity/consts";
 import { citationSummaryResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,6 +41,11 @@ import {
   CITATION_TREATMENTS,
 } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
+import {
+  CITATION_REVIEW_ORIGIN,
+  POLARITIES,
+  POLARITY,
+} from "@/api/lib/case-law/polarity/consts";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
@@ -513,6 +514,62 @@ test("outgoing keeps unresolved text, drops restricted and procedural rows", asy
     mixed: 0,
     unclassified: 1,
   });
+});
+
+test("a queued host reads no incoming citations, and a citation of it keeps its text unlinked", async () => {
+  const queue = async (host: SafeId<"caseLawDecision">) =>
+    await db.insert(caseLawCitationHostReopens).values({
+      hostDecisionId: host,
+      reason: "identity-moved",
+      cursorCitationId: createSafeId<"caseLawCitation">(),
+    });
+  const settle = async () =>
+    await db
+      .delete(caseLawCitationHostReopens)
+      .where(
+        inArray(caseLawCitationHostReopens.hostDecisionId, [
+          subjectId,
+          openRelatedId,
+          closedRelatedId,
+        ]),
+      );
+  const links = (items: readonly DecisionCitationRow[]) =>
+    items.map(({ citationText, decision }) => [
+      citationText,
+      decision?.id ?? null,
+    ]);
+  const settledIncoming = (await collect("incoming")).items;
+  const settledOutgoing = links((await collect("outgoing")).items);
+  expect(settledIncoming).toHaveLength(
+    STORED_POLARITIES.length * INCOMING_PER_POLARITY,
+  );
+  expect(settledOutgoing).toEqual([
+    ["outgoing-resolved", openRelatedId],
+    ["outgoing-unresolved", null],
+  ]);
+  try {
+    // The subject's own citations are being decided again: none of its
+    // incoming rows show, and what it cites is untouched.
+    await queue(subjectId);
+    expect((await collect("incoming")).items).toEqual([]);
+    expect(links((await collect("outgoing")).items)).toEqual(settledOutgoing);
+    await settle();
+
+    // What the subject cites is queued: the citation keeps its text and
+    // loses the link, a citation of a restricted decision stays hidden, and
+    // the subject's incoming rows are untouched.
+    await queue(openRelatedId);
+    await queue(closedRelatedId);
+    expect(links((await collect("outgoing")).items)).toEqual([
+      ["outgoing-resolved", null],
+      ["outgoing-unresolved", null],
+    ]);
+    expect((await collect("incoming")).items).toHaveLength(
+      settledIncoming.length,
+    );
+  } finally {
+    await settle();
+  }
 });
 
 test("the reader's text links keep the case's own history, linked to what it cites", async () => {
@@ -1141,6 +1198,93 @@ test("listing-only decisions citing or cited do not affect exact public totals",
     async (subject) => await summaryOf({ currentYear: 2026, subject }),
   );
   expect(hiddenAgain).toEqual(exact);
+});
+
+test("a queued host's summary, leaders and top citers agree with its list", async () => {
+  await db.execute(
+    sql`SELECT refresh_decision_citation_stats(${rankedSubjectId}::uuid)`,
+  );
+  const summary = async () =>
+    await withSubject(
+      rankedSubjectId,
+      async (subject) => await summaryOf({ currentYear: 2026, subject }),
+    );
+  const settled = await summary();
+  expect(settled.precision).toEqual({ status: "exact" });
+  const leaderOrder = RANKED_LEADERS.map(({ id }) => id);
+  const listedOrder = RANKED_CITATION_ORDER.filter(
+    (id) => id !== listingOnlyRelatedId,
+  );
+  // The listing-only decision is cited but hidden: queued, it stays uncounted.
+  const queuedHosts = [rankedSubjectId, topLeaderId, listingOnlyRelatedId];
+  try {
+    await db.insert(caseLawCitationHostReopens).values(
+      queuedHosts.map((hostDecisionId) => ({
+        hostDecisionId,
+        reason: "identity-moved" as const,
+        cursorCitationId: createSafeId<"caseLawCitation">(),
+      })),
+    );
+
+    // The projection still counts the subject's incoming rows; the summary
+    // reads the edges instead, as the list does, and counts none of them.
+    // What it cites counts as before, the queued leader included.
+    const queued = await summary();
+    expect(queued.precision.status).toBe("bounded");
+    expect(Object.values(queued.incoming)).toEqual(
+      Object.values(settled.incoming).map(() => 0),
+    );
+    expect(queued.incomingByYear).toEqual([]);
+    expect(queued.outgoing).toEqual(settled.outgoing);
+
+    const outgoing = await withSubject(
+      rankedSubjectId,
+      async (subject) =>
+        await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "outgoing" },
+        }),
+    );
+    if (!("items" in outgoing)) {
+      throw new Error("expected a citation page");
+    }
+    expect(outgoing.items.map((item) => item.decision?.id ?? null)).toEqual(
+      listedOrder.map((id) => (id === topLeaderId ? null : id)),
+    );
+
+    // Only a linked decision leads.
+    const leaders = async (direction: CitationDirection) =>
+      (
+        await withSubject(
+          rankedSubjectId,
+          async (subject) =>
+            await listLeadingCitationsHandler({
+              subject,
+              query: { direction },
+            }),
+        )
+      ).items.map((item) => item.decision.id);
+    expect(await leaders("incoming")).toEqual([]);
+    expect(await leaders("outgoing")).toEqual(
+      leaderOrder.filter((id) => id !== topLeaderId),
+    );
+
+    const top = await withSubject(
+      rankedSubjectId,
+      async (subject) =>
+        await listTopCitingDecisionsHandler({
+          subject,
+          summary: queued,
+          limit: 5,
+        }),
+    );
+    expect(top.items).toEqual([]);
+  } finally {
+    await db
+      .delete(caseLawCitationHostReopens)
+      .where(inArray(caseLawCitationHostReopens.hostDecisionId, queuedHosts));
+  }
+  expect(await summary()).toEqual(settled);
 });
 
 test("exact citation totals and timeline preserve the public graph filters", async () => {

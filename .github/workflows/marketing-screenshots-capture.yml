@@ -45,6 +45,11 @@ jobs:
           ref: ${{ github.sha }}
           submodules: true
 
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Capture marketing screenshots
         uses: ./.github/actions/marketing-capture
         with:

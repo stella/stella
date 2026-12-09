@@ -1,0 +1,4 @@
+{
+  "add-column": "Three scheduler_jobs columns: a smallint with a constant default and two nullable texts. All are catalog-only (no table rewrite, no row read) and hold the lock briefly under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "The parking check is added NOT VALID, so it scans no stored row; existing rows hold it by their defaults. Catalog work is bounded by 1s lock_timeout and 5s statement_timeout."
+}

@@ -9,14 +9,14 @@ import * as agentAuthSchema from "@/api/db/agent-auth-schema";
 import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
 import { SCOPED_NATIVE_EXTRACTION_ENQUEUE } from "@/api/db/schema";
+import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
 import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
   CITATION_REVIEW_ORIGINS,
   POLARITY,
   REVIEWABLE_POLARITIES,
-} from "@/api/handlers/case-law/polarity/consts";
-import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
+} from "@/api/lib/case-law/polarity/consts";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 
 const {

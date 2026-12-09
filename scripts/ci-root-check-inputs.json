@@ -79,8 +79,10 @@
       ".github/*.json",
       ".github/workflows/**",
       "apps/api/scripts/**",
+      "apps/api/src/tests/helpers/live-reload-parity-shards.ts",
       "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
+      "apps/api/src/tests/helpers/saved-state-compat-shards.ts",
       "apps/api/src/tests/module-mock-batching.ts",
       "apps/web/e2e/shard-count.ts",
       "apps/web/src/features/case-law/components/decision-table.tsx",
@@ -171,8 +173,8 @@
     ],
     "Check i18n sync": ["@task/i18n:check", "TERMINOLOGY.md"],
     "Release changelog guard": ["**"],
-    "Release queue history guard": ["**"],
-    "Release CLI coupling guard": ["**"],
+    "Release queue history guard per queue entry": ["**"],
+    "Release CLI coupling guard per queue entry": ["**"],
     "CLI contract changeset guard": ["**"],
     "MCP released surface compatibility": ["**"],
     "SQL performance suppression summary": ["**"],
@@ -363,6 +365,18 @@
       "scripts/codemod-icons.test.ts",
       "bunfig.toml"
     ],
+    "Valkey ACL manifest": [
+      "packages/redis-config/**",
+      "packages/collation/**",
+      "packages/scripts/src/offline-check-startup.ts",
+      "apps/api/src/bullmq-queue-hosts.ts",
+      "apps/api/src/bullmq-queue-identities.ts",
+      "scripts/offline-check-startup.ts",
+      "scripts/offline-network-preload.ts",
+      "scripts/valkey-acl-manifest.ts",
+      "scripts/valkey-acl-manifest.test.ts",
+      "bunfig.toml"
+    ],
     "Suppression waiver ledger": [
       "apps/*/src/**",
       "apps/*/scripts/**",
@@ -475,7 +489,8 @@
     "Check Docker source closure": ["**"],
     "Test published export artifact guard": [
       "scripts/published-export-guards*.ts",
-      "scripts/check-published-exports*.ts"
+      "scripts/check-published-exports*.ts",
+      "@stll/scan-engine"
     ],
     "Test publish manifest transformation": [
       "packages/*/package.json",
@@ -890,6 +905,7 @@
       "scripts/**"
     ],
     "SHA-256 migration ledger": ["**"],
+    "Crypto algorithm census": ["**"],
     "Custom lint rule coverage": ["**"],
     "Custom lint test timeout policy": ["**"],
     "Guard rollout scope tests": ["**"],

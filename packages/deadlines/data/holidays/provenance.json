@@ -4,13 +4,13 @@
     "license": "MIT",
     "package": "holidays",
     "repository": "https://github.com/vacanza/holidays",
-    "version": "0.109"
+    "version": "0.110"
   },
   "settings": {
     "categories": ["public"],
     "countriesCount": 247,
     "language": "en_US",
-    "subdivisionsCount": 651,
+    "subdivisionsCount": 660,
     "years": {
       "AD": {
         "firstYear": 2020,
@@ -518,7 +518,7 @@
       },
       "LK": {
         "firstYear": 2020,
-        "lastYear": 2026
+        "lastYear": 2027
       },
       "LR": {
         "firstYear": 2020,
@@ -1004,6 +1004,6 @@
   },
   "snapshot": {
     "file": "holidays.tsv",
-    "sha256": "9e711a2764cf707ff7d571a545018999d58680816fdcfae88a55a3a2775e0088"
+    "sha256": "070a04763bf5e412d9b87f303fd216a0369a4ee6a7b6c313bd8cbf3620fc871a"
   }
 }

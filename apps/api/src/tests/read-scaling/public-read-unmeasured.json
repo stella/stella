@@ -10,7 +10,6 @@
   "GET /v1/case/decisions/status",
   "GET /v1/case/judges/:judgeId/portrait",
   "GET /v1/case/provisions/citation-counts",
-  "GET /v1/case/provisions/citing-decisions",
   "GET /v1/case/sitemap/decisions/shard",
   "GET /v1/case/sitemap/shards",
   "GET /v1/law/sitemap/shards",
@@ -23,9 +22,10 @@
   "GET /v1/law/statutes/by-eli",
   "GET /v1/law/statutes/by-slug/:slug",
   "GET /v1/law/statutes/facets",
-  "GET /v1/law/statutes/search",
   "GET /v1/law/statutes/shelf",
+  "POST /v1/case/provisions/citing-decisions",
   "POST /v1/law/statutes/resolve",
+  "POST /v1/law/statutes/search",
   "mcp:read_case_law_decision",
   "mcp:read_provision_history"
 ]

@@ -16,6 +16,7 @@ import {
   type DESKTOP_RUNNER_APPROVAL_KINDS,
   type DESKTOP_RUNNER_RUN_OUTCOMES,
   type DesktopRunnerInputEvent,
+  type DesktopRunnerSessionLossReason,
   harnessBoundarySchema,
 } from "@stll/api-contract/desktop-runner";
 
@@ -64,11 +65,18 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
 };
 
 /**
+ * Why a native session cannot be resumed, as its harness said while its
+ * process ran or as it exited: the runner protocol's reasons, which the
+ * API keeps with the run so the chat's next turn starts fresh and says why.
+ * `session_not_saved`: the harness could not save the session's latest
+ * turns, so resuming it would lose them.
+ */
+export type HarnessSessionLoss = DesktopRunnerSessionLossReason;
+
+/**
  * How the turn's conversation context was established. `resume_unavailable`
  * is the visible fallback: the requested native session could not be resumed,
  * so the turn started a new session from the portable transcript instead.
- * `session_not_saved`: the harness reported it could not save the session's
- * latest turns, so resuming it would lose them.
  */
 export type HarnessContinuation =
   | { type: "fresh" }
@@ -77,9 +85,24 @@ export type HarnessContinuation =
   | { type: "forked" }
   | {
       type: "resume_unavailable";
-      reason: "session_not_found" | "resume_rejected" | "session_not_saved";
+      reason: "session_not_found" | "resume_rejected" | HarnessSessionLoss;
       message: string;
     };
+
+/** What a turn says when the session it was to continue was lost. */
+const LOST_SESSION_MESSAGES = {
+  session_not_saved:
+    "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.",
+} as const satisfies Record<HarnessSessionLoss, string>;
+
+/** What a turn reports when the session it was to continue was lost. */
+export const lostSessionContinuation = (
+  reason: HarnessSessionLoss,
+): HarnessContinuation => ({
+  type: "resume_unavailable",
+  reason,
+  message: LOST_SESSION_MESSAGES[reason],
+});
 
 /**
  * Whether the session a turn runs in already holds the chat's earlier turns,
@@ -242,7 +265,7 @@ export type HarnessFailure =
   | { type: "protocol_violation"; message: string }
   /**
    * The run's approval mode needs the harness's OS sandbox and the sandbox
-   * could not start; the run never runs without it.
+   * could not start or is not in effect; the run never runs without it.
    */
   | { type: "sandbox_unavailable"; message: string }
   /**
@@ -263,7 +286,13 @@ export type HarnessFailure =
    * actions, so they did not run: not judged unsafe, only unchecked. The
    * member runs them at a level that asks about them.
    */
-  | { type: "actions_unchecked"; message: string };
+  | { type: "actions_unchecked"; message: string }
+  /**
+   * The organization limits what the run may reach on the network, and the
+   * harness cannot keep the turn to it here, or did not put the limit in
+   * effect; the turn ended before its prompt was sent.
+   */
+  | { type: "network_policy_unavailable"; message: string };
 
 /**
  * What the harness says about its turn that is neither output nor a failure:
@@ -278,6 +307,8 @@ export type HarnessFailure =
  *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
  *   be started, so the agent works without it.
+ * - `sign_in_ending`: the harness's sign-in ends soon, at some instant from
+ *   `from` to `until` (ISO 8601); the member signs in again before then.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
@@ -286,7 +317,8 @@ export type HarnessNotice =
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
-    };
+    }
+  | { kind: "sign_in_ending"; from: string; until: string };
 
 export type HarnessEvent =
   | {
@@ -366,4 +398,5 @@ export const HARNESS_FAILURE_OUTCOME = {
   request_unanswered: "failed",
   tools_unavailable: "failed",
   actions_unchecked: "failed",
+  network_policy_unavailable: "failed",
 } as const satisfies Record<HarnessFailure["type"], DesktopRunnerRunOutcome>;

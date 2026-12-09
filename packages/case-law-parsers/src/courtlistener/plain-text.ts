@@ -33,6 +33,7 @@ import { unitClass } from "./opinion-class";
 import {
   blockAllowance,
   type FormatParse,
+  NO_NOTE_CALLS,
   spendDomNodes,
   TEXT_CANDIDATE_UNUSABLE,
 } from "./outcome";
@@ -181,6 +182,7 @@ const parseLayoutText = (
         paginationCharacters,
         backlinkCharacters: 0,
         unknownConstructs: {},
+        noteCalls: NO_NOTE_CALLS,
       },
       validationParagraphs: validationParagraphs(
         visibleText.split(/\n[ \t\f]*\n/u),

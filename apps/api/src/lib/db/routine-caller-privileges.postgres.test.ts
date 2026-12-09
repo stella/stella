@@ -7,7 +7,7 @@ import path from "node:path";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { withIsolatedPostgresCluster } from "@/api/tests/isolated-postgres-cluster";
 
-import { parseMigrationStatements } from "../../../../../scripts/check-migration-safety";
+import { parseMigrationStatements } from "../../../../../scripts/migration-statements";
 import { runMigrations } from "../../db/migration-runner";
 
 const migrationsFolder = path.resolve(import.meta.dir, "../../../drizzle");

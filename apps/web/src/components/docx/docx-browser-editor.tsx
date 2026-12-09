@@ -552,7 +552,7 @@ type DocxEditorToolbarExtraProps = {
     EvidenceReferenceInsertion,
     "canInsert" | "document" | "onClick"
   >;
-  onClose: () => Promise<void>;
+  onClose: () => Promise<boolean>;
   onPublish: () => Promise<boolean>;
   showActionBar: boolean;
 };
@@ -590,7 +590,7 @@ type DocxCollaborationToolbarControlsProps = {
     FolioCollaborationRoomState,
     { room: FolioCollaborationRoom }
   >;
-  onClose: () => Promise<void>;
+  onClose: () => Promise<boolean>;
   onPublish: () => Promise<boolean>;
 };
 
@@ -686,7 +686,6 @@ const DocxEditorBlockingErrorMessage = ({
       }
       className="h-full w-full"
       description={description}
-      status="error"
       title={title}
     />
   );
@@ -1007,7 +1006,6 @@ const DocxBrowserEditorErrorFallback = ({
       }
       className="h-full w-full"
       description={t("common.unexpectedError")}
-      status="error"
       title={t("common.somethingWentWrong")}
     />
   );

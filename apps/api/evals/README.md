@@ -59,12 +59,22 @@ default models runs only with an explicit `--models` list. An eval that
 defines `rescore` also takes `--rescore path`: the harness reads a file
 `--json` wrote and has the eval score each recorded run again, with no model
 call, so a change to the scoring or to the code under test can be measured
-against runs already paid for. Only files the shared harness wrote are read:
-a `--json` file a template-authoring run wrote before it moved onto the
-harness is not accepted and the eval must be run again. The JSON holds one
+against runs already paid for. Only files the current harness wrote are
+read: a `--json` file from an earlier version of the harness is not accepted
+and the eval must be run again. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
-plus a per-model summary. Stdout carries only the report; progress and
+plus a per-model summary. The summary counts the runs, passes, failures and
+errors and sums the tokens, and it carries `latencyMs`, the sum over the
+model's runs, and `costUsd`, the estimated cost at the catalog rate with
+judge calls included. `costUsd` is null when the cost is unknown: the model
+or the judge model has no catalog rate, or a run that did not end in an error
+reported no tokens. An errored run that reported no tokens adds nothing to
+it. The file also holds `plannedRunsPerModel`, the selected scenarios times
+the repeats, so a reader can tell whether a model finished every run. A file
+`--rescore` wrote planned and paid for nothing, so both are null there. One
+schema in `lib/harness.ts` (`EVAL_FILE_SCHEMA`) describes the file for the
+writer and for every reader. Stdout carries only the report; progress and
 anything a library logs go to stderr. A run that could not be scored exits
 non-zero.
 
@@ -117,6 +127,125 @@ results); `e2e/playbook-journey.ts` and
 `apps/api/scripts/chat-orientation-eval.ts`, which drive a running stack over
 HTTP; `avt-verification.ts`, which measures accuracy over labelled sets with
 its own subcommands; and `recording-cleanup.ts`, which scores nothing.
+`suite.ts` is not an eval either: it starts the harness evals one after
+another (see [Suite and results table](#suite-and-results-table)).
+
+## Suite and results table
+
+`suite.ts` runs every harness eval against a list of models on one commit,
+and adds one row per eval and model to `results.csv`, the only results kept
+in the repository. Measuring a new model is one command, and the history of
+results is one file that anyone can read, sort or chart.
+
+```sh
+bun run eval:suite -- --models gpt-5.6-luna --max-usd 5
+bun run eval:suite -- --models gpt-5.6-luna,gpt-6-sol --evals extraction,template-fill --runs 1
+```
+
+Like every eval it calls paid models, so a person starts it; it runs in no
+workflow. A full suite run is the most expensive eval command here: set
+`--max-usd` on it every time.
+
+Flags:
+
+- `--models a,b` (required): the models every eval runs on.
+- `--runs n`: repeats of each scenario, 1 to 20. The suite's default is 3; a
+  single eval keeps its default of 1.
+- `--evals a,b`: only these evals, by eval id. The default is all of them,
+  `judge-cases` included. An eval id is the `id` an eval registers with, the
+  part after `eval:` in its script name, and not always its file name.
+- `--judge-model id`: the judge the judged evals ask, and the model
+  `judge-cases` measures. The default is `gpt-5.6-luna`.
+- `--max-usd n`: one spending limit for the whole suite run. Each eval gets
+  what is left of it, and once nothing is left no further eval starts. No
+  further eval starts either after one whose spending is unknown: it wrote
+  no file, or some of its runs reported no tokens.
+- `--out dir`: where each eval's `--json` file, report and log go. The
+  default is a new folder under the system's temporary directory; the suite
+  prints its path. Nothing there is committed.
+
+The suite takes no `--scenario`: a row built from part of an eval's scenarios
+could not be compared with the others. Each eval runs in a process of its
+own, started the way its package script starts it, with a time limit of one
+hour per model. `judge-cases` runs first and once, on the judge model, not on
+each model in `--models`.
+
+Standard output carries one Markdown table with a line per eval and model,
+then the number of rows added and every row that was left out with the
+reason. Progress goes to standard error. The exit code is 2 when the suite
+run could not start, 1 when a row was left out or a row has errored runs, and
+0 otherwise.
+
+### The columns
+
+| Column          | Meaning                                                                          |
+| --------------- | -------------------------------------------------------------------------------- |
+| `started_at`    | Start of the suite run, ISO 8601 in UTC. The same on every row of one suite run. |
+| `commit`        | Full hash of the commit the suite run used.                                      |
+| `eval`          | Eval id.                                                                         |
+| `eval_version`  | A hash of the eval's own source; see below.                                      |
+| `model`         | The model id exactly as given to `--models`.                                     |
+| `judge_model`   | The judge model id; empty for an eval that asks no judge and for `judge-cases`.  |
+| `runs`          | Scenarios times repeats.                                                         |
+| `passed`        | Runs with the outcome `pass`, over all scenarios and repeats.                    |
+| `errors`        | Runs that could not be scored. An error is neither a pass nor a fail.            |
+| `latency_ms`    | Mean latency of one run, rounded to a whole number.                              |
+| `input_tokens`  | The tested model's input tokens, summed.                                         |
+| `output_tokens` | The tested model's output tokens, summed.                                        |
+| `cost_usd`      | Estimated cost in US dollars, judge calls included; empty when unknown.          |
+
+The file is RFC 4180 CSV with a comma as the delimiter and a line feed at the
+end of each row. Numbers use a dot as the decimal mark and no thousands
+separator, whatever the machine's locale. A field a spreadsheet would read as
+a formula is written with a leading tab inside quotes, as `escapeCSV` does
+everywhere in the API.
+
+The table has no pass mark: `passed` out of `runs` is the number to compare.
+Compare two rows of one eval only when their `eval_version` is the same.
+`eval_version` changes when the eval's scenarios, fixtures or scoring change:
+it covers the eval file and every file it imports under `apps/api/evals/`,
+`apps/api/src/tests/fixtures/` and `apps/api/src/tests/helpers/`. It does not
+cover the shared runner (`SHARED_RUNNER_FILES` in `lib/eval-version.ts`), so a
+change to the harness keeps every version; the judge's instructions and
+verdict format (`lib/judge.ts`) are scoring, so they are covered. It does not
+cover product
+code, which `commit` identifies. Files an eval reads at run time without
+importing them are product inputs too: `agent-orientation.ts` reads the CLI
+`SKILL.md` and the registry snapshot that way.
+
+`judge_model` names the model whose reading some of the row's checks depend
+on. The `judge-cases` row of the same suite run (same `started_at`, the judge
+model in its `model` column) says how reliable that judge was. A judge below
+its 95% bar does not hold rows back.
+
+`cost_usd` is an estimate at the catalog's public rates. A model the catalog
+has no rate for has an empty cell, never a zero. Runs that ended in an error
+without reporting tokens are not in it.
+
+### When a row is added
+
+Rows are added after each eval ends, so a suite run that is interrupted keeps
+the rows of the evals that had finished. A row is added when all of this
+holds:
+
+- The working copy was clean when the suite run started, and after the eval
+  ended it was still clean and on the same commit. Clean means no
+  uncommitted change to a file git tracks; untracked and ignored files, and
+  `results.csv` itself, do not count. With a working copy that is not clean
+  the suite says so before any model call, runs, prints its report, and adds
+  no rows, which is the way to try it out.
+- The eval wrote its `--json` file. An eval that crashed, was refused or
+  passed its time limit adds none of its rows.
+- The model completed every planned run. Runs that ended in an error do not
+  hold the row back; they are counted in `errors`. A model that `--max-usd`
+  cut short, or that never started, gets no row.
+- Not every run ended in an error. That is a provider outage or an empty
+  credit balance, not a measurement.
+
+To fill a gap, run the evals that were left out again with `--evals` on the
+same commit. The suite only appends: it checks the header before it starts
+and refuses a file whose first line is not the column list, and it never
+rewrites a row. A wrong row is removed in an ordinary commit.
 
 ## The judge
 
@@ -133,7 +262,8 @@ where an English pattern cannot.
   that is true or false of a text. The `judge` function an eval receives
   takes a criterion id and never free text, so every question an eval asks
   has test cases.
-- A criterion needs test cases in every UI locale (`lib/judge-cases.ts`):
+- A criterion needs test cases in every UI locale (`lib/judge-cases.ts`, one
+  file per criterion under `lib/judge-cases/`):
   right replies, plainly wrong replies, and near-miss replies that are wrong
   in a way a careless reader would accept. The table's type is total over the
   criteria and `UiLocale`, so a criterion or a locale without cases does not
@@ -165,9 +295,11 @@ bun run eval:judge-cases -- --models anthropic::claude-haiku-4-5-20251001
 Here `--models` names the candidate judge. Like every eval it calls a paid
 model, so a person starts it; it runs in no workflow.
 
-Known English-only check: `agent-orientation.ts` reads a "this surface cannot
+Known English-only checks: `agent-orientation.ts` reads a "this surface cannot
 do it" reply with English patterns (`lib/cli-flag-score.ts`). Its prompts are
-English.
+English. The `with-documents` scenario of `playbook-builder.ts` reads its
+questions about liability and about the terms the two contracts agree on with
+English patterns; its brief and attached contracts are English.
 
 ## Conventions
 
@@ -177,7 +309,8 @@ English.
   stays as reproducible as it can be.
 - Print a Markdown table per model plus a one-line summary; `--json` keeps
   the full record (including the raw model output) for offline analysis.
-- Keep results out of the repository.
+- Keep results out of the repository, except the rows the suite adds to
+  `results.csv`. Raw outputs and `--json` files stay local.
 
 ## Evals
 
@@ -264,7 +397,18 @@ English.
   least one, and a scenario with nothing to pick (no contracts, or attached
   ones, which have no document id) stores none. On the chat surface the
   playbook read and the save run through chat's ref mediation, so a source is
-  a document ref there and an id on the MCP surface. A run
+  a document ref there and an id on the MCP surface. What a question, an
+  option or a reply says is the judge's reading, so a run is scored in the
+  language it was held in: each question's topic (language, governing law,
+  matters, own contracts, side, contract type) and whether it asks to ground
+  the positions in contracts, read when the question is asked because the
+  scripted answer depends on it; and, once the run has ended, whether a reply
+  ends on an offer (read over the whole reply), whether an option of a
+  matters or documents question stands for all of them, and whether a side
+  option merges role pairs. A run's latency includes the judge calls made
+  while it asks. Names from the fixtures and everything in the stored
+  playbook are still read by code. `no-documents-cs` is `no-documents` with
+  the brief and every scripted answer in Czech. A run
   passes when it has no defects. The eval is a pass criterion on
   `gpt-5.6-luna` and `gpt-6-sol`;
   `gpt-5.4-mini` stays in the default set to track the floor, not to gate.

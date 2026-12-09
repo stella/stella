@@ -144,6 +144,7 @@ import {
 } from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
+import { isRecord } from "@/api/lib/type-guards";
 import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
   AT_FINDOK_MANIFEST,
@@ -160,6 +161,10 @@ import {
   CZ_ISIR_FIXTURE_CURSOR,
   czIsirFixtureDocuments,
 } from "@/api/tests/helpers/cz-isir-fixture";
+import {
+  disableSortedPlansOtherThanIndexes,
+  expectSourceLedCanaryPlan,
+} from "@/api/tests/helpers/document-canary-plan";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -477,7 +482,6 @@ const runSourceCycle = async (
       checkPublisherProceedings: fixtureProceedingCheck(
         sourceLease.source.adapterKey,
       ),
-      acquireStoredTotalAdmission: async () => "held",
       source: sourceLease.source,
       sourceLease,
       scopedDb,
@@ -602,6 +606,79 @@ const decisionRow = async (
         ),
       )
   ).at(0);
+
+test("a canary withdrawn after its selection is neither read nor asked of its publisher", async () => {
+  const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ);
+  const known = "62022CJ0128:en";
+  await insertCanary({
+    sourceId,
+    documentId: known,
+    payload: { id: known },
+    createdAt: new Date("2023-12-01"),
+    parts: { formex: "<JUDGMENT/>" },
+    partPresence: { formex: "present", notice: "absent" },
+  });
+  const knownId =
+    (await decisionRow(sourceId, known))?.id ?? panic("Missing known row");
+  const held =
+    orderedDocumentFailure({
+      prior: undefined,
+      listing: listingOf("62022CJ0131:en"),
+      error: new AdapterFetchError({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        cursor: null,
+        httpStatus: 503,
+        message: "Formex unavailable",
+      }),
+      canaryPart: "formex",
+    }) ?? panic("Expected the marked hold");
+  const sourceLease =
+    (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+    panic("Expected the source lease");
+  // The withdrawal's mark lands right after the candidates were selected.
+  let marked = false;
+  const markingDb: typeof scopedDb = async (callback) => {
+    const result = await scopedDb(callback);
+    const selection =
+      Array.isArray(result) &&
+      result.some((row) => isRecord(row) && "eligible" in row);
+    if (selection && !marked) {
+      marked = true;
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: new Date("2024-01-01T00:00:00Z") })
+        .where(eq(caseLawDecisions.id, knownId));
+    }
+    return result;
+  };
+  const asks: unknown[] = [];
+  try {
+    const outcome = await readDocumentCanary({
+      adapterKey: ADAPTER_KEYS.EU_ECJ,
+      scopedDb: markingDb,
+      sourceId,
+      leaseToken: sourceLease.leaseToken,
+      corpus: postgresOnly,
+      readStoredRaw: readStoredRawFromS3,
+      cycleSignal: undefined,
+      state: { ...held.state, origin: "reconciliation", skippedCanaries: [] },
+      requiredPart: "formex",
+      identityOfStoredListing: (payload) =>
+        typeof payload["id"] === "string" ? payload["id"] : undefined,
+      buildDecision: async (payload) => {
+        asks.push(payload);
+        return { type: "detail-unavailable" };
+      },
+      signal: new AbortController().signal,
+      withRemoteEffect: sourceLease.beforeRemoteEffect,
+    });
+    expect(marked).toBe(true);
+    expect(asks).toEqual([]);
+    expect(outcome.skipped).toEqual([]);
+  } finally {
+    await sourceLease.release();
+  }
+});
 
 test("canary selection prefers proved presence and stamps historical absence once", async () => {
   const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ);
@@ -4282,18 +4359,12 @@ describe("a listed item whose read stays unavailable", () => {
       { documentId: hold.documentId, marker: hold.marker },
     ]) {
       const plan = await scopedDb(async (tx) => {
-        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        await tx.execute(sql`SET LOCAL enable_sort = off`);
+        await disableSortedPlansOtherThanIndexes(tx);
         return await tx.execute(
           sql`EXPLAIN (COSTS OFF) ${selectDocumentCanary(tx, { sourceId, state })}`,
         );
       });
-      const lines = JSON.stringify(plan);
-      expect(lines).toContain(
-        "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
-      );
-      expect(lines).not.toContain("Seq Scan");
-      expect(lines).not.toContain("Sort");
+      expectSourceLedCanaryPlan(plan);
     }
     seen.length = 0;
     const exhausted = await runSourceCycle(sourceId);
@@ -4936,6 +5007,59 @@ describe("a listed item whose read stays unavailable", () => {
     expect(restored.id).toBe(inline.id);
     expect(restored.contentHash).toBeNull();
     expect(restored.sourceHash).not.toBe(inline.sourceHash);
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      outcome: "completed",
+    });
+  });
+
+  test("a decision withdrawn while its text is still in its row is never a canary and spends no skip", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing(["30317"]);
+    const inline = await storeDecision(
+      sourceId,
+      storedKio("30317", rows[9], FULL_TEXT),
+      postgresOnly,
+    );
+    // The mark is written first; the row still holds its text.
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2025-10-01T00:00:00Z") })
+      .where(eq(caseLawDecisions.id, inline.id));
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            documentId: "30306",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 2,
+              reason: "Document request unavailable",
+            },
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+
+    const held = await runSourceCycle(sourceId);
+    expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+    expect(held.haltReason).toContain("no servable canary");
+    const [source] = await db
+      .select({ config: caseLawSources.config })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId));
+    expect(JSON.stringify(source?.config ?? null)).not.toContain(inline.id);
+
+    // Once the withdrawal ends, the same row is a canary again.
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: null })
+      .where(eq(caseLawDecisions.id, inline.id));
     expect(await runSourceCycle(sourceId)).toMatchObject({
       nextCursor: "2025-09:1+0",
       outcome: "completed",
@@ -5842,7 +5966,6 @@ describe("a listed item whose read stays unavailable", () => {
 
     await runIngestionPipeline({
       checkPublisherProceedings: undefined,
-      acquireStoredTotalAdmission: async () => "held",
       source: sourceLease.source,
       sourceLease,
       scopedDb,

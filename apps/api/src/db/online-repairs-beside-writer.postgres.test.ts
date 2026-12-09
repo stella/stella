@@ -1,12 +1,17 @@
 import { panic, Result } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { getColumns, getTableName } from "drizzle-orm";
+import type { Column, InferInsertModel } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { systemClock } from "@stll/test-kit";
 
+import { sellerProfiles } from "@/api/db/schema";
+import { toSafeId } from "@/api/lib/branded-types";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
 import { contendSession } from "../../../../scripts/migration-rehearsal-contender";
@@ -56,6 +61,13 @@ const FIXTURE_ORGANIZATION =
 const FIXTURE_USER = `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`;
 const FIXTURE_WORKSPACE = `INSERT INTO workspaces (id, organization_id, name, reference) VALUES ('${WORKSPACE_ID}', 'org', 'Matter', 'M-1')`;
 const FIXTURE_MEMBER = `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('member', 'org', 'user', 'owner', now())`;
+/** The fixture organization's issuer profile, every required column set. */
+const FIXTURE_SELLER_PROFILE = {
+  id: toSafeId<"sellerProfile">(ID),
+  organizationId: toSafeId<"organization">("org"),
+  legalName: "Example Law Office",
+  defaultCurrency: "EUR",
+} satisfies InferInsertModel<typeof sellerProfiles>;
 const FIXTURE_CONTACT = `INSERT INTO contacts (id, organization_id, type, display_name) VALUES ('${CONTACT_ID}', 'org', 'organization', 'Client')`;
 /** A draft invoice billed to the fixture client, outside any matter. */
 const FIXTURE_CLIENT_INVOICE = `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
@@ -232,10 +244,12 @@ type NoRowOptions = {
   scoped?: boolean;
 };
 
+type SeedInsert = string | ((writer: SQL) => Promise<unknown>);
+
 const noRowSeed = (
   table: string,
   constraint: string,
-  insert: string,
+  insert: SeedInsert,
   { parents, rows, scoped = false }: NoRowOptions = {},
 ): NoRowSeed => {
   const inScope = async <T>(client: SQL, work: (reader: SQL) => Promise<T>) =>
@@ -251,12 +265,44 @@ const noRowSeed = (
       await invalidateConstraint(client, table, constraint, async () => {
         await withoutFixtureGuards(client, [table], async () => {
           await inScope(client, async (writer) => {
-            await writer.unsafe(insert);
+            await (typeof insert === "string"
+              ? writer.unsafe(insert)
+              : insert(writer));
           });
         });
       });
     },
   };
+};
+
+/**
+ * A no-row seed whose row is typed by the table's insert shape: a required
+ * column the table gains fails the typecheck here instead of the writer
+ * seed's NOT NULL at run time. Written under the table's own column names.
+ */
+const typedNoRowSeed = <TTable extends PgTable>(
+  table: TTable,
+  constraint: string,
+  row: InferInsertModel<TTable> & object,
+  options?: NoRowOptions,
+): NoRowSeed => {
+  const columns: Record<string, Column> = getColumns(table);
+  const record = Object.fromEntries(
+    Object.entries(row).map(([key, value]) => {
+      const column = columns[key];
+      return column === undefined
+        ? panic(`${getTableName(table)} has no column ${key}`)
+        : [column.name, value];
+    }),
+  );
+  return noRowSeed(
+    getTableName(table),
+    constraint,
+    async (writer) => {
+      await writer`INSERT INTO ${writer(getTableName(table))} ${writer(record)}`;
+    },
+    options,
+  );
 };
 
 const contactNoRowSeed = (constraint: string, insert?: string) =>
@@ -837,6 +883,25 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "oauth_resource" },
   },
+  // A grant made before its session was recorded, whose refresh token names
+  // the session that authorized it.
+  oauth_consent_granting_session: {
+    kind: "row-work",
+    ...repairedWhen(
+      "oauth_consent_granting_session",
+      "SELECT granting_session_id IS NOT DISTINCT FROM 'session' AS repaired FROM oauth_consent WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_USER,
+        `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`,
+        `INSERT INTO oauth_client (id, client_id, redirect_uris) VALUES ('client', 'client', ARRAY['https://app.example.invalid/callback'])`,
+        `INSERT INTO oauth_consent (id, client_id, user_id, reference_id, scopes) VALUES ('${ID}', 'client', 'user', 'org', ARRAY['openid'])`,
+        `INSERT INTO oauth_refresh_token (id, token, client_id, session_id, user_id, reference_id, expires_at, scopes) VALUES ('${ID_2}', 'refresh-token', 'client', 'session', 'user', 'org', now() + interval '1 day', ARRAY['openid'])`,
+      ]);
+    },
+    writerLock: { id: ID, table: "oauth_consent" },
+  },
   sanctions_contact_marks_attempt_count_check: noRowSeed(
     "sanctions_contact_marks",
     "sanctions_contact_marks_attempt_count_check",
@@ -896,6 +961,28 @@ const SEEDS = {
     "organization_settings",
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
+  organization_settings_local_run_network_mode_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_local_run_network_mode_check",
+    `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
+  organization_settings_local_run_network_domains_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_local_run_network_domains_check",
+    `INSERT INTO organization_settings (id, organization_id, local_run_network_mode, local_run_network_domains) VALUES ('${ID}', 'org', 'allowlist', ARRAY['registry.npmjs.org'])`,
+  ),
+  seller_profiles_logo_check: typedNoRowSeed(
+    sellerProfiles,
+    "seller_profiles_logo_check",
+    FIXTURE_SELLER_PROFILE,
+    { scoped: true },
+  ),
+  seller_profiles_invoice_layout_check: typedNoRowSeed(
+    sellerProfiles,
+    "seller_profiles_invoice_layout_check",
+    FIXTURE_SELLER_PROFILE,
+    { scoped: true },
   ),
   organization_access_states_origin_domain: noRowSeed(
     "organization_access_states",
@@ -1154,6 +1241,30 @@ const SEEDS = {
     "case_law_decision_identifier_backfills",
     "case_law_identifier_retry_shape",
     "INSERT INTO case_law_decision_identifier_backfills (version, verification_retry_count, verification_retry_after) VALUES ('fixture', 3, now())",
+  ),
+  case_law_replay_batches_failure_code_check: noRowSeed(
+    "case_law_replay_batches",
+    "case_law_replay_batches_failure_code_check",
+    `INSERT INTO case_law_replay_batches (id, source_id, first_decision_id, last_decision_id, parser_version_to, budget_day, status, attempted, failed, gate_verdict, failure_code, failure_message_class) VALUES ('fixture', '${ID}', '${ID_2}', '${ID_2}', 2, current_date, 'failed', 1, 1, '{}', 'lost-citations', 'citation-loss')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
+  ),
+  case_law_replay_blocked_reason_check: noRowSeed(
+    "case_law_replay_blocked",
+    "case_law_replay_blocked_reason_check",
+    `INSERT INTO case_law_replay_blocked (source_id, decision_id, source_raw_s3_key, parser_version_to, outcome, reason, detail) VALUES ('${ID}', '${ID_2}', 'fixture/raw', 2, 'rejected', 'kept-observation', 'kept observation')`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
   ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
@@ -1474,6 +1585,48 @@ const SEEDS = {
       await withoutFixtureGuards(client, ["case_law_citations"], async () => {
         await client.unsafe(
           `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, citation_key) VALUES ('${ID}', '${ID_2}', '21 Cdo 1234/2019', '21 Cdo 1234/2019')`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_citations" },
+  },
+  "case-law-uohs-instance": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-uohs-instance",
+      "SELECT metadata ? 'decisionInstance' AS repaired FROM case_law_decisions WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: no pass recorded yet, and listing-only ÚOHS
+      // decisions stored before the typed instance, each record stating one.
+      await exec(client, [
+        "DELETE FROM public.database_backfill_states WHERE name = 'case-law-uohs-instance-observed'",
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'cz-uohs', 'Source')`,
+      ]);
+      await withoutFixtureGuards(client, ["case_law_decisions"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, metadata) VALUES ('${ID}', '${ID_3}', '1', 'ÚOHS', 'CZE', 'cs', '{"instance":["https://uohs.gov.cz/cs/ciselniky/instance/1.html"],"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb), ('${ID_2}', '${ID_3}', '2', 'ÚOHS', 'CZE', 'cs', '{"instance":["https://uohs.gov.cz/cs/ciselniky/instance/2.html"],"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb)`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
+  },
+  "case-law-citation-rule-state": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-citation-rule-state",
+      "SELECT resolution_rule_id IS NULL AS repaired FROM case_law_citations WHERE id = $1",
+    ),
+    seed: async (client) => {
+      // An upgraded database: the CHECK not installed yet, no walk begun, and
+      // an unmatched citation still carrying the rule of an earlier match.
+      await exec(client, [
+        'ALTER TABLE case_law_citations DROP CONSTRAINT IF EXISTS "citations_resolution_rule_requires_resolved"',
+        "DELETE FROM database_backfill_states WHERE name = 'case-law-citation-rule-state'",
+      ]);
+      await withoutFixtureGuards(client, ["case_law_citations"], async () => {
+        await client.unsafe(
+          `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, resolution_status, resolution_rule_id) VALUES ('${ID}', '${ID_2}', '1 As 1/2026', 'unmatched', 'unique-key')`,
         );
       });
     },

@@ -17,6 +17,7 @@ import { warmReactCompilerCache } from "@stll/scripts/src/react-compiler-bun-plu
 
 import { planTestRuns } from "./test-run-plan";
 import type { PathKind } from "./test-run-plan";
+import { writeChunks } from "./write-chunks";
 
 const WEB_ROOT_PATH = fileURLToPath(new URL("../", import.meta.url));
 const TEST_FILE_GLOB = new Bun.Glob("**/*.test.{ts,tsx}");
@@ -94,15 +95,6 @@ const createBufferedWritable = () => {
   return { chunks, stream };
 };
 
-const flushChunks = (
-  target: NodeJS.WriteStream,
-  chunks: readonly Uint8Array[],
-) => {
-  for (const chunk of chunks) {
-    target.write(chunk);
-  }
-};
-
 type RunOutcome = {
   readonly label: string;
   readonly exitCode: number;
@@ -119,28 +111,28 @@ const executeRun = async (
       .join(", ") || `${run.label} suite (before first file)`;
   const stderrBuffer = buffered ? createBufferedWritable() : undefined;
   const stdoutChunks: Uint8Array[] = [];
-  const { child, windowsProcesses } = spawnTestProcess({
-    limitBytes,
-    command: ["bun", "--smol", "test", ...run.args],
-    options: {
-      cwd: WEB_ROOT_PATH,
-      stdin: "inherit",
-      stdout: buffered ? "pipe" : "inherit",
-      stderr: "pipe",
-      detached: process.platform !== "win32",
-    },
-    onWarning: (message) => {
-      process.stderr.write(`${message}\n`);
-    },
-  });
   const shutdown = attachTestProcessShutdown({
-    windowsProcesses,
-    child,
+    spawn: () =>
+      spawnTestProcess({
+        limitBytes,
+        command: ["bun", "--smol", "test", ...run.args],
+        options: {
+          cwd: WEB_ROOT_PATH,
+          stdin: "inherit",
+          stdout: buffered ? "pipe" : "inherit",
+          stderr: "pipe",
+          detached: process.platform !== "win32",
+        },
+        onWarning: (message) => {
+          process.stderr.write(`${message}\n`);
+        },
+      }),
     termination: process.platform === "win32" ? "process" : "group",
     onWarning: (message) => {
       process.stderr.write(`${message}\n`);
     },
   });
+  const { child } = shutdown;
   const watchdog = watchTestProcessMemory({
     windowsProcesses: shutdown.windowsProcesses,
     child,
@@ -231,9 +223,9 @@ const executeRun = async (
   }
   if (buffered) {
     process.stdout.write(`=== web test suite: ${run.label} ===\n`);
-    flushChunks(process.stdout, stdoutChunks);
+    await writeChunks(process.stdout, stdoutChunks);
     if (stderrBuffer !== undefined) {
-      flushChunks(process.stderr, stderrBuffer.chunks);
+      await writeChunks(process.stderr, stderrBuffer.chunks);
     }
   }
   const interruptedExitCode = shutdown.exitCode();

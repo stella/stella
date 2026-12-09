@@ -249,6 +249,8 @@ test.each([
 test.each([
   ["errors/error-tag", "errorTag"],
   ["pg-error", "pgErrorFields"],
+  ["pg-error", "isPgStatementTimeout"],
+  ["pg-error", "pgCancellation"],
   ["observability/failure", "identityFields"],
 ] as const)(
   "trusts only the stable exported declaration in owner %s",

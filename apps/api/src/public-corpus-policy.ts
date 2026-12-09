@@ -12,7 +12,7 @@ export type PublicCorpusClass = keyof ReturnType<
 
 export const PUBLIC_CORPUS_ROUTE_POLICY = {
   "GET /law/statutes": "browse",
-  "GET /law/statutes/search": "search",
+  "POST /law/statutes/search": "search",
   "GET /law/statutes/shelf": "browse",
   "GET /law/statutes/facets": "aggregate",
   "GET /law/statutes/by-eli": "browse",
@@ -36,13 +36,13 @@ export const PUBLIC_CORPUS_ROUTE_POLICY = {
   "GET /case/decisions/by-slug/:slug": "browse",
   "GET /case/decisions/:decisionId/summary": "browse",
   "GET /case/decisions/:decisionId": "browse",
-  "GET /case/decisions/:decisionId/anchor-redirects": "browse",
+  "POST /case/decisions/:decisionId/anchor-redirects": "browse",
   "GET /case/decisions/:decisionId/citations": "browse",
   "GET /case/decisions/:decisionId/citations/summary": "browse",
   "GET /case/decisions/:decisionId/citations/leading": "browse",
   "GET /case/decisions/:decisionId/provisions": "browse",
   "GET /case/judges/:judgeId/portrait": "browse",
-  "GET /case/provisions/citing-decisions": "aggregate",
+  "POST /case/provisions/citing-decisions": "aggregate",
   "GET /case/provisions/citation-counts": "aggregate",
   "POST /case/decisions/search": "search",
   // A search's facets and total without its page: aggregations only.

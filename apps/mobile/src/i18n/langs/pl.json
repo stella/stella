@@ -131,14 +131,17 @@
       "aiOutputInvalid": "Odpowiedź AI miała nieoczekiwany format. Spróbuj ponownie.",
       "aiOutputModerated": "Dostawca AI objął odpowiedź moderacją. Przeformułuj żądanie lub wybierz inny model.",
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
+      "errorActionsUnchecked": "Agent programistyczny na Twoim komputerze nie mógł sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytał Cię o nie, i wyślij to ponownie.",
       "errorFailed": "Agent na Twoim komputerze zakończył tę odpowiedź bez podania przyczyny. Spróbuj ponownie.",
       "errorFolderUnavailable": "Folder powiązany z tym czatem jest niedostępny na Twoim komputerze. Sprawdź go w stella desktop, a potem wyślij to ponownie.",
       "errorLimitReached": "Agent programistyczny na Twoim komputerze osiągnął limit użycia. Spróbuj ponownie po odnowieniu limitu.",
       "errorLost": "Twój komputer przejął tę odpowiedź, a potem przestał odpowiadać. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "errorNeedsLogin": "Agent programistyczny na Twoim komputerze wymaga ponownego zalogowania. Zaloguj się w stella desktop i spróbuj ponownie.",
+      "errorNetworkPolicyUnavailable": "Twoja organizacja ogranicza, do czego agent programistyczny może sięgać w internecie, a agent na Twoim komputerze nie potrafi przestrzegać tego ograniczenia, więc się nie uruchomił. Zaktualizuj Claude Code na Macu i wybierz go dla tego czatu albo zapytaj administratora o to ograniczenie, a potem wyślij to ponownie.",
       "errorNotReached": "Twój komputer nie przejął tej odpowiedzi. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "errorRelinked": "stella desktop został ponownie połączony na Twoim komputerze, więc ta odpowiedź została zatrzymana. Wyślij ją ponownie.",
       "errorRestoring": "Twój komputer wciąż cofa zmiany w plikach. Wyślij to ponownie za chwilę.",
+      "errorToolsUnavailable": "Agent programistyczny na Twoim komputerze nie mógł połączyć się z narzędziami aplikacji stella, więc ta odpowiedź nie została wykonana. Sprawdź, czy Twój komputer może połączyć się z aplikacją stella, i spróbuj ponownie.",
       "errorUnavailable": "Twój komputer przestał przetwarzać tę odpowiedź. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "refusalFolderNotApproved": "Najpierw pozwól agentowi programistycznemu pracować w folderze połączonym z tym czatem.",
       "refusalHarnessUnavailable": "Agent programistyczny na Twoim komputerze nie może teraz przyjąć tego żądania. Sprawdź go w stella desktop.",
@@ -188,6 +191,7 @@
         "recovered": "Model znów odpowiedział, gdy agent programistyczny na Twoim komputerze spróbował ponownie.",
         "retrying": "Model nie odpowiada. Agent programistyczny na Twoim komputerze próbuje ponownie.",
         "retryingAttempt": "Model nie odpowiada. Agent programistyczny na Twoim komputerze próbuje ponownie (próba {attempt, number} z {maxAttempts, number}).",
+        "signInEnding": "Agent programistyczny na Twoim komputerze będzie wymagał ponownego zalogowania między {from} a {until}. Zaloguj się w stella desktop przed tym terminem.",
         "skillsUnavailable": "Nie udało się wczytać Twoich umiejętności dla tej wiadomości, więc agent pracował bez nich."
       },
       "output": {
@@ -508,6 +512,9 @@
       "use_connector_secret": "Używanie danych dostępowych łącznika",
       "validate_skill_package": "Sprawdź umiejętność",
       "web_search": "Wyszukiwanie w sieci"
+    },
+    "toolCall": {
+      "notStarted": "Ten krok nie został uruchomiony."
     },
     "toolResearch": {
       "caseLaw": "Przeszukiwanie orzecznictwa",

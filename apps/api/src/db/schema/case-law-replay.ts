@@ -35,9 +35,19 @@ export const REPLAY_TERMINAL_OUTCOMES = [
   "rejected",
 ] as const;
 
+/**
+ * A replay whose observation is less detailed than the decision it keeps:
+ * the write records the observation and derives the kept document's
+ * citations and reviews, but the kept document is not this raw input's
+ * parse, so the row's parser provenance stays as it was. Its receipt ends
+ * the row for this raw input and parser without claiming that parse.
+ */
+export const REPLAY_KEPT_OBSERVATION_REASON = "kept-observation";
+
 export const REPLAY_BLOCKED_REASONS = [
   "missing-payload",
   ...Object.values(STORED_RAW_REPARSE_REJECTION),
+  REPLAY_KEPT_OBSERVATION_REASON,
 ] as const;
 
 // Unchanged rows consume read+parse work and count toward the daily row budget.

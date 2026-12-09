@@ -276,16 +276,6 @@ export const envBaseServerSchema = {
    */
   REDIS_URL: v.optional(v.pipe(v.string(), v.url())),
   ...redisSettingsSchema.entries,
-  /**
-   * Whether a `rediss://` connection verifies the server's certificate chain.
-   * On by default. Set to false only where the endpoint presents a
-   * certificate no trust anchor can validate — a self-signed certificate
-   * bound to a private address, say — and the network itself is the boundary.
-   */
-  REDIS_TLS_REJECT_UNAUTHORIZED: v.optional(
-    v.pipe(v.string(), v.parseBoolean()),
-    "true",
-  ),
 };
 
 /** Alternative inputs accepted by resolveDatabaseUrl(). */

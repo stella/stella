@@ -158,6 +158,19 @@ const HARVARD_VOCABULARY: BodyVocabulary = {
   },
   backlink: isNoteBacklink,
   pageAnchor,
+  noteCall: (element) => {
+    const name = element.name.toLowerCase();
+    if (name === "footnotemark") {
+      return { kind: "mark", mark: courtListenerNodeText(element) };
+    }
+    const href = name === "a" ? attribute(element, "href") : undefined;
+    return href !== undefined &&
+      href.length > 1 &&
+      href.startsWith("#") &&
+      hasClass(element, "footnote")
+      ? { kind: "target", id: href.slice(1) }
+      : null;
+  },
 };
 
 /**
@@ -231,7 +244,7 @@ export const parseHarvardXml = ({
     blockAllowance: blockAllowance(budget),
     boundaries: "markup",
   });
-  const { unknownConstructs } = walkBody({
+  const { noteCalls, unknownConstructs } = walkBody({
     $,
     root,
     vocabulary: HARVARD_VOCABULARY,
@@ -270,6 +283,7 @@ export const parseHarvardXml = ({
         paginationCharacters: source.paginationCharacters,
         backlinkCharacters: source.backlinkCharacters,
         unknownConstructs,
+        noteCalls,
       },
       validationParagraphs: validationParagraphs(source.paragraphs),
     },

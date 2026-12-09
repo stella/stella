@@ -288,19 +288,36 @@ const replay = async ({
   fieldPreview = !write,
   readStoredRaw = async () =>
     await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+  atWrite,
 }: {
   seeded: Seeded;
   reparse: Reparse;
   write: boolean;
   fieldPreview?: boolean;
   readStoredRaw?: () => Promise<Uint8Array>;
+  /** Run once as the write starts, after the walk compared the row. */
+  atWrite?: () => Promise<unknown>;
 }): Promise<ReplayRowReport> => {
-  const sourceLease = write
+  const lease = write
     ? await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })
     : null;
-  if (write && sourceLease === null) {
+  if (write && lease === null) {
     throw new TypeError("Expected the source ingestion lease to be free");
   }
+  let marks = 0;
+  const sourceLease =
+    lease === null || atWrite === undefined
+      ? lease
+      : {
+          ...lease,
+          beforeDatabaseMark: async () => {
+            marks += 1;
+            if (marks === 1) {
+              await atWrite();
+            }
+            await lease.beforeDatabaseMark();
+          },
+        };
   const rows: ReplayRowReport[] = [];
   try {
     const ran = await replayCaseLawSource({
@@ -321,7 +338,7 @@ const replay = async ({
       throw new TypeError("Expected the capable adapter to run");
     }
   } finally {
-    await sourceLease?.release();
+    await lease?.release();
   }
   const [report] = rows;
   if (report === undefined) {
@@ -450,10 +467,13 @@ const NOT_DESCRIBED_COLUMNS = {
   sharedTextRuleEpoch: true,
   sharedTextRuleVersions: true,
   sharedTextRuleEvidence: true,
+  // Input proof: the derivation the write's citations came from.
+  citationExtractionVersion: true,
   sourceObservedAt: true,
   sourceObservationOrder: true,
   sourceObservationHash: true,
   redactedAt: false,
+  textWithdrawnAt: false,
   sourceRedistribution: false,
   corpusMirrorStatus: true,
   citationAuthority: false,
@@ -525,6 +545,11 @@ const previewOfDifference = (
   const textChanged = (before.text ?? "") !== (after.text ?? "");
   const beforeSide = sideOf(before);
   const afterSide = sideOf(after);
+  // The document as read back, whichever storage holds it.
+  const payloadChanged = !Bun.deepEquals(
+    { text: before.text ?? "", sections: before.sections, ast: before.ast },
+    { text: after.text ?? "", sections: after.sections, ast: after.ast },
+  );
   return {
     type: "previewed",
     caseNumberChanged: changed("caseNumber"),
@@ -536,11 +561,13 @@ const previewOfDifference = (
       after.row.metadata ?? {},
     ),
     identifiersChanged: !Bun.deepEquals(before.identifiers, after.identifiers),
-    // The document as read back, whichever storage holds it.
-    payloadChanged: !Bun.deepEquals(
-      { text: before.text ?? "", sections: before.sections, ast: before.ast },
-      { text: after.text ?? "", sections: after.sections, ast: after.ast },
-    ),
+    payloadChanged,
+    // The fixtures hold no provision references: a write that re-queues
+    // their extraction finds none to count.
+    lawLinks:
+      payloadChanged || changed("decisionDate")
+        ? { type: "re-extracted", stored: 0 }
+        : { type: "kept" },
     textFieldsChanged: textFieldKeys.some(
       (key) => !Bun.deepEquals(metadata(before)[key], metadata(after)[key]),
     ),
@@ -587,6 +614,29 @@ const previewed = (report: ReplayRowReport) => {
 
 const SHORTER_AST = astWithBlocks([paragraph("b1", "Alpha.")]);
 const FEWER_BLOCKS_AST = astWithBlocks([paragraph("b1", HELD_TEXT)]);
+
+/** A listing that names the decision and none of its detail. */
+const LESS_DETAILED = {
+  rawHash: "hash-of-a-listing-only-observation",
+  caseNumberIsPlaceholder: true,
+} as const satisfies Reparse;
+
+const UNREAD_OUTCOME = {
+  type: "unavailable",
+  scope: "document",
+  cause: { kind: "no-content", status: 204 },
+  consecutiveCycles: 3,
+} as const;
+
+/** A less detailed observation of an item the publisher did not serve. */
+const UNREAD_OBSERVATION = {
+  rawHash: "hash-of-an-unread-observation",
+  caseNumberIsPlaceholder: true,
+  metadata: {
+    celex: "62026CJ0011",
+    [READ_OUTCOME_METADATA_KEY]: UNREAD_OUTCOME,
+  },
+} as const satisfies Reparse;
 
 const STATES: readonly {
   name: string;
@@ -820,19 +870,7 @@ const STATES: readonly {
   },
   {
     name: "a less detailed observation that records an unread outcome",
-    reparse: {
-      rawHash: "hash-of-an-unread-observation",
-      caseNumberIsPlaceholder: true,
-      metadata: {
-        celex: "62026CJ0011",
-        [READ_OUTCOME_METADATA_KEY]: {
-          type: "unavailable",
-          scope: "document",
-          cause: { kind: "no-content", status: 204 },
-          consecutiveCycles: 3,
-        },
-      },
-    },
+    reparse: UNREAD_OBSERVATION,
     otherColumns: [],
     shows: {
       keepsExistingDetail: true,
@@ -981,6 +1019,69 @@ describe("a dry run's preview equals what the write then changes", () => {
     expect(written.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
     expect(report.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
   });
+
+  test("a less detailed observation is unchanged when the mirror the walk read pending settles before the write", async () => {
+    const seeded = await seedRow();
+    const mirror = async (
+      status: (typeof CASE_LAW_CORPUS_MIRROR_STATUS)[keyof typeof CASE_LAW_CORPUS_MIRROR_STATUS],
+    ) =>
+      await db
+        .update(caseLawDecisions)
+        .set({ corpusMirrorStatus: status })
+        .where(eq(caseLawDecisions.id, seeded.id));
+    await mirror(CASE_LAW_CORPUS_MIRROR_STATUS.PENDING);
+    const before = await storedRow(seeded.id);
+    const written = await replay({
+      seeded,
+      reparse: LESS_DETAILED,
+      write: true,
+      atWrite: async () => await mirror(CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED),
+    });
+    const after = await storedRow(seeded.id);
+    // The settled row takes only the observation, which changes nothing.
+    expect(after.row.sourceObservationHash).toBe(LESS_DETAILED.rawHash);
+    expect(after.row.metadata).toEqual(before.row.metadata);
+    expect(written.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
+  });
+
+  test.each([
+    {
+      name: "the outcome the walk would record is recorded before the write",
+      before: { recorded: false, atWrite: true },
+      outcome: REPLAY_ROW_OUTCOME.UNCHANGED,
+    },
+    {
+      name: "the outcome the walk found recorded is cleared before the write",
+      before: { recorded: true, atWrite: false },
+      outcome: REPLAY_ROW_OUTCOME.APPLIED,
+    },
+  ])(
+    "an unread observation reads as its write changed the row when $name",
+    async ({ before, outcome }) => {
+      const seeded = await seedRow();
+      const record = async (recorded: boolean) =>
+        await db
+          .update(caseLawDecisions)
+          .set({
+            metadata: recorded
+              ? sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${READ_OUTCOME_METADATA_KEY}}`}::text[], ${JSON.stringify(UNREAD_OUTCOME)}::text::jsonb)`
+              : sql`${caseLawDecisions.metadata} - ${READ_OUTCOME_METADATA_KEY}::text`,
+          })
+          .where(eq(caseLawDecisions.id, seeded.id));
+      await record(before.recorded);
+      const written = await replay({
+        seeded,
+        reparse: UNREAD_OBSERVATION,
+        write: true,
+        atWrite: async () => await record(before.atWrite),
+      });
+      const after = await storedRow(seeded.id);
+      expect(after.row.metadata?.[READ_OUTCOME_METADATA_KEY]).toEqual(
+        UNREAD_OUTCOME,
+      );
+      expect(written.outcome).toBe(outcome);
+    },
+  );
 
   test("a cited US decision the write annotated is unchanged on its own re-parse", async () => {
     const cited = "See 347 U.S. 483. Id. at 495.";
@@ -1203,8 +1304,21 @@ describe("what a preview costs, and when it is given", () => {
       language: report.language,
       outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
       rejection: null,
+      refusedTextRule: null,
+      failure: null,
       detail: null,
       fieldPreview: report.fieldPreview,
+      // Counts only: the references themselves never reach the file.
+      citations: {
+        type: "compared",
+        before: 0,
+        after: 0,
+        lost: 0,
+        gained: 0,
+        keyless: { before: 0, after: 0 },
+      },
+      citationLossAccepted: false,
+      unwritten: null,
       notCompared: [...REPLAY_NOT_COMPARED],
     });
     expect(line).not.toContain("Alpha.");

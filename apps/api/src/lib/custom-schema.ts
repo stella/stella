@@ -1,8 +1,15 @@
 import * as v from "valibot";
 
 import { INVOICE_LANGUAGES } from "@stll/api-contract";
-import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
-import { safeIdSchema } from "@stll/api-contract/safe-id";
+import {
+  DEFAULT_VARCHAR_MAX_LENGTH,
+  SEARCH_QUERY_MAX_LENGTH,
+  SEARCH_QUERY_PARAM_MAX_BYTES,
+} from "@stll/api-contract/limits";
+import {
+  AUTH_PROVIDER_ID_PATTERN,
+  safeIdSchema,
+} from "@stll/api-contract/safe-id";
 import { uuidSchema } from "@stll/api-contract/uuid";
 
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
@@ -98,6 +105,15 @@ export const fileSchema = ({ maxBytes }: { maxBytes: number }) =>
 
 export { userIdSchema } from "@stll/api-contract/safe-id";
 
+/**
+ * The id of a row the auth provider writes (a user, a member, an OAuth
+ * consent): base62 from its default generator, or a UUID.
+ */
+export const authProviderIdSchema = v.pipe(
+  v.string(),
+  v.regex(AUTH_PROVIDER_ID_PATTERN),
+);
+
 /** Every name a person gives something; see `display-name.ts` in api-contract. */
 export { displayNameSchema } from "@stll/api-contract/display-name";
 
@@ -144,11 +160,43 @@ type PaginationCursorOptions = {
   readonly description?: string;
 };
 
+/**
+ * The characters every cursor encoder on this surface writes: base64url
+ * without padding. Each is unreserved in a URL, so a cursor of `maxChars`
+ * characters is `maxChars` bytes of query string, never more.
+ */
+export const PAGINATION_CURSOR_PATTERN = /^[A-Za-z0-9_-]*$/u;
+
+/**
+ * A cursor no encoder here writes: one from an earlier release, or not a
+ * cursor at all. Its position is lost either way.
+ */
+const STALE_PAGINATION_CURSOR_MESSAGE =
+  "This cursor does not continue this list. Load the list again from the first page.";
+
 export const paginationCursorSchema = ({
   maxChars = PAGINATION_CURSOR_MAX_CHARS,
   description = PAGINATION_CURSOR_DESCRIPTION,
 }: PaginationCursorOptions = {}) =>
-  v.pipe(v.string(), v.maxLength(maxChars), v.description(description));
+  v.pipe(
+    v.string(),
+    v.maxLength(maxChars, STALE_PAGINATION_CURSOR_MESSAGE),
+    v.regex(PAGINATION_CURSOR_PATTERN, STALE_PAGINATION_CURSOR_MESSAGE),
+    v.description(description),
+  );
+
+/**
+ * Search text a GET route reads from its query string: the shared search
+ * length, and a UTF-8 byte bound so the parameter fits the edge's query-string
+ * limit whatever the script. Clients cut their input with
+ * `clampSearchQueryParam`. A route whose matched field is shorter narrows it
+ * further with its own `maxLength`.
+ */
+export const searchQueryParamSchema = v.pipe(
+  v.string(),
+  v.maxLength(SEARCH_QUERY_MAX_LENGTH),
+  v.maxBytes(SEARCH_QUERY_PARAM_MAX_BYTES),
+);
 
 export const workspaceParams = <TEntries extends v.ObjectEntries>(
   extra: TEntries,

@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} est indisponible pour la clé de votre organisation pour le moment.} other {Le fournisseur d’IA est indisponible pour le moment.}}",
         "retryAfter": "Vous pourrez réessayer à partir du {time}.",
         "sourceRestricted": "La source n’autorise pas l’analyse par IA. Consultez le texte de la décision ou la source originale.",
+        "textWithdrawn": "Le texte de la décision a été retiré, aucune analyse n’est donc disponible.",
         "timedOut": "{source, select, organization {{provider} n’a pas répondu à temps avec la clé de votre organisation.} other {Le modèle d’IA n’a pas répondu à temps.}}"
       },
       "generate": "Générer les sommaires par IA",
@@ -205,7 +206,8 @@
       "snapshot": "Jurisprudence issue d’un instantané figé",
       "sourcesBehind": "Sources non à jour",
       "unknown": "Date de mise à jour de la jurisprudence inconnue",
-      "updated": "Jurisprudence mise à jour {time}"
+      "updated": "Jurisprudence mise à jour {time}",
+      "updatedSourcesBehind": "Jurisprudence mise à jour {time} · {count, plural, one {# source non à jour} many {# sources non à jour} other {# sources non à jour}}"
     },
     "languages": {
       "count": "{count, plural, one {# langue} other {# langues} many {# langues}}",
@@ -278,6 +280,7 @@
       "answering": "{count, plural, one {Réponse en cours pour # cellule…} other {Réponse en cours pour # cellules…} many {Réponse en cours pour # cellules…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Le texte de la décision a changé depuis. Relancez la question.",
           "decisionUnavailable": "Décision indisponible",
           "missingAnswer": "Le modèle n'a pas répondu",
           "modelError": "Erreur du modèle",
@@ -424,6 +427,7 @@
       "textPending": "Le texte de la décision est en cours de récupération",
       "textReadFailed": "Le texte de la décision n'a pas pu être chargé",
       "textUnavailable": "Aucun texte n'est disponible pour cette décision",
+      "unnumberedParagraphReference": "Paragraphe sans numéro",
       "versionAtDecisionDateInferred": "Version à la date de la décision (déduite)",
       "versionBasisInferredCompact": "Date de la décision · déduite",
       "versionBasisInferredExplanation": "La version est déduite de la date de la décision. La décision ne précise pas quelle rédaction s’applique."
@@ -872,7 +876,6 @@
       "mostUsed": "Les plus utilisés",
       "new": "Nouveau",
       "newLabel": "Nouvel élément",
-      "noMatches": "Rien dans la bibliothèque ne correspond à « {query} »",
       "searchPlaceholder": "Rechercher dans la bibliothèque",
       "usage": "{uses, plural, one {# utilisation} many {# utilisations} other {# utilisations}} par {people, plural, one {# personne} many {# personnes} other {# personnes}} ces 90 derniers jours",
       "usageNone": "Non utilisé ces 90 derniers jours",
@@ -1424,6 +1427,7 @@
     "documentLanguage": "Langue du document ({language})",
     "expand": "Développer la réponse",
     "explain": "Expliquer",
+    "explainTurn": "Explique le passage sélectionné.",
     "followUp": "Poser une question complémentaire",
     "followUpRequired": "Saisissez une question complémentaire pour l’envoyer.",
     "invalidCitations": "{count, plural, one {# référence n’a pas pu être vérifiée.} many {# références n’ont pas pu être vérifiées.} other {# références n’ont pas pu être vérifiées.}}",
@@ -1449,6 +1453,7 @@
     "citingDecisionShowSnippet": "Afficher le passage complet",
     "citingDecisionsCourtPlaceholder": "Toutes les juridictions",
     "citingDecisionsFilterPlaceholder": "Filtrer les décisions chargées",
+    "citingDecisionsNone": "Aucune décision ne cite encore cette disposition.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# décision affichée} many {# décisions affichées} other {# décisions affichées}} (parmi les {limit} qui mentionnent le plus cette disposition).",
     "citingDecisionsSortCitations": "Mentions de cette disposition",
     "citingDecisionsSortDate": "Date de la décision",
@@ -1527,6 +1532,8 @@
     "provisionWordingEarliest": "Plus ancienne version disponible",
     "publisherWindowInconsistent": "Aucune version en vigueur ne peut être établie à cette date : les données de l'éditeur sont incohérentes.",
     "resolvedAlias": "Reconnu comme {label}",
+    "restFailed": "La suite du texte n’a pas pu être chargée.",
+    "restLoading": "Chargement de la suite du texte…",
     "searchLabel": "Rechercher dans la législation",
     "searchPlaceholder": "Numéro, nom ou intitulé, p. ex. 89/2012 Sb.",
     "showCitedPartOnly": "Afficher seulement la partie citée",

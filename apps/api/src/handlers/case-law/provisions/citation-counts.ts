@@ -24,10 +24,11 @@ import {
   readPublicLawCountry,
   tPublicLawCountry,
 } from "@/api/lib/legal-search/public-law-country";
+import { workIdentifierParam } from "@/api/lib/legal-search/work-identifier-param";
 
 export const statuteCitationCountsQuerySchema = v.object({
   jurisdiction: tPublicLawCountry,
-  eli: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  eli: workIdentifierParam,
 });
 
 type StatuteCitationCountsQuery = v.InferOutput<

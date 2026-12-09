@@ -102,10 +102,14 @@ const PARSED_GENERATION_COLUMNS = {
   sharedTextRuleEpoch: "proof",
   sharedTextRuleVersions: "proof",
   sharedTextRuleEvidence: "proof",
+  citationExtractionVersion: "proof",
   sourceObservedAt: "bookkeeping",
   sourceObservationOrder: "bookkeeping",
   sourceObservationHash: "bookkeeping",
   redactedAt: "parse-input-or-output",
+  // A reader fence: the payload columns the withdrawal empties, and the
+  // document that ends it, are the parse inputs and outputs.
+  textWithdrawnAt: "bookkeeping",
   corpusMirrorStatus: "bookkeeping",
   citationAuthority: "bookkeeping",
   citationCount: "bookkeeping",

@@ -1,6 +1,12 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { API } from "tsrs/async";
@@ -11,6 +17,7 @@ import { customLintRunnerViolations } from "./check-custom-lint-test-runners";
 import {
   customLintTestCommand,
   customLintTestCommands,
+  missingTestFiles,
   runCustomLintTestCommands,
   runCustomLintTests,
 } from "./run-custom-lint-tests";
@@ -398,3 +405,74 @@ test("the CLI budget reaches every sequential file and its removal fails", () =>
     rmSync(directory, { recursive: true, force: true });
   }
 }, 45_000);
+
+test("a named test file is passed as a path, never as a name filter", () => {
+  expect(
+    customLintTestCommand([
+      ".oxlint-plugins/__tests__/fixture.test.ts",
+      "./scripts/fixture.test.ts",
+      "../outside.test.ts",
+      "/absolute/fixture.test.ts",
+      "fixture",
+      "-t",
+      "fixture.test.ts",
+      "fixture.test.ts",
+    ]).slice(4),
+  ).toEqual([
+    "-t",
+    "fixture.test.ts",
+    "./.oxlint-plugins/__tests__/fixture.test.ts",
+    "./scripts/fixture.test.ts",
+    "../outside.test.ts",
+    "/absolute/fixture.test.ts",
+    "fixture",
+    "./fixture.test.ts",
+  ]);
+  expect(
+    customLintTestCommand(["--", "-t", "fixture.test.ts"]).slice(4),
+  ).toEqual(["--", "-t", "./fixture.test.ts"]);
+});
+
+test("a test file in a dot directory runs beside another named test file", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "custom-lint-dot-"));
+  try {
+    mkdirSync(path.join(directory, ".hidden"));
+    for (const [file, name] of [
+      [".hidden/hidden.test.ts", "hidden"],
+      ["plain.test.ts", "plain"],
+    ] as const) {
+      writeFileSync(
+        path.join(directory, file),
+        `import { test } from "bun:test"; test("${name}", () => {});`,
+      );
+    }
+    const args = ["plain.test.ts", ".hidden/hidden.test.ts"];
+    const run = (command: readonly string[]) => {
+      const result = Bun.spawnSync([...command], { cwd: directory });
+      expect(result.exitCode).toBe(0);
+      return result.stderr.toString();
+    };
+    // As name filters, Bun drops the dot-directory file without an error.
+    expect(run([process.execPath, "test", ...args])).toContain(
+      "Ran 1 test across 1 file",
+    );
+    expect(run(customLintTestCommand(args))).toContain(
+      "Ran 2 tests across 2 files",
+    );
+    expect(missingTestFiles(args, directory)).toEqual([]);
+    expect(
+      missingTestFiles(
+        [...args, "-t", "named.test.ts", "missing.test.ts"],
+        directory,
+      ),
+    ).toEqual(["missing.test.ts"]);
+    expect(
+      missingTestFiles(["--cwd", ".hidden", "hidden.test.ts"], directory),
+    ).toEqual([]);
+    expect(
+      missingTestFiles(["--cwd=.hidden", "plain.test.ts"], directory),
+    ).toEqual(["plain.test.ts"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

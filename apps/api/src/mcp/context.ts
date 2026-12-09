@@ -66,7 +66,7 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import {
   featureAccessSnapshotFromAuthorization,
-  resolveCredentialMemberAuthorization,
+  resolveCredentialMemberAdmission,
 } from "@/api/lib/auth";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -76,6 +76,8 @@ import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import { checkReviewAccountOrganization } from "@/api/lib/auth/review-account";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -98,6 +100,7 @@ import type {
   readBrowserSiteNotes,
   saveBrowserSiteNotes,
 } from "@/api/lib/chat/browser-site-notes/store";
+import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
@@ -652,6 +655,26 @@ type AdmitMcpMemberOptions = {
   resolveAuthorization: ResolveCredentialMemberAuthorization;
   checkAccountOperation: typeof checkDemoAccountOperation;
   checkAccountOrganization: typeof checkReviewAccountOrganization;
+  request: Request;
+};
+
+const refusedMcpCredentialOf = (
+  credential: McpSession["credential"],
+): "app_token" | "credential" | "server" => {
+  switch (credential?.type) {
+    case undefined:
+    case "oauth_client":
+    case "delegated_user":
+      return "app_token";
+    case "machine_api_key":
+    case "personal_api_key":
+      return "credential";
+    case "agent_run":
+      return "server";
+    default:
+      credential satisfies never;
+      return panic("Unhandled MCP credential");
+  }
 };
 
 /** The live membership a credential acts as, or why it may not act. */
@@ -662,15 +685,43 @@ const admitMcpMember = async ({
   resolveAuthorization,
   checkAccountOperation,
   checkAccountOrganization,
+  request,
 }: AdmitMcpMemberOptions) => {
   const authorization = await resolveAuthorization({
     organizationId,
     userId,
+    // An app's token is covered by single sign-on only through the session
+    // that granted it; a key, which has none, through the owner's identity.
+    ...(session.credential?.type === "oauth_client"
+      ? {
+          appGrant: {
+            sessionId: session.credential.grantSessionId ?? null,
+            grantId: session.credential.grantId ?? null,
+          },
+        }
+      : {}),
   });
   if (!authorization || authorization.userDeleted) {
     return Result.err(
       new McpOrganizationAccessError({
         message: "User is not a member of this organization",
+      }),
+    );
+  }
+  // A machine key and an app's token alike: the key's owner is the member.
+  if (twoFactorRefuses(authorization.twoFactorAccess)) {
+    await recordTwoFactorRefusal({
+      organizationId,
+      userId,
+      surface: "mcp",
+      credential: refusedMcpCredentialOf(session.credential),
+      request,
+      server: null,
+    });
+    return Result.err(
+      new McpOrganizationAccessError({
+        message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+        refusal: "two_factor_setup_required",
       }),
     );
   }
@@ -703,6 +754,32 @@ const admitMcpMember = async ({
     );
   }
   return Result.ok(authorization);
+};
+
+/**
+ * Whether an open stream's credential still acts as an admitted member: the
+ * membership, account and two-factor decision each new request gets
+ * (`admitMcpMember`), without building the request's resources. A refusal is
+ * `false`; a read that fails rejects, so the caller can tell an outage apart.
+ */
+export const admitMcpStreamMember = async (
+  session: AdmittedMcpSession,
+  request: Request,
+): Promise<boolean> => {
+  const { organizationId, userId } = brandActorSessionIdentity({
+    organizationId: session.organizationId,
+    userId: session.userId,
+  });
+  const admitted = await admitMcpMember({
+    session,
+    organizationId,
+    userId,
+    resolveAuthorization: resolveCredentialMemberAdmission,
+    checkAccountOperation: checkDemoAccountOperation,
+    checkAccountOrganization: checkReviewAccountOrganization,
+    request,
+  });
+  return Result.isOk(admitted);
 };
 
 /**
@@ -759,7 +836,9 @@ export const resolveMcpSessionContext = async (
   {
     clientIp = null,
     request,
-    resolveAuthorization = resolveCredentialMemberAuthorization,
+    // Admission, not the fail-closed lookup: the two-factor refusal is
+    // answered below with what to do next.
+    resolveAuthorization = resolveCredentialMemberAdmission,
     checkAccountOperation = checkDemoAccountOperation,
     checkAccountOrganization = checkReviewAccountOrganization,
   }: {
@@ -781,6 +860,7 @@ export const resolveMcpSessionContext = async (
     resolveAuthorization,
     checkAccountOperation,
     checkAccountOrganization,
+    request,
   });
   if (Result.isError(admitted)) {
     throw admitted.error;

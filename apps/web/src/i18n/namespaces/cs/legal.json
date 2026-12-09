@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} je pro klíč vaší organizace momentálně nedostupný.} other {Poskytovatel AI je momentálně nedostupný.}}",
         "retryAfter": "Znovu to můžete zkusit po {time}.",
         "sourceRestricted": "Zdroj nepovoluje AI analýzu. Přečtěte si text rozhodnutí nebo původní zdroj.",
+        "textWithdrawn": "Text rozhodnutí byl stažen, analýza proto není k dispozici.",
         "timedOut": "{source, select, organization {{provider} s klíčem vaší organizace neodpověděl včas.} other {AI model neodpověděl včas.}}"
       },
       "generate": "Sestavit právní věty pomocí AI",
@@ -205,7 +206,8 @@
       "snapshot": "Judikatura z jednorázového snímku",
       "sourcesBehind": "Neaktuální zdroje",
       "unknown": "Čas aktualizace judikatury není znám",
-      "updated": "Judikatura aktualizována {time}"
+      "updated": "Judikatura aktualizována {time}",
+      "updatedSourcesBehind": "Judikatura aktualizována {time} · {count, plural, one {# neaktuální zdroj} few {# neaktuální zdroje} many {# neaktuálního zdroje} other {# neaktuálních zdrojů}}"
     },
     "languages": {
       "count": "{count, plural, one {# jazyk} few {# jazyky} other {# jazyků} many {# jazyka}}",
@@ -278,6 +280,7 @@
       "answering": "{count, plural, one {Odpovídám na # buňku…} few {Odpovídám na # buňky…} many {Odpovídám na # buňky…} other {Odpovídám na # buněk…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Text rozhodnutí se mezitím změnil. Spusťte otázku znovu.",
           "decisionUnavailable": "Rozhodnutí není dostupné",
           "missingAnswer": "Model neodpověděl",
           "modelError": "Chyba modelu",
@@ -424,6 +427,7 @@
       "textPending": "Text rozhodnutí se stále načítá",
       "textReadFailed": "Text rozhodnutí se nepodařilo načíst",
       "textUnavailable": "K tomuto rozhodnutí není k dispozici text",
+      "unnumberedParagraphReference": "Odstavec bez čísla",
       "versionAtDecisionDateInferred": "Znění k datu rozhodnutí (odvozené)",
       "versionBasisInferredCompact": "Datum rozhodnutí · odvozeno",
       "versionBasisInferredExplanation": "Znění je odvozeno z data rozhodnutí. Rozhodnutí neuvádí, které znění se použije."
@@ -872,7 +876,6 @@
       "mostUsed": "Nejpoužívanější",
       "new": "Vytvořit",
       "newLabel": "Vytvořit položku",
-      "noMatches": "V knihovně nic neodpovídá „{query}“",
       "searchPlaceholder": "Hledat v knihovně",
       "usage": "{uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}} od {people, plural, one {# osoby} few {# osob} many {# osoby} other {# osob}} za posledních 90 dní",
       "usageNone": "Za posledních 90 dní nepoužito",
@@ -1424,6 +1427,7 @@
     "documentLanguage": "Jazyk dokumentu ({language})",
     "expand": "Rozbalit odpověď",
     "explain": "Vysvětlit",
+    "explainTurn": "Vysvětli vybranou pasáž.",
     "followUp": "Položit doplňující otázku",
     "followUpRequired": "Napište doplňující otázku, kterou chcete odeslat.",
     "invalidCitations": "{count, plural, one {# citaci se nepodařilo ověřit.} few {# citace se nepodařilo ověřit.} other {# citací se nepodařilo ověřit.} many {# citace se nepodařilo ověřit.}}",
@@ -1449,6 +1453,7 @@
     "citingDecisionShowSnippet": "Zobrazit celý úryvek",
     "citingDecisionsCourtPlaceholder": "Všechny soudy",
     "citingDecisionsFilterPlaceholder": "Filtrovat načtená rozhodnutí",
+    "citingDecisionsNone": "Toto ustanovení zatím necituje žádné rozhodnutí.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Zobrazeno # rozhodnutí} few {Zobrazena # rozhodnutí} many {Zobrazeno # rozhodnutí} other {Zobrazeno # rozhodnutí}} (nejvýše {limit} s nejvíce zmínkami tohoto ustanovení).",
     "citingDecisionsSortCitations": "Zmínky o tomto ustanovení",
     "citingDecisionsSortDate": "Datum rozhodnutí",
@@ -1527,6 +1532,8 @@
     "provisionWordingEarliest": "Nejstarší dostupné znění",
     "publisherWindowInconsistent": "K tomuto dni nelze určit účinné znění: údaje vydavatele si odporují.",
     "resolvedAlias": "Rozpoznáno jako {label}",
+    "restFailed": "Zbytek předpisu se nepodařilo načíst.",
+    "restLoading": "Načítá se zbytek předpisu…",
     "searchLabel": "Hledat v právních předpisech",
     "searchPlaceholder": "Číslo, zkratka nebo název, např. 89/2012 Sb.",
     "showCitedPartOnly": "Zobrazit jen citovanou část",

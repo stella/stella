@@ -7,6 +7,11 @@ import {
   serveCanonicalYjsRoom,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
+import type { ValkeyClientMethod } from "@stll/redis-config/commands";
+import {
+  collabRoomAuthorityLeaseKey,
+  type CoordinationKey,
+} from "@stll/redis-config/keys";
 
 import { logCollabEvent } from "./log";
 
@@ -67,17 +72,21 @@ const systemLeaseClock: LeaseClock = {
 };
 
 /**
- * The one Redis command a lease takes: running a script on its key. Scripts
- * must run in the order they are sent, as on one connection: a room's release
- * then never runs before a lease request it sent earlier.
+ * The one Redis command a lease takes: running a script on its key, built by
+ * the key owner. Scripts must run in the order they are sent, as on one
+ * connection: a room's release then never runs before a lease request it sent
+ * earlier. The method is one `@stll/redis-config/commands` lists as direct,
+ * so the Valkey ACL manifest counts it wherever it is called.
  */
-type LeaseRedis = {
-  eval: (
+type LeaseRedis = Record<
+  Extract<ValkeyClientMethod, "eval">,
+  (
     script: string,
-    numKeys: number,
+    numKeys: 1,
+    key: CoordinationKey,
     ...args: (number | string)[]
-  ) => Promise<unknown>;
-};
+  ) => Promise<unknown>
+>;
 
 /** Who runs a room's authority: this process alone, or a Redis lease's holder. */
 type RoomAuthorityCoordination =
@@ -85,8 +94,6 @@ type RoomAuthorityCoordination =
   | {
       type: "redis";
       redis: LeaseRedis;
-      /** Prefix of the lease keys; the room name keeps them in its slot. */
-      keyPrefix: string;
       /** This instance's identity as a lease holder. */
       holder: string;
     };
@@ -141,9 +148,6 @@ type LeaseTiming = {
   leaseTtlMs: number;
 };
 
-const leaseKey = (roomName: string, keyPrefix: string) =>
-  `${keyPrefix}:authority:${roomName}`;
-
 /** Give the room's lease back; one that cannot be given back expires. */
 const releaseLease = async (
   coordination: RedisCoordination,
@@ -155,7 +159,7 @@ const releaseLease = async (
       await coordination.redis.eval(
         RELEASE_LEASE,
         1,
-        leaseKey(roomName, coordination.keyPrefix),
+        collabRoomAuthorityLeaseKey(roomName),
         coordination.holder,
       ),
     catch: (cause) => cause,
@@ -211,7 +215,7 @@ const keepLease = async ({
   roomName,
   serve,
 }: KeepLeaseOptions) => {
-  const key = leaseKey(roomName, coordination.keyPrefix);
+  const key = collabRoomAuthorityLeaseKey(roomName);
   /** Stop serving: the lease can no longer be shown to be this instance's. */
   const relay = (
     event: "room_authority_lease_expired" | "room_authority_lease_lost",

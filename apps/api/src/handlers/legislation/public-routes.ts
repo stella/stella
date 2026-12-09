@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { documentWindowQuerySchema } from "@stll/legal-ast/document-window";
+
 import {
   readStatuteByEliHandler,
   readStatuteByEliQuerySchema,
@@ -247,8 +249,9 @@ const readStatute = createSafeBoundedPublicHandler(
     mcp: { type: "covered", by: "read_statute" },
     cache: { kind: "none" },
     params: v.object({ documentId: resourceIdSchema("legislationDocument") }),
+    query: v.object({ window: documentWindowQuerySchema }),
   },
-  async function* ({ params: { documentId } }) {
+  async function* ({ params: { documentId }, query }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
@@ -256,6 +259,7 @@ const readStatute = createSafeBoundedPublicHandler(
             documentId,
             legislationPublicReadDb,
             "pages",
+            query.window,
           ),
       ),
     );
@@ -384,7 +388,7 @@ const listStatuteSitemapStatutes = createSafeBoundedPublicHandler(
 export const publicLegislationRoute = routes(
   {
     "/statutes": { GET: listStatutes },
-    "/statutes/search": { GET: searchPublicStatutes },
+    "/statutes/search": { POST: searchPublicStatutes },
     "/statutes/shelf": { GET: readLegislationShelf },
     "/statutes/facets": { GET: readLegislationFacets },
     "/statutes/by-eli": { GET: readStatuteByEli },

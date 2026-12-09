@@ -52,10 +52,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { LIST_ITEM_TYPES } from "@/api/db/schema";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { deleteContactHandler } from "@/api/handlers/contacts/delete";
-import {
-  CONTACT_CURSOR_MAX_LENGTH,
-  listContactsPage,
-} from "@/api/handlers/contacts/list-query";
+import { listContactsPage } from "@/api/handlers/contacts/list-query";
 import { validatePersonDetails } from "@/api/handlers/contacts/person-details";
 import { updateContactHandler } from "@/api/handlers/contacts/update";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
@@ -582,7 +579,6 @@ const listContactsArgsSchema = nullAsAbsent(
       v.pipe(v.picklist(CONTACT_TYPES), v.description("Contact kind")),
     ),
     cursor: cursorInput({
-      maxLength: CONTACT_CURSOR_MAX_LENGTH,
       description: "Opaque cursor from the previous page",
     }),
     limit: v.optional(
@@ -2738,7 +2734,7 @@ const handleLinkMatterContactTool: TypedMcpToolHandler<
   }
   return toolDataResult(
     projectionPayload(LINK_MATTER_CONTACT_LINK_PROJECTION, {
-      workspaceContactId: created.value.id,
+      matterContactId: created.value.id,
     }),
   );
 };

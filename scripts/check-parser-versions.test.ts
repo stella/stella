@@ -12,12 +12,17 @@ import path from "node:path";
 import {
   checkParserVersions,
   comparisonBase,
+  DERIVED_OUTPUT_VERSIONS,
+  derivedOutputOwners,
+  IDENTIFIER_RETYPES_PATH,
   NO_STORED_ROW_EFFECT_REASONS,
   PARSER_REPLAY_DECLARATIONS_PATH,
   type ParserReplayDeclaration,
   readGitTree,
+  readParserVersionCheck,
   valueImportGraph,
 } from "./check-parser-versions";
+import { DERIVED_OUTPUT_STREAM } from "./derived-output-streams";
 import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
@@ -331,6 +336,59 @@ test("registered versions cannot decrease, including unchanged and exempted outp
       "test-a: parser version 1 must not be lower than base 2",
     ]);
   }
+});
+
+test("an accepted unchanged marker names every source it must prove, and a bump none", () => {
+  const base = fixture();
+  const marked = readParserVersionCheck({
+    base,
+    head: fixture({
+      parserSources: {
+        A: "// parser-output-unchanged: refactor only\nexport const parseA = () => String(helper());\n",
+      },
+    }),
+  });
+  expect(marked).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a"],
+    unprovableClaims: [],
+  });
+  // A marker on code that did not change claims nothing.
+  expect(
+    readParserVersionCheck({
+      base,
+      head: fixture({
+        parserSources: {
+          A: "// parser-output-unchanged: refactor only\nexport const parseA = () => helper();\n",
+        },
+      }),
+    }).unchangedClaims,
+  ).toEqual([]);
+
+  // A marker on a shared helper speaks for each source reaching it.
+  const shared = readParserVersionCheck({
+    base,
+    head: fixture({
+      markerSource: "// parser-output-unchanged: helper refactor only\n",
+      helperSource: "export const helper = () => 'changed';\n",
+    }),
+  });
+  expect(shared).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a", "test-b"],
+    unprovableClaims: [],
+  });
+
+  // A bumped source owes no proof; its output may change.
+  expect(
+    readParserVersionCheck({
+      base,
+      head: fixture({
+        versions: { A: 2 },
+        parserSources: { A: "export const parseA = () => 'changed';\n" },
+      }),
+    }).unchangedClaims,
+  ).toEqual([]);
 });
 
 test("an owner-scoped unchanged marker exempts only its registered source", () => {
@@ -842,6 +900,10 @@ test("an owner-level marker exempts a deleted parser dependency", () => {
     "// parser-output-unchanged: [test-a] dependency now resolves to the equivalent published package\n",
   );
   expect(changed(base, head)).toEqual([]);
+  // The waived package files are a claim its fixtures must prove.
+  expect(readParserVersionCheck({ base, head }).unchangedClaims).toEqual([
+    "test-a",
+  ]);
 });
 
 test("a deleted parser dependency without an owner-level marker requires a version bump", () => {
@@ -1464,6 +1526,61 @@ test("a version an imported module stamps on its own records is checked like an 
       "COLLECTION_OUTPUT_VERSION in apps/api/src/handlers/case-law/ingestion/adapters/collections.ts: parser version 9 must exceed base 9",
     ),
   ]);
+
+  // A marker on the record stream is proven through a source carrying it
+  // that kept its version; when its only consumer was bumped, nothing can.
+  const collections = `${ADAPTERS}collections.ts`;
+  const marked = (tree: Map<string, string>) =>
+    new Map(tree).set(
+      collections,
+      `// parser-output-unchanged: refactor only\n${tree.get(collections) ?? ""}`,
+    );
+  const provable = readParserVersionCheck({
+    base,
+    head: marked(withCollections(fixture(), { body: "'changed'" })),
+  });
+  expect(provable).toEqual({
+    errors: [],
+    unchangedClaims: ["test-a"],
+    unprovableClaims: [],
+  });
+  const unprovable = readParserVersionCheck({
+    base,
+    head: marked(
+      withCollections(fixture({ versions: { A: 2 } }), { body: "'changed'" }),
+    ),
+  });
+  expect(unprovable).toEqual({
+    errors: [],
+    unchangedClaims: [],
+    unprovableClaims: [record],
+  });
+
+  // A source reaching only the marked helper does not carry the stream, so
+  // it cannot prove it once the stream's own consumer was bumped.
+  const readsHelper = (tree: Map<string, string>) =>
+    new Map(tree).set(
+      collections,
+      `import { helper } from "../parsers/shared-helper";\nexport const viaHelper = () => helper();\n${tree.get(collections) ?? ""}`,
+    );
+  expect(
+    readParserVersionCheck({
+      base: readsHelper(base),
+      head: readsHelper(
+        withCollections(
+          fixture({
+            versions: { A: 2 },
+            markerSource: "// parser-output-unchanged: helper refactor only\n",
+            helperSource: "export const helper = () => 'changed';\n",
+          }),
+        ),
+      ),
+    }),
+  ).toEqual({
+    errors: [],
+    unchangedClaims: ["test-b"],
+    unprovableClaims: [record],
+  });
   expect(
     changed(
       base,
@@ -2426,4 +2543,313 @@ test("shared rule versions cannot regress or disappear", () => {
   expect(checkParserVersions({ base, head: sharedRuleFixture() })).toContain(
     "Shared text rule registry entry rtf-residue cannot be removed",
   );
+});
+
+const withRetypes = (
+  files: Map<string, string>,
+  sinceParserVersions: readonly number[],
+): Map<string, string> => {
+  files.set(
+    IDENTIFIER_RETYPES_PATH,
+    JSON.stringify(
+      sinceParserVersions.map((sinceParserVersion) => ({
+        adapterKey: "test-a",
+        sinceParserVersion,
+        from: "case-number",
+        to: "authority-reference-number",
+        reason: "fixture",
+      })),
+    ),
+  );
+  return files;
+};
+const RETYPE_NAME = "test-a:case-number->authority-reference-number";
+
+test("a retype added with its source's bump starts at the bumped version", () => {
+  const base = fixture({ versions: { A: 40 } });
+  const head = withRetypes(fixture({ versions: { A: 41 } }), [41]);
+  expect(changed(base, head)).toEqual([]);
+});
+
+test("a retype left behind by a later version bump fails", () => {
+  const base = fixture({ versions: { A: 40 } });
+  const head = withRetypes(fixture({ versions: { A: 41 } }), [40]);
+  expect(changed(base, head)).toEqual([
+    `test-a: identifier retype ${RETYPE_NAME} since parser version 40 must equal parser version 41 and exceed base 40`,
+  ]);
+});
+
+test("a retype added or moved without a bump fails", () => {
+  const base = fixture({ versions: { A: 40 } });
+  expect(
+    changed(base, withRetypes(fixture({ versions: { A: 40 } }), [40])),
+  ).toEqual([
+    `test-a: identifier retype ${RETYPE_NAME} since parser version 40 must equal parser version 40 and exceed base 40`,
+  ]);
+  expect(
+    changed(
+      withRetypes(fixture({ versions: { A: 40 } }), [39]),
+      withRetypes(fixture({ versions: { A: 40 } }), [40]),
+    ),
+  ).toEqual([
+    `test-a: identifier retype ${RETYPE_NAME} since parser version 40 must equal parser version 40 and exceed base 40`,
+  ]);
+});
+
+test("an unchanged retype keeps its version through later bumps", () => {
+  const base = withRetypes(fixture({ versions: { A: 40 } }), [40]);
+  const head = withRetypes(fixture({ versions: { A: 41 } }), [40]);
+  expect(changed(base, head)).toEqual([]);
+});
+
+test("the retype module and the guard read one retype file", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const module = path.join(
+    root,
+    "apps/api/src/lib/case-law/identifier-retypes.ts",
+  );
+  const jsonImports = new Bun.Transpiler({ loader: "ts" })
+    .scanImports(readFileSync(module, "utf-8"))
+    .map(({ path: specifier }) => specifier)
+    .filter((specifier) => specifier.endsWith(".json"))
+    .map((specifier) => path.resolve(path.dirname(module), specifier));
+  expect(jsonImports).toEqual([path.join(root, IDENTIFIER_RETYPES_PATH)]);
+
+  const contents = readFileSync(
+    path.join(root, IDENTIFIER_RETYPES_PATH),
+    "utf-8",
+  );
+  const repository = mkdtempSync(path.join(tmpdir(), "parser-guard-retypes-"));
+  try {
+    const run = (...args: string[]) => {
+      const result = Bun.spawnSync(
+        [
+          "git",
+          "-c",
+          "user.name=guard",
+          "-c",
+          "user.email=guard@example.com",
+          ...args,
+        ],
+        { cwd: repository, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+    };
+    run("init", "-q");
+    mkdirSync(path.dirname(path.join(repository, IDENTIFIER_RETYPES_PATH)), {
+      recursive: true,
+    });
+    writeFileSync(path.join(repository, IDENTIFIER_RETYPES_PATH), contents);
+    run("add", IDENTIFIER_RETYPES_PATH);
+    run("commit", "-q", "-m", "retypes");
+    const tree = readGitTree("HEAD", { repository });
+    expect(tree.type).toBe("ok");
+    if (tree.type === "ok") {
+      // Decoded, not an object identity: the guard compares its entries.
+      expect(tree.files.get(IDENTIFIER_RETYPES_PATH)).toBe(contents);
+    }
+  } finally {
+    rmSync(repository, { force: true, recursive: true });
+  }
+});
+
+const CITATION_PRODUCER = `${INGESTION}pipeline/citations.ts`;
+const CITATION_VERSION_FILE = `${INGESTION}citation-extraction-version.ts`;
+const CITATION_EXTRACTOR = `${INGESTION}citation-extractor.ts`;
+
+/** The parser fixture beside a citation producer that reads an extractor. */
+const derivedFixture = ({
+  version = 1,
+  extractor = "export const extract = () => 'base';\n",
+  producer = true,
+}: {
+  version?: number;
+  extractor?: string;
+  producer?: boolean;
+} = {}): Map<string, string> => {
+  const files = fixture();
+  files.set(
+    CITATION_VERSION_FILE,
+    `export const CASE_LAW_CITATION_EXTRACTION_VERSION = ${version};\n`,
+  );
+  files.set(CITATION_EXTRACTOR, extractor);
+  if (producer) {
+    files.set(
+      CITATION_PRODUCER,
+      'import { extract } from "../citation-extractor";\nexport const planCitations = () => extract();\n',
+    );
+  }
+  return files;
+};
+
+test("a change the citation producer reaches needs its derivation version bumped", () => {
+  const extractor = "export const extract = () => 'changed';\n";
+  const errors = checkParserVersions({
+    base: derivedFixture(),
+    head: derivedFixture({ extractor }),
+  });
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("case-law-citations");
+  expect(errors[0]).toContain(CITATION_EXTRACTOR);
+
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor, version: 2 }),
+    }),
+  ).toEqual([]);
+});
+
+test.each(["case-law-courts", "case-law-reviews"])(
+  "a change to only the contract's %s a producer reads needs its derivation version bumped",
+  (entry) => {
+    const contractFile = `packages/api-contract/src/${entry}.ts`;
+    const withContract = (contract: string, version = 1) => {
+      const files = derivedFixture({ version });
+      files.set(
+        "packages/api-contract/package.json",
+        JSON.stringify({ exports: { [`./${entry}`]: `./src/${entry}.ts` } }),
+      );
+      files.set(contractFile, contract);
+      files.set(
+        CITATION_PRODUCER,
+        `import { VALUES } from "@stll/api-contract/${entry}";\nexport const planCitations = () => VALUES;\n`,
+      );
+      return files;
+    };
+    const base = withContract("export const VALUES = ['base'];\n");
+    const edited = "export const VALUES = ['changed'];\n";
+    const errors = checkParserVersions({ base, head: withContract(edited) });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("case-law-citations");
+    expect(errors[0]).toContain(contractFile);
+    expect(
+      checkParserVersions({ base, head: withContract(edited, 2) }),
+    ).toEqual([]);
+  },
+);
+
+test("a change to only the primary reference the extractor reads needs its derivation version bumped", () => {
+  const reference =
+    "apps/api/src/lib/legal-search/decision-primary-reference.ts";
+  const withReference = (rule: string, version = 1) => {
+    const files = derivedFixture({
+      version,
+      extractor:
+        'import { isDocket } from "../../../lib/legal-search/decision-primary-reference";\nexport const extract = () => isDocket();\n',
+    });
+    files.set(reference, rule);
+    return files;
+  };
+  const base = withReference("export const isDocket = () => true;\n");
+  const edited = "export const isDocket = () => false;\n";
+  const errors = checkParserVersions({ base, head: withReference(edited) });
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("case-law-citations");
+  expect(errors[0]).toContain(reference);
+  expect(checkParserVersions({ base, head: withReference(edited, 2) })).toEqual(
+    [],
+  );
+});
+
+test("an unresolved import only a derived producer reaches fails the check", () => {
+  const head = derivedFixture({
+    extractor:
+      'import { rule } from "./citation-rule-missing";\nexport const extract = () => rule;\n',
+  });
+  const errors = checkParserVersions({ base: derivedFixture(), head });
+  expect(
+    errors.some((error) =>
+      error.includes(
+        `Unresolved repository import ./citation-rule-missing in ${CITATION_EXTRACTOR}`,
+      ),
+    ),
+  ).toBe(true);
+});
+
+test("only a marker naming the derived output waives its bump", () => {
+  const marked = (owner: string) =>
+    `// parser-output-unchanged: ${owner}the extractor is only reorganized\nexport const extract = () => 'reorganized';\n`;
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor: marked("[case-law-citations] ") }),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor: marked("[test-a] ") }),
+    }),
+  ).toHaveLength(1);
+  // An unnamed marker answers for the parsers sharing the file, not for the
+  // derived output.
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ extractor: marked("") }),
+    }),
+  ).toHaveLength(1);
+});
+
+test("a derived marker is a claim its own fixture stream proves", () => {
+  const check = readParserVersionCheck({
+    base: derivedFixture(),
+    head: derivedFixture({
+      extractor:
+        "// parser-output-unchanged: [case-law-citations] the extractor is only reorganized\nexport const extract = () => 'reorganized';\n",
+    }),
+  });
+  // No source carries a derived output: the claim names the stream itself,
+  // the key `parser-output-derived-proof.test.ts` proves a claim over.
+  expect(check).toEqual({
+    errors: [],
+    unchangedClaims: [DERIVED_OUTPUT_STREAM.CITATIONS],
+    unprovableClaims: [],
+  });
+});
+
+test("a declared derivation version without its producer fails closed", () => {
+  expect(
+    checkParserVersions({
+      base: derivedFixture(),
+      head: derivedFixture({ producer: false }),
+    }).some((error) => error.includes("Derived output case-law-citations")),
+  ).toBe(true);
+});
+
+test("the repository's own check refuses a head that lost a declared derived output", () => {
+  const errors = checkParserVersions({
+    base: derivedFixture(),
+    head: fixture(),
+    requireDerivedOutputs: true,
+  });
+  // Both declarations: the fixture holds neither producer.
+  expect(
+    DERIVED_OUTPUT_VERSIONS.every(({ key }) =>
+      errors.some((error) =>
+        error.startsWith(`Derived output ${key} lost its producer`),
+      ),
+    ),
+  ).toBe(true);
+});
+
+test("the citation version answers for the extractor its producer reaches", () => {
+  const { owners, errors } = derivedOutputOwners(derivedFixture());
+  expect(errors).toEqual([]);
+  expect(
+    owners.get("case-law-citations")?.parsers.has(CITATION_EXTRACTOR),
+  ).toBe(true);
+});
+
+test("a base from before a derivation version declares nothing to compare", () => {
+  const head = derivedFixture({
+    extractor: "export const extract = () => 'changed';\n",
+  });
+  const base = derivedFixture();
+  base.delete(CITATION_VERSION_FILE);
+  expect(derivedOutputOwners(base).owners.has("case-law-citations")).toBe(
+    false,
+  );
+  expect(checkParserVersions({ base, head })).toEqual([]);
 });

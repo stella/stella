@@ -101,7 +101,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 2
-        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 

@@ -12,6 +12,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   AI_FAILURE_CODES,
   DOCUMENT_TOO_LARGE_ERROR_CODE,
+  HARNESS_FAILURE_KINDS,
   isAIFailureCode,
 } from "@stll/api-contract";
 import type { AIErrorKind, AIFailureCode } from "@stll/api-contract";
@@ -87,17 +88,17 @@ const INCOMPLETE_STREAM_CODES: ReadonlySet<string> = new Set([
 /**
  * The run error codes a chat turn ends with when its own runtime, not a
  * provider, names why it stopped, by the kind each names: the computer a local
- * turn ran on (`local-run-chunks.ts`), or the turn's delivery log
- * (`ChatDeliveryError`). A model at capacity is the provider's outage,
- * reported under its own code by the harness (`@stll/agent-engine` stream
- * chunks).
+ * turn ran on (`local-run-chunks.ts`), the harness on it (every kind
+ * `@stll/agent-engine` stream chunks map a harness failure to), or the turn's
+ * delivery log (`ChatDeliveryError`).
  */
 const RUNTIME_KIND_BY_CODE: ReadonlyMap<string, AIErrorKind> = new Map([
-  [AI_FAILURE_CODES.local_runner_needs_login, "local_runner_needs_login"],
-  [AI_FAILURE_CODES.local_runner_limit_reached, "local_runner_limit_reached"],
+  ...HARNESS_FAILURE_KINDS.map((kind): [string, AIErrorKind] => [
+    AI_FAILURE_CODES[kind],
+    kind,
+  ]),
   [AI_FAILURE_CODES.local_runner_unavailable, "local_runner_unavailable"],
   [AI_FAILURE_CODES.local_runner_lost, "local_runner_lost"],
-  [AI_FAILURE_CODES.local_runner_failed, "local_runner_failed"],
   [AI_FAILURE_CODES.local_runner_turn_too_large, "local_runner_turn_too_large"],
   [AI_FAILURE_CODES.turn_too_large, "turn_too_large"],
   [AI_FAILURE_CODES.local_runner_not_reached, "local_runner_not_reached"],
@@ -121,14 +122,9 @@ const RUNTIME_KIND_BY_CODE: ReadonlyMap<string, AIErrorKind> = new Map([
     "local_runner_reasoning_effort_unavailable",
   ],
   [
-    AI_FAILURE_CODES.local_runner_approvals_unavailable,
-    "local_runner_approvals_unavailable",
-  ],
-  [
     AI_FAILURE_CODES.local_runner_folder_not_approved,
     "local_runner_folder_not_approved",
   ],
-  [AI_FAILURE_CODES.provider_unavailable, "provider_unavailable"],
 ]);
 
 /**
@@ -668,6 +664,9 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   local_runner_reasoning_effort_unavailable: false,
   local_runner_approvals_unavailable: false,
   local_runner_folder_not_approved: false,
+  local_runner_tools_unavailable: false,
+  local_runner_actions_unchecked: false,
+  local_runner_network_policy_unavailable: false,
   unknown: true,
 } as const satisfies Record<AIErrorKind, boolean>;
 
@@ -866,6 +865,9 @@ const aiKindHandlerError = (
     case "local_runner_reasoning_effort_unavailable":
     case "local_runner_approvals_unavailable":
     case "local_runner_folder_not_approved":
+    case "local_runner_tools_unavailable":
+    case "local_runner_actions_unchecked":
+    case "local_runner_network_policy_unavailable":
     case "unknown":
       return new HandlerError({ ...fallback, code, cause: error });
     default: {

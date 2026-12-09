@@ -3,9 +3,10 @@ import * as v from "valibot";
 
 import {
   DESKTOP_RUNNER_CLOSE,
-  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_FRAME_REJECTION,
+  DESKTOP_RUNNER_NETWORK_POLICIES,
+  DESKTOP_RUNNER_NETWORK_REQUIREMENTS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerClose,
@@ -44,6 +45,7 @@ import {
   readPendingCommands,
   recordBackgroundTasks,
   recordHarnessStatus,
+  recordLateSessionLoss,
   recordLinkedFolders,
   recordRunAccepted,
   recordRunRejected,
@@ -230,6 +232,35 @@ const completionStartPayloadSchema = v.looseObject({
 const isCompletionStart = (command: PendingCommand) =>
   command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
   v.is(completionStartPayloadSchema, command.payload);
+
+/** A stored chat `run.start`'s network. */
+const chatStartNetworkPayloadSchema = v.looseObject({
+  policy: v.looseObject({
+    network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
+  }),
+});
+
+/**
+ * The oldest protocol a stored command may be sent on: a chat start's
+ * network's (`DESKTOP_RUNNER_NETWORK_REQUIREMENTS`). A start whose network
+ * does not read is never sent.
+ */
+const protocolNeeded = (command: PendingCommand) => {
+  if (
+    command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
+    isCompletionStart(command)
+  ) {
+    return 0;
+  }
+  const parsed = v.safeParse(chatStartNetworkPayloadSchema, command.payload);
+  if (!parsed.success) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return (
+    DESKTOP_RUNNER_NETWORK_REQUIREMENTS[parsed.output.policy.network]
+      ?.protocol ?? 0
+  );
+};
 
 /** A stored completion's files, each with the key its link is signed for. */
 const completionAttachmentsSchema = v.looseObject({
@@ -570,11 +601,10 @@ const deliverPage = async (
     const resend =
       command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
       !held.has(command.runId);
-    // A desktop that came back on a protocol before completion runs is never
-    // sent one; the run ends once it is not accepted in time.
-    const known =
-      !isCompletionStart(command) ||
-      protocol >= DESKTOP_RUNNER_COMPLETION_PROTOCOL;
+    // A desktop that came back on a protocol older than the run's network is
+    // never sent the run, which it could not read or would run without the
+    // limit; the run ends once it is not accepted in time.
+    const known = protocol >= protocolNeeded(command);
     composed.push({
       command,
       message: resend && known ? await outgoing(state, command) : null,
@@ -892,6 +922,35 @@ const storeBackgroundTasks = async (
   }
 };
 
+/** A finished run's session lost after its finish, as its desktop reports it. */
+const storeLateSessionLoss = async (
+  state: SessionState,
+  message: Extract<DesktopRunnerDesktopMessage, { type: "run.session_lost" }>,
+) => {
+  const recorded = await recordLateSessionLoss(state.context.db, {
+    binding: state.binding,
+    sessionId: state.sessionId,
+    runId: message.runId,
+    reason: message.reason,
+  });
+  switch (recorded) {
+    case "applied":
+      return;
+    case "not_current":
+      close(state, DESKTOP_RUNNER_CLOSE.superseded);
+      return;
+    // A run that names no session to lose, or one whose finish has not
+    // arrived yet: the desktop sends the report again after its next
+    // `welcome`.
+    case "unknown_run":
+    case "not_finished":
+      return;
+    default:
+      recorded satisfies never;
+      panic("Unhandled late session loss outcome");
+  }
+};
+
 const handleMessage = async (
   state: SessionState,
   message: DesktopRunnerDesktopMessage,
@@ -974,6 +1033,9 @@ const handleMessage = async (
       return;
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runBackground:
       await storeBackgroundTasks(state, message);
+      return;
+    case DESKTOP_RUNNER_DESKTOP_MESSAGE.runSessionLost:
+      await storeLateSessionLoss(state, message);
       return;
     default: {
       message satisfies never;

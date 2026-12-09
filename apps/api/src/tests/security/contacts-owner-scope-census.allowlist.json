@@ -128,6 +128,7 @@
   "apps/api/src/handlers/contacts/list-query.ts::names-contacts-table": {
     "reason": "Request handler: its contacts statements run in the request's organization-scoped application transaction (`safeDb`), whose row policies admit the request's organization only.",
     "sites": {
+      "listContactsPage.result": 1,
       "selectContactListRows": 1
     }
   },

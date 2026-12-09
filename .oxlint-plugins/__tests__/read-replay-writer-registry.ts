@@ -10,6 +10,13 @@ import {
 } from "../utils.ts";
 import type { AstNode } from "../utils.ts";
 
+/** The unguarded writes one registry entry accounts for. */
+export type ReplayWriterDebt = {
+  file: string;
+  kind: ReplayWriterOwner["kind"];
+  sites: number;
+};
+
 const fieldsOf = (value: unknown) => {
   const object = unwrapExpression(value);
   if (
@@ -40,10 +47,23 @@ const fieldsOf = (value: unknown) => {
   return fields;
 };
 
-/** Read the merge-base data without evaluating code from another revision. */
-export const readReplayWriterRegistry = (
-  source: string,
-): ReplayWriterOwner[] => {
+/** An entry's site count: one unless it states more. */
+const sitesOf = (value: AstNode | undefined) => {
+  if (value === undefined) {
+    return 1;
+  }
+  const sites = value.type === "Literal" ? value.value : undefined;
+  return typeof sites === "number" && Number.isSafeInteger(sites) && sites > 1
+    ? sites
+    : panic("Replay owner sites must be an integer above one when stated");
+};
+
+/**
+ * Read the debt a registry revision declares, without evaluating code from
+ * that revision. Only what the ratchet compares is read: the file, the
+ * classification and the site count, whatever the entry is keyed by.
+ */
+export const readReplayWriterDebt = (source: string): ReplayWriterDebt[] => {
   const parsed = parseSync("registry.ts", source, { range: true });
   if (parsed.errors.length > 0) {
     return panic("Cannot parse replay registry");
@@ -66,65 +86,49 @@ export const readReplayWriterRegistry = (
   return array.elements.map((element) => {
     const fields = fieldsOf(element);
     const file = staticStringValue(fields.file);
-    const location = fields.line;
-    const line = location?.type === "Literal" ? location.value : undefined;
     const kind = staticStringValue(fields.kind);
-    if (
-      file === null ||
-      typeof line !== "number" ||
-      !Number.isSafeInteger(line) ||
-      line < 1
-    ) {
-      return panic("Replay owner requires a file and line");
+    if (file === null) {
+      return panic("Replay owner requires a file");
     }
-    if (kind === null) {
+    if (kind !== "pending" && kind !== "transition") {
       return panic("Unknown replay owner classification");
     }
-    switch (kind) {
-      case "pending":
-        return { file, line, kind } satisfies ReplayWriterOwner;
-      case "transition": {
-        const proof = fieldsOf(fields.invariant);
-        const testFile = staticStringValue(proof.file);
-        const test = staticStringValue(proof.test);
-        if (testFile === null || test === null || test.trim().length === 0) {
-          return panic("Replay transition requires an executable invariant");
-        }
-        return {
-          file,
-          line,
-          kind,
-          invariant: { file: testFile, test },
-        } satisfies ReplayWriterOwner;
-      }
-      default:
-        return panic("Unknown replay owner classification");
-    }
+    return { file, kind, sites: sitesOf(fields.sites) };
   });
 };
 
+/** The debt the current registry declares, in the reader's shape. */
+export const replayWriterDebt = (
+  owners: readonly ReplayWriterOwner[],
+): ReplayWriterDebt[] =>
+  owners.map(({ file, kind, sites }) => ({ file, kind, sites: sites ?? 1 }));
+
 /**
- * Pending owners a file gained. Debt is counted per file, not per line: an
- * edit above a pending owner moves its line without adding debt, while a new
- * pending owner raises its file's count wherever it lands.
+ * Pending sites a file gained. Debt is counted per file: moving a pending
+ * write to another function in its file adds none, while a new pending write
+ * raises its file's count wherever it lands. A file Git reports moved
+ * (`renames`, old path to new) keeps its prior count under its new path.
  */
-export const addedPendingOwners = (
-  current: readonly ReplayWriterOwner[],
-  previous: readonly ReplayWriterOwner[],
+export const addedPendingSites = (
+  current: readonly ReplayWriterDebt[],
+  previous: readonly ReplayWriterDebt[],
+  renames: ReadonlyMap<string, string> = new Map(),
 ) => {
-  const priorCount = new Map<string, number>();
-  for (const owner of previous) {
-    if (owner.kind === "pending") {
-      priorCount.set(owner.file, (priorCount.get(owner.file) ?? 0) + 1);
+  const pendingByFile = (
+    debts: readonly ReplayWriterDebt[],
+    rename: (file: string) => string,
+  ) => {
+    const totals = new Map<string, number>();
+    for (const { file, kind, sites } of debts) {
+      if (kind === "pending") {
+        const key = rename(file);
+        totals.set(key, (totals.get(key) ?? 0) + sites);
+      }
     }
-  }
-  const seen = new Map<string, number>();
-  return current.filter((owner) => {
-    if (owner.kind !== "pending") {
-      return false;
-    }
-    const count = (seen.get(owner.file) ?? 0) + 1;
-    seen.set(owner.file, count);
-    return count > (priorCount.get(owner.file) ?? 0);
-  });
+    return totals;
+  };
+  const prior = pendingByFile(previous, (file) => renames.get(file) ?? file);
+  return [...pendingByFile(current, (file) => file)]
+    .map(([file, sites]) => ({ file, added: sites - (prior.get(file) ?? 0) }))
+    .filter(({ added }) => added > 0);
 };

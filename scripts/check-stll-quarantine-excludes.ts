@@ -490,6 +490,7 @@ export const checkQuarantineExcludes = ({
   const errors = [
     ...temporary.errors,
     ...readDuplicateExcludeErrors(bunfig),
+    ...readReasonPlacementErrors(bunfig),
     ...readExcludeAnnotationErrors(bunfig, now),
     ...readReleaseAgeExceptions(releaseAgeExceptionSources).errors,
   ];
@@ -561,9 +562,105 @@ export type PruneResult = {
   pruned: string[];
 };
 
+type ExcludeLine =
+  | { kind: "comment" }
+  | { expiresAt?: string; kind: "entry"; name?: string }
+  | { kind: "other" };
+
+const classifyExcludeLine = (line: string): ExcludeLine => {
+  const trimmed = line.trimStart();
+  if (trimmed.startsWith("#")) {
+    return { kind: "comment" };
+  }
+  if (!trimmed.startsWith('"') && !trimmed.startsWith("'")) {
+    return { kind: "other" };
+  }
+  if (!line.includes(EXPIRY_MARKER)) {
+    return { kind: "entry" };
+  }
+  const parsed = parseTemporaryExcludeLine(line);
+  // A malformed annotation is the guard's to report, not this to read.
+  return parsed.kind === "entry"
+    ? { expiresAt: parsed.expiresAt, kind: "entry", name: parsed.name }
+    : { kind: "entry" };
+};
+
 /**
- * Drops the entries whose expiry has passed. Only the entry line goes: the
- * comments above the block explain why the remaining entries are there.
+ * A comment run and the entries straight after it. The run is the entries'
+ * reason when it follows another entry; a run that follows the declaration or
+ * a blank line introduces the block instead.
+ */
+type CommentGroup = {
+  commentEnd: number;
+  commentStart: number;
+  entryEnd: number;
+  isReason: boolean;
+};
+
+const readCommentGroups = (lines: readonly ExcludeLine[]): CommentGroup[] => {
+  const groups: CommentGroup[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    if (lines[index]?.kind !== "comment") {
+      index++;
+      continue;
+    }
+    const commentStart = index;
+    while (lines[index]?.kind === "comment") {
+      index++;
+    }
+    let entryEnd = index;
+    while (lines[entryEnd]?.kind === "entry") {
+      entryEnd++;
+    }
+    groups.push({
+      commentEnd: index,
+      commentStart,
+      entryEnd,
+      isReason: lines[commentStart - 1]?.kind === "entry",
+    });
+  }
+  return groups;
+};
+
+const readExcludeLines = (bunfig: string) => {
+  const range = findExcludeBlockRange(bunfig);
+  if (range === undefined) {
+    return undefined;
+  }
+  const text = bunfig.slice(range.start, range.end).split("\n");
+  return { lines: text.map(classifyExcludeLine), range, text };
+};
+
+/**
+ * The prune can only tell a temporary entry's reason from the block's own
+ * comments when the reason follows another entry, so a temporary entry is
+ * never listed straight under the block's introduction.
+ */
+const readReasonPlacementErrors = (bunfig: string): string[] => {
+  const block = readExcludeLines(bunfig);
+  if (block === undefined) {
+    return [];
+  }
+  return readCommentGroups(block.lines)
+    .filter((group) => !group.isReason)
+    .flatMap((group) =>
+      block.lines
+        .slice(group.commentEnd, group.entryEnd)
+        .flatMap((line) =>
+          line.kind === "entry" && line.name !== undefined ? [line.name] : [],
+        ),
+    )
+    .map(
+      (name) =>
+        `${BUNFIG} minimumReleaseAgeExcludes lists temporary exclude "${name}" straight under the block's introductory comments, where the prune cannot tell its reason apart. Move it and its reason comment below another entry, for example to the end of the list.`,
+    );
+};
+
+/**
+ * Drops the entries whose expiry has passed, with the reason comment that
+ * belongs to them. A reason shared with an entry that remains stays, and a
+ * reason no entry follows any more goes.
  */
 export const pruneExpiredExcludes = ({
   bunfig,
@@ -572,41 +669,48 @@ export const pruneExpiredExcludes = ({
   bunfig: string;
   now?: Date;
 }): PruneResult => {
-  const range = findExcludeBlockRange(bunfig);
-  if (range === undefined) {
+  const block = readExcludeLines(bunfig);
+  if (block === undefined) {
     return { bunfig, pruned: [] };
   }
+  const drop = new Set<number>();
   const pruned: string[] = [];
 
   // Each line is judged by its own annotation. Matching by name instead would
   // delete every entry sharing that name, including one whose expiry was
   // renewed and has not passed.
-  const block = bunfig
-    .slice(range.start, range.end)
-    .split("\n")
-    .filter((line) => {
-      if (!line.includes(EXPIRY_MARKER)) {
-        return true;
-      }
-      const parsed = parseTemporaryExcludeLine(line);
-      // A malformed annotation is the guard's to report, not this to delete.
-      if (parsed.kind !== "entry") {
-        return true;
-      }
-      if (now.getTime() < Date.parse(parsed.expiresAt)) {
-        return true;
-      }
-      pruned.push(parsed.name);
-      return false;
-    })
-    .join("\n");
+  for (const [index, line] of block.lines.entries()) {
+    if (
+      line.kind === "entry" &&
+      line.name !== undefined &&
+      line.expiresAt !== undefined &&
+      now.getTime() >= Date.parse(line.expiresAt)
+    ) {
+      drop.add(index);
+      pruned.push(line.name);
+    }
+  }
 
-  if (pruned.length === 0) {
+  for (const group of readCommentGroups(block.lines)) {
+    let outlived = group.isReason;
+    for (let entry = group.commentEnd; entry < group.entryEnd; entry++) {
+      outlived &&= drop.has(entry);
+    }
+    if (outlived) {
+      for (let line = group.commentStart; line < group.commentEnd; line++) {
+        drop.add(line);
+      }
+    }
+  }
+
+  if (drop.size === 0) {
     return { bunfig, pruned: [] };
   }
 
+  const text = block.text.filter((_, line) => !drop.has(line)).join("\n");
   return {
-    bunfig: bunfig.slice(0, range.start) + block + bunfig.slice(range.end),
+    bunfig:
+      bunfig.slice(0, block.range.start) + text + bunfig.slice(block.range.end),
     pruned,
   };
 };
@@ -626,17 +730,17 @@ export const pruneBunfigFiles = ({
       continue;
     }
     const bunfigPath = path.join(root, file);
-    const result = pruneExpiredExcludes({
-      bunfig: readFileSync(bunfigPath, "utf-8"),
-      now,
-    });
-    if (result.pruned.length === 0) {
+    const bunfig = readFileSync(bunfigPath, "utf-8");
+    const result = pruneExpiredExcludes({ bunfig, now });
+    if (result.bunfig === bunfig) {
       continue;
     }
     writeFileSync(bunfigPath, result.bunfig);
     changed.push(file);
     console.log(
-      `${file}: removed ${result.pruned.length} expired quarantine exclude(s): ${result.pruned.join(", ")}.`,
+      result.pruned.length === 0
+        ? `${file}: removed reason comments that no entry follows.`
+        : `${file}: removed ${result.pruned.length} expired quarantine exclude(s) and their reasons: ${result.pruned.join(", ")}.`,
     );
   }
   return changed;

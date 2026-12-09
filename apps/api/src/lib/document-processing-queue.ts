@@ -31,6 +31,7 @@ import {
   sanitizeErrorForOutput,
 } from "@stll/errors";
 import type { ExceptionScope } from "@stll/errors";
+import { unboundedCoordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { rootDb } from "@/api/db/root";
@@ -157,7 +158,6 @@ import {
   createRedisClient,
   isTransientRedisConnectionError,
 } from "@/api/lib/redis-client";
-import { unboundedCoordinationKey } from "@/api/lib/redis-keys";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import {
   readTenantS3ArrayBuffer,
@@ -221,8 +221,9 @@ const REPAIR_SETTLE_DELAY_MS = 5 * 60 * 1000;
  */
 export const REPAIR_PASS_REST_MS = 6 * 60 * 60 * 1000;
 // Single compare-and-set slot for the repair sweep's resume position, so the
-// sweep is its own colocation unit. Declared unbounded in redis-keys.ts: the
-// CAS script below deliberately writes it without an expiry.
+// sweep is its own colocation unit. Declared unbounded in
+// @stll/redis-config/keys: the CAS script below deliberately writes it without
+// an expiry.
 const REPAIR_SCAN_CURSOR_KEY = unboundedCoordinationKey({
   scope: "ocr-repair-cursor",
   slot: "repair-scan",
@@ -1846,8 +1847,14 @@ const reconciliationRedis = createLazyRedisClient(() =>
 );
 
 export const readRepairScanCursor = async (
-  readCursor: () => Promise<string | null> = async () =>
-    await (await reconciliationRedis.ready()).get(REPAIR_SCAN_CURSOR_KEY),
+  readCursor: () => Promise<string | null> = async () => {
+    const reply: unknown = await (
+      await reconciliationRedis.ready()
+    ).send("GET", [REPAIR_SCAN_CURSOR_KEY]);
+    return reply === null || typeof reply === "string"
+      ? reply
+      : panic("The repair scan cursor is not a string");
+  },
   timeoutMs = REPAIR_SCAN_CURSOR_COMMAND_TIMEOUT_MS,
 ): Promise<SafeId<"field"> | null> => {
   const cursor = await withTimeout(readCursor, {
@@ -1866,7 +1873,7 @@ export const writeRepairScanCursor = async ({
 }: {
   expectedCursor: SafeId<"field"> | null;
   nextCursor: SafeId<"field"> | null;
-  sendCommand?: (command: string, args: string[]) => Promise<unknown>;
+  sendCommand?: (command: "EVAL", args: string[]) => Promise<unknown>;
   timeoutMs?: number;
 }): Promise<boolean> =>
   Number(

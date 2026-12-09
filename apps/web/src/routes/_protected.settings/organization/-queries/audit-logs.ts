@@ -1,6 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import type { AuditPerformerFilter } from "@stll/api-contract/audit-log";
+import type {
+  AuditAction,
+  AuditPerformerFilter,
+  AuditResourceType,
+} from "@stll/api-contract/audit-log";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -8,8 +12,8 @@ import type { SafeId } from "@/lib/safe-id";
 
 export type AuditLogsPageKey = {
   workspaceId?: SafeId<"workspace"> | undefined;
-  action?: string | undefined;
-  resourceType?: string | undefined;
+  action?: AuditAction | undefined;
+  resourceType?: AuditResourceType | undefined;
   resourceId?: string | undefined;
   userId?: string | undefined;
   performer?: AuditPerformerFilter | undefined;

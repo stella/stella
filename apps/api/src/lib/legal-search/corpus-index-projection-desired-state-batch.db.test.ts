@@ -205,7 +205,7 @@ const SUBJECTS: CorpusIndexProjectionSubject[] = [
 
 type SubjectOutcome =
   | { type: "reconciled"; changed: boolean }
-  | { type: "held" | "missing" | "at_risk" };
+  | { type: "held" | "missing" | "at_risk" | "invalid" };
 
 const outcomeType = (
   outcome: CorpusProjectionBatchRepairOutcome,

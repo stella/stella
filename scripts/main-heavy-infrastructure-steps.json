@@ -190,7 +190,8 @@
       "Visual sandbox document tests",
       "Web API types determinism guard",
       "Workspace package export map guard",
-      "npm release jobs match the package dependency graph"
+      "npm release jobs match the package dependency graph",
+      "parser-output-proof: Prove unchanged parser output"
     ],
     "steps": [
       "Checkout",
@@ -312,6 +313,7 @@
     "declaredStepNames": [
       "Aggregate API test durations",
       "Aggregate Postgres test durations",
+      "Check API test file durations against the process budget",
       "Checkout",
       "Download API test timings",
       "Download Postgres test timings",
@@ -618,6 +620,7 @@
       "Prod-deps web boot smoke",
       "Setup Bun",
       "Startup bundle gates",
+      "Supported browser API check",
       "Upload failed Bun install logs",
       "Upload production E2E web build"
     ],

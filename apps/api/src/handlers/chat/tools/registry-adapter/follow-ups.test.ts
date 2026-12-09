@@ -137,7 +137,7 @@ describe("follow-up (b): read_document propertyId path", () => {
     expect(Result.isError(result)).toBe(false);
     const payload = result.unwrap();
     expect(payload).toMatchObject({
-      entityId: entityRef,
+      documentId: entityRef,
       fields: [{ propertyId: "prop_1", id: FIELD_UUID }],
     });
     // The property UUID is gone; only the passthrough field-row id (a non-tenant

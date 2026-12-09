@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import nodePath from "node:path";
 
@@ -7,6 +7,7 @@ import {
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
@@ -364,10 +365,25 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
     },
   ]);
 
+  // Each reopen is recorded through the audit owner on the migrate
+  // connection: the two decisions with a resolved incoming citation.
+  const reopenRuns = async () =>
+    (
+      await db
+        .select({ counts: systemAuditRuns.counts })
+        .from(systemAuditRuns)
+        .where(eq(systemAuditRuns.actor, "system:case-law-citation-reopen"))
+    ).map(({ counts }) => counts);
+  expect(await reopenRuns()).toEqual([
+    { reopenedCitations: 1 },
+    { reopenedCitations: 1 },
+  ]);
+
   // Fixed point: another run finds nothing and validates a validated CHECK.
   expect(await repairOn(connection)).toEqual({ type: "complete" });
   expect(await snapshot(db)).toEqual(repaired);
   expect((await constraintState(db))?.isValidated).toBe(true);
+  expect(await reopenRuns()).toHaveLength(2);
 
   // The migration is re-runnable as a pair, and the repair validates again.
   await applyMigration(db);

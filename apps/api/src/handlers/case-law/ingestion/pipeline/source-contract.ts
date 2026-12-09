@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 
 import {
   ADAPTER_MANIFESTS,
+  DECISION_LANGUAGE_IDENTITY,
+  type DecisionLanguageIdentity,
   IMPORT_SOURCE_MANIFESTS,
   STATED_ECLI_IDENTITY,
   type StatedEcliIdentity,
@@ -37,6 +39,8 @@ export type SourceContract = {
   metadataUrlSchema: unknown;
   sourceFingerprintVersion: number;
   statedEcliIdentity: StatedEcliIdentity;
+  /** What makes two of the source's rows language versions of one decision. */
+  languageIdentity: DecisionLanguageIdentity;
   retention: SourceRetention;
   /** Whether this source's records may enrich a decision another source holds. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
@@ -60,6 +64,22 @@ const statedEcliIdentityForAdapter = (
   return STATED_ECLI_IDENTITY.NONE;
 };
 
+/** The language identity the source declares in its manifest. */
+export const languageIdentityForAdapter = (
+  adapterKey: string,
+): DecisionLanguageIdentity => {
+  const membership = sourceRegistryMembership(adapterKey);
+  if (membership.type === "registered") {
+    return ADAPTER_MANIFESTS[membership.adapterKey].languageIdentity;
+  }
+  if (isImportSourceKey(adapterKey)) {
+    return IMPORT_SOURCE_MANIFESTS[adapterKey].languageIdentity;
+  }
+  // A seeded source no adapter was written for groups its rows by ECLI or
+  // docket, as the seeded Czech and Slovak fixtures are written.
+  return DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET;
+};
+
 /** Callers carry the adapter identity; metadata values never select their own contract. */
 export const sourceContractForAdapter = (
   adapterKey: string,
@@ -78,6 +98,7 @@ export const sourceContractForAdapter = (
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapterKey),
     sourceFingerprintVersion,
     statedEcliIdentity: statedEcliIdentityForAdapter(adapterKey),
+    languageIdentity: languageIdentityForAdapter(adapterKey),
     retention: sourceRetentionForAdapter(adapterKey),
     heldDecisionAttachment: heldDecisionAttachmentForAdapter(adapterKey),
   };

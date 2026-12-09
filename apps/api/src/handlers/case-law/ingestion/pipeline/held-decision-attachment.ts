@@ -37,6 +37,7 @@ import {
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   type ProcessResult,
@@ -58,7 +59,10 @@ import {
 } from "@/api/lib/case-law/held-decision-candidate-query";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  shareCaseLawSourcePolicy,
+} from "@/api/lib/db/aggregate-lock";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -192,6 +196,15 @@ export type AttachToHeldDecisionOptions = {
 const COMPLETE: ProcessResult = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: false,
+  kept: PROCESS_DECISION_KEPT.NOTHING,
+  searchVectorFailed: false,
+};
+
+/** Complete without a write: the record's proceeding was struck off. */
+const TAKEN_DOWN: ProcessResult = {
+  status: PROCESS_DECISION_STATUS.COMPLETE,
+  inserted: false,
+  kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
   searchVectorFailed: false,
 };
 
@@ -242,6 +255,7 @@ export const matchHostDecisionsTx = async (
   const docketKeys = docketFamilyKeysToRead(
     observed.caseNumber,
     observed.country,
+    "same_case",
   );
   const queryOptions = {
     country: observed.country,
@@ -523,19 +537,26 @@ type AttachmentPlan =
 /**
  * A source whose rows may not be served declares nothing on its host: the
  * host's identifiers resolve and index publicly under the host. A missing
- * source row declares nothing either.
+ * source row declares nothing either. A write reads it under a share lock on
+ * the source row, so a policy change waits for the write to commit and the
+ * redistribution mirror, which walks after the change, sees what it
+ * declared; a write after the change reads the new policy.
  */
 const sourceDeclaresIdentifiersTx = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
+  read: "plan" | "write",
 ): Promise<boolean> => {
-  const source = (
-    await tx
-      .select({ descriptor: caseLawSources.descriptor })
-      .from(caseLawSources)
-      .where(eq(caseLawSources.id, sourceId))
-      .limit(1)
-  ).at(0);
+  const source =
+    read === "write"
+      ? await shareCaseLawSourcePolicy({ tx, sourceId })
+      : (
+          await tx
+            .select({ descriptor: caseLawSources.descriptor })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId))
+            .limit(1)
+        ).at(0);
   return source !== undefined && isRedistributable(source.descriptor);
 };
 
@@ -901,7 +922,11 @@ const planAttachmentTx = async (
         host: match.host,
         basis: match.basis,
         stored,
-        declaresIdentifiers: await sourceDeclaresIdentifiersTx(tx, sourceId),
+        declaresIdentifiers: await sourceDeclaresIdentifiersTx(
+          tx,
+          sourceId,
+          "plan",
+        ),
       };
     }
     default:
@@ -1025,7 +1050,7 @@ const writeAttachmentTx = async (
   }
   // Read again under the write, which decides what is stored: callers pass
   // every identifier the record declares.
-  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId))
+  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, "write"))
     ? declared
     : [];
   const previous = current === undefined ? [] : current.declaredIdentifiers;
@@ -1493,7 +1518,7 @@ export const attachToHeldDecision = async (
     writeDb,
     async (tx): Promise<AttachmentPlan> =>
       (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
-        ? { type: "settled", step: settled(null) }
+        ? { type: "settled", step: settled(null, TAKEN_DOWN) }
         : await planAttachmentTx(tx, planOptions),
   );
   if (plan.type === "refused") {
@@ -1561,7 +1586,7 @@ export const attachToHeldDecision = async (
   if (Result.isError(raw)) {
     signal?.throwIfAborted();
     if (isIsirProceedingWithdrawal(raw.error)) {
-      return Result.ok(settled(null));
+      return Result.ok(settled(null, TAKEN_DOWN));
     }
     // Retryable: the record is not held yet, so the cursor holds it.
     observeFailure(raw.error, {
@@ -1601,7 +1626,7 @@ export const attachToHeldDecision = async (
   );
   switch (written.type) {
     case "proceeding-struck-off":
-      return Result.ok(settled(null));
+      return Result.ok(settled(null, TAKEN_DOWN));
     case "contention":
       return Result.ok(settled(null, RECONCILE_CONTENTION));
     case "too-many-identifiers":

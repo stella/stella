@@ -2416,7 +2416,8 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
       appendCommittedAt: databaseNow,
       appliedAt: publishedAt,
       appendPublishBarrierAt: publishedAt,
-      cleanupNotBefore: cleanupNow,
+      // A recovered revision is due again from the recovery, by the same clock.
+      cleanupNotBefore: recoveryNow,
       cleanupStartedAt: null,
       settledAt: null,
       updatedAt: recoveryNow,

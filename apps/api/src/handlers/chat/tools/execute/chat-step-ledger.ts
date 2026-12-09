@@ -14,6 +14,11 @@ import {
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
+import type {
+  READ_CONTENT_ACROSS_MATTERS_PROJECTION,
+  READ_DOCUMENT_PROJECTION,
+  SEARCH_ACROSS_MATTERS_PROJECTION,
+} from "@/api/lib/chat/projections";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   brandPersistedEntityId,
@@ -222,20 +227,32 @@ const stringArg = (
     : null;
 };
 
+type SearchHit = NonNullable<
+  v.InferOutput<typeof SEARCH_ACROSS_MATTERS_PROJECTION>["hits"]
+>[number];
+type ReadContent = v.InferOutput<typeof READ_CONTENT_ACROSS_MATTERS_PROJECTION>;
+type ReadDocument = v.InferOutput<typeof READ_DOCUMENT_PROJECTION>;
+
+/**
+ * A document as the reads answer it, keyed as their chat projections name
+ * each id: a key renamed there fails to compile here instead of every
+ * answer parsing to nothing.
+ */
 const documentFields = v.object({
-  entityId: text,
-  workspaceId: text,
+  documentId: text,
+  matterId: text,
   name: text,
   kind: optionalText,
-});
+} satisfies Record<keyof SearchHit & keyof ReadContent & DocumentKey, unknown>);
+type DocumentKey = "documentId" | "matterId" | "name" | "kind";
 
 const toDocumentRef = (
   value: v.InferOutput<typeof documentFields>,
 ): FoundItem => ({
-  key: `document:${value.workspaceId}:${value.entityId}`,
+  key: `document:${value.matterId}:${value.documentId}`,
   type: "document",
-  entityId: value.entityId,
-  matterId: value.workspaceId,
+  entityId: value.documentId,
+  matterId: value.matterId,
   title: value.name,
   kind: value.kind,
 });
@@ -256,26 +273,35 @@ const readMatterDocuments: StepRefReader = ({ args, data }) => {
         v.object({ id: text, name: text, kind: optionalText }),
         (document) =>
           toDocumentRef({
-            entityId: document.id,
-            workspaceId: matterId,
+            documentId: document.id,
+            matterId,
             name: document.name,
             kind: document.kind,
           }),
       );
 };
 
+type ReadDocumentKey = "documentId" | "name";
+
 const readOneDocument: StepRefReader = ({ args, data }) => {
   const matterId = stringArg(args, "matter_id");
   const parsed = v.safeParse(
-    v.object({ entityId: text, name: text, kind: optionalText }),
+    v.object({
+      ...({ documentId: text, name: text } satisfies Record<
+        keyof ReadDocument & ReadDocumentKey,
+        unknown
+      >),
+      // Only some answers name a kind.
+      kind: optionalText,
+    }),
     data,
   );
   return matterId === null || !parsed.success
     ? []
     : [
         toDocumentRef({
-          entityId: parsed.output.entityId,
-          workspaceId: matterId,
+          documentId: parsed.output.documentId,
+          matterId,
           name: parsed.output.name,
           kind: parsed.output.kind,
         }),

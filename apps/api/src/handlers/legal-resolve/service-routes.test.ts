@@ -263,3 +263,36 @@ test("token rejection carries no principal into response auditing", async () => 
   expect(authentications).toBe(1);
   expect(audits).toHaveLength(0);
 });
+
+test("a resolved decision is read in the caller's own language first", async () => {
+  const readingLanguages: (readonly string[])[] = [];
+  await using app = serveLegalResolve({
+    authenticate: async () =>
+      Result.ok({ ...principal, scopes: [...principal.scopes] }),
+    publicLawEnabled: () => true,
+    recordAudit: async () => undefined,
+    rateLimitContext: new InMemoryRateLimitContext(),
+    resolveDecision: async (options) => {
+      readingLanguages.push(options.readingLanguages);
+      return { status: "country_unavailable" };
+    },
+  });
+  const resolveIn = async (acceptLanguage?: string) =>
+    await app.fetch(
+      new Request(
+        "http://localhost/case/CZ/decisions/resolve?identifier=synthetic",
+        {
+          headers: {
+            authorization: "Bearer synthetic",
+            ...(acceptLanguage === undefined
+              ? {}
+              : { "accept-language": acceptLanguage }),
+          },
+        },
+      ),
+    );
+  // A language the UI is not translated into is still the caller's own.
+  expect((await resolveIn("ga-IE,en;q=0.8")).status).toBe(200);
+  expect((await resolveIn()).status).toBe(200);
+  expect(readingLanguages).toEqual([["ga", "en"], ["en"]]);
+});

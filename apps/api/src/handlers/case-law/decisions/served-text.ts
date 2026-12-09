@@ -1,7 +1,11 @@
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { readCorpusPayloadOrFallback } from "@/api/lib/legal-search/corpus-storage";
 
 type ReadServedDecisionTextOptions = {
+  /** The row's availability columns: no copy is read unless it is shown. */
+  availability: DecisionTextAvailabilityColumns;
   textS3Key: string | null;
   contentHash: string | null;
   decisionId: SafeId<"caseLawDecision">;
@@ -12,6 +16,7 @@ type ReadServedDecisionTextOptions = {
 
 /** Empty row markers cannot stand in for an unreadable canonical object. */
 export const readServedDecisionText = async ({
+  availability,
   textS3Key,
   contentHash,
   decisionId,
@@ -19,6 +24,9 @@ export const readServedDecisionText = async ({
   readStore,
   readRow,
 }: ReadServedDecisionTextOptions): Promise<string | null> => {
+  if (!decisionTextShown(availability)) {
+    return null;
+  }
   if (!corpusReadEnabled || textS3Key === null || contentHash === null) {
     return await readRow();
   }

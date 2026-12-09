@@ -14,7 +14,7 @@ import type { GestureResponderEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
-import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat";
+import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,

@@ -94,7 +94,7 @@ const ViewerFailed = ({ onDownload, onRetry }: ViewerFailedProps) => {
   return (
     <RecoverableErrorStatus
       className="flex h-full min-h-32 flex-col items-center justify-center gap-3 px-6 text-center"
-      icon={<AlertTriangleIcon className="text-foreground-disabled size-8" />}
+      icon={<AlertTriangleIcon className="text-muted-foreground size-8" />}
       message={t("fileDetail.displayFailed")}
       messageClassName="text-muted-foreground text-sm text-balance"
       actions={

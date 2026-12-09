@@ -377,7 +377,7 @@ const seed = async (db: GatedTestDb) => {
         alphabet: "base64url",
         omitPadding: true,
       });
-    const token = `${encode({ alg: "none", typ: "JWT" })}.${encode({
+    const token = `${encode({ alg: "EdDSA", typ: "JWT" })}.${encode({
       sub: actor,
       scope: "stella:read",
       exp: Math.floor(Date.now() / 1000) + 3600,

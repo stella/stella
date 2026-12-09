@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   CITATION_SCOPE_METADATA_KEY,
@@ -34,12 +35,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import { proceduralKeysFromMetadata } from "@/api/handlers/case-law/citation-kind";
+import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import {
-  bareCitationKey,
   decisionIdentifiersFromMetadata,
   extractDecisionCitations,
-  isSelfCitation,
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type {
@@ -53,6 +52,7 @@ import {
 import {
   annotationOnlyCitationPlan,
   planDecisionCitations,
+  withoutSelfCitations,
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   caseLawCanonicalPayload,
@@ -631,6 +631,8 @@ const planCorpusPayload = ({
 type PlanDecisionWriteOptions = {
   /** The source's registry key; names the source in the recall event. */
   adapterKey: string;
+  /** What the source declares groups its language versions. */
+  languageIdentity: DecisionLanguageIdentity;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
@@ -702,6 +704,43 @@ const preparedCitationMetadata = (
 };
 
 /**
+ * The citations a document makes, read out of its sections the way its
+ * country cites, with its AST where it has a usable one. The one owner of
+ * the extraction step: a write reads an observation's document through it,
+ * and a stored re-derivation the row's stored document.
+ */
+export const readDocumentCitations = ({
+  citationScopes,
+  country,
+  documentAst,
+  language,
+  sections,
+}: Pick<IngestionResult, "citationScopes" | "country" | "language"> & {
+  documentAst: IngestionResult["documentAst"] | null;
+  sections: ReturnType<typeof decisionSections>;
+}): Result<DecisionCitationExtraction, DecisionCitationRejection> => {
+  if (citationScopes && !hasPreparedUsableAst(documentAst)) {
+    return Result.err(
+      new CitationScopesRejectedError({
+        message: "Citation scopes require a document AST",
+        defect: "invalid-envelope",
+        opinionId: "",
+      }),
+    );
+  }
+  return extractDecisionCitations({
+    country,
+    language,
+    sections: sections.map(({ index, text }) => ({
+      index,
+      text,
+    })),
+    documentAst: hasPreparedUsableAst(documentAst) ? documentAst : undefined,
+    citationScopes,
+  });
+};
+
+/**
  * The result as a write stores it: its citations read out of its document,
  * that document annotated with them, and its metadata in plain text with
  * the scope envelope of that document. The one owner of this step: replay
@@ -721,26 +760,12 @@ const prepareDecisionResult = ({
   },
   DecisionCitationRejection | PlainTextError
 > => {
-  if (result.citationScopes && !hasPreparedUsableAst(result.documentAst)) {
-    return Result.err(
-      new CitationScopesRejectedError({
-        message: "Citation scopes require a document AST",
-        defect: "invalid-envelope",
-        opinionId: "",
-      }),
-    );
-  }
   const sections = decisionSections(result);
-  const extraction = extractDecisionCitations({
+  const extraction = readDocumentCitations({
     country: result.country,
     language: result.language,
-    sections: sections.map(({ index, text }) => ({
-      index,
-      text,
-    })),
-    documentAst: hasPreparedUsableAst(result.documentAst)
-      ? result.documentAst
-      : undefined,
+    sections,
+    documentAst: result.documentAst,
     citationScopes: result.citationScopes,
   });
   if (Result.isError(extraction)) {
@@ -768,13 +793,14 @@ const prepareDecisionResult = ({
  * would store through it.
  */
 export const planDecisionProjection = ({
+  languageIdentity,
   metadataUrlSchema,
   result,
   sourceId,
   onCitations,
 }: Pick<
   PlanDecisionWriteOptions,
-  "metadataUrlSchema" | "result" | "sourceId"
+  "languageIdentity" | "metadataUrlSchema" | "result" | "sourceId"
 > & {
   /** Told the citations the document makes, as soon as they are read. */
   onCitations?: (citations: DecisionCitationExtraction["citations"]) => void;
@@ -807,15 +833,16 @@ export const planDecisionProjection = ({
     result,
     caseNumberType,
   );
-  const citations = extractedCitations.filter(
-    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
+  const citations = withoutSelfCitations(
+    extractedCitations,
+    decisionIdentifiers,
   );
   onCitations?.(citations);
 
   const languageGroupKey = decisionLanguageGroupKey({
     caseNumber: result.caseNumber,
-    country: result.country,
     ecli: result.ecli,
+    languageIdentity,
     sourceDocumentId: result.sourceDocumentId,
     sourceId,
   });
@@ -883,6 +910,51 @@ export const plannedIdentifiers = (
 };
 
 /**
+ * What a write derives from its projection besides the decision's own row:
+ * the references it stores as citation rows, and the appeal reviews it
+ * records. The one owner of both derivations: the writer plans with it, and
+ * the parser-output proof derives its fixtures with it.
+ */
+export const planDecisionDerivations = async ({
+  citations,
+  citingDecisionId,
+  polarityRules,
+  result,
+  scopedDb,
+  sections,
+}: Pick<PlanDecisionWriteOptions, "polarityRules" | "scopedDb"> & {
+  citations: DecisionCitationExtraction["citations"];
+  /** The row the citations are stored under. */
+  citingDecisionId: SafeId<"caseLawDecision">;
+  result: Pick<IngestionResult, "country" | "language" | "metadata">;
+  sections: ReturnType<typeof decisionSections>;
+}) => {
+  const plannedCitations = readsUsReporterCitations(result.country)
+    ? Result.ok(annotationOnlyCitationPlan())
+    : await planDecisionCitations({
+        citations,
+        citingDecisionId,
+        citingJurisdiction: result.country,
+        language: result.language,
+        polarityRules,
+        proceduralKeys: decisionProceduralKeys(result.metadata),
+        scopedDb,
+        sections,
+      });
+  if (plannedCitations.isErr()) {
+    return Result.err(plannedCitations.error);
+  }
+  return Result.ok({
+    citations: plannedCitations.value,
+    reviews: planDecisionReviews({
+      country: result.country,
+      sections,
+      metadata: result.metadata,
+    }),
+  });
+};
+
+/**
  * Everything the row write needs, computed before its transaction opens:
  * the payload and where it is stored, the identifiers, and the references
  * read out of the document.
@@ -900,6 +972,7 @@ export const planDecisionWrite = async ({
   polarityRules,
   signal,
   s3Policy,
+  languageIdentity,
 }: PlanDecisionWriteOptions) => {
   // A metadata-first source keeps refreshing a decision it has no
   // document for: the list endpoint's fields change, the hash moves, and
@@ -943,6 +1016,7 @@ export const planDecisionWrite = async ({
   }
 
   const projected = planDecisionProjection({
+    languageIdentity,
     metadataUrlSchema,
     result,
     sourceId,
@@ -969,13 +1043,6 @@ export const planDecisionWrite = async ({
     preparedResult,
     sections,
   } = projected.value;
-
-  // The publisher's own statement of the case's procedural history, where
-  // it supplies one; classification consults it before any heuristic.
-  const proceduralKeys = proceduralKeysFromMetadata(
-    result.metadata,
-    (caseNumber) => bareCitationKey(caseNumber),
-  );
 
   const payloadPlan = planDecisionPayload({
     result: preparedResult,
@@ -1005,28 +1072,19 @@ export const planDecisionWrite = async ({
   // lock across that read. The citing row is either the one identity
   // resolution found or the one this attempt is about to insert under
   // the id it already reserved.
-  const plannedCitations = readsUsReporterCitations(result.country)
-    ? Result.ok(annotationOnlyCitationPlan())
-    : await planDecisionCitations({
-        citations,
-        citingDecisionId: existing?.id ?? decisionId,
-        citingJurisdiction: result.country,
-        language: result.language,
-        polarityRules,
-        proceduralKeys,
-        scopedDb,
-        sections,
-      });
-  if (plannedCitations.isErr()) {
-    return Result.err(plannedCitations.error);
+  const derived = await planDecisionDerivations({
+    citations,
+    citingDecisionId: existing?.id ?? decisionId,
+    polarityRules,
+    result,
+    scopedDb,
+    sections,
+  });
+  if (derived.isErr()) {
+    return Result.err(derived.error);
   }
   return Result.ok({
-    citations: plannedCitations.value,
-    reviews: planDecisionReviews({
-      country: result.country,
-      sections,
-      metadata: result.metadata,
-    }),
+    ...derived.value,
     caseNumberType,
     docketColumns,
     preparedMetadata,

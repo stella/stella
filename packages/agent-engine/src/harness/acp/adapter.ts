@@ -18,8 +18,14 @@ import {
   HarnessStartError,
   type HarnessTurn,
   type HarnessTurnInput,
+  limitsNetwork,
+  networkPolicyRefusal,
 } from "../adapter";
-import { type HarnessContinuation, sessionHoldsHistory } from "../events";
+import {
+  type HarnessContinuation,
+  lostSessionContinuation,
+  sessionHoldsHistory,
+} from "../events";
 import { packageCacheEnvironment } from "../package-cache";
 import { redactingSkillPaths } from "../skill-redaction";
 import { toolPathEnvironment } from "../tool-path";
@@ -775,6 +781,15 @@ const openSession = async ({
       continuation: { type: "fresh" },
     });
   }
+  if (continuation.type === "lost") {
+    return newSession({
+      client,
+      agent,
+      options,
+      input,
+      continuation: lostSessionContinuation(continuation.reason),
+    });
+  }
   const unavailable = (
     reason: "session_not_found" | "resume_rejected",
     message: string,
@@ -1057,6 +1072,11 @@ const startTurn = async (
         message: `${options.definition.displayName} does not run in this approval mode.`,
       }),
     );
+  }
+  // Without an OS sandbox nothing holds the agent's commands to the
+  // organization's network limit, so a limited turn fails before it starts.
+  if (limitsNetwork(input.policy)) {
+    return Result.err(networkPolicyRefusal(options.definition.displayName));
   }
   const checked = await tooOldVersion(options);
   if (Result.isError(checked)) {

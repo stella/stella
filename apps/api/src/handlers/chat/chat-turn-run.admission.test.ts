@@ -9,8 +9,10 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
 import { chatMessages, chatTurns } from "@/api/db/schema";
+import type { ResponseHeaders } from "@/api/http/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -38,6 +40,7 @@ import {
 } from "./chat-message-parts";
 import { ChatTurnOwnership, ChatTurnRun } from "./chat-turn-run";
 import { CHAT_TURN_OWNER_LOST_REASON } from "./chat-turn-run-cut";
+import { ResumedAnswers } from "./resumed-answers";
 import { processServerChatStream, toChatMessage } from "./stream-chat";
 import { createChatMessageIdMapper } from "./stream-message-identity";
 
@@ -779,7 +782,10 @@ describe("chat run admission follows owned settlement", () => {
             await Promise.resolve();
           },
         },
-        checkpoint,
+        continuation: {
+          answers: new ResumedAnswers({ headers: {} }),
+          checkpoint,
+        },
         connectors: undefined,
         bound: { type: "provider-deadline", deadlineMs: 60_000 },
         mode: "raw",
@@ -818,9 +824,11 @@ describe("chat run admission follows owned settlement", () => {
   });
 
   test("restores the original pending checkpoint after loss before either failure or empty-stream settlement", async () => {
-    for (const exit of [
-      "pre-stream-failure",
-      "empty-aborted-stream",
+    for (const { exit, owned } of [
+      { exit: "pre-stream-failure", owned: true },
+      { exit: "empty-aborted-stream", owned: true },
+      // Another owner settled the turn first: the restore stores nothing.
+      { exit: "pre-stream-failure", owned: false },
     ] as const) {
       const checkpoint = toPersistableChatMessage({
         id: toSafeId<"chatMessage">("11111111-1111-4111-8111-111111111111"),
@@ -877,19 +885,29 @@ describe("chat run admission follows owned settlement", () => {
               }
               return {
                 returning: async () =>
-                  await Promise.resolve([
-                    {
-                      id: "turn_checkpoint",
-                      organizationId: "organization_checkpoint",
-                      runId: null,
-                      userId: "user_checkpoint",
-                    },
-                  ]),
+                  await Promise.resolve(
+                    table === chatTurns && !owned
+                      ? []
+                      : [
+                          {
+                            id: "turn_checkpoint",
+                            organizationId: "organization_checkpoint",
+                            runId: null,
+                            userId: "user_checkpoint",
+                          },
+                        ],
+                  ),
               };
             },
           }),
         }),
       });
+      // The page's answer, which accepting the continuation stored: the
+      // response says so as `ResumedAnswers.kept` writes it.
+      const headers: ResponseHeaders = {
+        [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval-1",
+      };
+      const answers = new ResumedAnswers({ headers });
       const admission = new AbortController();
       let releases = 0;
       let discardedPersistence = 0;
@@ -905,7 +923,7 @@ describe("chat run admission follows owned settlement", () => {
             await Promise.resolve();
           },
         },
-        checkpoint,
+        continuation: { answers, checkpoint },
         connectors: undefined,
         bound: { type: "provider-deadline", deadlineMs: 60_000 },
         mode: "raw",
@@ -985,6 +1003,16 @@ describe("chat run admission follows owned settlement", () => {
         interactionToolCallId: "approval-1",
       });
       expect(releases).toBe(1);
+      // Restoring the checkpoint took the answer back: the response no
+      // longer says it is kept, and no stream would open with it. A restore
+      // another owner fenced out took nothing back: the stored message still
+      // holds the answer, and the response still says so.
+      expect(headers).toEqual(
+        owned
+          ? {}
+          : { [CHAT_RESPONSE_HEADER.interruptsCommitted]: "approval-1" },
+      );
+      expect(run.committedAnswersChunk()).toBeNull();
     }
   });
   test("bounds a hanging upstream finalizer then releases real admission and stops renewing without losing stored settlement", async () => {

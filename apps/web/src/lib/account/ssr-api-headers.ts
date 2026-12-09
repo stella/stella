@@ -2,6 +2,8 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { getRequest, getRequestHeader } from "@tanstack/react-start/server";
 import { Result } from "better-result";
 
+import { isAnonymousRequest } from "@/anonymous-request";
+
 // Forward only the browser's cookies to the configured first-party API.
 // Never retain credentials in a module or forward arbitrary proxy headers.
 export const ssrApiHeaders = createIsomorphicFn()
@@ -10,6 +12,28 @@ export const ssrApiHeaders = createIsomorphicFn()
     return cookie === undefined ? {} : { cookie };
   })
   .client(() => ({}));
+
+/** What a server render may know of its request to bound itself. */
+export type SsrRequestShape = {
+  /** Whether the request carries no credentials (see `isAnonymousRequest`). */
+  anonymous: boolean;
+  pathname: string;
+};
+
+// Whether the request the server is answering is anonymous, and its path:
+// a render's own bounds depend on them, and no header value leaves here.
+// None in the browser, and none outside a request.
+export const ssrRequestShape = createIsomorphicFn()
+  .server((): SsrRequestShape | undefined => {
+    const request = Result.try(() => getRequest());
+    return request.isOk()
+      ? {
+          anonymous: isAnonymousRequest(request.value),
+          pathname: new URL(request.value.url).pathname,
+        }
+      : undefined;
+  })
+  .client((): SsrRequestShape | undefined => undefined);
 
 // The signal of the request the server is answering: it aborts when the
 // viewer disconnects and when the render passes its startup deadline. None in

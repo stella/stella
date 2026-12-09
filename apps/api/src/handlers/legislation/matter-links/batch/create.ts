@@ -3,11 +3,13 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
-import { legislationMatterLinkItemSchema } from "@/api/handlers/legislation/matter-links/create";
 import { linkProvisionsToMatter } from "@/api/handlers/legislation/matter-links/link-writes";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
+import {
+  legislationMatterLinkItemSchema,
+  resolveMatterLinkProvisions,
+} from "@/api/lib/legal-search/legislation-matter-link-provisions";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";

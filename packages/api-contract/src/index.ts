@@ -41,8 +41,17 @@ export type {
   SkillDraftNameKind,
   SkillProposalReviewRefusal,
 } from "./agent-skills";
-export { AI_ERROR_KINDS, AI_FAILURE_CODES, isAIFailureCode } from "./ai-errors";
-export type { AIErrorKind, AIFailureCode } from "./ai-errors";
+export {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  HARNESS_FAILURE_KINDS,
+  isAIFailureCode,
+} from "./ai-errors";
+export type {
+  AIErrorKind,
+  AIFailureCode,
+  HarnessFailureKind,
+} from "./ai-errors";
 export {
   caseLawAnalysisProgressSchema,
   CASE_LAW_ANALYSIS_FAILURE_CODES,
@@ -139,16 +148,7 @@ export type {
   BusinessRegistryLookupDetail,
   BusinessRegistrySearchCapabilities,
 } from "./business-registries";
-export {
-  CHAT_RUN_MODE,
-  CHAT_THREAD_ORIGIN,
-  CHAT_THREAD_PLACEHOLDER_TITLE,
-  CHAT_TOOL_SCOPE,
-  CHAT_TURN_ID_HEADER,
-  CHAT_TURN_INTENT,
-  REQUEST_ID_HEADER,
-} from "./chat";
-export type { ChatTurnIntent } from "./chat";
+export { CHAT_TOOL_SCOPE } from "./chat";
 export {
   CLAUSE_WARNINGS_HEADER,
   UNDECIDED_CONDITIONS_HEADER,
@@ -171,9 +171,7 @@ export type {
 export type {
   ChatContinuation,
   ChatInterruptResolution,
-  ChatRunMode,
   ChatSendRequest,
-  ChatThreadOrigin,
 } from "./chat";
 export {
   CHAT_EDIT_APPLY_MODE,
@@ -327,7 +325,6 @@ export { PROPERTY_SORT_KINDS } from "./property-sort";
 export { ENTITY_KINDS, isEntityKind } from "./entity-kinds";
 export type { EntityKind } from "./entity-kinds";
 export {
-  FOLIO_COLLAB_REDIS_SCOPE,
   parseFolioCollabRoomName,
   toFolioCollabRoomName,
 } from "./folio-collab";
@@ -1081,7 +1078,12 @@ export type {
 } from "./decision-ruling-identity";
 export * from "./vat-rate-presets";
 export { PARTY_IDENTIFIER_MAX_LENGTH } from "./party-identifiers";
-export { SELLER_PROFILE_TEXT_FIELDS } from "./seller-profile-fields";
+export {
+  DEFAULT_INVOICE_LAYOUT,
+  INVOICE_LAYOUTS,
+  SELLER_PROFILE_TEXT_FIELDS,
+} from "./seller-profile-fields";
+export type { InvoiceLayout } from "./seller-profile-fields";
 export {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITIES,

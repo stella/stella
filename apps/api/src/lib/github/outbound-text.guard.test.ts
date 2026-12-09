@@ -44,7 +44,9 @@ type GithubModule = {
   untaggedMarkdown: number[];
 };
 
-const propertyName = (property: ObjectProperty): string | undefined => {
+const propertyName = (
+  property: Pick<ObjectProperty, "computed" | "key">,
+): string | undefined => {
   if (property.computed) {
     return undefined;
   }

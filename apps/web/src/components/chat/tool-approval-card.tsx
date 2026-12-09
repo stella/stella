@@ -19,7 +19,7 @@ import {
   type BrowserStepAskReason,
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   localRunProposedPlan,
   localRunToolView,
@@ -57,6 +57,7 @@ import {
 import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -103,10 +104,14 @@ import {
 import type { ReaderAnnotationMark } from "@/components/chat/tool-approval-summary";
 import {
   getToolOutputError,
+  TOOL_FAILURE_TREATMENT,
   ToolCallRawError,
   toolFailureLabelKey,
 } from "@/components/chat/tool-call-card";
-import type { ToolCallAction } from "@/components/chat/tool-call-card";
+import type {
+  ToolCallAction,
+  ToolFailureLabelKey,
+} from "@/components/chat/tool-call-card";
 import { readerAnnotationKeys } from "@/components/legal-reader/annotations/reader-annotations-query";
 import { useProxiedIconSrc } from "@/components/proxied-icon";
 import {
@@ -782,6 +787,31 @@ const approvalTitleKey = (name: ApprovalToolName, part: ApprovalToolPart) => {
 };
 
 /**
+ * The mark of a call that did not complete, drawn as every card draws it
+ * (`TOOL_FAILURE_TREATMENT`): one its turn cut off or never started is
+ * stopped, without the failure tint; any other failed.
+ */
+const ToolFailureMark = ({
+  failureLabelKey,
+}: {
+  failureLabelKey: ToolFailureLabelKey | undefined;
+}) => {
+  const t = useTranslations();
+  const label = failureLabelKey === undefined ? undefined : t(failureLabelKey);
+  return failureLabelKey !== undefined &&
+    TOOL_FAILURE_TREATMENT[failureLabelKey] === "stopped" ? (
+    <StatusMark className="ms-auto" label={label} status="pending" />
+  ) : (
+    <XIcon
+      aria-label={label}
+      aria-hidden={label === undefined}
+      className="text-destructive ms-auto size-3.5 shrink-0"
+      role="img"
+    />
+  );
+};
+
+/**
  * A card the thread already waited on when the page opened is the user's to
  * answer: answering it on its own would resume tool work on a reopened thread
  * with no one asking.
@@ -976,16 +1006,7 @@ export const ToolApprovalCard = ({
             role="img"
           />
         )}
-        {isFailed && (
-          <XIcon
-            aria-label={
-              failureLabelKey === undefined ? undefined : t(failureLabelKey)
-            }
-            aria-hidden={failureLabelKey === undefined}
-            className="text-destructive ms-auto size-3.5 shrink-0"
-            role="img"
-          />
-        )}
+        {isFailed && <ToolFailureMark failureLabelKey={failureLabelKey} />}
         {action !== undefined && (
           <Button
             className="-me-1 shrink-0"

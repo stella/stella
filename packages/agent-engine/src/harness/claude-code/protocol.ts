@@ -95,6 +95,88 @@ export type ClaudeUsageWindows = NonNullable<
   v.InferOutput<typeof GetUsageResponseSchema>["rate_limits"]
 >;
 
+/** A list of paths or rules in the CLI's settings; absent reads as empty. */
+const SettingsListSchema = v.optional(v.array(v.string()), []);
+
+/**
+ * `get_settings` (public since 2.1.309): `effective` is the settings merged
+ * from every source the CLI loaded, `--settings` (`flagSettings`) and the
+ * organization's managed settings (`policySettings`) among them, lists
+ * joined. A source that failed validation is skipped, so none of its
+ * settings appear. `withheld`: the answer was cut down to permission lists,
+ * as on a connection that stores its answers; a local stdio connection is
+ * not one. `sources` and `applied` are not read.
+ */
+export const GetSettingsResponseSchema = v.object({
+  effective: v.record(v.string(), v.unknown()),
+  withheld: v.optional(v.boolean()),
+});
+
+/**
+ * The parts of `effective` that decide whether full auto's sandbox and the
+ * skill-folder rules (at every permission level) are in effect. The CLI runs the sandbox only where
+ * `sandbox.enabled` is on and the managed `sandbox.enabledPlatforms`, when
+ * set, names its platform; under the managed
+ * `allowManagedPermissionRulesOnly` it ignores every rule from another
+ * source.
+ */
+export const EffectiveSettingsSchema = v.object({
+  sandbox: v.optional(
+    v.object({
+      enabled: v.optional(v.boolean()),
+      failIfUnavailable: v.optional(v.boolean()),
+      enabledPlatforms: v.optional(v.array(v.string())),
+      allowUnsandboxedCommands: v.optional(v.boolean()),
+      // Whether a sandboxed command runs without being asked about; under an
+      // ask network a command may name hosts, so it must be asked about.
+      autoAllowBashIfSandboxed: v.optional(v.boolean()),
+      // What the pinned release lists as loosening the sandbox's egress:
+      // commands run outside it, a weaker network lock, and macOS
+      // automation, through which a command can have another app fetch.
+      excludedCommands: SettingsListSchema,
+      enableWeakerNetworkIsolation: v.optional(v.boolean()),
+      allowAppleEvents: v.optional(v.boolean()),
+      filesystem: v.optional(
+        v.object({
+          denyWrite: SettingsListSchema,
+          denyRead: SettingsListSchema,
+        }),
+        {},
+      ),
+      // `sandbox.network` in the pinned release's settings schema: hosts its
+      // proxy lets commands reach, whether it refuses the rest without
+      // asking, the sockets and services commands reach past it, and a
+      // proxy of the member's own that would replace it.
+      network: v.optional(
+        v.object({
+          allowedDomains: SettingsListSchema,
+          strictAllowlist: v.optional(v.boolean()),
+          allowUnixSockets: SettingsListSchema,
+          allowAllUnixSockets: v.optional(v.boolean()),
+          allowMachLookup: SettingsListSchema,
+          httpProxyPort: v.optional(v.unknown()),
+          socksProxyPort: v.optional(v.unknown()),
+        }),
+        {},
+      ),
+    }),
+  ),
+  permissions: v.optional(
+    v.object({ allow: SettingsListSchema, deny: SettingsListSchema }),
+    {},
+  ),
+  allowManagedPermissionRulesOnly: v.optional(v.boolean()),
+});
+
+/** The CLI's own name for each platform, as `enabledPlatforms` lists it. */
+export const CLAUDE_PLATFORM_NAMES: Readonly<
+  Partial<Record<NodeJS.Platform, string>>
+> = {
+  darwin: "macos",
+  linux: "linux",
+  win32: "windows",
+};
+
 /**
  * Every top-level message type the pinned CLI writes besides the control
  * channel. What Stella does with each is decided in `items.ts`; a type not
@@ -126,8 +208,9 @@ export const isClaudeMessageType = (type: string): type is ClaudeMessageType =>
   CLAUDE_MESSAGE_TYPE_SET.has(type);
 
 /**
- * Every `system` message subtype the pinned CLI writes, and the later ones
- * stella reads ahead of a pin bump (`session_writes_lost`).
+ * Every `system` message subtype of the pinned CLI's published message
+ * union. Its internal subtypes belong to launch modes stella does not use,
+ * so one would read as unsupported.
  */
 const CLAUDE_SYSTEM_SUBTYPES = [
   "init",
@@ -345,6 +428,13 @@ export const ResultMessageSchema = v.object({
   permission_denials: v.optional(v.array(PermissionDenialSchema)),
   /** Model requests the work made; none for context kept without a turn. */
   num_turns: v.optional(v.number()),
+  /**
+   * When the claude.ai sign-in the CLI uses ends for good, ISO 8601: the end
+   * of the stored login's refresh chain, which renewing the access token does
+   * not move; the real end can be up to three days earlier. Absent for any
+   * other credential and from releases before 2.1.318.
+   */
+  credential_expires_at: v.optional(v.string()),
 });
 
 /**
@@ -408,15 +498,6 @@ export const SessionWritesLostSchema = v.object({
   type: v.literal("system"),
   subtype: v.literal("session_writes_lost"),
 });
-
-/**
- * A notice the CLI writes for its host. `settings_not_in_effect`: settings it
- * was given failed validation and were dropped, so they do not apply.
- */
-export const InformationalMessageSchema = v.object({
-  tag: v.optional(v.string()),
-});
-export const CLAUDE_SETTINGS_NOT_IN_EFFECT = "settings_not_in_effect";
 
 export const ApiRetryMessageSchema = v.object({
   attempt: v.number(),
@@ -618,6 +699,7 @@ export type ClaudeHostControlRequest =
   | "initialize"
   | "interrupt"
   | "get_usage"
+  | "get_settings"
   | "mcp_set_servers"
   | "set_permission_mode"
   | "set_model"

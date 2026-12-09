@@ -40,7 +40,6 @@ import {
   coverageSourceAttempts,
 } from "@/api/handlers/case-law/decisions/coverage";
 import {
-  CASE_LAW_COVERAGE_HEALTH,
   caseLawSourceCompleteness,
   caseLawSourceHealth,
   FAILING_MIN_ATTEMPTS,
@@ -53,6 +52,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/get";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_COVERAGE_HEALTH } from "@/api/lib/case-law/coverage-verdict-contract";
 import { isRecord } from "@/api/lib/type-guards";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -594,6 +594,8 @@ test("latest-event and reconciliation reads use their per-source indexes", async
   expect(reconciliationPlan).toContain(
     "Index Only Scan using case_law_removal_items_due_idx",
   );
+  // An erasure's held judgments are found by key, not by scanning decisions.
+  expect(reconciliationPlan).not.toContain("Seq Scan on case_law_decisions");
 });
 
 test("a paused cycle exposes its typed reason without becoming a failure", async () => {

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import type { ChatTurnInteractionType } from "@stll/api-contract/chat";
+import type { ChatTurnInteractionType } from "@stll/api-contract/chat-thread-state";
 import type {
   ChatTurnFailureCode,
   ChatTurnInterruptionReason,
@@ -18,9 +18,9 @@ export type {
   ChatTurnFailureCode,
   ChatTurnInterruptionReason,
 } from "@stll/api-contract/chat-turn-errors";
-export { CHAT_TURN_INTERACTION_TYPES } from "@stll/api-contract/chat";
+export { CHAT_TURN_INTERACTION_TYPES } from "@stll/api-contract/chat-thread-state";
 export { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
-export type { ChatTurnInteractionType } from "@stll/api-contract/chat";
+export type { ChatTurnInteractionType } from "@stll/api-contract/chat-thread-state";
 
 /** Whoever may start a turn in a thread may also stop it. */
 export const CHAT_TURN_PERMISSIONS = {

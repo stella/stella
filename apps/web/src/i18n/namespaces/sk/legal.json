@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} je pre kľúč vašej organizácie momentálne nedostupný.} other {Poskytovateľ AI je momentálne nedostupný.}}",
         "retryAfter": "Znova to môžete skúsiť po {time}.",
         "sourceRestricted": "Zdroj nepovoľuje AI analýzu. Prečítajte si text rozhodnutia alebo pôvodný zdroj.",
+        "textWithdrawn": "Text rozhodnutia bol stiahnutý, analýza preto nie je k dispozícii.",
         "timedOut": "{source, select, organization {{provider} s kľúčom vašej organizácie neodpovedal včas.} other {AI model neodpovedal včas.}}"
       },
       "generate": "Zostaviť právne vety pomocou AI",
@@ -205,7 +206,8 @@
       "snapshot": "Judikatúra z jednorazového snímku",
       "sourcesBehind": "Neaktuálne zdroje",
       "unknown": "Čas aktualizácie judikatúry nie je známy",
-      "updated": "Judikatúra aktualizovaná {time}"
+      "updated": "Judikatúra aktualizovaná {time}",
+      "updatedSourcesBehind": "Judikatúra aktualizovaná {time} · {count, plural, one {# neaktuálny zdroj} few {# neaktuálne zdroje} many {# neaktuálneho zdroja} other {# neaktuálnych zdrojov}}"
     },
     "languages": {
       "count": "{count, plural, one {# jazyk} few {# jazyky} other {# jazykov} many {# jazyka}}",
@@ -278,6 +280,7 @@
       "answering": "{count, plural, one {Odpovedám na # bunku…} few {Odpovedám na # bunky…} many {Odpovedám na # bunky…} other {Odpovedám na # buniek…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Text rozhodnutia sa medzitým zmenil. Spustite otázku znova.",
           "decisionUnavailable": "Rozhodnutie nie je dostupné",
           "missingAnswer": "Model neodpovedal",
           "modelError": "Chyba modelu",
@@ -424,6 +427,7 @@
       "textPending": "Text rozhodnutia sa stále načítava",
       "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
       "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
+      "unnumberedParagraphReference": "Odsek bez čísla",
       "versionAtDecisionDateInferred": "Znenie k dátumu rozhodnutia (odvodené)",
       "versionBasisInferredCompact": "Dátum rozhodnutia · odvodené",
       "versionBasisInferredExplanation": "Znenie je odvodené z dátumu rozhodnutia. Rozhodnutie neuvádza, ktoré znenie sa použije."
@@ -872,7 +876,6 @@
       "mostUsed": "Najpoužívanejšie",
       "new": "Vytvoriť",
       "newLabel": "Vytvoriť položku",
-      "noMatches": "V knižnici nič nezodpovedá „{query}“",
       "searchPlaceholder": "Hľadať v knižnici",
       "usage": "{uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}} od {people, plural, one {# osoby} few {# osôb} many {# osoby} other {# osôb}} za posledných 90 dní",
       "usageNone": "Za posledných 90 dní nepoužité",
@@ -1424,6 +1427,7 @@
     "documentLanguage": "Jazyk dokumentu ({language})",
     "expand": "Rozbaliť odpoveď",
     "explain": "Vysvetliť",
+    "explainTurn": "Vysvetli vybranú pasáž.",
     "followUp": "Položiť doplňujúcu otázku",
     "followUpRequired": "Napíšte doplňujúcu otázku, ktorú chcete odoslať.",
     "invalidCitations": "{count, plural, one {# citáciu sa nepodarilo overiť.} few {# citácie sa nepodarilo overiť.} other {# citácií sa nepodarilo overiť.} many {# citácie sa nepodarilo overiť.}}",
@@ -1449,6 +1453,7 @@
     "citingDecisionShowSnippet": "Zobraziť celý úryvok",
     "citingDecisionsCourtPlaceholder": "Všetky súdy",
     "citingDecisionsFilterPlaceholder": "Filtrovať načítané rozhodnutia",
+    "citingDecisionsNone": "Toto ustanovenie zatiaľ necituje žiadne rozhodnutie.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Zobrazené # rozhodnutie} few {Zobrazené # rozhodnutia} many {Zobrazených # rozhodnutí} other {Zobrazených # rozhodnutí}} (najviac {limit} s najväčším počtom zmienok o tomto ustanovení).",
     "citingDecisionsSortCitations": "Zmienky o tomto ustanovení",
     "citingDecisionsSortDate": "Dátum rozhodnutia",
@@ -1527,6 +1532,8 @@
     "provisionWordingEarliest": "Najstaršie dostupné znenie",
     "publisherWindowInconsistent": "K tomuto dňu nemožno určiť účinné znenie: údaje vydavateľa si odporujú.",
     "resolvedAlias": "Rozpoznané ako {label}",
+    "restFailed": "Zvyšok predpisu sa nepodarilo načítať.",
+    "restLoading": "Načítava sa zvyšok predpisu…",
     "searchLabel": "Hľadať v právnych predpisoch",
     "searchPlaceholder": "Číslo, skratka alebo názov, napr. 40/1964 Zb.",
     "showCitedPartOnly": "Zobraziť len citovanú časť",

@@ -24,8 +24,8 @@ import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-
 import {
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   lockActiveCorpusProjectionSourceByIdTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { storesNoCorpusDocument } from "@/api/lib/legal-search/sk-document-backfill";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 
@@ -64,6 +64,7 @@ const storedAstHasNoBlocks = sql`coalesce(
 const emptiedDocumentPredicate = (since: Date) =>
   and(
     isNull(caseLawDecisions.redactedAt),
+    isNull(caseLawDecisions.textWithdrawnAt),
     isNotNull(caseLawDecisions.documentUrl),
     isNotNull(caseLawDecisions.fulltext),
     not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),

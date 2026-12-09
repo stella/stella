@@ -1358,6 +1358,7 @@ const RowDuplicatePrimaryAction = ({
 
   return (
     <Button
+      aria-label={label}
       className="opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
       disabled={pending}
       disabledReason={t("workspaces.duplicatingRow")}
@@ -1367,7 +1368,6 @@ const RowDuplicatePrimaryAction = ({
       }}
       onPointerDown={(event) => event.stopPropagation()}
       size="icon-xs"
-      tooltip={label}
       variant="ghost"
     >
       {pending ? <Loader label={label} size="sm" /> : <DuplicateIcon />}

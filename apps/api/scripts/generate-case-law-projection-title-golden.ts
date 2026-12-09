@@ -8,6 +8,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { repoRelativePath } from "@stll/portable-path";
+import { regExpEscape } from "@stll/text-normalize";
 
 import { writeOrCheckArtifacts } from "../../../scripts/generated-artifacts";
 
@@ -57,7 +58,7 @@ Bun.plugin({
     builder.onLoad(
       {
         filter: new RegExp(
-          `/(?:${[...overlay].map((file) => RegExp.escape(file)).join("|")})$`,
+          `/(?:${[...overlay].map((file) => regExpEscape(file)).join("|")})$`,
           "u",
         ),
       },

@@ -1,11 +1,13 @@
 import { panic, Result, TaggedError } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";
+import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -18,15 +20,27 @@ import {
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import {
   type CorpusIndexClient,
+  type CorpusIndexDeleteSettlement,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
 import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { recoverExpiredCorpusProjectionIntentsTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import {
+  claimCorpusProjectionCleanupSettlementTx,
+  claimCorpusProjectionCleanupTx,
+  CorpusProjectionCleanupSettlementProof,
+  recordCorpusProjectionDeleteTx,
+  recoverExpiredCorpusProjectionIntentsTx,
+  reissueCorpusProjectionCleanupTx,
+  releaseCorpusProjectionCleanupSettlementTx,
+  settleCorpusProjectionCleanupTx,
+} from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
@@ -47,6 +61,7 @@ import {
   createCorpusProjectionPublicationLog,
   observeCorpusProjectionPublication,
 } from "@/api/lib/legal-search/corpus-index-projection-publication";
+import { corpusProjectionReplacementGapBoundMs } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   type AcceptedCorpusProjectionAppendProof,
   proveAcceptedCorpusProjectionAppendsTx,
@@ -80,6 +95,22 @@ const SOURCE_ID = toSafeId<"legislationSource">(
 );
 const EPOCH = 3n;
 const ENTITIES_PER_RUN = 3;
+/** How long a split waits before the engine applies deletes to it. */
+const MATURATION_MS = corpusIndexMaturationPeriodMs(
+  MANIFEST.engine.indexConfig.indexing_settings.merge_policy.maturation_period,
+);
+/** The model's projection loop turns this often, on its virtual clock. */
+const LOOP_TURN_MS = 30 * 60_000;
+/**
+ * The longest an entity that had a readable copy may stay unreadable while
+ * the loop turns (`corpusProjectionReplacementGapBoundMs`).
+ */
+const GAP_BOUND_MS = corpusProjectionReplacementGapBoundMs(
+  MANIFEST,
+  LOOP_TURN_MS,
+);
+/** Enough turns for every gap to close, with two to spare. */
+const DRAIN_TURNS = Math.ceil(GAP_BOUND_MS / LOOP_TURN_MS) + 2;
 const PAYLOAD = {
   text: "A published act.",
   ast: null,
@@ -178,7 +209,21 @@ type FakeEngine = {
   censusOutages: Map<string, number>;
   /** Exact counts each census returned, per revision, since the last reset. */
   censused: Map<string, number>;
+  /** When each revision was first published, on the model's virtual clock. */
+  publishedAt: Map<string, number>;
+  /** Every delete task the engine accepted. */
+  deletes: FakeDeleteTask[];
+  /** The model's virtual clock, as the engine reads it. */
+  nowMs: number;
 };
+
+/**
+ * One accepted delete task. The engine applies it to a revision's published
+ * documents only once their split matures, as Quickwit does; documents of the
+ * revision still in an indexing run when the task arrives are dropped with
+ * it, as the task reaches the split that run publishes.
+ */
+type FakeDeleteTask = { opstamp: number; revisions: readonly string[] };
 
 const createEngine = (): FakeEngine => ({
   censusOutages: new Map(),
@@ -186,7 +231,25 @@ const createEngine = (): FakeEngine => ({
   published: new Map(),
   shard: { id: 0, written: 0, published: 0 },
   censused: new Map(),
+  publishedAt: new Map(),
+  deletes: [],
+  nowMs: 0,
 });
+
+/** Apply every accepted delete to the revisions whose split has matured. */
+const applyMatureDeletes = (engine: FakeEngine) => {
+  for (const { revisions } of engine.deletes) {
+    for (const revision of revisions) {
+      const publishedAt = engine.publishedAt.get(revision);
+      if (
+        publishedAt !== undefined &&
+        publishedAt + MATURATION_MS <= engine.nowMs
+      ) {
+        engine.published.delete(revision);
+      }
+    }
+  }
+};
 
 const addCount = (counts: Map<string, number>, key: string, by: number) => {
   const next = (counts.get(key) ?? 0) + by;
@@ -300,12 +363,93 @@ const engineClient = (
       },
     });
   },
+  deleteByQuery: async ({ query }: { query: string }) => {
+    const { engine } = harness;
+    const revisions = revisionsNamedIn(query);
+    for (const revision of revisions) {
+      engine.unpublished.delete(revision);
+    }
+    const opstamp = engine.deletes.length + 1;
+    engine.deletes.push({ opstamp, revisions });
+    return Result.ok({
+      opstamp,
+      createdAt: Temporal.Instant.fromEpochMilliseconds(engine.nowMs),
+    });
+  },
+  readDeleteSettlements: async ({
+    tasks,
+  }: {
+    tasks: readonly { requiredOpstamp: number }[];
+  }) => {
+    const { engine } = harness;
+    applyMatureDeletes(engine);
+    return Result.ok(
+      tasks.map(({ requiredOpstamp }) => {
+        const task =
+          engine.deletes.find(({ opstamp }) => opstamp === requiredOpstamp) ??
+          panic(`The engine holds no delete task ${requiredOpstamp}`);
+        const lagging = task.revisions.flatMap((revision) => {
+          const publishedAt = engine.publishedAt.get(revision);
+          return engine.published.has(revision) && publishedAt !== undefined
+            ? [
+                {
+                  splitId: `split-${revision}`,
+                  state: "Published" as const,
+                  appliedOpstamp: requiredOpstamp - 1,
+                  publishedAt:
+                    Temporal.Instant.fromEpochMilliseconds(publishedAt),
+                  maturity: {
+                    type: "immature" as const,
+                    maturesAt: Temporal.Instant.fromEpochMilliseconds(
+                      publishedAt + MATURATION_MS,
+                    ),
+                  },
+                },
+              ]
+            : [];
+        });
+        return Result.ok({
+          requiredOpstamp,
+          provingSplits: Math.max(1, lagging.length),
+          excludedSplits: 0,
+          laggingSplits: lagging.length,
+          minAppliedOpstamp:
+            lagging.length === 0 ? requiredOpstamp : requiredOpstamp - 1,
+          settled: lagging.length === 0,
+          laggingProvingSplits: lagging,
+          laggingExcludedSplits: [],
+        } satisfies CorpusIndexDeleteSettlement);
+      }),
+    );
+  },
+  search: async ({ query }: { query: string }) =>
+    Result.ok({
+      numHits: revisionsNamedIn(query).reduce(
+        (total, revision) =>
+          total + (harness.engine.published.get(revision) ?? 0),
+        0,
+      ),
+      hits: [],
+      snippets: [],
+    }),
 });
+
+const PROJECTION_REVISION_TERM = /projection_revision:"(?<revision>[^"]+)"/gu;
+
+/** The revisions an exact revision query names. */
+const revisionsNamedIn = (query: string): string[] =>
+  [...query.matchAll(PROJECTION_REVISION_TERM)].flatMap(({ groups }) => {
+    const named = groups?.["revision"];
+    return named === undefined ? [] : [named];
+  });
 
 /** The engine's own commit timer: everything accepted becomes searchable. */
 const publishAccepted = (harness: Harness) => {
   for (const [revision, count] of harness.engine.unpublished) {
     addCount(harness.engine.published, revision, count);
+    if (!harness.engine.publishedAt.has(revision)) {
+      harness.engine.publishedAt.set(revision, harness.engine.nowMs);
+    }
   }
   harness.engine.unpublished.clear();
   harness.engine.shard.published = harness.engine.shard.written;
@@ -379,6 +523,10 @@ const readStates = async (entityIds: readonly string[]) =>
       desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
       desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
       desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+      appliedAction: corpusIndexProjectionStates.appliedAction,
+      appliedEpoch: corpusIndexProjectionStates.appliedEpoch,
+      appliedFingerprint: corpusIndexProjectionStates.appliedFingerprint,
+      appliedIndexId: corpusIndexProjectionStates.appliedIndexId,
       appliedRevision: corpusIndexProjectionStates.appliedRevision,
       workStatus: corpusIndexProjectionStates.workStatus,
     })
@@ -396,7 +544,8 @@ type Command =
   | { type: "double_prove" }
   | { type: "change_desired"; entity: number }
   | { type: "erase"; entity: number }
-  | { type: "sweep" };
+  | { type: "sweep" }
+  | { type: "turn" };
 
 const crashPoint: fc.Arbitrary<CrashPoint> = fc.oneof(
   fc.constant({ type: "none" } as const),
@@ -460,6 +609,7 @@ const command: fc.Arbitrary<Command> = fc.oneof(
     arbitrary: fc.record({ type: fc.constant("erase" as const), entity }),
   },
   { weight: 1, arbitrary: fc.constant({ type: "sweep" } as const) },
+  { weight: 2, arbitrary: fc.constant({ type: "turn" } as const) },
 );
 
 /** What a second prover holding the same census finds after the first. */
@@ -484,6 +634,17 @@ type ModelRun = {
   indexId: string;
   /** Virtual time the prover and the sweep run at, ahead of the wall clock. */
   offsetMs: number;
+  /** Virtual time spent in loop turns, the only time a gap is held to. */
+  loopMs: number;
+  /** Entities a reader has found at some step. */
+  everReadable: Set<string>;
+  /** Per entity a reader found before and finds no longer: since when, in loop time. */
+  unreadableSince: Map<string, number>;
+  /**
+   * Per scheduled wait (a cleanup fence or a retry, keyed by row and the
+   * transition that set it): the virtual offset it was scheduled at.
+   */
+  scheduledAt: Map<string, number>;
 };
 
 /** The database clock moved ahead by the run's virtual offset. */
@@ -547,8 +708,210 @@ const desiredIndexOf = async (entityId: string) =>
       .where(eq(corpusIndexProjectionStates.entityId, entityId))
   ).at(0)?.indexId ?? panic("Seeded entity has no index");
 
+/**
+ * A changed desired state restarts its work, as the desired writer does and
+ * the database guard requires.
+ */
+const FRESH_WORK = {
+  workStatus: "eligible",
+  retryNotBefore: null,
+  failureAttempts: 0,
+  lastFailureKind: null,
+  lastFailureMessage: null,
+} as const;
+
+const subjectsOf = (run: ModelRun) => ({
+  type: "subjects" as const,
+  entityIds: run.entityIds.map(toLegislationId),
+});
+
+/** One erasure turn, which also retires the copies replacements wait behind. */
+const erasureTurn = async (run: ModelRun) => {
+  // Read before the transaction: the clock is read on another connection.
+  const testNow = await now(run);
+  return await transactionRunner(run.harness)(
+    async (tx) =>
+      await advanceCorpusProjectionErasuresTx(tx, {
+        ...TARGET,
+        scope: subjectsOf(run),
+        limit: ENTITIES_PER_RUN,
+        testNow,
+      }),
+  );
+};
+
+/**
+ * The model's virtual clock reaching what waits on the database clock. The
+ * append cycle, the cleanup claim and the settlement read the database clock,
+ * which the model's turns and advances do not move, while the provers write
+ * instants on the virtual one. So a wait is measured on the clock that set
+ * it: a cleanup fence or a retry waits for its own length past the
+ * transition that scheduled it (its row's `updated_at`, written by the same
+ * statement on the same clock), and it falls due once that much virtual time
+ * has passed since the model first saw it, which is the turn that scheduled
+ * it. Then a cleanup's whole timeline moves back until its fence is now,
+ * every instant by the same amount so their order holds, and a retry falls
+ * due now. What is not yet due stays as it is: the state a retirement
+ * deferred waits for its settlement's wake.
+ */
+const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
+  const firstSeenAt = run.offsetMs - elapsedMs;
+  const isDue = (key: string, waitMs: number) => {
+    const scheduledAt = run.scheduledAt.get(key) ?? firstSeenAt;
+    run.scheduledAt.set(key, scheduledAt);
+    return run.offsetMs - scheduledAt >= waitMs;
+  };
+  const waitMs = (until: AnyPgColumn, from: AnyPgColumn) =>
+    sql<number>`(extract(epoch FROM (${until} - ${from})) * 1000)::float8`;
+  const intents = corpusIndexProjectionIntents;
+  const fences = await db
+    .select({
+      id: intents.id,
+      scheduledBy: sql<string>`${intents.updatedAt}::text`,
+      waitMs: waitMs(intents.cleanupNotBefore, intents.updatedAt),
+    })
+    .from(intents)
+    .where(
+      and(
+        inArray(intents.entityId, run.entityIds),
+        eq(intents.status, "cleanup_pending"),
+        sql`${intents.cleanupNotBefore} > now()`,
+      ),
+    );
+  const dueFences = fences
+    .filter(({ id, scheduledBy, waitMs: wait }) =>
+      isDue(`fence:${id}:${scheduledBy}`, wait),
+    )
+    .map(({ id }) => id);
+  if (dueFences.length > 0) {
+    const lead = sql`(${intents.cleanupNotBefore} - now())`;
+    const back = (column: AnyPgColumn) => sql`${column} - ${lead}`;
+    await db
+      .update(intents)
+      .set({
+        appendStartedAt: back(intents.appendStartedAt),
+        appendCommittedAt: back(intents.appendCommittedAt),
+        appliedAt: back(intents.appliedAt),
+        appendPublishBarrierAt: back(intents.appendPublishBarrierAt),
+        cleanupNotBefore: back(intents.cleanupNotBefore),
+      })
+      .where(inArray(intents.id, dueFences));
+  }
+  const states = corpusIndexProjectionStates;
+  const retries = await db
+    .select({
+      entityId: states.entityId,
+      scheduledBy: sql<string>`${states.updatedAt}::text`,
+      waitMs: waitMs(states.retryNotBefore, states.updatedAt),
+    })
+    .from(states)
+    .where(
+      and(
+        inArray(states.entityId, run.entityIds),
+        sql`${states.retryNotBefore} > now()`,
+      ),
+    );
+  const dueRetries = retries
+    .filter(({ entityId, scheduledBy, waitMs: wait }) =>
+      isDue(`retry:${entityId}:${scheduledBy}`, wait),
+    )
+    .map(({ entityId }) => entityId);
+  if (dueRetries.length > 0) {
+    await db
+      .update(states)
+      .set({ retryNotBefore: sql`now()` })
+      .where(inArray(states.entityId, dueRetries));
+  }
+};
+
+/** Claim the cleanup that is due, send its exact delete, and record it. */
+const cleanupTurn = async (run: ModelRun) => {
+  const runTx = transactionRunner(run.harness);
+  // On the database clock, as its due check and the settlement that follows
+  // are: `elapseDatabaseClock` brings the turns' time to it.
+  const claim = await runTx(
+    async (tx) =>
+      await claimCorpusProjectionCleanupTx(tx, {
+        ...TARGET,
+        scope: subjectsOf(run),
+        indexId: run.indexId,
+        limit: 16,
+        leaseMs: 60_000,
+      }),
+  );
+  const leaseToken = claim.leases.at(0)?.leaseToken;
+  if (leaseToken === undefined) {
+    return;
+  }
+  const intentIds = claim.leases.map(({ intentId }) => intentId);
+  const receipt = await engineClient(run.harness, PROVER_ENGINE).deleteByQuery(
+    coalescedCorpusProjectionDeleteBatch(run.indexId, intentIds),
+  );
+  const task = receipt.isOk() ? receipt.value : panic("Fake delete failed");
+  await runTx(
+    async (tx) =>
+      await recordCorpusProjectionDeleteTx(tx, {
+        intentIds,
+        indexId: run.indexId,
+        leaseToken,
+        deleteOpstamp: task.opstamp,
+        deleteTaskCreatedAt: task.createdAt,
+      }),
+  );
+};
+
+/** Settle what the engine proves deleted, reissue survivors, release the rest. */
+const settlementTurn = async (run: ModelRun) => {
+  const runTx = transactionRunner(run.harness);
+  const leases = await runTx(
+    async (tx) =>
+      await claimCorpusProjectionCleanupSettlementTx(tx, {
+        ...TARGET,
+        scope: subjectsOf(run),
+        indexId: run.indexId,
+        limit: 16,
+        taskLimit: 4,
+        leaseMs: 60_000,
+      }),
+  );
+  if (leases.length === 0) {
+    return;
+  }
+  const verdicts = await CorpusProjectionCleanupSettlementProof.verifyAll({
+    client: engineClient(run.harness, PROVER_ENGINE),
+    indexId: run.indexId,
+    leases,
+    testNow: Temporal.Instant.fromEpochMilliseconds(run.harness.engine.nowMs),
+  });
+  for (const { lease, result } of verdicts) {
+    const verdict = result.isOk() ? result.value : panic("Settlement failed");
+    if (verdict.status === "verified") {
+      // db-await-in-loop: each verdict is its own transition
+      await runTx(
+        async (tx) =>
+          await settleCorpusProjectionCleanupTx(tx, { proof: verdict.proof }),
+      );
+    } else if (verdict.reason === "survivor") {
+      // db-await-in-loop: each verdict is its own transition
+      await runTx(
+        async (tx) =>
+          await reissueCorpusProjectionCleanupTx(tx, {
+            reissue: verdict.reissue,
+          }),
+      );
+    } else {
+      // db-await-in-loop: each verdict is its own transition
+      await runTx(
+        async (tx) =>
+          await releaseCorpusProjectionCleanupSettlementTx(tx, { lease }),
+      );
+    }
+  }
+};
+
 const applyCommand = async (run: ModelRun, next: Command) => {
   const { harness } = run;
+  harness.engine.nowMs = (await now(run)).getTime();
   switch (next.type) {
     case "append":
       harness.crash = next.crash;
@@ -665,6 +1028,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           desiredEpoch: sql`${corpusIndexProjectionStates.desiredEpoch} + 1`,
           desiredFingerprint: "c".repeat(64),
           desiredIndexId: run.indexId,
+          ...FRESH_WORK,
         })
         .where(
           eq(
@@ -682,6 +1046,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           desiredEpoch: sql`${corpusIndexProjectionStates.desiredEpoch} + 1`,
           desiredFingerprint: null,
           desiredIndexId: null,
+          ...FRESH_WORK,
         })
         .where(eq(corpusIndexProjectionStates.entityId, entityId));
       const erasedAt = await now(run);
@@ -731,6 +1096,30 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       );
       return;
     }
+    case "turn":
+      // One turn of the projection loop, in its order and without a fault:
+      // expired leases, erasures and retirements, cleanup and its
+      // settlement, erasures again, appends; the engine's commit timer, then
+      // the turn's time passes and the proof runs past it.
+      harness.crash = { type: "none" };
+      harness.transactions = 0;
+      await applyCommand(run, { type: "sweep" });
+      await erasureTurn(run);
+      await cleanupTurn(run);
+      await settlementTurn(run);
+      await erasureTurn(run);
+      await applyCommand(run, {
+        type: "append",
+        crash: { type: "none" },
+        publishOnAccept: false,
+        duplicate: false,
+      });
+      await applyCommand(run, { type: "publish" });
+      run.offsetMs += LOOP_TURN_MS;
+      run.loopMs += LOOP_TURN_MS;
+      await elapseDatabaseClock(run, LOOP_TURN_MS);
+      await applyCommand(run, { type: "prove", crash: { type: "none" } });
+      return;
     default:
       next satisfies never;
       panic(`Unhandled model command: ${String(next)}`);
@@ -798,8 +1187,9 @@ const assertStepInvariants = async (
           intent.expectedDocumentCount ??
           panic("Applied revision has no count"),
       });
-      // Acceptance never applies: only a proof's exact census does.
-      expect(["prove", "double_prove"]).toContain(step.type);
+      // Acceptance never applies: only a proof's exact census does, one
+      // of its own or the one that ends a loop turn.
+      expect(["prove", "double_prove", "turn"]).toContain(step.type);
     }
     expect(run.harness.engine.published.get(intent.id)).toBe(
       intent.expectedDocumentCount ?? panic("Applied revision has no count"),
@@ -821,56 +1211,163 @@ const assertStepInvariants = async (
   }
 };
 
-/** Statuses whose revision a delete has yet to remove from the engine. */
-const DELETE_OUTSTANDING = new Set<ObservedIntent["status"]>([
-  "cleanup_pending",
-  "cleanup_started",
-  "cleanup_committed",
-]);
+/**
+ * What must also hold after every step, in a generation whose hits do not
+ * carry their revision:
+ *
+ * - At most one copy per entity in the index: no revision is appended while
+ *   another of the entity still has documents there, the named copy
+ *   included, so a reader never meets two.
+ * - The gap is bounded: an entity a reader found before, and still wants,
+ *   is found again within `GAP_BOUND_MS` of loop time. A reader finds an
+ *   entity as the legislation reader does
+ *   (`currentLegislationCorpusProjection`): applied equals desired, and the
+ *   named revision is applied with all its documents published.
+ */
+const assertOneCopyAndBoundedGap = async (
+  run: ModelRun,
+  loopBefore: number,
+  step: Command,
+) => {
+  const intents = await readIntents(run.entityIds);
+  const states = await readStates(run.entityIds);
+  const { engine } = run.harness;
+  for (const entityId of run.entityIds) {
+    const copies = intents.filter(
+      ({ id, entityId: owner }) =>
+        owner === entityId &&
+        ((engine.published.get(id) ?? 0) > 0 ||
+          (engine.unpublished.get(id) ?? 0) > 0),
+    );
+    // Fails with the copies named, by status.
+    expect({
+      step: step.type,
+      entityId,
+      copies: copies.length > 1 ? copies.map(({ status }) => status) : [],
+    }).toEqual({ step: step.type, entityId, copies: [] });
+  }
+  for (const state of states) {
+    const named = intents.find(({ id }) => id === state.appliedRevision);
+    const readable =
+      state.desiredAction === "upsert" &&
+      state.appliedAction === "upsert" &&
+      state.appliedEpoch === state.desiredEpoch &&
+      state.appliedFingerprint === state.desiredFingerprint &&
+      state.appliedIndexId === state.desiredIndexId &&
+      named?.status === "applied" &&
+      engine.published.get(named.id) === named.expectedDocumentCount;
+    if (readable) {
+      run.everReadable.add(state.entityId);
+      run.unreadableSince.delete(state.entityId);
+      continue;
+    }
+    if (
+      !run.everReadable.has(state.entityId) ||
+      state.desiredAction !== "upsert" ||
+      state.workStatus === "blocked"
+    ) {
+      run.unreadableSince.delete(state.entityId);
+      continue;
+    }
+    const since = run.unreadableSince.get(state.entityId) ?? loopBefore;
+    run.unreadableSince.set(state.entityId, since);
+    const withinBound = run.loopMs - since <= GAP_BOUND_MS;
+    // Fails with the state and its revisions, so a stuck entity says why.
+    expect({
+      step: step.type,
+      entityId: state.entityId,
+      withinBound,
+      stuck: withinBound
+        ? null
+        : {
+            state,
+            revisions: intents
+              .filter(({ entityId }) => entityId === state.entityId)
+              .map(({ id, status, epoch }) => ({
+                id,
+                status,
+                epoch,
+                published: engine.published.get(id) ?? 0,
+              })),
+          },
+    }).toEqual({
+      step: step.type,
+      entityId: state.entityId,
+      withinBound: true,
+      stuck: null,
+    });
+  }
+};
+
+/**
+ * One model step: the command, then every per-step invariant over what it
+ * left behind.
+ */
+const step = async (run: ModelRun, next: Command) => {
+  const before = await readIntents(run.entityIds);
+  const loopBefore = run.loopMs;
+  run.harness.engine.censused.clear();
+  await applyCommand(run, next);
+  await assertStepInvariants(run, before, next);
+  await assertOneCopyAndBoundedGap(run, loopBefore, next);
+};
+
+/** Every entity that wants a copy is served what it wants, and nothing is in flight. */
+const quiescent = async (run: ModelRun) => {
+  const intents = await readIntents(run.entityIds);
+  const states = await readStates(run.entityIds);
+  return (
+    intents.every(({ status }) =>
+      ["applied", "settled", "cancelled", "withdrawn"].includes(status),
+    ) &&
+    states.every(
+      (state) =>
+        state.desiredAction !== "upsert" ||
+        state.workStatus === "blocked" ||
+        (state.appliedEpoch === state.desiredEpoch &&
+          state.appliedFingerprint === state.desiredFingerprint),
+    )
+  );
+};
 
 /**
  * Quiescence: every revision whose append was accepted has a decided fate.
  * One still current and exactly published is applied; every other one is
  * cleanup work behind its barrier, with nothing left accepted or started.
- * Then healthy rounds (append, publication, drain) must leave every
- * entity that still wants a copy with exactly one applied copy of what it
- * wants, unless an older copy's delete, which this model does not run, was
- * outstanding before the round and may hold its append back.
+ * Then the loop turns, each turn a step, until nothing is left to do, at
+ * most as many turns as the gap bound spans: every entity that still wants a
+ * copy must end with exactly one applied copy of what it wants. Where hits do
+ * not carry their revision that includes an entity whose desired state moved
+ * past its applied copy: the erasure turn retires the copy, and the
+ * replacement is appended once the copy's delete lands.
  */
-/** Append, let the engine publish, and drain well past the barrier. */
-const healthyRound = async (run: ModelRun) => {
-  await applyCommand(run, {
-    type: "append",
-    crash: { type: "none" },
-    publishOnAccept: false,
-    duplicate: false,
-  });
-  await applyCommand(run, { type: "publish" });
-  run.offsetMs += 30 * 60_000;
-  await applyCommand(run, { type: "prove", crash: { type: "none" } });
-};
-
 const drainAndAssertConverged = async (run: ModelRun) => {
-  await applyCommand(run, { type: "publish" });
-  run.offsetMs += 30 * 60_000;
-  await applyCommand(run, { type: "sweep" });
-  await applyCommand(run, { type: "prove", crash: { type: "none" } });
+  // Steps, so every invariant holds between them too.
+  await step(run, { type: "publish" });
+  await step(run, { type: "advance", ms: 30 * 60_000 });
+  await step(run, { type: "sweep" });
+  await step(run, { type: "prove", crash: { type: "none" } });
   const decided = await readIntents(run.entityIds);
   for (const intent of decided) {
-    expect(["applied", "cleanup_pending", "cancelled"]).toContain(
-      intent.status,
-    );
+    expect([
+      "applied",
+      "cleanup_pending",
+      "cleanup_committed",
+      "settled",
+      "cancelled",
+    ]).toContain(intent.status);
   }
-  const heldByDeletes = new Set(
-    decided.flatMap(({ entityId, status }) =>
-      DELETE_OUTSTANDING.has(status) ? [entityId] : [],
-    ),
-  );
-  // Two rounds: a first one may only repair a desired state the model wrote
-  // by hand, cancelling the revision it had reserved for it.
-  await healthyRound(run);
-  await healthyRound(run);
-  await applyCommand(run, { type: "read" });
+  for (let turn = 0; turn < DRAIN_TURNS; turn += 1) {
+    // db-await-in-loop: each turn reads what the one before it left
+    if (await quiescent(run)) {
+      break;
+    }
+    // db-await-in-loop: the loop's turns run in order
+    await step(run, { type: "turn" });
+  }
+  // The read is a step too: one copy and a bounded gap, asserted once more
+  // over the state the drain ends in.
+  await step(run, { type: "read" });
   const intents = await readIntents(run.entityIds);
   const states = await readStates(run.entityIds);
   for (const state of states) {
@@ -882,14 +1379,25 @@ const drainAndAssertConverged = async (run: ModelRun) => {
       expect(state.appliedRevision).toBe(served.id);
     }
     expect(own.some(({ status }) => status === "append_committed")).toBe(false);
-    if (
-      state.desiredAction === "upsert" &&
-      state.workStatus !== "blocked" &&
-      !heldByDeletes.has(state.entityId)
-    ) {
-      expect(served?.fingerprint).toBe(
-        state.desiredFingerprint ?? panic("Upsert state has no fingerprint"),
-      );
+    if (state.desiredAction === "upsert" && state.workStatus !== "blocked") {
+      // Fails with the state and its revisions, so a stuck entity says why.
+      const converged =
+        served?.fingerprint ===
+        (state.desiredFingerprint ?? panic("Upsert state has no fingerprint"));
+      expect({
+        converged,
+        stuck: converged
+          ? null
+          : {
+              state,
+              revisions: own.map(({ id, status, epoch, fingerprint }) => ({
+                id,
+                status,
+                epoch,
+                fingerprint,
+              })),
+            },
+      }).toEqual({ converged: true, stuck: null });
     }
   }
 };
@@ -919,6 +1427,32 @@ afterAll(async () => {
   await client.close();
 });
 
+/**
+ * One model run: fresh entities, `commands` with the step invariants after
+ * each, then the drain to quiescence.
+ */
+const runModel = async (commands: readonly Command[]) => {
+  const entityIds = await seedEntities(ENTITIES_PER_RUN);
+  const run: ModelRun = {
+    harness: freshHarness(),
+    entityIds,
+    indexId: await desiredIndexOf(
+      entityIds.at(0) ?? panic("Model run has no entity"),
+    ),
+    offsetMs: 0,
+    loopMs: 0,
+    everReadable: new Set(),
+    unreadableSince: new Map(),
+    scheduledAt: new Map(),
+  };
+  for (const next of commands) {
+    // db-await-in-loop: the model's commands run in order
+    await step(run, next);
+  }
+  await drainAndAssertConverged(run);
+  return run;
+};
+
 describe("accept, then prove", () => {
   test(
     "every accepted revision converges, applied only through an exact proof, under a crash at any step",
@@ -928,22 +1462,7 @@ describe("accept, then prove", () => {
         fc.asyncProperty(
           fc.array(command, { minLength: 1, maxLength: 10 }),
           async (commands) => {
-            const entityIds = await seedEntities(ENTITIES_PER_RUN);
-            const run: ModelRun = {
-              harness: freshHarness(),
-              entityIds,
-              indexId: await desiredIndexOf(
-                entityIds.at(0) ?? panic("Model run has no entity"),
-              ),
-              offsetMs: 0,
-            };
-            for (const step of commands) {
-              const before = await readIntents(run.entityIds);
-              run.harness.engine.censused.clear();
-              await applyCommand(run, step);
-              await assertStepInvariants(run, before, step);
-            }
-            await drainAndAssertConverged(run);
+            await runModel(commands);
           },
         ),
         { numRuns: 64 },
@@ -951,6 +1470,40 @@ describe("accept, then prove", () => {
     },
     propertyTestTimeout(300_000),
   );
+
+  // Seed 20260901, path 15:2:0:2:4:5, shrunk, before the model's loop turn.
+  test("a desired state moved past a proven copy converges: the copy is erased, then the replacement appended", async () => {
+    const run = await runModel([
+      {
+        type: "append",
+        publishOnAccept: true,
+        duplicate: false,
+        crash: { type: "census" },
+      },
+      { type: "double_prove" },
+      { type: "change_desired", entity: 0 },
+      { type: "advance", ms: PUBLISH_DELAY_MS + 1000 },
+    ]);
+    const entityId = run.entityIds.at(0) ?? panic("Model run has no entity");
+    const [state] = await readStates([entityId]);
+    const intents = await readIntents([entityId]);
+    const replaced =
+      intents.find(({ epoch }) => epoch === EPOCH) ??
+      panic("The double proof applied no copy");
+    // The copy the double proof applied was erased and is gone from the
+    // engine; the replacement serves the moved desired state.
+    expect(replaced.status).toBe("settled");
+    expect(run.harness.engine.published.has(replaced.id)).toBe(false);
+    expect(state).toMatchObject({
+      desiredEpoch: EPOCH + 1n,
+      appliedEpoch: EPOCH + 1n,
+      appliedFingerprint: state?.desiredFingerprint,
+    });
+    expect(state?.appliedRevision).not.toBe(replaced.id);
+    expect(
+      intents.find(({ id }) => id === state?.appliedRevision)?.status,
+    ).toBe("applied");
+  });
 });
 
 type AcceptedFixture = {

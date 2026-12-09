@@ -1139,7 +1139,7 @@ test("finds a mailbox's messages by subject, sender or folder", async () => {
     mounted.getByRole("button", { name: "Open Faktura za říjen" }),
   ).toBeTruthy();
   fireEvent.change(search, { target: { value: "rozsudek" } });
-  expect(mounted.getByText("No message matches “rozsudek”.")).toBeTruthy();
+  expect(mounted.getByText('No results found for "rozsudek".')).toBeTruthy();
 });
 
 test("lists an Outlook mailbox's messages with their folders in the mailbox viewer", async () => {

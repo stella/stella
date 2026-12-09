@@ -13,7 +13,7 @@ import { expect, test } from "bun:test";
 import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-declined-call";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 
 import { declineToolCall } from "@/api/handlers/chat/chat-message-parts";

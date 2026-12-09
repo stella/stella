@@ -142,6 +142,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/chat/artefact-provenance.ts",
   "apps/api/src/lib/bbox/**/*.ts",
   "apps/api/src/lib/billing/**/*.ts",
+  "apps/api/src/lib/calculators/**/*.ts",
   "apps/api/src/lib/clauses/**/*.ts",
   "apps/api/src/lib/conditions/**/*.ts",
   "apps/api/src/lib/data-export/**/*.ts",
@@ -178,6 +179,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/observability/**/*.ts",
   "apps/api/src/lib/proofs/**/*.ts",
   "apps/api/src/lib/properties/**/*.ts",
+  "apps/api/src/lib/reference-rates/**/*.ts",
   "apps/api/src/lib/review-organization/**/*.ts",
   "apps/api/src/lib/s3/**/*.ts",
   "apps/api/src/lib/skills/**/*.ts",
@@ -232,6 +234,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/time-timers/**/*.{ts,tsx}",
   "apps/web/src/features/workspaces/**/*.{ts,tsx}",
   "apps/web/src/lib/ai-execution/**/*.{ts,tsx}",
+  "apps/web/src/lib/browser-support/**/*.ts",
   "apps/web/src/lib/capabilities/**/*.{ts,tsx}",
   "apps/web/src/lib/deepl/**/*.{ts,tsx}",
   "apps/web/src/lib/drag-and-drop/**/*.{ts,tsx}",
@@ -363,6 +366,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   // rejected APIError value.
   "apps/api/src/lib/auth/sso-organization-guard.ts",
   "apps/api/src/lib/auth/sso-organization-guard.ts",
+  // Better Auth consumes the OAuth consent and token endpoints' two-factor
+  // refusal as a rejected APIError value.
+  "apps/api/src/lib/auth/two-factor-grant-guard.ts",
 
   "apps/api/src/lib/api-handlers.ts",
   "apps/api/src/handlers/**/routes.ts",

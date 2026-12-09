@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} غير متاح حالياً لمفتاح مؤسستك.} other {مزوّد الذكاء الاصطناعي غير متاح حالياً.}}",
         "retryAfter": "يمكنك المحاولة مرة أخرى بعد {time}.",
         "sourceRestricted": "لا يسمح المصدر بالتحليل بالذكاء الاصطناعي. اقرأ نص الحكم أو المصدر الأصلي.",
+        "textWithdrawn": "سُحب نص القرار، لذلك لا يتوفر تحليل له.",
         "timedOut": "{source, select, organization {لم يُجب {provider} في الوقت المحدد باستخدام مفتاح مؤسستك.} other {لم يُجب نموذج الذكاء الاصطناعي في الوقت المحدد.}}"
       },
       "generate": "توليد خلاصات الحكم بالذكاء الاصطناعي",
@@ -205,7 +206,8 @@
       "snapshot": "الاجتهاد القضائي من لقطة ثابتة",
       "sourcesBehind": "مصادر غير محدّثة",
       "unknown": "وقت تحديث الاجتهاد القضائي غير معروف",
-      "updated": "آخر تحديث للاجتهاد القضائي: {time}"
+      "updated": "آخر تحديث للاجتهاد القضائي: {time}",
+      "updatedSourcesBehind": "آخر تحديث للاجتهاد القضائي: {time} · {count, plural, zero {لا مصادر غير محدّثة} one {مصدر واحد غير محدّث} two {مصدران غير محدّثين} few {# مصادر غير محدّثة} many {# مصدرًا غير محدّث} other {# مصدر غير محدّث}}"
     },
     "languages": {
       "count": "{count, plural, zero {لا توجد لغات} one {لغة واحدة} two {لغتان} few {# لغات} many {# لغة} other {# لغة}}",
@@ -278,6 +280,7 @@
       "answering": "{count, plural, zero {لا توجد خلايا قيد الإجابة…} one {تجري الإجابة عن خلية واحدة…} two {تجري الإجابة عن خليتين…} few {تجري الإجابة عن # خلايا…} many {تجري الإجابة عن # خلية…} other {تجري الإجابة عن # خلية…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "تغيّر نص القرار منذ ذلك الحين. أعد تشغيل السؤال.",
           "decisionUnavailable": "الحكم غير متاح",
           "missingAnswer": "لم يُجب النموذج",
           "modelError": "خطأ في النموذج",
@@ -424,6 +427,7 @@
       "textPending": "لا يزال جلب نص الحكم جارياً",
       "textReadFailed": "تعذّر تحميل نص الحكم",
       "textUnavailable": "لا يتوفر نص لهذا الحكم",
+      "unnumberedParagraphReference": "فقرة بلا رقم",
       "versionAtDecisionDateInferred": "الصيغة في تاريخ القرار (مستنتجة)",
       "versionBasisInferredCompact": "تاريخ القرار · مستنتج",
       "versionBasisInferredExplanation": "تُستنتج النسخة من تاريخ القرار. لا يحدد القرار الصياغة التي تنطبق."
@@ -872,7 +876,6 @@
       "mostUsed": "الأكثر استخدامًا",
       "new": "جديد",
       "newLabel": "عنصر جديد",
-      "noMatches": "لا شيء في المكتبة يطابق «{query}»",
       "searchPlaceholder": "ابحث في المكتبة",
       "usage": "{uses, plural, zero {لا استخدامات} one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}} من قِبل {people, plural, zero {لا أحد} one {شخص واحد} two {شخصين} few {# أشخاص} many {# شخصًا} other {# شخص}} خلال آخر 90 يومًا",
       "usageNone": "لم يُستخدم خلال آخر 90 يومًا",
@@ -1424,6 +1427,7 @@
     "documentLanguage": "لغة المستند ({language})",
     "expand": "توسيع الإجابة",
     "explain": "شرح",
+    "explainTurn": "اشرح المقطع المحدد.",
     "followUp": "طرح سؤال متابعة",
     "followUpRequired": "اكتب سؤال متابعة لإرساله.",
     "invalidCitations": "{count, plural, zero {تعذر التحقق من # إحالات.} one {تعذر التحقق من إحالة واحدة.} two {تعذر التحقق من إحالتين.} few {تعذر التحقق من # إحالات.} many {تعذر التحقق من # إحالة.} other {تعذر التحقق من # إحالة.}}",
@@ -1449,6 +1453,7 @@
     "citingDecisionShowSnippet": "إظهار المقطع كاملًا",
     "citingDecisionsCourtPlaceholder": "كل المحاكم",
     "citingDecisionsFilterPlaceholder": "تصفية الأحكام المحمَّلة",
+    "citingDecisionsNone": "لا يوجد قرار يستشهد بهذا الحكم بعد.",
     "citingDecisionsSnapshotCapped": "{count, plural, zero {# قرار معروض} one {قرار واحد (#) معروض} two {قراران (#) معروضان} few {# قرارات معروضة} many {# قرارًا معروضًا} other {# قرار معروض}} (ضمن أفضل {limit} قرارًا حسب عدد مرات ذكر هذا النص).",
     "citingDecisionsSortCitations": "مرات ذكر هذا الحكم لهذا النص",
     "citingDecisionsSortDate": "تاريخ القرار",
@@ -1527,6 +1532,8 @@
     "provisionWordingEarliest": "أقدم صيغة متاحة",
     "publisherWindowInconsistent": "لا يمكن تحديد النص النافذ في هذا التاريخ: بيانات الناشر متعارضة.",
     "resolvedAlias": "تم التعرف عليه باسم {label}",
+    "restFailed": "تعذّر تحميل بقية النص.",
+    "restLoading": "جارٍ تحميل بقية النص…",
     "searchLabel": "البحث في التشريعات",
     "searchPlaceholder": "الرقم أو الاسم أو العنوان، مثل 89/2012 Sb.",
     "showCitedPartOnly": "عرض الجزء المستشهد به فقط",

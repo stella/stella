@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/scheduler/tasks/case-law-citation-host-reopen-drain.ts",
+  "delta": 3,
+  "reason": "The drain steps one claimed host at a time: the claim, the hand-back after a lock wait and the failure record each need the previous step's committed answer, and batching hosts would hold several hosts' locks at once."
+}

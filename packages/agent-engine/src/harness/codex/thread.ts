@@ -10,7 +10,7 @@ import {
   HarnessStartError,
   type HarnessTurnInput,
 } from "../adapter";
-import type { HarnessContinuation } from "../events";
+import { type HarnessContinuation, lostSessionContinuation } from "../events";
 import {
   BROWSER_TOOLS_THAT_MAY_ASK,
   MEMBER_WAIT_CALL_TIMEOUT_SECONDS,
@@ -45,10 +45,14 @@ const SANDBOX_MODE = {
 } as const satisfies Record<HarnessRunPolicy["fs"], string>;
 /**
  * Whether the run's network policy lets the sandbox reach the network; a
- * level may still turn it off (`CODEX_LEVEL`).
+ * level may still turn it off (`CODEX_LEVEL`). A limited network never gets
+ * this far: `startTurn` refuses it, as Codex cannot keep a turn to it.
  */
 const NETWORK_ACCESS: Readonly<Record<HarnessRunPolicy["network"], boolean>> = {
   open: true,
+  closed: false,
+  allowlist: false,
+  ask: false,
 };
 /**
  * The approval modes Codex runs in, named one by one so a new mode is never
@@ -445,6 +449,12 @@ export const openThread = async (
   switch (continuation.type) {
     case "fresh":
       return startThread(client, params, { type: "fresh" });
+    case "lost":
+      return startThread(
+        client,
+        params,
+        lostSessionContinuation(continuation.reason),
+      );
     case "resume":
       return reopenThread(client, params, {
         method: "thread/resume",

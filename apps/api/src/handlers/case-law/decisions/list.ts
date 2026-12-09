@@ -7,10 +7,18 @@ import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import {
+  caseLawCourtFilterSchema,
+  caseLawDecisionTypeFilterSchema,
+} from "@stll/api-contract/case-law-decision-filters";
+import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
-import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
+import {
+  CASE_LAW_READING_LANGUAGES_PARAM_MAX_CHARS,
+  CASE_LAW_READING_LANGUAGES_PARAM_PATTERN,
+  parseCaseLawReadingLanguages,
+} from "@stll/api-contract/case-law-reading-languages";
 import { numberFromString } from "@stll/api-contract/http-input";
 import {
   DECISION_LIST_SORTS,
@@ -37,6 +45,7 @@ import {
   decisionDateBandOrderBySql,
   decisionDateBandsFrom,
   decisionDateBandSql,
+  decisionDateCursorMaxChars,
   type DecisionDatePosition,
   decisionDatePositionOf,
   decisionDateSortKeySql,
@@ -84,20 +93,31 @@ export const listDecisionsQuerySchema = v.object({
   limit: v.optional(
     numberFromString(paginationLimitSchema(LIMITS.caseLawSearchPageSizeMax)),
   ),
-  cursor: v.optional(paginationCursorSchema()),
+  /** A position `encodeDecisionDateCursor` wrote, scoped to the sort. */
+  cursor: v.optional(
+    paginationCursorSchema({
+      maxChars: decisionDateCursorMaxChars(DECISION_LIST_SORTS),
+    }),
+  ),
   offset: v.exactOptional(numberFromString(decisionPageOffsetSchema())),
-  court: v.optional(v.pipe(v.string(), v.maxLength(512))),
+  court: v.optional(caseLawCourtFilterSchema),
   country: tPublicLawCountry,
   dateFrom: v.optional(apiDateSchema),
   dateTo: v.optional(apiDateSchema),
-  decisionType: v.optional(v.pipe(v.string(), v.maxLength(128))),
+  decisionType: v.optional(caseLawDecisionTypeFilterSchema),
   sourceId: v.optional(resourceIdSchema("caseLawSource")),
   language: v.optional(v.pipe(v.string(), v.maxLength(8))),
   /**
    * The reader's languages, most preferred first, comma-separated: which
    * version of a multilingual decision stands for it in the listing.
    */
-  readingLanguages: v.optional(v.pipe(v.string(), v.maxLength(128))),
+  readingLanguages: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(CASE_LAW_READING_LANGUAGES_PARAM_MAX_CHARS),
+      v.regex(CASE_LAW_READING_LANGUAGES_PARAM_PATTERN),
+    ),
+  ),
   sort: v.optional(v.picklist(DECISION_LIST_SORTS)),
 });
 

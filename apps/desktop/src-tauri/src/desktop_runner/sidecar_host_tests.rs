@@ -783,7 +783,31 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
     let mut sessionless_fork = run_start(&run_id(), "gpt-test");
     sessionless_fork["harnessForkBoundary"] =
       json!("019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b");
+    // A lost session names none, so one that names a session is no run.
+    let mut lost_with_session = run_start(&run_id(), "gpt-test");
+    lost_with_session["harnessSessionId"] = json!("thread-old");
+    lost_with_session["harnessSessionLost"] = json!("session_not_saved");
+    // This harness reports no `network_policy`: a limited network is never
+    // handed to it.
+    let mut closed = run_start(&run_id(), "gpt-test");
+    closed["policy"]["network"] = json!("closed");
+    let mut allowlist = run_start(&run_id(), "gpt-test");
+    allowlist["policy"]["network"] = json!("allowlist");
+    allowlist["policy"]["allowedDomains"] = json!(["registry.npmjs.org"]);
+    let mut ask = run_start(&run_id(), "gpt-test");
+    ask["policy"]["network"] = json!("ask");
+    ask["policy"]["allowedDomains"] = json!([]);
+    ask["policy"]["approvals"] = json!("ask");
+    // At auto the harness's own review could approve a host, so an ask
+    // network never runs there, whatever the harness reports.
+    let mut ask_at_auto = ask.clone();
+    ask_at_auto["runId"] = json!(run_id());
+    ask_at_auto["policy"]["approvals"] = json!("auto");
     let cases = [
+      (closed, "network_policy_unsupported"),
+      (allowlist, "network_policy_unsupported"),
+      (ask, "network_policy_unsupported"),
+      (ask_at_auto, "policy_unsupported"),
       (run_start(&run_id(), "gpt-unknown"), "model_unavailable"),
       (unoffered_effort, "model_unavailable"),
       (older, "harness_version_unavailable"),
@@ -793,6 +817,7 @@ fn runs_the_harness_cannot_take_are_refused_before_the_holder_sees_them() {
       (unlinked, "folder_unlinked"),
       (fork, "harness_unsupported"),
       (sessionless_fork, "unknown_run"),
+      (lost_with_session, "unknown_run"),
     ];
     for (start, reason) in cases {
       connection.send(start.clone()).await;

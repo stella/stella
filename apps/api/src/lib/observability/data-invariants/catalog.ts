@@ -15,6 +15,7 @@ import {
   type CaseLawCanaryAnswer,
   caseLawSearchCanariesInvariant,
 } from "@/api/lib/observability/data-invariants/case-law-canary";
+import { caseLawCitationQueuesInvariant } from "@/api/lib/observability/data-invariants/case-law-citation-queues";
 import { caseLawIngestionDailyBandInvariant } from "@/api/lib/observability/data-invariants/case-law-ingestion";
 import type { CaseLawCanary } from "@/api/lib/observability/data-invariants/config-schema";
 import {
@@ -81,6 +82,10 @@ export const productionDataInvariants = (
       string,
       typeof DATA_INVARIANT_ID.caseLawRedistributionWithheldListed
     >;
+    [DATA_INVARIANT_ID.schedulerParkedJobs]: DataInvariant<
+      string,
+      typeof DATA_INVARIANT_ID.schedulerParkedJobs
+    >;
   },
 ): readonly DataInvariant[] => {
   // The system connection: aggregates span tenants and return counts only.
@@ -105,6 +110,9 @@ export const productionDataInvariants = (
     // The owner's connection: the census compares withheld sources too.
     [DATA_INVARIANT_ID.caseLawCalendarCounts]: caseLawCalendarCountsInvariant({
       db: schedulerDb,
+    }),
+    [DATA_INVARIANT_ID.caseLawCitationQueues]: caseLawCitationQueuesInvariant({
+      db,
     }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:
       queryExpansionDictionariesInvariant({

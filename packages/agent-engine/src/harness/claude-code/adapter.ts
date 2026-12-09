@@ -12,11 +12,14 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   type DesktopRunnerApprovalMode,
   knownReasoningEfforts,
+  networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 
 import type { ProtocolLog } from "../../protocol-log";
 import {
+  allowedDomainsOf,
+  asksForNetwork,
   type HarnessAdapter,
   type HarnessAuth,
   type HarnessCapability,
@@ -33,12 +36,15 @@ import {
   type HarnessTurn,
   type HarnessTurnInput,
   type HarnessUsageLimit,
+  limitsNetwork,
+  networkPolicyRefusal,
 } from "../adapter";
 import {
   type HarnessBoundary,
   type HarnessContinuation,
   type HarnessSessionId,
   harnessSessionId,
+  lostSessionContinuation,
   sessionHoldsHistory,
 } from "../events";
 import { MEMBER_WAIT_CALL_TIMEOUT_MS } from "../member-wait";
@@ -73,6 +79,7 @@ import {
   McpSetServersResponseSchema,
   StartupResultSchema,
 } from "./protocol";
+import { confines, settingsNotInEffect } from "./settings-in-effect";
 import {
   openSkillPlugin,
   removeSkillPlugin,
@@ -80,7 +87,7 @@ import {
   type SkillPlugin,
   skillPluginPermissions,
 } from "./skill-plugin";
-import { ClaudeCodeTurnSession } from "./turn";
+import { ClaudeCodeTurnSession, type ClaudeTurnNetwork } from "./turn";
 
 /**
  * Claude Code over its stream-json stdio mode, one CLI process per turn,
@@ -147,6 +154,13 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   completion: true,
   // A completion's images and PDFs open its user message as content blocks.
   completion_attachments: true,
+  // The OS sandbox's proxy holds commands to the listed hosts, and the tools
+  // that reach the network from the CLI itself are off; only on a release
+  // and platform where that holds (`keepsNetworkPolicy`).
+  network_policy: true,
+  // The proxy asks about each host it was not given, and the turn puts the
+  // request to the member; same releases and platforms as `network_policy`.
+  network_ask: true,
 };
 
 /** Claude reads images and PDFs as model input. */
@@ -193,9 +207,37 @@ const userContent = (
   { type: "text", text },
 ];
 
-const capabilities = (): HarnessCapability[] =>
+/** How the organization's network reaches the turn's permission requests. */
+const turnNetworkOf = (
+  policy: HarnessTurnInput["policy"],
+): ClaudeTurnNetwork => {
+  if (asksForNetwork(policy)) {
+    return "ask";
+  }
+  return limitsNetwork(policy) ? "limited" : "open";
+};
+
+/** The capabilities only a release and platform that keep a limit report. */
+const NETWORK_CAPABILITIES: ReadonlySet<HarnessCapability> = new Set([
+  "network_policy",
+  "network_ask",
+]);
+
+/**
+ * What the probed release can do here: everything in the table, except a
+ * network limit where the release or the platform cannot keep a turn to it.
+ */
+const capabilities = (
+  platform: NodeJS.Platform,
+  version: string,
+): HarnessCapability[] =>
   Object.entries(CLAUDE_CODE_CAPABILITIES).flatMap(([capability, supported]) =>
-    supported && isCapability(capability) ? [capability] : [],
+    supported &&
+    isCapability(capability) &&
+    (!NETWORK_CAPABILITIES.has(capability) ||
+      keepsNetworkPolicy(platform, version))
+      ? [capability]
+      : [],
   );
 
 const isCapability = (value: string): value is HarnessCapability =>
@@ -219,14 +261,17 @@ const PERMISSION_MODE = {
   full_auto: "acceptEdits",
 } as const satisfies Record<HarnessRunPolicy["approvals"], string>;
 /**
- * The CLI's network is open. Outside full auto its sandbox is off; in full
- * auto the sandbox's proxy asks about each new host, and the turn lets
- * through only the hosts the run's skills declare (`networkHosts`) and asks
- * the member about any other.
+ * The built-in tools by the turn's network. `open`: the CLI's own set.
+ * Outside full auto its sandbox is off; in full auto the sandbox's proxy
+ * asks about each new host, and the turn lets through only the hosts the
+ * run's skills declare (`networkHosts`) and asks the member about any other.
+ * A limited network (`networkLimitedSettings`) gets only the tools that work
+ * on this computer alone.
  */
-const NETWORK_ARGS = {
-  open: [],
-} as const satisfies Record<HarnessRunPolicy["network"], readonly ClaudeArg[]>;
+const toolsArgs = (input: HarnessTurnInput): ClaudeArg[] =>
+  limitsNetwork(input.policy)
+    ? [{ flag: "--tools", value: NETWORK_LIMITED_TOOLS.join(",") }]
+    : [];
 
 /**
  * Where the CLI's OS sandbox runs: macOS (Seatbelt). The pinned release's
@@ -318,14 +363,20 @@ const approvalModes = (
 /**
  * The turn's `--settings`, which load even with an empty `--setting-sources`:
  * the sandbox in full auto and the rules for its skill folders. They stay on
- * the command line: the pinned release reads no settings from `initialize`.
+ * the command line: the CLI reads settings from `initialize` only behind an
+ * internal launch flag, and applies them exactly as `--settings`. A turn
+ * that sends any checks they are in effect before it runs (see
+ * `openSession`).
  */
-const settingsArgs = (
+const turnSettings = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
-): ClaudeArg[] => {
-  const settings = {
+) => {
+  if (limitsNetwork(input.policy)) {
+    return networkLimitedSettings(options, input, skills);
+  }
+  return {
     ...(input.policy.approvals === "full_auto"
       ? sandboxSettings(options, input, skills)
       : {}),
@@ -333,6 +384,59 @@ const settingsArgs = (
       ? {}
       : { permissions: skillPluginPermissions(skills, options.platform) }),
   };
+};
+
+/**
+ * A turn whose network the organization limits, at every permission level:
+ * full auto's sandbox, with these differences. Its proxy lets commands reach
+ * only the listed hosts (none when the network is `closed`) and refuses every
+ * other host without asking (`strictAllowlist`); no command runs outside it,
+ * even one the member would allow; and the tools that reach the network from
+ * the CLI itself are denied by rule. Below full auto, commands are still
+ * asked about as the level says. The CLI reports all of it in effect before
+ * the prompt is sent (`openSession`).
+ *
+ * An `ask` network differs in two ways. The proxy asks about each host it
+ * was not given instead of refusing it (`strictAllowlist` off), and the turn
+ * puts each such request to the member. And no command runs without the
+ * member's approval, even in full auto (`autoAllowBashIfSandboxed` off): a
+ * command may name hosts for the sandbox to let through, which only the
+ * approval of the command itself, carrying them, puts before the member.
+ * `auto` is refused before the CLI starts: its own review approves a
+ * command together with the hosts it names.
+ */
+const networkLimitedSettings = (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: HarnessTurnInput,
+  skills: SkillPlugin | null,
+) => {
+  const { sandbox } = sandboxSettings(options, input, skills);
+  const skillRules =
+    skills === null ? null : skillPluginPermissions(skills, options.platform);
+  const asks = asksForNetwork(input.policy);
+  return {
+    sandbox: {
+      ...sandbox,
+      autoAllowBashIfSandboxed: !asks && input.policy.approvals === "full_auto",
+      allowUnsandboxedCommands: false,
+      network: {
+        allowedDomains: [...allowedDomainsOf(input.policy)],
+        strictAllowlist: !asks,
+      },
+    },
+    permissions: {
+      ...(skillRules === null ? {} : { allow: skillRules.allow }),
+      deny: [...(skillRules?.deny ?? []), ...NETWORK_TOOL_DENY_RULES],
+    },
+  };
+};
+
+const settingsArgs = (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: HarnessTurnInput,
+  skills: SkillPlugin | null,
+): ClaudeArg[] => {
+  const settings = turnSettings(options, input, skills);
   return Object.keys(settings).length === 0
     ? []
     : [{ flag: CLAUDE_SETTINGS_FLAG, settings }];
@@ -363,6 +467,53 @@ const FIXED_ENV = {
 const WEB_SEARCH_TOOL = "WebSearch";
 
 /**
+ * The releases whose sandbox can hold a turn to the organization's network
+ * limit: their settings schema has `sandbox.network.strictAllowlist`, which
+ * refuses every host `allowedDomains` does not list instead of asking.
+ */
+const NETWORK_POLICY_RANGE = ">=2.1.335";
+
+/**
+ * The built-in tools a turn whose network the organization limits is given
+ * (`--tools`): each works on this computer alone, and the commands Bash runs
+ * stay inside the sandbox. A tool a later release adds stays off until it is
+ * checked and listed here. Every name is one the pinned release defines.
+ */
+const NETWORK_LIMITED_TOOLS = [
+  "Bash",
+  "Read",
+  "Edit",
+  "Write",
+  "Glob",
+  "Grep",
+  "NotebookEdit",
+  "TodoWrite",
+  "TaskCreate",
+  "TaskGet",
+  "TaskList",
+  "TaskUpdate",
+  "TaskStop",
+  "Agent",
+  "Task",
+  "AskUserQuestion",
+  "ExitPlanMode",
+  "Skill",
+  "ToolSearch",
+] as const;
+
+/**
+ * Built-in tools that reach the network from the CLI itself, outside the
+ * sandbox. Beside being left out of `--tools`, a limited turn denies them by
+ * rule, which the CLI reports in effect before the prompt is sent.
+ */
+const NETWORK_TOOL_DENY_RULES = ["WebFetch", WEB_SEARCH_TOOL] as const;
+
+/** Whether this release, on this platform, can keep a turn to a network limit. */
+const keepsNetworkPolicy = (platform: NodeJS.Platform, version: string) =>
+  SANDBOX_PLATFORMS.has(platform) &&
+  Bun.semver.satisfies(version, NETWORK_POLICY_RANGE);
+
+/**
  * The tools that run without the CLI asking. The stella MCP server enforces
  * its own approvals for writes, and the browser server asks the member by
  * the run's approval mode. Web search follows the permission level:
@@ -374,18 +525,22 @@ const allowedToolsArgs = ({
   approvals,
   browserServerName,
   serverName,
+  networkLimited,
 }: {
   approvals: HarnessRunPolicy["approvals"];
   /** The run's browser server; `null` when it has none. */
   browserServerName: string | null;
   serverName: string;
+  /** The organization limits the turn's network: no web search at all. */
+  networkLimited: boolean;
 }): ClaudeArg[] => {
   if (approvals === "plan") {
     return [];
   }
   const searchesUnasked =
+    !networkLimited &&
     CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS["claude-code"][approvals] ===
-    CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
+      CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
   return [
     {
       flag: "--allowedTools",
@@ -748,7 +903,7 @@ const probe = async (
           version,
           auth,
           models: auth.type === "signed_out" ? [] : modelsOf(init),
-          capabilities: capabilities(),
+          capabilities: capabilities(options.platform, version),
           approvalModes: approvalModes(options.platform),
           usageLimit:
             auth.type === "signed_out" ? null : await readUsageLimit(client),
@@ -811,7 +966,7 @@ const turnArgs = (
   ...(skills === null
     ? []
     : ([{ flag: "--plugin-dir", value: skills.dir }] satisfies ClaudeArg[])),
-  ...NETWORK_ARGS[input.policy.network],
+  ...toolsArgs(input),
   // The stella MCP server enforces its own approvals for destructive
   // calls, and the browser server asks by the run's approval mode. In plan
   // nothing is allowed ahead: every call is asked about until the member
@@ -821,6 +976,7 @@ const turnArgs = (
     approvals: input.policy.approvals,
     browserServerName: input.browser?.serverName ?? null,
     serverName: input.mcp.serverName,
+    networkLimited: limitsNetwork(input.policy),
   }),
   ...sessionArgs(target),
   ...modelArgs(input),
@@ -860,10 +1016,15 @@ const turnSession = (
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: input.mcp.serverName,
-    // Outside full auto the sandbox is off and every command is asked about.
+    // Outside full auto the sandbox is off and every command is asked about;
+    // under the organization's network limit only its hosts are reached,
+    // whatever the skills declare.
     sandboxNetworkHosts: new Set(
-      input.policy.approvals === "full_auto" ? input.networkHosts : [],
+      input.policy.approvals === "full_auto" && !limitsNetwork(input.policy)
+        ? input.networkHosts
+        : [],
     ),
+    network: turnNetworkOf(input.policy),
     skillPluginDir: skills?.dir ?? null,
     approvedPlanMode:
       input.policy.approvals === "plan" ? APPROVED_PLAN_MODE : null,
@@ -925,6 +1086,40 @@ const openSession = async (
       }),
     );
   }
+  // The organization's network limit holds only on a release whose sandbox
+  // can refuse hosts without asking; the release is known once it started.
+  const networkLimited = limitsNetwork(input.policy);
+  if (
+    networkLimited &&
+    !keepsNetworkPolicy(options.platform, init.claude_code_version ?? "")
+  ) {
+    return fail(networkPolicyRefusal("this release of Claude Code"));
+  }
+  // A turn runs only with what confines it in effect (full auto's sandbox,
+  // the skill folders' rules at every level, the organization's network
+  // limit): the CLI says which settings it applied before anything is sent
+  // that could run a tool.
+  const { sandbox, permissions } = turnSettings(options, input, skills);
+  const sent = { sandbox, permissions };
+  if (confines(sent)) {
+    const applied = await client.request("get_settings");
+    const notInEffect = settingsNotInEffect(
+      sent,
+      Result.isOk(applied) ? applied.value : undefined,
+      options.platform,
+    );
+    if (notInEffect !== null) {
+      return fail(
+        new HarnessStartError({
+          reason: networkLimited
+            ? "network_policy_unavailable"
+            : "sandbox_unavailable",
+          message: notInEffect,
+        }),
+        Result.isError(applied) && applied.error.reason === "timed_out",
+      );
+    }
+  }
   // Only stella's servers are registered; the run's secrets travel over
   // stdio, never on the command line or in a file. A browser step the
   // member must allow waits inside its call, so the browser server's calls
@@ -983,16 +1178,13 @@ const startError = (failure: OpenFailure): HarnessStartError =>
         message: failure.failure.message,
       });
 
-/** What the turn reports when the session it was to continue was not saved. */
-const SESSION_NOT_SAVED_MESSAGE =
-  "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.";
-
 /**
  * The session a new process opens for `request`, and what the turn reports
  * once it did. A fork gets a session id of its own up front, so the turn
- * names its session before the CLI does. A session whose process could not
- * save it would resume without its latest turns, so the turn starts fresh
- * from the chat's messages instead.
+ * names its session before the CLI does. A session the chat's last turn
+ * reported lost, or that a process of this sidecar said it could not save,
+ * would resume without its latest turns, so the turn starts fresh from the
+ * chat's messages instead.
  */
 const openingOf = (
   request: HarnessContinuationRequest,
@@ -1004,16 +1196,17 @@ const openingOf = (
   ) {
     return {
       target: fresh(),
-      continuation: {
-        type: "resume_unavailable",
-        reason: "session_not_saved",
-        message: SESSION_NOT_SAVED_MESSAGE,
-      },
+      continuation: lostSessionContinuation("session_not_saved"),
     };
   }
   switch (request.type) {
     case "fresh":
       return { target: fresh(), continuation: { type: "fresh" } };
+    case "lost":
+      return {
+        target: fresh(),
+        continuation: lostSessionContinuation(request.reason),
+      };
     case "resume":
       return {
         target: { type: "resume", sessionId: request.sessionId },
@@ -1095,7 +1288,7 @@ const openTurn = async (
     continuation,
     browserServed,
   });
-  return Result.ok(processTurn(input, session.turn(), held));
+  return Result.ok(processTurn(input, session.turn(), held, cli));
 };
 
 /**
@@ -1206,10 +1399,12 @@ const heldSettings = (
   effort: input.reasoningEffort,
   launch: JSON.stringify([
     settingsArgs(options, input, skills),
+    toolsArgs(input),
     allowedToolsArgs({
       approvals: input.policy.approvals,
       browserServerName: input.browser?.serverName ?? null,
       serverName: input.mcp.serverName,
+      networkLimited: limitsNetwork(input.policy),
     }),
   ]),
 });
@@ -1255,6 +1450,7 @@ const processTurn = (
   input: HarnessTurnInput,
   native: HarnessTurn,
   held: HeldProcess,
+  cli: ClaudeProcess,
 ): HarnessTurn => {
   const turn = redactingSkillPaths(native, {
     folders: input.skillFolders,
@@ -1284,6 +1480,8 @@ const processTurn = (
         await held.gone;
       }
     },
+    // The CLI may say so after the turn's last result, or as it exits.
+    sessionLost: () => cli.sessionLost,
   };
 };
 
@@ -1367,7 +1565,7 @@ const continueTurn = async (
     continuation: { type: "resumed" },
     browserServed: held.browserServed,
   });
-  return Result.ok(processTurn(input, session.turn(), held));
+  return Result.ok(processTurn(input, session.turn(), held, cli));
 };
 
 const startTurn = async (
@@ -1405,6 +1603,22 @@ const startTurn = async (
       new HarnessStartError({
         reason: "sandbox_unavailable",
         message: "This computer cannot run the harness in its sandbox.",
+      }),
+    );
+  }
+  // A network limit is kept only by the sandbox, so where the CLI has none
+  // the turn fails before the CLI starts.
+  if (limitsNetwork(input.policy) && !SANDBOX_PLATFORMS.has(options.platform)) {
+    return Result.err(networkPolicyRefusal("Claude Code"));
+  }
+  // At auto the CLI's own review approves a command with the hosts it names,
+  // so an ask network never runs there.
+  if (!networkAllowsApprovals(input.policy.network, input.policy.approvals)) {
+    return Result.err(
+      new HarnessStartError({
+        reason: "network_policy_unavailable",
+        message:
+          "Your organization asks before the coding agent reaches a new host, which Claude Code's auto mode does not do. Choose another option under Permissions.",
       }),
     );
   }
@@ -1483,6 +1697,7 @@ const startCompletion = async (
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,
     sandboxNetworkHosts: new Set(),
+    network: "open",
     skillPluginDir: null,
     approvedPlanMode: null,
     background: cli.turnBackground(),

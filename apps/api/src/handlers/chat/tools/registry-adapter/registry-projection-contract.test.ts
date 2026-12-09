@@ -642,28 +642,33 @@ const storedDecisionFixture = () =>
     updatedAt: new Date("2020-05-01T00:00:00.000Z"),
   }) satisfies Awaited<ReturnType<typeof readGatedDecisionWithDocument>>;
 
+/** Issued once: a delivery link names a grant the store holds. */
+const OVERSIZED_OWNED_DELIVERY_URL = (
+  await describeFileDelivery({
+    fileName: "agreement.docx",
+    contentType: DOCX_MIME_TYPE,
+    sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
+    sha256: "a".repeat(64),
+    downloadUrl: "https://objects.example.test/agreement",
+    expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
+    owner: {
+      organizationId: ORGANIZATION_ID,
+      userId: toSafeId<"user">("user_1"),
+      source: {
+        type: "temporary",
+        uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
+      },
+    },
+  })
+).unwrap().downloadUrl;
+
 const CONTRACT_CORPUS = {
   read_file_delivery_text: [
     {
       mode: "oversized owned delivery",
       buildArgs: () => ({
         text_cursor: 0,
-        download_url: describeFileDelivery({
-          fileName: "agreement.docx",
-          contentType: DOCX_MIME_TYPE,
-          sizeBytes: FILE_DELIVERY_TEXT_MAX_BYTES + 1,
-          sha256: "a".repeat(64),
-          downloadUrl: "https://objects.example.test/agreement",
-          expiresAt: FILE_DELIVERY_FIXTURE_EXPIRY,
-          owner: {
-            organizationId: ORGANIZATION_ID,
-            userId: toSafeId<"user">("user_1"),
-            source: {
-              type: "temporary",
-              uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
-            },
-          },
-        }).downloadUrl,
+        download_url: OVERSIZED_OWNED_DELIVERY_URL,
       }),
       expectRefPaths: [],
       expectPayloadContains: ['"status":"too_large"'],
@@ -897,7 +902,7 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [
         "matters[].id",
         "matters[].detail.contacts[].contactId",
-        "matters[].detail.overview.recentEntities[].entityId",
+        "matters[].detail.overview.recentEntities[].documentId",
       ],
     },
   ],
@@ -954,7 +959,7 @@ const CONTRACT_CORPUS = {
           totalCount: 1,
         } satisfies SearchResult);
       },
-      expectRefPaths: ["hits[].workspaceId", "hits[].entityId"],
+      expectRefPaths: ["hits[].matterId", "hits[].documentId"],
     },
   ],
   read_content_across_matters: [
@@ -1050,7 +1055,7 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["workspaceId", "entityId"],
+      expectRefPaths: ["matterId", "documentId"],
       // Reached only by really decrypting the fixture envelope above.
       expectPayloadContains: [EXTRACTED_TEXT],
     },
@@ -1104,7 +1109,7 @@ const CONTRACT_CORPUS = {
           },
         },
       }),
-      expectRefPaths: ["workspaceId", "entityId", "attachments[].entityId"],
+      expectRefPaths: ["matterId", "documentId", "attachments[].documentId"],
       expectPayloadContains: [DATA_BOX_TEXT],
     },
   ],
@@ -1263,7 +1268,7 @@ const CONTRACT_CORPUS = {
           ],
         ]),
       }),
-      expectRefPaths: ["entityId", "fields[].propertyId"],
+      expectRefPaths: ["documentId", "fields[].propertyId"],
     },
     {
       mode: "specific version",
@@ -2386,6 +2391,10 @@ const CONTRACT_CORPUS = {
   ).map(([mode, response]) => ({
     mode,
     buildArgs: () => ({ country: "CZE", identifier: "22 Cdo 1000/2020" }),
+    // The reading order reads the organization's practice jurisdictions.
+    tx: () => ({
+      query: { organizationSettings: { findFirst: async () => undefined } },
+    }),
     setup: () => {
       resolveDecisionMock.mockResolvedValue(response);
     },

@@ -268,8 +268,8 @@ const OPEN_DOCUMENT_VERSION_UPLOAD_TOOL_DEFINITION = defineValibotMcpTool({
 });
 
 const OPEN_DOCUMENT_VERSION_UPLOAD_OUTPUT_SCHEMA = v.strictObject({
-  entityId: v.string(),
-  workspaceId: v.string(),
+  documentId: v.string(),
+  matterId: v.string(),
   nextStep: v.string(),
 });
 
@@ -1125,7 +1125,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       targetResult.value,
     );
     const payload = projectionPayload(READ_DOCUMENT_DIFF_PROJECTION, {
-      entityId,
+      documentId: entityId,
       name: owner.name,
       diff: { baseVersionId, targetVersionId, segments },
     });
@@ -1175,7 +1175,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     const { fields: versionFields, ...versionMeta } = versionRow;
 
     const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
-      entityId,
+      documentId: entityId,
       name: owner.name,
       version: {
         ...versionMeta,
@@ -1223,7 +1223,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
   }
 
   const payload = projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, {
-    entityId: current.entityId,
+    documentId: current.entityId,
     kind: current.kind,
     name: current.name,
     fields: current.fields,
@@ -2089,8 +2089,8 @@ const handleOpenDocumentVersionUploadTool: TypedMcpToolHandler<
   }
 
   return toolDataResult({
-    entityId: target.entityId,
-    workspaceId: target.workspaceId,
+    documentId: target.entityId,
+    matterId: target.workspaceId,
     nextStep:
       "Have the user choose a file in the upload panel; the panel uploads " +
       "it as the document's new version.",

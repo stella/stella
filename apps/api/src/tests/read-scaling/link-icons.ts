@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { coordinationKey } from "@stll/redis-config/keys";
+
 import { createLinkIconCache } from "@/api/handlers/chat/link-icons/cache";
 import getExactIcon, {
   createGetExactIconHandler,
@@ -10,7 +12,6 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -28,9 +29,9 @@ export const exactIconScalingScenario = {
           connect: async () => {
             await client.connect();
           },
-          send: async (command, args) => {
+          send: async (...call) => {
             redisRoundTrips += 1;
-            const response: unknown = await client.send(command, args);
+            const response: unknown = await client.send(...call);
             return response;
           },
           close: () => {
@@ -77,7 +78,7 @@ export const exactIconScalingScenario = {
       return await runWithMeasuredQueryCounter(async (counter) => {
         const response = await handler.handler(
           asTestRaw<Parameters<typeof handler.handler>[0]>({
-            query: { url: first },
+            body: { url: first },
             route: "/v1/chat/link-icons/exact" satisfies ApiRoutePath,
             user: { id: mintAuthProviderId<"user">() },
             memberRole: sessionMemberRole("owner"),

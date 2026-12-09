@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { coordinationKey } from "@stll/redis-config/keys";
 import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
@@ -17,7 +18,6 @@ import {
 } from "@/api/lib/rate-limit/action-period-budget";
 import type { ActionSizePolicy } from "@/api/lib/rate-limit/action-size-limits";
 import { createRedisClient } from "@/api/lib/redis-client";
-import { coordinationKey } from "@/api/lib/redis-keys";
 import { createMcpHttpRequestHandler } from "@/api/mcp/server-core";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -52,6 +52,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       } as const satisfies CallToolResult;
       const handleRequest = createMcpHttpRequestHandler({
         actionSizePolicy: () => Result.ok(actionSizePolicy),
+        admitStreamMember: async () => await Promise.resolve(true),
         authenticateMcpRequest: async () =>
           Result.ok({ organizationId, userId, scopes: ["stella:read"] }),
         captureError: (error) => {
@@ -152,6 +153,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       }
       const handleRequest = createMcpHttpRequestHandler({
         actionSizePolicy: () => Result.ok(actionSizePolicy),
+        admitStreamMember: async () => await Promise.resolve(true),
         authenticateMcpRequest: async () =>
           Result.ok({ organizationId, userId, scopes: ["stella:read"] }),
         captureError: (error) => {

@@ -22,7 +22,7 @@ const exemptRouteFiles = () => {
     "oxlint.config.ts",
     readFileSync(path.join(repoRoot, "oxlint.config.ts"), "utf-8"),
   );
-  const keyText = (property: ObjectProperty) =>
+  const keyText = (property: Pick<ObjectProperty, "key">) =>
     config.sourceText.slice(property.key.start, property.key.end);
   const entry = (node: ObjectExpression, name: string) =>
     node.properties.find(

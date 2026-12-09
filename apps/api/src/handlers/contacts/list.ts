@@ -3,15 +3,13 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
-import {
-  CONTACT_CURSOR_MAX_LENGTH,
-  listContactsPage,
-} from "@/api/handlers/contacts/list-query";
+import { listContactsPage } from "@/api/handlers/contacts/list-query";
 import { contactTypeSchema } from "@/api/handlers/contacts/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
   paginationCursorSchema,
   paginationLimitSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -19,13 +17,9 @@ const readContactsQuerySchema = v.object({
   limit: v.exactOptional(
     numberFromString(paginationLimitSchema(LIMITS.contactsPageSizeMax)),
   ),
-  cursor: v.exactOptional(
-    paginationCursorSchema({ maxChars: CONTACT_CURSOR_MAX_LENGTH }),
-  ),
+  cursor: v.exactOptional(paginationCursorSchema()),
   type: v.exactOptional(contactTypeSchema),
-  q: v.exactOptional(
-    v.pipe(v.string(), v.maxLength(LIMITS.searchQueryMaxLength)),
-  ),
+  q: v.exactOptional(searchQueryParamSchema),
 });
 
 const readContacts = createSafeRootHandler(

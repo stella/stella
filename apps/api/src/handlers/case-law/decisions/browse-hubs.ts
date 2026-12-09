@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { caseLawCourtFilterSchema } from "@stll/api-contract/case-law-decision-filters";
 import {
   PUBLIC_CASE_LAW_PAGE_COUNTRIES,
   publicCaseLawPageCountry,
@@ -39,7 +40,7 @@ export const listBrowseCourtsQuerySchema = v.object({
 
 export const readBrowseCalendarQuerySchema = v.object({
   country: tPublicLawCountry,
-  court: v.pipe(v.string(), v.maxLength(512)),
+  court: caseLawCourtFilterSchema,
   year: v.optional(
     numberFromString(
       v.pipe(v.number(), v.integer(), v.minValue(1000), v.maxValue(9999)),

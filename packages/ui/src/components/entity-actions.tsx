@@ -307,6 +307,11 @@ export const EntityActions = ({
 export type EntityActionsButtonProps = {
   /** Popup alignment against the button. */
   align?: "center" | "end" | "start";
+  /**
+   * Why none of the actions can run now (the object is busy): the button is
+   * disabled and says so, instead of opening a list of greyed-out items.
+   */
+  disabledReason?: string | undefined;
   ref?: Ref<HTMLButtonElement>;
   /** Popup side against the button. */
   side?: "bottom" | "left" | "right" | "top";
@@ -318,6 +323,7 @@ export type EntityActionsButtonProps = {
  */
 export const EntityActionsButton = ({
   align = "end",
+  disabledReason,
   ref,
   side = "bottom",
 }: EntityActionsButtonProps) => {
@@ -338,6 +344,8 @@ export const EntityActionsButton = ({
           <Button
             aria-label={context.label}
             className="size-6"
+            disabled={disabledReason !== undefined}
+            disabledReason={disabledReason}
             size="icon-xs"
             variant="muted"
           >

@@ -48,6 +48,17 @@ describe("preferredLanguageVersionId", () => {
     ).toBeUndefined();
   });
 
+  test("reads a regional preference by its language", () => {
+    expect(
+      preferredLanguageVersionId({
+        id: "pl-id",
+        language: "pl",
+        alternates: [...alternates, version("pt-id", "pt")],
+        preferred: "pt-br",
+      }),
+    ).toBe("pt-id");
+  });
+
   test("answers nothing when no version is in that language", () => {
     expect(
       preferredLanguageVersionId({

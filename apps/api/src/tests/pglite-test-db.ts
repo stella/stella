@@ -72,6 +72,7 @@ import {
   installPgliteCorpusIndexSeedingLifecycle,
   installPgliteCorpusProjectionDeleteTasks,
   installPgliteCorpusProjectionRevisionFence,
+  installPgliteCorpusProjectionWorkGuard,
   installPgliteCorrespondenceSources,
   installPgliteDecisionAliases,
   installPgliteDecisionCitationStats,
@@ -83,6 +84,7 @@ import {
   installPgliteFlowTransitions,
   installPgliteInvoiceAdvanceDeductions,
   installPgliteInvoiceLinks,
+  installPgliteInvoiceLinkSeller,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
   installPgliteLegislationExpressionIdentity,
@@ -471,10 +473,6 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
   getTableName(schema.caseLawCalendarCounts),
   getTableName(schema.caseLawCalendarDeltas),
   getViewConfig(schema.caseLawCalendarCountsLive).name,
-  getTableName(schema.caseLawIngestionFailureEvidence),
-  getTableName(schema.caseLawIngestionFailures),
-  getTableName(schema.caseLawReconciliationItems),
-  getTableName(schema.euCompletionReceipts),
 ]);
 
 /**
@@ -502,6 +500,7 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT (source_id, slice, phase, pages_done, total_pages, expires_at) ON TABLE "case_law_reconciliation_walks" TO stella`,
   `GRANT SELECT, INSERT ON TABLE "case_law_reconciliation_walk_pages" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_alias_moved_identities" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_citation_host_reopens" TO stella_ingestion`,
   caseLawDecisionViewGrantStatement("later", "stella_ingestion"),
   `
     GRANT SELECT (${AUTH_USER_STELLA_SELECT_COLUMNS_SQL})
@@ -628,7 +627,8 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_citation_authority_sweep",
       "case_law_decision_citation_stats",
       "case_law_decision_citation_stats_state",
-      "case_law_decision_anchor_redirects"
+      "case_law_decision_anchor_redirects",
+      "case_law_withdrawal_holds"
     TO stella_ingestion
   `,
   `
@@ -695,6 +695,18 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT SELECT, INSERT ON TABLE
       "sanctions_entry_payloads", "sanctions_edition_entries"
+    TO stella_ingestion
+  `,
+  // Official reference-rate series: readable by requests, written by the
+  // scheduled refresh under the ingestion role.
+  `
+    REVOKE INSERT, UPDATE, DELETE ON TABLE
+      "reference_rate_series", "reference_rate_changes"
+    FROM stella
+  `,
+  `
+    GRANT SELECT, INSERT, UPDATE ON TABLE
+      "reference_rate_series", "reference_rate_changes"
     TO stella_ingestion
   `,
   // Legislation corpus — same global model as case law.
@@ -1052,6 +1064,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAiMemoryActiveUserGuard(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
+  await installPgliteCorpusProjectionWorkGuard(db);
   await installPgliteCorpusIndexGenerationRetire(db);
   await installPgliteServiceClientCredentialCascade(db);
   await installPgliteStatuteCitationCounts(db);
@@ -1073,6 +1086,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);
+  await installPgliteInvoiceLinkSeller(db);
   await installPgliteInvoiceAdvanceDeductions(db);
   await installPgliteDesktopPresenceRls(db);
   await installPgliteChatTurnRunIdLookup(db);

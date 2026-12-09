@@ -8,19 +8,19 @@ import {
   isObjectLiteralProperty,
   type Node,
   type ObjectProperty,
+  type ObjectPropertyKind,
   type ParsedSource,
   parseSource,
-  type SpreadElement,
   type TSType,
   type VariableDeclarator,
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
-import { parseMigrationStatements } from "./check-migration-safety";
 import {
   censusSql,
   DDL_FORMS,
   isWriterBlockingLock,
 } from "./migration-lock-census";
+import { parseMigrationStatements } from "./migration-statements";
 
 const OWNER_PATH = "apps/api/src/db/online-ddl.ts";
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
@@ -113,7 +113,7 @@ const variableDeclarator = (
 
 // A `key: value` object literal entry (TypeScript's PropertyAssignment).
 const isPropertyAssignment = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
 ): property is ObjectProperty =>
   property.type === "Property" &&
   !property.shorthand &&
@@ -121,13 +121,13 @@ const isPropertyAssignment = (
   property.kind === "init";
 
 const isShorthandProperty = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
 ): property is ObjectProperty =>
   property.type === "Property" && property.shorthand;
 
 // The key as written, brackets included for a computed key.
 const propertyKeyText = (
-  property: ObjectProperty | SpreadElement,
+  property: ObjectPropertyKind,
   source: ParsedSource,
 ): string | undefined => {
   if (property.type !== "Property") {
@@ -560,6 +560,25 @@ const isPolicyExpressionSplice = (
   return nearestArrow(node, context) === helper;
 };
 
+// The CHECK expression of an added NOT VALID constraint; the statement's lock
+// is ACCESS EXCLUSIVE whatever the expression says.
+const isCheckExpressionSplice = (
+  node: CallExpression,
+  context: SourceContext,
+): boolean => {
+  const helper = ownerArrow(context, "addCheckNotValidText");
+  if (
+    helper === undefined ||
+    !sameSyntax(
+      helper.body,
+      `\`ALTER TABLE public.\${quoteIdentifier(tableName)} ADD CONSTRAINT \${quoteIdentifier(constraintName)} CHECK (\${spliced(expression)}) NOT VALID\``,
+    )
+  ) {
+    return false;
+  }
+  return nearestArrow(node, context) === helper;
+};
+
 const expandTemplateInterpolation = (
   node: Node,
   context: SourceContext,
@@ -592,7 +611,8 @@ const expandTemplateInterpolation = (
       name === "spliced" &&
       expression.arguments.length === 1 &&
       provesSpliced(context) &&
-      isPolicyExpressionSplice(expression, context)
+      (isPolicyExpressionSplice(expression, context) ||
+        isCheckExpressionSplice(expression, context))
     ) {
       return [{ text: "TRUE", resolved: true }];
     }
@@ -605,6 +625,7 @@ const expandTemplateInterpolation = (
     }
     if (
       [
+        "addCheckNotValidText",
         "policyTarget",
         "policyExpressions",
         "createPolicyText",
@@ -717,6 +738,7 @@ const isWithinLockTaking = (
     !owner ||
     visiting.has(owner) ||
     ![
+      "addCheckNotValidText",
       "createPolicyText",
       "dropPolicyText",
       "policyTarget",

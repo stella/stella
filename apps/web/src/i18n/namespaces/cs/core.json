@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Načtěte stránku znovu. Pokud se to stane znovu, otevřete aplikaci stella v jiném aktuálním prohlížeči nebo nám napište.",
+    "title": "Při načítání aplikace stella se něco pokazilo"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Po aktualizaci tuto stránku načtěte znovu.",
+    "details": "Podrobnosti pro podporu",
+    "minimums": "Podporováno: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Chybí: {features}",
+    "otherBrowser": "Nebo otevřete aplikaci stella v jiném aktuálním prohlížeči.",
+    "pdfReason": "Chybí mu funkce, které stella potřebuje k zobrazení PDF.",
+    "pdfTitle": "Váš prohlížeč je na zobrazení PDF v aplikaci stella příliš starý",
+    "pdfTitleNamed": "Váš prohlížeč ({browser}) je na zobrazení PDF v aplikaci stella příliš starý",
+    "reason": "Chybí mu funkce, které stella potřebuje.",
+    "reload": "Načíst stránku znovu",
+    "title": "Váš prohlížeč je pro aplikaci stella příliš starý",
+    "titleNamed": "Váš prohlížeč ({browser}) je pro aplikaci stella příliš starý",
+    "updateBrowser": "Jak aktualizovat {browser}",
+    "updateIos": "Jak aktualizovat iOS nebo iPadOS (Safari se aktualizuje s ním)",
+    "updateMacos": "Jak aktualizovat macOS (Safari se aktualizuje s ním)"
+  },
   "common": {
     "accept": "Přijmout",
     "accepting": "Přijímání…",
@@ -104,6 +125,7 @@
     "connecting": "Připojování…",
     "connectionLost": "Spojení ztraceno",
     "connectionLostDescription": "Ztratili jsme spojení se serverem. Automaticky opakujeme.",
+    "contactUs": "Kontaktujte nás",
     "convertTo": "Převést na",
     "copied": "Zkopírováno",
     "copy": "Kopírovat",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Probíhá jiná práce. Zkuste to prosím za chvíli.",
       "configurationIncomplete": "Tato akce není plně nastavena. Obraťte se na správce.",
-      "contact": "Kontaktujte nás",
       "featureDisabled": "Tato funkce je dočasně vypnutá.",
       "leaseLost": "Platnost rezervace akce vypršela. Zkuste to prosím znovu.",
       "notEnabled": "Tato akce není pro vaši organizaci povolena.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Nastavte výchozí číselnou řadu pro faktury v nastavení organizace v části Číselné řady a poté fakturu vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovat na vystavenou fakturu, kterou opravuje.",
       "invoiceSellerAddressMissing": "Profil dodavatele potřebuje úplnou adresu: ulici, město a zemi.",
+      "invoiceSellerLogoUnreadable": "Logo profilu dodavatele nelze načíst. Nahrajte ho znovu nebo ho v profilu dodavatele odeberte.",
       "invoiceSellerNameMissing": "Profil dodavatele nemá uvedený oficiální název.",
       "invoiceSellerProfileMissing": "Přidejte profil dodavatele v nastavení organizace v části Fakturační profily a poté fakturu vystavte.",
       "invoiceSellerRegisterEntryMissing": "Profil dodavatele nemá uvedený zápis v rejstříku ani registraci v advokátní komoře.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Vaše organizace dosáhla denního limitu úloh. Zkuste to znovu po půlnoci (Europe/Prague).",
       "scimOperationFailed": "Změnu SCIM se nepodařilo dokončit. Zkuste to znovu za chvíli.",
       "scimTokenLimitReached": "Limit tokenů je vyčerpán. Nejprve zrušte token, který už nepoužíváte.",
+      "sellerLogoEmptyDrawing": "Logo ve formátu SVG nic nevykresluje. Nahrajte SVG, které logo obsahuje, nebo PNG či JPEG.",
+      "sellerLogoExternalReference": "Logo ve formátu SVG odkazuje na obrázky mimo soubor. Vložte propojené obrázky přímo do SVG, nebo nahrajte PNG či JPEG.",
+      "sellerLogoOversizedImage": "Obrázek loga je příliš velký. Zmenšete ho a nahrajte znovu.",
+      "sellerLogoUnreadableImage": "Obrázek loga nelze načíst. Nahrajte platný soubor PNG nebo JPEG.",
+      "sellerLogoUnreadableSvg": "Logo ve formátu SVG nelze načíst. Vyexportujte ho znovu z grafického programu, nebo nahrajte PNG či JPEG.",
+      "sellerLogoUnsupportedType": "Logo musí být obrázek SVG, PNG nebo JPEG. Nahrajte soubor v jednom z těchto formátů.",
+      "sellerLogoUploadUnavailable": "Nahrávání loga vypršelo nebo soubor nedorazil celý. Nahrajte logo znovu.",
       "sharepointAccessDenied": "Microsoft odepřel přístup k tomuto webu, knihovně nebo souboru.",
       "sharepointFileTooLarge": "Tento soubor je příliš velký na import.",
       "sharepointInvalidCursor": "Seznam se během procházení změnil. Otevřete složku znovu.",

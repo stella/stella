@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} pašlaik nav pieejams ar jūsu organizācijas atslēgu.} other {AI pakalpojumu sniedzējs pašlaik nav pieejams.}}",
         "retryAfter": "Vēlreiz mēģināt varēsiet pēc {time}.",
         "sourceRestricted": "Avots neatļauj AI analīzi. Lasiet nolēmuma tekstu vai sākotnējo avotu.",
+        "textWithdrawn": "Nolēmuma teksts ir atsaukts, tāpēc analīzes nav.",
         "timedOut": "{source, select, organization {{provider} neatbildēja laikā, izmantojot jūsu organizācijas atslēgu.} other {AI modelis neatbildēja laikā.}}"
       },
       "generate": "Sagatavot AI kopsavilkumus",
@@ -205,7 +206,8 @@
       "snapshot": "Tiesu prakse no fiksēta momentuzņēmuma",
       "sourcesBehind": "Neaktuālie avoti",
       "unknown": "Tiesu prakses atjaunināšanas laiks nav zināms",
-      "updated": "Tiesu prakse atjaunināta {time}"
+      "updated": "Tiesu prakse atjaunināta {time}",
+      "updatedSourcesBehind": "Tiesu prakse atjaunināta {time} · {count, plural, zero {# neaktuālu avotu} one {# neaktuāls avots} other {# neaktuāli avoti}}"
     },
     "languages": {
       "count": "{count, plural, zero {# valodu} one {# valoda} other {# valodas}}",
@@ -278,6 +280,7 @@
       "answering": "{count, plural, zero {Atbild uz # šūnām…} one {Atbild uz # šūnu…} other {Atbild uz # šūnām…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Nolēmuma teksts kopš tā laika ir mainījies. Palaidiet jautājumu vēlreiz.",
           "decisionUnavailable": "Nolēmums nav pieejams",
           "missingAnswer": "Modelis neatbildēja",
           "modelError": "Modeļa kļūda",
@@ -424,6 +427,7 @@
       "textPending": "Nolēmuma teksts vēl tiek saņemts",
       "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
       "textUnavailable": "Šim nolēmumam teksts nav pieejams",
+      "unnumberedParagraphReference": "Nenumurēta rindkopa",
       "versionAtDecisionDateInferred": "Redakcija lēmuma datumā (izsecināta)",
       "versionBasisInferredCompact": "Nolēmuma datums · izsecināts",
       "versionBasisInferredExplanation": "Redakcija ir izsecināta no nolēmuma datuma. Nolēmumā nav norādīts, kura redakcija ir piemērojama."
@@ -872,7 +876,6 @@
       "mostUsed": "Visvairāk izmantotie",
       "new": "Izveidot",
       "newLabel": "Izveidot vienumu",
-      "noMatches": "Bibliotēkā nekas neatbilst vaicājumam “{query}”",
       "searchPlaceholder": "Meklēt bibliotēkā",
       "usage": "Pēdējās 90 dienās {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}, {people, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "usageNone": "Pēdējās 90 dienās nav izmantots",
@@ -1424,6 +1427,7 @@
     "documentLanguage": "Dokumenta valoda ({language})",
     "expand": "Izvērst atbildi",
     "explain": "Izskaidrot",
+    "explainTurn": "Izskaidro atlasīto fragmentu.",
     "followUp": "Uzdot papildjautājumu",
     "followUpRequired": "Ierakstiet papildjautājumu, lai to nosūtītu.",
     "invalidCitations": "{count, plural, zero {Neizdevās pārbaudīt # atsauču.} one {Neizdevās pārbaudīt # atsauci.} other {Neizdevās pārbaudīt # atsauces.}}",
@@ -1449,6 +1453,7 @@
     "citingDecisionShowSnippet": "Rādīt pilnu fragmentu",
     "citingDecisionsCourtPlaceholder": "Visas tiesas",
     "citingDecisionsFilterPlaceholder": "Filtrēt ielādētos nolēmumus",
+    "citingDecisionsNone": "Šo normu vēl necitē neviens nolēmums.",
     "citingDecisionsSnapshotCapped": "{count, plural, zero {Parādīti # nolēmumi} one {Parādīts # nolēmums} other {Parādīti # nolēmumi}} (līdz {limit} nolēmumiem, kuros šī norma pieminēta visbiežāk).",
     "citingDecisionsSortCitations": "Šīs normas pieminējumi",
     "citingDecisionsSortDate": "Nolēmuma datums",
@@ -1527,6 +1532,8 @@
     "provisionWordingEarliest": "Vecākā pieejamā redakcija",
     "publisherWindowInconsistent": "Šai dienai spēkā esošo redakciju nevar noteikt: izdevēja dati ir pretrunīgi.",
     "resolvedAlias": "Atpazīts kā {label}",
+    "restFailed": "Neizdevās ielādēt akta atlikušo daļu.",
+    "restLoading": "Notiek akta atlikušās daļas ielāde…",
     "searchLabel": "Meklēt tiesību aktos",
     "searchPlaceholder": "Numurs, nosaukums vai virsraksts, piem. 89/2012 Sb.",
     "showCitedPartOnly": "Rādīt tikai citēto daļu",

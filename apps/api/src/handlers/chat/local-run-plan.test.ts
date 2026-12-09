@@ -20,6 +20,7 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_REASONING_EFFORTS,
 } from "@stll/api-contract/desktop-runner";
+import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 
 import {
   resolveChatLocalRun,
@@ -157,6 +158,8 @@ const resolve = async ({
   readDesktopAIActionPolicy = async () =>
     await Promise.resolve(Result.ok(DEFAULT_DESKTOP_AI_ACTION_POLICY)),
   readBrowserSiteGrants = async () => await Promise.resolve(Result.ok([])),
+  readNetworkPolicy = async () =>
+    await Promise.resolve(Result.ok({ mode: "open" } as const)),
 }: {
   /** The send's target; a local one unless the case says otherwise. */
   runTarget?: ChatRunTarget | "none";
@@ -168,8 +171,12 @@ const resolve = async ({
   readApprovalCeiling?: ResolveChatLocalRunOptions["readApprovalCeiling"];
   readDesktopAIActionPolicy?: ResolveChatLocalRunOptions["readDesktopAIActionPolicy"];
   readBrowserSiteGrants?: ResolveChatLocalRunOptions["readBrowserSiteGrants"];
+  readNetworkPolicy?: ResolveChatLocalRunOptions["readNetworkPolicy"];
 } = {}) => {
   const { control, picks, starts } = startingControl(picked, inserted);
+  const refusalAudits: Parameters<
+    ResolveChatLocalRunOptions["auditNetworkRefusal"]
+  >[0][] = [];
   const resolved = await resolveChatLocalRun({
     runTarget: runTarget === "none" ? undefined : (runTarget ?? LOCAL),
     agentSandboxRequested,
@@ -182,10 +189,15 @@ const resolve = async ({
     readApprovalCeiling,
     readDesktopAIActionPolicy,
     readBrowserSiteGrants,
+    readNetworkPolicy,
+    auditNetworkRefusal: async (refusal) => {
+      refusalAudits.push(refusal);
+      await Promise.resolve();
+    },
     steeredQueue: unqueuedSteers,
     runtime: { control, runBell: createLocalRunBell() },
   });
-  return { resolved, picks, starts };
+  return { resolved, picks, starts, refusalAudits };
 };
 
 const refusalCodeOf = (
@@ -203,7 +215,7 @@ const refusalCodeOf = (
  * turn ends with, and what the pick and the insert were asked.
  */
 const start = async (options: Parameters<typeof resolve>[0] = {}) => {
-  const { resolved, picks, starts } = await resolve(options);
+  const { resolved, picks, starts, refusalAudits } = await resolve(options);
   const run = resolved.isOk() ? resolved.value : undefined;
   if (run === undefined) {
     return panic("The send was refused before its turn could be stored");
@@ -227,6 +239,7 @@ const start = async (options: Parameters<typeof resolve>[0] = {}) => {
     failure: failed?.type === EventType.RUN_ERROR ? failed.code : undefined,
     picks,
     starts,
+    refusalAudits,
   };
 };
 
@@ -618,6 +631,76 @@ describe("an accepted turn whose computer cannot take it", () => {
     ] as const satisfies readonly (readonly [StartLocalRunOutcome, string])[]) {
       expect((await start({ inserted })).failure).toBe(code);
     }
+  });
+});
+
+describe("an accepted turn under the organization's network policy", () => {
+  const CLOSED = async () =>
+    await Promise.resolve(Result.ok({ mode: "closed" } as const));
+  const ALLOWLIST: LocalRunNetworkPolicy = {
+    mode: "allowlist",
+    domains: ["registry.npmjs.org"],
+  };
+  const KEEPS_LIMIT = {
+    ...READY,
+    harness: {
+      ...READY.harness,
+      capabilities: [...READY.harness.capabilities, "network_policy"],
+    },
+  } as const satisfies PickedDesktop;
+
+  test("an open network starts the run open, and audits nothing", async () => {
+    const { starts, refusalAudits } = await start();
+    expect(starts).toEqual([
+      expect.objectContaining({ network: { mode: "open" } }),
+    ]);
+    expect(refusalAudits).toEqual([]);
+  });
+
+  test("a limited network reaches the run as stored when the turn starts", async () => {
+    const { starts } = await start({
+      picked: KEEPS_LIMIT,
+      readNetworkPolicy: async () =>
+        await Promise.resolve(Result.ok(ALLOWLIST)),
+    });
+    expect(starts).toEqual([expect.objectContaining({ network: ALLOWLIST })]);
+  });
+
+  test("a harness that does not keep the limit is refused typed before the run starts, and the refusal is audited once", async () => {
+    const { failure, types, starts, refusalAudits } = await start({
+      readNetworkPolicy: CLOSED,
+    });
+    expect(failure).toBe(
+      AI_FAILURE_CODES.local_runner_network_policy_unavailable,
+    );
+    expect(types.at(0)).toBe(EventType.RUN_STARTED);
+    expect(starts).toEqual([]);
+    expect(refusalAudits).toEqual([{ harness: "codex", network: "closed" }]);
+  });
+
+  test("a computer that refuses the limit at the run's insert ends the turn the same way, audited", async () => {
+    const { failure, starts, refusalAudits } = await start({
+      picked: KEEPS_LIMIT,
+      inserted: { type: "network_policy_unavailable" },
+      readNetworkPolicy: CLOSED,
+    });
+    expect(failure).toBe(
+      AI_FAILURE_CODES.local_runner_network_policy_unavailable,
+    );
+    expect(starts).toHaveLength(1);
+    expect(refusalAudits).toHaveLength(1);
+  });
+
+  test("a policy that cannot be read fails the send", async () => {
+    const failure = new DatabaseError({
+      message: "settings unavailable",
+      cause: undefined,
+    });
+    const { resolved, picks } = await resolve({
+      readNetworkPolicy: async () => await Promise.resolve(Result.err(failure)),
+    });
+    expect(resolved.isErr() && resolved.error).toBe(failure);
+    expect(picks).toEqual([]);
   });
 });
 

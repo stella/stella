@@ -68,9 +68,9 @@ import {
   type Node,
   type ObjectExpression,
   type ObjectProperty,
+  type ObjectPropertyKind,
   parseSource as parseSyntax,
   type Program,
-  type SpreadElement,
   staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
@@ -202,7 +202,7 @@ const propertyName = (name: Node): string | null => {
     : null;
 };
 const isPropertyAssignment = (
-  node: ObjectProperty | SpreadElement,
+  node: ObjectPropertyKind,
 ): node is ObjectProperty =>
   node.type === "Property" &&
   !node.shorthand &&

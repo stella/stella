@@ -498,6 +498,43 @@ fn background_counts_are_held_for_the_next_socket_until_they_end() {
 }
 
 #[test]
+fn a_lost_session_is_sent_live_and_held_for_every_later_socket() {
+  let journal = SharedJournal::default();
+  let lost = |run_id: &str| RunSessionLost {
+    run_id: run_id.to_owned(),
+    reason: crate::runner_protocol::SessionLossReason::SessionNotSaved,
+  };
+  // No socket is up: held all the same.
+  journal.report_session_lost(lost(RUN));
+  let (live, mut sent) = mpsc::unbounded_channel();
+  journal.set_live(live);
+  journal.report_session_lost(lost("0192f3a0-6b1c-7d2e-8f30-000000000002"));
+  // The same run again is held once.
+  journal.report_session_lost(lost(RUN));
+  let mut live_sent = Vec::new();
+  while let Ok(message) = sent.try_recv() {
+    live_sent.push(message);
+  }
+  assert_eq!(
+    live_sent,
+    vec![
+      DesktopMessage::RunSessionLost(lost("0192f3a0-6b1c-7d2e-8f30-000000000002")),
+      DesktopMessage::RunSessionLost(lost(RUN)),
+    ]
+  );
+  // Every new socket hears each one, unlike a background count that ended.
+  for _socket in 0..2 {
+    assert_eq!(
+      journal.session_loss_reports(),
+      vec![
+        DesktopMessage::RunSessionLost(lost("0192f3a0-6b1c-7d2e-8f30-000000000002")),
+        DesktopMessage::RunSessionLost(lost(RUN)),
+      ]
+    );
+  }
+}
+
+#[test]
 fn only_an_accepted_run_that_has_not_finished_counts_as_running() {
   let journal = SharedJournal::default();
   // No journal open: no runner ever ran for this account.
@@ -537,6 +574,7 @@ fn only_an_accepted_run_that_has_not_finished_counts_as_running() {
         outcome: crate::runner_protocol::RunOutcome::Completed,
         harness_session_id: None,
         harness_boundary: None,
+        harness_session_lost: None,
       },
       None,
     )

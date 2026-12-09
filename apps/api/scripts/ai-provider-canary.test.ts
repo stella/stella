@@ -726,6 +726,9 @@ describe("AI provider canary retry contract", () => {
       local_runner_reasoning_effort_unavailable: false,
       local_runner_approvals_unavailable: false,
       local_runner_folder_not_approved: false,
+      local_runner_tools_unavailable: false,
+      local_runner_actions_unchecked: false,
+      local_runner_network_policy_unavailable: false,
       unknown: false,
     } as const satisfies Record<AIErrorKind, boolean>;
 

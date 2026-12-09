@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { coordinationKey } from "@/api/lib/redis-keys";
+import { coordinationKey } from "@stll/redis-config/keys";
+
 import {
   COMPLETE_ENTITY_SCRIPT,
   parseEntityCompletionReply,

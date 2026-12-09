@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} jest teraz niedostępny dla klucza Twojej organizacji.} other {Dostawca AI jest teraz niedostępny.}}",
         "retryAfter": "Możesz spróbować ponownie po {time}.",
         "sourceRestricted": "Źródło nie zezwala na analizę AI. Przeczytaj tekst orzeczenia lub materiał źródłowy.",
+        "textWithdrawn": "Tekst orzeczenia został wycofany, dlatego analiza jest niedostępna.",
         "timedOut": "{source, select, organization {{provider} nie odpowiedział na czas z kluczem Twojej organizacji.} other {Model AI nie odpowiedział na czas.}}"
       },
       "generate": "Ułóż tezy w AI",
@@ -205,7 +206,8 @@
       "snapshot": "Orzecznictwo ze stałego zrzutu danych",
       "sourcesBehind": "Nieaktualne źródła",
       "unknown": "Czas aktualizacji orzecznictwa nieznany",
-      "updated": "Orzecznictwo zaktualizowane {time}"
+      "updated": "Orzecznictwo zaktualizowane {time}",
+      "updatedSourcesBehind": "Orzecznictwo zaktualizowane {time} · {count, plural, one {# nieaktualne źródło} few {# nieaktualne źródła} many {# nieaktualnych źródeł} other {# nieaktualnego źródła}}"
     },
     "languages": {
       "count": "{count, plural, one {# język} few {# języki} many {# języków} other {# języka}}",
@@ -278,6 +280,7 @@
       "answering": "{count, plural, one {Odpowiadam na # komórkę…} few {Odpowiadam na # komórki…} many {Odpowiadam na # komórek…} other {Odpowiadam na # komórki…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Tekst orzeczenia od tego czasu się zmienił. Uruchom pytanie ponownie.",
           "decisionUnavailable": "Orzeczenie niedostępne",
           "missingAnswer": "Model nie odpowiedział",
           "modelError": "Błąd modelu",
@@ -424,6 +427,7 @@
       "textPending": "Tekst orzeczenia jest wciąż pobierany",
       "textReadFailed": "Nie udało się wczytać tekstu orzeczenia",
       "textUnavailable": "Do tego orzeczenia nie ma dostępnego tekstu",
+      "unnumberedParagraphReference": "Akapit bez numeru",
       "versionAtDecisionDateInferred": "Brzmienie na dzień orzeczenia (wywnioskowane)",
       "versionBasisInferredCompact": "Data orzeczenia · wywnioskowane",
       "versionBasisInferredExplanation": "Wersję ustalono na podstawie daty orzeczenia. Orzeczenie nie wskazuje, które brzmienie ma zastosowanie."
@@ -872,7 +876,6 @@
       "mostUsed": "Najczęściej używane",
       "new": "Utwórz",
       "newLabel": "Utwórz element",
-      "noMatches": "Nic w bibliotece nie pasuje do „{query}”",
       "searchPlaceholder": "Szukaj w bibliotece",
       "usage": "{uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}} przez {people, plural, one {# osobę} few {# osoby} many {# osób} other {# osoby}} w ciągu ostatnich 90 dni",
       "usageNone": "Nieużywane w ciągu ostatnich 90 dni",
@@ -1424,6 +1427,7 @@
     "documentLanguage": "Język dokumentu ({language})",
     "expand": "Rozwiń odpowiedź",
     "explain": "Wyjaśnij",
+    "explainTurn": "Wyjaśnij zaznaczony fragment.",
     "followUp": "Zadaj dodatkowe pytanie",
     "followUpRequired": "Proszę wpisać dodatkowe pytanie, aby je wysłać.",
     "invalidCitations": "{count, plural, one {Nie udało się zweryfikować # cytowania.} few {Nie udało się zweryfikować # cytowań.} many {Nie udało się zweryfikować # cytowań.} other {Nie udało się zweryfikować # cytowania.}}",
@@ -1449,6 +1453,7 @@
     "citingDecisionShowSnippet": "Pokaż cały fragment",
     "citingDecisionsCourtPlaceholder": "Wszystkie sądy",
     "citingDecisionsFilterPlaceholder": "Filtruj wczytane orzeczenia",
+    "citingDecisionsNone": "Żadne orzeczenie nie cytuje jeszcze tego przepisu.",
     "citingDecisionsSnapshotCapped": "Wyświetlono {count, plural, one {# orzeczenie} few {# orzeczenia} many {# orzeczeń} other {# orzeczenia}} (do {limit} najczęściej wspominających o tym przepisie).",
     "citingDecisionsSortCitations": "Wzmianki o tym przepisie",
     "citingDecisionsSortDate": "Data orzeczenia",
@@ -1527,6 +1532,8 @@
     "provisionWordingEarliest": "Najstarsza dostępna wersja",
     "publisherWindowInconsistent": "Nie można ustalić tekstu obowiązującego w tym dniu: dane wydawcy są sprzeczne.",
     "resolvedAlias": "Rozpoznano jako {label}",
+    "restFailed": "Nie udało się wczytać pozostałej części aktu.",
+    "restLoading": "Wczytywanie pozostałej części aktu…",
     "searchLabel": "Szukaj w aktach prawnych",
     "searchPlaceholder": "Numer, skrót lub tytuł, np. 89/2012 Sb.",
     "showCitedPartOnly": "Pokaż tylko cytowaną część",

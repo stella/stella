@@ -595,12 +595,6 @@
     "reason": "transaction-boundary in apps/api/src/db/scoped.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/handlers/case-law/citation-authority.ts",
-    "fingerprint": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
-    "count": 1,
-    "reason": "pg_try_advisory_xact_lock( in apps/api/src/handlers/case-law/citation-authority.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
     "fingerprint": "06c37b46640fba54e095bbff4e60a8194da3ffb0181f4305ac471d2cd8a76f98",
     "count": 1,
@@ -623,9 +617,9 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "07022d20d5cca0acfb3575d8afa2cefebffc1d933be57d1ba457cd88cdd71c66",
+    "fingerprint": "5bc0e56c0dffd77ee9e6a7149d83364572a39615d2c12acc6626dac730d4d495",
     "count": 1,
-    "reason": "The existing verification transaction now rechecks a paused checkpoint under its row lock before processing the page; the transaction boundary and lock order are unchanged."
+    "reason": "The verification transaction passes the citation step's decision window to its page; the transaction boundary, row lock and lock order are unchanged."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
@@ -802,9 +796,9 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "bf6bd9be7833baeaa365fd6670f8bb29d60f4497ae7154d01cd7fcbe2d06827e",
+    "fingerprint": "85ce730572efe4bc26971578f8a4f1df94c55e4d64f687b0f36affae23afcaf4",
     "count": 1,
-    "reason": "The stored-count selection locks one most overdue due source row, or the given source when it is due, skipping locked rows; it no longer filters on the global spacing and reads whether the spacing is open and the row's slot, so the selection records on that row that the source waits on it and hands the refresh its due read.",
+    "reason": "The stored-count selection locks one most overdue due source row, skipping locked rows; it reads whether the global spacing is open and the row's slot, so the selection records on that row that the source waits on it and hands the refresh its due read.",
     "holder": "stella_ingestion"
   },
   {
@@ -864,13 +858,6 @@
     "fingerprint": "c184ceb7f789387ee380960818ec288c23649085d6a4b7c29f5dc19edfdacde1",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/research/columns-create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/withdraw-document.ts",
-    "fingerprint": "6bb6c1dc2af5478136d18243fbd26d97a253340ef5daf9e30ebff548805e1c18",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/withdraw-document.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/handlers/chat/file-thread-mapping.ts",
@@ -1804,9 +1791,9 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "7df306809a7a175c21518c91d74c93d9b682c9ae94811599316e7aee7be41e22",
+    "fingerprint": "93f02f053635a2b9da1d223e93a26f63e9dabe3b58b5a67743388ebe790df978",
     "count": 1,
-    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence; it takes no new lock and the single in-transaction create is unchanged."
+    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence, and fills the grant's session when it has none; it takes no new lock and the single in-transaction create is unchanged."
   },
   {
     "file": "apps/api/src/lib/auth.ts",
@@ -1910,6 +1897,12 @@
     "fingerprint": "faf7f8b1d56c5748a563e4838ceb38e3f1a7b6678bc5b25bcb9b7e5cd58b0f8c",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/buffer-intent-reconciliation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/case-law/citation-authority.ts",
+    "fingerprint": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
+    "count": 1,
+    "reason": "Citation authority moved from handlers to lib/case-law unchanged; same advisory lock, same acquisition, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/case-law/citation-graph-transaction.ts",
@@ -2583,13 +2576,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
-    "count": 1,
-    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
     "fingerprint": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
     "count": 1,
     "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound.",
@@ -2653,13 +2639,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
-    "count": 1,
-    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "44e7acf87d302d0d767b7d2716f27e84d3737d16fab3a695385ef1a0f6301ba8",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -2682,13 +2661,6 @@
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "b83037acf467f904c019812c841d388566d31bd9a17363d2c437c3e545668450",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "cc4aff75c645cb257d100ddc744fa76aab8639f214c0fa1fb628a77068c6a022",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
@@ -3163,21 +3135,21 @@
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "36d3640344807ddfd1ecdfef59ddb9fb266ac74c3108930c5c6005912cd6b491",
+    "fingerprint": "0476e112c9c2f69df20318c469d03fbe51bb15b984ac475a10555fac2f619133",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/scheduler/runner.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+    "reason": "The due-job claim transaction also skips a job parked on this release and clears the park when another release claims it; same table, same row lock, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "942f29f7268da8a644f825633d4d9f2d840d0885fc74800e5053dedb3690740e",
+    "fingerprint": "09f007f568bbaeab8fe6bcf20f43c9965ce439a331ecdf6aad9d68bb6c8d5118",
     "count": 1,
-    "reason": "The due-job claim transaction gains an optional exclusion of jobs the sweep already ran; same table, same row lock, same count."
+    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select also skips a job parked on this release; same table, same row lock, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "ff61d45e5f412ae87867734c370b6cca2376169183c4076f355fc3d547ecabdf",
+    "fingerprint": "4a8f9244fcd3c5ee42266429f218d8799dcfa9d033b0a5ed4380790da9295338",
     "count": 1,
-    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select gains an optional exclusion of jobs the sweep already ran; same table, same row lock, same count."
+    "reason": "The run completion transaction returns whether the job row took the values; same two updates, same lease guard, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/buffer-intent-reconciliation.ts",

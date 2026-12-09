@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26936,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -327,10 +327,10 @@
           "items": {
             "type": "object",
             "properties": {
-              "entityId": {
+              "documentId": {
                 "type": "string"
               },
-              "workspaceId": {
+              "matterId": {
                 "type": "string"
               },
               "workspaceName": {
@@ -348,8 +348,8 @@
               }
             },
             "required": [
-              "entityId",
-              "workspaceId",
+              "documentId",
+              "matterId",
               "workspaceName",
               "name",
               "kind",
@@ -519,7 +519,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8,
-          "description": "A language code such as cs or en. A result whose decision has a version in this language is returned as that version, its snippet still in the language that matched; otherwise it stays as matched. Ignored together with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -1079,6 +1079,24 @@
                 "examples": ["searchable", "in-preparation"],
                 "type": "string"
               },
+              "health": {
+                "examples": [
+                  "current",
+                  "delayed",
+                  "stalled",
+                  "disabled",
+                  "snapshot",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "latestSourceSyncAt": {
+                "type": ["string", "null"]
+              },
+              "sourcesBehind": {
+                "type": "integer",
+                "minimum": 0
+              },
               "censusVerdict": {
                 "examples": ["complete", "incomplete", "unmeasured"],
                 "type": "string"
@@ -1110,6 +1128,9 @@
             "required": [
               "country",
               "availability",
+              "health",
+              "latestSourceSyncAt",
+              "sourcesBehind",
               "censusVerdict",
               "decisions",
               "decisionYearFrom",
@@ -1167,17 +1188,17 @@
               "position": {
                 "type": "number"
               },
-              "entityId": {
+              "documentId": {
                 "type": "string"
               }
             },
-            "required": ["position", "entityId"]
+            "required": ["position", "documentId"]
           }
         },
         "charCount": {
           "type": "number"
         },
-        "entityId": {
+        "documentId": {
           "type": "string"
         },
         "kind": {
@@ -1196,19 +1217,19 @@
         "nextCursor": {
           "type": ["string", "null"]
         },
-        "workspaceId": {
+        "matterId": {
           "type": "string"
         }
       },
       "required": [
         "charCount",
-        "entityId",
+        "documentId",
         "kind",
         "name",
         "text",
         "truncated",
         "nextCursor",
-        "workspaceId"
+        "matterId"
       ]
     },
     "annotations": {
@@ -4442,7 +4463,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -4814,7 +4835,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -5498,10 +5519,10 @@
               "examples": ["create_document", "create_version"],
               "type": "string"
             },
-            "entityId": {
+            "documentId": {
               "type": "string"
             },
-            "entityVersionId": {
+            "versionId": {
               "type": "string"
             },
             "fileName": {
@@ -5651,8 +5672,8 @@
           },
           "required": [
             "action",
-            "entityId",
-            "entityVersionId",
+            "documentId",
+            "versionId",
             "fileName",
             "unmatchedPlaceholders",
             "unusedValues"
@@ -7093,10 +7114,10 @@
         {
           "type": "object",
           "properties": {
-            "entityId": {
+            "documentId": {
               "type": "string"
             },
-            "entityVersionId": {
+            "versionId": {
               "type": "string"
             },
             "fileName": {
@@ -7239,8 +7260,8 @@
             }
           },
           "required": [
-            "entityId",
-            "entityVersionId",
+            "documentId",
+            "versionId",
             "fileName",
             "template",
             "note"
@@ -7469,7 +7490,7 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "entityId": {
+        "documentId": {
           "type": "string"
         },
         "kind": {
@@ -7707,7 +7728,7 @@
           "required": ["baseVersionId", "targetVersionId", "segments"]
         }
       },
-      "required": ["entityId", "name"]
+      "required": ["documentId", "name"]
     },
     "annotations": {
       "title": "Read document",
@@ -7904,10 +7925,10 @@
                   "examples": ["entity_version"],
                   "type": "string"
                 },
-                "entityId": {
+                "documentId": {
                   "type": "string"
                 },
-                "entityVersionId": {
+                "versionId": {
                   "type": "string"
                 },
                 "versionNumber": {
@@ -7922,8 +7943,8 @@
               },
               "required": [
                 "type",
-                "entityId",
-                "entityVersionId",
+                "documentId",
+                "versionId",
                 "versionNumber",
                 "fileId",
                 "fileName"
@@ -7986,17 +8007,17 @@
         {
           "type": "object",
           "properties": {
-            "entityId": {
+            "documentId": {
               "type": "string"
             },
-            "workspaceId": {
+            "matterId": {
               "type": "string"
             },
             "nextStep": {
               "type": "string"
             }
           },
-          "required": ["entityId", "workspaceId", "nextStep"]
+          "required": ["documentId", "matterId", "nextStep"]
         },
         {
           "type": "object",
@@ -9398,7 +9419,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4154,
+          "maxLength": 512,
           "description": "Opaque cursor from the previous page"
         },
         "limit": {
@@ -11793,7 +11814,7 @@
         {
           "type": "object",
           "properties": {
-            "workspaceContactId": {
+            "matterContactId": {
               "type": "string"
             },
             "unlinked": {

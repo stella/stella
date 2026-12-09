@@ -39,6 +39,7 @@ import * as v from "valibot";
 import { createDetached } from "@stll/errors";
 
 import {
+  FAKE_CODEX_VERSION,
   FAKE_COMPLETION_VERSION,
   FAKE_CONTEXT_WINDOW,
   FAKE_FORK_BOUNDARY,
@@ -278,6 +279,31 @@ const terminal = (events: readonly HarnessEvent[]) => events.at(-1);
 const FUTURE_RESET_ISO = new Date(FAKE_FUTURE_RESET * 1000).toISOString();
 
 describe("Codex adapter over a stdio app-server", () => {
+  test.each([
+    { network: "closed" },
+    { network: "allowlist", allowedDomains: ["registry.npmjs.org"] },
+  ] as const)(
+    "a limited network ($network) is not offered and never starts Codex",
+    async (network) => {
+      const harness = harnessFor("probe");
+      const probed = await harness.adapter.probe();
+      expect(Result.isOk(probed)).toBe(true);
+      expect(Result.isOk(probed) && probed.value.capabilities).not.toContain(
+        "network_policy",
+      );
+      const fresh = harnessFor("tool_calls");
+      const started = await fresh.adapter.startTurn(
+        turnInput(fresh.workspaceDir, {
+          policy: { ...network, fs: "workspace", approvals: "ask" },
+        }),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "network_policy_unavailable",
+      );
+      expect(existsSync(fresh.logPath)).toBe(false);
+    },
+  );
+
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
     for (const scenario of ["slow_first_start", "slow_first_thread"] as const) {
       const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {}, 2000);
@@ -1733,7 +1759,7 @@ describe("Codex adapter over a stdio app-server", () => {
       throw probed.error;
     }
     expect(probed.value).toEqual({
-      version: "0.166.0",
+      version: FAKE_CODEX_VERSION,
       auth: { type: "signed_in", method: "chatgpt", plan: "plus" },
       models: [
         {

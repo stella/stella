@@ -14,6 +14,15 @@ export const AUDIT_ACTION = {
   SYNTHETIC_SESSION_MINTED: "synthetic.session_minted",
   LEGAL_HOLD_PLACED: "legal_hold.placed",
   LEGAL_HOLD_RELEASED: "legal_hold.released",
+  /** The organization's two-factor requirement refused a member. */
+  TWO_FACTOR_ACCESS_REFUSED: "two_factor.access_refused",
+  /** An administrator removed a member's two-factor so they can set it up again. */
+  TWO_FACTOR_RESET: "two_factor.reset",
+  /**
+   * A chat turn on a member's computer was refused because its harness could
+   * not keep to the organization's network policy.
+   */
+  LOCAL_RUN_NETWORK_POLICY_REFUSED: "local_run.network_policy_refused",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];
