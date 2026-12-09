@@ -82,7 +82,7 @@ RUN case "${TARGETARCH}" in \
       --network-concurrency=8 --cpu="${target_cpu}" --os=linux && \
     rm -rf /tmp/bun-install-cache
 
-FROM deps AS builder
+FROM deps AS web-build
 ARG STELLA_VERSION=dev
 ARG STELLA_COMMIT_SHA=dev
 ARG RAILWAY_GIT_COMMIT_SHA=dev
@@ -117,12 +117,6 @@ ARG VITE_FEATURE_PDF_AREA_REDACTION=false
 ARG VITE_SELFHOST=true
 ARG VITE_TERMS_URL
 ARG VITE_WORKFLOWS_ENABLED
-# Source-map publication is an explicit build argument, not a side effect of
-# the `posthog_cli_api_key` secret: secrets are outside the layer cache key,
-# so only a plain argument keeps a cached no-publish layer from standing in
-# for a publishing build. The project id names the error-tracker project.
-ARG POSTHOG_SOURCEMAP_PUBLISH=false
-ARG POSTHOG_SOURCEMAP_PROJECT_ID
 ENV NODE_ENV=production
 ENV STELLA_VERSION=${STELLA_VERSION}
 ENV STELLA_COMMIT_SHA=${STELLA_COMMIT_SHA}
@@ -163,16 +157,13 @@ RUN VITE_API_URL="${PUBLIC_API_URL}" \
     VITE_TERMS_URL="${VITE_TERMS_URL}" \
     VITE_WORKFLOWS_ENABLED="${VITE_WORKFLOWS_ENABLED}" \
     bun --filter @stll/web build
-# Publish the hidden client source maps to the error tracker when the build
-# opts in (the chunks are injected with ids the tracker matches at capture
-# time), then drop every map so none reaches the runtime image. A build that
-# does not opt in still drops the maps.
-RUN --mount=type=secret,id=posthog_cli_api_key \
-    POSTHOG_SOURCEMAP_PUBLISH="${POSTHOG_SOURCEMAP_PUBLISH}" \
-    POSTHOG_CLI_API_KEY="$(cat /run/secrets/posthog_cli_api_key 2>/dev/null || true)" \
-    POSTHOG_CLI_HOST="${PUBLIC_POSTHOG_UI_HOST}" \
-    POSTHOG_CLI_PROJECT_ID="${POSTHOG_SOURCEMAP_PROJECT_ID}" \
-    bun apps/web/scripts/publish-sourcemaps.ts
+
+# No build step ever holds the error tracker's upload key. Official builds run
+# this stage's publish script in a container that does (build-web-image), and
+# pass the injected chunks back as web-client-published below; every build
+# drops the maps here so none reaches the runtime image.
+FROM web-build AS builder
+RUN bun apps/web/scripts/publish-sourcemaps.ts
 # Record only this build's output before any previous-release files are added.
 RUN find apps/web/dist/client -type f -printf '%P\n' | LC_ALL=C sort \
     > apps/web/dist/.stella-client-assets
@@ -192,6 +183,11 @@ RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 \
     bun scripts/stage-web-runtime.ts /app/web-runtime-stage --install-build-deps && \
     rm -rf /tmp/bun-install-cache
 
+# The published client chunks, injected with the ids the error tracker matches
+# at capture time and stripped of their maps. Official builds pass them as a
+# build context; every other build overlays nothing.
+FROM scratch AS web-client-published
+
 FROM runtime-base AS runner
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
@@ -206,6 +202,23 @@ COPY --from=deps-prod /app/ .
 COPY --chown=stella:stella --from=pruner /app/out/json/ .
 COPY --chown=stella:stella --from=builder /app/web-runtime-stage/ .
 COPY --chown=stella:stella --from=builder /app/apps/web/dist ./apps/web/dist
+# A published client must hold exactly this build's file names (content-hashed
+# chunks), or it came from another build and the server would reference files
+# it does not carry.
+COPY --chown=stella:stella --from=web-client-published / /tmp/web-client-published/
+RUN published=/tmp/web-client-published client=/app/apps/web/dist/client && \
+    if [ -n "$(find "$published" -type f -print -quit)" ]; then \
+      if [ -n "$(find "$published" -name '*.map' -print -quit)" ]; then \
+        echo "published web client still carries source maps" >&2; exit 1; \
+      fi && \
+      (cd "$published" && find . -type f | LC_ALL=C sort) > /tmp/web-client-published.files && \
+      (cd "$client" && find . -type f | LC_ALL=C sort) > /tmp/web-client-built.files && \
+      if ! cmp -s /tmp/web-client-published.files /tmp/web-client-built.files; then \
+        echo "published web client files differ from this build's" >&2; exit 1; \
+      fi && \
+      cp -a "$published/." "$client/"; \
+    fi && \
+    rm -rf /tmp/web-client-published /tmp/web-client-published.files /tmp/web-client-built.files
 COPY --chown=stella:stella --chmod=0755 scripts/merge-web-assets.sh /usr/local/bin/merge-web-assets
 COPY --chown=stella:stella --from=previous-web-image /previous-web-assets /tmp/previous-web-assets
 COPY --chown=stella:stella --from=previous-web-image /previous-web-assets.manifest /tmp/previous-web-assets.manifest

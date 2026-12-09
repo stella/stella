@@ -171,7 +171,9 @@
       "apps/web/Dockerfile",
       "docker/postgres/Dockerfile",
       "scripts/check-railway-template-shape.ts",
-      "scripts/railway-dockerfile-cache-mounts.ts"
+      "scripts/railway-dockerfile-builds.ts",
+      "packages/template-packs/content",
+      "packages/template-packs/content.ref"
     ],
     "Check i18n sync": ["@task/i18n:check", "TERMINOLOGY.md"],
     "Release changelog guard": ["**"],
