@@ -878,7 +878,10 @@
       "newLabel": "Utwórz element",
       "searchPlaceholder": "Szukaj w bibliotece",
       "usage": "{uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}} przez {people, plural, one {# osobę} few {# osoby} many {# osób} other {# osoby}} w ciągu ostatnich 90 dni",
+      "usageAllTime": "łącznie {uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}}",
+      "usageAllTimeLast": "łącznie {uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}}, ostatnio {date}",
       "usageNone": "Nieużywane w ciągu ostatnich 90 dni",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Pokaż wszystkie ({count})"
     },
     "mcp": {

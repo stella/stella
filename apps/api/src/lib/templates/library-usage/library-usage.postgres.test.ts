@@ -141,6 +141,19 @@ const countsOf = async (org: SafeId<"organization">, itemId: string) =>
       )
   ).at(0);
 
+const allTimeUsesOf = async (org: SafeId<"organization">, itemId: string) =>
+  (
+    await db
+      .select({ uses: libraryUsageItems.allTimeUses })
+      .from(libraryUsageItems)
+      .where(
+        and(
+          eq(libraryUsageItems.organizationId, org),
+          eq(libraryUsageItems.itemId, itemId),
+        ),
+      )
+  ).at(0)?.uses;
+
 /** Places a recorded use at `occurredAt`, as if it had happened then. */
 const backdate = async (operationKey: string, occurredAt: Date) =>
   await db
@@ -706,6 +719,27 @@ describe.skipIf(!enabled)("library usage", () => {
       ).toBe(0);
       // The purge removed only what the counts had already left out.
       expect(await countsOf(orgA, NDA)).toMatchObject({ uses: 1 });
+      // Expiry takes a use out of the table, never out of the all-time count.
+      expect(await allTimeUsesOf(orgA, NDA)).toBe(2);
+      expect(await allTimeUsesOf(orgA, LEASE)).toBe(1);
+    });
+
+    test("the recount adds each recorded use to the all-time count once, whatever its age", async () => {
+      await record(alice, orgA, [templateUse(NDA, "first")]);
+      // A replayed operation records nothing.
+      await record(alice, orgA, [templateUse(NDA, "first")]);
+      await record(bob, orgA, [templateUse(NDA, "old")]);
+      await backdate("entity:old", at("2026-06-01T12:00:00Z"));
+      expect(await allTimeUsesOf(orgA, NDA)).toBe(0);
+      await recount(orgA, NDA, NOW);
+      expect(await countsOf(orgA, NDA)).toMatchObject({ uses: 1 });
+      expect(await allTimeUsesOf(orgA, NDA)).toBe(2);
+      // A later recount adds nothing it counted before.
+      await recount(orgA, NDA, NOW);
+      expect(await allTimeUsesOf(orgA, NDA)).toBe(2);
+      await record(bob, orgA, [templateUse(NDA, "second")]);
+      await recount(orgA, NDA, NOW);
+      expect(await allTimeUsesOf(orgA, NDA)).toBe(3);
     });
 
     test("the scheduled recount takes the oldest due items first", async () => {
@@ -837,6 +871,14 @@ describe.skipIf(!enabled)("library usage", () => {
       expect(
         (await usesOf(orgB, OTHER_ORG_TEMPLATE)).map(({ userId }) => userId),
       ).toEqual([carol]);
+      // The all-time count keeps how often the item was used, which names
+      // no one: the erased person's uses stay counted.
+      expect(await allTimeUsesOf(orgA, NDA)).toBe(3);
+      // Bob's use in the other organization was never recounted: the
+      // erasure counts it before erasing it.
+      expect(await allTimeUsesOf(orgB, OTHER_ORG_TEMPLATE)).toBe(1);
+      await recount(orgB, OTHER_ORG_TEMPLATE, NOW);
+      expect(await allTimeUsesOf(orgB, OTHER_ORG_TEMPLATE)).toBe(2);
       // One audit event per organization: a count and the account, no item or
       // operation identifiers.
       const erasureAudits = await db

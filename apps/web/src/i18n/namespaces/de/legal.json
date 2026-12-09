@@ -878,7 +878,10 @@
       "newLabel": "Neues Element",
       "searchPlaceholder": "Bibliothek durchsuchen",
       "usage": "{uses, plural, one {# Verwendung} other {# Verwendungen}} durch {people, plural, one {# Person} other {# Personen}} in den letzten 90 Tagen",
+      "usageAllTime": "insgesamt {uses, plural, one {# Verwendung} other {# Verwendungen}}",
+      "usageAllTimeLast": "insgesamt {uses, plural, one {# Verwendung} other {# Verwendungen}}, zuletzt am {date}",
       "usageNone": "In den letzten 90 Tagen nicht verwendet",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Alle {count} anzeigen"
     },
     "mcp": {
