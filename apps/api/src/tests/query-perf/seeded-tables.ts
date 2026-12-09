@@ -82,7 +82,7 @@ export const disableAutovacuum = async (database: GatedTestDb) => {
 
 /**
  * Logs how long each step of a seed took, from the previous step's end, so
- * the seed's cost is cut where it is spent rather than budgeted around.
+ * seeding time is cut where it is spent rather than budgeted around.
  */
 export const seedStepClock = (seed: string) => {
   let last = performance.now();
