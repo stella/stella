@@ -282,7 +282,9 @@ if (!databaseUrl || !enabled) {
     });
 
     const createSource = async (label: string) => {
-      const adapterKey = `graph-lock-${label}-${Bun.randomUUIDv7()}`;
+      // The key column holds 64 characters: the prefix, the separator and
+      // the 36-character id leave 16 for the label.
+      const adapterKey = `graph-lock-${label.slice(0, 16)}-${Bun.randomUUIDv7()}`;
       const [source] = await db
         .insert(caseLawSources)
         .values({ adapterKey, name: `Graph lock ${label}`, enabled: false })
