@@ -3,7 +3,10 @@ import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionIntents } from "@/api/db/schema";
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
-import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
+import {
+  corpusIndexMaturationPeriodMs,
+  corpusIndexReplacementGapBoundMs,
+} from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
@@ -315,12 +318,14 @@ export const CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS =
  * grace runs from the clock as the statement scheduling the cleanup executes,
  * not from the instant the proof read at its start: only the state repoint
  * and the commit follow that statement, so the replacement becomes visible
- * with the whole grace still ahead of it.
+ * with the whole grace still ahead of it. A caller that runs on a given
+ * transition instant passes it as `graceFrom`.
  */
 export const corpusProjectionReplacedCopyCleanupNotBefore = (
   fenceCleanupNotBefore: SQL,
+  graceFrom: Date | SQL = sql`clock_timestamp()`,
 ): SQL =>
-  sql`GREATEST(${fenceCleanupNotBefore}, clock_timestamp() + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
+  sql`GREATEST(${fenceCleanupNotBefore}, ${graceFrom}::timestamptz + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
 
 /**
  * Where a state that stopped naming `retiredRevision` goes in the append
@@ -362,6 +367,26 @@ export const corpusProjectionRetiredRevisionRunnableAt = (
       return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
   }
 };
+
+/**
+ * A generation's replacement gap bound (`corpusIndexReplacementGapBoundMs`)
+ * for a projection loop turning every `loopTurnMs`.
+ */
+export const corpusProjectionReplacementGapBoundMs = (
+  manifest: CorpusIndexManifest,
+  loopTurnMs: number,
+): number =>
+  corpusIndexReplacementGapBoundMs({
+    // The retirement holds the copy's delete for this grace
+    // (`retireReplacedQueryOnlyCopiesTx`).
+    readGraceMs: CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS,
+    maturationMs: corpusIndexMaturationPeriodMs(
+      manifest.engine.indexConfig.indexing_settings.merge_policy
+        .maturation_period,
+    ),
+    publishDelayMs: corpusIndexAppendPublishDelayMs(manifest),
+    loopTurnMs,
+  });
 
 /**
  * The same fence for the statement that records an acceptance, which cannot

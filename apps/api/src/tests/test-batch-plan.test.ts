@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { LIVE_RELOAD_PARITY_SHARD_PATHS } from "@/api/tests/helpers/live-reload-parity-shards";
 import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "@/api/tests/helpers/provider-request-schema-shards";
+import { SAVED_STATE_COMPAT_SHARD_PATHS } from "@/api/tests/helpers/saved-state-compat-shards";
 
 import {
   listApiTestPaths,
@@ -285,6 +286,34 @@ describe("API test batch planning", () => {
         (testPath) =>
           testPath.startsWith("src/handlers/chat/live-reload-parity") &&
           !LIVE_RELOAD_PARITY_SHARD_PATHS.includes(testPath),
+      ),
+    ).toEqual([]);
+  });
+
+  test("every saved-state compatibility shard is a test file that registers it", async () => {
+    const registered = await Promise.all(
+      SAVED_STATE_COMPAT_SHARD_PATHS.map(async (shardPath, shard) => {
+        const source = Bun.file(path.join(API_ROOT, shardPath));
+        if (!(await source.exists())) {
+          return false;
+        }
+        const text = await source.text();
+        return (
+          text.includes("registerSavedStateCompat({") &&
+          text.includes(`  shard: ${String(shard)},\n`)
+        );
+      }),
+    );
+    expect(
+      SAVED_STATE_COMPAT_SHARD_PATHS.filter(
+        (_, shard) => registered[shard] !== true,
+      ),
+    ).toEqual([]);
+    expect(
+      listApiTestPaths(API_ROOT).filter(
+        (testPath) =>
+          /^src\/handlers\/chat\/saved-state-compat-\d+\./u.test(testPath) &&
+          !SAVED_STATE_COMPAT_SHARD_PATHS.includes(testPath),
       ),
     ).toEqual([]);
   });

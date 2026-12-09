@@ -1006,7 +1006,7 @@
       "search": "  if (content.version === 3) {\n    normalized = normalizePersistedV3ChatMessageContent(content);",
       "replace": "  if (content.version >= 2) {\n    normalized = normalizePersistedV3ChatMessageContent(content);",
       "scenario": {
-        "file": "src/handlers/chat/saved-state-compat.integration.test.ts",
+        "file": "src/handlers/chat/saved-state-compat-1.integration.test.ts",
         "test": "v0.7.22 (3952f790b2) reloads, takes a denial and a follow-up"
       },
       "oracle": "chat.persisted.past-release-loads"
@@ -1146,7 +1146,7 @@
       "search": "    if (repeated.size === 0) {",
       "replace": "    if (repeated.size >= 0) {",
       "scenario": {
-        "file": "src/handlers/chat/saved-state-compat.integration.test.ts",
+        "file": "src/handlers/chat/saved-state-compat-1.integration.test.ts",
         "test": "v0.7.22 (3952f790b2) reloads, takes a denial and a follow-up"
       },
       "oracle": "chat.provider.transcript-settled"
