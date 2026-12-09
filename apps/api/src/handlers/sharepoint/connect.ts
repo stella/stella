@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { MICROSOFT365_CAPABILITIES } from "@stll/api-contract/microsoft365";
+import { microsoft365CapabilitySet } from "@stll/api-contract/microsoft365";
 
 import { sharepointConnections, sharepointOAuthState } from "@/api/db/schema";
 import { sharepointRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -26,11 +26,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const requestBody = v.optional(
   v.object({
-    capabilities: v.pipe(
-      v.array(v.picklist(MICROSOFT365_CAPABILITIES)),
-      v.minLength(1),
-      v.maxLength(MICROSOFT365_CAPABILITIES.length),
-    ),
+    capabilities: v.pipe(microsoft365CapabilitySet, v.minLength(1)),
   }),
 );
 

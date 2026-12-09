@@ -54,12 +54,14 @@ if (!databaseUrl || !enabled) {
                   expect(prior).toEqual({
                     sharepointConnectionEnabled: false,
                     microsoft365CalendarReadEnabled: false,
+                    sharepointFileWriteEnabled: false,
                   });
                   await tx
                     .update(organizationSettings)
                     .set({
                       sharepointConnectionEnabled: true,
                       microsoft365CalendarReadEnabled: true,
+                      sharepointFileWriteEnabled: true,
                     })
                     .where(
                       eq(organizationSettings.organizationId, organizationId),
@@ -92,6 +94,7 @@ if (!databaseUrl || !enabled) {
               .select({
                 file: organizationSettings.sharepointConnectionEnabled,
                 calendar: organizationSettings.microsoft365CalendarReadEnabled,
+                write: organizationSettings.sharepointFileWriteEnabled,
               })
               .from(organizationSettings)
               .where(eq(organizationSettings.organizationId, organizationId)),
@@ -102,7 +105,9 @@ if (!databaseUrl || !enabled) {
               a: { status: "committed" },
               b: { status: "committed" },
             });
-            expect(state).toEqual([{ file: false, calendar: false }]);
+            expect(state).toEqual([
+              { file: false, calendar: false, write: false },
+            ]);
             expect(events.map(({ action }) => action)).toEqual([
               AUDIT_ACTION.CREATE,
               AUDIT_ACTION.UPDATE,
@@ -118,6 +123,7 @@ if (!databaseUrl || !enabled) {
             expect(events.at(1)?.changes).toMatchObject({
               sharepointConnectionEnabled: { old: true, new: false },
               microsoft365CalendarReadEnabled: { old: true, new: false },
+              sharepointFileWriteEnabled: { old: true, new: false },
             });
           },
         });

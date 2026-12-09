@@ -16,6 +16,7 @@ import {
   delegatedScopes,
   grantedCapabilities,
   scopeSet,
+  SHAREPOINT_POLICY_COLUMNS,
 } from "@/api/lib/auth/microsoft365/capabilities";
 import {
   decryptSharepointSecret,
@@ -348,10 +349,7 @@ export const acquireSharepointAccessToken = async (
       safeDb((tx) =>
         tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: connection.organizationId } },
-          columns: {
-            sharepointConnectionEnabled: true,
-            microsoft365CalendarReadEnabled: true,
-          },
+          columns: SHAREPOINT_POLICY_COLUMNS,
         }),
       ),
     );

@@ -10,22 +10,42 @@ const BASE_SCOPES = [
   "https://graph.microsoft.com/User.Read",
 ] as const;
 
-// Files.Read.All and Sites.Read.All require tenant admin consent; requesting
-// them here does not grant them without Microsoft's consent response.
-const CAPABILITY_SCOPES = {
+// Microsoft lists these delegated scopes as not needing administrator
+// consent, but a tenant that restricts user consent needs an administrator
+// to grant them. Requesting a scope grants nothing without Microsoft's
+// consent response.
+const READ_CAPABILITY_SCOPES = {
   "files.read": [
     "https://graph.microsoft.com/Files.Read.All",
     "https://graph.microsoft.com/Sites.Read.All",
   ],
   "calendar.read": ["https://graph.microsoft.com/Calendars.Read"],
+} as const;
+
+type ReadCapability = keyof typeof READ_CAPABILITY_SCOPES;
+
+/** The only write scope a capability may request: file content. */
+export type WriteGraphScope = "https://graph.microsoft.com/Files.ReadWrite.All";
+
+const WRITE_CAPABILITY_SCOPES = {
+  "files.readwrite": ["https://graph.microsoft.com/Files.ReadWrite.All"],
+} as const satisfies Record<
+  Exclude<Microsoft365Capability, ReadCapability>,
+  readonly WriteGraphScope[]
+>;
+
+const CAPABILITY_SCOPES = {
+  ...READ_CAPABILITY_SCOPES,
+  ...WRITE_CAPABILITY_SCOPES,
 } as const satisfies Record<Microsoft365Capability, readonly string[]>;
 
 type DeclaredGraphScope =
   | (typeof BASE_SCOPES)[number]
-  | (typeof CAPABILITY_SCOPES)[Microsoft365Capability][number];
+  | (typeof READ_CAPABILITY_SCOPES)[ReadCapability][number];
 
-// Adding a write or send scope to the catalogue fails the read-scope check.
-type ReadOnlyGraphScope = {
+// Adding a write or send scope to the read catalogue fails the read-scope
+// check; a write scope enters only through `WriteGraphScope`.
+export type ReadOnlyGraphScope = {
   [Scope in DeclaredGraphScope]: Lowercase<Scope> extends
     `${string}write${string}` | `${string}send${string}`
     ? never
@@ -35,19 +55,36 @@ type ReadOnlyGraphScope = {
 export const LEGACY_FILE_CAPABILITIES = ["files.read"] as const;
 
 export const delegatedReadScopes = (
-  capabilities: readonly Microsoft365Capability[],
+  capabilities: readonly ReadCapability[],
 ): string =>
   [
     ...new Set([
       ...BASE_SCOPES,
-      ...capabilities.flatMap((capability) => CAPABILITY_SCOPES[capability]),
+      ...capabilities.flatMap(
+        (capability) => READ_CAPABILITY_SCOPES[capability],
+      ),
     ] satisfies readonly ReadOnlyGraphScope[]),
   ].join(" ");
 
 type SharepointPolicy = {
   sharepointConnectionEnabled: boolean;
   microsoft365CalendarReadEnabled: boolean;
+  sharepointFileWriteEnabled: boolean;
 };
+
+/** The settings columns every policy reader selects, one per policy field. */
+export const SHAREPOINT_POLICY_COLUMNS = {
+  sharepointConnectionEnabled: true,
+  microsoft365CalendarReadEnabled: true,
+  sharepointFileWriteEnabled: true,
+} as const satisfies Record<keyof SharepointPolicy, true>;
+
+/** The policy of an organization without a settings row. */
+export const NO_SHAREPOINT_POLICY = {
+  sharepointConnectionEnabled: false,
+  microsoft365CalendarReadEnabled: false,
+  sharepointFileWriteEnabled: false,
+} as const satisfies SharepointPolicy;
 
 export const capabilityEnabled = (
   policy: SharepointPolicy | null | undefined,
@@ -61,6 +98,10 @@ export const capabilityEnabled = (
       return policy.sharepointConnectionEnabled;
     case "calendar.read":
       return policy.microsoft365CalendarReadEnabled;
+    case "files.readwrite":
+      return (
+        policy.sharepointConnectionEnabled && policy.sharepointFileWriteEnabled
+      );
     default: {
       capability satisfies never;
       return panic("Unknown Microsoft 365 capability");

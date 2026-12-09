@@ -74,6 +74,7 @@ export { default as constraints_session_sign_in_location_constraint } from "./on
 export { default as constraints_sharepoint_connection_scope_constraints } from "./online-migration-entries/constraints-sharepoint-connection-scope-constraints";
 export { default as constraints_sharepoint_file_link_pull_constraints } from "./online-migration-entries/constraints-sharepoint-file-link-pull-constraints";
 export { default as constraints_sharepoint_file_link_sync_constraints } from "./online-migration-entries/constraints-sharepoint-file-link-sync-constraints";
+export { default as constraints_sharepoint_file_write_policy_constraints } from "./online-migration-entries/constraints-sharepoint-file-write-policy-constraints";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
 export { default as constraints_usage_action_type_constraints } from "./online-migration-entries/constraints-usage-action-type-constraints";
 export { default as constraints_user_locale_constraints } from "./online-migration-entries/constraints-user-locale-constraints";
@@ -331,6 +332,7 @@ export { default as repairs_session_sign_in_location_constraint_validation } fro
 export { default as repairs_sharepoint_connection_scope_repair } from "./online-migration-entries/repairs-sharepoint-connection-scope-repair";
 export { default as repairs_sharepoint_file_link_pull_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-link-pull-constraint-validation";
 export { default as repairs_sharepoint_file_link_sync_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-link-sync-constraint-validation";
+export { default as repairs_sharepoint_file_write_policy_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-write-policy-constraint-validation";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";
 export { default as repairs_usage_action_type_constraint_validation } from "./online-migration-entries/repairs-usage-action-type-constraint-validation";
 export { default as repairs_user_locale_constraint_validation } from "./online-migration-entries/repairs-user-locale-constraint-validation";

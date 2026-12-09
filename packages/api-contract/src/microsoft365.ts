@@ -5,13 +5,30 @@ import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { API_STORABLE_INSTANT_CHECK } from "./api-date";
 
-/** Delegated read capabilities backed by the user's Microsoft Graph grant. */
+/**
+ * Delegated capabilities backed by the user's Microsoft Graph grant.
+ * `files.readwrite` writes file content; it is granted only beside
+ * `files.read`.
+ */
 export const MICROSOFT365_CAPABILITIES = [
   "files.read",
   "calendar.read",
+  "files.readwrite",
 ] as const;
 
 export type Microsoft365Capability = (typeof MICROSOFT365_CAPABILITIES)[number];
+
+/** A set of capabilities to grant or enable together. */
+export const microsoft365CapabilitySet = v.pipe(
+  v.array(v.picklist(MICROSOFT365_CAPABILITIES)),
+  v.maxLength(MICROSOFT365_CAPABILITIES.length),
+  v.check(
+    (capabilities) =>
+      !capabilities.includes("files.readwrite") ||
+      capabilities.includes("files.read"),
+    "Writing files needs reading them: include files.read with files.readwrite.",
+  ),
+);
 
 export const MICROSOFT365_CALENDAR_RANGE_DAYS = 31;
 export const MICROSOFT365_CALENDAR_TOTAL_CAP = 200;

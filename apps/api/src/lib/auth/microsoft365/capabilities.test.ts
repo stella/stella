@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import * as v from "valibot";
+
+import { microsoft365CapabilitySet } from "@stll/api-contract/microsoft365";
 
 import {
   boundGrantedScope,
@@ -33,6 +36,7 @@ test("selective calendar policy cannot request or retain disabled file and write
   const policy = {
     sharepointConnectionEnabled: false,
     microsoft365CalendarReadEnabled: true,
+    sharepointFileWriteEnabled: false,
   };
   expect(capabilityEnabled(policy, "files.read")).toBe(false);
   expect(capabilityEnabled(policy, "calendar.read")).toBe(true);
@@ -53,6 +57,7 @@ test("provider grants stay below the pending request and current policy", () => 
   const policy = {
     sharepointConnectionEnabled: false,
     microsoft365CalendarReadEnabled: true,
+    sharepointFileWriteEnabled: false,
   };
   expect(
     grantedCapabilities(
@@ -73,6 +78,7 @@ test("provider grants stay below the pending request and current policy", () => 
         policy: {
           sharepointConnectionEnabled: true,
           microsoft365CalendarReadEnabled: true,
+          sharepointFileWriteEnabled: false,
         },
       }),
     ),
@@ -88,6 +94,7 @@ test("an omitted provider scope inherits only this exchange's requested read sco
       policy: {
         sharepointConnectionEnabled: true,
         microsoft365CalendarReadEnabled: true,
+        sharepointFileWriteEnabled: false,
       },
     }),
   ).toBe(requestedScope);
@@ -108,4 +115,58 @@ test("absent policy never enables or retains a delegated read capability", () =>
       ),
     ).toEqual([]);
   }
+});
+
+test("writing files needs both opt-ins and its own scope", () => {
+  const readOnly = {
+    sharepointConnectionEnabled: true,
+    microsoft365CalendarReadEnabled: false,
+    sharepointFileWriteEnabled: false,
+  };
+  const write = { ...readOnly, sharepointFileWriteEnabled: true };
+  expect(capabilityEnabled(readOnly, "files.readwrite")).toBe(false);
+  expect(capabilityEnabled(write, "files.readwrite")).toBe(true);
+  expect(
+    capabilityEnabled(
+      { ...write, sharepointConnectionEnabled: false },
+      "files.readwrite",
+    ),
+  ).toBe(false);
+  expect(
+    grantedCapabilities("Files.Read.All Sites.Read.All Files.ReadWrite.All"),
+  ).toEqual(["files.read", "files.readwrite"]);
+  expect(grantedCapabilities("Files.Read.All Sites.Read.All")).toEqual([
+    "files.read",
+  ]);
+});
+
+test("with writing off the write scope is neither requested nor retained", () => {
+  const grantedScope = "Files.Read.All Sites.Read.All Files.ReadWrite.All";
+  const policy = {
+    sharepointConnectionEnabled: true,
+    microsoft365CalendarReadEnabled: false,
+    sharepointFileWriteEnabled: false,
+  };
+  expect(
+    delegatedScopes({ requested: ["files.readwrite"], grantedScope, policy }),
+  ).toBe(
+    "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Files.Read.All https://graph.microsoft.com/Sites.Read.All",
+  );
+  expect(
+    delegatedScopes({
+      requested: ["files.readwrite"],
+      grantedScope: null,
+      policy: { ...policy, sharepointFileWriteEnabled: true },
+    }),
+  ).toBe(
+    "offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Files.ReadWrite.All",
+  );
+});
+
+test("a capability set grants writing files only beside reading them", () => {
+  expect(v.is(microsoft365CapabilitySet, ["files.readwrite"])).toBe(false);
+  expect(
+    v.is(microsoft365CapabilitySet, ["files.read", "files.readwrite"]),
+  ).toBe(true);
+  expect(v.is(microsoft365CapabilitySet, ["calendar.read"])).toBe(true);
 });
