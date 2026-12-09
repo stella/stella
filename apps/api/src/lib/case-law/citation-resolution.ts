@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] graph admission waits in the lock queue; extracted citations are unchanged.
 /**
  * Citation resolution: link a citation to the decision it cites.
  *
@@ -135,8 +136,9 @@ import {
 } from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   type CitationGraphTransaction,
-  runCitationGraphTransaction,
-  tryCitationGraphTransaction,
+  type ExclusiveCitationGraphTransaction,
+  queueCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   citationIdentifierMatchKeyPendingSql,
@@ -1142,7 +1144,7 @@ const countsOf = (row: Record<string, unknown>): CitationResolutionCounts => ({
  * candidate lookups is `limit`, whatever the corpus holds.
  */
 const resolveCitationBatchIn = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   { limit, after }: ResolveCitationBatchOptions,
 ): Promise<CitationResolutionBatch> => {
   // audit: skip — derived citation graph, not a user action
@@ -1178,20 +1180,21 @@ const resolveCitationBatchIn = async (
  * skipping it.
  *
  * Graph mutations require a transaction admitted by the graph owner. The
- * daemon uses `tryResolveCitationBatch`, which declines instead of waiting
- * because a held walk is a reason to come back later.
+ * daemon uses `tryResolveCitationBatch`, which waits a bounded time in the
+ * lock queue and then declines: a graph held that long is a reason to come
+ * back later.
  */
 export const resolveCitationBatch = async (
   scopedDb: ScopedDb,
   options: ResolveCitationBatchOptions,
 ): Promise<CitationResolutionBatch> =>
-  await runCitationGraphTransaction(
+  await runExclusiveCitationGraphTransaction(
     scopedDb,
     async (tx) => await resolveCitationBatchIn(tx, options),
   );
 
 /**
- * Settle one batch, or report that another writer is already walking.
+ * Settle one batch, or report that the graph stayed held past the walk's wait.
  *
  * The lock, the cursor read, the batch and the cursor write are one
  * transaction, and that is the whole point. Overlapping processes are the
@@ -1212,7 +1215,7 @@ export const tryResolveCitationBatch = async (
   { limit }: { limit: number },
 ): Promise<CitationResolutionBatch | null> => {
   const arrivals = await drainArrivalsBeforeWalk(scopedDb, limit);
-  const batch = await tryCitationGraphTransaction(scopedDb, async (tx) => {
+  const batch = await queueCitationGraphTransaction(scopedDb, async (tx) => {
     const after = await readCitationResolutionCursor(tx);
     const walked = await resolveCitationBatchIn(tx, { limit, after });
     await writeCitationResolutionCursor(
@@ -1253,7 +1256,7 @@ const drainArrivalsBeforeWalk = async (
 const tryDrainArrivals = async (scopedDb: ScopedDb, limit: number) =>
   await Result.tryPromise({
     try: async () =>
-      await tryCitationGraphTransaction(
+      await queueCitationGraphTransaction(
         scopedDb,
         async (tx) =>
           await drainCitationArrivalsIn(tx, { limit, settleCeiling: limit }),
@@ -1287,7 +1290,7 @@ const drainArrivalsOneByOne = async (
   await reportWalkDrainFailure(one.error);
   const moved = await Result.tryPromise({
     try: async () =>
-      await tryCitationGraphTransaction(scopedDb, requeueOldestArrival),
+      await queueCitationGraphTransaction(scopedDb, requeueOldestArrival),
     catch: (cause) => cause,
   });
   if (Result.isError(moved)) {
@@ -1305,7 +1308,7 @@ const drainArrivalsOneByOne = async (
  * arrivals are taken does not change what they reopen.
  */
 const requeueOldestArrival = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
 ): Promise<boolean> => {
   // audit: skip — derived public case-law citation queue, not a user action
   const result: unknown = await tx.execute(sql`
@@ -1390,7 +1393,7 @@ const readCitationResolutionCursor = async (
 };
 
 const writeCitationResolutionCursor = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   cursor: CitationResolutionCursor | null,
 ): Promise<void> => {
   // Written as SQL rather than through the query builder: the cursor travels
@@ -2355,7 +2358,7 @@ export const readjudicateAmbiguousCitations = async (
   scopedDb: ScopedDb,
   { limit, after }: ReadjudicateAmbiguousCitationsOptions,
 ): Promise<ReadjudicateAmbiguousCitationsBatch> =>
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     // audit: skip — derived citation graph, not a user action
     const picked: unknown = await tx.execute(sql`
       WITH slice AS (

@@ -296,7 +296,9 @@ test("retained writes admit the graph before the source and reuse the same trans
     expect(Object.is(admitted, tx)).toBe(true);
     order.push("write");
   });
-  expect(order).toEqual(["graph", "source", "graph", "write", "commit"]);
+  // The replay holds the graph exclusive, so the inner admission takes no
+  // second lock.
+  expect(order).toEqual(["graph", "source", "write", "commit"]);
 });
 
 test("losing the source fence after parsing leaves the claim for recovery", async () => {
