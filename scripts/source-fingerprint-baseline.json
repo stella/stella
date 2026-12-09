@@ -102,7 +102,7 @@
       "fingerprint": "bb3f9dd1289430f33db624f805478d52dd1bc23cc42aa67904ed8796eea28ba0",
       "storedInputIdentity": "4c630418fba0ff982ca0ac9ee8bdee5d4c8ecf39052e23b819cf5eec33c478d8",
       "version": 0,
-      "parserVersion": 2
+      "parserVersion": 3
     },
     "cz-ns-sbirka::decision": {
       "fingerprint": "6ef87c689f94a47ee4d3970ef71bf577fcabbacf4eb47b73ff3b6cbe8865a94b",
@@ -120,7 +120,7 @@
       "fingerprint": "4d8a0fd1ef0461b58580edc4b7025988f8cd2280840542afd43f1d0ca37cc951",
       "storedInputIdentity": "5ca650e04f28e0625643f44e8d2d48cd13c29e7cdfcb42d662aa4138a1204fc0",
       "version": 0,
-      "parserVersion": 43
+      "parserVersion": 44
     },
     "cz-regional::decision": {
       "fingerprint": "cfcf09c81ecb7f86a05440e66b1621acfbae443a6dc4c1b5ace6d569a095b7ea",
@@ -132,7 +132,7 @@
       "fingerprint": "3f4ffa5751afacd7d1a2a3bb6e929e99086d5fe51e5c0cfc97eba79e9415ab21",
       "storedInputIdentity": "a50941690090b14434867ca1b00eac90c51a2edac5d55c1926383181b1c9cae5",
       "version": 0,
-      "parserVersion": 26
+      "parserVersion": 27
     },
     "cz-us::decision": {
       "fingerprint": "ac02b6be3764bfa4f133944762e23ed5e2d2a9082301e9132a99d91234dbdab7",
@@ -174,7 +174,7 @@
       "fingerprint": "87d9d4636b069c15cdb04b7b888643232e25e6d45c359ae1ecf11ec1004271d2",
       "storedInputIdentity": "488506e8709155f196880e31d4b6a2e3e6fd10dff63fef47ed3d820e644cfe7a",
       "version": 0,
-      "parserVersion": 37
+      "parserVersion": 38
     },
     "pl-ncourt::decision": {
       "fingerprint": "107491ee2e0f1d013f80f119b8b66c08ea218a9b56249215a694d9959d6ab148",
@@ -192,7 +192,7 @@
       "fingerprint": "95682ac43a55065e6435d4409ace93cba265d56541d657f45cb1de6a794c96c6",
       "storedInputIdentity": "1301c1701ca0d3c68f3edc041ea87ae50f024efe2e3ef654ec443097152927da",
       "version": 0,
-      "parserVersion": 34
+      "parserVersion": 35
     },
     "pl-tk::decision": {
       "fingerprint": "3071ac4750e380b685657f10a3f84f4f880bee13bcf9d6e30330b38c3ac79df2",
@@ -210,19 +210,19 @@
       "fingerprint": "113b0e4b4efe5625895a8c5c56ba5cc2cbce94d89b9ce6030651ab524b28199e",
       "storedInputIdentity": "d567f0b6586494fce6641d765c54c3a029c0d29fbd6d1030b53c09311f95f63f",
       "version": 0,
-      "parserVersion": 39
+      "parserVersion": 40
     },
     "pl-uokik::ruling": {
       "fingerprint": "ae03fae709ff59a88eb0b155a202e9e9f17af3dec28e024c07f6ba3d7bb3ebbf",
       "storedInputIdentity": "0303847cb07b1dc26cab438276d4e358f3e87b5015b351ed612059ef35491747",
       "version": 0,
-      "parserVersion": 39
+      "parserVersion": 40
     },
     "sk-courts::decision": {
       "fingerprint": "93e26e3c7bf2a85968ad441817456428d81b58537ccec27f764876d4e0705d99",
       "storedInputIdentity": "a3fa94f4c30c220b0c9f8d4940a3fb7c34b2a52a5d0991d6051d2577eefca62f",
       "version": 0,
-      "parserVersion": 34
+      "parserVersion": 35
     },
     "sk-us::decision": {
       "fingerprint": "e495b6710fe9bf0fd4fad5115fd68b1b2a1514c9dff848f986ae846f1196d4cc",
