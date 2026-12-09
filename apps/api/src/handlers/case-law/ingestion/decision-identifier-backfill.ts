@@ -1884,6 +1884,25 @@ export const reconcileDecisionIdentifiersStep = async (
   }
 };
 
+/**
+ * The pass the next scheduled step advances: the one-shot US rekey until it
+ * completes, except while its verification retry pauses it; the perpetual
+ * reconciliation otherwise.
+ */
+const dueDecisionIdentifierVersion = (
+  rekey: BackfillCheckpoint | null,
+  now: Date,
+): BackfillVersion => {
+  const retryAfter = rekey?.verificationRetryAfter ?? null;
+  const usRekeyDue =
+    rekey?.phase !== CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE &&
+    (retryAfter === null ||
+      now.getTime() >= Temporal.Instant.from(retryAfter).epochMilliseconds);
+  return usRekeyDue
+    ? DECISION_IDENTIFIER_BACKFILL_VERSION
+    : DECISION_IDENTIFIER_RECONCILIATION_VERSION;
+};
+
 /** Spend the existing page budget on the one-shot US rekey before resuming the perpetual pass. */
 export const reconcileNextDecisionIdentifiersStep = async (
   rootDb: CaseLawRootHandle,
@@ -1892,25 +1911,59 @@ export const reconcileNextDecisionIdentifiersStep = async (
     batchSize,
   }: Omit<ReconcileDecisionIdentifiersStepOptions, "version"> = {},
 ): Promise<DecisionIdentifierReconciliationStep> => {
-  const checkpoint = await withAggregateTransaction(
+  const rekey = await withAggregateTransaction(
     rootDb,
     async (tx) =>
       await loadCheckpoint(tx, "none", DECISION_IDENTIFIER_BACKFILL_VERSION),
   );
-  const retryAfter = checkpoint?.verificationRetryAfter ?? null;
-  const usRekeyDue =
-    checkpoint?.phase !==
-      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE &&
-    (retryAfter === null ||
-      now.getTime() >= Temporal.Instant.from(retryAfter).epochMilliseconds);
   return await reconcileDecisionIdentifiersStep(rootDb, {
     ...(batchSize === undefined ? {} : { batchSize }),
     now,
-    version: usRekeyDue
-      ? DECISION_IDENTIFIER_BACKFILL_VERSION
-      : DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+    version: dueDecisionIdentifierVersion(rekey, now),
   });
 };
+
+/** The counters of the pass the next scheduled step advances. */
+export type DueDecisionIdentifierCheckpoint = {
+  version: BackfillVersion;
+  phase: CaseLawDecisionIdentifierBackfillPhase;
+  decisionsScanned: number;
+  citationsScanned: number;
+  repairedCount: number;
+};
+
+/**
+ * The checkpoint the next scheduled step advances, as the scheduler's
+ * backfill heartbeat reports it. Until the perpetual pass writes its first
+ * page, the rekey's checkpoint stands in; null before any page of either.
+ * This backfill keeps its checkpoint here rather than in the shared backfill
+ * state, so the heartbeat reads it through this owner.
+ */
+export const readDueDecisionIdentifierCheckpoint = async (
+  rootDb: CaseLawRootHandle,
+  now: Date,
+): Promise<DueDecisionIdentifierCheckpoint | null> =>
+  await withAggregateTransaction(rootDb, async (tx) => {
+    const rekey = await loadCheckpoint(
+      tx,
+      "none",
+      DECISION_IDENTIFIER_BACKFILL_VERSION,
+    );
+    const version = dueDecisionIdentifierVersion(rekey, now);
+    const due =
+      version === DECISION_IDENTIFIER_BACKFILL_VERSION
+        ? rekey
+        : ((await loadCheckpoint(tx, "none", version)) ?? rekey);
+    return due === null
+      ? null
+      : {
+          version: due.version,
+          phase: due.phase,
+          decisionsScanned: due.decisionsScanned,
+          citationsScanned: due.citationsScanned,
+          repairedCount: due.repairedCount,
+        };
+  });
 
 const normalizeBatchSize = (batchSize: number | undefined): number => {
   const normalized =
