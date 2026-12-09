@@ -204,6 +204,7 @@ export const readProjectedCorpusIndexGenerationsTx = async (
   // more rows than this release compiled means at least one of them is
   // unknown, and the read never has to grow with the registry.
   const modes = corpusIndexGenerationRouteModes;
+  const eraseOnly: CorpusIndexRouteMode = "erase-only";
   const rows = await tx
     .select({
       family: corpusIndexGenerations.family,
@@ -211,12 +212,14 @@ export const readProjectedCorpusIndexGenerationsTx = async (
       cluster: corpusIndexGenerations.cluster,
       manifestDigest: corpusIndexGenerations.manifestDigest,
       status: corpusIndexGenerations.status,
+      // A text array, so every driver hands back an array of codes rather
+      // than the array's literal.
       eraseOnly: sql<string[]>`ARRAY(
         SELECT ${modes.jurisdiction} FROM ${modes}
          WHERE ${modes.family} = ${corpusIndexGenerations.family}
            AND ${modes.generation} = ${corpusIndexGenerations.generation}
-           AND ${modes.mode} = 'erase-only'
-      )`,
+           AND ${modes.mode} = ${eraseOnly}
+      )::text[]`,
     })
     .from(corpusIndexGenerations)
     .where(
