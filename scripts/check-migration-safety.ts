@@ -929,34 +929,49 @@ const usage = () => {
   );
 };
 
-type OnlineIndexLedger = {
-  /** Indexes no committed query plan scans yet. */
+type IndexLedger = {
+  /** Online indexes no committed query plan scans yet. */
   unread: readonly string[];
-  /** Indexes keyed or filtered on a column every update stamps. */
+  /** Online indexes keyed or filtered on a column every update stamps. */
   stamped: readonly string[];
+  /** Schema indexes no committed query plan scans yet. */
+  schemaUnread: readonly string[];
+  /** Schema indexes keyed or filtered on a column every update stamps. */
+  schemaStamped: readonly string[];
 };
 
-export type OnlineIndexReaderInput = {
+type SchemaLedgerSection = "schemaUnread" | "schemaStamped";
+
+/** A section the base does not have yet is null. */
+type BaseIndexLedger = Omit<IndexLedger, SchemaLedgerSection> &
+  Readonly<Record<SchemaLedgerSection, readonly string[] | null>>;
+
+type ReaderIndex = RequiredMigrationIndex & { readerName?: string };
+
+export type IndexReaderInput = {
   /**
-   * `readerName` is the name a query plan scans the index under, when that
-   * is not its own: a cutover's staged index is renamed to its final name.
+   * The online indexes. `readerName` is the name a query plan scans the
+   * index under, when that is not its own: a cutover's staged index is
+   * renamed to its final name.
    */
-  indexes: readonly (RequiredMigrationIndex & { readerName?: string })[];
+  indexes: readonly ReaderIndex[];
+  /** The indexes the schema declares that no online migration builds. */
+  schemaIndexes: readonly RequiredMigrationIndex[];
   /** Per high-volume table, the columns every update stamps (`$onUpdate`). */
   stampedColumns: ReadonlyMap<string, readonly string[]>;
   /** Indexes a query-plan contract's committed plan scans. */
   scannedIndexes: ReadonlySet<string>;
-  ledger: OnlineIndexLedger;
+  ledger: IndexLedger;
   /** The ledger at the comparison base; null when the base has none. */
-  baseLedger: OnlineIndexLedger | null;
+  baseLedger: BaseIndexLedger | null;
 };
 
-const ONLINE_INDEX_LEDGER_FILE = "scripts/migration-index-ledger.json";
+const INDEX_LEDGER_FILE = "scripts/migration-index-ledger.json";
 const PLAN_CONTRACTS_FILE = "apps/api/src/tests/query-plans/contracts.json";
 
 const stampedColumnsIn = (
   { definitionBody, tableName }: RequiredMigrationIndex,
-  stampedColumns: OnlineIndexReaderInput["stampedColumns"],
+  stampedColumns: IndexReaderInput["stampedColumns"],
 ): string[] =>
   (stampedColumns.get(tableName) ?? []).filter((column) =>
     new RegExp(`(?<![\\w$"])"?${column}"?(?![\\w$])`, "u").test(
@@ -972,88 +987,127 @@ const stampedColumnsIn = (
  * committed plan scans it. And none keys or filters on a column every update
  * stamps (`updated_at`): PostgreSQL can apply an update as HOT only when it
  * changes no indexed column, so one such index makes every update of the
- * table rewrite all of its indexes. The ledger holds the indexes that
- * predate the rule; it only shrinks.
+ * table rewrite all of its indexes. An index the schema declares, built by
+ * a schema migration rather than online, is held to the same rules. The
+ * ledger holds the indexes that predate the rule; it only shrinks.
  */
-export const checkOnlineIndexReaders = ({
+export const checkIndexReaders = ({
   indexes,
+  schemaIndexes,
   stampedColumns,
   scannedIndexes,
   ledger,
   baseLedger,
-}: OnlineIndexReaderInput): string[] => {
-  const unread = new Set(ledger.unread);
-  const stamped = new Set(ledger.stamped);
-  const byName = new Map(indexes.map((index) => [index.name, index]));
+}: IndexReaderInput): string[] => {
   const problems: string[] = [];
-  for (const index of indexes) {
-    const reader = index.readerName ?? index.name;
-    if (!index.isUnique && !scannedIndexes.has(reader) && !unread.has(reader)) {
-      problems.push(
-        `${index.name} on ${index.tableName} names no reader: add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
-      );
+  const checkOrigin = (
+    origin: readonly ReaderIndex[],
+    kind: string,
+    unreadSection: "unread" | "schemaUnread",
+    stampedSection: "stamped" | "schemaStamped",
+  ) => {
+    const unread = new Set(ledger[unreadSection]);
+    const stamped = new Set(ledger[stampedSection]);
+    const byName = new Map(origin.map((index) => [index.name, index]));
+    for (const index of origin) {
+      const reader = index.readerName ?? index.name;
+      if (
+        !index.isUnique &&
+        !scannedIndexes.has(reader) &&
+        !unread.has(reader)
+      ) {
+        problems.push(
+          `${index.name} on ${index.tableName} names no reader: add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
+        );
+      }
+      const columns = stampedColumnsIn(index, stampedColumns);
+      if (columns.length > 0 && !stamped.has(index.name)) {
+        problems.push(
+          `${index.name} on ${index.tableName} reads ${columns.join(", ")}, which every update stamps, so no update of the table could be HOT: key the read on a column that changes only with what it orders.`,
+        );
+      }
     }
-    const columns = stampedColumnsIn(index, stampedColumns);
-    if (columns.length > 0 && !stamped.has(index.name)) {
-      problems.push(
-        `${index.name} on ${index.tableName} reads ${columns.join(", ")}, which every update stamps, so no update of the table could be HOT: key the read on a column that changes only with what it orders.`,
-      );
+    for (const name of unread) {
+      const index = byName.get(name);
+      if (
+        !index ||
+        index.isUnique ||
+        scannedIndexes.has(name) ||
+        (index.readerName ?? name) !== name
+      ) {
+        problems.push(
+          `${INDEX_LEDGER_FILE} lists ${name} as ${unreadSection}, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : `no ${kind} on a high-volume table has that name`}: remove the entry.`,
+        );
+      }
     }
-  }
-  for (const name of unread) {
-    const index = byName.get(name);
-    if (
-      !index ||
-      index.isUnique ||
-      scannedIndexes.has(name) ||
-      (index.readerName ?? name) !== name
-    ) {
-      problems.push(
-        `${ONLINE_INDEX_LEDGER_FILE} lists ${name} as unread, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : "no online index on a high-volume table has that name"}: remove the entry.`,
-      );
+    for (const name of stamped) {
+      const index = byName.get(name);
+      if (!index || stampedColumnsIn(index, stampedColumns).length === 0) {
+        problems.push(
+          `${INDEX_LEDGER_FILE} lists ${name} as ${stampedSection}, but ${index ? "it reads no stamped column" : `no ${kind} on a high-volume table has that name`}: remove the entry.`,
+        );
+      }
     }
-  }
-  for (const name of stamped) {
-    const index = byName.get(name);
-    if (!index || stampedColumnsIn(index, stampedColumns).length === 0) {
-      problems.push(
-        `${ONLINE_INDEX_LEDGER_FILE} lists ${name} as stamped, but ${index ? "it reads no stamped column" : "no online index on a high-volume table has that name"}: remove the entry.`,
-      );
-    }
-  }
+  };
+  checkOrigin(indexes, "online index", "unread", "stamped");
+  checkOrigin(schemaIndexes, "schema index", "schemaUnread", "schemaStamped");
   if (baseLedger !== null) {
+    // A schema section the base lacks is created once, by the change that
+    // adds it, and only shrinks from then on. An entry may move between the
+    // online and schema sections of one kind: an index rebuilt online under
+    // its own name stays the same index.
+    const gained = (
+      current: readonly string[],
+      base: readonly string[],
+    ): string[] => current.filter((name) => !base.includes(name));
     const added = [
-      ...ledger.unread.filter((name) => !baseLedger.unread.includes(name)),
-      ...ledger.stamped.filter((name) => !baseLedger.stamped.includes(name)),
+      ...gained(
+        [...ledger.unread, ...ledger.schemaUnread],
+        [
+          ...baseLedger.unread,
+          ...(baseLedger.schemaUnread ?? ledger.schemaUnread),
+        ],
+      ),
+      ...gained(
+        [...ledger.stamped, ...ledger.schemaStamped],
+        [
+          ...baseLedger.stamped,
+          ...(baseLedger.schemaStamped ?? ledger.schemaStamped),
+        ],
+      ),
     ];
     for (const name of added) {
       problems.push(
-        `${ONLINE_INDEX_LEDGER_FILE} gained ${name}; the ledger only shrinks.`,
+        `${INDEX_LEDGER_FILE} gained ${name}; the ledger only shrinks.`,
       );
     }
   }
   return problems;
 };
 
-const parseOnlineIndexLedger = (source: string): OnlineIndexLedger => {
+const parseBaseIndexLedger = (source: string): BaseIndexLedger => {
   const parsed: unknown = JSON.parse(source);
   const names = (value: unknown): string[] =>
     Array.isArray(value) && value.every((name) => typeof name === "string")
       ? value
-      : panic(`${ONLINE_INDEX_LEDGER_FILE} holds a non-string entry`);
+      : panic(`${INDEX_LEDGER_FILE} holds a non-string entry`);
   return typeof parsed === "object" && parsed !== null
     ? {
         unread: names("unread" in parsed ? parsed.unread : undefined),
         stamped: names("stamped" in parsed ? parsed.stamped : undefined),
+        schemaUnread:
+          "schemaUnread" in parsed ? names(parsed.schemaUnread) : null,
+        schemaStamped:
+          "schemaStamped" in parsed ? names(parsed.schemaStamped) : null,
       }
-    : panic(`${ONLINE_INDEX_LEDGER_FILE} is not an object`);
+    : panic(`${INDEX_LEDGER_FILE} is not an object`);
 };
 
 // The ledger where the branch left the base: entries the base dropped since
 // are not additions of the branch.
-export const readBaseOnlineIndexLedger = (
+export const readBaseIndexLedger = (
   baseRef: string,
-): OnlineIndexLedger | null => {
+): BaseIndexLedger | null => {
   const repoRoot = path.resolve(import.meta.dir, "..");
   const mergeBase = ledgerMergeBase({ repoRoot, baseRef });
   const git = (args: string[]) =>
@@ -1063,23 +1117,23 @@ export const readBaseOnlineIndexLedger = (
       stderr: "pipe",
       stdout: "pipe",
     });
-  const shown = git(["show", `${mergeBase}:${ONLINE_INDEX_LEDGER_FILE}`]);
+  const shown = git(["show", `${mergeBase}:${INDEX_LEDGER_FILE}`]);
   if (shown.exitCode === 0) {
-    return parseOnlineIndexLedger(shown.stdout.toString());
+    return parseBaseIndexLedger(shown.stdout.toString());
   }
   const listed = git([
     "ls-tree",
     "--name-only",
     mergeBase,
     "--",
-    ONLINE_INDEX_LEDGER_FILE,
+    INDEX_LEDGER_FILE,
   ]);
   // A base without the ledger predates the rule; any other failure must not
   // pass as "nothing to compare".
   return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
     ? null
     : panic(
-        `Cannot read ${ONLINE_INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
+        `Cannot read ${INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
       );
 };
 

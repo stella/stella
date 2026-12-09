@@ -9,11 +9,11 @@ import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
 import {
+  checkIndexReaders,
   checkMigrationSources,
-  checkOnlineIndexReaders,
   reviewedMigrationStatements,
 } from "./check-migration-safety";
-import { currentOnlineIndexReaderInput } from "./migration-index-readers";
+import { currentIndexReaderInput } from "./migration-index-readers";
 import { parseMigrationStatements } from "./migration-statements";
 
 type CheckerResult = {
@@ -1508,11 +1508,11 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
   });
 
-  describe("online indexes on high-volume tables", () => {
-    const tree = currentOnlineIndexReaderInput();
+  describe("indexes on high-volume tables", () => {
+    const tree = currentIndexReaderInput();
     const check = (
-      input: Partial<Parameters<typeof checkOnlineIndexReaders>[0]> = {},
-    ) => checkOnlineIndexReaders({ ...tree, baseLedger: null, ...input });
+      input: Partial<Parameters<typeof checkIndexReaders>[0]> = {},
+    ) => checkIndexReaders({ ...tree, baseLedger: null, ...input });
     const without = (names: readonly string[], name: string) =>
       names.filter((entry) => entry !== name);
     const indexNamed = (name: string) =>
@@ -1666,6 +1666,164 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("refuses a malformed invocation", () => {
       expect(runIndexReadersOn("--base").exitCode).toBe(2);
+    });
+
+    describe("built by a schema migration", () => {
+      const schemaIndexNamed = (name: string) =>
+        tree.schemaIndexes.find((index) => index.name === name) ??
+        panic(`${name} is not a schema index on a high-volume table`);
+
+      it("holds every schema index no online migration builds", () => {
+        const online = new Set(tree.indexes.map(({ name }) => name));
+        expect(tree.schemaIndexes.length).toBeGreaterThan(0);
+        expect(
+          tree.schemaIndexes.filter(({ name }) => online.has(name)),
+        ).toEqual([]);
+      });
+
+      it("accepts a schema index a committed plan scans, and flags it unscanned", () => {
+        const read = schemaIndexNamed("case_law_decisions_created_at_idx");
+        expect(read.isUnique).toBe(false);
+        expect(tree.scannedIndexes.has(read.name)).toBe(true);
+        expect(tree.ledger.schemaUnread).not.toContain(read.name);
+        expect(
+          check({
+            scannedIndexes: new Set(
+              [...tree.scannedIndexes].filter((name) => name !== read.name),
+            ),
+          }),
+        ).toEqual([
+          expect.stringContaining(
+            `${read.name} on ${read.tableName} names no reader`,
+          ),
+        ]);
+      });
+
+      it("flags each ledgered unread schema index once its entry is gone", () => {
+        expect(tree.ledger.schemaUnread).toContain(
+          "case_law_decisions_case_number_idx",
+        );
+        for (const name of tree.ledger.schemaUnread) {
+          expect(
+            check({
+              ledger: {
+                ...tree.ledger,
+                schemaUnread: without(tree.ledger.schemaUnread, name),
+              },
+            }),
+          ).toEqual([expect.stringContaining(`${name} on `)]);
+        }
+      });
+
+      it("flags each ledgered schema index on an every-update column once its entry is gone", () => {
+        // An expression key names the column too.
+        expect(
+          schemaIndexNamed("case_law_decisions_textless_detail_recheck_idx")
+            .definitionBody,
+        ).toContain('coalesce("textless_detail_rechecked_at", "updated_at")');
+        for (const name of tree.ledger.schemaStamped) {
+          expect(
+            check({
+              ledger: {
+                ...tree.ledger,
+                schemaStamped: without(tree.ledger.schemaStamped, name),
+              },
+            }),
+          ).toEqual([
+            expect.stringMatching(
+              new RegExp(
+                `^${name} on .* reads updated_at, which every update stamps`,
+                "u",
+              ),
+            ),
+          ]);
+        }
+      });
+
+      it("refuses a stale schema entry and one listed in the online section", () => {
+        const read = schemaIndexNamed("case_law_decisions_created_at_idx");
+        const [first] = tree.ledger.schemaUnread;
+        if (first === undefined) {
+          panic("The ledger lists no unread schema index");
+        }
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              schemaUnread: [...tree.ledger.schemaUnread, read.name],
+            },
+          }),
+        ).toEqual([
+          expect.stringContaining(`lists ${read.name} as schemaUnread`),
+        ]);
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              unread: [...tree.ledger.unread, first],
+              schemaUnread: without(tree.ledger.schemaUnread, first),
+            },
+          }),
+        ).toEqual([
+          expect.stringContaining(
+            `lists ${first} as unread, but no online index`,
+          ),
+          expect.stringContaining(`${first} on `),
+        ]);
+      });
+
+      it("creates the schema sections once, then only lets them shrink", () => {
+        const [first] = tree.ledger.schemaUnread;
+        const [stamped] = tree.ledger.schemaStamped;
+        if (first === undefined || stamped === undefined) {
+          panic("The ledger lists no unread or stamped schema index");
+        }
+        const [online] = tree.ledger.unread;
+        if (online === undefined) {
+          panic("The ledger lists no unread online index");
+        }
+        const beforeSections = {
+          ...tree.ledger,
+          schemaUnread: null,
+          schemaStamped: null,
+        };
+        expect(check({ baseLedger: beforeSections })).toEqual([]);
+        // Creating the sections lets no online entry in.
+        expect(
+          check({
+            baseLedger: {
+              ...beforeSections,
+              unread: without(tree.ledger.unread, online),
+            },
+          }),
+        ).toEqual([expect.stringContaining(`gained ${online}`)]);
+        expect(
+          check({
+            baseLedger: {
+              ...tree.ledger,
+              schemaUnread: without(tree.ledger.schemaUnread, first),
+            },
+          }),
+        ).toEqual([expect.stringContaining(`gained ${first}`)]);
+        expect(
+          check({
+            baseLedger: {
+              ...tree.ledger,
+              schemaStamped: without(tree.ledger.schemaStamped, stamped),
+            },
+          }),
+        ).toEqual([expect.stringContaining(`gained ${stamped}`)]);
+        // An index rebuilt online under its own name keeps its entry.
+        expect(
+          check({
+            baseLedger: {
+              ...tree.ledger,
+              unread: [...tree.ledger.unread, first],
+              schemaUnread: without(tree.ledger.schemaUnread, first),
+            },
+          }),
+        ).toEqual([]);
+      });
     });
   });
 });
