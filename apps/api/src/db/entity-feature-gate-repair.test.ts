@@ -8,12 +8,24 @@ import {
   lockTakingSqlOf,
 } from "@/api/tests/helpers/lock-taking-sql";
 
-import { createEntityFeatureGateRepair } from "./entity-feature-gate-repair";
+import {
+  createEntityFeatureGateRepair,
+  ENTITY_FEATURE_GATE_CONSTRAINT_NAMES,
+} from "./entity-feature-gate-repair";
 import type { OnlineTableGate, PolicyDefinition } from "./online-ddl";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import { schemaTables } from "./schema-tables";
 
 const RELATIONS = ["alpha", "beta", "gamma"] as const;
+
+/** Every gate check of every relation, as a fresh backfill leaves them. */
+const ALL_NOT_VALID: ReadonlySet<string> = new Set(
+  RELATIONS.flatMap((tableName) =>
+    ENTITY_FEATURE_GATE_CONSTRAINT_NAMES.map(
+      (constraintName) => `${tableName}.${constraintName}`,
+    ),
+  ),
+);
 
 const policyOf = (tableName: string): PolicyDefinition => ({
   tableName,
@@ -28,14 +40,15 @@ const policyOf = (tableName: string): PolicyDefinition => ({
 /**
  * A database whose relations are all backfilled, with the relations in
  * `cutOver` already on their row-local policy and every gate check validated
- * but those named `table.constraint` in `notValid`. A replaced policy counts
- * as cut over from then on.
+ * but those named `table.constraint` in `holdsNotValid`. A replaced policy
+ * counts as cut over from then on, and a validated check as valid.
  */
 const fixture = (
   cutOver: ReadonlySet<string>,
-  notValid: ReadonlySet<string> = new Set(),
+  holdsNotValid: ReadonlySet<string> = new Set(),
 ) => {
   const policies = new Set(cutOver);
+  const notValid = new Set(holdsNotValid);
   const connection: OnlineMigrationConnection = {
     execute: async () => undefined,
     query: async (query, params = []) => {
@@ -60,12 +73,12 @@ const fixture = (
     },
     release: () => undefined,
   };
-  return { connection, policies };
+  return { connection, policies, notValid };
 };
 
 /** Runs gated work in place, recording each statement; `defer` holds a step. */
 const recordingGate = (
-  policies: Set<string>,
+  { policies, notValid }: { policies: Set<string>; notValid: Set<string> },
   defer: ReadonlySet<string> = new Set(),
 ) => {
   const ran: { step: string; statements: string[] }[] = [];
@@ -88,6 +101,12 @@ const recordingGate = (
           if (target.name.endsWith(".workspace_entity_feature")) {
             policies.add(target.tableName);
           }
+          const validated = /VALIDATE CONSTRAINT "(\w+)"/u.exec(
+            statements.join(";"),
+          )?.[1];
+          if (validated !== undefined) {
+            notValid.delete(`${target.tableName}.${validated}`);
+          }
         },
       });
       return { type: "complete" };
@@ -105,9 +124,9 @@ const cutOverSteps = (ran: { step: string; statements: string[] }[]) =>
 
 describe("entity feature gate cutover", () => {
   test("replaces each relation's policy on its own, after every backfill", async () => {
-    const { connection, policies } = fixture(new Set());
-    const { ran, tables } = recordingGate(policies);
-    expect(await repair.repair(connection, tables)).toEqual({
+    const state = fixture(new Set(), ALL_NOT_VALID);
+    const { ran, tables } = recordingGate(state);
+    expect(await repair.repair(state.connection, tables)).toEqual({
       type: "complete",
     });
     // Every relation is analyzed and validated before the first cutover.
@@ -127,21 +146,21 @@ describe("entity feature gate cutover", () => {
   });
 
   test("a deferred relation stops the cutover there, and the next run resumes it", async () => {
-    const { connection, policies } = fixture(new Set(["alpha"]));
+    const state = fixture(new Set(["alpha"]));
     const held = recordingGate(
-      policies,
+      state,
       new Set(["beta.workspace_entity_feature"]),
     );
-    expect(await repair.repair(connection, held.tables)).toEqual({
+    expect(await repair.repair(state.connection, held.tables)).toEqual({
       type: "deferred",
       step: "beta.workspace_entity_feature",
       retryAfterMs: 5,
     });
     // alpha was already cut over; gamma waits behind beta.
     expect(cutOverSteps(held.ran)).toEqual([]);
-    expect([...policies]).toEqual(["alpha"]);
-    const resumed = recordingGate(policies);
-    expect(await repair.repair(connection, resumed.tables)).toEqual({
+    expect([...state.policies]).toEqual(["alpha"]);
+    const resumed = recordingGate(state);
+    expect(await repair.repair(state.connection, resumed.tables)).toEqual({
       type: "complete",
     });
     expect(cutOverSteps(resumed.ran).map(({ step }) => step)).toEqual([
@@ -151,24 +170,22 @@ describe("entity feature gate cutover", () => {
   });
 
   test("a rerun after every relation is cut over replaces nothing", async () => {
-    const { connection, policies } = fixture(new Set(RELATIONS));
-    const { ran, tables } = recordingGate(policies);
-    expect(await repair.repair(connection, tables)).toEqual({
+    const state = fixture(new Set(RELATIONS));
+    const { ran, tables } = recordingGate(state);
+    expect(await repair.repair(state.connection, tables)).toEqual({
       type: "complete",
     });
-    expect(cutOverSteps(ran)).toEqual([]);
-    expect(ran.every(({ step }) => step.endsWith(".entity_feature_gate"))).toBe(
-      true,
-    );
+    // Validated checks leave nothing to analyze: no relation takes a lock.
+    expect(ran).toEqual([]);
   });
 
   test("validates only the gate checks a relation still holds NOT VALID", async () => {
-    const { connection, policies } = fixture(
+    const state = fixture(
       new Set(RELATIONS),
       new Set(["beta.entity_feature_gate_ready_check"]),
     );
-    const { ran, tables } = recordingGate(policies);
-    expect(await repair.repair(connection, tables)).toEqual({
+    const { ran, tables } = recordingGate(state);
+    expect(await repair.repair(state.connection, tables)).toEqual({
       type: "complete",
     });
     const validations = ran.flatMap(({ step, statements }) =>
@@ -177,6 +194,10 @@ describe("entity feature gate cutover", () => {
         .map(() => step),
     );
     expect(validations).toEqual(["beta.entity_feature_gate"]);
+    // Relations whose checks already hold skip the gate, ANALYZE included.
+    expect([...new Set(ran.map(({ step }) => step))]).toEqual([
+      "beta.entity_feature_gate",
+    ]);
     expect(
       ran
         .flatMap(({ statements }) => statements)

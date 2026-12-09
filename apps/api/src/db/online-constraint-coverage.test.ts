@@ -1,53 +1,192 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 
+import { entityFeatureGateMetadata } from "./entity-feature-gate-metadata";
 import { ENTITY_FEATURE_GATE_CONSTRAINT_NAMES } from "./entity-feature-gate-repair";
 import { ONLINE_CONSTRAINT_VALIDATIONS } from "./online-migrations";
+import * as schema from "./schema";
+import { schemaTables } from "./schema-tables";
 
 const DRIZZLE = new URL("../../drizzle/", import.meta.url);
 
-/** Each constraint clause a migration runs, in order, with its table. */
-const CLAUSE =
-  /ALTER TABLE\s+(?:ONLY\s+)?(?:IF EXISTS\s+)?(?:"?public"?\.)?"?(?<table>\w+)"?|(?<verb>ADD|DROP|VALIDATE) CONSTRAINT\s+(?:IF EXISTS\s+)?"?(?<name>\w+)"?(?<rest>(?:(?!\b(?:ADD|DROP|VALIDATE) CONSTRAINT\b|;|--> statement-breakpoint)[\s\S])*)/giu;
+type Scanned = {
+  /** The statements, comments and string literals blanked out. */
+  statements: string[];
+  /** String literals that hold NOT VALID: SQL built at run time. */
+  dynamic: string[];
+};
 
-type ConstraintState = { owed: boolean; migration: string };
+/**
+ * Splits a migration into statements. Comments and string literals cannot
+ * name or end a statement; dollar-quoted bodies (DO blocks) are read as the
+ * statements they run.
+ */
+const scan = (sql: string): Scanned => {
+  const dynamic: string[] = [];
+  let text = "";
+  let index = 0;
+  while (index < sql.length) {
+    const rest = sql.slice(index);
+    if (rest.startsWith("--")) {
+      const end = sql.indexOf("\n", index);
+      index = end === -1 ? sql.length : end;
+      text += " ";
+    } else if (rest.startsWith("/*")) {
+      const end = sql.indexOf("*/", index + 2);
+      index = end === -1 ? sql.length : end + 2;
+      text += " ";
+    } else if (rest.startsWith("'")) {
+      let end = index + 1;
+      while (end < sql.length) {
+        if (sql[end] === "'" && sql[end + 1] === "'") {
+          end += 2;
+        } else if (sql[end] === "'") {
+          break;
+        } else {
+          end += 1;
+        }
+      }
+      const literal = sql.slice(index, end + 1);
+      if (/\bNOT\s+VALID\b/iu.test(literal)) {
+        dynamic.push(literal);
+      }
+      index = end + 1;
+      text += "''";
+    } else {
+      const dollar = /^\$\w*\$/u.exec(rest);
+      if (dollar) {
+        index += dollar[0].length;
+        text += " ";
+      } else {
+        text += sql[index];
+        index += 1;
+      }
+    }
+  }
+  return { statements: text.split(";"), dynamic };
+};
+
+/** Splits on the commas outside parentheses. */
+const clausesOf = (text: string): string[] => {
+  const clauses: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (const [index, char] of [...text].entries()) {
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+    } else if (char === "," && depth === 0) {
+      clauses.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  clauses.push(text.slice(start));
+  return clauses;
+};
+
+const NAME = String.raw`(?:"?public"?\s*\.\s*)?"?(\w+)"?`;
+const ALTER_TABLE = new RegExp(
+  String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+([\s\S]*)$`,
+  "iu",
+);
+const DROP_TABLE = /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]*)$/iu;
+const CONSTRAINT_CLAUSE =
+  /^\s*(ADD|DROP|VALIDATE)\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?"?(\w+)"?([\s\S]*)$/iu;
+const UNNAMED_NOT_VALID =
+  /^\s*ADD\s+(?:CHECK|FOREIGN\s+KEY)\b[\s\S]*\bNOT\s+VALID\b/iu;
+const RENAME_CONSTRAINT =
+  /^\s*RENAME\s+CONSTRAINT\s+"?(\w+)"?\s+TO\s+"?(\w+)"?/iu;
+const RENAME_TABLE = /^\s*RENAME\s+TO\s+"?(\w+)"?/iu;
+const NOT_VALID = /\bNOT\s+VALID\b/iu;
+
+type Replay = {
+  /** `table.constraint` keys the migrations leave NOT VALID. */
+  owed: Map<string, string>;
+  /** NOT VALID constraints this replay cannot attribute to a name. */
+  unreadable: string[];
+};
 
 /**
  * Which constraints the migrations leave NOT VALID, replayed in order: a NOT
- * VALID add owes a validation, and a valid add, a drop or a VALIDATE in a
- * later migration settles it.
+ * VALID add owes a validation, and a valid add, a drop, a VALIDATE or a drop
+ * of its table settles it.
  */
-const owedValidations = () => {
-  const states = new Map<string, ConstraintState>();
+const replayMigrations = (): Replay => {
+  const owed = new Map<string, string>();
+  const unreadable: string[] = [];
   const migrations = readdirSync(DRIZZLE, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => name)
     .toSorted();
+  const forgetTable = (table: string) => {
+    for (const key of [...owed.keys()]) {
+      if (key.startsWith(`${table}.`)) {
+        owed.delete(key);
+      }
+    }
+  };
   for (const migration of migrations) {
-    // Comments name constraints too; only statements count.
-    const sql = readFileSync(
-      new URL(`${migration}/migration.sql`, DRIZZLE),
-      "utf-8",
-    ).replaceAll(/^\s*--(?!> statement-breakpoint).*$/gmu, "");
-    let table: string | undefined;
-    for (const match of sql.matchAll(CLAUSE)) {
-      const groups = match.groups ?? {};
-      if (groups["table"] !== undefined) {
-        table = groups["table"];
+    const { statements, dynamic } = scan(
+      readFileSync(new URL(`${migration}/migration.sql`, DRIZZLE), "utf-8"),
+    );
+    unreadable.push(...dynamic.map((literal) => `${migration}: ${literal}`));
+    for (const statement of statements) {
+      const altered = ALTER_TABLE.exec(statement);
+      if (altered === null) {
+        const dropped = DROP_TABLE.exec(statement);
+        if (dropped !== null) {
+          for (const name of clausesOf(dropped[1] ?? "")) {
+            const table = new RegExp(`^\\s*${NAME}`, "iu").exec(name)?.[1];
+            if (table !== undefined) {
+              forgetTable(table);
+            }
+          }
+        } else if (NOT_VALID.test(statement)) {
+          unreadable.push(`${migration}: ${statement.trim()}`);
+        }
         continue;
       }
-      const name = groups["name"];
-      if (table === undefined || name === undefined) {
-        continue;
+      const [, table = "", body = ""] = altered;
+      for (const clause of clausesOf(body)) {
+        const constraint = CONSTRAINT_CLAUSE.exec(clause);
+        if (constraint !== null) {
+          const [, verb = "", name = "", rest = ""] = constraint;
+          const key = `${table}.${name}`;
+          if (verb.toUpperCase() === "ADD" && NOT_VALID.test(rest)) {
+            owed.set(key, migration);
+          } else {
+            owed.delete(key);
+          }
+          continue;
+        }
+        const renamed = RENAME_CONSTRAINT.exec(clause);
+        if (renamed !== null) {
+          const from = `${table}.${renamed[1] ?? ""}`;
+          const source = owed.get(from);
+          owed.delete(from);
+          if (source !== undefined) {
+            owed.set(`${table}.${renamed[2] ?? ""}`, source);
+          }
+          continue;
+        }
+        const movedTo = RENAME_TABLE.exec(clause)?.[1];
+        if (movedTo !== undefined) {
+          for (const [key, source] of [...owed]) {
+            if (key.startsWith(`${table}.`)) {
+              owed.delete(key);
+              owed.set(`${movedTo}.${key.slice(table.length + 1)}`, source);
+            }
+          }
+          continue;
+        }
+        if (UNNAMED_NOT_VALID.test(clause)) {
+          unreadable.push(`${migration}: ${clause.trim()}`);
+        }
       }
-      const key = `${table}.${name}`;
-      const owed =
-        groups["verb"]?.toUpperCase() === "ADD" &&
-        /\bNOT VALID\b/iu.test(groups["rest"] ?? "");
-      states.set(key, { owed, migration });
     }
   }
-  return new Map([...states].filter(([, { owed }]) => owed));
+  return { owed, unreadable };
 };
 
 /**
@@ -67,7 +206,6 @@ const UNOWNED_BEFORE_THIS_CHECK: ReadonlySet<string> = new Set([
   "case_law_citations.citations_cited_sheet_number_shape",
   "case_law_citations.citations_identifier_type_values",
   "case_law_citations.citations_resolution_rule_id_values",
-  "case_law_corpus_index_projections.case_law_corpus_index_projections_accounted_shape",
   "case_law_decision_identifiers.case_law_decision_identifiers_independent_claims",
   "case_law_decision_identifiers.case_law_decision_identifiers_type_values",
   "case_law_decisions.case_law_decisions_case_number_type_values",
@@ -155,6 +293,7 @@ const UNOWNED_BEFORE_THIS_CHECK: ReadonlySet<string> = new Set([
   "work_obligations.work_obligations_source_type_check",
 ]);
 
+// timeout: deriving the gate graph from the whole schema and reading every migration is synchronous work of a few seconds on a cold runner.
 test("every NOT VALID constraint the migrations leave is validated by an online step", () => {
   const owned = new Set(
     ONLINE_CONSTRAINT_VALIDATIONS.map(
@@ -163,20 +302,50 @@ test("every NOT VALID constraint the migrations leave is validated by an online 
   );
   // The entity feature gate repair validates its checks on every relation of
   // the gate graph, and reads as incomplete while one is NOT VALID.
-  const gateChecks: ReadonlySet<string> = new Set(
-    ENTITY_FEATURE_GATE_CONSTRAINT_NAMES,
-  );
-  const unowned = [...owedValidations()]
-    .filter(
-      ([key]) =>
-        !owned.has(key) && !gateChecks.has(key.slice(key.indexOf(".") + 1)),
-    )
-    .map(([key]) => key)
-    .toSorted();
+  for (const { tableName } of entityFeatureGateMetadata(schemaTables(schema))) {
+    for (const constraintName of ENTITY_FEATURE_GATE_CONSTRAINT_NAMES) {
+      owned.add(`${tableName}.${constraintName}`);
+    }
+  }
+  const { owed, unreadable } = replayMigrations();
+  // A constraint this replay cannot name cannot be checked: name it, and add
+  // it in SQL that runs as written.
+  expect(unreadable).toEqual([]);
+  const unowned = [...owed.keys()].filter((key) => !owned.has(key)).toSorted();
   expect(unowned.filter((key) => !UNOWNED_BEFORE_THIS_CHECK.has(key))).toEqual(
     [],
   );
   expect(
     [...UNOWNED_BEFORE_THIS_CHECK].filter((key) => !unowned.includes(key)),
   ).toEqual([]);
+}, 30_000);
+
+test("the replay reads each shape a migration adds a constraint in", () => {
+  const { statements } = scan(`ALTER TABLE IF EXISTS ONLY "public"."a"
+    ADD CONSTRAINT "a_sep" CHECK (sep IN (',', ';')) NOT
+      VALID, -- VALIDATE CONSTRAINT a_sep;
+    ADD CONSTRAINT b_ok CHECK (x > 0);
+  /* VALIDATE CONSTRAINT a_sep; */
+  DO $$ BEGIN ALTER TABLE a ADD CONSTRAINT a_do CHECK (y) NOT VALID; END $$;`);
+  const altered = statements.flatMap((statement) => {
+    const match = ALTER_TABLE.exec(statement);
+    return match === null
+      ? []
+      : clausesOf(match[2] ?? "").map((clause) => [
+          match[1],
+          CONSTRAINT_CLAUSE.exec(clause)?.[2],
+          NOT_VALID.test(clause),
+        ]);
+  });
+  expect(altered).toEqual([
+    ["a", "a_sep", true],
+    ["a", "b_ok", false],
+    ["a", "a_do", true],
+  ]);
+  expect(
+    scan(
+      `EXECUTE format('ALTER TABLE %I ADD CONSTRAINT c CHECK (x) NOT VALID', t);`,
+    ).dynamic,
+  ).toHaveLength(1);
+  expect(UNNAMED_NOT_VALID.test(" ADD CHECK (x > 0) NOT VALID")).toBe(true);
 });

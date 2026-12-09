@@ -55,48 +55,50 @@ export const ENTITY_FEATURE_GATE_CONSTRAINT_NAMES = [
 ] as const;
 
 /**
- * The gate checks of each relation of the graph that are not validated yet.
- * A relation the registry adds later gets its checks NOT VALID and its
+ * Whether every relation of the graph holds both gate checks validated. A
+ * relation the registry adds later gets its checks NOT VALID and its
  * row-local policy in the same migration, so a cut-over policy alone does not
  * prove its checks hold.
  */
-const UNVALIDATED_GATE_CHECKS = `SELECT 1 FROM pg_catalog.pg_constraint c
+const GATE_CHECKS_VALIDATED = `(SELECT count(*) FROM pg_catalog.pg_constraint c
   JOIN pg_catalog.pg_class t ON t.oid = c.conrelid
   WHERE t.relnamespace = 'public'::regnamespace
     AND public.entity_feature_gate_graph() ? t.relname
     AND c.conname IN (${ENTITY_FEATURE_GATE_CONSTRAINT_NAMES.map((name) => `'${name}'`).join(", ")})
-    AND NOT c.convalidated`;
+    AND c.convalidated) = ${ENTITY_FEATURE_GATE_CONSTRAINT_NAMES.length} * (SELECT count(*) FROM jsonb_object_keys(public.entity_feature_gate_graph()))`;
+
+const readUnvalidatedChecks = async (
+  connection: OnlineMigrationConnection,
+  tableName: string,
+): Promise<string[]> => {
+  const unvalidated: string[] = [];
+  for (const constraintName of ENTITY_FEATURE_GATE_CONSTRAINT_NAMES) {
+    if (
+      !(await readConstraintValidated({
+        connection,
+        tableName,
+        constraintName,
+        reader: "Entity feature gate validation",
+      }))
+    ) {
+      unvalidated.push(constraintName);
+    }
+  }
+  return unvalidated;
+};
 
 /**
  * ANALYZE and VALIDATE each take SHARE UPDATE EXCLUSIVE, which queues behind
  * an autovacuum of the table, so they run through the gate, one table at a
  * time; a deferral leaves the next run to repeat them. A check already
- * validated is not validated again: on a table with forced row security that
- * would take its access-exclusive lock for nothing.
+ * validated is not validated again, which would rescan the table for nothing.
  */
 const analyzeAndValidate = async (
-  connection: OnlineMigrationConnection,
   tables: OnlineTableGate,
   tableName: string,
-): Promise<OnlineMigrationOutcome> => {
-  const validated = await Promise.all(
-    ENTITY_FEATURE_GATE_CONSTRAINT_NAMES.map(
-      async (constraintName) =>
-        [
-          constraintName,
-          await readConstraintValidated({
-            connection,
-            tableName,
-            constraintName,
-            reader: "Entity feature gate validation",
-          }),
-        ] as const,
-    ),
-  );
-  const unvalidated = validated.flatMap(([constraintName, isValidated]) =>
-    isValidated ? [] : [constraintName],
-  );
-  return await tables.run({
+  unvalidated: readonly string[],
+): Promise<OnlineMigrationOutcome> =>
+  await tables.run({
     target: { tableName, name: `${tableName}.entity_feature_gate` },
     kind: "index_build",
     work: async (session) => {
@@ -111,7 +113,6 @@ const analyzeAndValidate = async (
       }
     },
   });
-};
 
 const backfillRelation = async (
   connection: OnlineMigrationConnection,
@@ -127,7 +128,14 @@ const backfillRelation = async (
     return panic("Invalid entity feature backfill readiness");
   }
   if (!pendingRow["pending"]) {
-    return await analyzeAndValidate(connection, tables, tableName);
+    // Checks validated after the backfill, by an earlier run or by the
+    // migration that added an empty relation, leave nothing to analyze or
+    // validate: the relation takes no lock.
+    const unvalidated = await readUnvalidatedChecks(connection, tableName);
+    if (unvalidated.length === 0) {
+      return { type: "complete" };
+    }
+    return await analyzeAndValidate(tables, tableName, unvalidated);
   }
   const runtime = createBackfillRuntime({
     name: `${REPAIR_NAME}:${tableName}`,
@@ -176,7 +184,11 @@ const backfillRelation = async (
   }
   // Gate and empty-array selectivity must describe the backfilled data before
   // cutover; otherwise the planner can choose a nested loop over the tenant.
-  return await analyzeAndValidate(connection, tables, tableName);
+  return await analyzeAndValidate(
+    tables,
+    tableName,
+    await readUnvalidatedChecks(connection, tableName),
+  );
 };
 
 const POLICY_NAME = "workspace_entity_feature";
@@ -289,7 +301,7 @@ export const createEntityFeatureGateRepair = ({
     const rows =
       await connection.query(`SELECT count(*) = (SELECT count(*) FROM jsonb_object_keys(public.entity_feature_gate_graph()))
       AND bool_and(${CUT_OVER_POLICY})
-      AND NOT EXISTS (${UNVALIDATED_GATE_CHECKS}) AS complete
+      AND ${GATE_CHECKS_VALIDATED} AS complete
       FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND policyname = '${POLICY_NAME}'
         AND public.entity_feature_gate_graph() ? tablename`);
     const row = rows.at(0);
