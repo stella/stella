@@ -254,6 +254,9 @@ const readLegacyProvisionPage = async ({
     .select({
       country: publishedCaseLawDecisions.country,
       language: publishedCaseLawDecisions.language,
+      textShown: decisionTextShownSql(publishedCaseLawDecisions).mapWith(
+        Boolean,
+      ),
     })
     .from(publishedCaseLawDecisions)
     .where(eq(publishedCaseLawDecisions.id, decisionId));
@@ -285,7 +288,8 @@ const readLegacyProvisionPage = async ({
     rows: rows.map((row) => ({ ...row, ...UNAVAILABLE_SPAN_FIELDS })),
     limit,
     generation: "0",
-    status: { type: "pending" },
+    // As on the current path: no citing sentences while the text is not shown.
+    status: { type: decisionMetadata.textShown ? "pending" : "withheld" },
     publishedProjectionDigest: null,
     capability: provisionLinkCapability(
       decisionMetadata.country,

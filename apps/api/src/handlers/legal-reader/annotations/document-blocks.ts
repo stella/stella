@@ -171,6 +171,7 @@ const resolveDecision = async (
     },
     resolveHeldAnchors: async (anchors, currentAnchors) =>
       await resolveMovedDecisionAnchors({
+        caseLawDb,
         decisionId: row.id,
         anchors,
         currentAnchors,
@@ -179,6 +180,7 @@ const resolveDecision = async (
 };
 
 type ResolveMovedDecisionAnchorsOptions = {
+  caseLawDb: CaseLawPublicReadDb;
   decisionId: SafeId<"caseLawDecision">;
   anchors: readonly string[];
   currentAnchors: ReadonlySet<string>;
@@ -186,6 +188,7 @@ type ResolveMovedDecisionAnchorsOptions = {
 
 /** Held anchors a reparse moved, to the anchor holding their text now. */
 const resolveMovedDecisionAnchors = async ({
+  caseLawDb,
   decisionId,
   anchors,
   currentAnchors,
@@ -199,7 +202,7 @@ const resolveMovedDecisionAnchors = async ({
     return new Map();
   }
   const items = await withRedistributableSubject(
-    caseLawPublicReadDb,
+    caseLawDb,
     "search",
     { kind: "id", id: decisionId },
     async ({ id, tx }) =>

@@ -269,6 +269,29 @@ test("pre-grant reader serves legacy links and picks up status grants without a 
   }
 });
 
+test("a pre-grant reader reports a decision whose text is withdrawn as withheld", async () => {
+  const shown = await decision();
+  const withdrawn = await decision();
+  await citation({ decisionId: withdrawn, spanStart: 10, anchor: "a" });
+  await run(sql`UPDATE case_law_decisions
+    SET text_withdrawn_at = '2026-01-01T00:00:00Z'::timestamptz
+    WHERE id = ${withdrawn}`);
+  await setStatusGrants("revoke");
+  try {
+    expect(await page(withdrawn)).toMatchObject({
+      items: [],
+      status: { type: "withheld" },
+    });
+    expect(await page(shown)).toMatchObject({ status: { type: "pending" } });
+  } finally {
+    await setStatusGrants("grant");
+  }
+  expect(await page(withdrawn)).toMatchObject({
+    items: [],
+    status: { type: "withheld" },
+  });
+});
+
 test("status precedence uses the decision, scope, and current payload before publication", async () => {
   const outOfScope = await decision({ language: "sk" });
   const outOfScopeWithheld = await decision({ language: "sk", redacted: true });
