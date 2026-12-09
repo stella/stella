@@ -62,6 +62,7 @@ import {
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
@@ -1373,6 +1374,73 @@ test("a holder input that moves reopens what resolved to it; other columns reope
       .where(eq(caseLawDecisions.id, holderId));
   });
   expect(court.reopened.reopened).toBe(1);
+});
+
+test("a retyped holder losing the docket its key repeats reopens the reference numbers resolved to it", async () => {
+  // pl-uokik stored decision numbers as dockets below parser version 41, so
+  // such a row's case-number identifier also answers an authority reference
+  // number. Its citation key answers no such citation: dropping the row
+  // moves who holds the reference number although the key is unchanged.
+  const retype =
+    IDENTIFIER_RETYPES.find(
+      ({ from }) => from === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    ) ?? fail("no retype reads case-number rows as another type");
+  const number = "rwa-12/2019";
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "POL",
+        caseNumber: "RWA-12/2019",
+        citationKey: number,
+        decisionDate: "2020-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "POL",
+        caseNumber: "RWA-12/2019",
+        citationKey: number,
+        decisionDate: "2019-01-01",
+        identifiers: [
+          {
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            normalizedValue: number,
+          },
+        ],
+      },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: number,
+        identifier: { type: retype.to, normalizedValue: number },
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: 1,
+      },
+    ],
+  );
+  const holderId = (decisions[1] ?? fail("no holder")).id;
+  const [citation] = citationIds;
+  const [holder] = await db
+    .select({ sourceId: caseLawDecisions.sourceId })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, holderId));
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: retype.adapterKey })
+    .where(eq(caseLawSources.id, holder?.sourceId ?? fail("no holder row")));
+  await db
+    .update(caseLawDecisions)
+    .set({ parserVersion: retype.sinceParserVersion - 1 })
+    .where(eq(caseLawDecisions.id, holderId));
+
+  const dropped = await resolutionWrite([holderId], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, holderId));
+  });
+  expect(dropped.reopened.citationIds).toContain(
+    citation ?? fail("no citation"),
+  );
 });
 
 test("a write that touches an undeclared decision is refused", async () => {

@@ -187,6 +187,19 @@ export const identifierRetypeReadsSql = (holder: SQLWrapper): SQL =>
         sql`, `,
       )}]::boolean[]`;
 
+/**
+ * Whether a holder whose `identifierRetypeReadsSql` flags are `reads` has a
+ * retype reading its `from` identifiers: such a row's `from` identifier also
+ * answers citations typed `to`, which no other column of the holder does.
+ */
+export const retypeReadsFrom = (
+  reads: readonly boolean[],
+  from: DecisionIdentifierType,
+): boolean =>
+  IDENTIFIER_RETYPES.some(
+    (retype, index) => retype.from === from && reads[index] === true,
+  );
+
 /** The types a retype pairs with `type`, NULL where it pairs with none. */
 const retypeCounterpartsSql = (type: SQLWrapper): SQL[] =>
   IDENTIFIER_RETYPES.map(

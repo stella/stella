@@ -65,7 +65,10 @@ import {
   requeueCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
 import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
-import { identifierRetypeReadsSql } from "@/api/lib/case-law/identifier-retypes";
+import {
+  identifierRetypeReadsSql,
+  retypeReadsFrom,
+} from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
@@ -306,11 +309,14 @@ const identifierKeys = (state: PresentState): string[] =>
  * The identities resolution answers a decision under: its identifiers, and
  * its citation key, under which it answers as a case number with or without
  * an identifier row stating it. Recording the docket it already answers under
- * answers nobody differently.
+ * answers nobody differently, unless a retype reads the holder's case-number
+ * rows as another type too (`retypeReadsFrom`): the row then answers
+ * citations the key does not, so the key stands for no row.
  */
 const answeredIdentities = (state: PresentState): string[] => [
   ...identifierKeys(state),
-  ...(state.citationKey === null
+  ...(state.citationKey === null ||
+  retypeReadsFrom(state.retypeReads, DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
     ? []
     : [
         JSON.stringify([

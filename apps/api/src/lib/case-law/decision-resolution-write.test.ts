@@ -8,6 +8,7 @@ import {
   identifiersChanged,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 
 const caseNumber = {
   type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -117,6 +118,27 @@ describe("decision resolution diff", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  test("a retype reading the case-number rows keeps the key from standing in for one", () => {
+    // A holder whose source still stores another type as dockets: each of
+    // its case-number rows also answers that type, which its key does not.
+    const retypedReads = IDENTIFIER_RETYPES.map(
+      ({ from }) => from === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    );
+    expect(retypedReads).toContain(true);
+    const retyped = (
+      identifiers: NonNullable<Parameters<typeof stored>[0]>["identifiers"],
+    ) => stored({ identifiers, retypeReads: retypedReads });
+    expect(holderChanged(retyped([caseNumber, ecli]), retyped([ecli]))).toBe(
+      true,
+    );
+    expect(holderChanged(retyped([ecli]), retyped([caseNumber, ecli]))).toBe(
+      true,
+    );
+    expect(
+      holderChanged(retyped([caseNumber, ecli]), retyped([caseNumber, ecli])),
+    ).toBe(false);
   });
 
   test("a citing change reopens nothing for a jurisdiction that keeps no graph citations", () => {
