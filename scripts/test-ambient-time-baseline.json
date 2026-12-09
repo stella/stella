@@ -1465,7 +1465,7 @@
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
   "apps/api/src/lib/idempotency/request-receipts.postgres.test.ts": {
-    "count": 8,
+    "count": 2,
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
