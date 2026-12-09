@@ -2634,10 +2634,12 @@ describe("online migrations", () => {
         expect.objectContaining({
           event: "online_repair_pending",
           repair: repair.name,
+          // The timed-out smallest batch holds durably for the first
+          // backoff, so the next drain waits it out instead of retrying.
           completion: expect.objectContaining({
             type: "pending",
-            holdUntil: null,
-            heldSince: null,
+            holdUntil: 30_000,
+            heldSince: 0,
           }),
         }),
       ]),

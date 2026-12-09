@@ -18,6 +18,23 @@ export class BackfillFailedError extends TaggedError("BackfillFailedError")<{
 }> {}
 
 /**
+ * The governor stopped the backfill: a batch of the minimum size kept hitting
+ * its statement timeout past every hold, so no batch size or wait can finish
+ * the statement. A pass ends here instead of retrying, and the checkpoint is
+ * quarantined until `holdUntil`; the query or its index needs a fix, after
+ * which a run resumes from the saved checkpoint.
+ */
+export class BackfillStoppedError extends TaggedError("BackfillStoppedError")<{
+  message: string;
+  cause: unknown;
+  reason: "statement_timeout_at_min_size";
+  /** Timeouts in a row at the minimum size, the stopping one included. */
+  timeouts: number;
+  /** When the quarantine ends and one batch may try again. */
+  holdUntil: number;
+}> {}
+
+/**
  * A batch lost a lock wait (its lock timeout, or a deadlock) and rolled back
  * whole: another transaction held a lock it needs. Nothing moved, so the
  * same batch runs again once the holder lets go.
