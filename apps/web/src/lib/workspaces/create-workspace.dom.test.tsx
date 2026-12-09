@@ -5,6 +5,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { toSafeId } from "@/lib/safe-id";
+
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
@@ -25,7 +27,9 @@ afterEach(() => {
 afterAll(unregisterDomEnvironment);
 
 test("matter creation takes the server's id and retries under one replay key", async () => {
-  const serverId = "00000000-0000-4000-8000-0000000000a1";
+  const serverId = toSafeId<"workspace">(
+    "00000000-0000-4000-8000-0000000000a1",
+  );
   const requests: Request[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {

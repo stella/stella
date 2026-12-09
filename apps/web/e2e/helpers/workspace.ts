@@ -13,6 +13,8 @@ type FileProperty = { id: string };
 
 export type TestWorkspace = {
   id: string;
+  /** `<label>-<nonce>`, unique per created matter. */
+  name: string;
   filePropertyId: string;
   viewId: string;
 };
@@ -62,9 +64,8 @@ export const createTestWorkspaceWithOperations = async (
   operations: TestWorkspaceOperations,
   label = "e2e",
 ): Promise<TestWorkspace> => {
-  const workspaceId = await operations.create({
-    name: `${label}-${randomUUID().slice(0, 8)}`,
-  });
+  const name = `${label}-${randomUUID().slice(0, 8)}`;
+  const workspaceId = await operations.create({ name });
 
   const initialized = await Result.tryPromise(async () => {
     // Find the file property and first view, both auto-created with the workspace.
@@ -84,6 +85,7 @@ export const createTestWorkspaceWithOperations = async (
 
     return {
       id: workspaceId,
+      name,
       filePropertyId: fileProperty.id,
       viewId: firstView.id,
     };
