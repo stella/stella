@@ -289,10 +289,23 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     }
   }
 
-  // Opened once the source and any named decisions are known, so a refused
-  // run leaves no empty file behind, and before the object stores and the
-  // lease. A path that already exists is refused rather than appended to,
-  // so one file never mixes two runs.
+  // The preflight refuses a boundary outside the scope, so it runs first.
+  const split = await countReplayability({
+    scopedDb: ingestionDb,
+    sourceId: source.id,
+    scope,
+    after,
+    bound,
+  });
+  if (split.type === "unknown-boundary") {
+    console.error(unknownBoundaryMessage(split.after, scope, adapterKey));
+    process.exit(1);
+  }
+
+  // Opened once the source, any named decisions and the boundary are known,
+  // so a refused run leaves no empty file behind, and before the object
+  // stores and the lease. A path that already exists is refused rather than
+  // appended to, so one file never mixes two runs.
   const resultsFile =
     resultsOut === null ? null : await open(resultsOut, "wx", 0o600);
 
@@ -306,17 +319,6 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   await refreshS3();
   await refreshCorpusS3();
 
-  const split = await countReplayability({
-    scopedDb: ingestionDb,
-    sourceId: source.id,
-    scope,
-    after,
-    bound,
-  });
-  if (split.type === "unknown-boundary") {
-    console.error(unknownBoundaryMessage(split.after, scope, adapterKey));
-    process.exit(1);
-  }
   const counted = (count: number, atLeast: boolean): string =>
     atLeast ? `at least ${String(count)}` : String(count);
   console.log(`=== REPLAY ${adapterKey} (${source.name}) ===`);
@@ -326,8 +328,10 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   console.log(
     `replayable locally:  ${counted(split.storedLocally, split.storedAtLeast)}`,
   );
+  // Counted only between the rows this run walks: a payload-less tail past
+  // its last one is never read, so it is not in the count.
   console.log(
-    `needs a re-fetch:    ${counted(split.needsRefetch, split.refetchAtLeast)}`,
+    `re-fetch, in walk:   ${split.storedLocally === 0 ? "not counted (no row to walk)" : counted(split.needsRefetch, split.refetchAtLeast)}`,
   );
   if (scope.type === "celex") {
     console.log(`targeting celex:     ${scope.celex}`);
