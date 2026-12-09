@@ -55,6 +55,9 @@ import {
   seedQueryPlanData,
 } from "@/api/tests/query-plans/seed";
 
+import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
+import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
+import { isPendingRowRepair } from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -307,6 +310,71 @@ for (const entry of QUERY_PLAN_REGISTRY) {
     },
     DB_TEST_TIMEOUT_MS,
   );
+}
+
+/** Every registered pending-row backfill's walk, from the repair registry. */
+const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
+  .map(({ pendingRowWalk }) => pendingRowWalk)
+  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
+const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
+  highVolumeTables.has(tableName),
+);
+
+test("every pending-row walk on a high-volume table names its page index", () => {
+  expect(HIGH_VOLUME_WALKS.length).toBeGreaterThan(0);
+  expect(
+    HIGH_VOLUME_WALKS.filter(({ walk }) => !("pageIndex" in walk)).map(
+      ({ name }) => name,
+    ),
+  ).toEqual([]);
+});
+
+/**
+ * Every read a walk owns on its table: its first page, at the size a batch
+ * starts at, and the completion probe every boot and drain runs before it.
+ */
+const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
+  ({ name, tableName, walk, firstPage, probe }) => {
+    const pageIndex =
+      "pageIndex" in walk
+        ? walk.pageIndex
+        : panic(`${name} declares no page index`);
+    return [
+      {
+        read: `${name} first page`,
+        tableName,
+        pageIndex,
+        statement: (
+          firstPage ?? panic(`${name} declares no first page`)
+        ).replaceAll("$1", "500"),
+      },
+      {
+        read: `${name} completion probe`,
+        tableName,
+        pageIndex,
+        statement: probe ?? panic(`${name} declares no completion probe`),
+      },
+    ];
+  },
+);
+
+for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
+  test(`${name} reads through its walk's page index, never the whole key`, async () => {
+    const scans = await explainPhysical("root", () => sql.raw(statement));
+    const onTable = scans.filter(({ relation }) => relation === tableName);
+    expect(onTable.length).toBeGreaterThan(0);
+    assertPlan(
+      onTable.flatMap(({ nodeType, index }) =>
+        index === pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
+          ? []
+          : [
+              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
+            ],
+      ),
+      scans,
+    );
+  });
 }
 
 test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {

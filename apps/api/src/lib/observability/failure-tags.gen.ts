@@ -404,6 +404,7 @@ export const FAILURE_TAGS = [
   "OcrSearchablePdfError",
   "OcrSearchablePdfWorkerError",
   "OfficeEvidenceXlsxError",
+  "OnlineCompletionReadError",
   "OnlineConstraintViolatedError",
   "OnlineIndexCancelledError",
   "OnlineIndexMonitoringError",
