@@ -733,6 +733,23 @@ describe("test input coverage", () => {
     expect(undeclared).not.toContain("(scripts)");
   });
 
+  test("every module that reads a target is named in its diagnostic", () => {
+    const errors = rootModuleErrors(
+      'import { readFileSync } from "node:fs";\nimport { other } from "./other.ts";\nexport const scopes = [other, readFileSync("scripts/scope-files/one.json")];\n',
+      {
+        "scripts/other.ts":
+          'import { readFileSync } from "node:fs";\nexport const other = readFileSync("scripts/scope-files/one.json");\n',
+      },
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(
+      "scripts/scopes.ts reads scripts/scope-files/one.json",
+    );
+    expect(errors[0]).toContain(
+      "scripts/other.ts reads scripts/scope-files/one.json",
+    );
+  });
+
   test("a root module's text operands and bare dots name no directory", () => {
     expect(
       rootModuleErrors(

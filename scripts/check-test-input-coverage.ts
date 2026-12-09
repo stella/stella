@@ -1394,6 +1394,8 @@ type OutsideRead = {
   readonly value: string;
   /** Read by a root module a test imports, not by the test itself. */
   readonly transitive?: true;
+  /** The followed module that makes a transitive read. */
+  readonly module?: string;
 };
 
 type LocalModuleRead = {
@@ -1577,6 +1579,33 @@ const testScriptReads = ({
 const SOURCE_MODULE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 /**
+ * One read per test, line and target. A transitive read never replaces the
+ * test's own read of a path, and every followed module that reads a target
+ * stays named in its diagnostic.
+ */
+const uniqueReads = (reads: readonly OutsideRead[]): readonly OutsideRead[] => {
+  const unique = new Map<string, OutsideRead>();
+  // The last read of a target by each followed module, by deduplication key.
+  const readers = new Map<string, Map<string, string>>();
+  for (const read of reads) {
+    const key = `${read.testFile}:${read.line}:${read.target}:${read.transitive === true ? "transitive" : "direct"}`;
+    unique.set(key, read);
+    if (read.module !== undefined) {
+      readers.set(
+        key,
+        (readers.get(key) ?? new Map()).set(read.module, read.value),
+      );
+    }
+  }
+  return [...unique].map(([key, read]) => {
+    const values = readers.get(key);
+    return values === undefined
+      ? read
+      : { ...read, value: [...values.values()].join("; ") };
+  });
+};
+
+/**
  * Every repository path the package's tests reach outside their own package.
  * A module a test imports from outside every workspace (a root `scripts/`
  * helper) runs as part of the test, so what it imports and reads is marked
@@ -1648,6 +1677,7 @@ const outsideReads = ({
           ? {
               ...read,
               line: 1,
+              module: file,
               testFile,
               transitive: true,
               value: `${file} imports ${read.value}`,
@@ -1732,6 +1762,7 @@ const outsideReads = ({
           followedModule
             ? {
                 line: 1,
+                module: file,
                 target,
                 testFile,
                 transitive: true,
@@ -1742,15 +1773,7 @@ const outsideReads = ({
       }
     }
   }
-  return [
-    ...new Map(
-      reads.map((read) => [
-        // A transitive read never replaces the test's own read of a path.
-        `${read.testFile}:${read.line}:${read.target}:${read.transitive === true ? "transitive" : "direct"}`,
-        read,
-      ]),
-    ).values(),
-  ];
+  return uniqueReads(reads);
 };
 
 export const checkTestInputCoverage = (root: string): readonly string[] => {
