@@ -274,6 +274,8 @@
       "tokenHelp": "Galimos žymos: '{'SEQ'}' (eilės numeris), '{'YYYY'}' (metai), '{'YY'}' (2 skaitmenų metai), '{'MM'}' (mėnuo)"
     },
     "members": {
+      "aiClientAccess": "Leisti {memberName} prijungti DI asistentus",
+      "aiClients": "DI asistentai",
       "billingAccess": "Prieiga prie atsiskaitymo duomenų",
       "billingAccessDescription": "Leidžia peržiūrėti įkainius, sumas ir sąskaitas bylose, prie kurių šis narys turi prieigą. Savininkai ir administratoriai šią prieigą turi visada.",
       "billingAccessIncludedInRole": "Įtraukta į vaidmenį",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Aktyvūs nariai",
       "ai": "DI konfigūracija",
+      "aiClientsAllMembers": "Visi nariai",
+      "aiClientsAllowedMembers": "Tik nariai, kuriems leidžiate",
+      "aiClientsAllowedMembersHint": "Leiskite nariams stulpelyje DI asistentai lentelėje aukščiau. Nariai be leidimo netenka savo prijungtų DI asistentų.",
+      "aiClientsDisconnected": "{count, plural, one {Atjungtas # DI asistento ryšys.} few {Atjungti # DI asistentų ryšiai.} many {Atjungta # DI asistentų ryšio.} other {Atjungta # DI asistentų ryšių.}}",
+      "aiClientsPolicy": "Kas gali prijungti DI asistentus",
+      "aiClientsPolicyDescription": "Pasirinkite, kas gali prie šios organizacijos duomenų prijungti „Claude“, „ChatGPT“ ir kitus DI asistentus. Savininkai ir administratoriai visada gali juos prijungti.",
       "aiDescription": "Pasirinkite, kaip DI veikia šioje organizacijoje.",
       "anonymization": {
         "addPlaceholder": "Visada maskuotinas terminas (pvz., komandos pavadinimas)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "pvz., byla",
       "auditLogsSentenceAccess": "{resource} atidarytas.",
       "auditLogsSentenceActivity": "Įrašyta {resource} veikla.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Pakeista, ar narys gali prijungti DI asistentus.",
+      "auditLogsSentenceAiClientPolicyChanged": "Pakeista, kas gali prijungti DI asistentus.",
       "auditLogsSentenceAutoConnectAccountCreated": "Paskyra sukurta automatiniu prijungimu.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organizacija nebėra patikima automatiniam prijungimui.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organizacija pažymėta kaip patikima automatiniam prijungimui.",

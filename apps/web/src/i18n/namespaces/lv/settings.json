@@ -274,6 +274,8 @@
       "tokenHelp": "Pieejamie marķieri: '{'SEQ'}' (kārtas numurs), '{'YYYY'}' (gads), '{'YY'}' (2 ciparu gads), '{'MM'}' (mēnesis)"
     },
     "members": {
+      "aiClientAccess": "Atļaut lietotājam {memberName} pievienot AI asistentus",
+      "aiClients": "AI asistenti",
       "billingAccess": "Piekļuve norēķinu datiem",
       "billingAccessDescription": "Ļauj skatīt likmes, summas un rēķinus lietās, kurām šim dalībniekam ir piekļuve. Īpašniekiem un administratoriem šī piekļuve ir vienmēr.",
       "billingAccessIncludedInRole": "Iekļauts lomā",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Aktīvie dalībnieki",
       "ai": "AI konfigurācija",
+      "aiClientsAllMembers": "Visi dalībnieki",
+      "aiClientsAllowedMembers": "Tikai dalībnieki, kuriem atļaujat",
+      "aiClientsAllowedMembersHint": "Atļaujiet dalībniekiem kolonnā AI asistenti tabulā augstāk. Dalībnieki bez atļaujas zaudē savus pievienotos AI asistentus.",
+      "aiClientsDisconnected": "{count, plural, zero {Atvienoti # AI asistentu savienojumi.} one {Atvienots # AI asistenta savienojums.} other {Atvienoti # AI asistentu savienojumi.}}",
+      "aiClientsPolicy": "Kas var pievienot AI asistentus",
+      "aiClientsPolicyDescription": "Izvēlieties, kas var pievienot Claude, ChatGPT un citus AI asistentus šīs organizācijas datiem. Īpašnieki un administratori tos var pievienot vienmēr.",
       "aiDescription": "Izvēlieties, kā AI darbojas šajā organizācijā.",
       "anonymization": {
         "addPlaceholder": "Termins, kas vienmēr jāmaskē (piem., komandas nosaukums)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "piem., lieta",
       "auditLogsSentenceAccess": "{resource} atvērts.",
       "auditLogsSentenceActivity": "Reģistrēta {resource} darbība.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Mainīts, vai dalībnieks var pievienot AI asistentus.",
+      "auditLogsSentenceAiClientPolicyChanged": "Mainīts, kas var pievienot AI asistentus.",
       "auditLogsSentenceAutoConnectAccountCreated": "Konts izveidots, izmantojot automātisko savienošanu.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organizācija vairs nav uzticama automātiskajai savienošanai.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organizācija atzīmēta kā uzticama automātiskajai savienošanai.",

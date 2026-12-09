@@ -274,6 +274,8 @@
       "tokenHelp": "الرموز المتاحة: '{'SEQ'}' (التسلسل)، '{'YYYY'}' (السنة)، '{'YY'}' (السنة بخانتين)، '{'MM'}' (الشهر)"
     },
     "members": {
+      "aiClientAccess": "السماح لـ {memberName} بربط مساعدي الذكاء الاصطناعي",
+      "aiClients": "مساعدو الذكاء الاصطناعي",
       "billingAccess": "الاطلاع على بيانات الفوترة",
       "billingAccessDescription": "يتيح عرض الأسعار والمبالغ والفواتير في الملفات التي يمكن لهذا العضو الوصول إليها. يمتلك المالكون والمسؤولون هذا الوصول دائمًا.",
       "billingAccessIncludedInRole": "مشمول في الدور",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "الأعضاء النشطون",
       "ai": "إعدادات الذكاء الاصطناعي",
+      "aiClientsAllMembers": "جميع الأعضاء",
+      "aiClientsAllowedMembers": "الأعضاء الذين تسمح لهم فقط",
+      "aiClientsAllowedMembersHint": "اسمح للأعضاء في عمود مساعدي الذكاء الاصطناعي في الجدول أعلاه. يفقد الأعضاء غير المسموح لهم مساعدي الذكاء الاصطناعي الذين ربطوهم.",
+      "aiClientsDisconnected": "{count, plural, zero {لم يُفصل أي اتصال لمساعد ذكاء اصطناعي.} one {فُصل اتصال واحد لمساعد ذكاء اصطناعي.} two {فُصل اتصالان لمساعدي ذكاء اصطناعي.} few {فُصلت # اتصالات لمساعدي ذكاء اصطناعي.} many {فُصل # اتصالًا لمساعدي ذكاء اصطناعي.} other {فُصل # اتصال لمساعدي ذكاء اصطناعي.}}",
+      "aiClientsPolicy": "من يمكنه ربط مساعدي الذكاء الاصطناعي",
+      "aiClientsPolicyDescription": "اختر من يمكنه ربط Claude وChatGPT وغيرهما من مساعدي الذكاء الاصطناعي ببيانات هذه المؤسسة. يمكن للمالكين والمسؤولين ربطها دائمًا.",
       "aiDescription": "اختر طريقة عمل الذكاء الاصطناعي في هذه المؤسسة.",
       "anonymization": {
         "addPlaceholder": "مصطلح لإخفائه دائمًا (مثل اسم الفريق)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "مثال: ملف قانوني",
       "auditLogsSentenceAccess": "تم فتح {resource}.",
       "auditLogsSentenceActivity": "تم تسجيل نشاط لـ {resource}.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "تم تغيير ما إذا كان العضو يمكنه ربط مساعدي الذكاء الاصطناعي.",
+      "auditLogsSentenceAiClientPolicyChanged": "تم تغيير من يمكنه ربط مساعدي الذكاء الاصطناعي.",
       "auditLogsSentenceAutoConnectAccountCreated": "تم إنشاء حساب عبر الاتصال التلقائي.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "تم إيقاف الوثوق بمؤسسة Claude للاتصال التلقائي.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "تم الوثوق بمؤسسة Claude للاتصال التلقائي.",

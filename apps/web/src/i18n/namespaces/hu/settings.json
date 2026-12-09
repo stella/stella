@@ -274,6 +274,8 @@
       "tokenHelp": "Elérhető tokenek: '{'SEQ'}' (sorszám), '{'YYYY'}' (év), '{'YY'}' (kétjegyű év), '{'MM'}' (hónap)"
     },
     "members": {
+      "aiClientAccess": "{memberName} csatlakoztathat AI-asszisztenseket",
+      "aiClients": "AI-asszisztensek",
       "billingAccess": "Számlázási adatok megtekintése",
       "billingAccessDescription": "Lehetővé teszi az óradíjak, összegek és számlák megtekintését azoknál az ügyeknél, amelyekhez a tag hozzáfér. A tulajdonosok és az adminisztrátorok mindig rendelkeznek ezzel a hozzáféréssel.",
       "billingAccessIncludedInRole": "A szerepkör tartalmazza",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Aktív tagok",
       "ai": "AI-konfiguráció",
+      "aiClientsAllMembers": "Minden tag",
+      "aiClientsAllowedMembers": "Csak az Ön által engedélyezett tagok",
+      "aiClientsAllowedMembersHint": "A tagoknak a fenti táblázat AI-asszisztensek oszlopában adhat engedélyt. Az engedély nélküli tagok elveszítik az általuk csatlakoztatott AI-asszisztenseket.",
+      "aiClientsDisconnected": "{count, plural, one {# AI-asszisztens-kapcsolat bontva.} other {# AI-asszisztens-kapcsolat bontva.}}",
+      "aiClientsPolicy": "Ki csatlakoztathat AI-asszisztenseket",
+      "aiClientsPolicyDescription": "Válassza ki, ki csatlakoztathatja a Claude-ot, a ChatGPT-t és más AI-asszisztenseket a szervezet adataihoz. A tulajdonosok és az adminisztrátorok mindig csatlakoztathatják őket.",
       "aiDescription": "Adja meg, hogyan működjön az AI ebben a szervezetben.",
       "anonymization": {
         "addPlaceholder": "Mindig maszkolandó kifejezés (pl. csapat neve)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "pl. ügy",
       "auditLogsSentenceAccess": "{resource} megnyitva.",
       "auditLogsSentenceActivity": "Tevékenység rögzítve ehhez: {resource}.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Módosult, hogy egy tag csatlakoztathat-e AI-asszisztenseket.",
+      "auditLogsSentenceAiClientPolicyChanged": "Módosult, ki csatlakoztathat AI-asszisztenseket.",
       "auditLogsSentenceAutoConnectAccountCreated": "Fiók létrehozva automatikus csatlakoztatással.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude-szervezet megbízhatósága visszavonva az automatikus csatlakoztatáshoz.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude-szervezet megbízhatónak jelölve az automatikus csatlakoztatáshoz.",

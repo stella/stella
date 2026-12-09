@@ -274,6 +274,8 @@
       "tokenHelp": "Tokens disponibles: '{'SEQ'}' (secuencia), '{'YYYY'}' (año), '{'YY'}' (año de 2 dígitos), '{'MM'}' (mes)"
     },
     "members": {
+      "aiClientAccess": "Permitir que {memberName} conecte asistentes de IA",
+      "aiClients": "Asistentes de IA",
       "billingAccess": "Acceso a datos de facturación",
       "billingAccessDescription": "Permite ver tarifas, importes y facturas en los asuntos a los que tiene acceso este miembro. Los propietarios y administradores siempre tienen este acceso.",
       "billingAccessIncludedInRole": "Incluido en el rol",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Miembros activos",
       "ai": "Configuración de IA",
+      "aiClientsAllMembers": "Todos los miembros",
+      "aiClientsAllowedMembers": "Solo los miembros que permitas",
+      "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
+      "aiClientsPolicy": "Quién puede conectar asistentes de IA",
+      "aiClientsPolicyDescription": "Elige quién puede conectar Claude, ChatGPT y otros asistentes de IA a los datos de esta organización. Los propietarios y administradores siempre pueden hacerlo.",
       "aiDescription": "Elige cómo funciona la IA en esta organización.",
       "anonymization": {
         "addPlaceholder": "Término que siempre se enmascarará (p. ej. nombre del equipo)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "p. ej., asunto",
       "auditLogsSentenceAccess": "Se abrió {resource}.",
       "auditLogsSentenceActivity": "Se registró actividad de {resource}.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Se cambió si un miembro puede conectar asistentes de IA.",
+      "auditLogsSentenceAiClientPolicyChanged": "Se cambió quién puede conectar asistentes de IA.",
       "auditLogsSentenceAutoConnectAccountCreated": "Se creó una cuenta mediante la conexión automática.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Se dejó de confiar en una organización de Claude para la conexión automática.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Se marcó una organización de Claude como de confianza para la conexión automática.",

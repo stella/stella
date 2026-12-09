@@ -274,6 +274,8 @@
       "tokenHelp": "Dostupné tokeny: '{'SEQ'}' (poradové číslo), '{'YYYY'}' (rok), '{'YY'}' (2-ciferný rok), '{'MM'}' (mesiac)"
     },
     "members": {
+      "aiClientAccess": "Povoliť používateľovi {memberName} pripájať AI asistentov",
+      "aiClients": "AI asistenti",
       "billingAccess": "Prístup k fakturačným údajom",
       "billingAccessDescription": "Umožňuje zobraziť sadzby, sumy a faktúry pri spisoch, ku ktorým má člen prístup. Vlastníci a administrátori majú tento prístup vždy.",
       "billingAccessIncludedInRole": "Zahrnuté v role",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Aktívni členovia",
       "ai": "Konfigurácia AI",
+      "aiClientsAllMembers": "Všetci členovia",
+      "aiClientsAllowedMembers": "Len členovia, ktorým to povolíte",
+      "aiClientsAllowedMembersHint": "Členom to povolíte v stĺpci AI asistenti v tabuľke vyššie. Členovia bez povolenia prídu o AI asistentov, ktorých pripojili.",
+      "aiClientsDisconnected": "{count, plural, one {Odpojené # pripojenie AI asistenta.} few {Odpojené # pripojenia AI asistentov.} many {Odpojených # pripojení AI asistentov.} other {Odpojených # pripojení AI asistentov.}}",
+      "aiClientsPolicy": "Kto môže pripájať AI asistentov",
+      "aiClientsPolicyDescription": "Vyberte, kto môže k údajom tejto organizácie pripojiť Claude, ChatGPT a ďalších AI asistentov. Vlastníci a administrátori ich môžu pripojiť vždy.",
       "aiDescription": "Nastavte, ako v tejto organizácii funguje AI.",
       "anonymization": {
         "addPlaceholder": "Pojem, ktorý sa má vždy maskovať (napr. názov tímu)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "napr. spis",
       "auditLogsSentenceAccess": "Otvorené: {resource}.",
       "auditLogsSentenceActivity": "Zaznamenaná aktivita pre {resource}.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Zmenené, či člen môže pripájať AI asistentov.",
+      "auditLogsSentenceAiClientPolicyChanged": "Zmenené, kto môže pripájať AI asistentov.",
       "auditLogsSentenceAutoConnectAccountCreated": "Účet vytvorený cez automatické pripojenie.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Odobratá dôveryhodná organizácia v Claude pre automatické pripojenie.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Pridaná dôveryhodná organizácia v Claude pre automatické pripojenie.",

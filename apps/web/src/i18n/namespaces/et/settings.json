@@ -274,6 +274,8 @@
       "tokenHelp": "Saadaolevad märgendid: '{'SEQ'}' (järjekorranumber), '{'YYYY'}' (aasta), '{'YY'}' (2-kohaline aasta), '{'MM'}' (kuu)"
     },
     "members": {
+      "aiClientAccess": "Lubage kasutajal {memberName} AI-assistente ühendada",
+      "aiClients": "AI-assistendid",
       "billingAccess": "Arveldusandmete vaatamine",
       "billingAccessDescription": "Võimaldab vaadata tariife, summasid ja arveid toimikutes, millele sellel liikmel on ligipääs. Omanikel ja administraatoritel on see ligipääs alati.",
       "billingAccessIncludedInRole": "Rollis sisalduv",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Aktiivsed liikmed",
       "ai": "AI seadistus",
+      "aiClientsAllMembers": "Kõik liikmed",
+      "aiClientsAllowedMembers": "Ainult liikmed, kellele lubate",
+      "aiClientsAllowedMembersHint": "Lubage liikmetele ülaltoodud tabeli veerus AI-assistendid. Liikmed, kellel luba pole, kaotavad enda ühendatud AI-assistendid.",
+      "aiClientsDisconnected": "{count, plural, one {Katkestati # AI-assistendi ühendus.} other {Katkestati # AI-assistendi ühendust.}}",
+      "aiClientsPolicy": "Kes saab AI-assistente ühendada",
+      "aiClientsPolicyDescription": "Valige, kes saab ühendada Claude’i, ChatGPT ja teised AI-assistendid selle organisatsiooni andmetega. Omanikud ja administraatorid saavad neid alati ühendada.",
       "aiDescription": "Vali, kuidas tehisintellekt selles organisatsioonis töötab.",
       "anonymization": {
         "addPlaceholder": "Termin, mida alati maskeerida (nt meeskonna nimi)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "nt toimik",
       "auditLogsSentenceAccess": "{resource} avati.",
       "auditLogsSentenceActivity": "Ressursi {resource} tegevus salvestati.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Muudeti, kas liige saab AI-assistente ühendada.",
+      "auditLogsSentenceAiClientPolicyChanged": "Muudeti, kes saab AI-assistente ühendada.",
       "auditLogsSentenceAutoConnectAccountCreated": "Konto loodi automaatse ühendamise kaudu.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude'i organisatsiooni usaldamine automaatseks ühendamiseks lõpetati.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude'i organisatsioon usaldati automaatseks ühendamiseks.",

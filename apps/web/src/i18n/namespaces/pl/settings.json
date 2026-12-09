@@ -274,6 +274,8 @@
       "tokenHelp": "Dostępne tokeny: '{'SEQ'}' (sekwencja), '{'YYYY'}' (rok), '{'YY'}' (rok 2-cyfrowy), '{'MM'}' (miesiąc)"
     },
     "members": {
+      "aiClientAccess": "Pozwól użytkownikowi {memberName} łączyć asystentów AI",
+      "aiClients": "Asystenci AI",
       "billingAccess": "Dostęp do danych rozliczeniowych",
       "billingAccessDescription": "Pozwala przeglądać stawki, kwoty i faktury w sprawach, do których ten członek ma dostęp. Właściciele i administratorzy zawsze mają ten dostęp.",
       "billingAccessIncludedInRole": "Zawarte w roli",
@@ -576,6 +578,12 @@
     "organization": {
       "activeMembers": "Aktywni członkowie",
       "ai": "Konfiguracja AI",
+      "aiClientsAllMembers": "Wszyscy członkowie",
+      "aiClientsAllowedMembers": "Tylko członkowie, którym na to pozwolisz",
+      "aiClientsAllowedMembersHint": "Zezwól członkom w kolumnie Asystenci AI w tabeli powyżej. Członkowie bez zgody tracą połączonych przez siebie asystentów AI.",
+      "aiClientsDisconnected": "{count, plural, one {Odłączono # połączenie asystenta AI.} few {Odłączono # połączenia asystentów AI.} many {Odłączono # połączeń asystentów AI.} other {Odłączono # połączenia asystentów AI.}}",
+      "aiClientsPolicy": "Kto może łączyć asystentów AI",
+      "aiClientsPolicyDescription": "Wybierz, kto może połączyć Claude, ChatGPT i innych asystentów AI z danymi tej organizacji. Właściciele i administratorzy mogą to robić zawsze.",
       "aiDescription": "Wybierz, jak działa AI w tej organizacji.",
       "anonymization": {
         "addPlaceholder": "Termin, który ma być zawsze maskowany (np. nazwa zespołu)",
@@ -628,6 +636,8 @@
       "auditLogsResourceTypePlaceholder": "np. sprawa",
       "auditLogsSentenceAccess": "Otwarto: {resource}.",
       "auditLogsSentenceActivity": "Zarejestrowano aktywność dla {resource}.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Zmieniono, czy członek może łączyć asystentów AI.",
+      "auditLogsSentenceAiClientPolicyChanged": "Zmieniono, kto może łączyć asystentów AI.",
       "auditLogsSentenceAutoConnectAccountCreated": "Utworzono konto przez automatyczne połączenie.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Usunięto zaufaną organizację w Claude z automatycznego połączenia.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Dodano zaufaną organizację w Claude do automatycznego połączenia.",
