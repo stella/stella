@@ -56,7 +56,7 @@ import {
 } from "@/api/tests/query-plans/seed";
 
 import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
-import * as onlineMigrationEntries from "../../db/online-migration-entries.gen";
+import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
 import { isPendingRowRepair } from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
@@ -312,10 +312,8 @@ for (const entry of QUERY_PLAN_REGISTRY) {
   );
 }
 
-/** Every registered pending-row backfill's walk, from the entry registry. */
-const PENDING_ROW_WALKS = Object.values(onlineMigrationEntries)
-  .flatMap((entry) => (entry.type === "repairs" ? entry.values : []))
-  .filter(isPendingRowRepair)
+/** Every registered pending-row backfill's walk, from the repair registry. */
+const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
   .map(({ pendingRowWalk }) => pendingRowWalk)
   .toSorted((left, right) => compareCodeUnit(left.name, right.name));
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
@@ -334,20 +332,23 @@ test("every pending-row walk on a high-volume table names its page index", () =>
 
 for (const { name, tableName, walk, firstPage } of HIGH_VOLUME_WALKS) {
   test(`${name} reads its pages through its page index, never the whole key`, async () => {
-    if (!("pageIndex" in walk) || firstPage === null) {
-      return panic(`${name} declares no page index`);
-    }
+    const pageIndex =
+      "pageIndex" in walk
+        ? walk.pageIndex
+        : panic(`${name} declares no page index`);
     // A page of the size a batch starts at; the statement is the batch's own.
-    const statement = firstPage.replaceAll("$1", "500");
+    const statement = (
+      firstPage ?? panic(`${name} declares no first page`)
+    ).replaceAll("$1", "500");
     const scans = await explainPhysical("root", () => sql.raw(statement));
     const onTable = scans.filter(({ relation }) => relation === tableName);
     expect(onTable.length).toBeGreaterThan(0);
     assertPlan(
       onTable.flatMap(({ nodeType, index }) =>
-        index === walk.pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
+        index === pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
           ? []
           : [
-              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${walk.pageIndex}`,
+              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
             ],
       ),
       scans,

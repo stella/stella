@@ -63,12 +63,12 @@ type PendingRowBatch = (options: {
  * (`$1` is the page size, `owed` the pass's predicate), which the batch
  * itself runs; a table that scales with workspaces says so.
  */
-export type PendingRowWalk =
+type PendingRowWalk =
   | { pageIndex: string; firstPage: (owed: string) => string }
   | { workspaceSized: true };
 
 /** What the query-plan registry checks of a pending-row repair. */
-export type PendingRowWalkPlan = {
+type PendingRowWalkPlan = {
   name: string;
   tableName: string;
   walk: PendingRowWalk;
@@ -76,7 +76,7 @@ export type PendingRowWalkPlan = {
   firstPage: string | null;
 };
 
-export type PendingRowRepair = OnlineRepair & {
+type PendingRowRepair = OnlineRepair & {
   pendingRowWalk: PendingRowWalkPlan;
 };
 
@@ -226,7 +226,7 @@ export const createPendingRowBackfill = (
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
       // A pass that stopped on its way resumes, whatever the rows show.
       const open = await connection.query(
-        "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
+        "SELECT 1 AS pass_open FROM public.database_backfill_states WHERE name = $1",
         [passName],
       );
       if (open.length > 0) {

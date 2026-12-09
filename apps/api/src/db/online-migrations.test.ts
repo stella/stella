@@ -2877,6 +2877,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.oauth_consent",
   // No library item is left with uses its all-time count has not taken.
   "SELECT 1 FROM public.library_usage_items",
+  // No pending-row pass is left open.
+  "SELECT 1 AS pass_open FROM public.database_backfill_states",
 ] as const;
 
 const createHarness = ({
