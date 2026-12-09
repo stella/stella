@@ -288,10 +288,11 @@ const markRecordCardAbsent = async (
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
+    const absent = sql`${JSON.stringify(CZ_US_RECORD_CARD_STATE.ABSENT)}::text::jsonb`;
+    // A row already marked keeps its stored value, so the write stays
+    // heap-only.
     const write = replayWrite(caseLawDecisions, {
-      metadata: sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${CZ_US_RECORD_CARD_METADATA_KEY}}`}::text[], ${JSON.stringify(
-        CZ_US_RECORD_CARD_STATE.ABSENT,
-      )}::text::jsonb, true)`,
+      metadata: sql`CASE WHEN ${caseLawDecisions.metadata} -> ${CZ_US_RECORD_CARD_METADATA_KEY}::text IS NOT DISTINCT FROM ${absent} THEN ${caseLawDecisions.metadata} ELSE jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${CZ_US_RECORD_CARD_METADATA_KEY}}`}::text[], ${absent}, true) END`,
     });
     await tx
       .update(caseLawDecisions)

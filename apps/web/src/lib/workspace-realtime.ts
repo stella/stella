@@ -15,8 +15,6 @@ import {
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type { revokeOtherSessions, updateUser } from "better-auth/api";
-import type { OrganizationCreator } from "better-auth/plugins";
 import { panic, Result } from "better-result";
 
 import {
@@ -28,17 +26,12 @@ import {
   type ResourceType,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
-import type { SESSION_SIGN_IN_REVIEW_PATH } from "@stll/api-contract/session-sign-ins";
 
 import {
   captureSessionQueryOwner,
   hasCurrentAuthQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
-import type {
-  REVOKE_SESSION_BY_ID_PATH,
-  SessionSignInsWriteRoute,
-} from "@/lib/account/session-sign-ins-client";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import {
@@ -79,6 +72,7 @@ import {
   workspaceJustificationsQueryRoot,
   workspaceWorkflowQueryRoot,
 } from "@/lib/workspaces/queries/workspace.logic";
+import type { RESOURCE_MUTATION_WRITES } from "@/lib/workspaces/realtime-mutation-writes";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 import {
   canInvalidateResourceQuery,
@@ -118,39 +112,6 @@ type ResourceReads =
 
 type ResourceQueryMeta = Record<string, unknown> & {
   resourceReads?: ResourceReads;
-};
-
-type AuthPluginEndpointWrite<
-  TEndpoint extends keyof ReturnType<OrganizationCreator>["endpoints"],
-> = {
-  type: "auth-plugin-endpoint";
-  plugin: "organization";
-  endpoint: TEndpoint;
-  method: ReturnType<OrganizationCreator>["endpoints"][TEndpoint]["options"]["method"];
-  route: ReturnType<OrganizationCreator>["endpoints"][TEndpoint]["path"];
-};
-
-type AuthCoreRevokeOtherSessionsWrite = {
-  type: "auth-core-endpoint";
-  endpoint: "revokeOtherSessions";
-  method: (typeof revokeOtherSessions)["options"]["method"];
-  route: (typeof revokeOtherSessions)["path"];
-};
-
-/** A write to one of the API's own account session endpoints
- *  (`sessionSignInsClient`). */
-type SessionSignInsWrite<TRoute extends SessionSignInsWriteRoute> = {
-  type: "auth-plugin-endpoint";
-  plugin: "session-sign-ins";
-  method: "POST";
-  route: TRoute;
-};
-
-type AuthCoreUserUpdateWrite = {
-  type: "auth-core-endpoint";
-  endpoint: "updateUser";
-  method: ReturnType<typeof updateUser>["options"]["method"];
-  route: ReturnType<typeof updateUser>["path"];
 };
 
 declare module "@tanstack/react-query" {
@@ -216,264 +177,80 @@ export function useResourceQuery<
   return useQuery(resourceQueryOptions(options, resourceReads), queryClient);
 }
 
+/**
+ * What each resource mutation changes: the resources whose readers refresh
+ * after it commits, and the variable naming the one entity it changes, when
+ * it names one. The routes each one writes live beside it, keyed the same, in
+ * `RESOURCE_MUTATION_WRITES` (./workspaces/realtime-mutation-writes.ts): only types,
+ * tests and the census read them, so the startup bundle does not carry them.
+ */
 export const RESOURCE_MUTATION_CONTRACTS = {
   updateUser: {
-    writes: [
-      {
-        type: "auth-core-endpoint",
-        endpoint: "updateUser",
-        method: "POST",
-        route: "/update-user",
-      } satisfies AuthCoreUserUpdateWrite,
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   addWorkspaceMember: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/workspaces/:workspaceId/members",
-      },
-    ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
   removeWorkspaceMember: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/workspaces/:workspaceId/members/:userId",
-      },
-    ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
   createWorkspace: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/workspaces",
-      },
-    ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
   deleteWorkspace: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/workspaces/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
   createContact: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/contacts",
-      },
-    ],
     resources: [RESOURCE_TYPE.CONTACT],
   },
   changeSellerLogo: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/seller-profiles/:sellerProfileId/logo/uploads",
-      },
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/seller-profiles/:sellerProfileId/logo",
-      },
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/seller-profiles/:sellerProfileId/logo",
-      },
-    ],
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
   updateWorkspace: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/workspaces/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
   // Whom the owner shares one of their chats with (a named colleague, or
   // everyone in its matter) and what each may do in it.
   changeChatThreadShares: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/chat/threads/:threadId/shares",
-      },
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/chat/threads/:threadId/shares/members/:userId",
-      },
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/chat/threads/:threadId/shares/members/:userId",
-      },
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/chat/threads/:threadId/shares/matter",
-      },
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/chat/threads/:threadId/shares/matter",
-      },
-    ],
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   // A private copy of a chat, whole or up to one message.
   forkChatThread: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/chat/threads/:threadId/fork",
-      },
-    ],
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   // A reader leaving a chat shared with them by name.
   leaveChatThread: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/chat/threads/:threadId/shares/me",
-      },
-    ],
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   // The member's own reminder for when a chat's usage limit resets.
   changeChatLimitReminder: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/chat/threads/:threadId/limit-reminder",
-      },
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/chat/threads/:threadId/limit-reminder",
-      },
-    ],
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   createInvoice: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/client-invoices/:clientId",
-      },
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/invoices/:workspaceId",
-      },
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/invoices/:workspaceId/:invoiceId/transition",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   createCreditNote: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/invoices/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   createAdvanceInvoice: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/invoices/:workspaceId",
-      },
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/invoices/:workspaceId/:invoiceId/lines",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   // The paid advances a draft final invoice deducts, replaced as a set.
   deductInvoiceAdvances: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/invoices/:workspaceId/:invoiceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   transitionInvoice: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/invoices/:workspaceId/:invoiceId/transition",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   revokeInvoiceSend: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/invoices/:workspaceId/:invoiceId/sends/:sendId/revoke",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   // A public invoice link's file: the server records the access and the
   // first view on the invoice's send, which no member session caches.
   openInvoiceLinkFile: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/public/invoice-links/download",
-      },
-    ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
   updateTask: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/tasks/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.ENTITY],
     // Any change to a task, its status included. A task is an entity: its own
     // queries and every entity collection, the matter's tasks and its
@@ -481,69 +258,22 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     changedEntity: "entityId",
   },
   moveEntity: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/entities/:workspaceId/move",
-      },
-    ],
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
   importInfoSoudAgenda: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/workspaces/:workspaceId/infosoud/import-agenda",
-      },
-    ],
     resources: [RESOURCE_TYPE.ENTITY],
   },
   renameEntity: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/entities/:workspaceId/rename",
-      },
-    ],
     resources: [RESOURCE_TYPE.ENTITY],
     // One entity changes, named by this variable: its own queries and every
     // entity collection refresh, never the other cached entity details.
     changedEntity: "entityId",
   },
   installCatalogueEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/catalogue/install-skill",
-      },
-      { type: "handler-route", method: "POST", route: "/mcp/connectors" },
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/mcp/native-tools/:slug",
-      },
-    ],
     resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
   },
   uninstallCatalogueEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/mcp/connectors/:slug",
-      },
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/mcp/native-tools/:slug",
-      },
-      { type: "handler-route", method: "DELETE", route: "/skills/:skillId" },
-    ],
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,
       RESOURCE_TYPE.AGENT_SKILL_COMMENT,
@@ -556,89 +286,42 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // An owner or admin sets a member's additional billing visibility; the
   // member list and every member's permission reads refresh.
   updateMemberBillingAccess: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/organization-settings/members/:memberId/billing",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
   // The team's billing codes, offered in every matter beside its own.
   createTeamBillingCode: {
-    writes: [
-      { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
-    ],
     resources: [RESOURCE_TYPE.BILLING_CODE],
   },
   updateTeamBillingCode: {
-    writes: [
-      { type: "handler-route", method: "PATCH", route: "/firm-billing-codes" },
-    ],
     resources: [RESOURCE_TYPE.BILLING_CODE],
   },
   deleteTeamBillingCode: {
-    writes: [
-      { type: "handler-route", method: "DELETE", route: "/firm-billing-codes" },
-    ],
     resources: [RESOURCE_TYPE.BILLING_CODE],
   },
   // The team's and clients' rate cards and their rate lines.
   createRateCard: {
-    writes: [{ type: "handler-route", method: "PUT", route: "/rate-cards" }],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   updateRateCard: {
-    writes: [{ type: "handler-route", method: "PATCH", route: "/rate-cards" }],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   deleteRateCard: {
-    writes: [{ type: "handler-route", method: "DELETE", route: "/rate-cards" }],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   createRateCardEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/rate-cards/:rateTableId/entries",
-      },
-    ],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   deleteRateCardEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/rate-cards/:rateTableId/entries",
-      },
-    ],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   // An administrator decides whether AI actions may run on members'
   // computers; the organization settings read shows the switch.
   updateDesktopAIActions: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/desktop-ai-actions",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // An administrator turns the decision model on or off for verification
   // verdicts; the organization's AI configuration read shows the switch.
   saveOrganizationSsoPolicy: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/organization-settings/sso/policy",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // An administrator requires two-factor of every member or stops
@@ -666,366 +349,119 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   registerOidcSsoProvider: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/providers",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   registerSamlSsoProvider: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/providers/saml",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   approveOrganizationSsoPendingMember: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/pending-members/:pendingId/approve",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   createOrganizationScimToken: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/scim-tokens",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   revokeOrganizationScimToken: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/organization-settings/sso/scim-tokens/:tokenId",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   rejectOrganizationSsoPendingMember: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/pending-members/:pendingId/reject",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   probeOidcSsoProvider: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/providers/test",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   importSamlSsoMetadata: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/saml/parse-metadata",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   removeOrganizationSsoProvider: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/organization-settings/sso/providers/:providerId",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   addOrganizationSsoDomain: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/domains",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   verifyOrganizationSsoDomain: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/sso/domains/:domainId/verify",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   removeOrganizationSsoDomain: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/organization-settings/sso/domains/:domainId",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   updateVerificationDecisionModel: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/verification-decision-model",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // A skill drafted from a chat is stored as a new private, disabled skill;
   // the skills lists refresh. Drafting it is a read and stores nothing.
   saveSkillDraft: {
-    writes: [
-      { type: "handler-route", method: "POST", route: "/skills/save-draft" },
-    ],
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
   updateNativeTool: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/mcp/native-tools/:slug",
-      },
-    ],
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
   addMcpServer: {
-    writes: [
-      { type: "handler-route", method: "POST", route: "/mcp/connectors" },
-    ],
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
   connectMcpServer: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/mcp/connectors/:slug/connect",
-      },
-    ],
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
   saveMcpToken: {
-    writes: [
-      { type: "handler-route", method: "POST", route: "/mcp/connections" },
-    ],
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
   // The member removes research notes the agent kept about a website, one
   // by one or a whole website's; the Settings list refreshes.
   removeBrowserSiteNote: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/chat/browser-site-notes/:noteId",
-      },
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   removeBrowserSiteNotesForSite: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/chat/browser-site-notes/sites",
-      },
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   // The member lets chat turns work in a folder linked on their computer;
   // the computers' report, which lists the folder's approval, refreshes.
   approveLocalFolder: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/chat/local-runners/:desktopId/folders/:linkId/approval",
-      },
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   // The account holder signs one of their devices out, signs out every
   // device but this one, or answers whether a sign-in was theirs; the
   // account's session and sign-in lists refresh.
   revokeSession: {
-    writes: [
-      {
-        type: "auth-plugin-endpoint",
-        plugin: "session-sign-ins",
-        method: "POST",
-        route: "/revoke-session-by-id",
-      } satisfies SessionSignInsWrite<typeof REVOKE_SESSION_BY_ID_PATH>,
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   revokeOtherSessions: {
-    writes: [
-      {
-        type: "auth-core-endpoint",
-        endpoint: "revokeOtherSessions",
-        method: "POST",
-        route: "/revoke-other-sessions",
-      } satisfies AuthCoreRevokeOtherSessionsWrite,
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   reviewSessionSignIn: {
-    writes: [
-      {
-        type: "auth-plugin-endpoint",
-        plugin: "session-sign-ins",
-        method: "POST",
-        route: "/session-sign-ins/review",
-      } satisfies SessionSignInsWrite<typeof SESSION_SIGN_IN_REVIEW_PATH>,
-    ],
     resources: [RESOURCE_TYPE.USER],
   },
   deleteOrganization: {
-    writes: [
-      {
-        type: "auth-plugin-endpoint",
-        plugin: "organization",
-        endpoint: "deleteOrganization",
-        method: "POST",
-        route: "/organization/delete",
-      } satisfies AuthPluginEndpointWrite<"deleteOrganization">,
-      {
-        type: "auth-plugin-endpoint",
-        plugin: "organization",
-        endpoint: "leaveOrganization",
-        method: "POST",
-        route: "/organization/leave",
-      } satisfies AuthPluginEndpointWrite<"leaveOrganization">,
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // The organization's dictation words: one list, read by its settings page.
   addDictationVocabulary: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/organization-settings/dictation-vocabulary",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   deleteDictationVocabulary: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/organization-settings/dictation-vocabulary",
-      },
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   updateOrganization: {
-    writes: [
-      {
-        type: "auth-plugin-endpoint",
-        plugin: "organization",
-        endpoint: "updateOrganization",
-        method: "POST",
-        route: "/organization/update",
-      } satisfies AuthPluginEndpointWrite<"updateOrganization">,
-    ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // A reviewer's decision on a claim changes the verification as reviewers
   // see it: the run read (kept current in place by the decision's own cache
   // write), its review history and the list's graph.
   recordClaimReview: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/claim-reviews",
-      },
-    ],
     resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
   },
   createTask: {
-    writes: [
-      { type: "handler-route", method: "PUT", route: "/tasks/:workspaceId" },
-    ],
     resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.LEGAL_LIST],
   },
   startRecordingTranscription: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/workspaces/:workspaceId/recording-transcriptions/runs",
-      },
-    ],
     resources: [RESOURCE_TYPE.ENTITY],
   },
   createListItemSource: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/item-sources",
-      },
-    ],
     resources: [RESOURCE_TYPE.LEGAL_LIST],
   },
   recheckClaim: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/claim-rechecks",
-      },
-    ],
     resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
   },
   // A resumed addition executes only the writes its progress has not committed.
   addClaimFact: {
-    writes: [
-      { type: "handler-route", method: "PUT", route: "/tasks/:workspaceId" },
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/item-sources",
-      },
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/claim-reviews",
-      },
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/claim-rechecks",
-      },
-    ],
     resources: [
       RESOURCE_TYPE.ENTITY,
       RESOURCE_TYPE.LEGAL_LIST,
@@ -1033,98 +469,35 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
   },
   acceptRoutineClaims: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/lists/:workspaceId/claim-reviews/bulk",
-      },
-    ],
     resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
   },
   createTimeEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PUT",
-        route: "/time-entries/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
   updateTimeEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/time-entries/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
   deleteTimeEntry: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/time-entries/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
   decideTimeSuggestion: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/time-entries/:workspaceId/suggestions/decisions",
-      },
-    ],
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
   updateExpense: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "PATCH",
-        route: "/expenses/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.EXPENSE],
   },
   deleteExpense: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/expenses/:workspaceId",
-      },
-    ],
     resources: [RESOURCE_TYPE.EXPENSE],
   },
   updateProperty: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "POST",
-        route: "/properties/:workspaceId/property/:propertyId",
-      },
-    ],
     resources: [RESOURCE_TYPE.PROPERTY],
   },
   deleteProperty: {
-    writes: [
-      {
-        type: "handler-route",
-        method: "DELETE",
-        route: "/properties/:workspaceId/property/:propertyId",
-      },
-    ],
     resources: [RESOURCE_TYPE.PROPERTY],
   },
 } as const;
 
-type ResourceMutationName = keyof typeof RESOURCE_MUTATION_CONTRACTS;
+export type ResourceMutationName = keyof typeof RESOURCE_MUTATION_CONTRACTS;
 
 /**
  * Writes a public page makes with a link token instead of a member session:
@@ -1133,7 +506,7 @@ type ResourceMutationName = keyof typeof RESOURCE_MUTATION_CONTRACTS;
 type PublicTokenResourceMutationName = {
   [
     TMutation in ResourceMutationName
-  ]: (typeof RESOURCE_MUTATION_CONTRACTS)[TMutation]["writes"][number] extends {
+  ]: (typeof RESOURCE_MUTATION_WRITES)[TMutation][number] extends {
     route: `/public/${string}`;
   }
     ? TMutation

@@ -6,6 +6,7 @@ import {
   aggregateLockBaselineProblems,
   aggregateLockSites,
   aggregateLockSourceIncluded,
+  ownerOnlyRowLockProblems,
 } from "./aggregate-lock-sites.ts";
 import { repoRelativeFilename } from "./utils.ts";
 
@@ -19,6 +20,7 @@ export default eslintCompatPlugin({
         messages: {
           unowned:
             "{{problem}}. Acquire aggregate locks through apps/api/src/lib/db/aggregate-lock.ts; remove migrated baseline rows.",
+          ownerOnly: "{{problem}}.",
         },
       },
       createOnce(context) {
@@ -36,6 +38,15 @@ export default eslintCompatPlugin({
           Program(node) {
             const file = resolvedFile();
             const sites = aggregateLockSites(file, context.sourceCode.text);
+            for (const site of sites) {
+              for (const problem of ownerOnlyRowLockProblems([site])) {
+                context.report({
+                  loc: { line: site.line, column: 1 },
+                  messageId: "ownerOnly",
+                  data: { problem },
+                });
+              }
+            }
             const actual = aggregateLockBaseline(sites);
             for (const problem of aggregateLockBaselineProblems({
               actual,

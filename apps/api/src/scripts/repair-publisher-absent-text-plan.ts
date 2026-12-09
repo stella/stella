@@ -294,6 +294,7 @@ export const publisherPlaceholderMetadata = (
 ): SQL<Record<string, unknown>> => {
   const entries = sql.raw("repair_state.entries");
   const keys = sql.raw("repair_state.keys");
+  // sql-perf-allow: changes every row it writes: the repair's WHERE requires the marker keys this removes.
   return sql`(
     SELECT jsonb_set(
              ${caseLawDecisions.metadata} - ${keys},
