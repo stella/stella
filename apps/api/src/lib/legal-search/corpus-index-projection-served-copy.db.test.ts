@@ -36,15 +36,13 @@ import {
   releaseCorpusProjectionCleanupSettlementTx,
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   advanceCorpusProjectionDesiredStateTx,
   legislationProjectionInputFromCanonical,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  corpusIndexAppendPublishDelayMs,
-  corpusProjectionRevisionsQuery,
-} from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
@@ -322,7 +320,7 @@ const engineClient = (
         sum_other_doc_count: 0,
       },
     }),
-  deleteByQuery: async (_indexId: string, query: string) => {
+  deleteByQuery: async ({ query }: { query: string }) => {
     // Revisions are named in the query, published copies go at once, and a
     // copy published later survives the delete, as an opstamp-ordered delete
     // leaves it.
@@ -528,6 +526,7 @@ const readStates = async (run: ModelRun) =>
     .select({
       entityId: corpusIndexProjectionStates.entityId,
       desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
       appliedAction: corpusIndexProjectionStates.appliedAction,
       appliedRevision: corpusIndexProjectionStates.appliedRevision,
       workStatus: corpusIndexProjectionStates.workStatus,
@@ -597,7 +596,9 @@ const claimCleanup = async (run: ModelRun) => {
   const receipt = await engineClient(harness, {
     publishOnAccept: true,
     reject: false,
-  }).deleteByQuery(run.indexId, corpusProjectionRevisionsQuery(intentIds));
+  }).deleteByQuery(
+    coalescedCorpusProjectionDeleteBatch(run.indexId, intentIds),
+  );
   const task = receipt.isOk() ? receipt.value : panic("Fake delete failed");
   await runTx(
     async (tx) =>
@@ -836,10 +837,20 @@ const assertStepInvariants = (
     const servedBefore = servedRevision(before, entityId);
     const servedAfter = servedRevision(after, entityId);
     const state = after.states.find((row) => row.entityId === entityId);
+    // The one way a wanted copy stops being served besides a repair: this
+    // generation's hits do not carry their revision, so the erasure turn
+    // erases a copy whose state desires a newer epoch before its
+    // replacement is appended (`retireReplacedQueryOnlyCopiesTx`).
+    const retiredForReplacement =
+      step.type === "erasure" &&
+      servedBefore !== null &&
+      state !== undefined &&
+      state.desiredEpoch > servedBefore.epoch;
     if (
       servedBefore !== null &&
       state?.desiredAction === "upsert" &&
-      repairedEntity(run, step) !== entityId
+      repairedEntity(run, step) !== entityId &&
+      !retiredForReplacement
     ) {
       expect({ step: step.type, served: servedAfter !== null }).toEqual({
         step: step.type,
@@ -1027,7 +1038,7 @@ const statusOf = async (revision: SafeId<"corpusIndexProjectionIntent">) =>
   ).at(0)?.status;
 
 describe("transitions that stop serving", () => {
-  test("a replacement waits, served at its current revision", async () => {
+  test("a replacement is never appended beside the copy it replaces: the erasure turn erases that copy, then the replacement is appended", async () => {
     const { run, entityId, revision } = await servedFixture();
     await writeCanonical(entityId, contentHash());
     await applyCommand(run, {
@@ -1037,6 +1048,7 @@ describe("transitions that stop serving", () => {
       crash: { type: "none" },
     });
     await applyCommand(run, { type: "cleanup", crash: { type: "none" } });
+    // Nothing was appended beside the named copy, and no cleanup touched it.
     expect(await stateOf(entityId)).toMatchObject({
       desiredAction: "upsert",
       appliedAction: "upsert",
@@ -1044,6 +1056,20 @@ describe("transitions that stop serving", () => {
     });
     expect(await statusOf(revision)).toBe("applied");
     expect(run.harness.engine.deleted.size).toBe(0);
+    expect(run.harness.engine.published.size).toBe(1);
+
+    // The erasure turn erases it first.
+    await applyCommand(run, { type: "erasure", crash: { type: "none" } });
+    expect(await stateOf(entityId)).toMatchObject({
+      appliedAction: null,
+      appliedRevision: null,
+    });
+    expect(await statusOf(revision)).toBe("cleanup_pending");
+    await drainAndAssertLive(run);
+    expect(await statusOf(revision)).toBe("settled");
+    expect(run.harness.engine.deleted.has(revision)).toBe(true);
+    const served = await stateOf(entityId);
+    expect(served.appliedRevision).not.toBe(revision);
   });
 
   test("an erasure hides at once, and its undo appends anew", async () => {

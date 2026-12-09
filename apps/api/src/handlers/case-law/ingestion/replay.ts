@@ -137,10 +137,14 @@ import {
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { olderSharedTextRule } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
-import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   type StoredDocumentPart,
   storedDocumentParts,
@@ -316,6 +320,8 @@ export type ReplayRejectionPolicy =
  */
 type WithdrawDocument = (options: {
   decisionId: SafeId<"caseLawDecision">;
+  /** Replay removes only what a re-parse found to be no document. */
+  removal: typeof DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT;
   reason: string;
   scopedDb: ScopedDb;
 }) => Promise<Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>>;
@@ -399,10 +405,11 @@ type SelectReplayPageOptions = {
 
 /**
  * The rows a replay may visit: this source, this scope, a stored payload to
- * replay from, and not redacted.
+ * replay from, and text that is shown.
  *
- * A redacted row is excluded because its payload was erased deliberately and
- * a replay must not put text back on it. A row without a stored key is
+ * A redacted or withdrawn row is excluded because its payload was taken off
+ * deliberately and a replay must not put text back on it; only its owner
+ * ends a withdrawal (`OwnWithdrawalEnd`). A row without a stored key is
  * excluded because there is nothing local to replay from; those rows are
  * counted separately by {@link countReplayability}. Shared by the page query
  * and the end boundary so the two cannot disagree about what the scope holds.
@@ -415,7 +422,7 @@ const replayableRows = (
     eq(caseLawDecisions.sourceId, sourceId),
     replayScopePredicate(scope),
     isNotNull(caseLawDecisions.sourceRawS3Key),
-    isNull(caseLawDecisions.redactedAt),
+    decisionTextShownSql(caseLawDecisions),
   );
 
 /**
@@ -540,7 +547,7 @@ export const replayReadmissionInputPredicate = (
 ) =>
   sql<boolean>`coalesce((${and(
     isNotNull(caseLawDecisions.sourceRawS3Key),
-    isNull(caseLawDecisions.redactedAt),
+    decisionTextShownSql(caseLawDecisions),
     eq(
       caseLawDecisions.corpusMirrorStatus,
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -597,13 +604,6 @@ export const replayReceiptRejected = (
   row: Pick<ReplayReadmissionRow, "status" | "outcome">,
 ) => row.status === "blocked" && row.outcome === REPLAY_ROW_OUTCOME.REJECTED;
 
-/** {@link replayReceiptRejected}, asked of the receipt row in SQL. */
-export const replayReceiptRejectedSql = () =>
-  and(
-    eq(caseLawReplayBatches.status, "blocked"),
-    eq(caseLawReplayBatches.outcome, REPLAY_ROW_OUTCOME.REJECTED),
-  );
-
 export const canReadmitReplayBatch = (
   row: ReplayReadmissionRow,
   targetSharedTextRuleEpoch: number,
@@ -620,7 +620,7 @@ export const canReadmitReplayBatch = (
   );
 
 /** The selector and locked owner consume the same readmission dispositions. */
-export const replayBatchReadmissionPredicate = (
+const replayBatchReadmissionPredicate = (
   target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
 ) => {
   const targetEpoch = sharedTextRuleEpoch(target);
@@ -784,9 +784,9 @@ const backgroundReplayExclusions = (
 /**
  * No terminal receipt ends the row's current raw input for this parser: the
  * one rule that keeps a row out of the background replay, asked by the
- * selection and by every probe for work it could still reserve.
+ * selection the reservation and its allowance probe both sweep with.
  */
-export const noBlockingReplayReceipt = (
+const noBlockingReplayReceipt = (
   selection: Pick<
     BackgroundReplaySelection,
     "currentParserVersion" | "targetSharedTextRuleVersions"
@@ -1136,7 +1136,7 @@ export const countReplayability = async ({
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             replayScopePredicate(scope),
-            isNull(caseLawDecisions.redactedAt),
+            decisionTextShownSql(caseLawDecisions),
           ),
         ),
   );
@@ -1906,6 +1906,7 @@ const withdrawRejectedRow = async ({
   await sourceLease.beforeDatabaseMark();
   const attempt = await withdraw({
     decisionId: row.id,
+    removal: DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
     reason: `re-parse yielded no document under parser version ${row.parserVersion ?? 0}: ${detail}`,
     scopedDb,
   });
@@ -1939,6 +1940,13 @@ const withdrawRejectedRow = async ({
       return {
         ...rejected,
         detail: `${detail}; the row was gone before it could be withdrawn`,
+      };
+    // A newer write reached the row before its emptying; that write, not
+    // this re-parse, is what the row now holds.
+    case "superseded":
+      return {
+        ...rejected,
+        detail: `${detail}; the row changed before it could be withdrawn`,
       };
     default: {
       withdrawn satisfies never;
@@ -2678,6 +2686,8 @@ const readHeldDocument = async ({
         and(
           eq(caseLawDecisions.id, row.id),
           timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updateToken),
+          // Read only while shown, not by the update time's precision alone.
+          decisionTextShownSql(caseLawDecisions),
         ),
       )
       .limit(1);
@@ -2850,10 +2860,12 @@ const readStoredRederivation = async ({
     type: "planned",
     citations: storedPlanCitations(plan),
     rederivation: {
-      asPlanned: sql<boolean>`${timestampMatchesCasToken(
+      // Derived again only from a document still shown: a withdrawal marked
+      // since the plan read it leaves the row's derivations as they are.
+      asPlanned: sql<boolean>`(${timestampMatchesCasToken(
         caseLawDecisions.updatedAt,
         row.updateToken,
-      )}`,
+      )} AND ${decisionTextShownSql(caseLawDecisions)})`,
       behind: (versions) => derivationsBehind(versions, completeDerives),
       write: async (tx, { observedAt }) =>
         await writeStoredDerivationsTx(tx, plan, { observedAt }),
@@ -3084,7 +3096,7 @@ const replayInputProof = async ({
             caseLawDecisions.corpusMirrorStatus,
             CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
           ),
-          isNull(caseLawDecisions.redactedAt),
+          decisionTextShownSql(caseLawDecisions),
         )}, false)`,
         derivationCurrent: sql<boolean>`coalesce(${derivationCurrent}, false)`,
       })

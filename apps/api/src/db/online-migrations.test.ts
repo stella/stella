@@ -192,7 +192,8 @@ const [
   { name: FALLBACK_CONTENT_INDEX_NAME },
 ] = FALLBACK_DECISION_UNIQUE_INDEXES;
 const LEGACY_SOURCE_CASE_INDEX = "case_law_decisions_source_case_lang_idx";
-const DOCUMENT_DATE_INDEX = "case_law_decisions_document_outstanding_date_idx";
+const DOCUMENT_DATE_INDEX =
+  "case_law_decisions_document_open_outstanding_date_idx";
 const LEGACY_DOCUMENT_DATE_INDEX =
   "case_law_decisions_document_pending_date_idx";
 const ACCOUNT_INDEX = "account_provider_account_id_uidx";
@@ -2862,12 +2863,16 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.
   "SELECT 1 FROM public.case_law_citations",
+  // No listing-only ÚOHS decision is left owed its stated instance.
+  "SELECT 1 FROM public.case_law_decisions",
   // No library item is left whose last editor history can still name.
   "SELECT 1 FROM public.templates",
   "SELECT 1 FROM public.clauses",
   "SELECT 1 FROM public.style_sets",
   "SELECT 1 FROM public.agent_skills",
   "SELECT 1 FROM public.playbook_definitions",
+  // No grant is left owed the session its refresh tokens name.
+  "SELECT 1 FROM public.oauth_consent",
 ] as const;
 
 const createHarness = ({
@@ -3265,9 +3270,11 @@ const createHarness = ({
           if (query.includes("legal_list_item_source_decisions event")) {
             return [];
           }
+          // The OAuth repairs' probes: nothing is left to repair.
           if (
             query.includes("oauth_resource") ||
-            query.includes("oauth_client")
+            query.includes("oauth_client") ||
+            query.includes("oauth_consent")
           ) {
             return [];
           }

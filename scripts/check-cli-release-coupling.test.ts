@@ -27,6 +27,8 @@ import {
   type PublishedCli,
   readHeadSurface,
   readPublishedPackageSurface,
+  readUnversionedChangesets,
+  REFRESH_COMMAND,
   verdictFromClassification,
 } from "./check-cli-release-coupling";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
@@ -225,7 +227,7 @@ describe("verdictFromClassification", () => {
     if (verdict.status !== "blocked") {
       throw new TypeError("expected a blocked verdict");
     }
-    expect(verdict.message).toContain("Version Packages");
+    expect(verdict.message).toContain(REFRESH_COMMAND);
     expect(verdict.message).toContain(".changeset/matters.md");
   });
 
@@ -240,6 +242,69 @@ describe("verdictFromClassification", () => {
         latest: "0.10.1",
       }),
     ).toEqual({ status: "coupled", cliVersion: "1.0.0", latest: "0.10.1" });
+  });
+});
+
+describe("readUnversionedChangesets", () => {
+  const EMPTY = "---\n---\n";
+  const withChangesets = (
+    files: Readonly<Record<string, string>>,
+    check: (root: string) => void,
+  ) => {
+    const root = mkdtempSync(path.join(tmpdir(), "unversioned-changesets-"));
+    try {
+      mkdirSync(path.join(root, ".changeset"));
+      for (const [file, text] of Object.entries(files)) {
+        writeFileSync(path.join(root, ".changeset", file), text);
+      }
+      check(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  test("a cut release, a release cut with nothing pending and a hand-prepared one pass", () => {
+    for (const files of [
+      { "release-v1.2.3.md": EMPTY, "README.md": "# Changesets\n" },
+      { "README.md": "# Changesets\n", "config.json": "{}\n" },
+      { "quiet-fox.md": `${EMPTY}\nHand-prepared release.\n` },
+      { "release-v1.2.2.md": EMPTY, "release-v1.2.3.md": EMPTY },
+    ]) {
+      withChangesets(files, (root) => {
+        expect(readUnversionedChangesets(root)).toEqual([]);
+      });
+    }
+  });
+
+  test("main merged in leaves its package bumps unversioned", () => {
+    withChangesets(
+      {
+        "release-v1.2.3.md": EMPTY,
+        "later.md": '---\n"@stll/cli": patch\n---\n\nLater.\n',
+        "earlier.md": "---\n'@stll/api': minor\n---\n\nEarlier.\n",
+        "none.md": '---\n"@stll/web": none\n---\n\nNothing to version.\n',
+      },
+      (root) => {
+        expect(readUnversionedChangesets(root)).toEqual([
+          ".changeset/earlier.md",
+          ".changeset/later.md",
+        ]);
+      },
+    );
+  });
+
+  test("the remedy names a command the repository defines", () => {
+    const scripts: unknown = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, "package.json"), "utf-8"),
+    ).scripts;
+    const [, script, flag] = REFRESH_COMMAND.split(" ").slice(1);
+    expect(script).toBe("release:maintenance");
+    expect(flag).toBe("--refresh");
+    expect(
+      typeof scripts === "object" && scripts !== null
+        ? Reflect.get(scripts, "release:maintenance")
+        : undefined,
+    ).toBe("bun scripts/prepare-maintenance-release.ts");
   });
 });
 

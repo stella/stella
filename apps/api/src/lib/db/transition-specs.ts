@@ -70,6 +70,7 @@ import {
 } from "@/api/lib/desktop-runner/run-transitions";
 import { PROVIDER_WEBHOOK_RESULT_TRANSITIONS } from "@/api/lib/hosted-usage-provider/webhook-result-transitions";
 import { REQUEST_IDEMPOTENCY_RECEIPT_TRANSITIONS } from "@/api/lib/idempotency/request-receipt-transition-spec";
+import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
 import {
   CONTACT_MONITORING_TRANSITIONS,
   FIRM_MONITORING_TRANSITIONS,
@@ -618,6 +619,7 @@ export const TRANSITIONS = {
   caseLawSearchBackfillFailures: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawSitemapDrainProgress: SITEMAP_DRAIN_TRANSITIONS,
   caseLawStatuteCitationCountState: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawWithdrawalHolds: WITHDRAWAL_HOLD_TRANSITIONS,
   chatThreadCompactions: { unmanaged: UNMANAGED_REASONS.workerRun },
   chatTurns: { unmanaged: UNMANAGED_REASONS.workerRun },
   contactExtractionUploads: { unmanaged: UNMANAGED_REASONS.fileLifecycle },

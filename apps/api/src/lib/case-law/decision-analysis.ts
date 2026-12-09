@@ -9,6 +9,11 @@ import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-rea
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
+import {
   type DecisionPayloadRead,
   readDecisionVersionedPayload,
 } from "@/api/lib/case-law/decision-versioned-payload";
@@ -45,6 +50,7 @@ const decisionAnalysisColumns = {
   decisionDate: publishedCaseLawDecisions.decisionDate,
   documentUrl: publishedCaseLawDecisions.documentUrl,
   metadata: publishedCaseLawDecisions.metadata,
+  ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
 };
 
 export const readDecisionAnalysis = definePublicLawSharedQuery(
@@ -100,7 +106,7 @@ type DecisionAstPointers = {
   astS3Key: string | null;
   contentHash: string | null;
   documentAst: unknown;
-};
+} & DecisionTextAvailabilityColumns;
 
 /**
  * The decision's AST as the reader sees it: the corpus object where the
@@ -122,9 +128,14 @@ type ReadDecisionAnalysisAstOptions = {
 };
 
 export const readDecisionAnalysisAst = async (
-  { astS3Key, contentHash, documentAst, id }: DecisionAstPointers,
+  pointers: DecisionAstPointers,
   { storageMode, readTombstones, readPgAst }: ReadDecisionAnalysisAstOptions,
 ): Promise<DocumentAst | null> => {
+  // No copy is read for a decision whose text is not shown.
+  if (!decisionTextShown(pointers)) {
+    return null;
+  }
+  const { astS3Key, contentHash, documentAst, id } = pointers;
   const recovered = await readCorpusForRecovery({
     documentId: id,
     read: async () => {

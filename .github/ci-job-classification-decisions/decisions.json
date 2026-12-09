@@ -919,27 +919,27 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier16:.github/workflows/audit-branch-protection.yml/audit": {
+  "supplier17:.github/workflows/audit-branch-protection.yml/audit": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier16:.github/workflows/changeset-release-pr.yml/version": {
+  "supplier17:.github/workflows/changeset-release-pr.yml/version": {
     "kind": "priority",
     "qualifier": "Publishes the shared changeset release pull request."
   },
-  "supplier16:.github/workflows/label-sync.yml/sync": {
+  "supplier17:.github/workflows/label-sync.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier16:.github/workflows/npm-independent-release.yml/release": {
+  "supplier17:.github/workflows/npm-independent-release.yml/release": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
-  "supplier16:.github/workflows/pr-lint.yml/pr-lint": {
+  "supplier17:.github/workflows/pr-lint.yml/pr-lint": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier16:.github/workflows/provenance-update.yml/update": {
+  "supplier17:.github/workflows/provenance-update.yml/update": {
     "kind": "priority",
     "qualifier": "Publishes provenance updates with contents write."
   }

@@ -517,6 +517,8 @@ export const markCorpusIndexGenerationRetiredTx = async (
       deletedIndexes: 0,
       deletedStates: 0,
       deletedIntents: 0,
+      deletedDeleteTasks: 0,
+      deletedRevisions: 0,
     },
   });
   return { retiredAt };
@@ -572,5 +574,54 @@ export const purgeRetiredCorpusIndexGenerationPageTx = async (
     deletedStates: row["deleted_state_count"],
     deletedIntents: row["deleted_intent_count"],
     last: row["last_entity"],
+  };
+};
+
+export type CorpusIndexRetiredBookkeepingPage = {
+  deletedDeleteTasks: number;
+  deletedRevisions: number;
+  /** Nothing was left: the generation's history is recorded as cleared. */
+  cleared: boolean;
+};
+
+/**
+ * Delete one page of a retired generation's bookkeeping once its entity
+ * pages are gone: up to `limit` delete tasks, then, with none left, up to
+ * `limit` revision sequence rows. The page that finds nothing left records
+ * `history_cleared_at`, which ends the cleanup the generation is owed.
+ */
+export const purgeRetiredCorpusIndexGenerationBookkeepingPageTx = async (
+  tx: Transaction,
+  target: { family: CorpusFamily; generation: string },
+  { limit }: { limit: number },
+): Promise<CorpusIndexRetiredBookkeepingPage> => {
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX
+  ) {
+    return panic(
+      `Retired bookkeeping page must be 1..${String(CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX)} rows`,
+    );
+  }
+  const purged = await tx.execute(sql`
+    SELECT deleted_delete_task_count, deleted_revision_count, cleared
+      FROM public.purge_retired_corpus_index_generation_bookkeeping_page(
+        ${target.family}, ${target.generation}, ${limit}
+      )
+  `);
+  const row = executedRows(purged).at(0);
+  if (
+    !isRecord(row) ||
+    typeof row["deleted_delete_task_count"] !== "number" ||
+    typeof row["deleted_revision_count"] !== "number" ||
+    typeof row["cleared"] !== "boolean"
+  ) {
+    return panic("Retired bookkeeping purge result is malformed");
+  }
+  return {
+    deletedDeleteTasks: row["deleted_delete_task_count"],
+    deletedRevisions: row["deleted_revision_count"],
+    cleared: row["cleared"],
   };
 };

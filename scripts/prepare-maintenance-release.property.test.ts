@@ -18,9 +18,11 @@ import { createTestState } from "@stll/test-state";
 import { parseChangelogMarkdown } from "../apps/landing/src/lib/changelog-markdown";
 import { parseChangesetEntry } from "./changeset-entry";
 import {
+  assertRefreshableRelease,
   assertReleaseCutReady,
   changesetVersionEnv,
   foldSupersededChangelog,
+  isRefreshRequest,
   maintenanceChangelog,
   MaintenanceReleaseError,
   nextPatchVersion,
@@ -624,19 +626,22 @@ describe("pending changesets folded into the release", () => {
     ).toBe(note);
   });
 
-  test("a refresh runs only on a branch whose release was cut", () => {
+  test("a refresh of a release without a marker versions main's entries and writes the marker", () => {
     const root = mkdtempSync(nodePath.join(tmpdir(), "stella-release-"));
     roots.push(root);
     cutRelease(root, { "cli.md": CLI_ENTRY });
     rmSync(nodePath.join(root, ".changeset/release-v1.2.4.md"));
-    const { calls, versionPackages } = consumeChangesets();
+    const { versionPackages } = consumeChangesets();
 
-    expect(() =>
+    expect(
       refreshMaintenanceReleaseFiles({ rootDir: root, versionPackages }),
-    ).toThrow(
-      "No cut release v1.2.4 to refresh: .changeset/release-v1.2.4.md is missing",
-    );
-    expect(calls).toEqual([]);
+    ).toMatchObject({ changesets: ["cli.md"], version: "1.2.4" });
+    expect(
+      readFileSync(
+        nodePath.join(root, ".changeset/release-v1.2.4.md"),
+        "utf-8",
+      ),
+    ).toBe("---\n---\n");
   });
 
   test("a refresh restores the version run's writes when the note cannot be written", () => {
@@ -720,6 +725,53 @@ describe("maintenance release preparation", () => {
       allowUnprovenMain: false,
       recordingReviewReason: "Current recordings remain representative.",
     });
+  });
+
+  test("a refresh is asked for alone, and a cut never reads as one", () => {
+    expect(isRefreshRequest(["--refresh"])).toBe(true);
+    expect(isRefreshRequest([])).toBe(false);
+    expect(isRefreshRequest(["--allow-unproven-main"])).toBe(false);
+    expect(() =>
+      isRefreshRequest(["--refresh", "--allow-unproven-main"]),
+    ).toThrow("--refresh takes no other argument");
+    expect(() => isRefreshRequest(["--refresh", "--refresh"])).toThrow(
+      "--refresh takes no other argument",
+    );
+  });
+
+  test("a refresh writes only on the open release's own branch", () => {
+    expect(() =>
+      assertRefreshableRelease({
+        branch: "release/v1.2.3",
+        releaseBranch: "release/v1.2.3",
+        version: "1.2.3",
+        finalTagged: false,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertRefreshableRelease({
+        branch: "main",
+        releaseBranch: "release/v1.2.3",
+        version: "1.2.3",
+        finalTagged: false,
+      }),
+    ).toThrow("runs on release/v1.2.3, not main");
+    expect(() =>
+      assertRefreshableRelease({
+        branch: null,
+        releaseBranch: "release/v1.2.3",
+        version: "1.2.3",
+        finalTagged: false,
+      }),
+    ).toThrow("not a detached HEAD");
+    expect(() =>
+      assertRefreshableRelease({
+        branch: "release/v1.2.3",
+        releaseBranch: "release/v1.2.3",
+        version: "1.2.3",
+        finalTagged: true,
+      }),
+    ).toThrow("v1.2.3 is already tagged");
   });
 
   test("takes the unproven-main override only when it is spelled out, once", () => {

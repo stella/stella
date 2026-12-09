@@ -605,6 +605,8 @@ describe("active decision section", () => {
     },
     fulltext: null,
     textS3Key: null,
+    redactedAt: null,
+    textWithdrawnAt: null,
     source: { descriptor: null },
   };
   type NumberedDecisionRow = typeof NUMBERED_DECISION_ROW;
@@ -620,6 +622,8 @@ describe("active decision section", () => {
     documentAst: null,
     fulltext: "Dovolání se zamítá.",
     textS3Key: null,
+    redactedAt: null,
+    textWithdrawnAt: null,
     source: { descriptor: null },
   } satisfies Pick<
     typeof publishedCaseLawDecisions.$inferSelect,
@@ -634,6 +638,8 @@ describe("active decision section", () => {
     | "documentAst"
     | "fulltext"
     | "textS3Key"
+    | "redactedAt"
+    | "textWithdrawnAt"
   > & { source: Pick<typeof caseLawSources.$inferSelect, "descriptor"> };
 
   /**

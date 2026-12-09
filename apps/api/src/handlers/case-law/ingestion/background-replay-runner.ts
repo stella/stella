@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
@@ -120,7 +120,9 @@ const readReservedReplayInput = async (
             sharedTextRuleEpoch: storedDecisionSharedTextRuleEpoch(
               caseLawDecisions.sharedTextRuleEpoch,
             ),
-            redactedAt: caseLawDecisions.redactedAt,
+            // Redacted or withdrawn: either way closed to a replay, which never
+            // puts text back on it (a withdrawal ends only by its owner's rebuild).
+            closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
             country: caseLawDecisions.country,
@@ -385,17 +387,12 @@ export const createBackgroundReplayRunner = ({
         // Recorded without a parse only when the row proves the whole write,
         // its citations included; any other row replays as usual.
         const recovered =
-          row?.redactedAt === null &&
+          row?.closed === false &&
           row.rawKey === expectedRawS3Key &&
           row.parsedInputCurrent &&
           storedCitationsCurrent(row) &&
           row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
-        if (
-          !row ||
-          row.redactedAt !== null ||
-          row.rawKey === null ||
-          recovered
-        ) {
+        if (!row || row.closed || row.rawKey === null || recovered) {
           const report: ReplayRowReport = {
             id: batch.decisionId,
             caseNumber: "",
@@ -405,7 +402,7 @@ export const createBackgroundReplayRunner = ({
               : REPLAY_ROW_OUTCOME.UNCHANGED,
             ...(recovered ? { replayedSourceRawS3Key: expectedRawS3Key } : {}),
           };
-          if (!recovered && row?.redactedAt === null && row.rawKey === null) {
+          if (!recovered && row?.closed === false && row.rawKey === null) {
             report.outcome = REPLAY_ROW_OUTCOME.MISSING_PAYLOAD;
           }
           reports.set(reportKey(batch), report);

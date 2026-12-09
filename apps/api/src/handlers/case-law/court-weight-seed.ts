@@ -57,6 +57,25 @@ type CourtWeightSeedPattern = Omit<
 const CZ_UOHS_COURT_PATTERN = "^úřad pro ochranu hospodářské soutěže$";
 
 /**
+ * Czech courts of the regional level: the high courts, the regional courts
+ * and the Municipal Court in Prague. The Municipal Court in Brno is named
+ * like the latter but acts as a district court (§ 9 of Act No. 6/2002 Coll.).
+ * The two municipal courts are told apart by their seat, so those names
+ * accept any whitespace between their words, as the Slovak rows do:
+ * PostgreSQL \s excludes NBSP, which Czech typography sets before "v".
+ */
+export const CZ_REGIONAL_COURT_PATTERN =
+  "vrchní soud|krajský soud|městský[\\s\u00a0]+soud[\\s\u00a0]+v[\\s\u00a0]+praze";
+
+/**
+ * Czech courts of the district level, by the names decisions record them
+ * under: "Okresní soud v …", "Obvodní soud pro Prahu …" and the Municipal
+ * Court in Brno.
+ */
+export const CZ_DISTRICT_COURT_PATTERN =
+  "okresní soud|obvodní soud|městský[\\s\u00a0]+soud[\\s\u00a0]+v[\\s\u00a0]+brně";
+
+/**
  * What a jurisdiction declares about ranking by court name. `ranked-by-name`
  * seeds the rows its decisions rank by; `ranked-by-court-id` ranks by the
  * court directory and keeps only rows an earlier seed migration wrote.
@@ -87,8 +106,12 @@ const COURT_WEIGHT_SEED_BY_JURISDICTION = {
         ...RANK.supreme,
       },
       {
-        courtPattern: "vrchní soud|krajský soud|městský soud",
+        courtPattern: CZ_REGIONAL_COURT_PATTERN,
         ...RANK.regional,
+      },
+      {
+        courtPattern: CZ_DISTRICT_COURT_PATTERN,
+        ...RANK.district,
       },
       {
         courtPattern: CZ_UOHS_COURT_PATTERN,

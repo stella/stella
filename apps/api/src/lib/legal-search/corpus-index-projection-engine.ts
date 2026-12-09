@@ -16,6 +16,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import type { CorpusProjectionDeleteRequest } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { LIMITS } from "@/api/lib/limits";
 import { brandValidatedCorpusIndexProjectionIntentId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
@@ -30,7 +31,22 @@ export const CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES =
   CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES - 512 * 1024;
 export const CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES =
   LIMITS.corpusPayloadMaxDecompressedBytes;
+/**
+ * The most revisions one read or proof step names: a committed-revision read,
+ * a settlement chunk, a survivor count. A delete task carries more
+ * (`CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS`) and is proved in chunks of
+ * this size.
+ */
 export const CORPUS_PROJECTION_DELETE_MAX_REVISIONS = 128;
+/**
+ * The most revisions one engine delete task names. The engine's cost is per
+ * task, not per term: its planner runs one leaf search per open task on every
+ * split the task may reach, each minute, so a busy index sends a few large
+ * tasks an hour rather than many small ones. The query is one flat
+ * disjunction (about 250 KB at this size); neither the delete route nor the
+ * query parser caps it below the search request limit.
+ */
+export const CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS = 4096;
 /**
  * The most revisions one census aggregation names. A census only reads, so
  * its bound is the engine's aggregation timeout
@@ -193,6 +209,15 @@ export const corpusProjectionRevisionsQuery = (
 ): string =>
   projectionRevisionTerms(revisions, {
     max: CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+    purpose: "read",
+  });
+
+/** The query of one delete task (`CorpusProjectionDeleteRequest`). */
+export const corpusProjectionDeleteTaskQuery = (
+  revisions: readonly ProjectionRevision[],
+): string =>
+  projectionRevisionTerms(revisions, {
+    max: CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
     purpose: "delete",
   });
 
@@ -201,10 +226,6 @@ type CorpusProjectionDeleteClient = Pick<CorpusIndexClient, "deleteByQuery">;
 type ProjectionRevisionTarget = {
   indexId: string;
   revisions: readonly ProjectionRevision[];
-};
-
-type ProjectionRevisionOperationOptions = ProjectionRevisionTarget & {
-  client: CorpusProjectionDeleteClient;
 };
 
 type ProjectionRevisionCensusOptions = ProjectionRevisionTarget & {
@@ -434,18 +455,19 @@ export const proveCorpusProjectionRevisionsPresent = async ({
   return Result.ok({ proofs, unproven });
 };
 
+/**
+ * Send one delete task. Only the cleanup claim makes a request
+ * (`corpus-index-projection-delete-batch.ts`), so every task the engine
+ * receives is a coalesced batch or a prompt erasure.
+ */
 export const deleteCorpusProjectionRevisions = async ({
   client,
-  indexId,
-  revisions,
-}: ProjectionRevisionOperationOptions): Promise<
-  Result<CorpusIndexDeleteTask, CorpusIndexError>
-> =>
-  await client.deleteByQuery(
-    indexId,
-    corpusProjectionRevisionsQuery(revisions),
-    "unobserved",
-  );
+  request,
+}: {
+  client: CorpusProjectionDeleteClient;
+  request: CorpusProjectionDeleteRequest;
+}): Promise<Result<CorpusIndexDeleteTask, CorpusIndexError>> =>
+  await client.deleteByQuery(request, "unobserved");
 
 type CountCorpusProjectionRevisionsOptions = {
   client: Pick<CorpusIndexClient, "search">;

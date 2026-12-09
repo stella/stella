@@ -335,6 +335,18 @@ const possibleStarts = (
     .map((match) => match.index);
 };
 
+/**
+ * Whether a citation stored as ending at `end` of `text` could have been read
+ * there: the extractor ends a citation on a printed character with no word
+ * running on after it. An end past the stored sentence (a sentence cut
+ * before the act's name ends) rules nothing out.
+ */
+const endsOnToken = (text: string, end: number): boolean =>
+  end > text.length ||
+  (end > 0 &&
+    !/\s/u.test(text[end - 1] ?? "") &&
+    !/[\p{L}\p{N}]/u.test(text[end] ?? ""));
+
 type OccurrenceSource = Pick<
   ProvisionAnchorSource,
   "id" | "reference" | "sentenceText" | "spanStart"
@@ -952,7 +964,10 @@ const placeAtPosition = <T>({
  * start, puts this row's citation at its own position plus the stored gap.
  * Every such row of the piece must give the same position, to the character,
  * and one of the row's possible starts must sit exactly there; otherwise the
- * row stays reported. Rows placed here never pin others.
+ * row stays reported. A possible start whose stored end would fall inside a
+ * word of the sentence is not one. A piece with no such row leaves the start
+ * to the stored end: the one possible start left, or none. Rows placed here
+ * never pin others.
  */
 const placeByParagraph = <T>({
   failures,
@@ -991,12 +1006,21 @@ const placeByParagraph = <T>({
           ? "ambiguous-placement"
           : "reference-unlocatable",
       });
-    const starts = possibleStarts(
+    const stored =
+      source.spanEnd === undefined
+        ? undefined
+        : source.spanEnd - source.spanStart;
+    const admitted = possibleStarts(
       source.sentenceText,
       (rowsAtOffset.get(printedOccurrenceKey(source)) ?? [source]).map(
         ({ reference }) => reference,
       ),
-    ).flatMap((candidate) => {
+    ).filter(
+      (candidate) =>
+        stored === undefined ||
+        endsOnToken(source.sentenceText, candidate + stored),
+    );
+    const starts = admitted.flatMap((candidate) => {
       const at = renderedIndex(source.sentenceText, sentence, candidate);
       if (at === null) {
         return [];
@@ -1009,11 +1033,14 @@ const placeByParagraph = <T>({
         return [];
       }
       // Each pinned row of the piece gives the gap between rendered and
-      // stored positions; all of them must agree.
+      // stored positions; all of them must agree. With none, the stored end
+      // alone admits the start, if no other start survives it.
       const gaps = new Set(neighbours.get(piece.pieceId));
       const [gap, ...others] = gaps;
-      return gap !== undefined &&
-        others.length === 0 &&
+      if (gap === undefined) {
+        return stored !== undefined && admitted.length === 1 ? [candidate] : [];
+      }
+      return others.length === 0 &&
         global - piece.start === source.spanStart + gap
         ? [candidate]
         : [];

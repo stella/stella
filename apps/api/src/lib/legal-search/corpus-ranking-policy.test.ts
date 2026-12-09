@@ -20,7 +20,7 @@ import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
 import { collapseByLanguageGroup } from "@/api/lib/legal-search/language-group-collapse";
 import {
   blendStableCitationAuthority,
-  courtTierSignal,
+  courtStandingSignal,
   stableBlendUpperBound,
 } from "@/api/lib/legal-search/rerank";
 import {
@@ -358,7 +358,7 @@ test("BM25 ranking replays a bounded deduplicated universe with scale-invariant 
         const ranked = blendStableCitationAuthority({
           candidates,
           authorityById: new Map([["doc-6513", 100]]),
-          signals: [courtTierSignal(new Map([["doc-6513", 4]]))],
+          signals: [courtStandingSignal(new Map([["doc-6513", 1]]))],
         });
         const { representatives, groupTokenById } = collapseByLanguageGroup(
           ranked,

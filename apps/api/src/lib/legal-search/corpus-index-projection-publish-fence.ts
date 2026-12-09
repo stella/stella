@@ -3,11 +3,15 @@ import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionIntents } from "@/api/db/schema";
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
-import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
+import {
+  corpusIndexMaturationPeriodMs,
+  corpusIndexReplacementGapBoundMs,
+} from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { corpusProjectionDeleteCoalescing } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
@@ -315,12 +319,14 @@ export const CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS =
  * grace runs from the clock as the statement scheduling the cleanup executes,
  * not from the instant the proof read at its start: only the state repoint
  * and the commit follow that statement, so the replacement becomes visible
- * with the whole grace still ahead of it.
+ * with the whole grace still ahead of it. A caller that runs on a given
+ * transition instant passes it as `graceFrom`.
  */
 export const corpusProjectionReplacedCopyCleanupNotBefore = (
   fenceCleanupNotBefore: SQL,
+  graceFrom: Date | SQL = sql`clock_timestamp()`,
 ): SQL =>
-  sql`GREATEST(${fenceCleanupNotBefore}, clock_timestamp() + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
+  sql`GREATEST(${fenceCleanupNotBefore}, ${graceFrom}::timestamptz + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
 
 /**
  * Where a state that stopped naming `retiredRevision` goes in the append
@@ -332,8 +338,8 @@ export const corpusProjectionReplacedCopyCleanupNotBefore = (
  *   the state is runnable at once and the entity is served again as soon as
  *   its new revision applies.
  * - `query_only` retrieval: the revision's cleanup fence plus the
- *   generation's split maturation period, the time a delete commonly takes to
- *   settle. The walk takes no entity with an outstanding revision, so before
+ *   generation's delete coalescing window and split maturation period, the
+ *   time a delete commonly takes to go out and settle. The walk takes no entity with an outstanding revision, so before
  *   this instant it could only read such a state and refuse it. Settling the
  *   revision moves the state to the present at once
  *   (`wakeStatesAwaitingSettlementTx`), so this bounds the wait only when no
@@ -353,15 +359,39 @@ export const corpusProjectionRetiredRevisionRunnableAt = (
     SELECT retired.cleanup_not_before
     FROM ${corpusIndexProjectionIntents} retired
     WHERE retired.id = ${retiredRevision}
-  ) + ${corpusIndexMaturationPeriodMs(
-    manifest.engine.indexConfig.indexing_settings.merge_policy
-      .maturation_period,
-  )}::double precision * interval '1 millisecond')`;
+  ) + ${
+    corpusProjectionDeleteCoalescing(manifest).windowMs +
+    corpusIndexMaturationPeriodMs(
+      manifest.engine.indexConfig.indexing_settings.merge_policy
+        .maturation_period,
+    )
+  }::double precision * interval '1 millisecond')`;
     default:
       retrieval satisfies never;
       return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
   }
 };
+
+/**
+ * A generation's replacement gap bound (`corpusIndexReplacementGapBoundMs`)
+ * for a projection loop turning every `loopTurnMs`.
+ */
+export const corpusProjectionReplacementGapBoundMs = (
+  manifest: CorpusIndexManifest,
+  loopTurnMs: number,
+): number =>
+  corpusIndexReplacementGapBoundMs({
+    // The retirement holds the copy's delete for this grace
+    // (`retireReplacedQueryOnlyCopiesTx`).
+    readGraceMs: CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS,
+    deleteCoalesceWindowMs: corpusProjectionDeleteCoalescing(manifest).windowMs,
+    maturationMs: corpusIndexMaturationPeriodMs(
+      manifest.engine.indexConfig.indexing_settings.merge_policy
+        .maturation_period,
+    ),
+    publishDelayMs: corpusIndexAppendPublishDelayMs(manifest),
+    loopTurnMs,
+  });
 
 /**
  * The same fence for the statement that records an acceptance, which cannot

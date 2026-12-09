@@ -83,6 +83,7 @@ const context: McpRequestResources = {
 };
 
 const handler = createMcpHttpRequestHandler({
+  admitStreamMember: async () => await Promise.resolve(true),
   authenticateMcpRequest: async () =>
     await Promise.resolve(
       Result.ok({ organizationId, scopes: [...scopes], userId }),

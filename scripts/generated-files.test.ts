@@ -150,7 +150,7 @@ test("generation owners have unique identifiers", () => {
   expect(new Set(ids).size).toBe(ids.length);
 });
 
-test("glossary and catalogue generation inputs cover their runtime import closures", () => {
+test("glossary, catalogue and migration lock generation inputs cover their runtime import closures", () => {
   const repoRoot = nodePath.resolve(import.meta.dir, "..");
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   for (const { id, entry } of [
@@ -159,8 +159,13 @@ test("glossary and catalogue generation inputs cover their runtime import closur
       id: "catalogue",
       entry: "packages/catalogue/scripts/generate-manifest.ts",
     },
+    {
+      id: "migration-lock-baseline",
+      entry: "scripts/check-migration-locks.ts",
+    },
   ]) {
-    const inputs = generator(id).inputs;
+    const { inputs: writeInputs, checkInputs = [] } = generator(id);
+    const inputs = [...writeInputs, ...checkInputs];
     const pending = [entry];
     const visited = new Set<string>();
     while (pending.length > 0) {

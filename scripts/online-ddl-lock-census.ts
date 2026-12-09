@@ -15,12 +15,12 @@ import {
   type VariableDeclarator,
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
-import { parseMigrationStatements } from "./check-migration-safety";
 import {
   censusSql,
   DDL_FORMS,
   isWriterBlockingLock,
 } from "./migration-lock-census";
+import { parseMigrationStatements } from "./migration-statements";
 
 const OWNER_PATH = "apps/api/src/db/online-ddl.ts";
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");

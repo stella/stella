@@ -1157,6 +1157,7 @@ const storedPayloadOwner = ({
     eq(caseLawDecisions.id, decision.id),
     eq(caseLawDecisions.sourceId, fence.sourceId),
     isNull(caseLawDecisions.redactedAt),
+    isNull(caseLawDecisions.textWithdrawnAt),
     not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),
     // The text column stops being the whole answer once a canonical store
     // nulls it: without this, a store whose parse outlived its claim would
@@ -1459,6 +1460,7 @@ export const recordDocumentFetchRequest = async ({
           })} = ${textRevisionFingerprint}`,
           sql`${caseLawDecisions.documentUrl} IS NOT DISTINCT FROM ${documentUrl}`,
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           isNull(caseLawDecisions.documentFetchRequestedAt),
         ),
       }),
@@ -1560,6 +1562,7 @@ const claimDocumentFetchOwned = async ({
             eq(caseLawDecisions.id, decisionId),
             eq(caseLawDecisions.sourceId, fence.sourceId),
             isNull(caseLawDecisions.redactedAt),
+            isNull(caseLawDecisions.textWithdrawnAt),
             isNull(caseLawDecisions.fulltext),
             or(
               isNull(caseLawDecisions.documentFetchAttemptedAt),
@@ -1647,6 +1650,7 @@ const markDocumentUnavailableOwned = async ({
           eq(caseLawDecisions.id, decision.id),
           eq(caseLawDecisions.sourceId, fence.sourceId),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           isNull(caseLawDecisions.fulltext),
           storesNoCorpusDocument,
           holdsClaimedSource(decision.sourceHash),
@@ -1685,6 +1689,7 @@ const parkDocumentFetchOwned = async ({
       eq(caseLawDecisions.id, decision.id),
       eq(caseLawDecisions.sourceId, fence.sourceId),
       isNull(caseLawDecisions.redactedAt),
+      isNull(caseLawDecisions.textWithdrawnAt),
       isNull(caseLawDecisions.fulltext),
       holdsClaimedSource(decision.sourceHash),
     );
@@ -2135,6 +2140,7 @@ const processClaimedDocument = async ({
           eq(caseLawDecisions.id, decision.id),
           eq(caseLawDecisions.sourceId, fence.sourceId),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           holdsClaimedSource(decision.sourceHash),
           sql`${caseLawDecisions.sourceRawS3Key} IS NOT DISTINCT FROM ${decision.sourceRawS3Key}`,
         ),

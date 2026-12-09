@@ -113,6 +113,9 @@ export const extractMcpSession = (
         ...(typeof payload[OAUTH_GRANT_ID_CLAIM] === "string"
           ? { grantId: payload[OAUTH_GRANT_ID_CLAIM] }
           : {}),
+        ...(typeof payload["sid"] === "string" && payload["sid"].length > 0
+          ? { grantSessionId: payload["sid"] }
+          : {}),
         issuedAt: payload.iat,
       };
     } else {

@@ -112,6 +112,10 @@ export const createCaseLawCitationHostReopenDrainTask =
     const outcome = await Result.tryPromise({
       try: async () => {
         try {
+          // Pages start only once a host is claimed; the checkpoint exists
+          // from the first run, so the heartbeat reports an empty queue as
+          // runnable rather than as a missing checkpoint.
+          await runtime.seed();
           for (let step = 0; step < maxStepsPerRun; step += 1) {
             if (clock() + BATCH_START_RESERVE_MS >= deadline) {
               scheduleContinuation(dueAt.claimedAtDate());

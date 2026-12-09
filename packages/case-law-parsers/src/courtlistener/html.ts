@@ -37,6 +37,7 @@ import {
   createUnitBuilder,
   type DraftRole,
   graphicsIn,
+  type NoteCall,
   type PageAnchor,
   sourceTextOf,
   walkBody,
@@ -288,6 +289,10 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
     }
   });
   let removed = 0;
+  // Read before any note's backlinks, which may hold them, are removed.
+  const targetIds = new WeakMap<Element, readonly string[]>(
+    notes.map((note) => [note, noteTargetIds(note)]),
+  );
   for (const note of notes) {
     const ids = [
       attribute(note, "id"),
@@ -319,7 +324,28 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
       $(anchor).remove();
     }
   }
-  return { labels, removed };
+  return { labels, removed, targetIds };
+};
+
+/**
+ * The ids a call can link a note by: its own, or a raised mark's inside it.
+ * A note nested inside it answers for its own ids.
+ */
+const noteTargetIds = (note: Element): readonly string[] => {
+  const ids: string[] = [];
+  const visit = (element: Element) => {
+    const id = attribute(element, "id");
+    if (id !== undefined && (element === note || nameOf(element) === "sup")) {
+      ids.push(id);
+    }
+    for (const child of element.children) {
+      if (isTag(child) && !isNote(child)) {
+        visit(child);
+      }
+    }
+  };
+  visit(note);
+  return ids;
 };
 
 /**
@@ -418,7 +444,7 @@ const captionElements = (root: ParentNode): WeakSet<Element> => {
 };
 
 const vocabularyFor = (
-  labels: WeakMap<Element, string>,
+  { labels, targetIds }: ReturnType<typeof prepareNotes>,
   captions: WeakSet<Element>,
 ): BodyVocabulary => ({
   paragraphs: PARAGRAPHS,
@@ -443,7 +469,27 @@ const vocabularyFor = (
   // Removed from the tree before the walk.
   backlink: () => false,
   pageAnchor,
+  noteCall,
+  noteIds: (note) => targetIds.get(note) ?? [],
 });
+
+/**
+ * A call to a note: an in-document link or a note reference names its
+ * note's id; a bare note mark names only its printed mark.
+ */
+const noteCall = (element: Element): NoteCall | null => {
+  const name = nameOf(element);
+  if (name === "footnotemark") {
+    return { kind: "mark", mark: courtListenerNodeText(element) };
+  }
+  let target: string | undefined;
+  if (name === "footnotereference") {
+    target = attribute(element, "anchoridref");
+  } else if (name === "a" && !hasClass(element, "page-label")) {
+    target = /^#(.+)$/u.exec(attribute(element, "href") ?? "")?.[1];
+  }
+  return target === undefined ? null : { kind: "target", id: target };
+};
 
 /**
  * Whether the markup marks every note as one. Lawbox prints its notes as
@@ -646,10 +692,7 @@ const parseHtml =
       );
     const spanDefects = noteSpanDefects(text, notes);
     const preparedNotes = prepareNotes($, notes);
-    const baseVocabulary = vocabularyFor(
-      preparedNotes.labels,
-      captionElements(body),
-    );
+    const baseVocabulary = vocabularyFor(preparedNotes, captionElements(body));
     const documentVocabulary =
       context === "headmatter"
         ? { ...baseVocabulary, opinion: () => null }
@@ -687,7 +730,7 @@ const parseHtml =
     if (implicitOpinion) {
       builder.enterOpinion(null);
     }
-    const { unknownConstructs } = walkBody({
+    const { noteCalls, unknownConstructs } = walkBody({
       $,
       root: body,
       vocabulary,
@@ -728,6 +771,7 @@ const parseHtml =
           paginationCharacters: source.paginationCharacters,
           backlinkCharacters,
           unknownConstructs,
+          noteCalls,
           noteSpanDefects: spanDefects,
         },
         validationParagraphs: validationParagraphs(source.paragraphs),

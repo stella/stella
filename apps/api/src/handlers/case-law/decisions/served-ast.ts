@@ -9,6 +9,8 @@ import { projectionDigest } from "@stll/legal-ast/projection-digest";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import {
   parsePersistedCorpusAst,
   readCorpusPayloadOrFallback,
@@ -32,6 +34,8 @@ type ServedAst = {
 const normalizedProjections = new WeakMap<DocumentAst, Promise<ServedAst>>();
 
 type ReadServedAstOptions = {
+  /** The row's availability columns: no copy is read unless it is shown. */
+  availability: DecisionTextAvailabilityColumns;
   astS3Key: string | null;
   contentHash: string | null;
   pgAst: unknown;
@@ -43,6 +47,7 @@ type ReadServedAstOptions = {
 
 /** Resolve the AST and record which copy actually served the response. */
 export const readServedDecisionAst = async ({
+  availability,
   astS3Key,
   contentHash,
   pgAst,
@@ -51,6 +56,9 @@ export const readServedDecisionAst = async ({
   corpusReadEnabled,
   readStore,
 }: ReadServedAstOptions): Promise<ServedAst> => {
+  if (!decisionTextShown(availability)) {
+    return { payload: null, source: null, projectionDigest: null };
+  }
   const rowAst = async () =>
     astFrom(
       "row",

@@ -15,6 +15,7 @@
     "caseLaw.foldPopulationCounts",
     "caseLaw.foldSitemapTouches",
     "caseLaw.mirrorSourceRedistribution",
+    "caseLaw.reconcileAbsorptionHolds",
     "caseLaw.reconcileClaimedErasures",
     "caseLaw.reconcileCorpusUploadIntents",
     "caseLaw.reconcileDecisionIdentifiers",

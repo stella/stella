@@ -29,6 +29,7 @@ const handlerWith = (overrides: Partial<HandlerDependencies> = {}) =>
         responseBytes: 1_048_576,
         pageSize: 100,
       }),
+    admitStreamMember: async () => await Promise.resolve(true),
     authenticateMcpRequest: async () =>
       Result.ok({
         organizationId,
@@ -110,6 +111,7 @@ describe("MCP body admission", () => {
       authorization: "Bearer rejected",
     });
     const response = await handlerWith({
+      admitStreamMember: async () => await Promise.resolve(true),
       authenticateMcpRequest: async () =>
         Result.err(
           new McpAuthenticationError({ message: "Invalid or expired token" }),
