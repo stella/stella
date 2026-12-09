@@ -31,6 +31,7 @@
 // parser-output-unchanged: [sk-us] The request receipt ID kind leaves outputs identical in the #6013 parser-output-diff run (origin/main ade1138 vs head 97a8deb).
 // parser-output-unchanged: [us-courtlistener] The request receipt ID kind leaves outputs identical in the #6013 parser-output-diff run (origin/main ade1138 vs head 97a8deb).
 // parser-output-unchanged: Adding conflict check ID kinds does not change parser IDs or parsed records.
+// parser-output-unchanged: Adding the matter deadline ID kind does not change parser IDs or parsed records.
 import * as v from "valibot";
 
 export { isUuid } from "@stll/uuid-codec";
@@ -197,6 +198,7 @@ export type SafeIdType =
   | "legalReaderAnswerMessage"
   | "matter"
   | "matterCounter"
+  | "matterDeadline"
   | "mcpConnector"
   | "mcpOAuthClient"
   | "mcpUserConnection"

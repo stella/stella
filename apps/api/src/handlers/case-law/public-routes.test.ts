@@ -71,7 +71,11 @@ describe("public case-law routes", () => {
   });
 
   test("rejects invalid list cursor IDs before handler execution", async () => {
-    const cursor = encodeURIComponent("2026-06-06T00:00:00.000Z_not-a-uuid");
+    // Unpadded base64url, as every cursor is, of a value no encoder wrote.
+    const cursor = Buffer.from("not-a-cursor").toBase64({
+      alphabet: "base64url",
+      omitPadding: true,
+    });
     const response = await server.fetch(
       new Request(
         `http://localhost/case/decisions?country=CZE&cursor=${cursor}`,
@@ -190,10 +194,16 @@ describe("public case-law routes", () => {
       "/case/decisions/facets?country=AUT",
       "/case/decisions/status?country=AUT",
       "/case/decisions/latest?country=AUT",
-      "/case/provisions/citing-decisions?jurisdiction=AUT&work=synthetic",
       "/case/provisions/citation-counts?jurisdiction=AUT&eli=SK/2012/89",
     ];
     const requests = urls.map((url) => new Request(`http://localhost${url}`));
+    requests.push(
+      new Request("http://localhost/case/provisions/citing-decisions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jurisdiction: "AUT", work: "synthetic" }),
+      }),
+    );
     requests.push(
       new Request("http://localhost/case/decisions/search", {
         method: "POST",
@@ -227,7 +237,11 @@ describe("public case-law routes", () => {
     // A cursor the route cannot decode, so the answer is reached after the
     // country has been read and admitted and before any data access: the
     // spelling passed if the cursor is what the route complains about.
-    const cursor = encodeURIComponent("2026-06-06T00:00:00.000Z_not-a-uuid");
+    // Unpadded base64url, as every cursor is, of a value no encoder wrote.
+    const cursor = Buffer.from("not-a-cursor").toBase64({
+      alphabet: "base64url",
+      omitPadding: true,
+    });
 
     for (const country of ["CZE", "CZ", "cze", "Česko", "Czech Republic"]) {
       const response = await server.fetch(
@@ -250,9 +264,11 @@ describe("public case-law routes", () => {
       new Request(
         "http://localhost/case/decisions/by-slug/a-case?country=Freedonia",
       ),
-      new Request(
-        "http://localhost/case/provisions/citing-decisions?jurisdiction=Freedonia&work=synthetic",
-      ),
+      new Request("http://localhost/case/provisions/citing-decisions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jurisdiction: "Freedonia", work: "synthetic" }),
+      }),
       new Request("http://localhost/case/decisions/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

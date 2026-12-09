@@ -6,7 +6,6 @@ import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
-import { numberFromString } from "@stll/api-contract/http-input";
 import {
   PROVISION_CITING_DECISION_SORTS,
   PROVISION_CITING_FILTER_LIMITS,
@@ -55,6 +54,16 @@ import {
 } from "./version-response";
 
 /**
+ * The longest cursor `encodeCitingDecisionsCursor` writes: a request digest,
+ * a decision date and a decision id.
+ */
+const CITING_DECISIONS_CURSOR_MAX_CHARS = encodePaginationCursor([
+  "0".repeat(64),
+  "0000-00-00",
+  "00000000-0000-0000-0000-000000000000",
+]).length;
+
+/**
  * The two keys a work is asked about by, and never both at once.
  *
  * `work` is the display citation the corpus records (`89/2012 Sb.`), which is
@@ -63,25 +72,26 @@ import {
  * display citation to offer, and deriving one from the ELI would be guessing
  * at another producer's formatting. Both are indexed keys on the citation
  * table, so either answers from the same access path.
+ *
+ * The read is a body: a work's identifier, a provision anchor and a court
+ * name together run past what a query string carries through the edge.
  */
-export const listCitingDecisionsQuerySchema = v.object({
+export const listCitingDecisionsBodySchema = v.object({
   jurisdiction: tPublicLawCountry,
   work: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
   eli: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),
   anchor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
   limit: v.optional(
-    numberFromString(
-      paginationLimitSchema(
-        Math.max(
-          LIMITS.caseLawSearchPageSizeMax,
-          PROVISION_CITING_SNAPSHOT_LIMIT,
-        ),
+    paginationLimitSchema(
+      Math.max(
+        LIMITS.caseLawSearchPageSizeMax,
+        PROVISION_CITING_SNAPSHOT_LIMIT,
       ),
     ),
   ),
   cursor: v.optional(
     v.pipe(
-      paginationCursorSchema(),
+      paginationCursorSchema({ maxChars: CITING_DECISIONS_CURSOR_MAX_CHARS }),
       v.check(
         (cursor) => decodeCitingDecisionsCursor(cursor) !== null,
         "Invalid cursor",
@@ -99,20 +109,18 @@ export const listCitingDecisionsQuerySchema = v.object({
     ),
   ),
   year: v.optional(
-    numberFromString(
-      v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(PROVISION_CITING_FILTER_LIMITS.yearMin),
-        v.maxValue(PROVISION_CITING_FILTER_LIMITS.yearMax),
-      ),
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(PROVISION_CITING_FILTER_LIMITS.yearMin),
+      v.maxValue(PROVISION_CITING_FILTER_LIMITS.yearMax),
     ),
   ),
   excerpt: v.optional(v.literal("required")),
 });
 
 type ListCitingDecisionsQuery = v.InferOutput<
-  typeof listCitingDecisionsQuerySchema
+  typeof listCitingDecisionsBodySchema
 >;
 
 /**

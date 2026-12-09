@@ -2,7 +2,7 @@ import { Suspense, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 
-import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 import { Loader } from "@stll/ui/loader";
 
 import { useActiveChatRuns } from "@/components/active-chat-runs";
@@ -25,7 +25,7 @@ import { listChats } from "@/state/chat-threads";
  */
 export const ChatsList = ({ source }: { source: AccessTokenSource }) => {
   const { settledQuery } = useHeaderSearch();
-  const searched = settledQuery.slice(0, SEARCH_QUERY_MAX_LENGTH);
+  const searched = clampSearchQueryParam(settledQuery);
   const { end } = useSession();
   const activeRuns = useActiveChatRuns();
   const loadThreads = async (search: string): Promise<ChatsLoad> => {

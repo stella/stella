@@ -23,6 +23,18 @@ export const CASE_LAW_FALLBACK_READING_LANGUAGE = "en";
 export const CASE_LAW_READING_LANGUAGES_MAX = 8;
 
 /**
+ * Reading languages as a query parameter states them: the comma-separated
+ * primary language subtags every order is made of, at most
+ * `CASE_LAW_READING_LANGUAGES_MAX` of them.
+ */
+export const CASE_LAW_READING_LANGUAGES_PARAM_MAX_CHARS =
+  CASE_LAW_READING_LANGUAGES_MAX * ",xxx".length - 1;
+export const CASE_LAW_READING_LANGUAGES_PARAM_PATTERN = new RegExp(
+  `^[a-z]{2,3}(?:,[a-z]{2,3}){0,${String(CASE_LAW_READING_LANGUAGES_MAX - 1)}}$`,
+  "u",
+);
+
+/**
  * The official languages of a jurisdiction, by ISO 3166-1 alpha-2 code, the
  * most widely used first. A country absent here contributes no language: the
  * caller's language and English still apply.

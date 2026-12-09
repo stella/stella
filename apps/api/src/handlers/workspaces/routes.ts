@@ -21,6 +21,11 @@ import getCorrespondence from "@/api/handlers/workspaces/correspondence/get";
 import listCorrespondence from "@/api/handlers/workspaces/correspondence/list";
 import updateCorrespondence from "@/api/handlers/workspaces/correspondence/update";
 import createWorkspaces from "@/api/handlers/workspaces/create";
+import confirmMatterDeadline from "@/api/handlers/workspaces/deadlines/confirmations/create";
+import createMatterDeadline from "@/api/handlers/workspaces/deadlines/create";
+import dismissMatterDeadline from "@/api/handlers/workspaces/deadlines/dismissals/create";
+import readMatterDeadlines from "@/api/handlers/workspaces/deadlines/list";
+import previewMatterDeadline from "@/api/handlers/workspaces/deadlines/preview";
 import deleteWorkspace from "@/api/handlers/workspaces/delete";
 import duplicateWorkspace from "@/api/handlers/workspaces/duplicate";
 import exportOverviewActivity from "@/api/handlers/workspaces/export-overview-activity";
@@ -56,6 +61,8 @@ import workflowTargetCount from "@/api/handlers/workspaces/workflow/targets/coun
 import { mount, routes } from "@/api/http/route";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
+import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
+import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
 
 const readOverview = createSafeHandler(
   {
@@ -155,6 +162,19 @@ export const workspacesRoute = mount(
     routes({
       "/:workspaceId/unarchive": { POST: unarchiveWorkspace },
     }),
+    routes(
+      {
+        "/": { GET: readMatterDeadlines, POST: createMatterDeadline },
+        "/preview": { POST: previewMatterDeadline },
+        "/:deadlineId/confirmations": { POST: confirmMatterDeadline },
+        "/:deadlineId/dismissals": { POST: dismissMatterDeadline },
+      },
+      {
+        prefix: "/:workspaceId/deadlines",
+        deployment: { type: "flag", flag: "FEATURE_MATTER_DEADLINES" },
+        middleware: [featureAccessGate(MATTER_DEADLINES_FEATURE_ID)],
+      },
+    ),
   ],
   { prefix: "/workspaces" },
 );

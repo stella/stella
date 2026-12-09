@@ -141,7 +141,9 @@ test("retains answer revisions when hydrating and refreshing the live runtime", 
     onFinish: () => undefined,
     reloadThread: () => undefined,
   });
-  expect(runtime.getSnapshot().messages).toEqual([originalAnswer]);
+  expect<PersistedChatMessage[]>(runtime.getSnapshot().messages).toEqual([
+    originalAnswer,
+  ]);
   const editedAnswer = {
     ...originalAnswer,
     parts: [{ type: "text", content: "The deadline is Friday." }],
@@ -149,7 +151,9 @@ test("retains answer revisions when hydrating and refreshing the live runtime", 
     edited: true,
   } as const satisfies PersistedChatMessage;
   showReadChatMessages(runtime, [editedAnswer], nextChatThreadTick());
-  expect(runtime.getSnapshot().messages).toEqual([editedAnswer]);
+  expect<PersistedChatMessage[]>(runtime.getSnapshot().messages).toEqual([
+    editedAnswer,
+  ]);
   runtime.leave();
 });
 
@@ -1636,7 +1640,9 @@ describe("chat runtime", () => {
     });
 
     expect(Result.isError(result)).toBe(true);
-    expect(runtime.getSnapshot().messages).toEqual([pendingMessage]);
+    expect<PersistedChatMessage[]>(runtime.getSnapshot().messages).toEqual([
+      pendingMessage,
+    ]);
   });
 
   test("preserves an accepted tool result when its downstream stream fails", async () => {

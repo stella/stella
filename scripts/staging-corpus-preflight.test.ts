@@ -170,7 +170,11 @@ test("successful empty answers prove every corpus backend without requiring matc
   expect(calls[0]).toContain(
     "https://api-staging.example.test/v1/case/decisions/search",
   );
-  expect(calls[1]).toContain("--get");
+  expect(calls[1]).not.toContain("--get");
+  expect(calls[1]).toContain("--header Content-Type: application/json");
+  expect(calls[1]).toContain(
+    '--data {"query":"zákoník práce","country":"CZ","limit":1}',
+  );
   expect(calls[1]).toContain(
     "https://api-staging.example.test/v1/law/statutes/search",
   );

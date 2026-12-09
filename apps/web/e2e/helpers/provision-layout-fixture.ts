@@ -323,7 +323,7 @@ export const installProvisionLayoutFixture = async (
     }
     if (path === "/v1/case/provisions/citing-decisions") {
       await answer(
-        apiJson("v1/case/provisions/citing-decisions", "get", {
+        apiJson("v1/case/provisions/citing-decisions", "post", {
           items: [],
           nextCursor: null,
           limit: 50,

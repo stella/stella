@@ -34,7 +34,7 @@ import {
 } from "./generated-artifacts";
 
 const UPSTREAM_REPO = "freelawproject/reporters-db";
-const UPSTREAM_COMMIT = "e095e6bf914ffd0a7b272f3764179cf3dbdf246c";
+const UPSTREAM_COMMIT = "775b6aabcd51e6c145a7ea208d503cef7c7c9382";
 const UPSTREAM_RAW = `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${UPSTREAM_COMMIT}`;
 
 const REPO_ROOT = path.join(import.meta.dir, "..");

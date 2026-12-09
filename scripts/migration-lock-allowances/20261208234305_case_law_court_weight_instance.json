@@ -1,0 +1,5 @@
+{
+  "add-column": "The instance column is nullable and default-free, so adding it rewrites no case_law_court_weights row; lock_timeout is 1s and statement_timeout is 5s.",
+  "add-constraint": "The instance check and the (country, court_pattern, instance) unique key are added to case_law_court_weights, a registry of a few dozen rows, so the check scan and the unique index build finish within the 5s statement_timeout; lock_timeout is 1s.",
+  "drop-index": "The replaced (country, court_pattern) unique index is dropped from the same few-dozen-row registry in this short migration, after the wider unique key is in place; lock_timeout is 1s and statement_timeout is 5s."
+}

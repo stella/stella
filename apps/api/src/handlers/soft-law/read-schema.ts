@@ -8,13 +8,18 @@ import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-ha
 import {
   paginationCursorSchema,
   paginationLimitSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import {
+  SOFT_LAW_CURSOR_MAX_CHARS,
   SOFT_LAW_DOCUMENT_CLASS,
   SOFT_LAW_SEARCH_PAGE_SIZE_MAX,
   SOFT_LAW_TEXT_STATE,
 } from "@/api/lib/legal-search/soft-law-read";
-import { LIMITS } from "@/api/lib/limits";
+import {
+  SOFT_LAW_AUTHORITY_MAX_CHARS,
+  SOFT_LAW_AUTHORITY_PATTERN,
+} from "@/api/lib/legal-search/soft-law-types";
 
 const attributionSchema = v.strictObject({
   text: v.string(),
@@ -46,13 +51,14 @@ const servedDocumentEntries = {
 const accessSchema = v.picklist(["text", "metadata"]);
 
 export const searchSoftLawQuerySchema = v.strictObject({
-  query: v.pipe(
-    v.string(),
-    v.trim(),
-    v.minLength(1),
-    v.maxLength(LIMITS.searchQueryMaxLength),
+  query: v.pipe(searchQueryParamSchema, v.trim(), v.minLength(1)),
+  authority: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(SOFT_LAW_AUTHORITY_MAX_CHARS),
+      v.regex(SOFT_LAW_AUTHORITY_PATTERN),
+    ),
   ),
-  authority: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   jurisdiction: v.optional(v.pipe(v.string(), v.minLength(2), v.maxLength(3))),
   kind: v.optional(v.picklist(GUIDANCE_KINDS)),
   dateFrom: v.optional(apiDateSchema),
@@ -60,7 +66,9 @@ export const searchSoftLawQuerySchema = v.strictObject({
   limit: v.optional(
     numberFromString(paginationLimitSchema(SOFT_LAW_SEARCH_PAGE_SIZE_MAX)),
   ),
-  cursor: v.optional(paginationCursorSchema()),
+  cursor: v.optional(
+    paginationCursorSchema({ maxChars: SOFT_LAW_CURSOR_MAX_CHARS }),
+  ),
 });
 
 export const searchSoftLawResponseSchema =

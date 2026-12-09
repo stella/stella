@@ -22,9 +22,7 @@ export const MIGRATION_FILE = /^apps\/api\/drizzle\/[^/]+\/migration\.sql$/u;
 export const MIGRATION_FOLDER_FILE = /^apps\/api\/drizzle\/[^/]+\/.+$/u;
 /**
  * Re-stamps a branch's stale migrations with every reference to them: lock
- * allowances, generated files, source and tests. Failure messages print it, and
- * scripts/migration-stamp-early-warning.sh repeats it for runs without an
- * install.
+ * allowances, generated files, source and tests. Failure messages print it.
  */
 export const MIGRATION_RESTAMP_COMMAND =
   "git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main --update-references";
@@ -260,20 +258,28 @@ export const readMigrationBaseSnapshot = ({
           .digest("hex"),
       ]),
   );
-  const baseDirectories = new TextDecoder()
-    .decode(
-      runGit({
-        arguments_: [
-          "ls-tree",
-          "--name-only",
-          baseRef,
-          "--",
-          "apps/api/drizzle/",
-        ],
-        cwd,
-      }),
-    )
-    .split("\n")
-    .filter((directory) => MIGRATION_TIMESTAMP.test(directory));
-  return { mergeBase, changes, baseInventory, baseHashes, baseDirectories };
+  const directoriesAt = (ref: string) =>
+    new TextDecoder()
+      .decode(
+        runGit({
+          arguments_: [
+            "ls-tree",
+            "--name-only",
+            ref,
+            "--",
+            "apps/api/drizzle/",
+          ],
+          cwd,
+        }),
+      )
+      .split("\n")
+      .filter((directory) => MIGRATION_TIMESTAMP.test(directory));
+  return {
+    mergeBase,
+    changes,
+    baseInventory,
+    baseHashes,
+    baseDirectories: directoriesAt(baseRef),
+    mergeBaseDirectories: directoriesAt(mergeBase),
+  };
 };

@@ -1,6 +1,13 @@
 import { DECISION_DOCUMENT_ROLE_METADATA_KEY } from "@stll/api-contract/decision-document-role";
+import { DECISION_INSTANCE_METADATA_KEY } from "@stll/api-contract/decision-instance";
 
 import { getCaseLawIngestionMetadata } from "@/api/handlers/case-law/metadata";
+
+/** Pipeline-owned projections of typed publisher enums. */
+const TYPED_PUBLISHER_ENUM_METADATA_KEYS = [
+  DECISION_DOCUMENT_ROLE_METADATA_KEY,
+  DECISION_INSTANCE_METADATA_KEY,
+] as const;
 
 type RefreshPolicyInput = {
   existingMetadata: Record<string, unknown> | null;
@@ -96,8 +103,9 @@ export const shouldSkipRefresh = ({
   // A parser can recover a publisher enum from unchanged raw. Its typed
   // projection must refresh even when the source fingerprint is identical.
   if (
-    existingMetadata?.[DECISION_DOCUMENT_ROLE_METADATA_KEY] !==
-    incomingMetadata[DECISION_DOCUMENT_ROLE_METADATA_KEY]
+    TYPED_PUBLISHER_ENUM_METADATA_KEYS.some(
+      (key) => existingMetadata?.[key] !== incomingMetadata[key],
+    )
   ) {
     return false;
   }
