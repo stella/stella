@@ -641,6 +641,30 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  // An administrator requires two-factor of every member or stops
+  // requiring it; the organization's two-factor settings read shows it.
+  saveOrganizationTwoFactorPolicy: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "PUT",
+        route: "/organization-settings/two-factor/policy",
+      },
+    ],
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  // An administrator removes the two-factor of a member who lost their
+  // authenticator; the settings read lists who has it set up.
+  resetOrganizationMemberTwoFactor: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/organization-settings/two-factor/members/:memberId/reset",
+      },
+    ],
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   registerOidcSsoProvider: {
     writes: [
       {

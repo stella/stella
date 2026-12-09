@@ -20,6 +20,7 @@ import {
 } from "@/features/two-factor/two-factor-policy-api";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 /** The settings strings a refused reset names, by the API's refusal code. */
 const REFUSAL_KEYS = {
@@ -64,7 +65,12 @@ export const ResetMemberTwoFactorDialog = ({
   const t = useTranslations();
   const queryClient = useQueryClient();
   const reset = useMutation({
-    mutationFn: async () => await resetOrgMemberTwoFactor(memberId),
+    mutationFn: resourceMutation({
+      mutation: "resetOrganizationMemberTwoFactor",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => await resetOrgMemberTwoFactor(memberId),
+    }),
     onSuccess: async () => {
       onOpenChange(false);
       stellaToast.add({

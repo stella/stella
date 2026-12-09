@@ -25,7 +25,10 @@ import {
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  resourceQueryOptions,
+} from "@/lib/workspace-realtime";
 
 import { OrganizationTwoFactorPageShell } from "./-organization.two-factor.pending";
 
@@ -55,10 +58,16 @@ export const OrganizationTwoFactorPage = () => {
     ),
   );
 
-  const save = useMutation({
-    scope: { id: "settings:organization-two-factor" },
+  const saveRequirement = resourceMutation({
+    mutation: "saveOrganizationTwoFactorPolicy",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (requirement: OrganizationTwoFactorRequirement) =>
       await saveOrgTwoFactorRequirement(requirement),
+  });
+  const save = useMutation({
+    scope: { id: "settings:organization-two-factor" },
+    mutationFn: saveRequirement,
     onSuccess: async ({ requirement }) => {
       stellaToast.add({
         title:
