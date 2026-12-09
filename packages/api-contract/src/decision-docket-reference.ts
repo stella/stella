@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
+// parser-output-unchanged: [case-law-reviews] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
 import { stripCitationPrefix } from "@stll/legal-ast/citation-prefix";
 
 import type { DecisionTypeKind } from "./case-law-decision-types";

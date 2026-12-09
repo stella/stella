@@ -1,4 +1,6 @@
 // parser-output-unchanged: the citation hint reads only the Czech, Slovak and Hungarian forms, which give the hints they gave before the move.
+// parser-output-unchanged: [case-law-citations] the English, French and German forms are read only by the citation check, never by the citation hint.
+// parser-output-unchanged: [case-law-reviews] the English, French and German forms are read only by the citation check, never by the review projection.
 import type { DecisionTypeKind } from "./case-law-decision-types";
 
 /**
