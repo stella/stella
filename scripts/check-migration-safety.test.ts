@@ -1528,6 +1528,10 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     it("flags each ledgered unread index once its entry is gone", () => {
       expect(tree.ledger.unread.length).toBeGreaterThan(0);
       for (const name of tree.ledger.unread) {
+        // A cutover's staged index is read under the final name too.
+        const readBy = tree.indexes
+          .filter((index) => (index.readerName ?? index.name) === name)
+          .map((index) => expect.stringContaining(`${index.name} on `));
         expect(
           check({
             ledger: {
@@ -1535,8 +1539,62 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
               unread: without(tree.ledger.unread, name),
             },
           }),
-        ).toEqual([expect.stringContaining(`${name} on `)]);
+        ).toEqual(readBy);
       }
+    });
+
+    it("reads a cutover's staged index under its final name", () => {
+      const staged = tree.indexes.find(
+        ({ readerName }) => readerName !== undefined,
+      );
+      if (staged?.readerName === undefined) {
+        panic("No cutover stages an index on a high-volume table");
+      }
+      const final = staged.readerName;
+      const ledger = {
+        ...tree.ledger,
+        unread: without(tree.ledger.unread, final),
+      };
+      expect(
+        check({
+          ledger,
+          scannedIndexes: new Set([...tree.scannedIndexes, final]),
+        }),
+      ).toEqual([]);
+      expect(
+        check({
+          ledger: {
+            ...tree.ledger,
+            unread: [...tree.ledger.unread, staged.name],
+          },
+        }),
+      ).toEqual([expect.stringContaining(`lists ${staged.name} as unread`)]);
+    });
+
+    it("reads no stamped column inside a string literal", () => {
+      const read = indexNamed("corpus_index_projection_states_created_seq_idx");
+      const literal = {
+        ...read,
+        definitionBody: `ON public.${read.tableName} USING btree (((payload ->> 'updated_at'::text)))`,
+      };
+      expect(
+        check({
+          indexes: [...tree.indexes, literal],
+          stampedColumns: new Map([[read.tableName, ["updated_at"]]]),
+        }).filter((problem) => problem.startsWith(`${read.name} on`)),
+      ).toEqual([]);
+      expect(
+        check({
+          indexes: [
+            ...tree.indexes,
+            {
+              ...literal,
+              definitionBody: `ON public.${read.tableName} USING btree (updated_at)`,
+            },
+          ],
+          stampedColumns: new Map([[read.tableName, ["updated_at"]]]),
+        }).filter((problem) => problem.startsWith(`${read.name} on`)),
+      ).toEqual([expect.stringContaining("reads updated_at")]);
     });
 
     it("flags each ledgered index on an every-update column once its entry is gone", () => {

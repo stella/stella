@@ -937,7 +937,11 @@ type OnlineIndexLedger = {
 };
 
 export type OnlineIndexReaderInput = {
-  indexes: readonly RequiredMigrationIndex[];
+  /**
+   * `readerName` is the name a query plan scans the index under, when that
+   * is not its own: a cutover's staged index is renamed to its final name.
+   */
+  indexes: readonly (RequiredMigrationIndex & { readerName?: string })[];
   /** Per high-volume table, the columns every update stamps (`$onUpdate`). */
   stampedColumns: ReadonlyMap<string, readonly string[]>;
   /** Indexes a query-plan contract's committed plan scans. */
@@ -955,7 +959,10 @@ const stampedColumnsIn = (
   stampedColumns: OnlineIndexReaderInput["stampedColumns"],
 ): string[] =>
   (stampedColumns.get(tableName) ?? []).filter((column) =>
-    new RegExp(`(?<![\\w$"])"?${column}"?(?![\\w$])`, "u").test(definitionBody),
+    new RegExp(`(?<![\\w$"])"?${column}"?(?![\\w$])`, "u").test(
+      // A string literal such as `metadata ->> 'updated_at'` names no column.
+      definitionBody.replaceAll(/'(?:[^']|'')*'/gu, "''"),
+    ),
   );
 
 /**
@@ -980,11 +987,8 @@ export const checkOnlineIndexReaders = ({
   const byName = new Map(indexes.map((index) => [index.name, index]));
   const problems: string[] = [];
   for (const index of indexes) {
-    if (
-      !index.isUnique &&
-      !scannedIndexes.has(index.name) &&
-      !unread.has(index.name)
-    ) {
+    const reader = index.readerName ?? index.name;
+    if (!index.isUnique && !scannedIndexes.has(reader) && !unread.has(reader)) {
       problems.push(
         `${index.name} on ${index.tableName} names no reader: add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
       );
@@ -998,9 +1002,14 @@ export const checkOnlineIndexReaders = ({
   }
   for (const name of unread) {
     const index = byName.get(name);
-    if (!index || index.isUnique || scannedIndexes.has(name)) {
+    if (
+      !index ||
+      index.isUnique ||
+      scannedIndexes.has(name) ||
+      (index.readerName ?? name) !== name
+    ) {
       problems.push(
-        `${ONLINE_INDEX_LEDGER_FILE} lists ${name} as unread, but ${index ? "a query-plan contract scans it or it is unique" : "no online index on a high-volume table has that name"}: remove the entry.`,
+        `${ONLINE_INDEX_LEDGER_FILE} lists ${name} as unread, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : "no online index on a high-volume table has that name"}: remove the entry.`,
       );
     }
   }

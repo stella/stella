@@ -30,7 +30,8 @@ export const currentOnlineIndexReaderInput = (): Omit<
   indexes: [
     ...ONLINE_MIGRATION_INDEXES,
     ...ONLINE_MIGRATION_INDEX_CUTOVERS.flatMap(({ staged, final }) => [
-      staged,
+      // The migrator renames the staged index to the final name.
+      { ...staged, readerName: final.name },
       final,
     ]),
   ].filter(({ tableName }) => highVolumeTables.has(tableName)),
