@@ -1,0 +1,138 @@
+import { panic } from "better-result";
+import { promisify } from "node:util";
+import { zstdDecompress } from "node:zlib";
+import * as v from "valibot";
+
+import { sha256Hex } from "@stll/sha256/bun";
+
+import type {
+  BulkDecisionRecord,
+  BulkPackMember,
+  BulkQuarantineRecord,
+  BulkRawMember,
+  BulkShardManifest,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import {
+  BULK_DECISION_RECORD,
+  BULK_QUARANTINE_RECORD,
+  BULK_SHARD_FILES,
+  BULK_SHARD_MANIFEST,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { zstdDecompressToStringBounded } from "@/api/lib/compression";
+import { LIMITS } from "@/api/lib/limits";
+
+const zstdDecompressBounded = promisify(zstdDecompress);
+
+/**
+ * Ceiling on one shard's decoded line file. A shard holds about 5,000
+ * decisions of about 12 KB of JSON each; the ceiling bounds what a corrupt
+ * frame could make the reader allocate, far above any honest shard.
+ */
+const SHARD_LINES_MAX_BYTES = 1024 * 1024 * 1024;
+
+/** Reads one file of a shard; the loader reads S3, the sample a directory. */
+export type BulkShardFileSource = (name: string) => Promise<Uint8Array>;
+
+const checked = (
+  name: string,
+  bytes: Uint8Array,
+  expected: { sha256: string; bytes: number },
+): Uint8Array =>
+  bytes.byteLength === expected.bytes && sha256Hex(bytes) === expected.sha256
+    ? bytes
+    : panic(`Bulk shard file ${name} does not match its manifest`);
+
+const jsonLines = async <T>(
+  bytes: Uint8Array,
+  schema: v.GenericSchema<unknown, T>,
+): Promise<T[]> => {
+  const text = await zstdDecompressToStringBounded(
+    bytes,
+    SHARD_LINES_MAX_BYTES,
+  );
+  return text
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => v.parse(schema, JSON.parse(line)));
+};
+
+/**
+ * Read a complete shard: its manifest, then every file checked against it.
+ * A shard without a manifest is not complete and is never read.
+ */
+export const readBulkShard = async (
+  source: BulkShardFileSource,
+): Promise<{
+  manifest: BulkShardManifest;
+  decisions: BulkDecisionRecord[];
+  quarantined: BulkQuarantineRecord[];
+  members: Uint8Array;
+}> => {
+  const manifest = v.parse(
+    BULK_SHARD_MANIFEST,
+    JSON.parse(
+      new TextDecoder().decode(await source(BULK_SHARD_FILES.MANIFEST)),
+    ),
+  );
+  const read = async (name: keyof BulkShardManifest["files"]) =>
+    checked(name, await source(name), manifest.files[name]);
+  const decisions = await jsonLines(
+    await read(BULK_SHARD_FILES.DECISIONS),
+    BULK_DECISION_RECORD,
+  );
+  const quarantined = await jsonLines(
+    await read(BULK_SHARD_FILES.QUARANTINE),
+    BULK_QUARANTINE_RECORD,
+  );
+  if (
+    decisions.length !== manifest.decisions ||
+    quarantined.length !== manifest.quarantined
+  ) {
+    return panic(`Bulk shard ${manifest.shardId} counts differ from its lines`);
+  }
+  return {
+    manifest,
+    decisions,
+    quarantined,
+    members: await read(BULK_SHARD_FILES.MEMBERS),
+  };
+};
+
+/** A member's range of the member file, checked against its digest. */
+const memberRange = (
+  members: Uint8Array,
+  {
+    offset,
+    length,
+    sha256,
+  }: Pick<BulkPackMember, "offset" | "length" | "sha256">,
+): Uint8Array => {
+  const bytes = members.subarray(offset, offset + length);
+  return bytes.byteLength === length && sha256Hex(bytes) === sha256
+    ? bytes
+    : panic(`Bulk member at ${offset} does not match its digest`);
+};
+
+/** A pack member's stored bytes, exactly as a pack takes them. */
+export const bulkPackMemberBytes = (
+  members: Uint8Array,
+  member: BulkPackMember,
+): Uint8Array => memberRange(members, member);
+
+/** The raw envelope's stored bytes, decoded from its travelling frame. */
+export const bulkRawMemberBytes = async (
+  members: Uint8Array,
+  member: BulkRawMember,
+): Promise<Uint8Array> => {
+  if (member.decodedBytes > LIMITS.corpusPayloadMaxDecompressedBytes) {
+    return panic(`Bulk raw member at ${member.offset} declares too many bytes`);
+  }
+  const decoded = new Uint8Array(
+    await zstdDecompressBounded(memberRange(members, member), {
+      maxOutputLength: member.decodedBytes,
+    }),
+  );
+  return decoded.byteLength === member.decodedBytes
+    ? decoded
+    : panic(`Bulk raw member at ${member.offset} decodes to another size`);
+};

@@ -21,7 +21,6 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
-import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
@@ -29,6 +28,7 @@ import {
   lockSourceIdentitiesTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
+import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import {
   announceDecisionIdentifiers,
   reconcileStableProjection,
@@ -75,68 +75,21 @@ import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { markListingOnly } from "@/api/lib/legal-search/ingestion-normalization";
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
 /** The row a decision nothing stored yet is inserted as. */
-const insertedRowValues = (
-  {
-    sourceId,
-    decisionId,
-    result,
-    persistedSourceDocumentId,
-    persistedDecisionDate,
-    storageIdentity,
-    observedAt,
-    observationOrder,
-    sourceFingerprintVersion,
-    shape: { incomingCarriesDocument, storesUnpublishedWithoutDocument },
-    plan: { docketColumns, languageGroupKey, payloadColumns, preparedMetadata },
-    rawArtifact: { sourceRawS3Key, sourceRawContentType, partPresence },
-  }: DecisionRowWrite,
-  slug: string,
-) => ({
-  id: decisionId,
-  sourceId,
-  ...docketColumns,
-  sourceDocumentId: persistedSourceDocumentId,
-  ...decisionFallbackState({
-    storage: storageIdentity,
-    persistedSourceDocumentId,
-  }).columns,
-  sheetNumber: result.sheetNumber,
+const insertedRowValues = (write: DecisionRowWrite, slug: string) => ({
+  ...newDecisionRowColumns(write),
+  id: write.decisionId,
+  sourceId: write.sourceId,
   slug,
-  ecli: result.ecli,
-  court: result.court,
-  courtId: result.courtId ?? null,
-  country: result.country,
-  language: result.language,
-  languageGroupKey,
-  decisionDate: persistedDecisionDate,
-  decisionType: result.decisionType,
-  ...payloadColumns,
-  sourceUrl: result.sourceUrl,
-  documentUrl: result.documentUrl,
-  metadata: storesUnpublishedWithoutDocument
-    ? markListingOnly(preparedMetadata)
-    : preparedMetadata,
-  parserVersion: result.parserVersion ?? 0,
-  // The derivation of the citation graph this insert writes, if it writes one.
-  citationExtractionVersion: citationExtractionVersionOf({
-    country: result.country,
-    incomingCarriesDocument,
-  }),
+  ...write.plan.payloadColumns,
   sourceRaw: null,
-  sourceRawS3Key,
-  sourceRawContentType,
-  sourceRawPartPresence: partPresence,
-  sourceHash: result.rawHash,
-  sourceHashVersion: sourceFingerprintVersion,
-  sourceObservedAt: observedAt,
-  sourceObservationOrder: observationOrder,
-  sourceObservationHash: result.rawHash,
+  sourceRawS3Key: write.rawArtifact.sourceRawS3Key,
+  sourceObservedAt: write.observedAt,
+  sourceObservationOrder: write.observationOrder,
 });
 
 type SlugAllocationAttempt =

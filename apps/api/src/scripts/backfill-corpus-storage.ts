@@ -59,10 +59,10 @@ import type {
   CorpusPackBatch,
   CorpusPackBatchOutcome,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
   EMPTY_CORPUS_CONTENT_HASHES,
-  fulltextBytesOf,
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";

@@ -30,9 +30,9 @@ import type {
   CorpusPackMemberInput,
   PackedMemberLocations,
 } from "@/api/lib/legal-search/corpus-pack-writer";
+import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusKeys,
-  corpusPayloadFrames,
   planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";

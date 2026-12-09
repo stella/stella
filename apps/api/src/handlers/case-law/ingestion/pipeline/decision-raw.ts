@@ -96,7 +96,7 @@ export const recordAbandonedRawWrite = async ({
   }
 };
 
-const storedArtifactPartPresence = (
+export const storedArtifactPartPresence = (
   result: Pick<IngestionResult, "sourceRaw" | "sourceRawBytes">,
   contentType: string,
 ): SourceRawPartPresence | null => {

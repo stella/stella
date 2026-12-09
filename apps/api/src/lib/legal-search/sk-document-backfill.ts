@@ -111,10 +111,10 @@ import type {
   CorpusPackBatchOutcome,
   CorpusTransfer,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
   corpusPayloadDisposition,
-  fulltextBytesOf,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
 import type {

@@ -86,10 +86,10 @@ import {
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
   corpusPayloadDisposition,
-  fulltextBytesOf,
   planCorpusDocumentWrite,
   readCorpusAst,
   storedCorpusWrite,
@@ -286,7 +286,7 @@ type ReportStoredDocumentQualityOptions = {
  * reports nothing: it did not store an empty decision, it left a full
  * one alone, and these errors are what an operator sweeps for.
  */
-const storedDocumentQuality = ({
+export const storedDocumentQuality = ({
   result,
   payload: { text: fulltext, ast: documentAst },
   sourceId,
