@@ -3038,12 +3038,17 @@ export const lockCaseLawCitationHostReopen = async ({
  * Cleanup takes the addresses before the decision rows it checks.
  *
  * The owners of the first three record them per transaction and refuse to
- * wait for one after a later one (`enterCaseLawCorpusLockStep`); the gate
- * asked for again while held, or a lock taken without waiting, is no wait. Reservations are written only
- * by their owner module, each after its decision rows. The one reservation
- * lock taken before them, a row insert claiming its staged reservation,
- * never waits (`SKIP LOCKED`) and names a decision with no row yet, which no
- * holder of decision rows can be waiting to change.
+ * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
+ * the gate in a mode it is already held in, or taking a lock without
+ * waiting, is no wait. A savepoint is its own transaction object here, so a
+ * lock its parent holds is not seen from it.
+ *
+ * Reservations are written only by their owner module, each after its
+ * decision rows, with one exception: a new row's insert takes its
+ * decision's reservations first (its staged claim, which never waits, then a
+ * release of any other still active), so no row commits beside an active
+ * reservation. A decision with no row yet is one no holder of decision rows
+ * can be waiting to change.
  */
 export const CASE_LAW_CORPUS_LOCK_ORDER = [
   "corpusAddress",
@@ -3054,31 +3059,47 @@ export const CASE_LAW_CORPUS_LOCK_ORDER = [
 
 type CaseLawCorpusLockStep = (typeof CASE_LAW_CORPUS_LOCK_ORDER)[number];
 
-const caseLawCorpusLockSteps = new WeakMap<
-  object,
-  Set<CaseLawCorpusLockStep>
->();
+type CaseLawCorpusLockState = {
+  steps: Set<CaseLawCorpusLockStep>;
+  /** The strongest mode the gate is held in, if it is. */
+  graphMode: "shared" | "exclusive" | null;
+};
+
+const caseLawCorpusLockStates = new WeakMap<object, CaseLawCorpusLockState>();
 
 const enterCaseLawCorpusLockStep = (
   tx: object,
-  step: CaseLawCorpusLockStep,
+  request:
+    | { step: Exclude<CaseLawCorpusLockStep, "citationGraph"> }
+    | { step: "citationGraph"; mode: "shared" | "exclusive" },
   wait: "block" | "nowait",
 ): void => {
-  const held = caseLawCorpusLockSteps.get(tx) ?? new Set();
-  caseLawCorpusLockSteps.set(tx, held);
-  // The gate is one lock, so asking for it again while holding it is no
-  // wait; the other steps lock sets of keys or rows, so another call may.
-  const reentry = step === "citationGraph" && held.has(step);
+  const state = caseLawCorpusLockStates.get(tx) ?? {
+    steps: new Set(),
+    graphMode: null,
+  };
+  caseLawCorpusLockStates.set(tx, state);
+  const { step } = request;
+  // The gate is one lock: asking again in a mode it is held in is no wait,
+  // but upgrading shared to exclusive waits for every other holder. The
+  // other steps lock sets of keys or rows, so another call may wait.
+  const reentry =
+    request.step === "citationGraph" &&
+    (state.graphMode === "exclusive" ||
+      (state.graphMode === "shared" && request.mode === "shared"));
   if (wait === "block" && !reentry) {
     const rank = CASE_LAW_CORPUS_LOCK_ORDER.indexOf(step);
     const later = CASE_LAW_CORPUS_LOCK_ORDER.find(
-      (heldStep, heldRank) => heldRank > rank && held.has(heldStep),
+      (heldStep, heldRank) => heldRank > rank && state.steps.has(heldStep),
     );
     if (later !== undefined) {
       panic(`Take the ${step} lock before the ${later} lock`);
     }
   }
-  held.add(step);
+  state.steps.add(step);
+  if (request.step === "citationGraph" && state.graphMode !== "exclusive") {
+    state.graphMode = request.mode;
+  }
 };
 
 /** Lock decision rows in stable order before reading mutation preconditions. */
@@ -3092,7 +3113,7 @@ export const lockCaseLawDecisionRows = async ({
   if (decisionIds.length === 0) {
     return;
   }
-  enterCaseLawCorpusLockStep(tx, "decisionRows", "block");
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   await tx.execute(sql`
     SELECT id FROM case_law_decisions
     WHERE id IN (${sql.join(
@@ -3548,7 +3569,7 @@ export const lockUnredactedCitingDecisions = async ({
     return new Set();
   }
   if (lock) {
-    enterCaseLawCorpusLockStep(tx, "decisionRows", "block");
+    enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   }
   const rows = executedRows(
     await tx.execute(sql`
@@ -3571,7 +3592,7 @@ export const withDecisionCitationStatsLocks = async ({
   tx,
   decisionIds,
 }: DecisionCitationStatsLocksOptions) => {
-  enterCaseLawCorpusLockStep(tx, "decisionRows", "block");
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   await tx.execute(sql`
     SELECT id FROM case_law_decisions
     WHERE id IN (${sql.join(
@@ -4868,7 +4889,7 @@ export const lockCitationGraphGate = async ({
   tx: ExecuteTransaction;
   mode: "shared" | "exclusive";
 }): Promise<void> => {
-  enterCaseLawCorpusLockStep(tx, "citationGraph", "block");
+  enterCaseLawCorpusLockStep(tx, { step: "citationGraph", mode }, "block");
   await tx.execute(
     mode === "shared"
       ? sql`SELECT pg_advisory_xact_lock_shared(${CITATION_GRAPH_GATE})`
@@ -4887,7 +4908,11 @@ export const tryLockCitationGraphGate = async (
   ).at(0);
   const locked = isRecord(row) && row["locked"] === true;
   if (locked) {
-    enterCaseLawCorpusLockStep(tx, "citationGraph", "nowait");
+    enterCaseLawCorpusLockStep(
+      tx,
+      { step: "citationGraph", mode: "exclusive" },
+      "nowait",
+    );
   }
   return locked;
 };
@@ -4948,7 +4973,7 @@ export const lockCaseLawKeys = async ({
     return;
   }
   if (namespace === "corpusAddress") {
-    enterCaseLawCorpusLockStep(tx, "corpusAddress", "block");
+    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "block");
   }
   // The volatile lock call runs after the sort: Postgres evaluates volatile
   // output expressions above ORDER BY.
@@ -4983,7 +5008,7 @@ export const tryLockCaseLawKey = async ({
   ).at(0);
   const locked = isRecord(row) && row["locked"] === true;
   if (locked && namespace === "corpusAddress") {
-    enterCaseLawCorpusLockStep(tx, "corpusAddress", "nowait");
+    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "nowait");
   }
   return locked;
 };

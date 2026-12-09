@@ -79,6 +79,7 @@ import {
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
+  cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadTx,
   settleClaimedCaseLawCorpusUploadTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -159,6 +160,12 @@ const unclaimStagedCorpus = (write: DecisionRowWrite): void => {
  * Insert a new decision's row: settled, when its staged payload is still
  * reserved for it, the reservation then giving way to the row's pack
  * references in the same commit; pending with its payload otherwise.
+ *
+ * Either way no reservation for the decision stays active beside the row:
+ * one another writer staged (this write found it busy and went unstaged),
+ * or this write's own when cleanup held it at the claim and then let it go,
+ * is released before the insert. A writer still transferring for it finds
+ * it lapsed at its claim and writes the row's existing path.
  */
 const insertNewDecisionRowTx = async (
   tx: CitationGraphTransaction<Transaction>,
@@ -167,6 +174,12 @@ const insertNewDecisionRowTx = async (
   projectionLock: ActiveCorpusProjectionSourceLock | null,
 ): Promise<SafeId<"caseLawDecision">> => {
   await claimStagedCorpusTx(tx, write, projectionLock);
+  if (write.stagedCorpus?.settledAtInsert !== true) {
+    await cancelCaseLawCorpusUploadIntents({
+      decisionId: write.decisionId,
+      tx,
+    });
+  }
   const insertedId = await insertDecisionRowTx(tx, write, slugLadder);
   const claim = write.stagedCorpus;
   if (claim?.settledAtInsert === true) {

@@ -20,6 +20,7 @@ import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/ci
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockActiveCaseLawCorpusUploadIntent,
+  lockCaseLawDecisionRows,
   lockCaseLawKeys,
 } from "@/api/lib/db/aggregate-lock";
 import {
@@ -1087,6 +1088,9 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
           .filter((packKey): packKey is string => packKey !== null),
       ),
     ];
+    // In id order, through the owner: two cleanups whose claims share
+    // decisions take them in one order.
+    await lockCaseLawDecisionRows({ tx, decisionIds });
     const decisions = await tx
       .select({
         id: caseLawDecisions.id,
@@ -1095,8 +1099,7 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
         astKey: caseLawDecisions.astS3Key,
       })
       .from(caseLawDecisions)
-      .where(inArray(caseLawDecisions.id, decisionIds))
-      .for("update");
+      .where(inArray(caseLawDecisions.id, decisionIds));
     const activeIntents = await tx
       .select({
         textKey: caseLawCorpusUploadIntents.textS3Key,

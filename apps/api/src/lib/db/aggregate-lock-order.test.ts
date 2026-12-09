@@ -108,6 +108,19 @@ describe("case-law corpus lock order", () => {
     expect(statements).toHaveLength(2);
   });
 
+  test("upgrading a shared gate to exclusive after decision rows refuses before its statement", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCitationGraphGate({ tx, mode: "shared" });
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    await lockCitationGraphGate({ tx, mode: "shared" });
+    expect(
+      await rejectionOf(lockCitationGraphGate({ tx, mode: "exclusive" })),
+    ).toMatchObject({
+      message: "Take the citationGraph lock before the decisionRows lock",
+    });
+    expect(statements).toHaveLength(3);
+  });
+
   test("other key schemes are outside the order", async () => {
     const { tx, statements } = corpusLockRecorder();
     await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });

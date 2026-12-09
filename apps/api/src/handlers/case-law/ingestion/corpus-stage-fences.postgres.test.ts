@@ -189,6 +189,29 @@ if (!databaseUrl || !enabled) {
       ).flatMap(({ packKey }) => (packKey === null ? [] : [packKey])),
     );
 
+  /** Active reservations whose decision has a committed row: always none. */
+  const activeBesideRows = async (run: Run): Promise<number> =>
+    await run.observe(
+      async (tx) =>
+        (
+          await tx
+            .select({ id: caseLawCorpusUploadIntents.id })
+            .from(caseLawCorpusUploadIntents)
+            .innerJoin(
+              caseLawDecisions,
+              eq(caseLawDecisions.id, caseLawCorpusUploadIntents.decisionId),
+            )
+            .where(
+              eq(
+                caseLawCorpusUploadIntents.status,
+                CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+              ),
+            )
+            // SAFETY: one test's copy of the tables holds a few reservations.
+            .limit(1000)
+        ).length,
+    );
+
   /** The test's clock: every reservation's lease and retry time has passed. */
   const endEveryLease = async (run: Run): Promise<void> => {
     await run.observe(async (tx) => {
@@ -391,6 +414,9 @@ if (!databaseUrl || !enabled) {
                 firstOrder: 2n,
               });
               expect(await rowsFrom(run, later)).toBe(COHORT);
+              // B found A's reservations busy and wrote unstaged; its rows
+              // did not commit beside them.
+              expect(await activeBesideRows(run)).toBe(0);
               await cleanUp(run);
 
               // A's upload lands now, and A finishes against B's rows.
