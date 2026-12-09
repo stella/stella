@@ -917,8 +917,12 @@ describe("online migrations", () => {
         repairNames.has(name),
       ),
     ).toEqual([]);
+    // Its validations scan the provision citation table, which only the
+    // scheduler job may do.
     expect(
-      [...repairNames].filter((name) => name.includes("provision")),
+      ONLINE_CONSTRAINT_VALIDATIONS.filter(
+        ({ tableName }) => tableName === "case_law_provision_citations",
+      ),
     ).toEqual([]);
   });
 
@@ -1074,6 +1078,12 @@ describe("online migrations", () => {
         `ALTER TABLE public."${tableName}" VALIDATE CONSTRAINT "${constraintName}"`,
     );
     expect(new Set(declared).size).toBe(declared.length);
+    // A repair's name keys its lifecycle and its pending unit, so two repairs
+    // with one name would read as one.
+    const names = ONLINE_MIGRATION_REPAIRS.map(({ name }) => name);
+    expect(
+      names.filter((name, index) => names.indexOf(name) !== index),
+    ).toEqual([]);
     const harness = createHarness({
       emptyRepairTables: true,
       unvalidatedConstraints: ONLINE_CONSTRAINT_VALIDATIONS.map(
