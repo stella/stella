@@ -495,6 +495,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/nightly-test.yml/case-law-fixture-freshness": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/nightly-test.yml/full-test": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."

@@ -18,9 +18,17 @@ const seededCorpusName = (databaseUrl: string) =>
 let seeded:
   { databaseUrl: string; seed: Promise<CorpusReadBudgetSeed> } | undefined;
 
+/**
+ * The shared seed's hang guard. It is no test's budget: the seed writes about
+ * a million rows (74 to 136 seconds on a loaded runner), and a seed that has
+ * not finished in this time has stopped, which the fixture reports with its
+ * activity and lock diagnostics.
+ */
+export const CORPUS_SEED_HANG_GUARD_MS = 400_000;
+
 type SeededCorpusOptions<T> = {
   databaseUrl: string;
-  /** The test's whole budget: the seed when this test is first, the clone and its work. */
+  /** The test's own budget, for the clone and its work; the seed is not part of it. */
   timeoutMs: number;
   run: (fixture: {
     db: GatedTestDb;
@@ -31,29 +39,37 @@ type SeededCorpusOptions<T> = {
 };
 
 /**
- * A fresh clone of the seeded corpus. The corpus is seeded once per run into a
- * kept database, and each test measures its own copy of it, so a test pays
- * for its own measurements (and, if it is the first, for the seed) rather
- * than for every phase another test's measurements add.
+ * Seeds the corpus once per run into a kept database, under its own hang
+ * guard. A suite calls this from `beforeAll`, so no test's deadline or timeout
+ * pays for the seed, whichever test runs first.
+ */
+export const seedCorpus = async (databaseUrl: string) => {
+  seeded ??= {
+    databaseUrl,
+    seed: withQueryPerfFixture({
+      databaseUrl,
+      profileId: "corpus",
+      timeoutMs: CORPUS_SEED_HANG_GUARD_MS,
+      retainAs: seededCorpusName(databaseUrl),
+      run: async (db, phases) =>
+        await phases.run("seed", async () => await seedCorpusReadBudgets(db)),
+    }),
+  };
+  return await seeded.seed;
+};
+
+/**
+ * A fresh clone of the seeded corpus. Each test measures its own copy of it,
+ * so a test pays for its own measurements rather than for every phase another
+ * test's measurements add. Its deadline starts once the seed is there.
  */
 export const withSeededCorpus = async <T>({
   databaseUrl,
   timeoutMs,
   run,
 }: SeededCorpusOptions<T>) => {
+  const seed = await seedCorpus(databaseUrl);
   const deadline = createQueryPerfDeadline({ profileId: "corpus", timeoutMs });
-  seeded ??= {
-    databaseUrl,
-    seed: withQueryPerfFixture({
-      databaseUrl,
-      profileId: "corpus",
-      deadline,
-      retainAs: seededCorpusName(databaseUrl),
-      run: async (db, phases) =>
-        await phases.run("seed", async () => await seedCorpusReadBudgets(db)),
-    }),
-  };
-  const seed = await seeded.seed;
   return await withQueryPerfFixture({
     databaseUrl,
     profileId: "corpus",

@@ -112,7 +112,8 @@ describe("case-law corpus upload intents", () => {
     const exclusiveLock = source.indexOf('.for("update")');
     const preflight = source.indexOf("await preflight(tx)");
     const apply = source.indexOf("await apply({");
-    const packRefs = source.indexOf("await recordCorpusPackRefsTx(");
+    // The repoint's own record, not a staged insert's settle elsewhere.
+    const packRefs = source.indexOf("await recordCorpusPackRefsTx(", apply);
     const intentRemoved = source.indexOf(
       ".delete(caseLawCorpusUploadIntents)",
       packRefs,

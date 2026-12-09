@@ -9,6 +9,7 @@ import {
   FILE_COMPARISON_TRANSPORT,
   MCP_APP_RESOURCE_MIME_TYPE,
 } from "@stll/api-contract";
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import {
   PUBLIC_SITE_ORIGIN,
   publicSiteUrl,
@@ -548,11 +549,52 @@ export const listMcpResources = async (
     }));
 };
 
+/**
+ * The caller's capability catalog in one read, for a session whose surface
+ * describes capabilities. Unlisted: it is client configuration, not a
+ * document for a model to browse. `null` for a session without one, which
+ * then reads it as any unknown resource.
+ */
+const readCapabilityCatalogResource = async (
+  mode: McpMode,
+  context: ResourceContext | undefined,
+): Promise<ReadResourceResult | null> => {
+  if (context === undefined) {
+    return null;
+  }
+  if (
+    context.grantedScopes === undefined ||
+    !listedToolNames(mode, context).has("describe_capability")
+  ) {
+    return null;
+  }
+  const { readCallerCapabilityCatalog } =
+    await import("@/api/mcp/capability-tools");
+  const catalog = await readCallerCapabilityCatalog(context);
+  return {
+    contents: [
+      {
+        uri: MCP_CAPABILITY_CATALOG.resourceUri,
+        mimeType: "application/json",
+        text: catalog.text,
+        _meta: { digest: catalog.digest },
+      },
+    ],
+  };
+};
+
 export const readMcpResource = async (
   uri: string,
   mode: McpMode,
   context?: ResourceContext,
 ): Promise<ReadResourceResult> => {
+  const catalog =
+    uri === MCP_CAPABILITY_CATALOG.resourceUri
+      ? await readCapabilityCatalogResource(mode, context)
+      : null;
+  if (catalog !== null) {
+    return catalog;
+  }
   const resource = (await resourcesFor(context)).find(
     (entry) => entry.uri === uri,
   );

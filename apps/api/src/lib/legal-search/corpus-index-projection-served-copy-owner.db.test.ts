@@ -281,17 +281,6 @@ describe("a repair that would take a served copy away is held", () => {
     canonicalEpoch: bigint;
   }[] = [
     {
-      // The canonical row moved on without its states, so the repair would
-      // write an epoch more than one past the state's.
-      name: "an epoch jump",
-      protect: async (entityId) =>
-        await run(sql`
-          UPDATE case_law_decisions SET projection_epoch = 5
-          WHERE id = ${entityId}
-        `),
-      canonicalEpoch: 5n,
-    },
-    {
       name: "unblocked work",
       protect: async (entityId) =>
         await run(sql`
@@ -306,7 +295,7 @@ describe("a repair that would take a served copy away is held", () => {
   ];
 
   /** What the legacy pass would do with every copy of the generation. */
-  const legacyPass = async () => {
+  const legacyPass = async (mode: "retire" | "count" = "retire") => {
     await db.execute(sql`SELECT pg_sleep(0.002)`);
     const now =
       (
@@ -323,7 +312,7 @@ describe("a repair that would take a served copy away is held", () => {
             cutoverAt: Temporal.Instant.from(now),
             after: null,
             limit: 16,
-            mode: "retire",
+            mode,
           }),
       )
     ).unwrap();
@@ -396,6 +385,36 @@ describe("a repair that would take a served copy away is held", () => {
       }
     });
   }
+
+  test("a state trailing its canonical epoch is no protection: the legacy pass retires its copy with a recorded erasure", async () => {
+    const { entityId, revision } = await trailingCopy(recordWithdrawal);
+    // The canonical row moved on without this state, as a write that changed
+    // only other generations leaves it.
+    await run(sql`
+      UPDATE case_law_decisions SET projection_epoch = 5
+      WHERE id = ${entityId}
+    `);
+
+    const pass = await legacyPass();
+    expect(pass.outcomes.retired).toBe(1);
+    expect(await intentOf(revision)).toMatchObject({
+      status: "cleanup_pending",
+    });
+    expect(await stateOf(entityId)).toMatchObject({ appliedRevision: null });
+  });
+
+  test("a repair over an epoch jump is not held: it changes nothing the legacy pass decides", async () => {
+    const { entityId } = await trailingCopy(recordWithdrawal);
+    await run(sql`
+      UPDATE case_law_decisions SET projection_epoch = 5
+      WHERE id = ${entityId}
+    `);
+    expect((await legacyPass("count")).outcomes.retired).toBe(1);
+
+    const outcome = await continuousReconciles(entityId);
+    expect(outcome.isOk() && outcome.value).toMatchObject({ changed: true });
+    expect((await legacyPass("count")).outcomes.retired).toBe(1);
+  });
 
   test("a repair that takes no copy away is written", async () => {
     const { entityId, revision } = await servedEntity();

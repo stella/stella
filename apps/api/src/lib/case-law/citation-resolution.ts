@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] graph admission waits in the lock queue; extracted citations are unchanged.
 /**
  * Citation resolution: link a citation to the decision it cites.
  *
@@ -22,9 +23,12 @@
  *   (`DECISION_DOCUMENT_NUMBER_TYPES`, never a case or file number) is the
  *   one exception: it numbers one issued document, so a citation naming it
  *   whole names that document whatever the dates say, as a legal-force stamp
- *   added to a decision later names its appeal decision. When no holder
- *   passes the time rule and exactly one later decision holds the cited
- *   document number, the link goes there under its own rule
+ *   added to a decision later names its appeal decision. Only where the
+ *   issuer numbers every document in one register: a source declares that
+ *   (`referenceNumberScope`), and one that numbers orders and decisions in
+ *   separate series of one shape keeps the time rule. When no holder
+ *   passes the time rule and exactly one later decision of such a source
+ *   holds the cited document number, the link goes there under its own rule
  *   (`order-exempt-document-number`); several later holders leave the row
  *   ambiguous.
  * - **Uniqueness.** A key matching more than one decision is ambiguous, and
@@ -105,6 +109,7 @@ import {
   DECISION_STATED_SHEET_MAX_DIGITS,
 } from "@stll/api-contract/decision-query-intent";
 import type { DecisionSheetSource } from "@stll/api-contract/decision-query-intent";
+import { ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import {
   DECISION_DOCUMENT_NUMBER_TYPES,
@@ -119,6 +124,7 @@ import {
   caseLawCitations,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawSources,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -135,8 +141,9 @@ import {
 } from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   type CitationGraphTransaction,
-  runCitationGraphTransaction,
-  tryCitationGraphTransaction,
+  type ExclusiveCitationGraphTransaction,
+  queueCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   citationIdentifierMatchKeyPendingSql,
@@ -171,7 +178,7 @@ import {
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import {
   identifierTypeReadSql,
-  retypeLinkedTypes,
+  retypeLinkedTypesHeldIn,
   retypeLinkedTypesSql,
 } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -586,12 +593,31 @@ const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
 )}]::varchar[]`;
 
 /**
+ * The sources whose reference numbers name one document whatever its kind,
+ * as each adapter declares (`referenceNumberScope`). A number numbered per
+ * kind ("an order No. 13" beside "a decision No. 13") keeps the time rule.
+ */
+const ACROSS_KINDS_SOURCE_IDS_SQL = sql`(
+  SELECT reference_source.id
+    FROM ${caseLawSources} reference_source
+   WHERE reference_source.adapter_key = ANY (ARRAY[${sql.join(
+     ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS.map((key) => sql`${key}`),
+     sql`, `,
+   )}]::varchar[])
+)`;
+
+/** Whether `holder` comes from a source whose numbers name one document across kinds. */
+const holderNumbersAcrossKindsSql = (holder: SQL): SQL =>
+  sql`${holder}.source_id IN ${ACROSS_KINDS_SOURCE_IDS_SQL}`;
+
+/**
  * Which holders a read takes by date. `not-after-citing` is the time rule:
  * holders not dated after the citing decision, undated ones included.
  * `document-number-after-citing` is what the time rule leaves out of a
  * document-number citation: its holders dated after the citing decision,
- * read only for `order-exempt-document-number`. Nothing else is ever read
- * past the time rule, and the legacy case-number bridge never is.
+ * read only for `order-exempt-document-number`, and only from a source whose
+ * numbers name one document across kinds. Nothing else is ever read past the
+ * time rule, and the legacy case-number bridge never is.
  */
 type HolderOrder = "not-after-citing" | "document-number-after-citing";
 
@@ -628,6 +654,7 @@ const holderOrderSql = ({
       return sql`(
              ${identifierType} = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
          AND ${citingDate} < ${holder}.decision_date
+         AND ${holderNumbersAcrossKindsSql(holder)}
            )`;
     default: {
       order satisfies never;
@@ -1142,7 +1169,7 @@ const countsOf = (row: Record<string, unknown>): CitationResolutionCounts => ({
  * candidate lookups is `limit`, whatever the corpus holds.
  */
 const resolveCitationBatchIn = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   { limit, after }: ResolveCitationBatchOptions,
 ): Promise<CitationResolutionBatch> => {
   // audit: skip — derived citation graph, not a user action
@@ -1178,20 +1205,21 @@ const resolveCitationBatchIn = async (
  * skipping it.
  *
  * Graph mutations require a transaction admitted by the graph owner. The
- * daemon uses `tryResolveCitationBatch`, which declines instead of waiting
- * because a held walk is a reason to come back later.
+ * daemon uses `tryResolveCitationBatch`, which waits a bounded time in the
+ * lock queue and then declines: a graph held that long is a reason to come
+ * back later.
  */
 export const resolveCitationBatch = async (
   scopedDb: ScopedDb,
   options: ResolveCitationBatchOptions,
 ): Promise<CitationResolutionBatch> =>
-  await runCitationGraphTransaction(
+  await runExclusiveCitationGraphTransaction(
     scopedDb,
     async (tx) => await resolveCitationBatchIn(tx, options),
   );
 
 /**
- * Settle one batch, or report that another writer is already walking.
+ * Settle one batch, or report that the graph stayed held past the walk's wait.
  *
  * The lock, the cursor read, the batch and the cursor write are one
  * transaction, and that is the whole point. Overlapping processes are the
@@ -1212,7 +1240,7 @@ export const tryResolveCitationBatch = async (
   { limit }: { limit: number },
 ): Promise<CitationResolutionBatch | null> => {
   const arrivals = await drainArrivalsBeforeWalk(scopedDb, limit);
-  const batch = await tryCitationGraphTransaction(scopedDb, async (tx) => {
+  const batch = await queueCitationGraphTransaction(scopedDb, async (tx) => {
     const after = await readCitationResolutionCursor(tx);
     const walked = await resolveCitationBatchIn(tx, { limit, after });
     await writeCitationResolutionCursor(
@@ -1253,7 +1281,7 @@ const drainArrivalsBeforeWalk = async (
 const tryDrainArrivals = async (scopedDb: ScopedDb, limit: number) =>
   await Result.tryPromise({
     try: async () =>
-      await tryCitationGraphTransaction(
+      await queueCitationGraphTransaction(
         scopedDb,
         async (tx) =>
           await drainCitationArrivalsIn(tx, { limit, settleCeiling: limit }),
@@ -1287,7 +1315,7 @@ const drainArrivalsOneByOne = async (
   await reportWalkDrainFailure(one.error);
   const moved = await Result.tryPromise({
     try: async () =>
-      await tryCitationGraphTransaction(scopedDb, requeueOldestArrival),
+      await queueCitationGraphTransaction(scopedDb, requeueOldestArrival),
     catch: (cause) => cause,
   });
   if (Result.isError(moved)) {
@@ -1305,7 +1333,7 @@ const drainArrivalsOneByOne = async (
  * arrivals are taken does not change what they reopen.
  */
 const requeueOldestArrival = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
 ): Promise<boolean> => {
   // audit: skip — derived public case-law citation queue, not a user action
   const result: unknown = await tx.execute(sql`
@@ -1390,7 +1418,7 @@ const readCitationResolutionCursor = async (
 };
 
 const writeCitationResolutionCursor = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   cursor: CitationResolutionCursor | null,
 ): Promise<void> => {
   // Written as SQL rather than through the query builder: the cursor travels
@@ -1818,7 +1846,8 @@ export const reopenCitationsForDecisionKey = async (
  * A citation the arrival can answer: reached through its jurisdiction's
  * declared reach when unmarked, through its court-country marker when marked,
  * and not older than the arrival unless the citation names the arriving
- * number itself as a document number, which it names whatever the dates say
+ * number itself as a document number of a source that numbers across kinds,
+ * which it names whatever the dates say
  * (`order-exempt-document-number`), whichever type of a retype pair the
  * arriving row still stores the number under. A citation linked by another
  * number keeps the date rule: the arrival cannot answer it differently.
@@ -1828,7 +1857,17 @@ const citingReachedSql = ({
 }: {
   joinedByOwnNumber: boolean;
 }): SQL => {
-  const documentNumber = sql`citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})`;
+  // Only a source whose numbers name one document across kinds may be named
+  // past the time rule; the arrival's own row says which source it is.
+  const documentNumber = sql`(
+            citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
+        AND EXISTS (
+              SELECT 1
+                FROM ${caseLawDecisions} arriving_decision
+               WHERE arriving_decision.id = arriving.decision_id
+                 AND ${holderNumbersAcrossKindsSql(sql.raw("arriving_decision"))}
+            )
+      )`;
   // The arms joined by the citation's own number already hold it to the
   // arrival's key and linked type; the contest arm joins by the holder.
   const namesArrival = joinedByOwnNumber
@@ -1866,8 +1905,10 @@ export type ArrivingRow = {
   decision_id: string;
   type: DecisionIdentifierType;
   /**
-   * `type`, or a type a retype links to it (`retypeLinkedTypes`): an arrival
-   * is one row per linked type, so each probe is one equality on an index.
+   * `type`, or a type a retype of a source holding decisions in the
+   * arrival's jurisdiction links to it (`retypeLinkedTypesHeldIn`): an
+   * arrival is one row per linked type, so each probe is one equality on an
+   * index.
    */
   linked_type: DecisionIdentifierType;
   match_key: string;
@@ -2051,15 +2092,17 @@ export const arrivingRowsOf = (
     });
     return citingCountries.length === 0 && courtCountryCues.length === 0
       ? []
-      : retypeLinkedTypes(arrival.type).map((linkedType) => ({
-          decision_id: arrival.decisionId,
-          type: arrival.type,
-          linked_type: linkedType,
-          match_key: arrival.matchKey,
-          decision_date: arrival.decisionDate,
-          citing_countries: citingCountries,
-          court_country_cues: courtCountryCues,
-        }));
+      : retypeLinkedTypesHeldIn(arrival.type, arrival.jurisdiction).map(
+          (linkedType) => ({
+            decision_id: arrival.decisionId,
+            type: arrival.type,
+            linked_type: linkedType,
+            match_key: arrival.matchKey,
+            decision_date: arrival.decisionDate,
+            citing_countries: citingCountries,
+            court_country_cues: courtCountryCues,
+          }),
+        );
   });
 
 /**
@@ -2355,7 +2398,7 @@ export const readjudicateAmbiguousCitations = async (
   scopedDb: ScopedDb,
   { limit, after }: ReadjudicateAmbiguousCitationsOptions,
 ): Promise<ReadjudicateAmbiguousCitationsBatch> =>
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     // audit: skip — derived citation graph, not a user action
     const picked: unknown = await tx.execute(sql`
       WITH slice AS (

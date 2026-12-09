@@ -29,19 +29,16 @@ describe.skipIf(!enabled)("startup validation during a migrate run", () => {
       try {
         // A session's own timeout, which RESET would replace with the default.
         await booting.unsafe("SET statement_timeout = '42s'");
-        const outcome = await reportOnlineMigrations(
-          {
-            reserve: async () => ({
-              execute: async (query, params = []) => {
-                await booting.unsafe(query, [...params]);
-              },
-              query: async (query, params = []) =>
-                await booting.unsafe(query, [...params]),
-              release: () => undefined,
-            }),
-          },
-          { repairs: [] },
-        );
+        const outcome = await reportOnlineMigrations({
+          reserve: async () => ({
+            execute: async (query, params = []) => {
+              await booting.unsafe(query, [...params]);
+            },
+            query: async (query, params = []) =>
+              await booting.unsafe(query, [...params]),
+            release: () => undefined,
+          }),
+        });
         expect(outcome).toEqual({ type: "migrator_active" });
         expect(await booting.unsafe("SHOW statement_timeout")).toEqual([
           { statement_timeout: "42s" },

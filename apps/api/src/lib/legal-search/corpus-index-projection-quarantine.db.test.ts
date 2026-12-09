@@ -1062,9 +1062,19 @@ describe("a row that cannot become projection input", () => {
         sql`ALTER TABLE case_law_decision_identifiers_away RENAME TO case_law_decision_identifiers`,
       );
     }
+    // The thrown cycle hands its reservations back: each waits a short
+    // backoff, never charged toward a quarantine.
     expect(
-      (await statesOf()).map(({ lastFailureKind }) => lastFailureKind),
-    ).toEqual([null, null, null]);
+      (await statesOf()).map(({ lastFailureKind, failureAttempts }) => ({
+        lastFailureKind,
+        failureAttempts,
+      })),
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        lastFailureKind: "handed_back",
+        failureAttempts: 0,
+      })),
+    );
   });
 });
 

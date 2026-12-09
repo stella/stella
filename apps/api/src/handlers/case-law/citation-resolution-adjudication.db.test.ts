@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -26,6 +25,7 @@ import {
   MERITS_DECISION_TYPES,
   PROCEDURAL_DECISION_TYPES,
 } from "@/api/lib/case-law/citation-resolution-status";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -92,13 +92,7 @@ const hintTwoOrdersCitation = createSafeId<"caseLawCitation">();
 const hintTwinCitation = createSafeId<"caseLawCitation">();
 const hintNoneCitation = createSafeId<"caseLawCitation">();
 
-// The pglite handle stands in for a transaction, matching the pattern the
-// other case-law database tests use for their fakes.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const asTx = () => db as unknown as Transaction;
-
-const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await fn(asTx());
+const scopedDb = autocommitScopedDb(() => db);
 
 const us = {
   sourceId: usSource,

@@ -59,4 +59,14 @@ describe("citation probe coverage", () => {
     expect(covered("sp. zn. II. ÚS 123/45")).toBe(true);
     expect(covered("sp. zn. II. ÚS 123/46")).toBe(false);
   });
+
+  test("a doubled dot after sygn. does not hide a bare extraction", () => {
+    const extracted = extractedTexts(
+      "postanowieniem z dnia 2 marca 2011 r., sygn.. I Ca 45/11, oddalił",
+    );
+    expect(extracted).toEqual(["I Ca 45/11"]);
+    const covered = citationCoverage(extracted);
+    expect(covered("sygn.. I Ca 45/11")).toBe(true);
+    expect(covered("sygn.. I Ca 46/11")).toBe(false);
+  });
 });

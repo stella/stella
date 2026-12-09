@@ -14,6 +14,11 @@ import { panic } from "better-result";
  */
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+// parser-output-unchanged: the note call link helpers moved to the shared note-call-links owner unchanged.
+import {
+  mapBlockInlines,
+  relinkInlines,
+} from "@stll/case-law-parsers/note-call-links";
 import {
   appendTextInline,
   isExcludedHtmlTag,
@@ -152,58 +157,16 @@ const NOTE_CALL_HREF = "#stll-note-call-";
 /** Where the pre-pass marks a call element with its number. */
 const NOTE_CALL_ATTRIBUTE = "data-stll-note-call";
 
-/** A copy of `node` added to `target`, adjoining text merged as the walk merges it. */
-const appendInline = (target: Inline[], node: Inline) => {
-  if (node.type === "text") {
-    appendTextInline(target, node.text, node.anonymized === true);
-  } else {
-    target.push(node);
-  }
-};
-
 /** Placeholder call links resolved to their note, or unwrapped to their words. */
 const resolveNoteCalls = (
   inlines: readonly Inline[],
   hrefOf: (call: string) => string | undefined,
-): Inline[] => {
-  const result: Inline[] = [];
-  for (const node of inlines) {
-    if (!hasInlineChildren(node)) {
-      appendInline(result, node);
-      continue;
-    }
-    const children = resolveNoteCalls(node.children, hrefOf);
-    if (node.type !== "link" || !node.href.startsWith(NOTE_CALL_HREF)) {
-      result.push({ ...node, children });
-      continue;
-    }
-    const href = hrefOf(node.href.slice(NOTE_CALL_HREF.length));
-    if (href === undefined) {
-      for (const child of children) {
-        appendInline(result, child);
-      }
-    } else {
-      result.push({ type: "link", href, children });
-    }
-  }
-  return result;
-};
-
-/** Applies `transform` to each block's inlines, a table's cells' included. */
-const mapBlockInlines = (
-  blocks: readonly Block[],
-  transform: (inlines: Inline[]) => Inline[],
-) => {
-  for (const block of blocks) {
-    if (block.type === "table") {
-      for (const cell of block.rows.flat()) {
-        cell.inlines = transform(cell.inlines);
-      }
-    } else if ("inlines" in block) {
-      block.inlines = transform(block.inlines);
-    }
-  }
-};
+): Inline[] =>
+  relinkInlines(inlines, (href) =>
+    href.startsWith(NOTE_CALL_HREF)
+      ? (hrefOf(href.slice(NOTE_CALL_HREF.length)) ?? null)
+      : undefined,
+  );
 
 /** A marked call's placeholder href, read from the mark a run's copies keep. */
 const noteCallHref = (element: Element): string | undefined => {

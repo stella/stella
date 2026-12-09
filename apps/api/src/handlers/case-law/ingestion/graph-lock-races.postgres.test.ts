@@ -24,6 +24,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { createSha256 } from "@stll/sha256/node";
+import { deferred } from "@stll/test-kit";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -41,6 +42,7 @@ import {
 import { persistPolarity } from "@/api/handlers/case-law/polarity/classifier";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
+  queueCitationGraphTransaction,
   runCitationGraphTransaction,
   setCitationGraphGateModeForTesting,
 } from "@/api/lib/case-law/citation-graph-transaction";
@@ -64,12 +66,16 @@ import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decisio
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
-import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import {
+  openGatedTestDatabase,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import {
   type InterleavingResult,
   type InterleavingToken,
   withInterleaving,
 } from "@/api/tests/helpers/transaction-interleaving";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import { processDecision } from "./pipeline/decision";
 import { classifyObservation } from "./pipeline/decision-existing";
@@ -670,13 +676,14 @@ if (!databaseUrl || !enabled) {
 
     // R2: every graph writer admits the graph before its first decision row
     // lock. A refresh and a writer that locks the same row through the row
-    // owner commit in every interleaving; the opposite order is a deadlock,
-    // which the control shows the harness detects.
+    // owner commit in every interleaving. The opposite order would deadlock
+    // with the refresh; the control shows the lock owners refuse it before
+    // its graph lock is asked for, so the refresh commits.
     for (const rowFirstControl of [false, true]) {
-      // timeout: Real transactions wait on each other's locks; the control waits for deadlock detection.
+      // timeout: Real transactions wait on each other's locks.
       test(
         rowFirstControl
-          ? "R2 control: taking the row before the graph deadlocks with a refresh"
+          ? "R2 control: taking the graph after the row is refused before it can deadlock with a refresh"
           : "R2 row-vs-graph: a refresh and a row-locking graph writer commit in every interleaving",
         async () => {
           let refresh: DecisionRowWrite | undefined;
@@ -779,11 +786,13 @@ if (!databaseUrl || !enabled) {
                 committedBoth(result);
                 return;
               }
-              const statuses = Object.values(result.outcomes).map(
-                ({ status }) => status,
-              );
-              expect(new Set(statuses)).toEqual(
-                new Set(["committed", "deadlock"]),
+              const { a: refreshed, b: inverted } = result.outcomes;
+              expect(refreshed.status).toBe("committed");
+              expect(inverted.status).toBe("app-error");
+              expect(
+                inverted.status === "committed" ? "" : String(inverted.error),
+              ).toContain(
+                "Take the citationGraph lock before the decisionRows lock",
               );
             },
             timeoutMs: 20_000,
@@ -1188,6 +1197,107 @@ if (!databaseUrl || !enabled) {
       );
       return { sourceId: source.id, ids };
     };
+
+    // The standing walk and drains take the graph exclusive while ordinary
+    // writers hold it shared. A queued exclusive request goes ahead of every
+    // shared request made after it, so writers that keep arriving cannot
+    // starve the walk the way they starve a single try of the lock.
+    // timeout: Eighteen sessions on pools of their own, a few round trips each.
+    test("a walk queued behind shared writers runs before the writers that arrive after it", async () => {
+      const WRITERS = 8;
+      await withGraphGate("shared", async () => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const observer = openClient().sql;
+          const session = async () => {
+            const client = openClient();
+            const [row] = await client.sql<
+              { pid: number }[]
+            >`SELECT pg_backend_pid() AS pid`;
+            const transact: ScopedDb = async (callback) =>
+              await client.db.transaction(async (tx) => await callback(tx));
+            return { pid: row?.pid ?? panic("No backend pid"), transact };
+          };
+          const early = await Promise.all(
+            Array.from({ length: WRITERS }, session),
+          );
+          const late = await Promise.all(
+            Array.from({ length: WRITERS }, session),
+          );
+          const walker = await session();
+          const admitted: string[] = [];
+          const release = deferred();
+          const started: Promise<unknown>[] = [];
+          try {
+            const holding = early.map(() => deferred());
+            const earlyRuns = early.map(
+              async ({ transact }, index) =>
+                await runCitationGraphTransaction(transact, async () => {
+                  admitted.push(`early-${index}`);
+                  holding[index]?.resolve();
+                  await release.promise;
+                }),
+            );
+            started.push(...earlyRuns);
+            // A writer that fails before it holds the gate fails the test
+            // here instead of leaving it waiting.
+            await Promise.all(
+              earlyRuns.map(
+                async (run, index) =>
+                  await Promise.race([
+                    holding[index]?.promise ?? panic("No holder signal"),
+                    run,
+                  ]),
+              ),
+            );
+            // The wait outlasts the barriers below on a loaded runner; the
+            // order under test does not depend on its length.
+            const walk = queueCitationGraphTransaction(
+              walker.transact,
+              async () => {
+                admitted.push("walk");
+                return "walked";
+              },
+              { waitMs: 50_000 },
+            );
+            started.push(walk);
+            for (const { pid } of early) {
+              // db-await-in-loop: one catalog barrier per holder the walk queues behind.
+              await waitForBlockedPid(observer, {
+                waitingPid: walker.pid,
+                holdingPid: pid,
+              });
+            }
+            const lateRuns = late.map(
+              async ({ transact }, index) =>
+                await runCitationGraphTransaction(transact, async () => {
+                  admitted.push(`late-${index}`);
+                }),
+            );
+            started.push(...lateRuns);
+            for (const { pid } of late) {
+              // db-await-in-loop: one catalog barrier per writer queued behind the walk.
+              await waitForBlockedPid(observer, {
+                waitingPid: pid,
+                holdingPid: walker.pid,
+              });
+            }
+            release.resolve();
+            expect(await walk).toBe("walked");
+            await Promise.all([...earlyRuns, ...lateRuns]);
+          } finally {
+            release.resolve();
+            await Promise.allSettled(started);
+          }
+          expect(admitted.indexOf("walk")).toBe(WRITERS);
+          expect(admitted.slice(0, WRITERS).toSorted()).toEqual(
+            early.map((_, index) => `early-${index}`).toSorted(),
+          );
+          expect(admitted.slice(WRITERS + 1).toSorted()).toEqual(
+            late.map((_, index) => `late-${index}`).toSorted(),
+          );
+        });
+      });
+    }, 60_000);
 
     // R5: retirement registers the alias, then deletes the row; a worker that
     // resolved the UUID before retirement inserts it again. The trigger lock

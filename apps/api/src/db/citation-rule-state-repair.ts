@@ -35,7 +35,7 @@ import { Temporal } from "@stll/time";
 
 import { caseLawCitations } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_RESOLUTION_STATUS,
   CITATION_RULE_REQUIRES_RESOLVED,
@@ -161,7 +161,7 @@ const clearStrayRules = async (
       step: async () =>
         await runtime.step(async ({ tx, size, cursor }) => {
           const page = Math.min(size, window);
-          const batch = await runCitationGraphTransaction(
+          const batch = await runExclusiveCitationGraphTransaction(
             async (run) => await run(bindTo(tx)),
             async (graphTx) => {
               const summary = summaryOf(

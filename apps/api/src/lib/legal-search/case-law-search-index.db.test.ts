@@ -38,6 +38,7 @@ import {
 import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observation-sql";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -54,11 +55,9 @@ const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
   useUnaccent: false,
 });
 
-const scopedDb: Parameters<typeof indexDecision>[1] = async (callback) =>
-  // SAFETY: pglite stands in for the transaction used by this projection;
-  // the test exercises only the statements issued by the callback.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction shim
-  await callback(db as unknown as Transaction);
+const scopedDb: Parameters<typeof indexDecision>[1] = autocommitScopedDb(
+  () => db,
+);
 
 const withTestProjectionDb: NonNullable<
   Parameters<typeof backfillSearchIndex>[3]

@@ -80,6 +80,7 @@ test("replacement workers reuse the completed worlds outside the artifact direct
     const world = {
       workspace: {
         id: "workspace",
+        name: "route-smoke-workspace",
         viewId: "view",
         filePropertyId: "property",
       },

@@ -401,6 +401,16 @@ type CaseLawV12Manifest = Omit<
   };
 };
 
+/**
+ * v11's documents for United States decisions only: the generation a US load
+ * is built into offline, beside the serving one, and switched to by the gated
+ * flip. Every document matches the serving generation's, so a flipped reader
+ * sees the same passages; partial, so it never serves the family.
+ */
+type CaseLawV13Manifest = Omit<CaseLawV11Manifest, "generation"> & {
+  generation: "case_law_v13";
+};
+
 type LegislationV2Manifest = CorpusIndexManifestBase & {
   family: "legislation";
   generation: "legislation_v2";
@@ -428,6 +438,7 @@ export type CorpusIndexManifest =
   | CaseLawV10Manifest
   | CaseLawV11Manifest
   | CaseLawV12Manifest
+  | CaseLawV13Manifest
   | LegislationV2Manifest
   | LegislationV3Manifest;
 export type CorpusIndexManifestGeneration = CorpusIndexManifest["generation"];
@@ -970,6 +981,26 @@ const CASE_LAW_INDEXES_CREATED_WITH_V12 = {
   scope: "recorded",
 } as const satisfies CaseLawManifestRoute;
 
+/**
+ * v11's mapping plus the origin marker a partial generation's documents
+ * carry, which a flipped reader filters an attached generation on.
+ */
+const CASE_LAW_V13_INDEX_CONFIG = deepFreeze(
+  structuredClone(
+    caseLawV11IndexConfig("own_splits", [
+      ...caseLawV11Fields(),
+      rawField(PROJECTION_GENERATION_FIELD, { stored: false, fast: false }),
+    ]),
+  ),
+);
+
+/** The United States decisions, in the group they hold in every generation. */
+const CASE_LAW_INDEXES_CREATED_WITH_V13 = {
+  type: "case_law_group",
+  byJurisdiction: { USA: "usa" },
+  scope: "recorded",
+} as const satisfies CaseLawManifestRoute;
+
 const legislationFields = (): CorpusIndexFieldMapping[] => [
   ...commonFields(),
   rawField("status", { stored: false, fast: true }),
@@ -1234,6 +1265,42 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
     },
     route: CASE_LAW_INDEXES_CREATED_WITH_V12,
   },
+  case_law_v13: {
+    schemaVersion: CORPUS_INDEX_MANIFEST_SCHEMA_VERSION,
+    family: "case_law",
+    generation: "case_law_v13",
+    cluster: "q09",
+    engine: {
+      binaryVersion: QUICKWIT_V09_BUILD_VERSION,
+      indexConfig: CASE_LAW_V13_INDEX_CONFIG,
+    },
+    projection: {
+      layout: "passage",
+      builderVersion: "case-law-passages-v6",
+      documentIdField: "document_id",
+      projectionRevisionField: "projection_revision",
+      openingField: "is_opening",
+      yearFacetField: "decision_year",
+      publisherSummaryField: PUBLISHER_SUMMARY_FIELD,
+      keywordsField: PUBLISHER_KEYWORDS_FIELD,
+      stemFields: {
+        text: STEM_FIELD_OF.text,
+        publisherSummary: STEM_FIELD_OF[PUBLISHER_SUMMARY_FIELD],
+      },
+      rankingSignals: {
+        version: CASE_LAW_RANKING_SIGNALS_VERSION,
+        citationAuthorityBuckets: CITATION_AUTHORITY_BUCKETS,
+        fields: CASE_LAW_RANKING_SIGNAL_FIELDS,
+        storedBaseFields: CASE_LAW_RANKING_STORED_BASE_FIELDS,
+      },
+      decisionTerms: {
+        field: DECISION_TERMS_FIELD,
+        partialField: DECISION_TERMS_PARTIAL_FIELD,
+        openingPassages: "own_splits",
+      },
+    },
+    route: CASE_LAW_INDEXES_CREATED_WITH_V13,
+  },
   legislation_v2: {
     schemaVersion: CORPUS_INDEX_MANIFEST_SCHEMA_VERSION,
     family: "legislation",
@@ -1298,6 +1365,8 @@ export const requireCorpusIndexManifest = (
           return CORPUS_INDEX_MANIFESTS.case_law_v11;
         case "case_law_v12":
           return CORPUS_INDEX_MANIFESTS.case_law_v12;
+        case "case_law_v13":
+          return CORPUS_INDEX_MANIFESTS.case_law_v13;
         default:
           return panic(`Unknown case-law index manifest: ${generation}`);
       }
@@ -1358,6 +1427,7 @@ export const corpusIndexPublisherFields = (
     case "case_law_v10":
     case "case_law_v11":
     case "case_law_v12":
+    case "case_law_v13":
       return {
         kind: "summary_and_keywords",
         summaryField: manifest.projection.publisherSummaryField,
@@ -1425,6 +1495,7 @@ export const corpusIndexStemFields = (
     case "case_law_v10":
     case "case_law_v11":
     case "case_law_v12":
+    case "case_law_v13":
       return manifest.projection.stemFields;
     case "legislation_v2":
     case "legislation_v3":
@@ -1454,6 +1525,7 @@ export const corpusIndexRankingSignals = (
     case "case_law_v10":
     case "case_law_v11":
     case "case_law_v12":
+    case "case_law_v13":
       return manifest.projection.rankingSignals;
     case "legislation_v2":
     case "legislation_v3":
@@ -1484,6 +1556,7 @@ export const corpusIndexDecisionTerms = (
       return null;
     case "case_law_v11":
     case "case_law_v12":
+    case "case_law_v13":
       return manifest.projection.decisionTerms;
     case "legislation_v2":
     case "legislation_v3":

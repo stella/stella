@@ -50,8 +50,8 @@ import {
   sameStoredCaseNumberKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
 import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_RESOLUTION_STATUS,
@@ -889,7 +889,7 @@ const attachmentIdentifierRestoreCtes = sql`attached AS (
   )`;
 
 const writeDecisionIdentifierPage = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   projections: readonly DecisionIdentifierProjection[],
   version: BackfillVersion,
 ): Promise<SafeId<"caseLawDecision">[]> => {
@@ -1090,7 +1090,7 @@ const advanceDecisionIdentifierCheckpoint = async (
 };
 
 const projectDecisionPage = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   checkpoint: RunningBackfillCheckpoint,
   { batchSize, now }: BackfillPageOptions,
 ): Promise<DecisionIdentifierBackfillPageProgress> => {
@@ -1232,7 +1232,7 @@ type CitationPageWriteRow = {
 };
 
 const projectCitationPage = async (
-  tx: Transaction,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   checkpoint: RunningBackfillCheckpoint,
   { batchSize }: Omit<CitationPageOptions, "lock">,
 ): Promise<DecisionIdentifierBackfillPageProgress> => {
@@ -1645,7 +1645,7 @@ const runBackfillPage = async (
   switch (selected.phase) {
     case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS:
     case CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS:
-      return await runCitationGraphTransaction(
+      return await runExclusiveCitationGraphTransaction(
         rootDb.transaction.bind(rootDb),
         async (tx): Promise<BackfillPageResult> => {
           const selectedCheckpoint = await loadSelectedCheckpoint(tx);

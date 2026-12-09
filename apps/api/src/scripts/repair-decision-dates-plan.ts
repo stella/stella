@@ -16,7 +16,7 @@ import { sql } from "drizzle-orm";
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
@@ -316,7 +316,7 @@ export const applyDecisionDateRepairsStatement = (
   `;
 };
 
-type CitationGraphTx = CitationGraphTransaction;
+type CitationGraphTx = ExclusiveCitationGraphTransaction;
 
 /**
  * Reconcile one repaired decision's projection desired state, in the batch's

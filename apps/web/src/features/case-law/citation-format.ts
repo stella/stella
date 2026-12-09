@@ -35,7 +35,7 @@ type IntlFormatter = ReturnType<typeof createFormatter>;
 
 export type CitationInput = {
   caseNumber: string;
-  /** What `caseNumber` is: a docket, or a reporter or neutral citation. */
+  /** What `caseNumber` is: a docket, a reference number, or a citation. */
   caseNumberType: DecisionPrimaryReferenceType;
   country: string;
   court: string;
@@ -202,7 +202,13 @@ const polishCitation = (input: CitationInput): string => {
     date === null || month === undefined || month === null
       ? ""
       : ` z dnia ${String(date.day)} ${month} ${String(date.year)} r.`;
-  return `${type} ${polishGenitiveCourt(input.court)}${dated}, sygn. akt ${input.caseNumber}`;
+  // A docket is a file's signature; an authority numbers its decision.
+  const number =
+    input.caseNumberType ===
+    DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER
+      ? `nr ${input.caseNumber}`
+      : `sygn. akt ${input.caseNumber}`;
+  return `${type} ${polishGenitiveCourt(input.court)}${dated}, ${number}`;
 };
 
 // Citation conventions belong to the court, independently of the UI locale.

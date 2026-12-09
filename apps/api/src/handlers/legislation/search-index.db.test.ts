@@ -7,7 +7,6 @@ import { SEARCH_TOTAL_NOT_COUNTED } from "@stll/api-contract/search";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { createTestState } from "@stll/test-state";
 
-import type { Transaction } from "@/api/db/root";
 import {
   legislationDocuments,
   legislationSearchDocuments,
@@ -30,6 +29,7 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -88,13 +88,8 @@ const corpusKey = formatCorpusLocation({
   sha256: memberDigest,
 });
 
-const scopedDb: Parameters<typeof indexLegislationDocument>[1] = async (
-  callback,
-) =>
-  // SAFETY: pglite stands in for the transaction used by this projection;
-  // the test exercises only the statements issued by the callback.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction shim
-  await callback(db as unknown as Transaction);
+const scopedDb: Parameters<typeof indexLegislationDocument>[1] =
+  autocommitScopedDb(() => db);
 
 const withTestProjectionDb: NonNullable<
   Parameters<typeof backfillLegislationSearchIndex>[3]

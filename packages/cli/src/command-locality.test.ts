@@ -11,8 +11,11 @@ describe("commandNeedsRegistry", () => {
     expect(commandNeedsRegistry(["auth", "whoami"])).toBe(false);
     expect(commandNeedsRegistry(["tools", "list"])).toBe(false);
     expect(commandNeedsRegistry(["compatibility", "check"])).toBe(false);
+  });
+
+  test("an upload runs capabilities, so it carries the catalog digest", () => {
     expect(commandNeedsRegistry(["upload", "--file", "contract.txt"])).toBe(
-      false,
+      true,
     );
   });
 

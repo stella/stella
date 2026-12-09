@@ -20,6 +20,7 @@ import {
   caseLawSearchDocuments,
   caseLawSources,
   caseLawStatuteCitationMemberships,
+  corpusChangeLog,
   corpusIndexGenerations,
   corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
@@ -602,6 +603,16 @@ export const seedQueryPlanData = async (
       CASE WHEN n % 2 = 1 THEN 1 ELSE -1 END
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
     ORDER BY n
+  `);
+
+  // Changes from a run of transactions, three per transaction.
+  await db.execute(sql`
+    INSERT INTO ${corpusChangeLog} (xid, decision_id, family, epoch, op)
+    SELECT
+      ((1000 + n / 3)::text)::xid8,
+      md5('qpg-change-' || n::text)::uuid,
+      'case_law', n, 'upsert'
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
 
   for (const table of PLAN_GUARD_TABLES) {

@@ -40,6 +40,7 @@ import {
 import { reopenCitationsResolvedTo } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   IDENTIFIER_RETYPES,
+  identifierRetypeOutstandingSql,
   retypeLinkedTypes,
   retypeLinkedTypesSql,
 } from "@/api/lib/case-law/identifier-retypes";
@@ -739,6 +740,68 @@ test("the linked types read in SQL are the ones an arrival is expanded to", asyn
       linked: retypeLinkedTypes(type).toSorted(),
     });
   }
+});
+
+test("the retype counts what still reads through it until rows are written again", async () => {
+  const outstanding = async () =>
+    (
+      await db.execute<{
+        holderRowsBelowSince: number;
+        citationsAwaitingRetype: number;
+      }>(identifierRetypeOutstandingSql(RETYPE))
+    ).rows[0];
+  const before = await outstanding();
+
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const stale = createSafeId<"caseLawDecision">();
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "R0912/2019/VZ", číslo_jednací: "29400/2019/321" },
+    "2019-10-05",
+  );
+  await storePreRetypeDecision(
+    stale,
+    {
+      spisová_značka: "S0913/2019/VZ",
+      číslo_jednací: "S0913/2019/VZ-01313/2019/520/STu",
+    },
+    "2019-06-05",
+  );
+  // As stored before the retype: the reference number under the file
+  // number's type, beside a file number and a reference already retyped.
+  const citations = citationsOf(
+    "rozhodnutím předsedy Úřadu č. j. ÚOHS-S0913/2019/VZ-01313/2019/520/STu, sp. zn. ÚOHS-S0914/2019/VZ, č. j. ÚOHS-01415/2019/520",
+  );
+  const oldTypedText = "ÚOHS-S0913/2019/VZ-01313/2019/520/STu";
+  const oldTyped = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawCitations).values(
+    citations
+      .map((citation) =>
+        citation.citationText === oldTypedText
+          ? { ...citation, id: oldTyped, identifierType: RETYPE.from }
+          : citation,
+      )
+      .map((citation) => ({
+        ...citation,
+        citingDecisionId: citingOwn,
+        resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+      })),
+  );
+  expect(await outstanding()).toEqual({
+    holderRowsBelowSince: before!.holderRowsBelowSince + 1,
+    citationsAwaitingRetype: before!.citationsAwaitingRetype + 1,
+  });
+
+  // Re-parsed and reconciled, neither reads through the retype any more.
+  await db
+    .update(caseLawDecisions)
+    .set({ parserVersion: RETYPE.sinceParserVersion })
+    .where(eq(caseLawDecisions.id, stale));
+  await db
+    .update(caseLawCitations)
+    .set({ identifierType: RETYPE.to })
+    .where(eq(caseLawCitations.id, oldTyped));
+  expect(await outstanding()).toEqual(before);
 });
 
 test("only reference numbers are document numbers", () => {

@@ -76,6 +76,7 @@ import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
 } from "@/api/lib/db/aggregate-lock";
+import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
   corpusIndexFlipBehindCursorQuery,
   corpusIndexFlipCoveragePageQuery,
@@ -1044,6 +1045,22 @@ export const QUERY_PLAN_REGISTRY = [
         "Operator-only census: one state heap visit and one revision primary-key probe per applied state a fetch reads, at most the fetch size per statement.",
     },
     contract: planContracts["corpus-index.flip-applied-census"],
+  },
+  {
+    // A change-log prune page: from the stored position up, below the
+    // horizon, in key order, stopping at the page's row bound, never walking
+    // the entries earlier pages deleted.
+    id: "corpus-change-log.prune-window",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      corpusChangeLogPruneWindowQuery(tx, {
+        after: "1200",
+        horizon: "1800",
+        limit: QUERY_PLAN_ROW_COUNT / 30,
+      }),
+    seed: "case-law",
+    contract: planContracts["corpus-change-log.prune-window"],
   },
   {
     // Under the flip's fence: the serving states inserted since the walk's

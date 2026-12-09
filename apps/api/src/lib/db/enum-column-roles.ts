@@ -276,10 +276,23 @@ export const ENUM_COLUMN_ROLES = {
   corpus_index_generation_flips: {
     family: ATTRIBUTE,
   },
+  // The mode is an operator setting written once with its row: erase-only is
+  // final, so no value ever follows another.
+  corpus_index_generation_route_modes: {
+    family: ATTRIBUTE,
+    mode: ATTRIBUTE,
+  },
   corpus_index_generation_seeding_passes: {
     family: ATTRIBUTE,
   },
   corpus_index_group_withdrawals: {
+    family: ATTRIBUTE,
+  },
+  corpus_change_log: {
+    family: ATTRIBUTE,
+    op: ATTRIBUTE,
+  },
+  corpus_generation_routes: {
     family: ATTRIBUTE,
   },
   corpus_index_jurisdiction_serving: {
@@ -767,6 +780,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   sharepoint_file_links: {
     entity_feature_gate: ATTRIBUTE,
+    mode: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

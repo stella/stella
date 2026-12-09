@@ -9,6 +9,9 @@ export const STELLA_API_CONTRACT = {
   protocol: 3,
   revision: 1,
   capabilities: {
+    // 1: the caller's capability catalog is one read with a digest, and a
+    // capability call carrying a digest runs only against that catalog.
+    "capability-catalog": 1,
     "document-version-upload": 1,
     "mcp-v2-transport": 1,
   },

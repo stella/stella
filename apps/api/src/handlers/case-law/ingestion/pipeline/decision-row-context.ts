@@ -36,8 +36,10 @@ import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplem
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import type { StagedCorpusWrite } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { logger } from "@/api/lib/observability/logger";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
@@ -77,7 +79,26 @@ export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
     rawArtifact: SourceRawArtifact;
     rawWrites: RawWriteState;
     judges: CaseLawJudgeDependencies;
+    /**
+     * A new decision's payloads, already durable under a reservation, for
+     * the row insert to claim. `settledAtInsert` is set by the insert that
+     * claimed it and read only once its transaction committed; otherwise
+     * the reservation is released and the row took the pending path.
+     */
+    stagedCorpus?: StagedCorpusClaim | undefined;
   };
+
+export type StagedCorpusClaim = {
+  readonly staged: StagedCorpusWrite;
+  /** The deployment's storage mode: whether settling trims the payload. */
+  readonly mode: CorpusStorageMode;
+  settledAtInsert: boolean;
+  /**
+   * Set with `settledAtInsert`: whether the source projects, so the insert
+   * carries the epoch the same transaction's reconciliation gives it.
+   */
+  projectedAtInsert: boolean;
+};
 
 type DecisionIdentifierLookup = Pick<
   DecisionWritePlan["identifierRows"][number],
@@ -129,14 +150,17 @@ export const announceDecisionIdentifiers = async (
 
 export const reconcileStableProjection = async (
   tx: CitationGraphTransaction<Transaction>,
-  { plan: { corpusPlan } }: DecisionRowWrite,
+  { plan: { corpusPlan }, stagedCorpus }: DecisionRowWrite,
   id: SafeId<"caseLawDecision">,
   projectionLock: ActiveCorpusProjectionSourceLock | null,
 ): Promise<void> => {
+  // A pending row projects once its payload settles; a row inserted settled
+  // projects now.
   if (
     projectionLock === null ||
-    corpusPlan.type === "postgres-mirrored" ||
-    corpusPlan.type === "object-storage"
+    (stagedCorpus?.settledAtInsert !== true &&
+      (corpusPlan.type === "postgres-mirrored" ||
+        corpusPlan.type === "object-storage"))
   ) {
     return;
   }
@@ -175,45 +199,36 @@ type RecordParsedGenerationOptions = {
   phase: "row" | "mirror";
 };
 
-export const recordParsedGenerationTx = async (
-  tx: Pick<Transaction, "update">,
-  { write, phase }: RecordParsedGenerationOptions,
-): Promise<void> => {
-  const {
-    decisionId,
-    observationOrder,
-    inputProvenance,
-    sourceFingerprintVersion,
-    result,
-    shape: { incomingCarriesDocument, preservesExistingDetail },
-    rawArtifact: { sourceRawS3Key, s3UploadFailed },
-    plan: { corpusPlan },
-  } = write;
-  // Pending payloads acquire provenance only after their actual settlement.
-  if (
-    phase === "row" &&
-    (corpusPlan.type === "postgres-mirrored" ||
-      corpusPlan.type === "object-storage")
-  ) {
-    return;
-  }
+/**
+ * The parse proof this write may record once its payload is settled, or null
+ * when it proves nothing: no document, a preserved one, a raw object that did
+ * not land, or an old object homed under a new key (that key needs its own
+ * real parse; an old-key reservation cannot credit it). A settled insert
+ * carries these columns itself; every other write records them with
+ * `recordParsedGenerationTx`.
+ */
+export const parsedGenerationProofColumns = ({
+  inputProvenance,
+  sourceFingerprintVersion,
+  result,
+  shape: { incomingCarriesDocument, preservesExistingDetail },
+  rawArtifact: { sourceRawS3Key, s3UploadFailed },
+}: DecisionRowWrite) => {
   if (
     !incomingCarriesDocument ||
     preservesExistingDetail ||
     s3UploadFailed ||
     sourceRawS3Key === null
   ) {
-    return;
+    return null;
   }
-  // Homing an old object changes the canonical input identity. That new key
-  // requires its own real parse; an old-key reservation cannot credit it.
   if (
     inputProvenance.type === "stored" &&
     inputProvenance.sourceRawS3Key !== sourceRawS3Key
   ) {
-    return;
+    return null;
   }
-  const proof = replayWrite(caseLawDecisions, {
+  return {
     parsedSourceHash: result.rawHash,
     parsedSourceHashVersion: sourceFingerprintVersion,
     parsedSourceRawS3Key: sourceRawS3Key,
@@ -223,6 +238,42 @@ export const recordParsedGenerationTx = async (
         : SHARED_TEXT_RULE_CURRENT_EPOCH,
     sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
     sharedTextRuleEvidence: result.sharedTextRuleEvidence ?? null,
+  };
+};
+
+export const recordParsedGenerationTx = async (
+  tx: Pick<Transaction, "update">,
+  { write, phase }: RecordParsedGenerationOptions,
+): Promise<void> => {
+  const {
+    decisionId,
+    observationOrder,
+    sourceFingerprintVersion,
+    result,
+    rawArtifact: { sourceRawS3Key },
+    plan: { corpusPlan },
+  } = write;
+  // Pending payloads acquire provenance only after their actual settlement;
+  // a settled insert already carries it.
+  if (
+    phase === "row" &&
+    (write.stagedCorpus?.settledAtInsert === true ||
+      corpusPlan.type === "postgres-mirrored" ||
+      corpusPlan.type === "object-storage")
+  ) {
+    return;
+  }
+  const columns = parsedGenerationProofColumns(write);
+  if (columns === null || sourceRawS3Key === null) {
+    return;
+  }
+  const proof = replayWrite(caseLawDecisions, {
+    parsedSourceHash: columns.parsedSourceHash,
+    parsedSourceHashVersion: columns.parsedSourceHashVersion,
+    parsedSourceRawS3Key: columns.parsedSourceRawS3Key,
+    sharedTextRuleEpoch: columns.sharedTextRuleEpoch,
+    sharedTextRuleVersions: columns.sharedTextRuleVersions,
+    sharedTextRuleEvidence: columns.sharedTextRuleEvidence,
     updatedAt: sql`${caseLawDecisions.updatedAt}`,
   });
   // audit: skip — metadata-only public corpus parse proof; canonical ingestion owns the row transaction

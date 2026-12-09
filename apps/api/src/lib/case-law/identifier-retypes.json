@@ -4,6 +4,15 @@
     "sinceParserVersion": 24,
     "from": "authority-decision-number",
     "to": "authority-reference-number",
+    "toValuePattern": "^úohs-([sr][0-9]{1,6}/[0-9]{4}/[a-z]{2}-)?[0-9]{1,6}/[0-9]{4}/[0-9]{3}(/[^/]{2,6})?$",
     "reason": "Reference numbers were stored as file numbers before."
+  },
+  {
+    "adapterKey": "pl-uokik",
+    "sinceParserVersion": 41,
+    "from": "case-number",
+    "to": "authority-reference-number",
+    "toValuePattern": "^[^0-9 ./-]{3,5}(-([ivx]{1,4}|[0-9]{1,2}))?[- ][0-9]{1,4}/(19|20)[0-9]{2}$",
+    "reason": "Decision numbers were stored as dockets before. The spaced spelling is also how other Polish offices number files, so the citation count may hold a few that are not the authority's, never fewer than there are."
   }
 ]

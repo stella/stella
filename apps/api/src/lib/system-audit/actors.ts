@@ -42,6 +42,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas", "calendarDeltas"],
   "system:corpus-projection-revision-sweep": ["deletedRevisions"],
+  "system:corpus-change-log-prune": ["deletedChanges"],
   "system:corpus-projection-requeue": ["requeuedCleanups"],
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:case-law-source-redistribution-mirror": [
@@ -165,6 +166,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "deletedDeleteTasks",
     "deletedRevisions",
   ],
+  "system:corpus-index-route-mode": ["eraseOnly"],
   "system:partner-client-operator": ["created", "rotated", "disabled"],
 } as const satisfies Record<`system:${string}`, readonly string[]>;
 

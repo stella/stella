@@ -51,9 +51,6 @@ const RATE_LIMIT_BASE_DELAY_MS = 1000;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
 
-/** What the web client names a new matter's file property. */
-const FILE_PROPERTY_NAME = "Documents";
-
 /** Extensions the corpus actually contains, mapped to what the browser sends. */
 const MIME_TYPES: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -559,17 +556,15 @@ export const seedFirmKnowledge = async ({
       });
     }
 
-    // Minted client-side, as the web app does.
-    const workspaceId = Bun.randomUUIDv7();
-
-    await api.request("/workspaces", {
-      body: {
-        filePropertyName: FILE_PROPERTY_NAME,
-        id: workspaceId,
-        name: matterName(manifest.reference),
+    // The server mints the id and names the documents column, as for the
+    // web app.
+    const { id: workspaceId } = await api.request<{ id: string }>(
+      "/workspaces",
+      {
+        body: { name: matterName(manifest.reference) },
+        method: "PUT",
       },
-      method: "PUT",
-    });
+    );
 
     // The tree endpoint needs the file property id; the create response omits it.
     const properties = await api.request<WorkspaceProperty[]>(
