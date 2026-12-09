@@ -8,6 +8,7 @@ import { Temporal } from "@stll/time";
 import {
   chooseDecisionDate,
   DECISION_DATE_KEPT_REASON,
+  type DecisionDateKeptReason,
 } from "./printed-decision-date";
 
 /**
@@ -64,9 +65,9 @@ type Line =
 const writtenDate = (date: Temporal.PlainDate, style: number) => {
   switch (style % 4) {
     case 0:
-      return `${MONTHS[date.month - 1]} ${date.day}, ${date.year}`;
+      return `${MONTHS[date.month - 1] ?? ""} ${date.day}, ${date.year}`;
     case 1:
-      return `${SHORT[date.month - 1]} ${date.day}, ${date.year}`;
+      return `${SHORT[date.month - 1] ?? ""} ${date.day}, ${date.year}`;
     case 2:
       return `${date.month}/${date.day}/${date.year}`;
     default:
@@ -161,40 +162,41 @@ const noteBlock: Block = {
   plainText: "Decided March 3, 1900.",
 };
 
-const oracle = (lines: readonly Line[], filed: Temporal.PlainDate) => {
+const oracle = (
+  lines: readonly Line[],
+  filed: Temporal.PlainDate,
+): { date: string; reason: DecisionDateKeptReason | null } => {
+  const kept = (reason: DecisionDateKeptReason) => ({
+    date: filed.toString(),
+    reason,
+  });
   const labelled = lines.filter((l) => l.kind === "labelled");
-  if (labelled.length === 0) {
-    return { date: filed.toString(), reason: "no-printed-line" };
-  }
-  if (labelled.some((l) => !l.clean)) {
-    return { date: filed.toString(), reason: "unclean-printed-line" };
-  }
-  const days = new Set(labelled.map((l) => l.date.toString()));
-  if (days.size > 1) {
-    return { date: filed.toString(), reason: "several-printed-dates" };
-  }
   const [printed] = labelled;
   if (printed === undefined) {
-    return { date: filed.toString(), reason: "no-printed-line" };
+    return kept(DECISION_DATE_KEPT_REASON.NO_PRINTED_LINE);
+  }
+  if (labelled.some((l) => !l.clean)) {
+    return kept(DECISION_DATE_KEPT_REASON.UNCLEAN_PRINTED_LINE);
+  }
+  if (new Set(labelled.map((l) => l.date.toString())).size > 1) {
+    return kept(DECISION_DATE_KEPT_REASON.SEVERAL_PRINTED_DATES);
   }
   if (Temporal.PlainDate.compare(printed.date, filed) > 0) {
-    return { date: filed.toString(), reason: "after-date-filed" };
+    return kept(DECISION_DATE_KEPT_REASON.AFTER_DATE_FILED);
   }
   // A year before date_filed: the same month and day a year earlier, the
   // day cut to that month's length (29 February -> 28 February).
-  const yearBefore = Temporal.PlainYearMonth.from({
+  const daysInMonth = Temporal.PlainYearMonth.from({
     year: filed.year - 1,
     month: filed.month,
+  }).daysInMonth;
+  const earliest = Temporal.PlainDate.from({
+    year: filed.year - 1,
+    month: filed.month,
+    day: Math.min(filed.day, daysInMonth),
   });
-  const earliest = [
-    yearBefore.year,
-    yearBefore.month,
-    Math.min(filed.day, yearBefore.daysInMonth),
-  ] as const;
-  const stated = [printed.date.year, printed.date.month, printed.date.day];
-  const before = stated.findIndex((part, index) => part !== earliest[index]);
-  if (before !== -1 && (stated[before] ?? 0) < earliest[before]) {
-    return { date: filed.toString(), reason: "over-a-year-before-date-filed" };
+  if (Temporal.PlainDate.compare(printed.date, earliest) < 0) {
+    return kept(DECISION_DATE_KEPT_REASON.OVER_A_YEAR_BEFORE);
   }
   return { date: printed.date.toString(), reason: null };
 };
@@ -263,7 +265,7 @@ describe("printed decision dates outside the front matter", () => {
             text: "Decided January 16, 1950.",
           },
         ],
-        "majority",
+        "argumentation",
       ),
       dateFiled: "1950-02-13",
     });

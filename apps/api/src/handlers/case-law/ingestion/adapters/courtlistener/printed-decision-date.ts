@@ -134,14 +134,17 @@ export const chooseDecisionDate = ({
   if (labelled.length === 0) {
     return kept(DECISION_DATE_KEPT_REASON.NO_PRINTED_LINE);
   }
-  const printed = labelled.map((line) => ({ line, day: printedDayOf(line) }));
-  if (printed.some(({ day }) => day === null)) {
-    return kept(DECISION_DATE_KEPT_REASON.UNCLEAN_PRINTED_LINE);
+  const printed: { readonly line: string; readonly day: string }[] = [];
+  for (const line of labelled) {
+    const day = printedDayOf(line);
+    if (day === null) {
+      return kept(DECISION_DATE_KEPT_REASON.UNCLEAN_PRINTED_LINE);
+    }
+    printed.push({ line, day });
   }
   // A caption printed twice repeats its line; one date is still one statement.
-  const days = new Set(printed.map(({ day }) => day));
   const [first] = printed;
-  if (days.size !== 1 || first === undefined || first.day === null) {
+  if (first === undefined || printed.some(({ day }) => day !== first.day)) {
     return kept(DECISION_DATE_KEPT_REASON.SEVERAL_PRINTED_DATES);
   }
   if (dateFiled === undefined) {
