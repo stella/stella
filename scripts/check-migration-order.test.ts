@@ -17,6 +17,7 @@ import path from "node:path";
 import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
+import { withoutCiEventContext } from "../packages/scripts/src/without-ci-event-context";
 import {
   canonicalSnapshotUpgrades,
   findFutureMigrationStamps,
@@ -901,12 +902,10 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     expect(result.exitCode).toBe(0);
   };
   // The fixture is a local repository: the CI event of the run that hosts
-  // this test names commits the fixture does not have.
-  const {
-    GITHUB_EVENT_NAME: _eventName,
-    GITHUB_EVENT_PATH: _eventPath,
-    ...localEnv
-  } = Bun.env;
+  // this test names commits the fixture does not have, and the fixture's
+  // rows do not belong in the host job's summary.
+  const { GITHUB_STEP_SUMMARY: _hostSummary, ...localEnv } =
+    withoutCiEventContext();
   const runGate = () =>
     Bun.spawnSync([process.execPath, scriptPath, "main"], {
       cwd,
