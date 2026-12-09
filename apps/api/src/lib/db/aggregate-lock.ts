@@ -6402,6 +6402,48 @@ export const corpusProjectionStateNamesStalledCopy = sql`EXISTS (
     )`;
 
 /**
+ * Lock one generation's states of `entityIds`, in entity order, before the
+ * intents a reservation settlement cancels: what each state still wants, its
+ * wait, and whether it names a copy whose cleanup stalled
+ * (`settleCorpusProjectionReservationsTx`).
+ */
+export const lockCorpusProjectionSettlementStates = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    entityIds,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    entityIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      entityId: corpusIndexProjectionStates.entityId,
+      desiredAction: corpusIndexProjectionStates.desiredAction,
+      desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
+      workStatus: corpusIndexProjectionStates.workStatus,
+      retryNotBefore: corpusIndexProjectionStates.retryNotBefore,
+      noProgressAttempts: corpusIndexProjectionStates.noProgressAttempts,
+      namesStalledCopy: sql<boolean>`${corpusProjectionStateNamesStalledCopy}`,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.family, family),
+        eq(corpusIndexProjectionStates.generation, generation),
+        inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionStates.entityId))
+    .limit(entityIds.length)
+    .for("update");
+
+/**
  * Lock, in the repair batches' entity-then-generation order, the states
  * among `keys` that name a copy whose cleanup stalled: those a canonical
  * write must pass by (`corpusProjectionStateNamesStalledCopy`).
