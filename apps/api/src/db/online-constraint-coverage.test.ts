@@ -131,7 +131,9 @@ const clausesOf = (text: string): string[] => {
   const clauses: string[] = [];
   let depth = 0;
   let start = 0;
-  for (const [index, char] of [...text].entries()) {
+  // UTF-16 indexes, the ones `slice` takes.
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
     if (char === "(") {
       depth += 1;
     } else if (char === ")") {
