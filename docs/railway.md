@@ -178,10 +178,13 @@ service variables into the Docker build, so set them before the first deploy:
 ```bash
 PUBLIC_API_URL=https://${{api.RAILWAY_PUBLIC_DOMAIN}}
 PUBLIC_APP_URL=https://${{web.RAILWAY_PUBLIC_DOMAIN}}
+S3_BUCKET=${{stella-files.BUCKET}}
+S3_ENDPOINT=${{stella-files.ENDPOINT}}
 ```
 
 `PUBLIC_API_URL` maps to `VITE_API_URL`; `PUBLIC_APP_URL` maps to
-`VITE_PUBLIC_APP_URL`. Because these values are baked into the web build,
+`VITE_PUBLIC_APP_URL`; `S3_BUCKET` and `S3_ENDPOINT` map to the documents
+bucket and endpoint the browser transfers files with. Because these values are baked into the web build,
 changing domains requires redeploying `web`.
 
 The web Dockerfile supplies the Railway self-host defaults for
