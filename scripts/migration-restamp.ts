@@ -6,10 +6,13 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  findFutureMigrationStamps,
   findMigrationTimestampViolations,
   MIGRATION_RESTAMP_COMMAND,
+  MIGRATION_STAMP_FUTURE_TOLERANCE_MS,
   MIGRATION_TIMESTAMP,
   MigrationOperationInProgressError,
+  migrationStampToDate,
   readMigrationBaseSnapshot,
 } from "./migration-stamps";
 import { PR_GENERATORS } from "./pr-regeneration";
@@ -51,23 +54,12 @@ export class MigrationRestampBinaryReferenceError extends Error {
 const GENERATOR_OUTPUTS: readonly string[] =
   PR_GENERATORS["migration-restamp"].outputs;
 
-const HOUR = 3_600_000;
 /** Stamps carry whole seconds, the finest unit the 14-digit name holds. */
 const SECOND = 1000;
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
-const stampToDate = (stamp: string) =>
-  new Date(
-    Date.UTC(
-      Number(stamp.slice(0, 4)),
-      Number(stamp.slice(4, 6)) - 1,
-      Number(stamp.slice(6, 8)),
-      Number(stamp.slice(8, 10)),
-      Number(stamp.slice(10, 12)),
-      Number(stamp.slice(12, 14)),
-    ),
-  );
+const stampToDate = migrationStampToDate;
 
 const dateToStamp = (date: Date) =>
   date.toISOString().replace(/[-:T]/gu, "").slice(0, 14);
@@ -181,7 +173,6 @@ export const restampMigrations = ({
   baseRef,
   cwd,
   updateReferences = false,
-  forwardHours,
   now,
 }: {
   baseRef: string;
@@ -192,33 +183,24 @@ export const restampMigrations = ({
    */
   updateReferences?: boolean;
   /**
-   * Stamp every added migration at least this many whole hours after `now`
-   * (and after the newest base migration), so later merges to the base do
-   * not make it stale again before it lands.
-   */
-  forwardHours?: number;
-  /**
    * The clock a re-stamp reads. Branches re-stamped against the same base at
    * different seconds get different stamps, so one landing does not leave
    * the others stamped at or before it.
    */
   now: Date;
 }) => {
-  if (
-    forwardHours !== undefined &&
-    (!Number.isSafeInteger(forwardHours) || forwardHours < 1)
-  ) {
-    throw new MigrationRestampUsageError(
-      "forwardHours must be a positive whole number",
-    );
-  }
   const writableOutputs = GENERATOR_OUTPUTS.map((pattern) => new Glob(pattern));
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
   const stale = findMigrationTimestampViolations({
     addedDirectories: snapshot.changes.addedDirectories,
     baseDirectories: snapshot.baseDirectories,
   });
-  if (stale.length === 0 && forwardHours === undefined) {
+  const future = findFutureMigrationStamps({
+    addedDirectories: snapshot.changes.addedDirectories,
+    baseDirectories: snapshot.baseDirectories,
+    now,
+  });
+  if (stale.length === 0 && future.length === 0) {
     return [];
   }
   let baseStamp: string | undefined;
@@ -244,10 +226,9 @@ export const restampMigrations = ({
       return leftName > rightName ? 1 : 0;
     });
   // The first added migration lands a second after the newest base one, and
-  // no earlier than the clock (plus --forward hours), in whole seconds. A
-  // clock behind the base still yields a stamp after it.
-  const clock =
-    Math.floor(now.getTime() / SECOND) * SECOND + (forwardHours ?? 0) * HOUR;
+  // no earlier than the clock, in whole seconds. A clock behind the base
+  // still yields a stamp after it.
+  const clock = Math.floor(now.getTime() / SECOND) * SECOND;
   let earliest = Math.max(
     baseStamp === undefined
       ? Number.NEGATIVE_INFINITY
@@ -262,7 +243,10 @@ export const restampMigrations = ({
       panic(`Added migration ${directory} has no timestamp`);
     }
     const own = stampToDate(stamp).getTime();
-    const target = Math.max(own, earliest);
+    // When any stamp is too far ahead, the whole set takes consecutive stamps
+    // from the earliest free one: a stamp kept near the bound would push the
+    // next one past it. Otherwise each keeps its place unless it is stale.
+    const target = future.length > 0 ? earliest : Math.max(own, earliest);
     earliest = target + SECOND;
     return target === own ? [] : [{ directory, target: new Date(target) }];
   });
@@ -302,15 +286,27 @@ export const restampMigrations = ({
       `Migration references outside the re-stamp outputs; move them with the migration: ${MIGRATION_RESTAMP_COMMAND}: ${outside.join(", ")}`,
     );
   }
-  // Stamps only move forward, and a target equal to a later migration's
-  // current name means that migration moves too; renaming from the last move
-  // vacates every destination first.
-  for (const { directory, movedDirectory } of plan.toReversed()) {
-    renameSync(path.join(cwd, directory), path.join(cwd, movedDirectory));
-  }
-  for (const { file, movedFile } of namedFiles.toReversed()) {
-    renameSync(path.join(cwd, file), path.join(cwd, movedFile));
-  }
+  // A target can equal another moving migration's current name, forward or
+  // back, so every move goes through a name of its own first: no rename
+  // lands on a path another move has yet to vacate.
+  const parked = (file: string) => `${file}.restamping`;
+  const moveAll = (pairs: readonly { from: string; to: string }[]) => {
+    for (const { from } of pairs) {
+      renameSync(path.join(cwd, from), path.join(cwd, parked(from)));
+    }
+    for (const { from, to } of pairs) {
+      renameSync(path.join(cwd, parked(from)), path.join(cwd, to));
+    }
+  };
+  moveAll(
+    plan.map(({ directory, movedDirectory }) => ({
+      from: directory,
+      to: movedDirectory,
+    })),
+  );
+  moveAll(
+    namedFiles.map(({ file, movedFile }) => ({ from: file, to: movedFile })),
+  );
   const movedPath = (file: string) => {
     const named = namedFiles.find((entry) => entry.file === file);
     if (named !== undefined) {
@@ -375,33 +371,44 @@ export const restampMigrations = ({
 export const checkMigrationStamps = ({
   baseRef,
   cwd,
+  now,
 }: {
   baseRef: string;
   cwd: string;
+  now: Date;
 }) => {
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
   const stale = findMigrationTimestampViolations({
     addedDirectories: snapshot.changes.addedDirectories,
     baseDirectories: snapshot.baseDirectories,
   });
-  if (stale.length > 0) {
+  const future = findFutureMigrationStamps({
+    addedDirectories: snapshot.changes.addedDirectories,
+    baseDirectories: snapshot.baseDirectories,
+    now,
+  });
+  if (stale.length > 0 || future.length > 0) {
     throw new StaleMigrationStampError(
-      stale
-        .map(
+      [
+        ...stale.map(
           ({ directory, newestBaseDirectory }) =>
             `stale migration stamp: ${directory} must follow ${newestBaseDirectory}`,
-        )
-        .join("\n"),
+        ),
+        ...future.map(
+          ({ directory }) =>
+            `future migration stamp: ${directory} is more than ${String(MIGRATION_STAMP_FUTURE_TOLERANCE_MS / 60_000)} minutes ahead of both ${now.toISOString()} and the newest base migration`,
+        ),
+      ].join("\n"),
     );
   }
 };
 
 const usage =
-  "Usage: bun scripts/migration-restamp.ts (--check|--write) --base <ref> [--update-references] [--forward <hours>]";
+  "Usage: bun scripts/migration-restamp.ts (--check|--write) --base <ref> [--update-references]";
 
 /**
- * `--update-references` and `--forward` apply to `--write` only; the CI
- * regeneration passes neither.
+ * `--update-references` applies to `--write` only; the CI regeneration does
+ * not pass it.
  */
 export const parseRestampArguments = (arguments_: readonly string[]) => {
   const [mode, baseFlag, baseRef, ...options] = arguments_;
@@ -414,30 +421,19 @@ export const parseRestampArguments = (arguments_: readonly string[]) => {
     throw new MigrationRestampUsageError(usage);
   }
   let updateReferences = false;
-  let forwardHours: number | undefined;
-  for (let index = 0; index < options.length; index += 1) {
-    const option = options[index];
+  for (const option of options) {
     if (option === "--update-references" && !updateReferences) {
       updateReferences = true;
-    } else if (option === "--forward" && forwardHours === undefined) {
-      const value = options[index + 1];
-      if (value === undefined || !/^[1-9][0-9]{0,3}$/u.test(value)) {
-        throw new MigrationRestampUsageError(
-          `--forward takes a whole number of hours. ${usage}`,
-        );
-      }
-      forwardHours = Number(value);
-      index += 1;
     } else {
       throw new MigrationRestampUsageError(usage);
     }
   }
-  if (mode === "--check" && (updateReferences || forwardHours !== undefined)) {
+  if (mode === "--check" && updateReferences) {
     throw new MigrationRestampUsageError(
-      `--update-references and --forward apply to --write. ${usage}`,
+      `--update-references applies to --write. ${usage}`,
     );
   }
-  return { mode, baseRef, updateReferences, forwardHours };
+  return { mode, baseRef, updateReferences };
 };
 
 if (import.meta.main) {
@@ -451,15 +447,15 @@ if (import.meta.main) {
     console.error(error.message);
     process.exit(2);
   }
-  const { mode, baseRef, updateReferences, forwardHours } = parsed;
+  const { mode, baseRef, updateReferences } = parsed;
+  const now = new Date();
   try {
     if (mode === "--write") {
       const moved = restampMigrations({
         baseRef,
         cwd: REPO_ROOT,
         updateReferences,
-        ...(forwardHours === undefined ? {} : { forwardHours }),
-        now: new Date(),
+        now,
       });
       for (const { oldName, newName } of moved) {
         console.log(`${oldName} -> ${newName}`);
@@ -476,7 +472,7 @@ if (import.meta.main) {
         }
       }
     }
-    checkMigrationStamps({ baseRef, cwd: REPO_ROOT });
+    checkMigrationStamps({ baseRef, cwd: REPO_ROOT, now });
   } catch (error) {
     if (
       !(error instanceof StaleMigrationStampError) &&
