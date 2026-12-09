@@ -12,6 +12,7 @@ import {
   openGatedTestDatabase,
 } from "@/api/tests/gated-test-database";
 import { indexedAccessPaths } from "@/api/tests/query-plans/plan-walker";
+import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
 import { withQueryPerfRollback } from "./rollback";
 import { measureWork } from "./work-meter";
@@ -45,6 +46,15 @@ const planOf = async (
     explained["QUERY PLAN"],
   )[0].Plan;
 };
+
+const WorkersLaunched = v.optional(v.number(), 0);
+
+/** Parallel workers every Gather of an analysed plan launched. */
+const workersLaunched = (node: PlanNodeOutput): number =>
+  v.parse(WorkersLaunched, node["Workers Launched"]) +
+  v
+    .parse(PlanChildren, node["Plans"])
+    .reduce((total, child) => total + workersLaunched(child), 0);
 
 /** Parallel plans cost nothing extra, so any allowed worker is used. */
 const favourParallelPlans = async (
@@ -112,7 +122,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       sql`INSERT INTO work_meter_keys SELECT n FROM generate_series(1, ${ROWS}) n`,
     );
     // All visible: the scan answers from the index and fetches no tuple.
-    await db.execute(sql`VACUUM (ANALYZE) work_meter_keys`);
+    await vacuumUntilAllVisible({ db, table: "work_meter_keys" });
     const measured = await measureWork(db, async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);
       await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
@@ -143,7 +153,8 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
     expect(measured.touched).toBe(200);
   });
 
-  test("counts a scan the planner would split across workers in full", async () => {
+  /** A table the planner reads in parallel once workers are allowed. */
+  const withParallelTable = async (measure: (scan: SQL) => Promise<void>) => {
     // A regular table: temporary ones are never read in parallel.
     await db.execute(sql`DROP TABLE IF EXISTS work_meter_parallel`);
     await db.execute(
@@ -153,15 +164,22 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       await db.execute(
         sql`INSERT INTO work_meter_parallel SELECT n, 'row ' || n FROM generate_series(1, ${PARALLEL_ROWS}) n`,
       );
-      await db.execute(sql`VACUUM (ANALYZE) work_meter_parallel`);
+      await vacuumUntilAllVisible({ db, table: "work_meter_parallel" });
       const scan = sql`SELECT count(*)::int AS found FROM work_meter_parallel WHERE label <> ''`;
-      // With workers allowed, this scan is planned in parallel.
       const parallelPlan = await withQueryPerfRollback(db, async (tx) => {
         await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 2`);
         await favourParallelPlans(tx);
         return await planOf(tx, sql`EXPLAIN (FORMAT JSON) ${scan}`);
       });
       expect(nodeTypes(parallelPlan)).toContain("Gather");
+      await measure(scan);
+    } finally {
+      await db.execute(sql`DROP TABLE work_meter_parallel`);
+    }
+  };
+
+  test("counts a scan the planner would split across workers in full", async () => {
+    await withParallelTable(async (scan) => {
       const measured = await measureWork(db, async (tx) => {
         await favourParallelPlans(tx);
         return await planOf(tx, sql`EXPLAIN (ANALYZE, FORMAT JSON) ${scan}`);
@@ -180,12 +198,45 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
           touched: PARALLEL_ROWS,
         },
       ]);
-    } finally {
-      await db.execute(sql`DROP TABLE work_meter_parallel`);
-    }
+    });
   });
 
-  test("refuses a run that turns parallel workers back on", async () => {
+  test("refuses a run that turns workers on for one scan and off again", async () => {
+    await withParallelTable(async (scan) => {
+      const launched: number[] = [];
+      const outcome = await measureWork(db, async (tx) => {
+        await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 2`);
+        await favourParallelPlans(tx);
+        launched.push(
+          workersLaunched(
+            await planOf(tx, sql`EXPLAIN (ANALYZE, FORMAT JSON) ${scan}`),
+          ),
+        );
+        await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+      }).then(
+        ({ touched }) => ({ refused: null, touched }),
+        (error: unknown) => ({
+          refused: error instanceof Error ? error.message : String(error),
+          touched: null,
+        }),
+      );
+      // A worker that launched read rows this transaction cannot count, so
+      // the run is refused; with none launched the leader read every row.
+      expect(outcome).toEqual(
+        (launched[0] ?? 0) > 0
+          ? {
+              refused: expect.stringMatching(
+                /^Another backend read relations of the measured run while it ran: [^ ]*\.work_meter_parallel \(\d+\)\./u,
+              ),
+              touched: null,
+            }
+          : { refused: null, touched: PARALLEL_ROWS },
+      );
+      expect(launched).toHaveLength(1);
+    });
+  });
+
+  test("refuses a run that leaves parallel workers turned on", async () => {
     expect(
       await rejectionOf(
         measureWork(db, async (tx) => {

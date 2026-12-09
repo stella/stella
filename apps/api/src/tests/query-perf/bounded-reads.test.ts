@@ -31,7 +31,7 @@ const seededName = (databaseUrl: string, scale: SkewScale) =>
  */
 const measureAtScale = async (databaseUrl: string, scale: SkewScale) => {
   const name = seededName(databaseUrl, scale);
-  try {
+  const measured = await (async () => {
     const fixture = await withQueryPerfFixture({
       databaseUrl,
       profileId: "work_meter",
@@ -54,13 +54,33 @@ const measureAtScale = async (databaseUrl: string, scale: SkewScale) => {
       );
     }
     return works;
-  } finally {
-    await dropRetainedQueryPerfFixture({
-      databaseUrl,
-      name,
-      profileId: "work_meter",
-    });
+  })().then(
+    (works) => ({ status: "fulfilled", works }) as const,
+    (error: unknown) => ({ status: "rejected", error }) as const,
+  );
+  const dropped = await dropRetainedQueryPerfFixture({
+    databaseUrl,
+    name,
+    profileId: "work_meter",
+  }).then(
+    () => ({ status: "fulfilled" }) as const,
+    (error: unknown) => ({ status: "rejected", error }) as const,
+  );
+  if (measured.status === "rejected" && dropped.status === "rejected") {
+    // Both failures name what to fix: the measurement, and the kept seed
+    // database a later run drops before it seeds again.
+    throw new AggregateError(
+      [measured.error, dropped.error],
+      `bounded reads at ${String(scale)}x failed and dropping ${name} failed`,
+    );
   }
+  if (measured.status === "rejected") {
+    throw measured.error;
+  }
+  if (dropped.status === "rejected") {
+    throw dropped.error;
+  }
+  return measured.works;
 };
 
 const DECISIONS = "public.case_law_decisions";

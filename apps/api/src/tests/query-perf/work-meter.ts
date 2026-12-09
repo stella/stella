@@ -193,6 +193,75 @@ const indexWork = (
       : [];
   });
 
+const SharedReads = v.object({
+  oid: v.string(),
+  relation: v.string(),
+  reads: count,
+});
+
+/**
+ * Scans and tuples of each user relation in the shared statistics, read
+ * where they stand now: `stats_fetch_consistency` is set again before every
+ * read, so no snapshot or cache taken earlier in the transaction answers it.
+ * This transaction's own counts reach the shared statistics only once it
+ * ends; another backend's, a parallel worker's among them, reach them when
+ * that backend finishes.
+ */
+const sharedReads = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+  scope: "user relations" | "relations this transaction locked",
+) => {
+  await tx.execute(sql`SET LOCAL stats_fetch_consistency = none`);
+  const locked =
+    scope === "user relations"
+      ? sql``
+      : sql`AND relation_class.oid IN (SELECT lock.relation FROM pg_catalog.pg_locks lock
+          WHERE lock.pid = pg_backend_pid() AND lock.locktype = 'relation'
+            AND lock.database = (SELECT oid FROM pg_catalog.pg_database
+              WHERE datname = current_database()))`;
+  return v.parse(
+    v.array(SharedReads),
+    executedRows(
+      await tx.execute(sql`SELECT relation_class.oid::text AS oid,
+          quote_ident(namespace.nspname) || '.' || quote_ident(relation_class.relname) AS relation,
+          (pg_catalog.pg_stat_get_numscans(relation_class.oid)
+            + pg_catalog.pg_stat_get_tuples_returned(relation_class.oid)
+            + pg_catalog.pg_stat_get_tuples_fetched(relation_class.oid))::float8 AS reads
+        FROM pg_catalog.pg_class relation_class
+        JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation_class.relnamespace
+        WHERE relation_class.relkind IN ('r', 'i', 'm')
+          AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND namespace.nspname !~ '^pg_toast'
+          ${locked}`),
+    ),
+  );
+};
+
+/**
+ * Fails when a backend other than this transaction's read a relation the
+ * run's plans opened while it ran. Every relation a plan opens stays locked
+ * to the end of the transaction, so the locks name each relation a parallel
+ * worker of the run could have read, whatever the run did to the settings
+ * between its statements.
+ */
+const assertNoReadsElsewhere = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+  before: readonly v.InferOutput<typeof SharedReads>[],
+) => {
+  const earlier = new Map(before.map(({ oid, reads }) => [oid, reads]));
+  const elsewhere = (
+    await sharedReads(tx, "relations this transaction locked")
+  ).flatMap(({ oid, relation, reads }) => {
+    const more = reads - (earlier.get(oid) ?? 0);
+    return more > 0 ? [`${relation} (${String(more)})`] : [];
+  });
+  if (elsewhere.length > 0) {
+    panic(
+      `Another backend read relations of the measured run while it ran: ${elsewhere.join(", ")}. Parallel workers' reads miss this transaction's counters, so a measured run must launch none.`,
+    );
+  }
+};
+
 /**
  * Runs `run` in a transaction that is always rolled back and returns the rows
  * it touched per relation: tuples read by sequential scans, tuples fetched
@@ -203,8 +272,9 @@ const indexWork = (
  *
  * Parallel workers are other backends: their counts reach the shared
  * statistics, never this transaction's counters, so a plan they ran a part
- * of would be undercounted by however much they read. The run has no
- * parallel workers, and a run that turns them back on fails.
+ * of would be undercounted by however much they read. The run starts with
+ * no parallel workers, and fails if any other backend read a relation it
+ * opened while it ran, or if it leaves workers turned on.
  */
 export const measureWork = async <T>(
   database: Pick<GatedTestDb, "transaction">,
@@ -212,9 +282,11 @@ export const measureWork = async <T>(
 ): Promise<WorkMeasurement<T>> =>
   await withQueryPerfRollback(database, async (tx) => {
     await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+    const shared = await sharedReads(tx, "user relations");
     const before = await snapshot(tx);
     const value = await run(tx);
     const after = await snapshot(tx);
+    await assertNoReadsElsewhere(tx, shared);
     const [setting] = v.parse(
       v.tuple([v.object({ workers: v.string() })]),
       executedRows(
