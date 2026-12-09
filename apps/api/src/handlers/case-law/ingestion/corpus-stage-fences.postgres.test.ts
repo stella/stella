@@ -290,11 +290,9 @@ if (!databaseUrl || !enabled) {
               });
               inFlight.push(first);
               await aLanded.promise;
-              const [pack, ...others] = storedPacks(fakeS3);
-              expect(others).toEqual([]);
-              if (pack === undefined) {
-                return panic("A's pack did not land");
-              }
+              const landed = storedPacks(fakeS3);
+              expect(landed).toHaveLength(1);
+              const pack = landed.at(0) ?? panic("A's pack did not land");
 
               // A's leases end. Cleanup reads that nothing reaches the pack,
               // and its deletes are held at the store, before they apply:
@@ -519,10 +517,12 @@ if (!databaseUrl || !enabled) {
               databaseUrl,
               // The row insert, in the graph transaction every insert runs in.
               a: {
-                transaction: <T>(work: (tx: Transaction) => Promise<T>) =>
-                  runCitationGraphTransaction<Transaction, T>(
+                transaction: async <T>(
+                  work: (tx: Transaction) => Promise<T>,
+                ): Promise<T> =>
+                  await runCitationGraphTransaction<Transaction, T>(
                     async (graphWork) => await graphDb.transaction(graphWork),
-                    (tx) => work(tx),
+                    async (tx) => await work(tx),
                   ),
                 steps: [
                   {
