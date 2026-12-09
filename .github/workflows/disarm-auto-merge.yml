@@ -1,3 +1,5 @@
+# Fork pull requests rely on GitHub's own reset: a push by an author without
+# write access disables auto-merge, so this workflow covers same-repo heads.
 name: Disarm auto-merge on push
 
 defaults:

@@ -24,11 +24,14 @@ type ServiceTemplate = {
   variables: Record<string, string>;
   build?: ServiceBuild;
   volumeMountPath?: string;
+  configFile?: string;
+  publicNetworking?: boolean;
 };
 
 type TemplateManifest = {
   services: Record<string, ServiceTemplate>;
   buckets: string[];
+  repository: string;
 };
 
 const failures: string[] = [];
@@ -126,6 +129,19 @@ const readManifest = (): TemplateManifest => {
         service["volumeMountPath"] === undefined
           ? undefined
           : getString(service, "volumeMountPath");
+      const configFile =
+        service["configFile"] === undefined
+          ? undefined
+          : getString(service, "configFile");
+      const publicNetworking = service["publicNetworking"];
+      if (
+        publicNetworking !== undefined &&
+        typeof publicNetworking !== "boolean"
+      ) {
+        throw new RailwayTemplateDraftError(
+          `services.${serviceName}.publicNetworking must be a boolean`,
+        );
+      }
       return [
         serviceName,
         {
@@ -139,12 +155,37 @@ const readManifest = (): TemplateManifest => {
           ),
           ...(build === undefined ? {} : { build }),
           ...(volumeMountPath === undefined ? {} : { volumeMountPath }),
+          ...(configFile === undefined ? {} : { configFile }),
+          ...(publicNetworking === undefined ? {} : { publicNetworking }),
         },
       ] as const;
     }),
   );
 
-  return { services, buckets: readManifestBuckets(value["buckets"]) };
+  const source = value["source"];
+  if (!isRecord(source)) {
+    throw new RailwayTemplateDraftError(`${MANIFEST_PATH} must define source`);
+  }
+  return {
+    services,
+    buckets: readManifestBuckets(value["buckets"]),
+    repository: getString(source, "repository"),
+  };
+};
+
+/** The `deploy` block of a service's checked-in Railway config file. */
+const readConfigDeploy = (configFile: string): Record<string, unknown> => {
+  const config = readJson(configFile.replace(/^\//u, ""));
+  if (!isRecord(config)) {
+    throw new RailwayTemplateDraftError(`${configFile} must be an object`);
+  }
+  const deploy = config["deploy"] ?? {};
+  if (!isRecord(deploy)) {
+    throw new RailwayTemplateDraftError(
+      `${configFile} deploy must be an object`,
+    );
+  }
+  return deploy;
 };
 
 const readRailwayTokenFromConfig = (config: unknown) => {
@@ -186,8 +227,9 @@ const readRailwayToken = () => {
   return readRailwayTokenFromConfig(config);
 };
 
+/** A published template is public: reading it by code needs no token. */
 const graphql = async (
-  token: string,
+  token: string | undefined,
   query: string,
   variables: Record<string, unknown>,
 ) => {
@@ -196,7 +238,7 @@ const graphql = async (
     response = await fetch(RAILWAY_GRAPHQL_URL, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${token}`,
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
         "content-type": "application/json",
       },
       body: JSON.stringify({ query, variables }),
@@ -397,10 +439,251 @@ export const serviceVolumeMountViolations = ({
   ];
 };
 
+type DraftServiceOptions = {
+  draftService: Record<string, unknown>;
+  serviceName: string;
+};
+
+/** The manifest lists a service's whole variable set; the draft adds none. */
+export const extraVariableViolations = ({
+  draftService,
+  serviceName,
+  expected,
+}: DraftServiceOptions & { expected: readonly string[] }): string[] => {
+  const variables = draftService["variables"];
+  const actual = isRecord(variables) ? Object.keys(variables) : [];
+  return sorted(actual.filter((key) => !expected.includes(key))).map(
+    (key) =>
+      `${serviceName}.${key} is in the template draft but not in ${MANIFEST_PATH}`,
+  );
+};
+
+const entryCount = (value: unknown) => {
+  if (Array.isArray(value)) {
+    return value.length;
+  }
+  return isRecord(value) ? Object.keys(value).length : 0;
+};
+
+/**
+ * No service exposes a TCP proxy: same-project services reach each other over
+ * the private network. A public domain exists exactly where the manifest asks.
+ */
+export const serviceNetworkingViolations = ({
+  draftService,
+  serviceName,
+  publicNetworking,
+}: DraftServiceOptions & { publicNetworking: boolean | undefined }) => {
+  const networking = isRecord(draftService["networking"])
+    ? draftService["networking"]
+    : {};
+  const domains = entryCount(networking["serviceDomains"]);
+  return [
+    ...(entryCount(networking["tcpProxies"]) > 0
+      ? [
+          `${serviceName} exposes a TCP proxy in the template draft; it must stay on the private network`,
+        ]
+      : []),
+    ...(publicNetworking === false && domains > 0
+      ? [
+          `${serviceName} has a public domain in the template draft; ${MANIFEST_PATH} keeps it private`,
+        ]
+      : []),
+    ...(publicNetworking === true && domains === 0
+      ? [`${serviceName} has no public domain in the template draft`]
+      : []),
+  ];
+};
+
+const DEPLOY_PARITY_KEYS = [
+  "healthcheckPath",
+  "preDeployCommand",
+  "startCommand",
+] as const;
+
+/** Railway stores a command as a string or a list; compare them as lists. */
+const deploySetting = (key: string, value: unknown) => {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (key !== "preDeployCommand") {
+    return value;
+  }
+  return Array.isArray(value) ? value.map(String) : [String(value)];
+};
+
+/**
+ * Serialized templates drop a service's config file path, so the draft must
+ * carry the deploy settings that file sets: the readiness path, the
+ * migration command and the start command.
+ */
+export const serviceDeployViolations = ({
+  draftService,
+  serviceName,
+  configFile,
+  configDeploy,
+}: DraftServiceOptions & {
+  configFile: string;
+  configDeploy: Record<string, unknown>;
+}) => {
+  const deploy = isRecord(draftService["deploy"]) ? draftService["deploy"] : {};
+  return DEPLOY_PARITY_KEYS.flatMap((key) => {
+    const expected = deploySetting(key, configDeploy[key]);
+    const actual = deploySetting(key, deploy[key]);
+    return JSON.stringify(actual) === JSON.stringify(expected)
+      ? []
+      : [
+          `${serviceName}.deploy.${key} is ${JSON.stringify(actual)} in the template draft; ${configFile} sets ${JSON.stringify(expected)}`,
+        ];
+  });
+};
+
+/** A service the repository builds is sourced from the repository. */
+export const serviceSourceViolations = ({
+  draftService,
+  serviceName,
+  repository,
+}: DraftServiceOptions & { repository: string }) => {
+  const source = isRecord(draftService["source"]) ? draftService["source"] : {};
+  if (source["repo"] === repository) {
+    return [];
+  }
+  const actual = source["repo"] ?? source["image"] ?? "no source";
+  return [
+    `${serviceName} builds from ${String(actual)} in the template draft; expected ${repository}`,
+  ];
+};
+
 const printUsage = () => {
   console.log(
-    "Usage: bun scripts/check-railway-template-draft.ts --template <template-id>",
+    "Usage: bun scripts/check-railway-template-draft.ts (--template <template-id> | --code <published-template-code>)",
   );
+};
+
+type TemplateLookup = { by: "id"; id: string } | { by: "code"; code: string };
+
+/**
+ * A draft is read by id with the operator's token. A published template is
+ * public, so a scheduled check reads it by code without any credential.
+ */
+export const templateLookup = ({
+  template,
+  code,
+}: {
+  template?: string | undefined;
+  code?: string | undefined;
+}): TemplateLookup => {
+  const id = template?.trim();
+  const published = code?.trim();
+  if (id && published) {
+    throw new RailwayTemplateDraftError("Pass --template or --code, not both");
+  }
+  if (id) {
+    return { by: "id", id };
+  }
+  if (published) {
+    return { by: "code", code: published };
+  }
+  throw new RailwayTemplateDraftError("--template or --code is required");
+};
+
+const TEMPLATE_FIELDS = "code id name serializedConfig status";
+
+const fetchTemplate = async (lookup: TemplateLookup) => {
+  const data =
+    lookup.by === "id"
+      ? await graphql(
+          readRailwayToken(),
+          `query ($id: String!) { template(id: $id) { ${TEMPLATE_FIELDS} } }`,
+          { id: lookup.id },
+        )
+      : await graphql(
+          undefined,
+          `query ($code: String!) { template(code: $code) { ${TEMPLATE_FIELDS} } }`,
+          { code: lookup.code },
+        );
+  const label = lookup.by === "id" ? lookup.id : lookup.code;
+  const template = data["template"];
+  if (template === null || template === undefined) {
+    throw new RailwayTemplateDraftError(`Railway template ${label} not found`);
+  }
+  if (!isRecord(template)) {
+    throw new RailwayTemplateDraftError(
+      `Railway template ${label} returned invalid data`,
+    );
+  }
+  const serializedConfig = template["serializedConfig"];
+  if (!isRecord(serializedConfig)) {
+    throw new RailwayTemplateDraftError(
+      `Railway template ${label} has no serialized config`,
+    );
+  }
+  const servicesConfig = serializedConfig["services"];
+  if (!isRecord(servicesConfig)) {
+    throw new RailwayTemplateDraftError(
+      `Railway template ${label} has no service config`,
+    );
+  }
+  return { template, serializedConfig, servicesConfig };
+};
+
+const validateService = ({
+  draftService,
+  serviceName,
+  serviceTemplate,
+  repository,
+}: {
+  draftService: Record<string, unknown>;
+  serviceName: string;
+  serviceTemplate: ServiceTemplate;
+  repository: string;
+}) => {
+  validateServiceVariables({
+    draftService,
+    serviceName,
+    template: serviceTemplate,
+  });
+  failures.push(
+    ...extraVariableViolations({
+      draftService,
+      serviceName,
+      expected: Object.keys(serviceTemplate.variables),
+    }),
+    ...serviceNetworkingViolations({
+      draftService,
+      serviceName,
+      publicNetworking: serviceTemplate.publicNetworking,
+    }),
+  );
+  if (serviceTemplate.build) {
+    validateServiceBuild({
+      draftService,
+      serviceName,
+      build: serviceTemplate.build,
+    });
+    failures.push(
+      ...serviceSourceViolations({ draftService, serviceName, repository }),
+    );
+  }
+  if (serviceTemplate.configFile !== undefined) {
+    failures.push(
+      ...serviceDeployViolations({
+        draftService,
+        serviceName,
+        configFile: serviceTemplate.configFile,
+        configDeploy: readConfigDeploy(serviceTemplate.configFile),
+      }),
+    );
+  }
+  if (serviceTemplate.volumeMountPath !== undefined) {
+    failures.push(
+      ...serviceVolumeMountViolations({
+        draftService,
+        serviceName,
+        volumeMountPath: serviceTemplate.volumeMountPath,
+      }),
+    );
+  }
 };
 
 const main = async () => {
@@ -408,6 +691,7 @@ const main = async () => {
     options: {
       help: { type: "boolean", short: "h" },
       template: { type: "string", short: "t" },
+      code: { type: "string" },
     },
   });
 
@@ -416,82 +700,22 @@ const main = async () => {
     return;
   }
 
-  const templateId = values.template?.trim();
-  if (!templateId) {
-    printUsage();
-    throw new RailwayTemplateDraftError("--template is required");
-  }
-
+  const lookup = templateLookup(values);
   const manifest = readManifest();
-  const token = readRailwayToken();
-  const data = await graphql(
-    token,
-    `
-      query ($id: String!) {
-        template(id: $id) {
-          code
-          id
-          name
-          serializedConfig
-          status
-        }
-      }
-    `,
-    { id: templateId },
-  );
-
-  const template = data["template"];
-  if (template === null || template === undefined) {
-    throw new RailwayTemplateDraftError(
-      `Railway template ${templateId} not found`,
-    );
-  }
-  if (!isRecord(template)) {
-    throw new RailwayTemplateDraftError(
-      `Railway template ${templateId} returned invalid data`,
-    );
-  }
-  const serializedConfig = template["serializedConfig"];
-  if (!isRecord(serializedConfig)) {
-    throw new RailwayTemplateDraftError(
-      `Railway template ${templateId} has no serialized config`,
-    );
-  }
-
-  const servicesConfig = serializedConfig["services"];
-  if (!isRecord(servicesConfig)) {
-    throw new RailwayTemplateDraftError(
-      `Railway template ${templateId} has no service config`,
-    );
-  }
+  const { template, serializedConfig, servicesConfig } =
+    await fetchTemplate(lookup);
 
   for (const [serviceName, serviceTemplate] of Object.entries(
     manifest.services,
   )) {
     const draftService = findServiceConfig(servicesConfig, serviceName);
-    if (!draftService) {
-      continue;
-    }
-    validateServiceVariables({
-      draftService,
-      serviceName,
-      template: serviceTemplate,
-    });
-    if (serviceTemplate.build) {
-      validateServiceBuild({
+    if (draftService) {
+      validateService({
         draftService,
         serviceName,
-        build: serviceTemplate.build,
+        serviceTemplate,
+        repository: manifest.repository,
       });
-    }
-    if (serviceTemplate.volumeMountPath !== undefined) {
-      failures.push(
-        ...serviceVolumeMountViolations({
-          draftService,
-          serviceName,
-          volumeMountPath: serviceTemplate.volumeMountPath,
-        }),
-      );
     }
   }
 

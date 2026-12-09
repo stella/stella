@@ -112,6 +112,7 @@
     "scripts/check-published-versions.test.ts": ["**"],
     "scripts/check-pushed-secrets.test.ts": ["**"],
     "scripts/check-pushed-signatures.test.ts": ["**"],
+    "scripts/check-railway-template-draft.test.ts": ["**"],
     "scripts/check-registrations.test.ts": ["**"],
     "scripts/check-release-candidate.test.ts": [
       ".github/workflows/deploy-staging.yml",
