@@ -1,3 +1,9 @@
+import {
+  OUTLOOK_FEATURE_REQUIREMENTS,
+  type OutlookFeature,
+  type OutlookFeatureUnavailable,
+  type OutlookFeatureUnavailableReason,
+} from "@/lib/office-requirements";
 import { OutlookError } from "@/lib/outlook-error";
 
 export type OfficeRuntime = typeof Office;
@@ -12,34 +18,20 @@ export type OfficeAttachmentMetadata = {
   size?: number;
 };
 
-type OfficeAttachmentListCapability =
-  | {
-      read: () => Promise<OfficeAttachmentMetadata[]>;
-      status: "available";
-    }
-  | {
-      reason: "api-unavailable" | "requirement-unsupported";
-      status: "unavailable";
-    };
+/** A host feature: a reader for it, or why this host cannot provide it. */
+type OfficeCapability<Read> =
+  { read: Read; status: "available" } | OutlookFeatureUnavailable;
 
 type OfficeAttachmentContent = {
   content: string;
   format: string;
 };
 
-type OfficeAttachmentContentCapability =
-  | {
-      read: (attachmentId: string) => Promise<OfficeAttachmentContent>;
-      status: "available";
-    }
-  | {
-      reason: "api-unavailable" | "requirement-unsupported";
-      status: "unavailable";
-    };
-
 export type OfficeAttachmentCapabilities = {
-  content: OfficeAttachmentContentCapability;
-  list: OfficeAttachmentListCapability;
+  content: OfficeCapability<
+    (attachmentId: string) => Promise<OfficeAttachmentContent>
+  >;
+  list: OfficeCapability<() => Promise<OfficeAttachmentMetadata[]>>;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -63,16 +55,6 @@ export const getOfficeDisplayLanguage = (): string | undefined =>
 
 export const isOfficeDialogApi = (value: unknown): value is Office.UI =>
   isRecord(value) && typeof value["displayDialogAsync"] === "function";
-
-export const getOfficeDialogApi = (): Office.UI | null => {
-  const office = getOfficeRuntime();
-  if (!office) {
-    return null;
-  }
-
-  const value: unknown = office.context.ui;
-  return isOfficeDialogApi(value) ? value : null;
-};
 
 export const fromOfficeAsync = async <T>(
   invoke: (callback: OfficeAsyncCallback<T>) => void,
@@ -111,6 +93,11 @@ type SupportsOfficeRequirementOptions = {
   version: string;
 };
 
+/**
+ * Whether the host reports a requirement set. A missing or throwing
+ * `isSetSupported` counts as unsupported. Callers ask through
+ * `supportsOutlookFeature`, which names the set for each feature.
+ */
 export const supportsOfficeRequirement = ({
   name,
   requirements,
@@ -130,12 +117,44 @@ export const supportsOfficeRequirement = ({
   }
 };
 
-const supportsMailbox18 = (office: OfficeRuntime): boolean =>
+/** Whether this host supports the requirement set `feature` needs. */
+export const supportsOutlookFeature = (
+  feature: OutlookFeature,
+  office: OfficeRuntime | null = getOfficeRuntime(),
+): boolean =>
+  office !== null &&
   supportsOfficeRequirement({
-    name: "Mailbox",
+    ...OUTLOOK_FEATURE_REQUIREMENTS[feature],
     requirements: office.context.requirements,
-    version: "1.8",
   });
+
+const unavailable = (
+  reason: OutlookFeatureUnavailableReason,
+): OutlookFeatureUnavailable => ({ reason, status: "unavailable" });
+
+/**
+ * The method `feature` calls, when the host supports the feature's
+ * requirement set and the method exists. Both are checked: office.js
+ * defines the methods on every host, and a host may report a set and still
+ * lack one of its methods in this session.
+ */
+const featureMethod = <Method extends (...args: never[]) => unknown>({
+  feature,
+  method,
+  office,
+}: {
+  feature: OutlookFeature;
+  method: Method | undefined;
+  office: OfficeRuntime | null;
+}): { method: Method; status: "available" } | OutlookFeatureUnavailable => {
+  if (!supportsOutlookFeature(feature, office)) {
+    return unavailable("requirement-unsupported");
+  }
+  if (typeof method !== "function") {
+    return unavailable("api-unavailable");
+  }
+  return { method, status: "available" };
+};
 
 type OfficeAttachmentDetails =
   | Pick<
@@ -163,74 +182,149 @@ export const toOfficeAttachmentMetadata = (
     : metadata;
 };
 
-const unavailable = (
-  reason: "api-unavailable" | "requirement-unsupported",
-): { reason: typeof reason; status: "unavailable" } => ({
-  reason,
-  status: "unavailable",
-});
-
+/**
+ * How this host lists and reads the item's attachments. A read item lists
+ * them on `item.attachments` (Mailbox 1.1); a draft needs
+ * `getAttachmentsAsync` (Mailbox 1.8). Their bytes need
+ * `getAttachmentContentAsync` (Mailbox 1.8) in both modes.
+ */
 export const getOfficeAttachmentCapabilities = (
   item: OfficeItem,
 ): OfficeAttachmentCapabilities => {
   const office = getOfficeRuntime();
-  const mailbox18 = office ? supportsMailbox18(office) : false;
   const attachmentList = item.attachments;
-  const getAttachmentsAsync = item.getAttachmentsAsync;
 
-  let list: OfficeAttachmentListCapability;
+  let list: OfficeAttachmentCapabilities["list"];
   if (Array.isArray(attachmentList)) {
     list = {
       read: async () =>
         await Promise.resolve(attachmentList.map(toOfficeAttachmentMetadata)),
       status: "available",
     };
-  } else if (mailbox18 && typeof getAttachmentsAsync === "function") {
-    list = {
-      read: async () =>
-        (
-          await fromOfficeAsync<Office.AttachmentDetailsCompose[]>((callback) =>
-            getAttachmentsAsync.call(item, callback),
-          )
-        ).map(toOfficeAttachmentMetadata),
-      status: "available",
-    };
   } else {
-    list = unavailable(
-      mailbox18 ? "api-unavailable" : "requirement-unsupported",
-    );
+    const getAttachments = featureMethod({
+      feature: "composeAttachmentList",
+      method: item.getAttachmentsAsync,
+      office,
+    });
+    list =
+      getAttachments.status === "available"
+        ? {
+            read: async () =>
+              (
+                await fromOfficeAsync<Office.AttachmentDetailsCompose[]>(
+                  (callback) => getAttachments.method.call(item, callback),
+                )
+              ).map(toOfficeAttachmentMetadata),
+            status: "available",
+          }
+        : getAttachments;
   }
 
-  const getAttachmentContentAsync = item.getAttachmentContentAsync;
-  let content: OfficeAttachmentContentCapability;
-  if (mailbox18 && typeof getAttachmentContentAsync === "function") {
-    content = {
-      read: async (attachmentId) =>
-        await fromOfficeAsync<Office.AttachmentContent>((callback) =>
-          getAttachmentContentAsync.call(item, attachmentId, callback),
-        ),
-      status: "available",
-    };
-  } else {
-    content = unavailable(
-      mailbox18 ? "api-unavailable" : "requirement-unsupported",
-    );
-  }
+  const getContent = featureMethod({
+    feature: "attachmentContent",
+    method: item.getAttachmentContentAsync,
+    office,
+  });
+  const content: OfficeAttachmentCapabilities["content"] =
+    getContent.status === "available"
+      ? {
+          read: async (attachmentId) =>
+            await fromOfficeAsync<Office.AttachmentContent>((callback) =>
+              getContent.method.call(item, attachmentId, callback),
+            ),
+          status: "available",
+        }
+      : getContent;
 
   return { content, list };
 };
 
-export const attachmentCapabilityError = (capability: {
-  reason: "api-unavailable" | "requirement-unsupported";
-  status: "unavailable";
-}): OutlookError =>
-  new OutlookError({
-    code: "attachment-read-unavailable",
-    message:
-      capability.reason === "requirement-unsupported"
-        ? "This Outlook host does not support the required attachment API."
-        : "The Outlook attachment API is unavailable in this session.",
+/**
+ * The item exactly as the mailbox stores it, as base64 MIME
+ * (`getAsFileAsync`, Mailbox 1.14). Read items only.
+ */
+export const getStoredMessageCapability = (
+  item: OfficeItem,
+): OfficeCapability<() => Promise<string>> => {
+  const getAsFile = featureMethod({
+    feature: "storedMessage",
+    method: item.getAsFileAsync,
+    office: getOfficeRuntime(),
   });
+  if (getAsFile.status === "unavailable") {
+    return getAsFile;
+  }
+  return {
+    read: async () =>
+      await fromOfficeAsync<string>((callback) =>
+        getAsFile.method.call(item, callback),
+      ),
+    status: "available",
+  };
+};
+
+export const attachmentCapabilityError = (
+  capability: OutlookFeatureUnavailable,
+): OutlookError =>
+  capability.reason === "requirement-unsupported"
+    ? new OutlookError({
+        code: "attachment-requirement-unsupported",
+        message:
+          "This Outlook host does not support the required attachment API.",
+      })
+    : new OutlookError({
+        code: "attachment-read-unavailable",
+        message: "The Outlook attachment API is unavailable in this session.",
+      });
+
+/**
+ * Compose edits Outlook can report to the pane: recipients (Mailbox 1.7)
+ * and attachments (Mailbox 1.8). Only the events this host supports.
+ */
+export const supportedComposeFieldEvents = (
+  office: OfficeRuntime,
+): Office.EventType[] => {
+  const events = [
+    {
+      event: office.EventType.RecipientsChanged,
+      feature: "recipientsChangedEvent",
+    },
+    {
+      event: office.EventType.AttachmentsChanged,
+      feature: "attachmentsChangedEvent",
+    },
+  ] as const satisfies readonly {
+    event: Office.EventType;
+    feature: OutlookFeature;
+  }[];
+  return events.flatMap(({ event, feature }) =>
+    supportsOutlookFeature(feature, office) ? [event] : [],
+  );
+};
+
+/**
+ * Whether this host can run the add-in's sign-in dialog: the dialog API and
+ * DialogOrigin 1.1, which reports the sender's origin and lets the callback
+ * page name its target origin. `outside-office` outside an Office host.
+ */
+export const getSignInDialogCapability = ():
+  | { office: OfficeRuntime; status: "available"; ui: Office.UI }
+  | { reason: "outside-office"; status: "unavailable" }
+  | OutlookFeatureUnavailable => {
+  const office = getOfficeRuntime();
+  if (!office) {
+    return { reason: "outside-office", status: "unavailable" };
+  }
+  if (!supportsOutlookFeature("signInDialog", office)) {
+    return unavailable("requirement-unsupported");
+  }
+  const ui: unknown = office.context.ui;
+  if (!isOfficeDialogApi(ui)) {
+    return unavailable("api-unavailable");
+  }
+  return { office, status: "available", ui };
+};
 
 export const waitForOffice = async (): Promise<void> => {
   const office = getOfficeRuntime();
@@ -240,15 +334,24 @@ export const waitForOffice = async (): Promise<void> => {
   await office.onReady();
 };
 
+/**
+ * Calls `subscriber` when a pinned pane moves to another item
+ * (`ItemChanged`, Mailbox 1.5). A host without the handler API keeps the
+ * pane on its item until it is reopened.
+ */
 export const subscribeMailboxItemChanges = (
   subscriber: () => void,
 ): (() => void) => {
   const office = getOfficeRuntime();
-  if (!office) {
+  const mailbox = office?.context.mailbox;
+  if (
+    !office ||
+    typeof mailbox?.addHandlerAsync !== "function" ||
+    typeof mailbox.removeHandlerAsync !== "function"
+  ) {
     return () => undefined;
   }
 
-  const mailbox = office.context.mailbox;
   const handler = () => subscriber();
   mailbox.addHandlerAsync(office.EventType.ItemChanged, handler);
 

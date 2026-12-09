@@ -116,12 +116,13 @@ const snapshot = ({
   bodyText?: string;
   subject: string;
 }): MailSnapshot => ({
-  attachments: [],
+  attachments: { items: [], status: "available" },
   bcc: [],
   bodyHtml: "",
   bodyText,
   cc: [],
   conversationId: null,
+  fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: null,
   itemInstanceKey: "test-item",
