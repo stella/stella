@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { asc, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -48,6 +48,13 @@ const reset = async () => {
   await db.execute(sql`DELETE FROM ${corpusIndexGenerations}`);
 };
 
+const startRoute = async (generation: string, index: number) =>
+  await db.insert(corpusGenerationRoutes).values({
+    family: "case_law",
+    generation,
+    route: `route-${index}`,
+  });
+
 const seed = async ({ changes, retired, routes }: World) => {
   await db.insert(corpusIndexGenerations).values(
     GENERATIONS.map((generation, index) => ({
@@ -65,15 +72,15 @@ const seed = async ({ changes, retired, routes }: World) => {
         : { status: "building" as const }),
     })),
   );
-  if (routes.length > 0) {
-    await db.insert(corpusGenerationRoutes).values(
-      routes.map(({ generation, provedXid }, index) => ({
-        family: "case_law" as const,
-        generation: GENERATIONS[generation] ?? GENERATIONS[0],
-        route: `route-${index}`,
-        provedXid: provedXid === null ? null : String(provedXid),
-      })),
-    );
+  // A route starts unproved, then records what its build proved.
+  for (const [index, { generation, provedXid }] of routes.entries()) {
+    await startRoute(GENERATIONS[generation] ?? GENERATIONS[0], index);
+    if (provedXid !== null) {
+      await db
+        .update(corpusGenerationRoutes)
+        .set({ provedXid: String(provedXid) })
+        .where(eq(corpusGenerationRoutes.route, `route-${index}`));
+    }
   }
   for (const xid of changes) {
     await db.execute(sql`
@@ -188,4 +195,45 @@ test("the ingestion role cannot append to the change log", async () => {
       (error: unknown) => error,
     );
   expect(isPgError(failure, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(true);
+});
+
+test("a route starts unproved: an insert with a proved position is refused", async () => {
+  await reset();
+  await seed({ changes: [], retired: [false, false, false], routes: [] });
+  for (const proved of [{ provedXid: "5" }, { provedThrough: 5 }]) {
+    const failure = await db
+      .insert(corpusGenerationRoutes)
+      .values({
+        family: "case_law",
+        generation: GENERATIONS[0],
+        route: "proved-at-insert",
+        ...proved,
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(isPgError(failure, PG_ERROR.CHECK_VIOLATION)).toBe(true);
+  }
+  expect(await db.select().from(corpusGenerationRoutes)).toEqual([]);
+});
+
+test("a route started during a prune run stops the next page", async () => {
+  await reset();
+  await seed({
+    changes: [1, 2, 3, 4, 5, 6, 7, 8],
+    retired: [false, false, false],
+    routes: [{ generation: 0, provedXid: 9 }],
+  });
+  const first = await prunePage(null, 3);
+  expect(first).toMatchObject({ horizon: "9", deleted: 3 });
+  // A build starts its route before it takes its snapshot.
+  await startRoute(GENERATIONS[1], 1);
+  const next = await prunePage(first.prunedThrough, 3);
+  expect(next).toEqual({
+    horizon: null,
+    deleted: 0,
+    prunedThrough: first.prunedThrough,
+  });
+  expect(await remainingXids()).toEqual([4, 5, 6, 7, 8]);
 });

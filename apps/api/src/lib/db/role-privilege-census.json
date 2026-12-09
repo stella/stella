@@ -56,6 +56,8 @@
     "function:public.case_law_statute_citation_is_published(metadata jsonb, redacted_at timestamp with time zone):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.clear_search_preview_generation():EXECUTE:EFFECTIVE",
     "function:public.clear_search_preview_generation():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+    "function:public.corpus_generation_routes_start_unproved():EXECUTE:EFFECTIVE",
+    "function:public.corpus_generation_routes_start_unproved():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.corpus_index_projection_intent_transition_allowed(from_status text, to_status text):EXECUTE:EFFECTIVE",
     "function:public.corpus_index_projection_intent_transition_allowed(from_status text, to_status text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.corpus_index_projection_queued_copy_is_kept(revision corpus_index_projection_intents):EXECUTE:EFFECTIVE",

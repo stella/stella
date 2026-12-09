@@ -2857,3 +2857,33 @@ export const installPgliteCorpusIndexGenerationRetire = async (
     await db.execute(sql.raw(statement));
   }
 };
+
+const CORPUS_CHANGE_LOG_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209105605_corpus_change_log",
+  "migration.sql",
+);
+
+/**
+ * Apply what schema push omits from the change-log migration: the guard that
+ * a route starts unproved (its function and trigger).
+ */
+export const installPgliteCorpusChangeLog = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CORPUS_CHANGE_LOG_MIGRATION_PATH,
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "corpus_generation_routes_start_unproved",
+    ),
+  );
+  if (statements.length !== 2) {
+    panic(
+      `Corpus change log migration statements changed: ${statements.length}`,
+    );
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};

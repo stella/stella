@@ -40,11 +40,12 @@ GRANT SELECT, DELETE ON TABLE "corpus_change_log" TO stella_ingestion;--> statem
 
 -- How far each serving route of a generation has proved the change log.
 -- proved_xid is exclusive: every change with a smaller xid is proved. A route
--- is created with proved_xid = pg_snapshot_xmin of the build's own snapshot,
--- in the transaction that takes that snapshot, never 0. A tailer proves only
--- below its snapshot's xmin, and xmin never decreases, so a new route's
--- proved_xid is at least every existing route's, which is at least the prune
--- horizon: a concurrent prune deletes nothing a new route needs.
+-- starts unproved (the insert guard below refuses anything else) and commits
+-- before its build takes its snapshot; only then does the build set
+-- proved_xid = pg_snapshot_xmin of that snapshot. A prune that starts after
+-- the route commits sees it unproved and deletes nothing. One that read its
+-- horizon earlier deletes only below that horizon, and every transaction
+-- below it had finished, so the build's snapshot already holds its changes.
 CREATE TABLE "corpus_generation_routes" (
   "family" text NOT NULL,
   "generation" varchar(32) NOT NULL,
@@ -63,6 +64,24 @@ CREATE TABLE "corpus_generation_routes" (
   CONSTRAINT "corpus_generation_routes_timeline_nonnegative" CHECK ("timeline" >= 0),
   CONSTRAINT "corpus_generation_routes_winners_object" CHECK (jsonb_typeof("winners") = 'object')
 );--> statement-breakpoint
+-- A route is inserted unproved and committed before its build snapshot, so
+-- the prune holds off until the build proves a position (see above).
+CREATE FUNCTION public."corpus_generation_routes_start_unproved"()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF NEW."proved_xid" IS NOT NULL OR NEW."proved_through" IS NOT NULL THEN
+    RAISE EXCEPTION 'a corpus generation route starts unproved: commit it before the build takes its snapshot, then record what the build proved'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER "corpus_generation_routes_start_unproved"
+  BEFORE INSERT ON "corpus_generation_routes"
+  FOR EACH ROW EXECUTE FUNCTION public."corpus_generation_routes_start_unproved"();--> statement-breakpoint
 ALTER TABLE "corpus_generation_routes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "corpus_generation_routes" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY "case_law_ingestion_access"

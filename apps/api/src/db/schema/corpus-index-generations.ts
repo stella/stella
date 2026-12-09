@@ -700,11 +700,13 @@ export const corpusChangeLog = p.pgTable(
 /**
  * How far each serving route of a generation has proved the change log.
  * `provedXid` is exclusive: every change with a smaller xid is proved. A
- * route is created with `provedXid` = `pg_snapshot_xmin` of the build's own
- * snapshot, in the transaction that takes that snapshot, never 0. A tailer
- * proves only below its snapshot's xmin, and xmin never decreases, so a new
- * route's `provedXid` is at least every existing route's, which is at least
- * the prune horizon: a concurrent prune deletes nothing a new route needs.
+ * route starts unproved (an insert trigger refuses anything else, migration
+ * `20261209105605_corpus_change_log`) and commits before its build takes its
+ * snapshot; only then does the build set `provedXid` to that snapshot's
+ * `pg_snapshot_xmin`. A prune that starts after the route commits sees it
+ * unproved and deletes nothing; one that read its horizon earlier deletes
+ * only below it, and every transaction below it had finished, so the build's
+ * snapshot already holds its changes.
  */
 export const corpusGenerationRoutes = p.pgTable(
   "corpus_generation_routes",
