@@ -704,6 +704,43 @@ const preparedCitationMetadata = (
 };
 
 /**
+ * The citations a document makes, read out of its sections the way its
+ * country cites, with its AST where it has a usable one. The one owner of
+ * the extraction step: a write reads an observation's document through it,
+ * and a stored re-derivation the row's stored document.
+ */
+export const readDocumentCitations = ({
+  citationScopes,
+  country,
+  documentAst,
+  language,
+  sections,
+}: Pick<IngestionResult, "citationScopes" | "country" | "language"> & {
+  documentAst: IngestionResult["documentAst"] | null;
+  sections: ReturnType<typeof decisionSections>;
+}): Result<DecisionCitationExtraction, DecisionCitationRejection> => {
+  if (citationScopes && !hasPreparedUsableAst(documentAst)) {
+    return Result.err(
+      new CitationScopesRejectedError({
+        message: "Citation scopes require a document AST",
+        defect: "invalid-envelope",
+        opinionId: "",
+      }),
+    );
+  }
+  return extractDecisionCitations({
+    country,
+    language,
+    sections: sections.map(({ index, text }) => ({
+      index,
+      text,
+    })),
+    documentAst: hasPreparedUsableAst(documentAst) ? documentAst : undefined,
+    citationScopes,
+  });
+};
+
+/**
  * The result as a write stores it: its citations read out of its document,
  * that document annotated with them, and its metadata in plain text with
  * the scope envelope of that document. The one owner of this step: replay
@@ -723,26 +760,12 @@ const prepareDecisionResult = ({
   },
   DecisionCitationRejection | PlainTextError
 > => {
-  if (result.citationScopes && !hasPreparedUsableAst(result.documentAst)) {
-    return Result.err(
-      new CitationScopesRejectedError({
-        message: "Citation scopes require a document AST",
-        defect: "invalid-envelope",
-        opinionId: "",
-      }),
-    );
-  }
   const sections = decisionSections(result);
-  const extraction = extractDecisionCitations({
+  const extraction = readDocumentCitations({
     country: result.country,
     language: result.language,
-    sections: sections.map(({ index, text }) => ({
-      index,
-      text,
-    })),
-    documentAst: hasPreparedUsableAst(result.documentAst)
-      ? result.documentAst
-      : undefined,
+    sections,
+    documentAst: result.documentAst,
     citationScopes: result.citationScopes,
   });
   if (Result.isError(extraction)) {

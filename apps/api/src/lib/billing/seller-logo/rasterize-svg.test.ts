@@ -15,16 +15,48 @@ const pixelsFor = (mm: number) =>
   Math.ceil((mm / 25.4) * SELLER_LOGO_PRINT.dpi);
 
 describe("SVG seller logos", () => {
-  test("render at the printed height's resolution, trimmed to the drawing", async () => {
+  test("render at the largest printed height's resolution, trimmed to the drawing", async () => {
     // A 4:1 drawing in a padded canvas: the padding is cropped away.
     const result = await rasterizeSvgLogo(
       svg('<rect x="100" y="50" width="200" height="50"/>'),
     );
     const logo = result.unwrap();
     expect([...logo.png.subarray(0, 8)]).toEqual(PNG_SIGNATURE);
-    expect(logo.heightPx).toBe(pixelsFor(SELLER_LOGO_PRINT.heightMm));
+    expect(logo.heightPx).toBe(pixelsFor(SELLER_LOGO_PRINT.maxHeightMm));
     expect(logo.heightPx).toBe(SELLER_LOGO_PIXEL_BOX.height);
-    expect(logo.widthPx).toBe(pixelsFor(SELLER_LOGO_PRINT.heightMm) * 4);
+    expect(logo.widthPx).toBe(pixelsFor(SELLER_LOGO_PRINT.maxHeightMm) * 4);
+  });
+
+  test.each([
+    ["a white backdrop", '<rect width="600" height="600" fill="#fff"/>'],
+    [
+      "a near-white backdrop",
+      '<rect width="600" height="600" fill="#fafafa"/>',
+    ],
+    ["no backdrop", ""],
+  ])(
+    "a small mark on %s is trimmed to the mark and drawn at full resolution",
+    async (_label, backdrop) => {
+      const logo = (
+        await rasterizeSvgLogo(
+          svg(
+            `${backdrop}<rect x="230" y="280" width="140" height="40" fill="#111"/>`,
+            'width="600" height="600"',
+          ),
+        )
+      ).unwrap();
+      expect(logo.heightPx).toBe(SELLER_LOGO_PIXEL_BOX.height);
+      expect(logo.widthPx / logo.heightPx).toBeCloseTo(140 / 40, 1);
+    },
+  );
+
+  test("a white mark on transparency keeps its own outline", async () => {
+    const logo = (
+      await rasterizeSvgLogo(
+        svg('<rect x="100" y="50" width="200" height="50" fill="#fff"/>'),
+      )
+    ).unwrap();
+    expect(logo.widthPx / logo.heightPx).toBeCloseTo(4, 1);
   });
 
   test("a drawing wider than the header box fills its width instead", async () => {
@@ -34,7 +66,9 @@ describe("SVG seller logos", () => {
       )
     ).unwrap();
     expect(logo.widthPx).toBe(pixelsFor(SELLER_LOGO_PRINT.maxWidthMm));
-    expect(logo.heightPx).toBeLessThan(pixelsFor(SELLER_LOGO_PRINT.heightMm));
+    expect(logo.heightPx).toBeLessThan(
+      pixelsFor(SELLER_LOGO_PRINT.maxHeightMm),
+    );
   });
 
   test("a huge declared canvas still renders into the bounded box", async () => {
@@ -46,7 +80,7 @@ describe("SVG seller logos", () => {
         ),
       )
     ).unwrap();
-    expect(logo.heightPx).toBe(pixelsFor(SELLER_LOGO_PRINT.heightMm));
+    expect(logo.heightPx).toBe(pixelsFor(SELLER_LOGO_PRINT.maxHeightMm));
   });
 
   test("text renders with the bundled face", async () => {

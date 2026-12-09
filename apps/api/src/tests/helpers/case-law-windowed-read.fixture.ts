@@ -88,6 +88,7 @@ export const caseLawWindowFixture = async (
   const readSections = createDecisionSectionCache({ maxBytes: 1024 * 1024 });
   const read = async () => {
     const served = await readServedDecisionAst({
+      availability: { redactedAt: null, textWithdrawnAt: null },
       decisionId,
       astS3Key: source === "store" ? "immutable-fixture" : null,
       contentHash: "version-1",

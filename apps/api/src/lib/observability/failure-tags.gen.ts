@@ -561,6 +561,7 @@ export const FAILURE_TAGS = [
   "StoreUnavailableError",
   "StoredAstDegradedError",
   "StoredCorpusValidationError",
+  "StoredDerivationRefusedError",
   "StoredRawReadError",
   "StragglerCatchUpError",
   "StreamDeadlineError",

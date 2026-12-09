@@ -378,11 +378,17 @@ const CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS = {
   source_redistribution: "required",
 } as const;
 
+const CASE_LAW_DECISION_TEXT_AVAILABILITY_VIEW_COLUMN_GRANTS = {
+  // Whether a published decision's text may be shown at all.
+  text_withdrawn_at: "required",
+} as const;
+
 const CASE_LAW_DECISION_VIEW_COLUMN_GRANTS = {
   ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
+  ...CASE_LAW_DECISION_TEXT_AVAILABILITY_VIEW_COLUMN_GRANTS,
 } as const;
 
 export const CASE_LAW_DECISION_VIEWS = [
@@ -421,6 +427,18 @@ export const CASE_LAW_DECISION_VIEW_SELECT_GRANTS_BY_STAGE = {
         ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
         ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
         ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
+      },
+    },
+  },
+  textAvailability: {
+    ...CASE_LAW_DECISION_INITIAL_VIEW_SELECT_GRANTS_BY_ROLE,
+    stella_public_law_reader: {
+      kind: "columns",
+      columns: {
+        ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_TEXT_AVAILABILITY_VIEW_COLUMN_GRANTS,
       },
     },
   },
@@ -520,8 +538,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   case_law_court_weights: {
     country: "required",
     court_pattern: "required",
-    // The instance an authority's row is scoped to; granted in a later release.
-    instance: "permitted",
+    instance: "required",
     tier: "required",
     tier_label: "required",
     weight: "required",

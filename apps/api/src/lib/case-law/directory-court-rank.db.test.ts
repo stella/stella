@@ -22,8 +22,9 @@ import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import {
   UNRANKED_COURT_RANK,
   usCourtDirectoryRankRows,
+  usCourtRank,
 } from "@/api/lib/case-law/court-ranks";
-import { decisionCourtWeight } from "@/api/lib/case-law/court-weights";
+import { decisionCourtTier } from "@/api/lib/case-law/court-weights";
 import { DEFAULT_SEARCH_SORT } from "@/api/lib/legal-search/corpus-search-order";
 import { createFtsConfigCache } from "@/api/lib/legal-search/fts-config";
 import {
@@ -37,11 +38,12 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 const WORD = "zqxdirectoryrank";
 
 /**
- * A United States court at each directory tier, in rank order: the Supreme
- * Court, a circuit, and a trial and a special court sharing the bottom tier.
- * Only the first carries a name the registry still ranks.
+ * A United States entry at each directory tier: the Supreme Court, a
+ * circuit, and in the bottom tier a trial and a special court at one weight
+ * and the Attorney General's opinions below them. Only the first carries a
+ * name the registry still ranks.
  */
-const COURT_IDS = ["scotus", "ca1", "mad", "masslandct"] as const;
+const COURT_IDS = ["scotus", "ca1", "mad", "masslandct", "ag"] as const;
 
 const rowsOf = (result: unknown): Record<string, unknown>[] => {
   const rows =
@@ -149,15 +151,39 @@ test("both Postgres searches rank a United States decision by its court id's tie
       "scotus",
       "ca1",
     ]);
-    const scoreOf = new Map(hits.map(({ courtId, score }) => [courtId, score]));
-    const [supreme, appellate, trial, special] = COURT_IDS.map(
-      (courtId) => scoreOf.get(courtId) ?? Number.NaN,
-    );
-    // Apex above a circuit above the bottom tier, which the trial and the
-    // special court share. By name the circuit would sit with the bottom tier.
-    expect(supreme).toBeGreaterThan(appellate ?? Number.NaN);
-    expect(appellate).toBeGreaterThan(trial ?? Number.NaN);
-    expect(trial).toBe(special ?? Number.NaN);
+    expect(hits).toHaveLength(COURT_IDS.length);
+    // Every pair orders by its directory rank: a higher tier above a lower
+    // one, and within a tier a higher weight above a lower one; equal ranks
+    // score equally. By name the circuit would sit with the bottom tier.
+    const ranked = hits.map(({ courtId, score }) => {
+      const id = courtId ?? "";
+      const rank = usCourtRank(id);
+      if (rank === null) {
+        throw new Error(`${id} has no directory rank`);
+      }
+      return { courtId: id, rank, score };
+    });
+    for (const higher of ranked) {
+      for (const lower of ranked) {
+        const outranks =
+          higher.rank.tier > lower.rank.tier ||
+          (higher.rank.tier === lower.rank.tier &&
+            higher.rank.weight > lower.rank.weight);
+        const sameRank =
+          higher.rank.tier === lower.rank.tier &&
+          higher.rank.weight === lower.rank.weight;
+        if (outranks) {
+          expect(
+            higher.score,
+            `${higher.courtId} > ${lower.courtId}`,
+          ).toBeGreaterThan(lower.score);
+        } else if (sameRank) {
+          expect(higher.score, `${higher.courtId} = ${lower.courtId}`).toBe(
+            lower.score,
+          );
+        }
+      }
+    }
   }
   await client.close();
 }, 60_000);
@@ -237,7 +263,7 @@ test("a search page holding a corrupt directory row serves its valid peers", asy
       return {
         courtId: decision.courtId,
         presented: courtPresentation(courtWeights, decision),
-        rerankTier: decisionCourtWeight(courtWeights, decision).tier,
+        rerankTier: decisionCourtTier(courtWeights, decision).tier,
       };
     });
     expect(page).toEqual([

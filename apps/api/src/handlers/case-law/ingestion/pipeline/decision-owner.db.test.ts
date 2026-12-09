@@ -1189,9 +1189,10 @@ describe("source-declared date observations", () => {
     const observedAt = new Date("2026-11-02T10:00:00Z");
     const observationOrder = 20n;
     // Frozen no-read-outcome statement from 6e253b98, before the optional
-    // date fence, returning whether the write changed the metadata. Compare
-    // the real owner's compiled UPDATE, including every parameter and its
-    // order, rather than only testing a predicate helper.
+    // date fence, returning whether the write changed the metadata, plus the
+    // withdrawal as read (none here). Compare the real owner's compiled
+    // UPDATE, including every parameter and its order, rather than only
+    // testing a predicate helper.
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -1211,6 +1212,7 @@ describe("source-declared date observations", () => {
           eq(caseLawDecisions.sourceId, source.id),
           storedObservationPrecedes({ order: observationOrder }),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
           eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
           eq(caseLawDecisions.caseNumber, existing.caseNumber),
@@ -1268,6 +1270,7 @@ describe("source-declared date observations", () => {
         citationExtractionVersion: existing.citationExtractionVersion,
         reviewExtractionVersion: existing.reviewExtractionVersion,
       },
+      rederived: false,
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);

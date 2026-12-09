@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 1,
+  "reason": "The scheduled task that completes pending supplement absorptions calls the absorption's own retry in the case-law ingestion handlers, as the publisher removal task calls its handler, so the absorption keeps one owner."
+}

@@ -60,6 +60,7 @@ import {
   type CorpusIndexAppendHold,
   type CorpusIndexIntentStatus,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   deleteCorpusProjectionRevisions,
   proveCorpusProjectionRevisionsPresent,
@@ -200,7 +201,7 @@ const engine = {
         sum_other_doc_count: 0,
       },
     }),
-  deleteByQuery: async (_indexId: string, query: string) => {
+  deleteByQuery: async ({ query }: { query: string }) => {
     acceptedDeletes.push(query);
     const opstamp = nextOpstamp;
     nextOpstamp += 1;
@@ -375,8 +376,7 @@ const issueDelete = async (
     panic(`Expected the cleanup of ${id} to be claimed`);
   const task = await deleteCorpusProjectionRevisions({
     client: engine,
-    indexId: routeOf(generation),
-    revisions: [id],
+    request: coalescedCorpusProjectionDeleteBatch(routeOf(generation), [id]),
   });
   if (task.isErr()) {
     panic("The fake engine refused a delete");
@@ -1325,7 +1325,19 @@ test("a stored-revision replacement waits while the copy its predecessor replace
   expect(third?.epoch).toBe(3n);
 });
 
-test("a query_only replacement still waits for the served copy to settle", async () => {
+/** One erasure turn of `generation`, over decision `n` alone. */
+const erasureTurn = async (generation: Generation, n: number) =>
+  await runInTransaction(
+    async (tx) =>
+      await advanceCorpusProjectionErasuresTx(tx, {
+        family: "case_law",
+        generation,
+        scope: subject(n),
+        limit: 8,
+      }),
+  );
+
+test("a query_only replacement is appended only after the erasure turn retires the served copy and its delete settles", async () => {
   const old = await standServed(V7, 13);
   await desireEpoch(V7, 13, 2);
   // Readers of v7 cannot tell two copies apart: nothing is appended beside
@@ -1333,6 +1345,74 @@ test("a query_only replacement still waits for the served copy to settle", async
   expect(await reserve(V7, 13, revision(81))).toEqual([]);
   expect(await statusOf(old)).toBe("applied");
   expect((await stateOf(V7, 13)).appliedRevision).toBe(old);
+
+  // The erasure turn retires the copy: it leaves `applied` for cleanup and
+  // the state stops naming it. Still nothing is appended beside it.
+  expect((await erasureTurn(V7, 13)).retiredEntityIds).toEqual([entityId(13)]);
+  expect(await statusOf(old)).toBe("cleanup_pending");
+  expect((await stateOf(V7, 13)).appliedRevision).toBeNull();
+  expect(await reserve(V7, 13, revision(81))).toEqual([]);
+  // A second turn finds nothing left to retire.
+  expect((await erasureTurn(V7, 13)).retiredEntityIds).toEqual([]);
+
+  // Its delete names the old revision alone and waits on an immature split;
+  // the replacement waits with it, so the index never holds two copies.
+  await elapseReadGrace(old);
+  await issueDelete(V7, 13, old);
+  expect(acceptedDeletes).toEqual([`projection_revision:"${old}"`]);
+  expect(await settlementTurn(V7)).toEqual(["immature_split"]);
+  expect(await reserve(V7, 13, revision(81))).toEqual([]);
+  expect(held.has(old)).toBe(true);
+
+  matureSplits();
+  expect(held.has(old)).toBe(false);
+  expect(await settlementTurn(V7)).toEqual(["settled"]);
+  // The settlement woke the state: the replacement is reserved at once.
+  const [lease] = await reserve(V7, 13, revision(81));
+  if (lease === undefined) {
+    panic("Expected the replacement once the old copy settled");
+  }
+  expect(lease.epoch).toBe(2n);
+  await appendAndApply(lease);
+  expect((await stateOf(V7, 13)).appliedRevision).toBe(revision(81));
+  expect([...held.keys()]).toEqual([revision(81)]);
+  // Converged: nothing more to retire or reserve.
+  expect((await erasureTurn(V7, 13)).retiredEntityIds).toEqual([]);
+  expect(await reserve(V7, 13, revision(82))).toEqual([]);
+});
+
+test("the erasure turn leaves a stored-revision generation's served copy named", async () => {
+  const old = await standServed(V10, 14);
+  await desireEpoch(V10, 14, 2);
+  expect((await erasureTurn(V10, 14)).retiredEntityIds).toEqual([]);
+  expect(await statusOf(old)).toBe("applied");
+  expect((await stateOf(V10, 14)).appliedRevision).toBe(old);
+  // The replacement is appended beside it, as before.
+  const [lease] = await reserve(V10, 14, revision(91));
+  expect(lease?.epoch).toBe(2n);
+});
+
+test("the erasure turn keeps a blocked query_only state's copy named", async () => {
+  const old = await standServed(V7, 15);
+  await desireEpoch(V7, 15, 2);
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({
+      workStatus: "blocked",
+      failureAttempts: 1,
+      lastFailureKind: "canonical_invalid",
+      lastFailureMessage: "quarantined",
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.generation, V7),
+        eq(corpusIndexProjectionStates.entityId, entityId(15)),
+      ),
+    );
+  // Nothing would deliver its replacement, so its copy stays.
+  expect((await erasureTurn(V7, 15)).retiredEntityIds).toEqual([]);
+  expect(await statusOf(old)).toBe("applied");
+  expect((await stateOf(V7, 15)).appliedRevision).toBe(old);
 });
 
 test("states that name their applied copy at their own desired epoch never hold the stored walk's head", async () => {

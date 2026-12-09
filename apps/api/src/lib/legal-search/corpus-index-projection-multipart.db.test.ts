@@ -20,6 +20,10 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  coalescedCorpusProjectionDeleteBatch,
+  type CorpusProjectionDeleteRequest,
+} from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
@@ -411,9 +415,10 @@ test("a later part failure leaves the whole revision pending cleanup", async () 
         },
       });
     },
-    deleteByQuery: async (targetIndexId: string, query: string) => {
-      expect(targetIndexId).toBe(indexId);
-      expect(query).toBe(corpusProjectionRevisionsQuery([revision]));
+    deleteByQuery: async (request: CorpusProjectionDeleteRequest) => {
+      expect(request.indexId).toBe(indexId);
+      expect(request.revisions).toEqual([revision]);
+      expect(request.query).toBe(corpusProjectionRevisionsQuery([revision]));
       accepted = accepted.filter(
         ({ projection_revision }) => projection_revision !== revision,
       );
@@ -430,8 +435,7 @@ test("a later part failure leaves the whole revision pending cleanup", async () 
   ).toBeGreaterThan(0);
   const deleted = await deleteCorpusProjectionRevisions({
     client: indexed,
-    indexId,
-    revisions: [revision],
+    request: coalescedCorpusProjectionDeleteBatch(indexId, [revision]),
   });
   expect(deleted.isOk()).toBe(true);
   const afterCleanup = await censusCorpusProjectionRevisions({
