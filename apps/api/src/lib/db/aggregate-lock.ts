@@ -4780,13 +4780,13 @@ export const lockCitationGraphGateWithin = async ({
     if (locked.isOk()) {
       return { type: "commit", value: true };
     }
-    if (getPgErrorCode(locked.error) === PG_ERROR.LOCK_NOT_AVAILABLE) {
-      return { type: "rollback", value: false };
-    }
-    throw locked.error;
+    return getPgErrorCode(locked.error) === PG_ERROR.LOCK_NOT_AVAILABLE
+      ? { type: "rollback", value: false }
+      : abortTransaction(locked.error);
   });
   if (admitted.isErr()) {
-    throw admitted.error.cause;
+    // The database's own error, so a caller's retry rules read its code.
+    return abortTransaction(admitted.error.cause);
   }
   return admitted.value;
 };
