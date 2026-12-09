@@ -9,10 +9,7 @@ import {
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
-import {
-  clearOwnedErasureRecoveryTx,
-  redactCaseLawDecisionWithSupplementHolders,
-} from "@/api/handlers/case-law/ingestion/supplement-erasure";
+import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -23,6 +20,7 @@ import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
+import { clearOwnedErasureRecoveryTx } from "@/api/lib/legal-search/removal-reconciliation-store";
 import type { RemovalRetryItem } from "@/api/lib/legal-search/removal-reconciliation-store";
 
 type PublisherRemovalOptions = {
