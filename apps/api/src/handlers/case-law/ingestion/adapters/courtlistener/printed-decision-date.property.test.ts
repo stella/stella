@@ -51,45 +51,70 @@ const LABELS = [
   "Date Filed:",
 ] as const;
 
+// Every calendar day from 1789 to 2199, leap days and month ends included.
+const FIRST_DAY = Temporal.PlainDate.from("1789-01-01");
 const day = fc
-  .record({
-    year: fc.integer({ min: 1900, max: 2020 }),
-    month: fc.integer({ min: 1, max: 12 }),
-    day: fc.integer({ min: 1, max: 28 }),
-  })
-  .map((parts) => Temporal.PlainDate.from(parts));
+  .integer({ min: 0, max: 150_000 })
+  .map((offset) => FIRST_DAY.add({ days: offset }));
 
 type Line =
   | { kind: "labelled"; date: Temporal.PlainDate; clean: boolean; text: string }
   | { kind: "other"; text: string };
 
 const writtenDate = (date: Temporal.PlainDate, style: number) => {
-  switch (style % 3) {
+  switch (style % 4) {
     case 0:
       return `${MONTHS[date.month - 1]} ${date.day}, ${date.year}`;
     case 1:
       return `${SHORT[date.month - 1]} ${date.day}, ${date.year}`;
+    case 2:
+      return `${date.month}/${date.day}/${date.year}`;
     default:
       return `${String(date.month).padStart(2, "0")}/${String(date.day).padStart(2, "0")}/${date.year}`;
   }
 };
+
+/** How a line is enclosed, and whether that leaves it clean. */
+const ENCLOSURES = [
+  { open: "", close: "", balanced: true },
+  { open: "(", close: ")", balanced: true },
+  { open: "(", close: ").", balanced: true },
+  { open: "(", close: "", balanced: false },
+  { open: "", close: ")", balanced: false },
+] as const;
 
 const line: fc.Arbitrary<Line> = fc.oneof(
   fc
     .record({
       label: fc.constantFrom(...LABELS),
       date: day,
-      style: fc.nat(2),
+      style: fc.nat(3),
       dot: fc.boolean(),
+      enclosure: fc.constantFrom(...ENCLOSURES),
       // An unclean line carries a second statement after its date.
-      clean: fc.boolean(),
+      trailing: fc.boolean(),
     })
-    .map(({ label, date, style, dot, clean }) => ({
+    .map(({ label, date, style, dot, enclosure, trailing }) => ({
       kind: "labelled" as const,
       date,
-      clean,
-      text: `${label} ${writtenDate(date, style)}${dot ? "." : ""}${clean ? "" : " Rehearing Denied"}`,
+      clean: enclosure.balanced && !trailing,
+      text: `${enclosure.open}${label} ${writtenDate(date, style)}${dot ? "." : ""}${trailing ? " Rehearing Denied" : ""}${enclosure.close}`,
     })),
+  // Month words: only full names, three-letter cuts and "Sept" are months.
+  fc.constantFrom(
+    ...[
+      ["Sep", true],
+      ["Sept", true],
+      ["Marc", false],
+      ["Janu", false],
+      ["Ju", false],
+    ].map(([month, clean]) => ({
+      kind: "labelled" as const,
+      date: Temporal.PlainDate.from(clean ? "1950-09-16" : "1950-01-16"),
+      clean: clean === true,
+      text: `Decided ${String(month)} 16, 1950.`,
+    })),
+  ),
   fc
     .constantFrom(
       "Argued Oct. 3, 1990.",
@@ -101,21 +126,40 @@ const line: fc.Arbitrary<Line> = fc.oneof(
     .map((text) => ({ kind: "other" as const, text })),
 );
 
-const frontMatter = (lines: readonly Line[], role: ParagraphRole): Block[] =>
-  lines.length === 0
-    ? []
-    : [
-        {
-          type: "paragraph",
-          id: "cl-headmatter-b1",
-          anchorId: "cl-headmatter-p1",
-          role,
-          inlines: [
-            { type: "text", text: lines.map((l) => l.text).join("\n") },
-          ],
-          plainText: lines.map((l) => l.text).join("\n"),
-        },
-      ];
+/** The lines as front-matter paragraphs, `perBlock` lines to each. */
+const frontMatter = (
+  lines: readonly Line[],
+  role: ParagraphRole,
+  perBlock = lines.length,
+): Block[] => {
+  const blocks: Block[] = [];
+  for (let start = 0; start < lines.length; start += Math.max(perBlock, 1)) {
+    const text = lines
+      .slice(start, start + Math.max(perBlock, 1))
+      .map((l) => l.text)
+      .join("\n");
+    blocks.push({
+      type: "paragraph",
+      id: `cl-headmatter-b${start + 1}`,
+      anchorId: `cl-headmatter-p${start + 1}`,
+      role,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+    });
+  }
+  return blocks;
+};
+
+/** A footnote in the front matter: its words are no statement of the date. */
+const noteBlock: Block = {
+  type: "paragraph",
+  id: "cl-headmatter-b99",
+  anchorId: "cl-headmatter-fn1",
+  role: "front-matter",
+  note: { type: "footnote", label: "1", noteId: "cl-headmatter-fn1" },
+  inlines: [{ type: "text", text: "Decided March 3, 1900." }],
+  plainText: "Decided March 3, 1900.",
+};
 
 const oracle = (lines: readonly Line[], filed: Temporal.PlainDate) => {
   const labelled = lines.filter((l) => l.kind === "labelled");
@@ -136,7 +180,20 @@ const oracle = (lines: readonly Line[], filed: Temporal.PlainDate) => {
   if (Temporal.PlainDate.compare(printed.date, filed) > 0) {
     return { date: filed.toString(), reason: "after-date-filed" };
   }
-  if (Temporal.PlainDate.compare(printed.date.add({ years: 1 }), filed) < 0) {
+  // A year before date_filed: the same month and day a year earlier, the
+  // day cut to that month's length (29 February -> 28 February).
+  const yearBefore = Temporal.PlainYearMonth.from({
+    year: filed.year - 1,
+    month: filed.month,
+  });
+  const earliest = [
+    yearBefore.year,
+    yearBefore.month,
+    Math.min(filed.day, yearBefore.daysInMonth),
+  ] as const;
+  const stated = [printed.date.year, printed.date.month, printed.date.day];
+  const before = stated.findIndex((part, index) => part !== earliest[index]);
+  if (before !== -1 && (stated[before] ?? 0) < earliest[before]) {
     return { date: filed.toString(), reason: "over-a-year-before-date-filed" };
   }
   return { date: printed.date.toString(), reason: null };
@@ -168,13 +225,18 @@ test(
             fc.constant(lines),
             fc.oneof(day, ...near),
             fc.boolean(),
+            fc.integer({ min: 1, max: 3 }),
+            fc.boolean(),
           );
         }),
-        ([lines, filed, repeated]) => {
+        ([lines, filed, repeated, perBlock, withNote]) => {
           // A caption printed twice repeats its lines.
           const printed = repeated ? [...lines, ...lines] : lines;
           const choice = chooseDecisionDate({
-            blocks: frontMatter(printed, "front-matter"),
+            blocks: [
+              ...frontMatter(printed, "front-matter", perBlock),
+              ...(withNote ? [noteBlock] : []),
+            ],
             dateFiled: filed.toString(),
           });
           const expected = oracle(printed, filed);

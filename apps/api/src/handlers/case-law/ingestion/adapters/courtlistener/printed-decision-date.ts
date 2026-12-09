@@ -6,10 +6,10 @@
  * once, explicitly and cleanly, and it fits `date_filed`: never after it,
  * and within a year of it. Otherwise `date_filed` stands, with the reason.
  */
+import { Result } from "better-result";
+
 import type { Block } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
-
-import { canonicalDecisionDate } from "@/api/lib/dates";
 
 /** Why `date_filed` was kept rather than a printed date. */
 export const DECISION_DATE_KEPT_REASON = {
@@ -54,25 +54,34 @@ const MONTH_NAMES = [
 /** A line that opens with a decision-date label, wherever its date stands. */
 const LABELLED =
   /^\(?\s*(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\b/iu;
-/** A labelled line that is only its label and one written-out or numeric date. */
+/** A line set in parentheses, which close it (a period may follow them). */
+const PARENTHESISED = /^\((?<inner>[^()]*)\)\.?$/u;
+/**
+ * A labelled line that is only its label and one written-out or numeric
+ * date, outside any parentheses.
+ */
 const CLEAN =
-  /^\(?\s*(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\s*:?\s*(?:(?<month>[a-z]+)\.?\s+(?<day>\d{1,2}),\s*(?<year>\d{4})|(?<mm>\d{1,2})\/(?<dd>\d{1,2})\/(?<yyyy>\d{4}))\s*\.?\s*\)?\s*$/iu;
+  /^(?:decided(?:\s+and\s+filed)?|(?:opinion\s+|date\s+)?filed)\s*:?\s*(?:(?<month>[a-z]+)\.?\s+(?<day>\d{1,2}),\s*(?<year>\d{4})|(?<mm>\d{1,2})\/(?<dd>\d{1,2})\/(?<yyyy>\d{4}))\s*\.?$/iu;
 
-/** A month written out or abbreviated to three letters or more ("Sept"). */
+/** A month written out, cut to its first three letters, or as "Sept". */
 const monthOf = (written: string): number | undefined => {
   const name = written.toLowerCase();
-  const index =
-    name.length < 3
-      ? -1
-      : MONTH_NAMES.findIndex((month) => month.startsWith(name));
+  const index = MONTH_NAMES.findIndex(
+    (month) =>
+      month === name ||
+      month.slice(0, 3) === name ||
+      (month === "september" && name === "sept"),
+  );
   return index === -1 ? undefined : index + 1;
 };
 
-const pad = (value: number) => String(value).padStart(2, "0");
-
-/** The calendar day a clean labelled line states, or `null`. */
+/**
+ * The calendar day a clean labelled line states, or `null`. Only the
+ * calendar decides: the guards against `date_filed` bound it, never today.
+ */
 const printedDayOf = (line: string): string | null => {
-  const groups = CLEAN.exec(line)?.groups;
+  const inner = PARENTHESISED.exec(line)?.groups?.["inner"] ?? line;
+  const groups = CLEAN.exec(inner.trim())?.groups;
   if (groups === undefined) {
     return null;
   }
@@ -80,12 +89,20 @@ const printedDayOf = (line: string): string | null => {
     groups["month"] === undefined
       ? Number(groups["mm"])
       : monthOf(groups["month"]);
-  const day = Number(groups["day"] ?? groups["dd"]);
-  const year = Number(groups["year"] ?? groups["yyyy"]);
   if (month === undefined) {
     return null;
   }
-  return canonicalDecisionDate(`${year}-${pad(month)}-${pad(day)}`, "USA");
+  const day = Result.try(() =>
+    Temporal.PlainDate.from(
+      {
+        year: Number(groups["year"] ?? groups["yyyy"]),
+        month,
+        day: Number(groups["day"] ?? groups["dd"]),
+      },
+      { overflow: "reject" },
+    ),
+  );
+  return Result.isError(day) ? null : day.value.toString();
 };
 
 /** The front matter's lines: outside notes, one per printed line. */
@@ -135,7 +152,10 @@ export const chooseDecisionDate = ({
   if (Temporal.PlainDate.compare(printedDay, filedDay) > 0) {
     return kept(DECISION_DATE_KEPT_REASON.AFTER_DATE_FILED);
   }
-  if (Temporal.PlainDate.compare(printedDay.add({ years: 1 }), filedDay) < 0) {
+  // A year before 29 February is 28 February of the year before.
+  if (
+    Temporal.PlainDate.compare(printedDay, filedDay.subtract({ years: 1 })) < 0
+  ) {
     return kept(DECISION_DATE_KEPT_REASON.OVER_A_YEAR_BEFORE);
   }
   return { source: "printed-line", date: first.day, line: first.line };
