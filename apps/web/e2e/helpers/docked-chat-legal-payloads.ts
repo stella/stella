@@ -32,6 +32,7 @@ const decision = {
   decisionType: "Judgment",
   documentAst: null,
   documentAstSource: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   projectionDigest: null,
   hasDocument: true,
   documentPending: false,

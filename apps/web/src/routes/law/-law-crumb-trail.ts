@@ -26,8 +26,10 @@ export const LAW_CRUMB_TRAIL_PRODUCERS = {
     statuteLawCrumbTrailOf(statute ?? work),
   "/law/$country/statutes/$slug/v/$version": ({ statute, work }) =>
     statuteLawCrumbTrailOf(statute ?? work),
-  "/law/$country/cases/$court/$slug": decisionLawCrumbTrailOf,
-  "/law/$country/cases/$court/$language/$slug": decisionLawCrumbTrailOf,
+  "/law/$country/cases/$court/$slug": ({ decision }) =>
+    decisionLawCrumbTrailOf(decision),
+  "/law/$country/cases/$court/$language/$slug": ({ decision }) =>
+    decisionLawCrumbTrailOf(decision),
 } as const satisfies TrailProducers;
 
 const isLawReaderMatch = <Match extends { routeId: string }>(

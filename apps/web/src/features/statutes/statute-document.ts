@@ -9,6 +9,10 @@ import {
 } from "@stll/legal-ast/document-window";
 
 import {
+  DOCUMENT_REST_COMPLETE,
+  type DocumentRest,
+} from "@/components/legal-reader/document-rest-status";
+import {
   statuteOptions,
   statutePageOptions,
 } from "@/features/statutes/queries/statutes";
@@ -35,11 +39,6 @@ export const usePublicStatutePage = (
   return data === null || isStatuteWindowGap(data) ? null : data;
 };
 
-export type StatuteDocumentRest =
-  | { type: "complete" }
-  | { type: "loading" }
-  | { type: "failed"; retry: () => void };
-
 export type StatuteDocument = {
   /** The consolidation as far as it has been read: its head, then all of it. */
   statute: PublicStatute;
@@ -55,14 +54,12 @@ export type StatuteDocument = {
    */
   laterHeadings: readonly HeadingBlock[];
   /** How the rest of the act is coming in. */
-  rest: StatuteDocumentRest;
+  rest: DocumentRest;
 };
-
-const COMPLETE: StatuteDocumentRest = { type: "complete" };
 
 const documentOf = (
   statute: PublicStatute,
-  rest: StatuteDocumentRest,
+  rest: DocumentRest,
 ): StatuteDocument => {
   const ast = parseDocumentAst(statute.documentAst);
   if (ast === null) {
@@ -96,13 +93,13 @@ export const useStatuteDocument = (
     return null;
   }
   if (window.kind === DOCUMENT_WINDOW_KIND.whole) {
-    return documentOf(statute, COMPLETE);
+    return documentOf(statute, DOCUMENT_REST_COMPLETE);
   }
   // A consolidation is never empty: the read answers the act or fails.
   const view = queryView(whole, { isEmpty: () => false });
   switch (view.type) {
     case "items":
-      return documentOf(view.items, COMPLETE);
+      return documentOf(view.items, DOCUMENT_REST_COMPLETE);
     case "pending":
       return documentOf(statute, { type: "loading" });
     case "error":

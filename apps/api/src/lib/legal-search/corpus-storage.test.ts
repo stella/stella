@@ -39,6 +39,7 @@ import {
   corpusReadFailureIsPermanent,
   deleteCorpusDocument,
   EMPTY_CORPUS_CONTENT_HASHES,
+  fulltextBytesOf,
   parsePersistedCorpusAst,
   parsePersistedCorpusSections,
   planCorpusDocumentWrite,
@@ -89,6 +90,7 @@ describe("corpus mirror state columns", () => {
           astKey: "corpus/ast.zst",
           contentHash: "content-hash",
         },
+        fulltextBytes: fulltextBytesOf("Rozsudek č. 1"),
       }),
     ).toEqual({
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -96,6 +98,8 @@ describe("corpus mirror state columns", () => {
       normalizedS3Key: "corpus/sections.zst",
       astS3Key: "corpus/ast.zst",
       contentHash: "content-hash",
+      // "č" is two bytes in UTF-8: the size Postgres's octet_length reports.
+      fulltextBytes: 14,
     });
   });
 });

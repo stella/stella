@@ -1810,11 +1810,41 @@ export const installPgliteCaseLawContentChangedAt = async (
   if (statements.length !== 2) {
     panic("Expected the content-change stamp function and trigger");
   }
+  // The size column comes from the schema push; its trigger and the stamp
+  // that compares it come from their migration.
+  const fulltextBytes = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055808_case_law_fulltext_bytes",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION derive_case_law_fulltext_bytes") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zx_fulltext_bytes",
+      ) ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+      ) ||
+      source.startsWith("CREATE FUNCTION stamp_case_law_structure_change") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zy_content_changed_at_structure",
+      )
+    );
+  });
+  if (fulltextBytes.length !== 5) {
+    panic(
+      "Expected the full-text size function and trigger, the stamp, and the structure stamp's function and trigger",
+    );
+  }
   for (const statement of [
     ...statements,
     ...payloadStorageMoveStatements(
       "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
     ),
+    ...fulltextBytes,
   ]) {
     await db.execute(sql.raw(statement));
   }

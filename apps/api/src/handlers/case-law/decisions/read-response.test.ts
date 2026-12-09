@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -15,6 +16,14 @@ import {
   DECISION_IDENTIFIER_TYPES,
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
+import type { WireBlock } from "@stll/legal-ast/document-ast";
+import {
+  DOCUMENT_WINDOW_KIND,
+  serializedBytes,
+  serializedTextBytes,
+  SERVER_RENDER_DOCUMENT_WINDOW,
+  WHOLE_DOCUMENT_WINDOW,
+} from "@stll/legal-ast/document-window";
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -356,3 +365,147 @@ test("a decision reader lists the shown identifiers and counts the rest", () => 
     schemaIssues({ ...response, identifiers: stored.slice(0, 33) }),
   ).toEqual([expect.objectContaining({ path: "identifiers" })]);
 });
+
+// A decision read for a page rendered on a server carries the decision's
+// head: whatever the decision's length, its document stays within the
+// window's budget, and a decision within the budget reads as a whole read.
+
+/** A decision block as the wire carries it: multi-byte prose, a heading now and then. */
+const wireBlock = (index: number, words: number): WireBlock =>
+  index % 9 === 0
+    ? {
+        id: `h-${index}`,
+        anchorId: `h-${index}`,
+        type: "heading",
+        level: 2,
+        inlines: [{ type: "text", text: `Část ${index}` }],
+      }
+    : {
+        id: `p-${index}`,
+        anchorId: `p-${index}`,
+        type: "paragraph",
+        inlines: [
+          {
+            type: "text",
+            text: "Soud rozhodl o žalobě ve věci ochrany osobnosti. ".repeat(
+              words,
+            ),
+          },
+        ],
+      };
+
+const decisionWithBlocks = (blocks: WireBlock[]) => {
+  const base = decisionWithText("x");
+  return {
+    ...base,
+    documentAst: { ...base.documentAst, blocks },
+    fulltext: null,
+    sections: null,
+  } satisfies Parameters<typeof projectDecisionReader>[0];
+};
+
+const blocksOf = (documentAst: unknown): unknown[] =>
+  v.parse(v.object({ blocks: v.array(v.unknown()) }), documentAst).blocks;
+
+const totalBytes = (items: readonly unknown[]) =>
+  items.reduce<number>((total, item) => total + serializedBytes(item), 0);
+
+test("a head read bounds the decision's blocks and keeps a short one whole", () => {
+  assertProperty(
+    "a head read bounds the decision's blocks and keeps a short one whole",
+    fc.property(
+      fc.array(fc.integer({ min: 1, max: 300 }), {
+        minLength: 1,
+        maxLength: 120,
+      }),
+      (sizes) => {
+        const decision = decisionWithBlocks(
+          sizes.map((words, index) => wireBlock(index, words)),
+        );
+        const whole = projectDecisionReader(decision);
+        const head = projectDecisionReader(decision, DOCUMENT_WINDOW_KIND.head);
+        expect(schemaIssues(head)).toEqual([]);
+        expect(whole.documentWindow).toEqual(WHOLE_DOCUMENT_WINDOW);
+        const wholeBlocks = blocksOf(whole.documentAst);
+        if (
+          totalBytes(wholeBlocks) <= SERVER_RENDER_DOCUMENT_WINDOW.headBytes
+        ) {
+          // Within the budget, the head read is the whole read.
+          expect(head).toEqual(whole);
+          return;
+        }
+        const window =
+          head.documentWindow.kind === DOCUMENT_WINDOW_KIND.head
+            ? head.documentWindow
+            : panic("A decision past the budget read whole");
+        expect(window.blockCount).toBe(sizes.length);
+        const blocks = blocksOf(head.documentAst);
+        const opening = blocks.slice(0, window.headBlockCount);
+        // The opening is the decision's own first blocks, in order, and what
+        // follows it is headings alone.
+        expect(opening).toEqual(wholeBlocks.slice(0, window.headBlockCount));
+        expect(totalBytes(opening)).toBeLessThanOrEqual(
+          SERVER_RENDER_DOCUMENT_WINDOW.headBytes,
+        );
+        const later = blocks.slice(window.headBlockCount);
+        expect(totalBytes(later)).toBeLessThanOrEqual(
+          SERVER_RENDER_DOCUMENT_WINDOW.outlineBytes,
+        );
+        expect(
+          later.every((block) =>
+            v.is(v.object({ type: v.literal("heading") }), block),
+          ),
+        ).toBe(true);
+      },
+    ),
+  );
+});
+
+test("a head read of a decision megabytes long stays within the window", () => {
+  // Several times the longest judgments the corpus holds.
+  const decision = decisionWithBlocks(
+    Array.from({ length: 4000 }, (_, index) => wireBlock(index, 12)),
+  );
+  const whole = projectDecisionReader(decision);
+  const head = projectDecisionReader(decision, DOCUMENT_WINDOW_KIND.head);
+  const windowBytes =
+    SERVER_RENDER_DOCUMENT_WINDOW.headBytes +
+    SERVER_RENDER_DOCUMENT_WINDOW.outlineBytes;
+  // Everything the AST carries beside its blocks, and the read's other fields.
+  const envelopeBytes =
+    serializedBytes({ ...decision.documentAst, blocks: [] }) +
+    DECISION_READER_NON_DOCUMENT_MAX_BYTES;
+  expect(serializedBytes(whole)).toBeGreaterThan(4 * windowBytes);
+  expect(head.documentWindow.kind).toBe(DOCUMENT_WINDOW_KIND.head);
+  // What the read costs on the wire, all of it.
+  expect(serializedBytes(head)).toBeLessThanOrEqual(
+    windowBytes + envelopeBytes,
+  );
+});
+
+test.each([
+  ["no AST", null],
+  ["an AST without blocks", decisionWithBlocks([]).documentAst],
+] as const)(
+  "a head read bounds a decision that carries text and %s",
+  (_name, documentAst) => {
+    const decision = {
+      ...decisionWithBlocks([]),
+      documentAst,
+      fulltext: "Odůvodnění rozsudku.\n".repeat(60_000),
+    };
+    const head = projectDecisionReader(decision, DOCUMENT_WINDOW_KIND.head);
+    expect(schemaIssues(head)).toEqual([]);
+    // The AST, absent or empty, is carried as it is.
+    expect(head.documentAst).toEqual(documentAst);
+    expect(head.documentWindow).toMatchObject({
+      kind: DOCUMENT_WINDOW_KIND.head,
+      fulltextLength: decision.fulltext.length,
+    });
+    expect(serializedTextBytes(head.fulltext ?? "")).toBeLessThanOrEqual(
+      SERVER_RENDER_DOCUMENT_WINDOW.headBytes,
+    );
+    expect(head.fulltext).not.toBe("");
+    expect(decision.fulltext.startsWith(head.fulltext ?? "-")).toBe(true);
+  },
+);
