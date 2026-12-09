@@ -468,6 +468,7 @@ describe("MCP link sign-in", () => {
         ),
       ),
     ).toBe(1);
+    const startedAt = Date.now();
     const response = await redeem(code, { confirmation: "confirmed" });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -487,8 +488,8 @@ describe("MCP link sign-in", () => {
       await db.select().from(session).where(eq(session.id, read!.session.id))
     ).at(0);
     expect(stored?.originConsentId).toBe(fixture.consentId);
-    expect(stored?.handoffAbsoluteExpiresAt?.getTime()).toBeGreaterThan(
-      Date.now() + 43_190_000,
+    expect(stored?.handoffAbsoluteExpiresAt?.getTime()).toBeGreaterThanOrEqual(
+      startedAt + 43_200_000,
     );
     expect(stored?.handoffAbsoluteExpiresAt?.getTime()).toBeLessThanOrEqual(
       Date.now() + 43_200_000,
@@ -883,7 +884,7 @@ describe("MCP link sign-in", () => {
       } else {
         expect(stored?.handoffAbsoluteExpiresAt).toBeNull();
         expect(stored?.expiresAt.getTime()).toBeGreaterThan(
-          Date.now() + 43_200_000,
+          startedAt + 43_200_000,
         );
       }
       await db.delete(oauthConsent).where(eq(oauthConsent.id, priorConsentId));

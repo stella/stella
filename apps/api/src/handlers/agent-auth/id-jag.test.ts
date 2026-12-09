@@ -413,6 +413,7 @@ describe("agent-auth ID-JAG new identity (auto-provision)", () => {
     const sub = `sub-new-${Bun.randomUUIDv7()}`;
     const assertion = await mintIdJag({ email, sub });
 
+    const issuedAfter = Date.now();
     const res = await postIdentity(identityAssertionBody(assertion));
     expect(res.status).toBe(200);
     const body = await readJson(res);
@@ -421,7 +422,7 @@ describe("agent-auth ID-JAG new identity (auto-provision)", () => {
     // Absolute expiry timestamp (spec shape), not a relative TTL.
     expect(
       new Date(String(body["assertion_expires"])).getTime(),
-    ).toBeGreaterThan(Date.now());
+    ).toBeGreaterThan(issuedAfter);
     expect(v.parse(v.array(v.string()), body["scopes"]).toSorted()).toEqual([
       "stella:read",
       "stella:search",
@@ -564,6 +565,7 @@ describe("agent-auth ID-JAG existing email (step-up, no silent bind)", () => {
     const human = await createHumanSession(email);
 
     const assertion = await mintIdJag({ email, sub });
+    const issuedAfter = Date.now();
     const res = await postIdentity(identityAssertionBody(assertion));
     expect(res.status).toBe(401);
     const body = await readJson(res);
@@ -581,7 +583,7 @@ describe("agent-auth ID-JAG existing email (step-up, no silent bind)", () => {
     expect(typeof body["claim_token"]).toBe("string");
     expect(
       new Date(String(body["claim_token_expires"])).getTime(),
-    ).toBeGreaterThan(Date.now());
+    ).toBeGreaterThan(issuedAfter);
     expect(Array.isArray(body["post_claim_scopes"])).toBe(true);
 
     // No silent bind: no delegation exists yet for this exact identity.

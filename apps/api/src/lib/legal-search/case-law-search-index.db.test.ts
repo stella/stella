@@ -535,6 +535,7 @@ test(
       throw new Error("temporary fts failure");
     };
     try {
+      const failedAfter = Date.now();
       const failed = await backfillSearchIndex(
         scopedDb,
         2,
@@ -549,7 +550,7 @@ test(
           .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId))
       ).at(0);
       expect(failure?.attemptCount).toBe(1);
-      expect(failure?.nextEligibleAt?.getTime()).toBeGreaterThan(Date.now());
+      expect(failure?.nextEligibleAt?.getTime()).toBeGreaterThan(failedAfter);
 
       await backfillSearchIndex(
         scopedDb,
