@@ -90,6 +90,30 @@ export type TextCounts = {
   readonly backlinkCharacters: number;
   /** Element names outside the format's vocabulary, walked as text. */
   readonly unknownConstructs: Readonly<Record<string, number>>;
+  readonly noteCalls: NoteCallCounts;
+};
+
+/** How the printed calls to notes were read, each left unlinked by reason. */
+export type NoteCallCounts = {
+  /** Calls linked to their note. */
+  readonly linked: number;
+  /** Calls that fit several notes. */
+  readonly ambiguous: number;
+  /** Printed marks that fit no note. */
+  readonly unmatchedMarks: number;
+  /** Calls whose note kept no text to link to. */
+  readonly unanchored: number;
+  /** Labelled notes no call links to. */
+  readonly uncalledNotes: number;
+};
+
+/** A format whose markup states no note calls. */
+export const NO_NOTE_CALLS: NoteCallCounts = {
+  linked: 0,
+  ambiguous: 0,
+  unmatchedMarks: 0,
+  unanchored: 0,
+  uncalledNotes: 0,
 };
 
 export type ParsedOpinionText = {
