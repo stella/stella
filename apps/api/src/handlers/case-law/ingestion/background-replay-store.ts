@@ -52,6 +52,7 @@ import {
   caseLawReplaySourceProgress,
   caseLawSources,
   databaseBackfillStates,
+  REPLAY_KEPT_OBSERVATION_REASON,
   type ReplayMaintenanceAuditDetails,
 } from "@/api/db/schema";
 import {
@@ -106,6 +107,7 @@ import {
   buildReplayPageQuery,
   canReadmitReplayBatch,
   CASE_LAW_REPLAY_SCOPE,
+  noBlockingReplayReceipt,
   parsedReplayInputPredicate,
   REPLAY_ROW_OUTCOME,
   replayBatchReadmissionPredicate,
@@ -114,6 +116,8 @@ import {
   type ReplayDecisionRow,
   replayReadmissionInputPredicate,
   type ReplayReadmissionTarget,
+  replayReceiptRejected,
+  replayReceiptRejectedSql,
   type ReplayRowReport,
   type ReplayRowResult,
   replayRowResult,
@@ -329,7 +333,7 @@ const hasDailyAllowance = async ({
     const joinedReadmission =
       sharedTextRuleEpoch(targetSharedTextRuleVersions) >
       SHARED_TEXT_RULE_BASELINE_EPOCH
-        ? sql<boolean>`CASE WHEN ${eq(caseLawReplayBatches.status, "blocked")}
+        ? sql<boolean>`CASE WHEN ${replayReceiptRejectedSql()}
           THEN ${replayReadmissionInputPredicate(source.currentParserVersion, {
             versions: targetSharedTextRuleVersions,
             rejectionEpoch: caseLawReplayBatches.sharedTextRuleEpoch,
@@ -353,6 +357,14 @@ const hasDailyAllowance = async ({
             caseLawReplayBatches.sourceRawS3Key,
           ),
           joinedReadmission,
+          // A row its receipt ends is no work the source could reserve.
+          noBlockingReplayReceipt(
+            {
+              currentParserVersion: source.currentParserVersion,
+              targetSharedTextRuleVersions,
+            },
+            tx,
+          ),
         ),
       )
       .where(
@@ -378,6 +390,10 @@ const hasDailyAllowance = async ({
                 ]),
                 and(
                   replayBatchReadmissionPredicate(targetSharedTextRuleVersions),
+                  // A held row is read once more when the sweep comes back
+                  // to it on a day with budget, never as work that reopens
+                  // a spent one: the sweep past it would find none.
+                  sql`${caseLawReplayBatches.outcome} IS DISTINCT FROM ${REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE}`,
                   lt(
                     caseLawReplayBatches.readmissions,
                     BACKGROUND_REPLAY_LIMITS.maxRowReadmissions,
@@ -437,9 +453,14 @@ export const readSharedRuleReplayProgress = async (
         ),
       )
   ).at(0);
+  // A kept observation was written, not refused: counted on its own.
+  const keptObservation = sql`${caseLawReplayBlocked.reason} = ${REPLAY_KEPT_OBSERVATION_REASON}`;
   const blocked = (
     await tx
-      .select({ count: sql<string>`count(*)::text` })
+      .select({
+        rejected: sql<string>`count(*) FILTER (WHERE NOT (${keptObservation}))::text`,
+        keptObservation: sql<string>`count(*) FILTER (WHERE ${keptObservation})::text`,
+      })
       .from(caseLawReplayBlocked)
       .innerJoin(
         caseLawDecisions,
@@ -476,7 +497,8 @@ export const readSharedRuleReplayProgress = async (
   }
   return {
     dryRun: { ...dryRun, hasProgress: cursor?.resumed ?? false },
-    blocked: blocked.count,
+    blocked: blocked.rejected,
+    keptObservation: blocked.keptObservation,
   };
 };
 
@@ -1677,7 +1699,7 @@ const reserveBatch = async (
       const batch = reservationBatch(source, previous);
       const current = await lockReplayDecisionInput(tx, batch, {
         versions: targetSharedTextRuleVersions,
-        ...(previous.status === "blocked"
+        ...(replayReceiptRejected(previous)
           ? { rejectionEpoch: previous.sharedTextRuleEpoch }
           : {}),
       });
@@ -2284,7 +2306,16 @@ type BlockedReplayOutcome =
   | typeof REPLAY_ROW_OUTCOME.REJECTED
   | typeof REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE;
 type CheckedReplayCompletion =
-  | { type: "terminal"; receipt: ReplayRowResult }
+  | {
+      type: "terminal";
+      receipt: ReplayRowResult;
+      /**
+       * The write recorded only an observation over the decision it keeps:
+       * terminal without the parsed-input proof, which only a parse of this
+       * raw input into the kept document could give.
+       */
+      keptObservation?: true;
+    }
   | { type: "retryable" }
   | { type: "blocked"; outcome: BlockedReplayOutcome };
 type CheckReplayCompletionOptions = {
@@ -2316,6 +2347,18 @@ const checkReplayCompletion = ({
   const receipt = replayRowResult(report, batch.targetParserVersion);
   if (receipt === null) {
     return { type: "retryable" };
+  }
+  // An observation written over the decision it keeps, its derivations
+  // current: the row's parser provenance stays, so no parsed-input proof
+  // follows, and a retry would read the same observation again.
+  if (
+    report.keptObservation === true &&
+    !moved &&
+    receipt.outcome !== "rejected"
+  ) {
+    return decision.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED
+      ? { type: "terminal", receipt, keptObservation: true }
+      : { type: "retryable" };
   }
   // A success requires the complete parsed-input proof, including equal output.
   if (receipt.outcome !== "rejected" && !moved) {
@@ -2354,9 +2397,15 @@ export const completeReplayReceipt = async ({
     parserVersionFrom: batch.parserVersionFrom,
     parserVersionTo: terminal.targetParserVersion,
     sharedTextRuleEpoch: batch.targetSharedTextRuleEpoch,
-    outcome: terminal.outcome,
-    reason,
-    detail: reason,
+    // Excludes the raw input from this parser's replay as a rejection does,
+    // while the batch completes with what the write did.
+    ...(completion.type === "terminal" && completion.keptObservation === true
+      ? ({
+          outcome: "rejected",
+          reason: REPLAY_KEPT_OBSERVATION_REASON,
+          detail: "kept observation",
+        } as const)
+      : { outcome: terminal.outcome, reason, detail: reason }),
   });
   return completion;
 };

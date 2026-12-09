@@ -974,6 +974,42 @@ const reopenMovedIdentityTx = async (
   await settleReopenedCitations(tx, [incoming, keyed]);
 };
 
+/**
+ * Rewrite a stored row's citations from its document's plan: its graph rows
+ * where its country keeps them there, nothing where the document's own
+ * annotations hold them. The one owner of that rewrite: a refresh that
+ * replaces the document and a stored re-derivation both write through it.
+ */
+export const rewriteStoredDecisionCitationsTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  {
+    decisionId,
+    citations,
+    observedAt,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    citations: DecisionWritePlan["citations"];
+    observedAt: Date;
+  },
+): Promise<void> => {
+  switch (citations.disposition) {
+    case "annotation-only":
+      return;
+    case "legacy-graph":
+      // The row writer owns the graph before any decision or citation rows.
+      await writeDecisionCitations(tx, {
+        decisionId,
+        citations,
+        observedAt,
+        stored: true,
+      });
+      return;
+    default:
+      citations satisfies never;
+      panic("Unhandled citation disposition");
+  }
+};
+
 type FinishRefreshedRowOptions = {
   tx: CitationGraphTransaction<Transaction>;
   write: DecisionRowWrite;
@@ -1040,22 +1076,11 @@ export const finishRefreshedRowTx = async ({
     });
   }
 
-  switch (citations.disposition) {
-    case "annotation-only":
-      break;
-    case "legacy-graph":
-      // The row writer owns the graph before any decision or citation rows.
-      await writeDecisionCitations(tx, {
-        decisionId: existing.id,
-        citations,
-        observedAt,
-        stored: true,
-      });
-      break;
-    default:
-      citations satisfies never;
-      panic("Unhandled citation disposition");
-  }
+  await rewriteStoredDecisionCitationsTx(tx, {
+    decisionId: existing.id,
+    citations,
+    observedAt,
+  });
 
   await runDecisionWriteExtension(tx, existing.id, {
     payload: {

@@ -694,6 +694,34 @@ const prepareAttemptRawOptions = (
   scopedDb,
 });
 
+/**
+ * The attempt's step when the existing row settles it before its raw
+ * payload is stored: a preserved observation's archived raw, or the
+ * existing row's policy. Null when the attempt goes on to write the row.
+ */
+const settleOnExistingDecision = async (
+  rawOptions: ReturnType<typeof prepareAttemptRawOptions>,
+  prepared: ReturnType<typeof prepareAttemptObservation>,
+  options: Pick<
+    Parameters<typeof resolveExistingDecisionPolicy>[0],
+    | "observedAt"
+    | "observationOrder"
+    | "retainedEvidenceClaim"
+    | "sourceFingerprintVersion"
+    | "sourceFingerprintFromStoredRaw"
+    | "graphTurn"
+    | "storedRederivation"
+  >,
+): Promise<AttemptStep | null> =>
+  (await archivePreservedObservationRaw(rawOptions)) ??
+  (await resolveExistingDecisionPolicy({
+    ...rawOptions,
+    ...prepared.datePolicyWrite,
+    shape: prepared.shape,
+    refresh: prepared.refreshPolicy,
+    ...options,
+  }));
+
 const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
   status === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED ||
   status === DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF;
@@ -733,6 +761,7 @@ const runDecisionAttempt = async (
     s3Policy,
     rawUploadAdmission,
     retainedEvidenceClaim,
+    storedRederivation,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
@@ -771,25 +800,18 @@ const runDecisionAttempt = async (
     rawWrites,
   );
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
-  const archiveOutcome = await archivePreservedObservationRaw(rawOptions);
-  if (archiveOutcome !== null) {
-    return Result.ok(archiveOutcome);
-  }
-
-  const existingPolicyOutcome = await resolveExistingDecisionPolicy({
-    ...rawOptions,
-    ...prepared.datePolicyWrite,
-    shape: prepared.shape,
+  const settled = await settleOnExistingDecision(rawOptions, prepared, {
     observedAt,
     observationOrder,
     retainedEvidenceClaim,
-    refresh: prepared.refreshPolicy,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
     endsWithdrawal,
+    graphTurn,
+    storedRederivation,
   });
-  if (existingPolicyOutcome !== null) {
-    return Result.ok(existingPolicyOutcome);
+  if (settled !== null) {
+    return Result.ok(settled);
   }
   signal?.throwIfAborted();
   const sourceRawArtifact = await acquireSourceRawArtifact(rawOptions);

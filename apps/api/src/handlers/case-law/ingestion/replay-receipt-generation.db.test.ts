@@ -56,7 +56,8 @@ CREATE TABLE case_law_replay_batches (
   status text NOT NULL,
   outcome text,
   applied integer NOT NULL DEFAULT 0,
-  blocked integer NOT NULL DEFAULT 0
+  blocked integer NOT NULL DEFAULT 0,
+  readmissions integer NOT NULL DEFAULT 0
 );
 CREATE TABLE case_law_replay_blocked (
   source_id uuid NOT NULL REFERENCES case_law_sources(id),
