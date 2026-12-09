@@ -75,6 +75,8 @@ const BASELINE_SCHEMA = v.object({
         fingerprint: v.string(),
         storedInputIdentity: v.optional(v.string(), ""),
         version: v.number(),
+        // A row recorded before parser versions were kept reads as 0.
+        parserVersion: v.optional(v.number(), 0),
       }),
     ),
     {},
@@ -96,6 +98,7 @@ const DRIVER_CENSUS = v.object({
       fingerprint: v.string(),
       storedInputIdentity: v.string(),
       version: v.number(),
+      parserVersion: v.number(),
     }),
   ),
   misses: DRIVER_ROWS,
@@ -483,20 +486,25 @@ const reasoned = (
       .map(({ key, reason }) => [key, previous[key] ?? reason]),
   );
 
+const recordedFingerprints = (
+  census: v.InferOutput<typeof DRIVER_CENSUS>,
+): Baseline["fingerprints"] =>
+  Object.fromEntries(
+    census.fingerprints.map(
+      ({ key, fingerprint, storedInputIdentity, version, parserVersion }) => [
+        key,
+        { fingerprint, storedInputIdentity, version, parserVersion },
+      ],
+    ),
+  );
+
 const write = (): number => {
   const previous = readBaseline();
   const census = driverCensus();
   const next: Baseline = {
     comment: previous.comment,
     drivers: reasoned(census.misses, previous.drivers),
-    fingerprints: Object.fromEntries(
-      census.fingerprints.map(
-        ({ key, fingerprint, storedInputIdentity, version }) => [
-          key,
-          { fingerprint, storedInputIdentity, version },
-        ],
-      ),
-    ),
+    fingerprints: recordedFingerprints(census),
     files: reasoned(
       fileCensus().map((key) => ({ key, reason: FILE_REASON })),
       previous.files,
@@ -521,9 +529,18 @@ const write = (): number => {
 
 type RecordedFingerprint = Baseline["fingerprints"][string];
 
+/**
+ * A fingerprint that moves over the same stored bytes needs a fingerprint
+ * version bump, so stored rows re-derive their hash instead of reading as
+ * changed. A listed driver is the exception when its parser version
+ * advanced: its hash covers parsed fields (the `drivers` section), so new
+ * parser output moves it by design, and a fingerprint bump would only send
+ * every stored row through the changed write.
+ */
 export const fingerprintEvolutionFailures = (
   current: Readonly<Record<string, RecordedFingerprint>>,
   base: Readonly<Record<string, RecordedFingerprint>>,
+  drivers: ReadonlySet<string>,
 ): string[] => {
   const failures: string[] = [];
   for (const [key, recorded] of Object.entries(current)) {
@@ -535,10 +552,15 @@ export const fingerprintEvolutionFailures = (
       failures.push(`${key}: fingerprint version decreased`);
       continue;
     }
+    if (recorded.parserVersion < previous.parserVersion) {
+      failures.push(`${key}: parser version decreased`);
+      continue;
+    }
     if (
       recorded.storedInputIdentity === previous.storedInputIdentity &&
       recorded.fingerprint !== previous.fingerprint &&
-      recorded.version <= previous.version
+      recorded.version <= previous.version &&
+      !(drivers.has(key) && recorded.parserVersion > previous.parserVersion)
     ) {
       failures.push(
         `${key}: fixture fingerprint changed without a version bump`,
@@ -585,14 +607,7 @@ const check = (args: readonly string[]): number => {
   const baseline = readBaseline();
   const failures: string[] = [];
   const census = driverCensus();
-  const fingerprints = Object.fromEntries(
-    census.fingerprints.map(
-      ({ key, fingerprint, storedInputIdentity, version }) => [
-        key,
-        { fingerprint, storedInputIdentity, version },
-      ],
-    ),
-  );
+  const fingerprints = recordedFingerprints(census);
   if (
     Object.keys(fingerprints).length !==
       Object.keys(baseline.fingerprints).length ||
@@ -602,7 +617,8 @@ const check = (args: readonly string[]): number => {
         recorded === undefined ||
         current.fingerprint !== recorded.fingerprint ||
         current.storedInputIdentity !== recorded.storedInputIdentity ||
-        current.version !== recorded.version
+        current.version !== recorded.version ||
+        current.parserVersion !== recorded.parserVersion
       );
     })
   ) {
@@ -611,7 +627,11 @@ const check = (args: readonly string[]): number => {
   const base = baselineAt(args);
   if (base !== null) {
     failures.push(
-      ...fingerprintEvolutionFailures(baseline.fingerprints, base.fingerprints),
+      ...fingerprintEvolutionFailures(
+        baseline.fingerprints,
+        base.fingerprints,
+        new Set(Object.keys(baseline.drivers)),
+      ),
     );
   }
   const observed: Record<Exclude<Section, "drivers">, string[]> = {
