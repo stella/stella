@@ -2532,13 +2532,14 @@
         "$TURBO_ROOT$/packages/ui/generated/outcome-page.button-label.gen.html"
       ]
     },
-    // Repository-wide tooling guards: these suites walk apps/*, packages/* and
-    // the workflows themselves, so any of those files can break them.
+    // Repository-wide tooling guards: these suites walk apps/*, packages/*,
+    // the workflows themselves and the check pools they expand, so any of
+    // those files can break them.
     "@stll/property-testing#test": {
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/.github/ci-checks/budgets.json",
+        "$TURBO_ROOT$/.github/ci-checks/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/apps/**",
         "$TURBO_ROOT$/packages/**",
