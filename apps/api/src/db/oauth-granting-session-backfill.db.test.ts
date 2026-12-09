@@ -12,6 +12,7 @@ import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getTestDb,
@@ -20,7 +21,6 @@ import {
   type TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
-import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import { createOAuthGrantingSessionBackfill } from "./oauth-granting-session-backfill";
 
 let database: TestDatabase;

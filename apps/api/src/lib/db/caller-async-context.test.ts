@@ -13,6 +13,7 @@ import {
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
 import { runTransactionsInCallerContext } from "@/api/lib/db/caller-async-context";
+import { scopeTransactions } from "@/api/lib/db/transaction-scopes";
 import {
   afterCommit,
   withDeferredCommitEffects,
@@ -50,7 +51,9 @@ const withTransactionClient = async (run: (client: SQL) => Promise<void>) =>
         value: async <const T>(callback: SQL.ContextCallback<T, SQL>) =>
           await callback(client),
       });
-      const wrapped = runTransactionsInCallerContext(client);
+      // The doubles replaced the scoped boundary, so scope them as
+      // createSqlClient scopes the native one.
+      const wrapped = runTransactionsInCallerContext(scopeTransactions(client));
       expect(runTransactionsInCallerContext(wrapped)).toBe(wrapped);
       await run(instrumentSqlTransactionCounts(wrapped));
     },

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { tryHoldCorpusProjectionWritersForMaintenance } from "../lib/db/aggregate-lock";
+import { runRawTransaction } from "../lib/db/raw-transaction";
 import { abortTransaction } from "../lib/db/transaction-abort";
 import { errorTag } from "../lib/errors/error-tag";
 import { isPgError, isPgStatementTimeout, PG_ERROR } from "../lib/pg-error";
@@ -99,40 +100,44 @@ export const createMaintenanceWriterWindow =
       return "expired" as const;
     });
     const result = await Result.tryPromise(async () => {
-      await connection.execute("BEGIN");
-      const attempted = await Result.tryPromise(async () => {
-        // The server also enforces a total transaction budget independently of the observer.
-        await connection.query(
-          "SELECT set_config('transaction_timeout', $1, true)",
-          [`${MAX_MAINTENANCE_WRITER_WAIT_MS}ms`],
-        );
-        await setDedicatedStatementTimeout(connection.execute, 500);
-        await setDedicatedLockTimeout(connection.execute, 150);
-        if (!(await tryHoldCorpusProjectionWritersForMaintenance(connection))) {
-          return {
-            type: "deferred",
-            reason: "writer-active",
-            committed: false,
-          } as const;
-        }
-        return { type: "read", value: await work() } as const;
-      });
-      if (attempted.isErr()) {
-        // A failed rollback must preserve the original error.
-        const rollback = await Result.tryPromise({
-          try: async () => await connection.execute("ROLLBACK"),
-          catch: (cause: unknown) => cause,
-        });
-        if (rollback.isErr()) {
-          reportWindowFailure(
-            "online.maintenance_rollback_failed",
-            rollback.error,
+      const attempted = await runRawTransaction(
+        connection,
+        "BEGIN",
+        async () => {
+          // The server also enforces a total transaction budget independently of the observer.
+          await connection.query(
+            "SELECT set_config('transaction_timeout', $1, true)",
+            [`${MAX_MAINTENANCE_WRITER_WAIT_MS}ms`],
           );
-        }
-        return abortTransaction(attempted.error);
-      }
-      await connection.execute("COMMIT");
-      return attempted.value;
+          await setDedicatedStatementTimeout(connection.execute, 500);
+          await setDedicatedLockTimeout(connection.execute, 150);
+          if (
+            !(await tryHoldCorpusProjectionWritersForMaintenance(connection))
+          ) {
+            return {
+              end: "commit",
+              value: {
+                type: "deferred",
+                reason: "writer-active",
+                committed: false,
+              },
+            } as const;
+          }
+          return {
+            end: "commit",
+            value: { type: "read", value: await work() },
+          } as const;
+        },
+        {
+          // A failed rollback must preserve the original error.
+          onRollbackFailure: (cause) => {
+            reportWindowFailure("online.maintenance_rollback_failed", cause);
+          },
+        },
+      );
+      return attempted.isOk()
+        ? attempted.value
+        : abortTransaction(attempted.error);
     });
     finished.abort();
     const observed = await watchdog;

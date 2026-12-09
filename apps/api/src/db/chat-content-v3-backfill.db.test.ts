@@ -5,6 +5,7 @@ import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 import {
   getTestDb,
@@ -13,7 +14,6 @@ import {
   type TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
-import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import { createBackfillRuntime } from "./backfill-runtime";
 import {
   backfillChatContentV3Batch,

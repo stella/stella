@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { currentQueryCount } from "@/api/lib/db-query-counter";
-import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { recordDbResult } from "@/api/lib/observability/request-work";
 
 const isCallable = (value: unknown): value is (...args: unknown[]) => unknown =>
@@ -98,34 +97,21 @@ export const meterSqlClient = <T extends (...args: never[]) => unknown>(
           meterPendingQuery(Reflect.apply(member, target, args));
       }
       if (property === "savepoint") {
-        // A savepoint's effects wait for the enclosing COMMIT and drop with
-        // its own rollback, like a transaction's.
-        return async (...args: unknown[]): Promise<unknown> => {
-          const effects = openTransactionCommitEffects({ independent: false });
-          let released = false;
-          try {
-            const result: unknown = await Reflect.apply(
-              member,
-              target,
-              args.map((argument) =>
-                isCallable(argument)
-                  ? (transaction: unknown) =>
-                      effects.run(() =>
-                        Reflect.apply(argument, undefined, [
-                          isCallable(transaction)
-                            ? meterSqlClient(transaction)
-                            : transaction,
-                        ]),
-                      )
-                  : argument,
-              ),
-            );
-            released = true;
-            return result;
-          } finally {
-            effects.settle(released);
-          }
-        };
+        return (...args: unknown[]) =>
+          Reflect.apply(
+            member,
+            target,
+            args.map((argument) =>
+              isCallable(argument)
+                ? (transaction: unknown) =>
+                    Reflect.apply(argument, undefined, [
+                      isCallable(transaction)
+                        ? meterSqlClient(transaction)
+                        : transaction,
+                    ])
+                : argument,
+            ),
+          );
       }
       return member.bind(target);
     },

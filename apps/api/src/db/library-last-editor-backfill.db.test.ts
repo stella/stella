@@ -21,6 +21,7 @@ import {
 
 import type { Verdict } from "@stll/db-load-gate/health";
 
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -30,7 +31,6 @@ import type {
   TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
-import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import { isRecord } from "../lib/type-guards";
 import { createLibraryLastEditorBackfills } from "./library-last-editor-backfill";
 

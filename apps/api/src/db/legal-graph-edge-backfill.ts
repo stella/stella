@@ -48,6 +48,8 @@ import {
   legalListVerificationRuns,
   workspaces,
 } from "@/api/db/schema";
+import { runRawTransaction } from "@/api/lib/db/raw-transaction";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import type { GraphEdgeProducerKind } from "@/api/lib/lists/graph/contract";
 import {
@@ -260,8 +262,7 @@ const deriveBatch = async ({
   source,
   cursor,
 }: BatchArgs): Promise<string | null> => {
-  await connection.execute("BEGIN");
-  try {
+  const batch = await runRawTransaction(connection, "BEGIN", async () => {
     // The application role pinned to one matter, as a service actor (no
     // member) with the list feature on: the settings a scoped transaction
     // installs. The migration entrypoint cannot load the request-path
@@ -293,12 +294,9 @@ const deriveBatch = async ({
         source.write({ workspaceId: matter.workspaceId, ids }),
       );
     }
-    await connection.execute("COMMIT");
-    return last;
-  } catch (error) {
-    await connection.execute("ROLLBACK");
-    throw error;
-  }
+    return { end: "commit", value: last };
+  });
+  return batch.isOk() ? batch.value : abortTransaction(batch.error);
 };
 
 /**
