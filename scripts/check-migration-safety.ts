@@ -929,22 +929,29 @@ const usage = () => {
   );
 };
 
+/**
+ * An unproven entry means no query-plan contract proves a reader of the index
+ * yet, not that nothing reads it: dropping one needs production scan evidence
+ * (`pg_stat_user_indexes.idx_scan`), never the entry alone.
+ */
 type IndexLedger = {
   /** Online indexes no committed query plan scans yet. */
-  unread: readonly string[];
+  unproven: readonly string[];
   /** Online indexes keyed or filtered on a column every update stamps. */
   stamped: readonly string[];
   /** Schema indexes no committed query plan scans yet. */
-  schemaUnread: readonly string[];
+  schemaUnproven: readonly string[];
   /** Schema indexes keyed or filtered on a column every update stamps. */
   schemaStamped: readonly string[];
 };
 
-type SchemaLedgerSection = "schemaUnread" | "schemaStamped";
-
 /** A section the base does not have yet is null. */
-type BaseIndexLedger = Omit<IndexLedger, SchemaLedgerSection> &
-  Readonly<Record<SchemaLedgerSection, readonly string[] | null>>;
+type BaseIndexLedger = Readonly<
+  Record<keyof IndexLedger, readonly string[] | null>
+>;
+
+const UNPROVEN_MEANING =
+  "an unproven entry means no query-plan contract proves a reader yet, not that nothing reads the index, so dropping one needs production scan evidence (pg_stat_user_indexes.idx_scan), never the entry alone";
 
 type ReaderIndex = RequiredMigrationIndex & { readerName?: string };
 
@@ -989,7 +996,9 @@ const stampedColumnsIn = (
  * changes no indexed column, so one such index makes every update of the
  * table rewrite all of its indexes. An index the schema declares, built by
  * a schema migration rather than online, is held to the same rules. The
- * ledger holds the indexes that predate the rule; it only shrinks.
+ * ledger holds the indexes that predate the rule; it only shrinks. Its
+ * unproven sections list indexes whose reader no contract proves yet, which
+ * production may still scan.
  */
 export const checkIndexReaders = ({
   indexes,
@@ -1003,10 +1012,10 @@ export const checkIndexReaders = ({
   const checkOrigin = (
     origin: readonly ReaderIndex[],
     kind: string,
-    unreadSection: "unread" | "schemaUnread",
+    unprovenSection: "unproven" | "schemaUnproven",
     stampedSection: "stamped" | "schemaStamped",
   ) => {
-    const unread = new Set(ledger[unreadSection]);
+    const unproven = new Set(ledger[unprovenSection]);
     const stamped = new Set(ledger[stampedSection]);
     const byName = new Map(origin.map((index) => [index.name, index]));
     for (const index of origin) {
@@ -1014,10 +1023,10 @@ export const checkIndexReaders = ({
       if (
         !index.isUnique &&
         !scannedIndexes.has(reader) &&
-        !unread.has(reader)
+        !unproven.has(reader)
       ) {
         problems.push(
-          `${index.name} on ${index.tableName} names no reader: add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
+          `${index.name} on ${index.tableName} names no reader: no query-plan contract proves one. Add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
         );
       }
       const columns = stampedColumnsIn(index, stampedColumns);
@@ -1027,7 +1036,7 @@ export const checkIndexReaders = ({
         );
       }
     }
-    for (const name of unread) {
+    for (const name of unproven) {
       const index = byName.get(name);
       if (
         !index ||
@@ -1036,7 +1045,7 @@ export const checkIndexReaders = ({
         (index.readerName ?? name) !== name
       ) {
         problems.push(
-          `${INDEX_LEDGER_FILE} lists ${name} as ${unreadSection}, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : `no ${kind} on a high-volume table has that name`}: remove the entry.`,
+          `${INDEX_LEDGER_FILE} lists ${name} as ${unprovenSection}, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : `no ${kind} on a high-volume table has that name`}: remove the entry (${UNPROVEN_MEANING}).`,
         );
       }
     }
@@ -1049,31 +1058,27 @@ export const checkIndexReaders = ({
       }
     }
   };
-  checkOrigin(indexes, "online index", "unread", "stamped");
-  checkOrigin(schemaIndexes, "schema index", "schemaUnread", "schemaStamped");
+  checkOrigin(indexes, "online index", "unproven", "stamped");
+  checkOrigin(schemaIndexes, "schema index", "schemaUnproven", "schemaStamped");
   if (baseLedger !== null) {
-    // A schema section the base lacks is created once, by the change that
-    // adds it, and only shrinks from then on. An entry may move between the
-    // online and schema sections of one kind: an index rebuilt online under
-    // its own name stays the same index.
+    // A section the base lacks is created once, by the change that adds it,
+    // and only shrinks from then on. An entry may move between the online
+    // and schema sections of one kind: an index rebuilt online under its own
+    // name stays the same index.
     const gained = (
       current: readonly string[],
       base: readonly string[],
     ): string[] => current.filter((name) => !base.includes(name));
+    const atBase = (section: keyof IndexLedger) =>
+      baseLedger[section] ?? ledger[section];
     const added = [
       ...gained(
-        [...ledger.unread, ...ledger.schemaUnread],
-        [
-          ...baseLedger.unread,
-          ...(baseLedger.schemaUnread ?? ledger.schemaUnread),
-        ],
+        [...ledger.unproven, ...ledger.schemaUnproven],
+        [...atBase("unproven"), ...atBase("schemaUnproven")],
       ),
       ...gained(
         [...ledger.stamped, ...ledger.schemaStamped],
-        [
-          ...baseLedger.stamped,
-          ...(baseLedger.schemaStamped ?? ledger.schemaStamped),
-        ],
+        [...atBase("stamped"), ...atBase("schemaStamped")],
       ),
     ];
     for (const name of added) {
@@ -1093,10 +1098,10 @@ const parseBaseIndexLedger = (source: string): BaseIndexLedger => {
       : panic(`${INDEX_LEDGER_FILE} holds a non-string entry`);
   return typeof parsed === "object" && parsed !== null
     ? {
-        unread: names("unread" in parsed ? parsed.unread : undefined),
-        stamped: names("stamped" in parsed ? parsed.stamped : undefined),
-        schemaUnread:
-          "schemaUnread" in parsed ? names(parsed.schemaUnread) : null,
+        unproven: "unproven" in parsed ? names(parsed.unproven) : null,
+        stamped: "stamped" in parsed ? names(parsed.stamped) : null,
+        schemaUnproven:
+          "schemaUnproven" in parsed ? names(parsed.schemaUnproven) : null,
         schemaStamped:
           "schemaStamped" in parsed ? names(parsed.schemaStamped) : null,
       }

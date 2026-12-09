@@ -1,5 +1,5 @@
 {
-  "unread": [
+  "unproven": [
     "case_law_citations_identifier_backfill_match_key_idx",
     "case_law_citations_identifier_match_key_pending_idx",
     "case_law_citations_polarity_pending_idx",
@@ -57,7 +57,7 @@
     "corpus_index_projection_intents_delete_unproven_idx",
     "corpus_index_projection_states_append_route_idx"
   ],
-  "schemaUnread": [
+  "schemaUnproven": [
     "case_law_citations_identifier_backfill_identity_idx",
     "case_law_citations_pending_walk_idx",
     "case_law_citations_reopenable_key_idx",

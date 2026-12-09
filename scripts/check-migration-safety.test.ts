@@ -1525,9 +1525,9 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     // Every ledger entry is a real hit: without it the index fails the rule.
-    it("flags each ledgered unread index once its entry is gone", () => {
-      expect(tree.ledger.unread.length).toBeGreaterThan(0);
-      for (const name of tree.ledger.unread) {
+    it("flags each ledgered unproven index once its entry is gone", () => {
+      expect(tree.ledger.unproven.length).toBeGreaterThan(0);
+      for (const name of tree.ledger.unproven) {
         // A cutover's staged index is read under the final name too.
         const readBy = tree.indexes
           .filter((index) => (index.readerName ?? index.name) === name)
@@ -1536,7 +1536,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
           check({
             ledger: {
               ...tree.ledger,
-              unread: without(tree.ledger.unread, name),
+              unproven: without(tree.ledger.unproven, name),
             },
           }),
         ).toEqual(readBy);
@@ -1553,7 +1553,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
       const final = staged.readerName;
       const ledger = {
         ...tree.ledger,
-        unread: without(tree.ledger.unread, final),
+        unproven: without(tree.ledger.unproven, final),
       };
       expect(
         check({
@@ -1565,10 +1565,10 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
         check({
           ledger: {
             ...tree.ledger,
-            unread: [...tree.ledger.unread, staged.name],
+            unproven: [...tree.ledger.unproven, staged.name],
           },
         }),
-      ).toEqual([expect.stringContaining(`lists ${staged.name} as unread`)]);
+      ).toEqual([expect.stringContaining(`lists ${staged.name} as unproven`)]);
     });
 
     it("reads no stamped column inside a string literal", () => {
@@ -1647,18 +1647,18 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("refuses a stale entry and a ledger that grows", () => {
-      const [first] = tree.ledger.unread;
+      const [first] = tree.ledger.unproven;
       if (first === undefined) {
-        panic("The ledger lists no unread index");
+        panic("The ledger lists no unproven index");
       }
       expect(
         check({ scannedIndexes: new Set([...tree.scannedIndexes, first]) }),
-      ).toEqual([expect.stringContaining(`lists ${first} as unread`)]);
+      ).toEqual([expect.stringContaining(`lists ${first} as unproven`)]);
       expect(
         check({
           baseLedger: {
             ...tree.ledger,
-            unread: without(tree.ledger.unread, first),
+            unproven: without(tree.ledger.unproven, first),
           },
         }),
       ).toEqual([expect.stringContaining(`gained ${first}`)]);
@@ -1685,7 +1685,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
         const read = schemaIndexNamed("case_law_decisions_created_at_idx");
         expect(read.isUnique).toBe(false);
         expect(tree.scannedIndexes.has(read.name)).toBe(true);
-        expect(tree.ledger.schemaUnread).not.toContain(read.name);
+        expect(tree.ledger.schemaUnproven).not.toContain(read.name);
         expect(
           check({
             scannedIndexes: new Set(
@@ -1699,16 +1699,16 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
         ]);
       });
 
-      it("flags each ledgered unread schema index once its entry is gone", () => {
-        expect(tree.ledger.schemaUnread).toContain(
+      it("flags each ledgered unproven schema index once its entry is gone", () => {
+        expect(tree.ledger.schemaUnproven).toContain(
           "case_law_decisions_case_number_idx",
         );
-        for (const name of tree.ledger.schemaUnread) {
+        for (const name of tree.ledger.schemaUnproven) {
           expect(
             check({
               ledger: {
                 ...tree.ledger,
-                schemaUnread: without(tree.ledger.schemaUnread, name),
+                schemaUnproven: without(tree.ledger.schemaUnproven, name),
               },
             }),
           ).toEqual([expect.stringContaining(`${name} on `)]);
@@ -1742,58 +1742,66 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
       it("refuses a stale schema entry and one listed in the online section", () => {
         const read = schemaIndexNamed("case_law_decisions_created_at_idx");
-        const [first] = tree.ledger.schemaUnread;
+        const [first] = tree.ledger.schemaUnproven;
         if (first === undefined) {
-          panic("The ledger lists no unread schema index");
+          panic("The ledger lists no unproven schema index");
         }
         expect(
           check({
             ledger: {
               ...tree.ledger,
-              schemaUnread: [...tree.ledger.schemaUnread, read.name],
+              schemaUnproven: [...tree.ledger.schemaUnproven, read.name],
             },
           }),
         ).toEqual([
-          expect.stringContaining(`lists ${read.name} as schemaUnread`),
+          expect.stringContaining(`lists ${read.name} as schemaUnproven`),
         ]);
         expect(
           check({
             ledger: {
               ...tree.ledger,
-              unread: [...tree.ledger.unread, first],
-              schemaUnread: without(tree.ledger.schemaUnread, first),
+              unproven: [...tree.ledger.unproven, first],
+              schemaUnproven: without(tree.ledger.schemaUnproven, first),
             },
           }),
         ).toEqual([
-          expect.stringContaining(
-            `lists ${first} as unread, but no online index`,
+          // Gone from the online indexes, the entry still is no evidence
+          // that nothing read the index.
+          expect.stringMatching(
+            new RegExp(
+              `lists ${first} as unproven, but no online index .*no query-plan contract proves a reader yet, not that nothing reads the index, so dropping one needs production scan evidence`,
+              "u",
+            ),
           ),
           expect.stringContaining(`${first} on `),
         ]);
       });
 
-      it("creates the schema sections once, then only lets them shrink", () => {
-        const [first] = tree.ledger.schemaUnread;
+      it("creates a section once, then only lets it shrink", () => {
+        const [first] = tree.ledger.schemaUnproven;
         const [stamped] = tree.ledger.schemaStamped;
         if (first === undefined || stamped === undefined) {
-          panic("The ledger lists no unread or stamped schema index");
+          panic("The ledger lists no unproven or stamped schema index");
         }
-        const [online] = tree.ledger.unread;
+        const [online] = tree.ledger.unproven;
         if (online === undefined) {
-          panic("The ledger lists no unread online index");
+          panic("The ledger lists no unproven online index");
         }
         const beforeSections = {
           ...tree.ledger,
-          schemaUnread: null,
+          schemaUnproven: null,
           schemaStamped: null,
         };
         expect(check({ baseLedger: beforeSections })).toEqual([]);
-        // Creating the sections lets no online entry in.
+        expect(
+          check({ baseLedger: { ...tree.ledger, unproven: null } }),
+        ).toEqual([]);
+        // Creating the schema sections lets no online entry in.
         expect(
           check({
             baseLedger: {
               ...beforeSections,
-              unread: without(tree.ledger.unread, online),
+              unproven: without(tree.ledger.unproven, online),
             },
           }),
         ).toEqual([expect.stringContaining(`gained ${online}`)]);
@@ -1801,7 +1809,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
           check({
             baseLedger: {
               ...tree.ledger,
-              schemaUnread: without(tree.ledger.schemaUnread, first),
+              schemaUnproven: without(tree.ledger.schemaUnproven, first),
             },
           }),
         ).toEqual([expect.stringContaining(`gained ${first}`)]);
@@ -1818,8 +1826,8 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
           check({
             baseLedger: {
               ...tree.ledger,
-              unread: [...tree.ledger.unread, first],
-              schemaUnread: without(tree.ledger.schemaUnread, first),
+              unproven: [...tree.ledger.unproven, first],
+              schemaUnproven: without(tree.ledger.schemaUnproven, first),
             },
           }),
         ).toEqual([]);
