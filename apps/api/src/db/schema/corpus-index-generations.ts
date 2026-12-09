@@ -54,6 +54,13 @@ export const corpusIndexGenerations = p.pgTable(
     retireActor: p.varchar("retire_actor", { length: 128 }),
     /** Why the generation was retired (the go it rests on). */
     retireReason: p.varchar("retire_reason", { length: 2048 }),
+    /**
+     * When the retired generation's projection history was found empty;
+     * null on a retired generation is the cleanup it is still owed. Written
+     * only by the bookkeeping purge page (migration
+     * 20261209045439_corpus_index_retire_cleanup).
+     */
+    historyClearedAt: timestamptz("history_cleared_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
@@ -80,6 +87,10 @@ export const corpusIndexGenerations = p.pgTable(
     p.check(
       "corpus_index_generations_status_values",
       sql`${t.status} IN (${sqlValues(CORPUS_INDEX_GENERATION_STATUSES)})`,
+    ),
+    p.check(
+      "corpus_index_generations_history_cleared_retired",
+      sql`${t.historyClearedAt} IS NULL OR ${t.status} = 'retired'`,
     ),
     p.check(
       "corpus_index_generations_manifest_digest_shape",

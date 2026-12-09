@@ -34,11 +34,11 @@ import {
   corpusIndexGenerations,
   corpusIndexJurisdictionServing,
   corpusIndexProjectionIntents,
-  corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type {
   CorpusFamily,
@@ -57,6 +57,7 @@ import {
 import { lockCorpusIndexProjectionFlipTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
+import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * How long after a flip the generations it named stay its way back (the
@@ -358,30 +359,69 @@ export const readCorpusIndexRetireTx = async (
   return Result.ok({ type: "retire", target });
 };
 
-/** How much projection history the generation still holds. */
+/**
+ * Rows of one kind a history count reads at most. Counting a generation in
+ * full read tens of millions of index entries and led the database's load;
+ * past this bound the run's own page totals say how far it got.
+ */
+const CORPUS_INDEX_HISTORY_COUNT_CAP = 10_000;
+
+/** A count read no further than its cap: exact below it, a floor at it. */
+export type BoundedHistoryCount = { count: number; capped: boolean };
+
+export type CorpusIndexGenerationHistory = {
+  states: BoundedHistoryCount;
+  intents: BoundedHistoryCount;
+  deleteTasks: BoundedHistoryCount;
+  revisions: BoundedHistoryCount;
+};
+
+/** The tables a generation's history lives in, each led by family and generation. */
+const HISTORY_TABLES = {
+  states: "corpus_index_projection_states",
+  intents: "corpus_index_projection_intents",
+  deleteTasks: "corpus_index_projection_delete_tasks",
+  revisions: "corpus_index_projection_revisions",
+} as const satisfies Record<keyof CorpusIndexGenerationHistory, string>;
+
+/**
+ * How much projection history the generation still holds, each kind read
+ * through its (family, generation) index no further than
+ * {@link CORPUS_INDEX_HISTORY_COUNT_CAP} rows.
+ */
 export const countCorpusIndexGenerationHistoryTx = async (
-  tx: ReadTransaction,
+  tx: Pick<Transaction, "execute">,
   target: CorpusIndexRetireTarget,
-): Promise<{ states: number; intents: number }> => {
-  const [states] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(corpusIndexProjectionStates)
-    .where(
-      and(
-        eq(corpusIndexProjectionStates.family, target.family),
-        eq(corpusIndexProjectionStates.generation, target.generation),
+): Promise<CorpusIndexGenerationHistory> => {
+  const counted = await tx.execute(sql`
+    SELECT ${sql.join(
+      Object.entries(HISTORY_TABLES).map(
+        ([kind, table]) => sql`(
+          SELECT count(*)::int FROM (
+            SELECT 1 FROM ${sql.identifier(table)}
+            WHERE family = ${target.family} AND generation = ${target.generation}
+            LIMIT ${CORPUS_INDEX_HISTORY_COUNT_CAP + 1}
+          ) bounded
+        ) AS ${sql.identifier(kind)}`,
       ),
-    );
-  const [intents] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(corpusIndexProjectionIntents)
-    .where(
-      and(
-        eq(corpusIndexProjectionIntents.family, target.family),
-        eq(corpusIndexProjectionIntents.generation, target.generation),
-      ),
-    );
-  return { states: states?.count ?? 0, intents: intents?.count ?? 0 };
+      sql`, `,
+    )}`);
+  const row = executedRows(counted).at(0);
+  const bounded = (kind: keyof CorpusIndexGenerationHistory) => {
+    const value = isRecord(row) ? row[kind] : undefined;
+    if (typeof value !== "number") {
+      return panic(`History count ${kind} is malformed`);
+    }
+    return value > CORPUS_INDEX_HISTORY_COUNT_CAP
+      ? { count: CORPUS_INDEX_HISTORY_COUNT_CAP, capped: true }
+      : { count: value, capped: false };
+  };
+  return {
+    states: bounded("states"),
+    intents: bounded("intents"),
+    deleteTasks: bounded("deleteTasks"),
+    revisions: bounded("revisions"),
+  };
 };
 
 const busyMessage = ({ family, generation }: CorpusIndexRetireTarget) =>
@@ -594,12 +634,18 @@ export const deleteRetiredCorpusIndexGenerationIndexes = async ({
 };
 
 /**
- * Record what one cleanup run deleted (indexes, states, revisions) as a
- * system audit run; a run that deleted nothing records nothing.
+ * Record what one cleanup run deleted (indexes, states, intents, delete
+ * tasks, revision rows) as a system audit run.
  */
 export const recordCorpusIndexRetireCleanupTx = async (
   tx: Transaction,
-  deleted: { indexes: number; states: number; intents: number },
+  deleted: {
+    indexes: number;
+    states: number;
+    intents: number;
+    deleteTasks: number;
+    revisions: number;
+  },
 ): Promise<void> => {
   await recordSystemAudit(tx, "system:corpus-generation-retire", {
     subject: createSafeId<"systemScriptRun">(),
@@ -608,6 +654,8 @@ export const recordCorpusIndexRetireCleanupTx = async (
       deletedIndexes: deleted.indexes,
       deletedStates: deleted.states,
       deletedIntents: deleted.intents,
+      deletedDeleteTasks: deleted.deleteTasks,
+      deletedRevisions: deleted.revisions,
     },
   });
 };

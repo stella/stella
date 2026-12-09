@@ -2661,6 +2661,12 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209045439_corpus_index_retire_cleanup",
+  "migration.sql",
+);
+
 /**
  * Apply what schema push omits from the retire migration: the guard that
  * refuses every projection write to a retired generation and the page
@@ -2685,7 +2691,20 @@ export const installPgliteCorpusIndexGenerationRetire = async (
       `Corpus index generation retire migration statements changed: ${statements.length}`,
     );
   }
-  for (const statement of statements) {
+  // The bookkeeping page that finishes the history, and records it cleared.
+  const bookkeeping = readMigrationStatements(
+    CORPUS_INDEX_RETIRE_CLEANUP_MIGRATION_PATH,
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "purge_retired_corpus_index_generation_bookkeeping_page",
+    ),
+  );
+  if (bookkeeping.length !== 3) {
+    panic(
+      `Corpus index retire cleanup migration statements changed: ${bookkeeping.length}`,
+    );
+  }
+  for (const statement of [...statements, ...bookkeeping]) {
     await db.execute(sql.raw(statement));
   }
 };
