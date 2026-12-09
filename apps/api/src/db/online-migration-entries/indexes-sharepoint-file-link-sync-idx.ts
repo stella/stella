@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const INTRODUCED_BY = "20261209102620_sharepoint_file_link_sync";
+const INTRODUCED_BY = "20261209131044_sharepoint_file_link_sync";
 
 export default {
   id: "indexes-sharepoint-file-link-sync-idx",
