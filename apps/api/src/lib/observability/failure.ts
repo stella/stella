@@ -148,6 +148,21 @@ export const REDIS_ERROR_CODE_REASON = {
 >;
 
 /**
+ * Valkey error replies by their code (`EvidenceNode.redisReply`). LOADING is
+ * the server reading its dataset back after a restart or a host replacement;
+ * it refuses every command until it is done and then serves them again.
+ * NOPERM refuses a command, key or channel to the connection's ACL user, and
+ * NOAUTH and WRONGPASS refuse the user itself: those hold until a grant or a
+ * credential changes. Any other reply stays unclassified.
+ */
+export const REDIS_REPLY_CODE_REASON = {
+  LOADING: "redis_loading",
+  NOPERM: "redis_access_denied",
+  NOAUTH: "redis_access_denied",
+  WRONGPASS: "redis_access_denied",
+} as const satisfies Record<string, FailureReason>;
+
+/**
  * Socket and DNS codes from Node, Bun and undici. A refused connection, a
  * socket that never opened and an unbounded timeout stay defects: none of
  * them tells an outage from a wrong address or a missing deadline, so only a
@@ -443,6 +458,7 @@ const codeReason = reasonLookup({
   ...REDIS_ERROR_CODE_REASON,
   ...NETWORK_ERROR_CODE_REASON,
 });
+const redisReplyReason = reasonLookup(REDIS_REPLY_CODE_REASON);
 const gradedHandlerCodeReason = reasonLookup(GRADED_HANDLER_CODE_REASON);
 const handlerClientStatusReason = reasonLookup(HANDLER_CLIENT_STATUS_REASON);
 
@@ -456,7 +472,7 @@ const infraReason = (node: EvidenceNode): FailureReason | undefined => {
       return sqlStateReason;
     }
   }
-  const reason = codeReason(node.code);
+  const reason = codeReason(node.code) ?? redisReplyReason(node.redisReply);
   if (reason !== undefined) {
     return reason;
   }

@@ -71,6 +71,22 @@ const PG_DRIVER_CLASS_NAMES: ReadonlySet<string> = new Set([
 ]);
 const PG_PROTOCOL_ERROR_NAME = "error";
 
+// Bun's Valkey client files every error reply from the server under this one
+// code and keeps the reply itself as the message. By the protocol's
+// convention a reply opens with its code in capitals (`LOADING`, `NOPERM`,
+// `ERR`), so the code is that first word, and only under this provenance: a
+// message alone is free text, never a code.
+export const REDIS_SERVER_ERROR_CODE = "ERR_REDIS_SERVER_ERROR";
+const REDIS_REPLY_CODE_PATTERN = /^([A-Z][A-Z0-9_]{1,31})(?: |$)/u;
+
+const redisReplyFrom = (
+  code: string | undefined,
+  message: unknown,
+): string | undefined =>
+  code === REDIS_SERVER_ERROR_CODE && typeof message === "string"
+    ? REDIS_REPLY_CODE_PATTERN.exec(message)?.at(1)
+    : undefined;
+
 const DOM_EXCEPTION_CLASS = "DOMException";
 const DOM_EXCEPTION_NAMES = ["AbortError", "TimeoutError"] as const;
 type DomExceptionName = (typeof DOM_EXCEPTION_NAMES)[number];
@@ -133,6 +149,8 @@ export type EvidenceNode = {
   readonly sqlState: string | undefined;
   /** Whether the node is a Postgres driver error rather than merely shaped like one. */
   readonly pgProvenance: boolean;
+  /** The code of a Valkey error reply, by provenance: see `redisReplyFrom`. */
+  readonly redisReply: string | undefined;
   readonly pgIdentifiers: Readonly<
     Partial<Record<PgIdentifierProperty, string>>
   >;
@@ -565,6 +583,7 @@ const PRIMITIVE_NODE: EvidenceNode = {
   sqlState: undefined,
   pgProvenance: false,
   pgIdentifiers: {},
+  redisReply: undefined,
   ownStatus: undefined,
   providerStatus: undefined,
   handler: undefined,
@@ -718,6 +737,8 @@ const readNode = (state: ReadState, value: object): ReadNodeResult => {
           sqlState !== undefined &&
           pgIdentifiers.has("severity"))),
     pgIdentifiers: Object.fromEntries(pgIdentifiers),
+    redisReply:
+      isError && !isTagged ? redisReplyFrom(codeString, message) : undefined,
     ownStatus,
     providerStatus: providerStatusFrom({
       isHandlerError,

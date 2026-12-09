@@ -1,8 +1,16 @@
+import { failureGradeOf } from "@stll/errors";
+import type { FailureReason } from "@stll/errors";
+
 import { safeErrorCode } from "@/api/lib/errors/utils";
 import {
   REDIS_CONNECTION_ERROR_CODES,
   REDIS_POLL_BLIP_ERROR_CODE,
+  REDIS_REPLY_CODE_REASON,
 } from "@/api/lib/observability/failure";
+import {
+  readEvidence,
+  REDIS_SERVER_ERROR_CODE,
+} from "@/api/lib/observability/failure-evidence";
 
 /**
  * Which Valkey failures are expected operational transients.
@@ -52,3 +60,40 @@ const TRANSIENT_REDIS_CONNECTION_ERROR_CODES: ReadonlySet<string> = new Set(
 export const isTransientRedisConnectionError = (error: unknown): boolean =>
   error instanceof Error &&
   TRANSIENT_REDIS_CONNECTION_ERROR_CODES.has(safeErrorCode(error) ?? "");
+
+/**
+ * The server answered the command with an error reply, as opposed to the
+ * connection failing under it. Retrying the same command at once meets the
+ * same reply: whatever refused it (a missing ACL grant, a dataset still
+ * loading, a script error) does not change between two polls.
+ */
+export const isRedisServerReplyError = (error: unknown): boolean =>
+  error instanceof Error && safeErrorCode(error) === REDIS_SERVER_ERROR_CODE;
+
+const REDIS_REPLY_REASONS: ReadonlyMap<string, FailureReason> = new Map(
+  Object.entries(REDIS_REPLY_CODE_REASON),
+);
+
+// Read through the grader's own evidence, so a reply these predicates name is
+// one every failure sink grades the same way.
+const redisReplyReason = (error: unknown): FailureReason | undefined => {
+  const reply = readEvidence(error).nodes.at(0)?.redisReply;
+  return reply === undefined ? undefined : REDIS_REPLY_REASONS.get(reply);
+};
+
+/**
+ * A reply the grader grades transient (LOADING): the server refuses commands
+ * for a bounded while and then serves them again on its own.
+ */
+export const isTransientRedisReplyError = (error: unknown): boolean => {
+  const reason = redisReplyReason(error);
+  return reason !== undefined && failureGradeOf(reason) === "transient";
+};
+
+/**
+ * NOPERM, NOAUTH, WRONGPASS: the connection's ACL user is refused. It lasts
+ * until a grant or a credential changes, so every retry until then fails the
+ * same way.
+ */
+export const isRedisAccessDeniedError = (error: unknown): boolean =>
+  redisReplyReason(error) === "redis_access_denied";
