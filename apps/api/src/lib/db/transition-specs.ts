@@ -32,6 +32,7 @@ import {
   sanctionsMonitoringBackfills,
   sharepointConnections,
   sharepointFileLinks,
+  sharepointPushAttempts,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -114,6 +115,14 @@ const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
     ],
   },
   { terminal: [], fence: "generation" },
+);
+
+// One write of a document version to its SharePoint file. A refused write may
+// be tried again (a lock or throttling ends); a committed one is final.
+const SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS = defineTransitions(
+  sharepointPushAttempts,
+  { started: ["committed", "refused"], refused: ["started"], committed: [] },
+  { terminal: ["committed"] },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -717,6 +726,7 @@ export const TRANSITIONS = {
   sessionSignIns: SESSION_SIGN_IN_REVIEW_TRANSITIONS,
   sharepointConnections: SHAREPOINT_CONNECTION_TRANSITIONS,
   sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
+  sharepointPushAttempts: SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },

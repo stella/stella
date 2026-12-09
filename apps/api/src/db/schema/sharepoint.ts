@@ -4,14 +4,17 @@ import {
   SHAREPOINT_FILE_LINK_FAILURE,
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_WRITE_REFUSAL,
   type SharepointFileLinkFailure,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
+  type SharepointWriteRefusalKind,
 } from "@stll/api-contract/sharepoint";
 
 import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
+  entityFeatureOrganizationGateColumns,
   entityFeatureWorkspaceGateColumns,
 } from "../entity-feature-gate-columns";
 import { stateFieldsCheck } from "../state-fields";
@@ -372,6 +375,151 @@ export const sharepointFileLinks = p.pgTable(
         [table.entityId, { target: "entities", kind: "owned-content" }],
         [
           table.syncedVersionId,
+          { target: "entity_versions", kind: "owned-content" },
+        ],
+      ]),
+    }),
+  ],
+);
+
+/** Where one write of a document version to its SharePoint file stands. */
+export const SHAREPOINT_PUSH_ATTEMPT_STATUS = {
+  /** Recorded before the upload; the upload may or may not have landed. */
+  started: "started",
+  /** SharePoint holds the version's bytes. */
+  committed: "committed",
+  /** SharePoint refused the version; the file is as it was. */
+  refused: "refused",
+} as const;
+export type SharepointPushAttemptStatus =
+  (typeof SHAREPOINT_PUSH_ATTEMPT_STATUS)[keyof typeof SHAREPOINT_PUSH_ATTEMPT_STATUS];
+const SHAREPOINT_PUSH_ATTEMPT_STATUSES = [
+  SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
+  SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+  SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+] as const;
+const SHAREPOINT_WRITE_REFUSALS = [
+  SHAREPOINT_WRITE_REFUSAL.remoteChanged,
+  SHAREPOINT_WRITE_REFUSAL.remoteLocked,
+  SHAREPOINT_WRITE_REFUSAL.remoteUnavailable,
+  SHAREPOINT_WRITE_REFUSAL.accessDenied,
+  SHAREPOINT_WRITE_REFUSAL.quotaExceeded,
+  SHAREPOINT_WRITE_REFUSAL.reconnectRequired,
+  SHAREPOINT_WRITE_REFUSAL.throttled,
+  SHAREPOINT_WRITE_REFUSAL.upstream,
+] as const;
+
+// One write of one document version to its linked file. The row commits
+// before the upload starts, so a crash between the upload and the link update
+// leaves a record the next write resolves.
+export const sharepointPushAttempts = p.pgTable(
+  "sharepoint_push_attempts",
+  {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
+    ...entityFeatureOrganizationGateColumns(),
+    id: pUuid<"sharepointPushAttempt">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    linkId: safeUuid<"sharepointFileLink">("link_id")
+      .notNull()
+      .references(() => sharepointFileLinks.id, { onDelete: "cascade" }),
+    /** The document version being written. */
+    entityVersionId: safeUuid<"entityVersion">("entity_version_id").notNull(),
+    /** The file's ETag the write was conditioned on (`if-match`). */
+    baseEtag: p.text("base_etag").notNull(),
+    status: p
+      .text("status", { enum: SHAREPOINT_PUSH_ATTEMPT_STATUSES })
+      .notNull()
+      .default(SHAREPOINT_PUSH_ATTEMPT_STATUS.started)
+      .$type<SharepointPushAttemptStatus>(),
+    /** Member whose Microsoft grant performs the write. */
+    actorUserId: p
+      .text("actor_user_id")
+      .references(() => user.id, { onDelete: "set null" }),
+    /** `committed`: the file's ETag after the write. */
+    pushedEtag: p.text("pushed_etag"),
+    /** `committed`: the file's cTag after the write, when Graph reports one. */
+    pushedCtag: p.text("pushed_ctag"),
+    /** `refused`: why SharePoint refused the write. */
+    errorCode: p
+      .text("error_code", { enum: SHAREPOINT_WRITE_REFUSALS })
+      .$type<SharepointWriteRefusalKind>(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    ...entityFeatureGateChecks(table),
+    // A version is written to its file once; a retry resumes this row.
+    p
+      .uniqueIndex("sharepoint_push_attempts_link_version_uidx")
+      .on(table.linkId, table.entityVersionId),
+    p
+      .index("sharepoint_push_attempts_workspace_organization_idx")
+      .on(table.workspaceId, table.organizationId),
+    p
+      .index("sharepoint_push_attempts_entity_version_idx")
+      .on(table.entityVersionId),
+    p.index("sharepoint_push_attempts_actor_user_idx").on(table.actorUserId),
+    p
+      .foreignKey({
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+        name: "sharepoint_push_attempts_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.entityVersionId],
+        foreignColumns: [entityVersions.id],
+        name: "sharepoint_push_attempts_entity_version_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "sharepoint_push_attempts_status_check",
+      sql`${table.status} IN (${sql.join(
+        SHAREPOINT_PUSH_ATTEMPT_STATUSES.map((status) => sql`${status}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_push_attempts_error_code_check",
+      sql`${table.errorCode} IN (${sql.join(
+        SHAREPOINT_WRITE_REFUSALS.map((code) => sql`${code}`),
+        sql`, `,
+      )})`,
+    ),
+    stateFieldsCheck({
+      name: "sharepoint_push_attempts_status_fields_check",
+      state: table.status,
+      rules: {
+        started: {
+          absent: [table.pushedEtag, table.pushedCtag, table.errorCode],
+        },
+        committed: {
+          required: [table.pushedEtag],
+          absent: [table.errorCode],
+        },
+        refused: {
+          required: [table.errorCode],
+          absent: [table.pushedEtag, table.pushedCtag],
+        },
+      },
+    }),
+    ...wsOrganizationPolicies("sharepoint_push_attempts", {
+      columns: table,
+      references: new Map([
+        [
+          table.linkId,
+          { kind: "owned-by-parent", parent: sharepointFileLinks },
+        ],
+        [
+          table.entityVersionId,
           { target: "entity_versions", kind: "owned-content" },
         ],
       ]),

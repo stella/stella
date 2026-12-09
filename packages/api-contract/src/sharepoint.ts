@@ -1,4 +1,7 @@
-/** The refusals a Microsoft Graph call through the connection answers with. */
+/**
+ * The refusals a Microsoft Graph read through the connection answers with.
+ * Writing a file back answers with the write refusals as well.
+ */
 export const SHAREPOINT_GRAPH_REFUSAL_CODE = {
   /** The caller has not connected a Microsoft account in this organization. */
   notConnected: "sharepoint_not_connected",
@@ -34,6 +37,14 @@ export const SHAREPOINT_REFUSAL_CODE = {
   remoteDeleted: "sharepoint_remote_deleted",
   /** The link changed while the request ran; read it and send it again. */
   linkChanged: "sharepoint_link_changed",
+  /** The file changed in SharePoint since the document last took it; nothing was written. */
+  remoteChanged: "sharepoint_remote_changed",
+  /** The file is locked in SharePoint, for example checked out or open for editing. */
+  remoteLocked: "sharepoint_remote_locked",
+  /** The caller's Microsoft account has not granted writing files back to SharePoint. */
+  writeNotGranted: "sharepoint_write_not_granted",
+  /** The SharePoint site or OneDrive has no room for the file. */
+  quotaExceeded: "sharepoint_quota_exceeded",
 } as const;
 
 /**
@@ -84,6 +95,31 @@ export const SHAREPOINT_FILE_LINK_FAILURE = {
 } as const;
 export type SharepointFileLinkFailure =
   (typeof SHAREPOINT_FILE_LINK_FAILURE)[keyof typeof SHAREPOINT_FILE_LINK_FAILURE];
+
+/**
+ * Why SharePoint refused writing a document's version to its file. Every
+ * refusal leaves the file as it was.
+ */
+export const SHAREPOINT_WRITE_REFUSAL = {
+  /** The file changed since the version the write was based on. */
+  remoteChanged: "remote_changed",
+  /** The file is checked out or locked by an open editing session. */
+  remoteLocked: "remote_locked",
+  /** The writing member has no such file: deleted, moved or no longer shared. */
+  remoteUnavailable: "remote_unavailable",
+  /** The writing member may not change the file. */
+  accessDenied: "access_denied",
+  /** The site or drive has no room for the file. */
+  quotaExceeded: "quota_exceeded",
+  /** The writing member's grant was revoked or expired. */
+  reconnectRequired: "reconnect_required",
+  /** Graph asked to wait before writing again. */
+  throttled: "throttled",
+  /** Graph failed in a way the write cannot name. */
+  upstream: "upstream",
+} as const;
+export type SharepointWriteRefusalKind =
+  (typeof SHAREPOINT_WRITE_REFUSAL)[keyof typeof SHAREPOINT_WRITE_REFUSAL];
 
 /**
  * Who keeps a synced link up to date after an update: `current` leaves the
