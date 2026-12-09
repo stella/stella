@@ -18,6 +18,7 @@ import {
   CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASES,
 } from "@/api/db/schema";
 import type { CaseLawDecisionIdentifierBackfillPhase } from "@/api/db/schema";
+import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import {
   type CitationKey,
@@ -1923,6 +1924,11 @@ export const reconcileNextDecisionIdentifiersStep = async (
   });
 };
 
+const DUE_CHECKPOINT_READ_TIMEOUTS = {
+  statementTimeoutMs: 5000,
+  lockTimeoutMs: 1000,
+} as const;
+
 /** The counters of the pass the next scheduled step advances. */
 export type DueDecisionIdentifierCheckpoint = {
   version: BackfillVersion;
@@ -1944,6 +1950,9 @@ export const readDueDecisionIdentifierCheckpoint = async (
   now: Date,
 ): Promise<DueDecisionIdentifierCheckpoint | null> =>
   await withAggregateTransaction(rootDb, async (tx) => {
+    // The heartbeat waits for this read each minute: a stalled read ends
+    // here, and the heartbeat reports this backfill as unreadable.
+    await setSharedTransactionTimeouts(tx, DUE_CHECKPOINT_READ_TIMEOUTS);
     const rekey = await loadCheckpoint(
       tx,
       "none",
