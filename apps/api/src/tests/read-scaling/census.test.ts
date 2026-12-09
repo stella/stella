@@ -82,6 +82,7 @@ import { legalHoldScalingScenarios } from "./legal-holds";
 import { legislationMatterLinkScalingScenarios } from "./legislation-matter-links";
 import { exactIconScalingScenario } from "./link-icons";
 import { mailboxScalingScenario } from "./mailbox";
+import { matterDeadlineScalingScenarios } from "./matter-deadlines";
 import { matterVocabularyScalingScenario } from "./matter-vocabulary";
 import mcpLedger from "./mcp-scaling-ledger.json";
 import { mcpScalingScenarios } from "./mcp-scenarios";
@@ -215,6 +216,7 @@ const measuredApiScenarios = [
   ...outboundActionScalingScenarios,
   ...legalHoldScalingScenarios,
   ...legislationMatterLinkScalingScenarios,
+  ...matterDeadlineScalingScenarios,
   dictationScalingScenario,
   desktopDictationModelsScalingScenario,
   desktopDictationCleanupModelsScalingScenario,
