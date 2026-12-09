@@ -2953,12 +2953,12 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Prepares and validates baseline using target revision and external recording context."
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && steps.network_manifest_prepare.outcome == 'success') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Route network manifest coverage')) }}
-        timeout-minutes: 1
+        # A hang guard well above the work, as for its prepare step: a tighter
+        # wall-clock cap stops a working check on a loaded runner.
+        timeout-minutes: 5
         run: |
-          timeout 30s bash -c '
-            bun test scripts/network-baseline-coverage.test.ts &&
+          bun test scripts/network-baseline-coverage.test.ts &&
             bun scripts/network-baseline-scope.ts validate apps/web/e2e/network-baseline.json --route-tree apps/web/src/routeTree.gen.ts --context apps/web/e2e/.network-baseline-context.json
-          '
 
       - name: Restore route network baseline
         env:
