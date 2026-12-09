@@ -137,6 +137,7 @@
       "errorLimitReached": "Programavimo agentas jūsų kompiuteryje pasiekė naudojimo limitą. Bandykite dar kartą, kai limitas atsinaujins.",
       "errorLost": "Jūsų kompiuteris perėmė šį atsakymą, o paskui nustojo reaguoti. Įsitikinkite, kad stella desktop atidarytas ir prijungtas, ir bandykite dar kartą.",
       "errorNeedsLogin": "Programavimo agentas jūsų kompiuteryje prašo prisijungti iš naujo. Prisijunkite per stella desktop ir bandykite dar kartą.",
+      "errorNetworkPolicyUnavailable": "Jūsų organizacija riboja, ką programavimo agentas gali pasiekti internete, o agentas jūsų kompiuteryje negali laikytis šio apribojimo, todėl nebuvo paleistas. Atnaujinkite Claude Code „Mac“ kompiuteryje ir pasirinkite jį šiam pokalbiui arba paklauskite administratoriaus apie apribojimą, tada išsiųskite dar kartą.",
       "errorNotReached": "Jūsų kompiuteris neperėmė šio atsakymo. Įsitikinkite, kad stella desktop atidarytas ir prijungtas, ir bandykite dar kartą.",
       "errorRelinked": "stella desktop jūsų kompiuteryje buvo susietas iš naujo, todėl šis atsakymas sustojo. Išsiųskite jį dar kartą.",
       "errorRestoring": "Jūsų kompiuteris dar atšaukia failų pakeitimus. Po akimirkos išsiųskite tai dar kartą.",
@@ -511,6 +512,9 @@
       "use_connector_secret": "Naudojami jungties prisijungimo duomenys",
       "validate_skill_package": "Patikrinti įgūdį",
       "web_search": "Ieškoma internete"
+    },
+    "toolCall": {
+      "notStarted": "Šis žingsnis nebuvo vykdytas."
     },
     "toolResearch": {
       "caseLaw": "Ieškoma teismų praktikoje",

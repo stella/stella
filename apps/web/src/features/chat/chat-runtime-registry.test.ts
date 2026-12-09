@@ -1,3 +1,4 @@
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type * as v from "valibot";
@@ -30,6 +31,10 @@ import { nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
+
+/** The payloadless approval the API describes each approval its tools ask
+ *  for with, which the page binds as a server tool approval. */
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 
 const previousFetch = globalThis.fetch;
 beforeEach(() => {
@@ -122,8 +127,8 @@ const approvalInterrupt = (toolName: string): Interrupt => ({
       toolCallId: TOOL_CALL_ID,
       originalArgs: {},
       inputSchemaHash: "server-owned",
-      approvalSchemaHash: "server-owned",
-      responseSchemaHash: "server-owned",
+      approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+      responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
     },
   },
 });

@@ -1,13 +1,13 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_RUN_MODE } from "@stll/api-contract/chat";
 import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {

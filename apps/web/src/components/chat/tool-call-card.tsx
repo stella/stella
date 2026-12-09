@@ -7,6 +7,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
+  approvedCallEndingOf,
+  isEndedApprovedCallOutput,
+  toolReturnOf,
+} from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
+import {
   getCodeToolSource,
   isCodeToolName,
   summarizeCodeToolSource,
@@ -412,10 +418,18 @@ const TOOL_CALL_STATUS_LABEL_KEYS = {
  *  what the call saved. */
 export type ToolCallAction = { label: string; onClick: () => void };
 
+/** How an approved call whose turn ended without its result reads, by how
+ *  it stands (`EndedApprovedCallOutput`): never run, or failed. */
+const APPROVED_CALL_ENDING_LABEL_KEYS = {
+  "may-have-started": "chat.toolCall.failed",
+  "not-started": "chat.toolCall.notStarted",
+} as const satisfies Record<ApprovedCallStart, string>;
+
 /**
- * How a call that did not complete reads: interrupted only when it ended
- * with no result at all (its stream died mid call) or with the explicit
- * cancellation result; any other error result, an envelope, a step
+ * How a call that did not complete reads: as its stored ending says when it
+ * was approved and its turn ended without its result; interrupted only when
+ * it ended with no result at all (its stream died mid call) or with the
+ * explicit cancellation result; any other error result, an envelope, a step
  * reporting `failed` or a connector's plain-text error, reads as failed.
  */
 export const toolFailureLabelKey = ({
@@ -427,6 +441,10 @@ export const toolFailureLabelKey = ({
   output: unknown;
   state: ToolPart["state"];
 }) => {
+  const ending = state === "error" ? approvedCallEndingOf(output) : undefined;
+  if (ending !== undefined) {
+    return APPROVED_CALL_ENDING_LABEL_KEYS[ending];
+  }
   if (
     getToolOutputError(output) !== undefined ||
     localRunStepFailed(name, output)
@@ -440,6 +458,23 @@ export const toolFailureLabelKey = ({
     ? "chat.toolCall.interrupted"
     : "chat.toolCall.failed";
 };
+
+/** A way a call did not complete (`toolFailureLabelKey`). */
+export type ToolFailureLabelKey = NonNullable<
+  ReturnType<typeof toolFailureLabelKey>
+>;
+
+/**
+ * How every card that shows a call draws each way it did not complete: a
+ * call the tool ran and that failed as a failure; one its turn cut off, or
+ * one its turn ended before it ever started, as stopped, without the failure
+ * tint: neither is the tool failing.
+ */
+export const TOOL_FAILURE_TREATMENT = {
+  "chat.toolCall.failed": "failed",
+  "chat.toolCall.interrupted": "stopped",
+  "chat.toolCall.notStarted": "stopped",
+} as const satisfies Record<ToolFailureLabelKey, "failed" | "stopped">;
 
 // Static marks make a running glyph impossible outside the turn owner.
 const SettledToolStatusMark = ({
@@ -532,12 +567,17 @@ const ToolCallCardComponent = ({
         isSkillResourceOutputToolName(name)),
     ),
   );
+  // An approved call that ended without its result returned nothing: its
+  // output holds words for the model, which the page never shows raw; it
+  // shows its own text for the ending (`toolFailureLabelKey`).
+  const output = toolReturnOf<unknown>(part.output);
+  const hasOutput = output !== undefined;
   // A step a coding agent took on the member's computer names what it was
   // about: its command, file names, search or plan.
   const localRunTool = localRunToolView({
     name,
     input: getToolInput(part),
-    output: part.output,
+    output,
   });
   const localRunTitleKind = localRunTool?.titleKind ?? null;
   const label =
@@ -547,7 +587,7 @@ const ToolCallCardComponent = ({
           getToolCallTitle({
             input: getToolInput(part),
             name,
-            output: part.output,
+            output,
           }),
           (key) => t(key),
         )
@@ -574,8 +614,6 @@ const ToolCallCardComponent = ({
           unitDisplay: "narrow",
         })
       : null;
-  const output: unknown = part.output;
-  const hasOutput = output !== undefined;
   // Raw tool errors are written for the model (they drive its retry policy),
   // not for people: the status mark names the failure and the raw text stays
   // in the technical details. A tool-call rewritten to the terminal "error"
@@ -588,9 +626,12 @@ const ToolCallCardComponent = ({
   });
   const errorMessage =
     failureLabelKey === undefined ? undefined : t(failureLabelKey);
-  // A call its turn cut off (a stop, a new message) never finished; that is
-  // not the tool failing, so it reads as stopped, without the failure tint.
-  const stopped = failureLabelKey === "chat.toolCall.interrupted";
+  // A call its turn cut off (a stop, a new message), or ended before it
+  // started, is not the tool failing: it reads as stopped, without the
+  // failure tint.
+  const stopped =
+    failureLabelKey !== undefined &&
+    TOOL_FAILURE_TREATMENT[failureLabelKey] === "stopped";
   const hasError = errorMessage !== undefined && !stopped;
   // A failure the turn went on past is part of the work, not its result: the
   // row stays calm and the reason waits behind the row's own disclosure.
@@ -904,8 +945,9 @@ const ToolCallDetails = ({
         <p className="text-muted-foreground text-2xs leading-relaxed">{note}</p>
       )}
       {digest === null ? (
+        // A code step that ended before it returned kept no ledger to miss.
         isCodeToolName(part.name) &&
-        part.output !== undefined && (
+        toolReturnOf(part.output) !== undefined && (
           <p className="text-muted-foreground text-2xs leading-relaxed">
             {t(STEP_DIGEST_NOT_RECORDED_KEY)}
           </p>
@@ -961,7 +1003,8 @@ const ToolCallTechnicalDetails = ({
 }) => {
   const t = useTranslations();
   const toolInput = getToolInput(part);
-  const hasOutput = part.output !== undefined;
+  const output = toolReturnOf<unknown>(part.output);
+  const hasOutput = output !== undefined;
   const codeToolLogs =
     isCodeToolName(part.name) && hasOutput ? getCodeToolLogs(part) : [];
   return (
@@ -1003,7 +1046,7 @@ const ToolCallTechnicalDetails = ({
       )}
       {hasOutput && (
         <ToolCallCodeBlock
-          code={JSON.stringify(withoutChatStepLedger(part.output), null, 2)}
+          code={JSON.stringify(withoutChatStepLedger(output), null, 2)}
           label={t("chat.toolCall.output")}
           language="json"
           tone="result"
@@ -1087,7 +1130,7 @@ export const ToolCallRawError = ({
 };
 
 export const getToolOutputError = (output: unknown): string | undefined => {
-  if (typeof output === "string") {
+  if (typeof output === "string" || isEndedApprovedCallOutput(output)) {
     return undefined;
   }
   if (typeof output !== "object" || output === null || !("error" in output)) {

@@ -3,8 +3,8 @@ import { and, not, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
-import { CHAT_THREAD_READ_STATE } from "@stll/api-contract/chat";
-import type { ChatThreadReadState } from "@stll/api-contract/chat";
+import { CHAT_THREAD_READ_STATE } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadReadState } from "@stll/api-contract/chat-thread-state";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";

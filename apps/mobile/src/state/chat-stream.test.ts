@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
-import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -19,6 +18,7 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_TURN_STEERING,
   CHAT_TURN_STEERING_EVENT,
@@ -920,7 +920,7 @@ describe("sending a message", () => {
     const { calls, fetch } = streamingFetch(
       () =>
         new Response(streamOf([body.slice(0, 50), body.slice(50)]), {
-          headers: { [CHAT_TURN_ID_HEADER]: TURN_ID },
+          headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID },
         }),
     );
     const sent = await sendChatMessage({
@@ -1073,7 +1073,7 @@ describe("sending a message", () => {
       await send(
         new Response("{}", {
           status: 429,
-          headers: { [CHAT_TURN_ID_HEADER]: TURN_ID },
+          headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID },
         }),
       ),
     ).toEqual([TURN_ID]);
@@ -1182,7 +1182,7 @@ describe("a send whose response is lost", () => {
             code: CHAT_COMMAND_ERROR_CODE.replayed,
             message: "The command was accepted earlier; join its turn",
           }),
-          { headers: { [CHAT_TURN_ID_HEADER]: TURN_ID }, status: 409 },
+          { headers: { [CHAT_RESPONSE_HEADER.turnId]: TURN_ID }, status: 409 },
         ),
     );
     const sent = await send(fetch, (turnId) => {

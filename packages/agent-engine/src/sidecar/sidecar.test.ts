@@ -1468,6 +1468,36 @@ describe("harness holder over its socket", () => {
     ).toMatchObject({ threadId: FAKE_THREAD_ID, lastTurnId: "turn-1" });
   });
 
+  test("a network policy changed between turns holds the next turn: the kept process ends, and a harness that cannot keep the limit refuses it typed", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const first = runStart(client, holder, "background_terminal");
+    await client.waitFor(is("run.finished", first));
+    const second = runStart(client, holder, "background_terminal", {
+      session: { type: "resume", sessionId: FAKE_THREAD_ID },
+      policy: {
+        network: "closed",
+        fs: "workspace",
+        approvals: "ask",
+        browserSiteGrants: [],
+      },
+    });
+    expect(await client.waitFor(is("run.finished", second))).toMatchObject({
+      outcome: "failed",
+    });
+    expect(chunksOf(client, second).at(-1)).toMatchObject({
+      type: "RUN_ERROR",
+      code: AI_FAILURE_CODES.local_runner_network_policy_unavailable,
+    });
+    // The kept process ran under the open network; it never takes the turn.
+    expect(
+      fakeEntries(holder.fakeLog).filter((entry) => "cleaned" in entry),
+    ).toContainEqual({ cleaned: ["call-serve"] });
+    const methods = holder.received().map(({ method }) => method);
+    expect(methods.filter((method) => method === "turn/start")).toHaveLength(1);
+    expect(holder.startups()).toHaveLength(1);
+  });
+
   test("ends a chat's kept process before a run with another session starts", async () => {
     const holder = await spawnHolder();
     const { client } = await desktop(holder);

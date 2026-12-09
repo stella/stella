@@ -2,15 +2,15 @@ import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import {
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-thread-state";
 import type {
   ChatThreadPinState,
   ChatThreadReadState,
-} from "@stll/api-contract/chat";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
+} from "@stll/api-contract/chat-thread-state";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";

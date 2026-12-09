@@ -2347,6 +2347,8 @@
         "$TURBO_ROOT$/scripts/ledger-membership.ts",
         "$TURBO_ROOT$/scripts/migration-rehearsal-contender.ts",
         "$TURBO_ROOT$/scripts/migration-rehearsal-writer-gap.ts",
+        "$TURBO_ROOT$/scripts/migration-catalog.ts",
+        "$TURBO_ROOT$/scripts/migration-commute.ts",
         "$TURBO_ROOT$/scripts/migration-statements.ts",
         "$TURBO_ROOT$/scripts/outbound-transport-census.ts",
         "$TURBO_ROOT$/scripts/outbound-transport-ownership.ts",

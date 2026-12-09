@@ -4,10 +4,11 @@ import { sql, TransactionRollbackError } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { stella, stellaPublicLawReader } from "@/api/db/rls";
+import { stella, stellaIngestion, stellaPublicLawReader } from "@/api/db/rls";
 import type { Transaction } from "@/api/db/root";
 import { readCitationGraphFacts } from "@/api/handlers/case-law/analysis/significance";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
+import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -52,6 +53,12 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const READER_ROLE = stellaPublicLawReader.name;
+const INGESTION_STATUS_RELATIONS = new Set<string>([
+  "case_law_reconciliation_items",
+  "case_law_ingestion_failures",
+  "case_law_ingestion_failure_evidence",
+  "eu_completion_receipts",
+]);
 
 const errorAndCauseMessages = (error: unknown): string => {
   if (!(error instanceof Error)) {
@@ -195,12 +202,70 @@ if (!databaseUrl || !runPostgresTests) {
       expect(rows.filter(({ tableWide }) => tableWide)).toEqual([]);
       expect(
         pairs
-          .filter(({ grant }) => grant === "required")
+          .filter(
+            ({ grant, relation }) =>
+              grant === "required" || INGESTION_STATUS_RELATIONS.has(relation),
+          )
           .map(({ relation, column }) => `${relation}.${column}`)
           .filter((column) => !granted.has(column)),
       ).toEqual([]);
       expect([...granted].filter((column) => !declared.has(column))).toEqual(
         [],
+      );
+    });
+
+    test("reads ingestion status across the four operational tables", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      const decisionId = createSafeId<"caseLawDecision">();
+      await asReader(
+        databaseUrl,
+        async (tx) => {
+          const rows = await tx.execute(sql`
+            SELECT
+              (SELECT status FROM case_law_reconciliation_items WHERE source_id = ${sourceId}) AS reconciliation,
+              (SELECT count(source_id)::integer FROM case_law_ingestion_failures WHERE source_id = ${sourceId}) AS failures,
+              (SELECT identity_kind FROM case_law_ingestion_failure_evidence WHERE source_id = ${sourceId}) AS evidence,
+              (SELECT status FROM eu_completion_receipts WHERE source_id = ${sourceId}) AS completion
+          `);
+          expect([...rows]).toEqual([
+            {
+              reconciliation: "terminal",
+              failures: 1,
+              evidence: "provided-record",
+              completion: "pending",
+            },
+          ]);
+        },
+        async (tx) => {
+          await tx.execute(sql`
+            INSERT INTO case_law_sources (id, adapter_key, name)
+            VALUES (${sourceId}, 'ingestion-status-fixture', 'Ingestion status fixture')
+          `);
+          await tx.execute(sql`
+            INSERT INTO eu_completion_receipts (id, source_id, decision_id, mode, parser_version, status)
+            VALUES (${decisionId}, ${sourceId}, ${decisionId}, 'apply', 1, 'pending')
+          `);
+          await tx.execute(sql`
+            GRANT ${sql.identifier(stellaIngestion.name)} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE
+          `);
+          await tx.execute(
+            sql`SET LOCAL ROLE ${sql.identifier(stellaIngestion.name)}`,
+          );
+          await tx.execute(sql`
+            INSERT INTO case_law_reconciliation_items (id, source_id, slice, identity_key, payload, status)
+            VALUES (${createSafeId<"caseLawReconciliationItem">()}, ${sourceId}, '2026', 'document:fixture', '{}', 'terminal')
+          `);
+          await tx.execute(sql`
+            INSERT INTO case_law_ingestion_failures (id, source_id, case_number, error_type, error_message)
+            VALUES (${createSafeId<"caseLawIngestionFailure">()}, ${sourceId}, 'fixture', 'fixture-category', 'fixture detail')
+          `);
+          await tx.execute(sql`
+            INSERT INTO case_law_ingestion_failure_evidence
+              (source_id, record_identity, identity_kind, payload_hash, observation_order, observed_at, payload, error_type)
+            VALUES (${sourceId}, 'fixture', 'provided-record', repeat('0', 64), 1, now(), '{}', 'fixture-category')
+          `);
+          await tx.execute(sql`RESET ROLE`);
+        },
       );
     });
 

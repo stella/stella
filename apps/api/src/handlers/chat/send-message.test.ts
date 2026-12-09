@@ -7,9 +7,9 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
   CHAT_INPUT_REFUSAL_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
-  CHAT_TURN_INTENT,
 } from "@stll/api-contract";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import {
   LEGAL_HOLD_ACTIVE,
   LEGAL_HOLD_REASON_ISSUE_CODE,
@@ -34,6 +34,7 @@ import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts
 import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
 import { ChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   ChatSendLifecycle,
   createSendMessage,
@@ -686,6 +687,7 @@ describe("send message disconnect handling", () => {
         return Result.ok("owned");
       });
       const lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId,
         ownership,
         mode: "raw",
@@ -708,6 +710,7 @@ describe("send message disconnect handling", () => {
       });
       lifecycle.claimTurn(
         { executionId: Bun.randomUUIDv7(), id: turnId },
+        undefined,
         undefined,
       );
       lifecycle.adoptThread(

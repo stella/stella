@@ -42,9 +42,11 @@ import {
   derivedPrerequisites,
   GENERATORS,
   generatorsForFiles,
+  globWitness,
   GUARD_A_EXCLUSIONS,
   matchesGeneratedGlob,
   orderGenerators,
+  packageInputs,
   runGenerators,
 } from "./generated-files";
 import {
@@ -688,6 +690,57 @@ test("the Valkey ACL manifest runs after the generators of the modules it scans"
       generator("mcp-app-bundles"),
     ]),
   );
+});
+
+const trackedPackageFiles = () =>
+  new TextDecoder()
+    .decode(
+      Bun.spawnSync(["git", "ls-files", "-z", "packages"], { stdout: "pipe" })
+        .stdout,
+    )
+    .split("\0")
+    .filter(Boolean);
+
+const packageNames = () => [
+  ...new Set(trackedPackageFiles().map((file) => file.split("/")[1] ?? "")),
+];
+
+test("a package changelog is an input to no generator", () => {
+  // Every package may publish one, tracked yet or not.
+  const changelogs = [
+    ...new Set([
+      ...trackedPackageFiles().filter(
+        (file) => nodePath.posix.basename(file) === "CHANGELOG.md",
+      ),
+      ...packageNames().map((name) => `packages/${name}/CHANGELOG.md`),
+    ]),
+  ];
+  expect(changelogs.length).toBeGreaterThan(0);
+  expect(generatorsForFiles(changelogs)).toEqual([]);
+  for (const { id, inputs, checkInputs = [] } of GENERATORS) {
+    for (const glob of [...inputs, ...checkInputs]) {
+      for (const changelog of changelogs) {
+        expect(matchesGeneratedGlob(glob, changelog), `${id}: ${glob}`).toBe(
+          false,
+        );
+      }
+    }
+  }
+});
+
+test("package inputs keep every package file but its changelogs", () => {
+  // Each narrowed glob matches what `packages/<name>/**` did, changelogs aside:
+  // no source, data or asset type a module loads drops out.
+  const files = trackedPackageFiles();
+  for (const name of ["*", ...packageNames()]) {
+    const broad = `packages/${name}/**`;
+    for (const file of files) {
+      expect(matchesGeneratedGlob(packageInputs(name), file), file).toBe(
+        matchesGeneratedGlob(broad, file) &&
+          nodePath.posix.basename(file) !== "CHANGELOG.md",
+      );
+    }
+  }
 });
 
 test("autofix selection closes over generated outputs and ordering dependencies", () => {
@@ -1460,12 +1513,7 @@ test("generators declare producers of build-time outputs they list as inputs", (
       // source glob such as packages/** also sees generated files incidentally.
       const readsOutput = consumer.inputs.some((input) =>
         producer.outputs.some((output) =>
-          matchesGeneratedGlob(
-            output,
-            input
-              .replaceAll("**", "example/generated.ts")
-              .replaceAll("*", "example"),
-          ),
+          matchesGeneratedGlob(output, globWitness(input)),
         ),
       );
       if (readsOutput && !consumer.after.includes(producer.id)) {
@@ -1480,13 +1528,14 @@ test("generators declare producers of build-time outputs they list as inputs", (
 // derived output a planned generator reads must come from a generator planned
 // before it, whichever file started the plan.
 test("every plan builds the derived outputs its generators read before running them", () => {
-  const witness = (glob: string) =>
-    glob.replaceAll("**", "example/generated.ts").replaceAll("*", "example");
   const problems: string[] = [];
   const planByGlob = new Map(
     GENERATORS.flatMap((entry) => [...entry.inputs, ...entry.outputs]).map(
       (glob) =>
-        [glob, orderGenerators(generatorsForFiles([witness(glob)]))] as const,
+        [
+          glob,
+          orderGenerators(generatorsForFiles([globWitness(glob)])),
+        ] as const,
     ),
   );
   for (const start of GENERATORS) {

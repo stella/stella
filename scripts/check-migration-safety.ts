@@ -54,6 +54,7 @@ import {
   RETURNING_KEYWORD,
   splitMigrationAlterActions,
   type Statement,
+  UNIQUE_CONTRACT_MIGRATION_CUTOFF,
   UPDATE_CLAUSE_PREFIXES,
   UPDATE_KEYWORD,
   wordsWithDepth,
@@ -130,10 +131,6 @@ const MIN_ACKNOWLEDGEMENT_REASON_LENGTH = 12;
 const DEFAULT_MIGRATIONS_DIR = "apps/api/drizzle";
 const PENDING_CONTRACT_MIGRATIONS_DIR =
   "apps/api/src/lib/db/pending-contract-migrations";
-// Migrations at or before this timestamp were already immutable when the
-// uniqueness contract rule shipped. New history must sort after this cutoff;
-// do not extend it when adding migrations.
-const UNIQUE_CONTRACT_MIGRATION_CUTOFF = "20261027160600";
 const PENDING_CONTRACT_SQL_FILES = new Set(
   PENDING_CONTRACT_MIGRATIONS.map(({ name }) => `${name}.sql`),
 );

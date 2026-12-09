@@ -52,6 +52,11 @@ const DO_BLOCK_DOLLAR_QUOTE_PREFIX_PATTERN = /\bDO(?:\s+LANGUAGE\s+\S+)?\s*$/iu;
 const ROUTINE_DOLLAR_QUOTE_PREFIX_PATTERN =
   /\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[\s\S]*\b(?:AS|IS)\s*$/iu;
 
+// Migrations at or before this timestamp were already immutable when the
+// uniqueness contract rule shipped. New history must sort after this cutoff;
+// do not extend it when adding migrations.
+export const UNIQUE_CONTRACT_MIGRATION_CUTOFF = "20261027160600";
+
 export const IDENTIFIER_CHARACTER_PATTERN = /[A-Za-z0-9_]/u;
 
 export const IDENTIFIER_WORD_PATTERN = /^[A-Za-z0-9_]+/u;

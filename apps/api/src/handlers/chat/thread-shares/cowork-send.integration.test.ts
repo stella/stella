@@ -2,8 +2,8 @@ import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
-import { CHAT_TURN_INTENT } from "@stll/api-contract/chat";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
