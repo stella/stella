@@ -198,8 +198,40 @@ describe("the kind a citation states before its number", () => {
       "the referring court's order for a preliminary ruling in",
       "dans l'ordonnance de renvoi dans l'affaire",
       "nell'ordinanza di rinvio nella causa",
+      // A Polish act's provisions, past the words that lead to the act.
+      "postanowienia tej umowy w",
+      "postanowienia niniejszej ustawy w",
+      "postanowienia tego traktatu w",
+      "postanowienia tejże umowy w",
+      "postanowienia ww. ustawy w",
+      "postanowienia zawarte w umowie w",
+      "postanowienia umów i dyrektyw w",
     ]) {
       expect(statedDecisionKindBefore(before), before).toBeNull();
+    }
+  });
+
+  test("a docket's list, an act's number and a court's own order keep their kind", () => {
+    for (const [before, kind] of [
+      ["rozsudky sp. zn. 21 Cdo 1/2020 a", "judgment"],
+      // A docket's own parenthesis is still its citation.
+      ["rozsudek sp. zn. 21 Cdo 1/2020 (", "judgment"],
+      // An act's or a page's number is no docket.
+      ["Opinion of AG Kokott on Regulation (EC) No. 139/2004 in", "opinion"],
+      ["Opinion of AG Kokott on Regulation (EC) No 139/2004 in", "opinion"],
+      ["Order on Act 99/1963 in", "order"],
+      ["rozsudek k § 229 č. 99/1963 Sb. ve věci", "judgment"],
+      ["Beschluss zu S. 12/20 in", "order"],
+      ["postanowienia Naczelnego Sądu Administracyjnego w sprawie", "order"],
+      ["postanowienia Sądu Najwyższego w sprawie", "order"],
+      // A court's order that names its legal basis or subject.
+      ["postanowienie SN na podstawie art. 267 TFUE w sprawie", "order"],
+      ["postanowienie z art. 394 k.p.c. w sprawie", "order"],
+      ["postanowienie w trybie art. 99 regulaminu w sprawie", "order"],
+      ["postanowienie Sądu w sprawie wykładni dyrektywy w", "order"],
+      ["postanowienie z dnia 5 maja 2020 r. w sprawie umowy,", "order"],
+    ] as const) {
+      expect(statedDecisionKindBefore(before), before).toBe(kind);
     }
   });
 

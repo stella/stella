@@ -134,11 +134,25 @@ const singleSpaced = (text: string): string =>
 // Any dash: a document may print `T–812/95` with an en dash.
 const REFERENCE_CHARACTER = /[\p{L}\p{N}/\p{Pd}]/u;
 
+/** Whether `text` ends inside an open parenthesis or bracket. */
+const insideBrackets = (text: string): boolean => {
+  let depth = 0;
+  for (const character of text) {
+    if (character === "(" || character === "[") {
+      depth += 1;
+    } else if ((character === ")" || character === "]") && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return depth > 0;
+};
+
 /**
- * Where `citation` stands in `text` as a whole reference: `812/95` is not
- * the end of `T-812/95`. -1 when it does not.
+ * Every place `citation` stands in `text` as a whole reference: `812/95` is
+ * not the end of `T-812/95`.
  */
-const referenceAt = (text: string, citation: string): number => {
+const referencesAt = (text: string, citation: string): number[] => {
+  const found: number[] = [];
   for (
     let at = text.indexOf(citation);
     at !== -1;
@@ -150,10 +164,10 @@ const referenceAt = (text: string, citation: string): number => {
       (before === undefined || !REFERENCE_CHARACTER.test(before)) &&
       (after === undefined || !REFERENCE_CHARACTER.test(after))
     ) {
-      return at;
+      found.push(at);
     }
   }
-  return -1;
+  return found;
 };
 
 /**
@@ -183,7 +197,12 @@ const wordsBeforeReference = (
  * it (`Opinion of Advocate General Kokott in C-131/12`) as one text. Each
  * corpus reads it in its own grammar: one country's docket may begin at a
  * word another country's citation states its kind with (`Opinion 2/13`).
- * Null when no kind is written there.
+ * A claim that cites the same reference more than once states a kind only
+ * where every mention states it: a bare mention names the number's own
+ * decision (`In C-131/12, the Court departed from the Opinion … in
+ * C-131/12`). A later bare mention inside a parenthesis points back to the
+ * one before (`The order in T-12/20 dismissed the action (see T-12/20, para.
+ * 15)`) and names nothing of its own. Null when no kind is written there.
  */
 export const statedKindOfCitation = (
   claim: string,
@@ -196,10 +215,20 @@ export const statedKindOfCitation = (
   }
   const text = singleSpaced(claim);
   const own = wordsBeforeReference(cited, country);
-  const at = referenceAt(text, cited);
-  return statedDecisionKindBefore(
-    at === -1 ? own : `${text.slice(0, at)}${own}`,
+  const mentions = referencesAt(text, cited);
+  if (mentions.length === 0) {
+    return statedDecisionKindBefore(own);
+  }
+  const kinds = new Set(
+    mentions.flatMap((at, index) => {
+      const before = text.slice(0, at);
+      const kind = statedDecisionKindBefore(`${before}${own}`);
+      const pointsBack = index > 0 && kind === null && insideBrackets(before);
+      return pointsBack ? [] : [kind];
+    }),
   );
+  const [kind] = kinds;
+  return kinds.size === 1 ? (kind ?? null) : null;
 };
 
 /**

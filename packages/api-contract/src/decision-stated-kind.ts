@@ -301,7 +301,85 @@ const POLISH_ACTS: ReadonlySet<string> = new Set([
   "statutu",
   "regulaminu",
   "art",
+  // Plural genitives: `postanowienia umów`.
+  "umów",
+  "dyrektyw",
+  "ustaw",
+  "rozporządzeń",
+  "kodeksów",
+  "statutów",
+  "regulaminów",
+  // Locatives after `zawarte w`: `postanowienia zawarte w umowie`.
+  "umowie",
+  "dyrektywie",
+  "ustawie",
+  "traktacie",
+  "rozporządzeniu",
+  "kodeksie",
+  "statucie",
+  "regulaminie",
 ]);
+
+/**
+ * The words that stand between `postanowienia` and the act whose provisions
+ * they are: a pointing or referring word (`tej`, `tejże`, `ww.`,
+ * `niniejszej`), `zawarte` and the preposition before the act (`w`, `z`).
+ */
+const POLISH_ACT_LEADS: ReadonlySet<string> = new Set([
+  "tej",
+  "tego",
+  "tych",
+  "tejże",
+  "tegoż",
+  "tychże",
+  "niniejszej",
+  "niniejszego",
+  "niniejszych",
+  "powyższej",
+  "powyższego",
+  "powołanej",
+  "powołanego",
+  "cytowanej",
+  "cytowanego",
+  "wskazanej",
+  "wskazanego",
+  "przedmiotowej",
+  "przedmiotowego",
+  "spornej",
+  "spornego",
+  "ww",
+  "zawarte",
+  "zawartych",
+  "zawartej",
+  "zawartego",
+  "w",
+  "z",
+]);
+
+/** How many such words may stand before the act. */
+const POLISH_ACT_LEAD_WORDS = 3;
+
+/**
+ * The word `postanowienia` at `at` governs: the first after the words that
+ * lead to an act (`postanowienia tejże umowy`, `postanowienia zawarte w
+ * umowie`). A court's order is followed by its court or date instead
+ * (`postanowienie SN`, `postanowienie w sprawie`, `postanowienie z dnia`).
+ */
+const polishGovernedWord = (
+  wordAt: (index: number) => string | undefined,
+  at: number,
+): string | undefined => {
+  for (let offset = 1; offset <= POLISH_ACT_LEAD_WORDS + 1; offset += 1) {
+    const word = wordAt(at + offset);
+    if (word === undefined || !POLISH_ACT_LEADS.has(word)) {
+      // An article after a lead word is the basis of a court's order
+      // (`postanowienie z art. 394 k.p.c.`); only right after the word does
+      // it name the provisions themselves (`postanowienia art. 5`).
+      return offset > 1 && word === "art" ? undefined : word;
+    }
+  }
+  return undefined;
+};
 
 /** EU institutions whose decision is an act, not an authority's ruling. */
 const POLISH_EU_INSTITUTIONS: ReadonlySet<string> = new Set([
@@ -425,7 +503,7 @@ const namesCitedDecision = (
     return false;
   }
   if (form.startsWith("postanowie")) {
-    return next === undefined || !POLISH_ACTS.has(next);
+    return !POLISH_ACTS.has(polishGovernedWord(wordAt, at) ?? "");
   }
   if (kind === "administrative_decision") {
     const after = Array.from({ length: count - at - 1 }, (_, offset) =>

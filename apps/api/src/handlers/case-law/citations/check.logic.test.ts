@@ -464,6 +464,62 @@ describe("what a citation answers to", () => {
     ).toEqual({ type: "none" });
   });
 
+  test("a citation mentioned twice states a kind only where every mention does", () => {
+    for (const [claim, citation, kind] of [
+      [
+        "The order in T-12/20 was upheld, and the order in T-12/20 stands.",
+        "T-12/20",
+        "order",
+      ],
+      // A parenthesis pointing back to the citation before it.
+      [
+        "The order in T-12/20 dismissed the action (T-12/20, para. 15).",
+        "T-12/20",
+        "order",
+      ],
+      [
+        "The Opinion of Advocate General Kokott in C-131/12 argued it (C-131/12, para. 50).",
+        "C-131/12",
+        "opinion",
+      ],
+      [
+        "The order in T-12/20 dismissed the action (see T-12/20, para. 15).",
+        "T-12/20",
+        "order",
+      ],
+      [
+        "The order in T-12/20 dismissed the action (Case T-12/20, para. 15).",
+        "T-12/20",
+        "order",
+      ],
+      [
+        "The order in T-12/20 dismissed the action [cf. T-12/20, para. 15].",
+        "T-12/20",
+        "order",
+      ],
+    ] as const) {
+      expect(statedKindOfCitation(claim, citation, EU), claim).toBe(kind);
+    }
+    for (const [claim, citation] of [
+      [
+        "The order in T-12/20 was followed by the judgment in T-12/20.",
+        "T-12/20",
+      ],
+      // A bare mention names the number's own decision.
+      [
+        "In C-131/12, the Court departed from the Opinion of Advocate General Jääskinen in C-131/12.",
+        "C-131/12",
+      ],
+      [
+        "After the interim order in T-12/20, the Court ruled in T-12/20.",
+        "T-12/20",
+      ],
+    ] as const) {
+      // Each mention alone states a kind; together they disagree.
+      expect(statedKindOfCitation(claim, citation, EU), claim).toBeNull();
+    }
+  });
+
   test("the kind a claim states is read where the citation stands as a whole", () => {
     // A no-break space in the document, a single space in the citation.
     expect(
