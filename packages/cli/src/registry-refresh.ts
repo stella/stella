@@ -3,11 +3,10 @@ import { panic, Result } from "better-result";
 // Short-lived projections are bound to the server, organization, CLI version and
 // credential generation; deployment metadata has a separate origin cache.
 // Both paths share the build-time route generator and annotation table.
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, rm } from "node:fs/promises";
 import { Temporal } from "temporal-polyfill/full";
 
 import type { CliActionAdmissionRefusal } from "./action-admission-refusal.js";
-import { loadBakedCapabilityCatalog } from "./capability-catalog-load.js";
 import { buildVersionNudge } from "./cli-version-nudge.js";
 import { projectDeploymentCommands } from "./deployment-command-projection.js";
 import {
@@ -15,16 +14,24 @@ import {
   projectFeatureCommands,
 } from "./feature-command-projection.js";
 import type { CallerFeatureAccess } from "./feature-command-projection.js";
-import type { CapabilityCatalogEntry } from "./generate-capability-tree.js";
-import { buildCliRouteTree } from "./generate-capability-tree.js";
+import { CAPABILITY_NAMESPACE } from "./generate-capability-tree.js";
+import { generateRouteMap } from "./generate-route-map.js";
 import { CLI_SUPPORTED_API_PROTOCOLS } from "./generated/api-contract.js";
 import { CLI_VERSION } from "./generated/cli-version.js";
+import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { generatedRouteMap } from "./generated/route-map.js";
 import { generatedToolAnnotations as TOOL_ANNOTATIONS } from "./generated/tool-annotations.js";
+import {
+  type LiveCapabilityCatalog,
+  loadLiveCapabilityCatalog,
+  withCapabilityCommands,
+} from "./live-capability-catalog.js";
 import {
   fetchToolsListRaw,
   type McpClientError,
   type RawToolsList,
+  readResource,
+  type ReadResourceResult,
 } from "./mcp-client.js";
 import {
   CACHE_SCHEMA_VERSION,
@@ -165,33 +172,118 @@ export type CurrentRegistry = {
   scopeOmittedTools?: readonly string[];
   featureOmittedTools?: readonly string[];
   featureOmittedCapabilities?: readonly string[];
+  /** The caller's capability catalog, or why this invocation has none. */
+  capabilityCatalog: CapabilityCatalogState;
+};
+
+/**
+ * `loaded` when this invocation builds capability commands; `advertised` when
+ * it only needs the digest its capability calls carry.
+ */
+export type CapabilityCatalogState =
+  | { status: "loaded"; catalog: LiveCapabilityCatalog }
+  | { status: "advertised"; digest: string }
+  | { status: "unavailable"; reason: string };
+
+/** The catalog the server advertised, read only when the invocation needs it. */
+const resolveCapabilityCatalog = async ({
+  digest,
+  load,
+  env,
+  readCatalog,
+}: {
+  digest: string | undefined;
+  load: boolean;
+  env: CacheEnv;
+  readCatalog: ReadCatalog;
+}): Promise<{ state: CapabilityCatalogState; cacheWarning?: string }> => {
+  if (digest === undefined) {
+    return {
+      state: {
+        status: "unavailable",
+        reason: "the server offers this sign-in no capability catalog",
+      },
+    };
+  }
+  if (!load) {
+    return { state: { status: "advertised", digest } };
+  }
+  const loaded = await loadLiveCapabilityCatalog({ digest, env, readCatalog });
+  if (Result.isError(loaded)) {
+    return { state: { status: "unavailable", reason: loaded.error } };
+  }
+  return {
+    state: { status: "loaded", catalog: loaded.value.catalog },
+    ...(loaded.value.cacheWarning === undefined
+      ? {}
+      : { cacheWarning: loaded.value.cacheWarning }),
+  };
 };
 
 export type ResolvedCommandTree = {
   tree: RouteNode;
   /**
    * What diverged from the baked-in tree, when anything did. Reporting is
-   * `registry-drift.ts`'s job: this path takes no network and writes no disk,
-   * so it states the fact and leaves who-hears-about-it to the shell.
+   * the shell's job: this path takes no network and writes no disk, so it
+   * states the fact and leaves who-hears-about-it to the shell.
    */
   drift?: RegistryDelta;
+  /** Why capability commands could not be built from a loaded catalog. */
+  capabilityProblem?: string;
+  /** Every command this invocation knows of, before caller and deployment projection. */
+  known: RouteNode;
+};
+
+/**
+ * The baked commands plus the capability commands this invocation built: a
+ * baked command the caller cannot reach stays known, so its absence is
+ * attributed (scope, feature) rather than reported as unknown.
+ */
+const withCapabilityNamespace = ({
+  baked,
+  built,
+}: {
+  baked: RouteNode;
+  built: RouteNode;
+}): RouteNode => {
+  const namespace =
+    built.kind === "route" ? built.children[CAPABILITY_NAMESPACE] : undefined;
+  if (baked.kind !== "route" || namespace?.kind !== "route") {
+    return baked;
+  }
+  const bakedNamespace = baked.children[CAPABILITY_NAMESPACE];
+  return {
+    ...baked,
+    children: {
+      ...baked.children,
+      [CAPABILITY_NAMESPACE]: {
+        ...namespace,
+        children: {
+          ...(bakedNamespace?.kind === "route" ? bakedNamespace.children : {}),
+          ...namespace.children,
+        },
+      },
+    },
+  };
 };
 
 /**
  * Resolve this invocation without network. A current same-origin response can
- * rebuild and prune the tree by caller scope; disk supplies deployment metadata
- * only. Caller feature admission projects the resolved tree using only the
- * current response; missing or invalid live data hides caller-feature commands.
- * Deployment features require current same-origin omission evidence or a
- * same-origin cache still within its TTL. Each projection can hide a command.
+ * rebuild and prune the curated tree by caller scope and supplies the
+ * caller's capability catalog, the only source of capability commands; disk
+ * supplies deployment metadata only. Caller feature admission projects the
+ * resolved tree using only the current response; missing or invalid live data
+ * hides caller-feature commands. Deployment features require current
+ * same-origin omission evidence or a same-origin cache still within its TTL.
+ * Each projection can hide a command.
  */
 export const resolveCommandTree = async ({
   serverOrigin,
   env,
   registry,
   featureAccess,
+  argv,
   bakedTree = generatedRouteMap,
-  loadCatalog = loadBakedCapabilityCatalog,
   annotations = TOOL_ANNOTATIONS,
   now = Temporal.Now.instant().epochMilliseconds,
 }: {
@@ -199,11 +291,9 @@ export const resolveCommandTree = async ({
   env: CacheEnv;
   registry?: CurrentRegistry;
   featureAccess?: CallerFeatureAccess;
+  /** The invocation, which decides which capability commands are built. */
+  argv: readonly string[];
   bakedTree?: RouteNode;
-  loadCatalog?: () =>
-    | readonly CapabilityCatalogEntry[]
-    | null
-    | Promise<readonly CapabilityCatalogEntry[] | null>;
   annotations?: Readonly<Record<string, ToolAnnotation>>;
   now?: number;
 }): Promise<ResolvedCommandTree> => {
@@ -231,7 +321,7 @@ export const resolveCommandTree = async ({
       featureOmittedCapabilities: deployment?.featureOmittedCapabilities,
     });
   if (file === undefined) {
-    return { tree: project(bakedTree) };
+    return { tree: project(bakedTree), known: bakedTree };
   }
   const prunedByScope = (file.scopeOmittedTools ?? []).some(
     (name) => !isCompoundTool(name),
@@ -257,39 +347,39 @@ export const resolveCommandTree = async ({
     removed: file.delta.removed.filter((name) => !hiddenTools.has(name)),
     changed: file.delta.changed.filter((name) => !hiddenTools.has(name)),
   };
-  if (isDeltaEmpty(file.delta) && !prunedByScope && !featureListings) {
-    return { tree: project(bakedTree) };
-  }
-  // Rebuild through the SAME shared builder codegen uses (curated tools from
-  // the current listings + the baked capability merge), so a diverged registry
-  // never drops the generated capability leaves. A missing/corrupt catalog or
-  // a tree that fails to build falls back to the baked-in tree (rule 6).
-  const entries = await loadCatalog();
-  if (entries === null) {
-    return { tree: project(bakedTree) };
-  }
-  const listings = retainAttestedScopeListings({
-    fetched: file.listings,
-    baked: await loadBakedListings(),
-    scopeOmittedTools: file.scopeOmittedTools,
-  });
-  const built = Result.try(
-    () =>
-      buildCliRouteTree({
-        listings,
-        annotations,
-        entries,
-      }).tree,
-  );
-  if (Result.isError(built)) {
-    return { tree: project(bakedTree) };
-  }
-  return isDeltaEmpty(delta)
-    ? { tree: project(built.value) }
-    : {
-        tree: project(built.value),
-        drift: delta,
-      };
+  const curated = await (async (): Promise<RouteNode> => {
+    if (isDeltaEmpty(file.delta) && !prunedByScope && !featureListings) {
+      return bakedTree;
+    }
+    // Rebuild the curated commands through the SAME generator codegen uses. A
+    // tree that fails to build falls back to the baked-in one (rule 6).
+    const listings = retainAttestedScopeListings({
+      fetched: file.listings,
+      baked: await loadBakedListings(),
+      scopeOmittedTools: file.scopeOmittedTools,
+    });
+    return Result.try(() => generateRouteMap(listings, annotations)).unwrapOr(
+      bakedTree,
+    );
+  })();
+  // Capability commands exist only as the caller's catalog describes them.
+  const withCapabilities =
+    file.capabilityCatalog.status === "loaded"
+      ? withCapabilityCommands({
+          tree: curated,
+          catalog: file.capabilityCatalog.catalog,
+          argv,
+        })
+      : Result.ok(curated);
+  const built = withCapabilities.unwrapOr(curated);
+  return {
+    tree: project(built),
+    known: withCapabilityNamespace({ baked: bakedTree, built }),
+    ...(isDeltaEmpty(delta) ? {} : { drift: delta }),
+    ...(Result.isError(withCapabilities)
+      ? { capabilityProblem: withCapabilities.error }
+      : {}),
+  };
 };
 
 /** The outcome of a cache-refresh attempt (spec S5.3/S5.5 + addendum nudge). */
@@ -314,7 +404,40 @@ export type RefreshOutcome =
       registry: CurrentRegistry;
     };
 
+/**
+ * Forget this credential's cached caller projection, so the next command
+ * reads `tools/list` and the catalog digest it advertises afresh.
+ */
+export const discardRegistryProjection = async ({
+  configDir,
+  serverOrigin,
+  token,
+  currentVersion = CLI_VERSION,
+}: {
+  configDir: string;
+  serverOrigin: string;
+  token: string;
+  currentVersion?: string;
+}): Promise<void> => {
+  // Best effort: a projection that stays expires on its own.
+  (
+    await Result.tryPromise(
+      async () =>
+        await rm(
+          projectionCachePath({
+            configDir,
+            serverOrigin,
+            token,
+            currentVersion,
+          }),
+          { force: true },
+        ),
+    )
+  ).unwrapOr(undefined);
+};
+
 type FetchRaw = () => Promise<Result<RawToolsList, McpClientError>>;
+type ReadCatalog = () => Promise<Result<ReadResourceResult, McpClientError>>;
 
 const cachedVersionPolicy = (raw: RawToolsList) => ({
   ...(raw.cliMinimum === undefined ? {} : { cliMinimum: raw.cliMinimum }),
@@ -337,6 +460,8 @@ export const refreshRegistryCache = async ({
   currentVersion = CLI_VERSION,
   updateCommand,
   fetchRaw,
+  readCatalog,
+  loadCapabilityCatalog = false,
   bakedListings,
   configDir,
 }: {
@@ -350,6 +475,9 @@ export const refreshRegistryCache = async ({
   currentVersion?: string;
   updateCommand?: string;
   fetchRaw?: FetchRaw;
+  readCatalog?: ReadCatalog;
+  /** Whether this invocation builds capability commands from the catalog. */
+  loadCapabilityCatalog?: boolean;
   bakedListings?: readonly RegistryToolListing[];
 }): Promise<RefreshOutcome> => {
   const filePath = cachePathFor(serverOrigin, env);
@@ -445,6 +573,16 @@ export const refreshRegistryCache = async ({
     updateCommand,
     projectionPath,
     projectionSource,
+    env,
+    loadCapabilityCatalog,
+    readCatalog:
+      readCatalog ??
+      (async () =>
+        await readResource({
+          serverUrl: serverOrigin,
+          token,
+          uri: MCP_CAPABILITY_CATALOG.resourceUri,
+        })),
   });
 };
 
@@ -461,6 +599,9 @@ type PersistTrustedRegistryOptions = {
   updateCommand: string | undefined;
   projectionPath: string | undefined;
   projectionSource: "cache" | "server";
+  env: CacheEnv;
+  loadCapabilityCatalog: boolean;
+  readCatalog: ReadCatalog;
 };
 
 /** Persist only trusted caller data and the independently reusable deployment metadata. */
@@ -477,7 +618,16 @@ const persistTrustedRegistry = async ({
   updateCommand,
   projectionPath,
   projectionSource,
+  env,
+  loadCapabilityCatalog,
+  readCatalog,
 }: PersistTrustedRegistryOptions): Promise<RefreshOutcome> => {
+  const capabilityCatalog = await resolveCapabilityCatalog({
+    digest: trust.capabilityCatalogDigest,
+    load: loadCapabilityCatalog,
+    env,
+    readCatalog,
+  });
   const baked = bakedListings ?? (await loadBakedListings());
   // Every omission the server attested, whatever the reason. Diffing against a
   // projection without them counts a tool the server still owns as removed, and
@@ -517,6 +667,7 @@ const persistTrustedRegistry = async ({
     ...(raw.featureOmittedCapabilities === undefined
       ? {}
       : { featureOmittedCapabilities: raw.featureOmittedCapabilities }),
+    capabilityCatalog: capabilityCatalog.state,
   };
   const file: RegistryCacheFile = {
     compatibility: existing?.compatibility,
@@ -549,7 +700,7 @@ const persistTrustedRegistry = async ({
   const cacheWarning =
     savedMetadata.isErr() || savedProjection.isErr()
       ? "Registry cache could not be saved; a later command may fetch it again."
-      : undefined;
+      : capabilityCatalog.cacheWarning;
   return {
     status: "refreshed",
     registry,
