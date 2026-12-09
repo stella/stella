@@ -1815,7 +1815,7 @@ export const installPgliteCaseLawContentChangedAt = async (
   const fulltextBytes = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261209090000_case_law_fulltext_bytes",
+      "20261209055808_case_law_fulltext_bytes",
       "migration.sql",
     ),
   ).filter((statement) => {

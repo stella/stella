@@ -72,7 +72,7 @@ export type CaseLawContentColumn =
 /**
  * The content columns of a decision, by PostgreSQL name, and how a change to
  * each is detected. Full text counts by its size, `fulltext_bytes` (migration
- * 20261209090000_case_law_fulltext_bytes): a reader measures its size, never
+ * 20261209055808_case_law_fulltext_bytes): a reader measures its size, never
  * its text, and the size stays the same when the text moves into object
  * storage, so a settle, trim or repack does not move the stamp. Sections and
  * AST count by value in their own trigger, the content hash by
