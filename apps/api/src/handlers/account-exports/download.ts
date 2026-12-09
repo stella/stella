@@ -10,6 +10,7 @@ import {
   createSafeSessionHandler,
 } from "@/api/lib/api-handlers";
 import {
+  AI_CLIENT_ACCESS_REJECTION_BODY,
   AUTH_REJECTION_BODY,
   authenticateSession,
   resolveCredentialMemberAuthorization,
@@ -17,6 +18,8 @@ import {
 import type { CallerOutcome, SessionCaller } from "@/api/lib/auth";
 import { hasAccountExportAuthority } from "@/api/lib/auth/account-export-policy";
 import { mcpCredentialAiClientLookup } from "@/api/lib/auth/ai-client-connection";
+import { recordAiClientRefusal } from "@/api/lib/auth/organization-refusal-audit";
+import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
@@ -41,6 +44,7 @@ type DownloadAuthenticationDependencies = {
   authenticateOAuth?: typeof authenticateAccountExportRequest;
   authenticateBrowserSession?: typeof authenticateSession;
   resolveOAuthMembership?: typeof resolveCredentialMemberAuthorization;
+  recordAiClientRefusal?: typeof recordAiClientRefusal;
 };
 
 /**
@@ -60,6 +64,7 @@ const authenticateAccountExportDownload = async (
     authenticateOAuth = authenticateAccountExportRequest,
     authenticateBrowserSession = authenticateSession,
     resolveOAuthMembership = resolveCredentialMemberAuthorization,
+    recordAiClientRefusal: recordRefusal = recordAiClientRefusal,
   }: DownloadAuthenticationDependencies = {},
 ): Promise<CallerOutcome<SessionCaller>> => {
   const authorization = ctx.request.headers.get("authorization");
@@ -137,6 +142,19 @@ const authenticateAccountExportDownload = async (
     membership.value.memberId !== authenticated.value.memberId
   ) {
     return { ok: false, answer: status(403, AUTH_REJECTION_BODY[403]) };
+  }
+  // An AI assistant the organization does not allow this member to connect
+  // takes no export either; the member still exports from stella itself.
+  if (aiClientRefuses(membership.value.aiClientAccess)) {
+    await recordRefusal({
+      organizationId,
+      userId,
+      surface: "route",
+      credential: "app_token",
+      request: ctx.request,
+      server: null,
+    });
+    return { ok: false, answer: status(403, AI_CLIENT_ACCESS_REJECTION_BODY) };
   }
   return {
     ok: true,

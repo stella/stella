@@ -3,13 +3,20 @@ import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract";
+import { AI_CLIENT_ACCESS_STATUS } from "@stll/api-contract/ai-client-access";
+import type { AiClientAccessStatus } from "@stll/api-contract/ai-client-access";
 
 import { createDownloadPersonalDataExport } from "@/api/handlers/account-exports/download";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import * as captureModule from "@/api/lib/analytics/capture";
-import { AUTH_REJECTION_BODY } from "@/api/lib/auth";
+import {
+  AI_CLIENT_ACCESS_REJECTION_BODY,
+  AUTH_REJECTION_BODY,
+} from "@/api/lib/auth";
+import type { OrganizationRefusalAudit } from "@/api/lib/auth/organization-refusal-audit";
+import type { AiClientLookup } from "@/api/lib/db/ai-client-access";
 import { recordContentDeliveryReceipt } from "@/api/lib/files/content-delivery";
 import { logger } from "@/api/lib/observability/logger";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -49,7 +56,16 @@ const causeChain = (error: unknown): unknown[] => {
   return chain;
 };
 
-const createDownloadRoute = (membership: { currentId: string | null }) =>
+type MembershipFixture = {
+  currentId: string | null;
+  /** The organization's answer for the token's client; unset, not decided. */
+  aiClientStatus?: AiClientAccessStatus;
+  /** Every lookup's client, and every recorded AI assistant refusal. */
+  lookups?: AiClientLookup[];
+  refusals?: OrganizationRefusalAudit[];
+};
+
+const createDownloadRoute = (membership: MembershipFixture) =>
   createDownloadPersonalDataExport({
     authenticateOAuth: async (token) => {
       switch (token) {
@@ -79,8 +95,9 @@ const createDownloadRoute = (membership: { currentId: string | null }) =>
       ok: false,
       answer: status(401, AUTH_REJECTION_BODY[401]),
     }),
-    resolveOAuthMembership: async ({ userId, organizationId }) => {
+    resolveOAuthMembership: async ({ userId, organizationId, aiClient }) => {
       expect(organizationId).toBe(ORGANIZATION_ID);
+      membership.lookups?.push(aiClient);
       return membership.currentId === null
         ? null
         : {
@@ -95,8 +112,13 @@ const createDownloadRoute = (membership: { currentId: string | null }) =>
             professionalUse: { status: "required" },
             ssoAccess: { status: "not_evaluated" },
             twoFactorAccess: { status: "not_required" },
-            aiClientAccess: { status: "not_evaluated" },
+            aiClientAccess: {
+              status: membership.aiClientStatus ?? "not_evaluated",
+            },
           };
+    },
+    recordAiClientRefusal: async (refusal) => {
+      membership.refusals?.push(refusal);
     },
     recordDownload: async ({ id, userId }) => {
       if (id !== EXPORT_ID || userId !== OWNER_ID) {
@@ -128,7 +150,7 @@ const createDownloadRoute = (membership: { currentId: string | null }) =>
     }),
   });
 
-const createRoute = (membership: { currentId: string | null }) =>
+const createRoute = (membership: MembershipFixture) =>
   routes(
     { "/:exportId/download": { GET: createDownloadRoute(membership) } },
     { prefix: "/me/data-exports" },
@@ -168,6 +190,46 @@ describe("account export download route", () => {
 
     const unauthenticated = await request();
     expect(unauthenticated.status).toBe(401);
+  });
+
+  test("refuses an AI assistant the organization does not allow the member to connect", async () => {
+    const membership: MembershipFixture = {
+      currentId: MEMBER_ID,
+      aiClientStatus: AI_CLIENT_ACCESS_STATUS.memberAllowed,
+      lookups: [],
+      refusals: [],
+    };
+    await using server = serveForTest(
+      createHttpApp({
+        routes: createRoute(membership),
+        middleware: [errorBoundary],
+      }),
+    );
+    const request = async () =>
+      await server.fetch(
+        new Request(`http://localhost/me/data-exports/${EXPORT_ID}/download`, {
+          headers: { authorization: "Bearer consented" },
+        }),
+      );
+    // Allowed, the assistant downloads the archive.
+    expect((await request()).status).toBe(200);
+
+    // Not allowed, it is refused with the next step, and the refusal is
+    // recorded for the organization.
+    membership.aiClientStatus = AI_CLIENT_ACCESS_STATUS.notAllowed;
+    const refused = await request();
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual(AI_CLIENT_ACCESS_REJECTION_BODY);
+    expect(membership.refusals).toEqual([
+      expect.objectContaining({
+        organizationId: ORGANIZATION_ID,
+        userId: OWNER_ID,
+        surface: "route",
+        credential: "app_token",
+      }),
+    ]);
+    // Every lookup was made for the token's client, decided by the policy.
+    expect(new Set(membership.lookups)).toEqual(new Set(["ai_client"]));
   });
 
   test.each([null, "replacement-member"])(
