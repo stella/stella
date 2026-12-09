@@ -57,7 +57,7 @@ import {
 } from "@/api/tests/helpers/corpus-flip-fixture";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
-import { installTestFetch } from "@/api/tests/helpers/test-fetch";
+import { installTestRefusal } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -150,45 +150,39 @@ const startAppend = async (lease: CorpusProjectionIntentLease) => {
 };
 
 /**
- * The transport fault: the first ingest of the stray revision reaches the
- * engine, which persists and publishes it, and the client is answered with
- * the engine's own refusal, the way a lost persist response behind a remote
- * ingester reads. Every later send of it is refused without reaching the
- * engine, so the client's retry ends refused.
+ * The transport fault: the stray revision's batch has already reached the
+ * engine, which persisted it (`persistStray`), and every send of it is
+ * answered with the engine's own refusal, the way a lost persist response
+ * behind a remote ingester reads, so the client's retry ends refused.
+ *
+ * The answer comes back at once (`installTestRefusal`): the client reads a
+ * refusal only inside the engine's persist timeout.
  */
-const refuseAfterPersisting = (): typeof fetch => {
-  const passThrough = globalThis.fetch;
-  let delivered = false;
-  const refusal = () =>
-    new Response(
-      JSON.stringify({ message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE }),
-      { status: 503 },
-    );
-  const faulty = async (
-    input: Parameters<typeof fetch>[0],
-    init?: Parameters<typeof fetch>[1],
-  ): Promise<Response> => {
-    const url = new URL(
-      typeof input === "string" || input instanceof URL ? input : input.url,
-    );
-    const body = typeof init?.body === "string" ? init.body : "";
-    if (
-      !url.pathname.endsWith(`/${INDEX_ID}/ingest`) ||
-      !body.includes(STRAY)
-    ) {
-      return await passThrough(input, init);
-    }
-    if (!delivered) {
-      delivered = true;
-      url.searchParams.set("commit", "force");
-      const persisted = await passThrough(url, init);
-      if (!persisted.ok) {
-        return panic(`delivery ${String(persisted.status)}`);
-      }
-    }
-    return refusal();
-  };
-  return Object.assign(faulty, { preconnect: passThrough.preconnect });
+const refuseStray = () =>
+  installTestRefusal({
+    refuses: ({ url, body }) =>
+      url.pathname.endsWith(`/${INDEX_ID}/ingest`) && body.includes(STRAY),
+    answer: () =>
+      new Response(
+        JSON.stringify({ message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE }),
+        { status: 503 },
+      ),
+  });
+
+/** The stray batch, persisted by the engine before the client's request. */
+const persistStray = async () => {
+  const persisted = await fetch(
+    `${mutationBase()}/api/v1/${INDEX_ID}/ingest?commit=auto`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-ndjson" },
+      body: ndjsonOf(STRAY),
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!persisted.ok) {
+    panic(`delivery ${String(persisted.status)}`);
+  }
 };
 
 const countOf = async (revision: typeof STRAY): Promise<number> => {
@@ -300,7 +294,8 @@ describe.skipIf(!runEngineTests)(
         // The refused request: persisted all the same.
         const stray = await reserveAs(STRAY);
         await startAppend(stray);
-        const fault = installTestFetch(refuseAfterPersisting());
+        await persistStray();
+        const fault = refuseStray();
         const refused = await client
           .ingestQueuedBatch({
             indexId: INDEX_ID,

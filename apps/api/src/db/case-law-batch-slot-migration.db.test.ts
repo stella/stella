@@ -118,6 +118,8 @@ const PARSED_GENERATION_COLUMNS = {
   normalizedS3Key: "parse-input-or-output",
   astS3Key: "parse-input-or-output",
   contentHash: "parse-input-or-output",
+  // Derived from the full text by its trigger; the text is the input.
+  fulltextBytes: "bookkeeping",
   indexedHash: "bookkeeping",
   indexedGeneration: "bookkeeping",
   indexedAt: "bookkeeping",
