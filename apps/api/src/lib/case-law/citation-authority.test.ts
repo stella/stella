@@ -834,17 +834,15 @@ test("a sweep whose smallest batch keeps timing out holds between tries, then st
 // with a typed stop: never retry it in place nor skip it.
 test("a single landmark decision that times out alone holds, then stops the sweep before it", async () => {
   await withSweepFixture(async () => {
+    // The last decision in the sweep's order stands in for the landmark, so
+    // the sweep has decisions before it to pass; the slice holding it is
+    // the one that times out.
     const [landmark] = await db
-      .select({
-        id: caseLawCitations.citedDecisionId,
-        citations: sql<number>`count(*)::int`,
-      })
-      .from(caseLawCitations)
-      .where(sql`${caseLawCitations.citedDecisionId} IS NOT NULL`)
-      .groupBy(caseLawCitations.citedDecisionId)
-      .orderBy(sql`count(*) DESC`, caseLawCitations.citedDecisionId)
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .orderBy(sql`${caseLawDecisions.id} DESC`)
       .limit(1);
-    const landmarkId = landmark?.id ?? panic("the fixture cites no decision");
+    const landmarkId = landmark?.id ?? panic("the fixture holds no decision");
     let now = GOVERNOR_NOW;
     let landmarkTries = 0;
     const advance = governedSweep({
@@ -926,6 +924,7 @@ test("a single landmark decision that times out alone holds, then stops the swee
       unswept: 0,
       short_of_landmark: true,
     });
+    expect(position.rows.at(0)?.["before"]).toBeGreaterThan(0);
     // A stopped sweep runs nothing more.
     const tries = landmarkTries;
     expect((await advance(loadSeedEntries)).type).toBe("stopped");
