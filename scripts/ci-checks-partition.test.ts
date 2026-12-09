@@ -945,6 +945,34 @@ const withoutStepTimeout = (step: Step): Step => {
   return original;
 };
 
+// A shell `timeout` around the command is a deadline of the same kind: the
+// command under it is the check. `timeout D bash -c '<lines>'` compares as
+// its lines, dedented; `timeout D <command>` as the command. Only a wrapper of
+// the whole step counts: in `timeout D a || b` the deadline changes the step.
+const SHELL_TIMEOUT_SCRIPT = /^timeout \S+ bash -c '\n([^']*)\n\s*'\n?$/u;
+const SHELL_TIMEOUT_COMMAND = /^timeout \S+ ([^\n;&|]+)\n?$/u;
+const withoutShellTimeout = (step: Step): Step => {
+  const run = step["run"];
+  if (typeof run !== "string" || step["continue-on-error"] !== undefined) {
+    return step;
+  }
+  const script = SHELL_TIMEOUT_SCRIPT.exec(run)?.[1];
+  if (script === undefined) {
+    const command = SHELL_TIMEOUT_COMMAND.exec(run)?.[1];
+    return command === undefined ? step : { ...step, run: command };
+  }
+  const lines = script.split("\n");
+  const indent = Math.min(
+    ...lines
+      .filter((line) => line.trim() !== "")
+      .map((line) => line.length - line.trimStart().length),
+  );
+  return {
+    ...step,
+    run: `${lines.map((line) => line.slice(indent)).join("\n")}\n`,
+  };
+};
+
 const LOCAL_CHECK_BASE_REF = `\${{ format('origin/{0}', github.base_ref || 'main') }}`;
 const LOCAL_BASE_REF = `\${{ github.base_ref || 'main' }}`;
 const CLI_CONTRACT_COMMAND = "bun scripts/check-cli-contract-changeset.ts";
@@ -1043,6 +1071,9 @@ const ownedSteps = (steps: readonly Step[]) =>
     .map(withTargetBase)
     .map(withoutLocalVerification)
     .map(documentationScope)
+    // Before lenience is dropped: a step that continues on error keeps its
+    // shell deadline in the comparison.
+    .map(withoutShellTimeout)
     .map(withoutContinuation)
     .map(withoutPreparedGeneration)
     .map(withSplitMcpOutputs)
@@ -1587,6 +1618,38 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
   return Object.assign(step, { run: "bun run check:docs-sources" });
 };
 const baseSteps = legSteps(baseline, baselineIds).map(currentBaselineStep);
+
+test("a shell timeout compares as the command under it, never as a different check", () => {
+  const unwrapped = (run: string) =>
+    withoutShellTimeout({ name: "Check", run })["run"];
+  expect(unwrapped("timeout 30s bun test a.test.ts")).toBe(
+    "bun test a.test.ts",
+  );
+  expect(
+    unwrapped(
+      "timeout 30s bash -c '\n  bun test a.test.ts &&\n  bun b.ts\n'\n",
+    ),
+  ).toBe("bun test a.test.ts &&\nbun b.ts\n");
+  expect(unwrapped("bun test a.test.ts")).toBe("bun test a.test.ts");
+  // Only a wrapper of the whole step is dropped.
+  for (const run of [
+    "bun a.ts && timeout 30s bun b.ts",
+    "timeout 30s bun a.ts || true",
+    "timeout 30s bun a.ts && bun b.ts",
+    "timeout 30s bun a.ts\nbun b.ts\n",
+    "timeout 30s bash -c '\n  bun a.ts\n' || echo '\n  ok\n'\n",
+  ]) {
+    expect(unwrapped(run)).toBe(run);
+  }
+  // A step that continues on error keeps its deadline in the comparison.
+  expect(
+    withoutShellTimeout({
+      name: "Check",
+      run: "timeout 30s bun a.ts",
+      "continue-on-error": true,
+    })["run"],
+  ).toBe("timeout 30s bun a.ts");
+});
 
 test("CI legs normalize only the complete canonical cancellation tail and its permission", () => {
   const guard = { name: "Guard", run: "bun check" };

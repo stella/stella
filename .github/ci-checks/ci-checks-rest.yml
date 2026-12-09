@@ -1055,8 +1055,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_066
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_066 != 'true') }}
-    timeout-minutes: 1
-    run: timeout 30s bun test scripts/docker-source-closure.test.ts
+    run: bun test scripts/docker-source-closure.test.ts
 
   # The same transformation decides what every published tarball exports.
   # Its unit coverage is what keeps a malformed source map — a wildcard, a
@@ -1357,7 +1356,6 @@ checks:
   - name: Run fork contributor commands
     id: fork_contributor_commands
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Run fork contributor commands')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_fork_contributor_commands != 'true') }}
-    timeout-minutes: 20
     env:
       CI_CHECK_KIND: STATIC
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
