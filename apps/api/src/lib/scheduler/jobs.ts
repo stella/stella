@@ -111,6 +111,10 @@ import { AUDIT_SCHEDULER_PAUSES_TASK } from "@/api/lib/scheduler/tasks/scheduler
 import { REPAIR_CHAT_SEARCH_INDEX_TASK } from "@/api/lib/scheduler/tasks/search-chat-index";
 import { REPAIR_SEARCH_PROJECTIONS_TASK } from "@/api/lib/scheduler/tasks/search-projection-repair";
 import { REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK } from "@/api/lib/scheduler/tasks/search-semantic-timestamps";
+import {
+  SHAREPOINT_SYNC_POLL,
+  SHAREPOINT_SYNC_POLL_TASK,
+} from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import { REFRESH_STATUTE_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/statute-sitemap-shard-refresh";
 import { RECONCILE_STYLE_SET_PACKAGE_CLEANUPS_TASK } from "@/api/lib/scheduler/tasks/style-set-package-cleanup-reconcile";
@@ -1047,6 +1051,18 @@ export const DECLARED_SCHEDULER_JOBS = [
     },
     task: MEMORY_EXTRACTOR_TASK,
     reads: "unmeasured",
+  },
+  {
+    description: "Check synced SharePoint links for changes in SharePoint",
+    enabled: isDeploymentFeatureEnabled("FEATURE_SHAREPOINT_SYNC"),
+    id: "sharepoint.syncPoll.everyFiveMinutes",
+    mode: "recurring",
+    schedule: {
+      type: "interval",
+      everyMs: SHAREPOINT_SYNC_POLL.intervalMs,
+    },
+    task: SHAREPOINT_SYNC_POLL_TASK,
+    reads: { budget: "scheduled.sharepoint.syncPoll" },
   },
   {
     description:

@@ -4,12 +4,14 @@ import { asc, getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 
 import type { Verdict } from "@stll/db-load-gate/health";
+import { createTestState } from "@stll/test-state";
 
 import {
   CASE_LAW_REPLAY_PENDING_INDEX,
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
 } from "@/api/db/case-law-parsed-input-state";
 import * as schema from "@/api/db/schema";
+import { env } from "@/api/env";
 import { BACKGROUND_REPLAY_ARMS } from "@/api/handlers/case-law/ingestion/replay";
 import { QUEUE_REQUEUE_OUTCOME } from "@/api/lib/bullmq-requeue";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -91,6 +93,7 @@ import { applyPlannerSettings } from "./settings";
 import { QUERY_PERF_TABLE_SIZES } from "./table-sizes";
 import { UNBOUNDED_FRESHNESS_STATEMENTS } from "./unbounded-freshness-fixture";
 
+const testState = createTestState({ file: import.meta.path, config: env });
 const enabled = process.env["STELLA_RUN_QUERY_PERF_TESTS"] === "true";
 const queryPerfShard = process.env["QUERY_PERF_SHARD"]?.trim();
 const runsOnShard = (shard: "1" | "2"): boolean =>
@@ -935,12 +938,21 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
             }
             measured.add(budgetId);
             if (measurement.measure !== undefined) {
-              const { measure } = measurement;
-              // db-await-in-loop: every writing job measures its fixed batch at both independently seeded history sizes.
-              const runs = await deadline.run(
-                `measure ${jobId}`,
-                async () => await measure(openClient),
+              const { measure, flags = [] } = measurement;
+              const flagsBefore = flags.map(
+                (flag) => [flag, env[flag]] as const,
               );
+              for (const flag of flags) {
+                testState.setConfig(flag, true);
+              }
+              // db-await-in-loop: every writing job measures its fixed batch at both independently seeded history sizes.
+              const runs = await deadline
+                .run(`measure ${jobId}`, async () => await measure(openClient))
+                .finally(() => {
+                  for (const [flag, value] of flagsBefore) {
+                    testState.setConfig(flag, value);
+                  }
+                });
               for (const run of runs) {
                 log({ event: "read_budget_job_run", jobId, ...run });
                 for (const problem of scheduledJobBudgetProblems(

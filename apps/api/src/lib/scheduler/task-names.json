@@ -74,6 +74,7 @@
     "search.repairChatIndex",
     "search.repairProjections",
     "search.repairSemanticTimestamps",
+    "sharepoint.syncPoll",
     "softLaw.sync",
     "styleSets.reconcilePackageCleanups",
     "templates.cleanDeletionObjects",

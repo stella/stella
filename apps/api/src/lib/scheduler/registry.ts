@@ -279,6 +279,10 @@ import {
   REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK,
   repairSearchSemanticTimestampsTask,
 } from "@/api/lib/scheduler/tasks/search-semantic-timestamps";
+import {
+  pollSharepointLinks,
+  SHAREPOINT_SYNC_POLL_TASK,
+} from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import {
   REFRESH_STATUTE_SITEMAP_SHARDS_TASK,
@@ -387,6 +391,7 @@ const SCHEDULER_TASKS = {
   [REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK]: repairSearchSemanticTimestampsTask,
   [MEMORY_CURATOR_TASK]: curateAiMemories,
   [MEMORY_EXTRACTOR_TASK]: extractMemoriesFromCompactions,
+  [SHAREPOINT_SYNC_POLL_TASK]: pollSharepointLinks,
   [RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK]:
     recordMissingOrganizationAccessStatesTask,
   [RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK]:

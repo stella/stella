@@ -65,6 +65,7 @@ export { default as constraints_search_history_country_constraints } from "./onl
 export { default as constraints_seller_profile_invoice_layout_constraints } from "./online-migration-entries/constraints-seller-profile-invoice-layout-constraints";
 export { default as constraints_seller_profile_logo_constraints } from "./online-migration-entries/constraints-seller-profile-logo-constraints";
 export { default as constraints_session_sign_in_location_constraint } from "./online-migration-entries/constraints-session-sign-in-location-constraint";
+export { default as constraints_sharepoint_file_link_sync_constraints } from "./online-migration-entries/constraints-sharepoint-file-link-sync-constraints";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
 export { default as constraints_usage_action_type_constraints } from "./online-migration-entries/constraints-usage-action-type-constraints";
 export { default as constraints_user_locale_constraints } from "./online-migration-entries/constraints-user-locale-constraints";
@@ -196,6 +197,7 @@ export { default as indexes_search_history_entries_owner_country_recent_idx } fr
 export { default as indexes_search_history_entries_owner_read_identity_idx } from "./online-migration-entries/indexes-search-history-entries-owner-read-identity-idx";
 export { default as indexes_session_originconsentid_idx } from "./online-migration-entries/indexes-session-originconsentid-idx";
 export { default as indexes_session_prior_token_hash_idx } from "./online-migration-entries/indexes-session-prior-token-hash-idx";
+export { default as indexes_sharepoint_file_link_sync_idx } from "./online-migration-entries/indexes-sharepoint-file-link-sync-idx";
 export { default as indexes_soft_law_search } from "./online-migration-entries/indexes-soft-law-search";
 export { default as indexes_style_sets_deletion_cleanup_idx } from "./online-migration-entries/indexes-style-sets-deletion-cleanup-idx";
 export { default as indexes_templates_org_pack_template_uidx } from "./online-migration-entries/indexes-templates-org-pack-template-uidx";
@@ -305,6 +307,7 @@ export { default as repairs_search_history_country_repair } from "./online-migra
 export { default as repairs_seller_profile_invoice_layout_constraint_validation } from "./online-migration-entries/repairs-seller-profile-invoice-layout-constraint-validation";
 export { default as repairs_seller_profile_logo_constraint_validation } from "./online-migration-entries/repairs-seller-profile-logo-constraint-validation";
 export { default as repairs_session_sign_in_location_constraint_validation } from "./online-migration-entries/repairs-session-sign-in-location-constraint-validation";
+export { default as repairs_sharepoint_file_link_sync_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-link-sync-constraint-validation";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";
 export { default as repairs_usage_action_type_constraint_validation } from "./online-migration-entries/repairs-usage-action-type-constraint-validation";
 export { default as repairs_user_locale_constraint_validation } from "./online-migration-entries/repairs-user-locale-constraint-validation";
