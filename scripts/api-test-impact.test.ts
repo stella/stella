@@ -1070,18 +1070,46 @@ test("runner rule and runner import closure widen only test-runner scripts and t
   withRepository((root, write) => {
     write(
       "apps/api/scripts/run-tests.ts",
-      'import { plan } from "./runner-helper"; export const ok = plan;',
+      'import { plan } from "./runner-helper"; import { check } from "@stll/scripts/src/runner-check"; export const ok = plan && check;',
     );
     write("apps/api/scripts/runner-helper.ts", "export const plan = true;");
+    write(
+      "packages/scripts/package.json",
+      JSON.stringify({
+        name: "@stll/scripts",
+        exports: { "./src/*": "./src/*.ts" },
+      }),
+    );
+    write(
+      "packages/scripts/src/runner-check.ts",
+      'import { parse } from "./runner-check-parse"; export const check = parse;',
+    );
+    write(
+      "packages/scripts/src/runner-check-parse.ts",
+      "export const parse = 1;",
+    );
+    write("packages/scripts/src/unrelated.ts", "export const other = true;");
     write("apps/api/scripts/seed-example.ts", "export const seed = true;");
     write("apps/api/scripts/seed-example.test.ts", 'import "./seed-example";');
-    // Transitive helper of run-tests.ts widens to the full suite.
+    // Transitive helpers of run-tests.ts, in the app or the shared scripts
+    // package, widen to the full suite.
+    for (const changed of [
+      "apps/api/scripts/runner-helper.ts",
+      "packages/scripts/src/runner-check.ts",
+      "packages/scripts/src/runner-check-parse.ts",
+    ]) {
+      expect(
+        selectApiTestImpact({ root, changed: [changed] }).mode,
+        changed,
+      ).toBe("all");
+    }
+    // A shared scripts module the runner does not import does not.
     expect(
       selectApiTestImpact({
         root,
-        changed: ["apps/api/scripts/runner-helper.ts"],
+        changed: ["packages/scripts/src/unrelated.ts"],
       }).mode,
-    ).toBe("all");
+    ).not.toBe("all");
     // Unrelated maintenance script and its test stay narrowly selected.
     expect(
       selectApiTestImpact({
