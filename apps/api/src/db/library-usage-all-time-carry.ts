@@ -1,5 +1,5 @@
 /**
- * Online repairs behind migration 20261209064216_library_usage_all_time,
+ * Online repairs behind migration 20261209093214_library_usage_all_time,
  * which gives each library usage row its uses whatever their age
  * (`all_time_uses`, `last_used_at`). The recount adds every recorded use to
  * that count once. These carry what no recorded use holds, and make sure the
@@ -30,7 +30,7 @@ import {
 } from "./pending-row-backfill";
 
 const LIBRARY_USAGE_ALL_TIME_MIGRATION =
-  "20261209064216_library_usage_all_time";
+  "20261209093214_library_usage_all_time";
 
 const BATCH = 500;
 
