@@ -162,6 +162,8 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "deletedIndexes",
     "deletedStates",
     "deletedIntents",
+    "deletedDeleteTasks",
+    "deletedRevisions",
   ],
   "system:partner-client-operator": ["created", "rotated", "disabled"],
 } as const satisfies Record<`system:${string}`, readonly string[]>;

@@ -177,7 +177,8 @@ by the RC run.
    If that version's final tag lands during the cut, the cut refuses; run it again.
    `--allow-unproven-main` permits missing heavy evidence at the cut only;
    dependency waivers require `WAIVE_DEPENDENCY_AUDIT=true` and
-   `WAIVER_REASON='<reason>'`. There is no `--refresh` path.
+   `WAIVER_REASON='<reason>'`. `--refresh` is for a release branch that
+   main was merged into; see below.
 3. Opening or updating that pull request starts `release-proof.yml`, which
    dispatches `release-tag.yml` with `mode=rc` and the exact head SHA. The tag
    workflow verifies the candidate against its merge base with `main` and runs the release
@@ -257,10 +258,19 @@ Final-run retries also accept the same release pull request after its squash
 merge, provided its recorded head still equals the RC SHA. New RC tags require
 an open release pull request. Changelog corrections can be pushed as later
 commits to produce the next RC; executable fixes land on main first and reach
-the release branch by merging main into it. After such a merge, run
-`bun run marketing:provenance`; if it reports changed recordings, refresh their
-attestations with `scripts/verify-marketing-recordings.ts` and commit the
-manifest. Every candidate verifies the full range from that merge base.
+the release branch by merging main into it. After such a merge, commit the
+merge and run `bun run release:maintenance --refresh` on `release/vX.Y.Z`
+(it refuses any other branch and a version already tagged). It versions the
+changesets main brought, keeps or writes the release's marker
+`.changeset/release-vX.Y.Z.md` (a plain `changeset:version` would consume
+it), adds their notes to the
+release changelog, and runs the changelog, recording provenance and CLI
+coupling checks. If provenance reports changed recordings, refresh their
+attestations with `scripts/verify-marketing-recordings.ts`. Commit the files
+and push; the next head becomes the next candidate. The RC gate refuses a
+candidate that still holds a pending changeset bumping a package, naming this
+command; empty changesets, such as the marker, pass. Every candidate verifies
+the full range from that merge base.
 
 A pull request that changes `VERSION` or migrations also runs
 `migration-upgrade-rehearsal`: it starts with the schema of the release

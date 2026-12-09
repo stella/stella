@@ -12,7 +12,6 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBudgetPages } from "@/api/lib/db/read-budgets";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
-import { grantCalendarToReader } from "@/api/tests/helpers/calendar-reader-grants";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 
 import { withQueryPerfFixture } from "./fixture";
@@ -368,9 +367,6 @@ describe.skipIf(!enabled)("calendar counts on PostgreSQL", () => {
             await db.execute(sql`VACUUM (ANALYZE) case_law_calendar_deltas`);
             await db.execute(sql`VACUUM (ANALYZE) case_law_calendar_counts`);
           });
-          // The reader's access to the counts ships in a later release; the
-          // read is measured as that release will serve it.
-          await grantCalendarToReader(db);
           const { db: measuring } = openClient({
             max: 1,
             connection: QUERY_PERF_CONNECTION_SETTINGS,
