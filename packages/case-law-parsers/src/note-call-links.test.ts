@@ -148,12 +148,9 @@ const run: fc.Arbitrary<Inline[]> = fc.array(
   { maxLength: 6 },
 );
 
-const KEPT_AS_BUILT =
-  "a run whose links all stay is kept exactly as the walk built it";
-
-test(KEPT_AS_BUILT, () => {
+test("a run whose links all stay is kept exactly as the walk built it", () => {
   assertProperty(
-    KEPT_AS_BUILT,
+    "a run whose links all stay is kept exactly as the walk built it",
     fc.property(run, (inlines) => {
       const kept = relinkInlines(inlines, () => undefined);
       expect(kept).toEqual(inlines);
@@ -184,12 +181,9 @@ const wordsOf = (
   return { text, anonymized };
 };
 
-const UNWRAP_KEEPS_WORDS =
-  "unwrapping keeps every word, in order, and every anonymized flag";
-
-test(UNWRAP_KEEPS_WORDS, () => {
+test("unwrapping keeps every word, in order, and every anonymized flag", () => {
   assertProperty(
-    UNWRAP_KEEPS_WORDS,
+    "unwrapping keeps every word, in order, and every anonymized flag",
     fc.property(run, (inlines) => {
       const unwrapped = relinkInlines(inlines, () => null);
       expect(wordsOf(unwrapped)).toEqual(wordsOf(inlines));
