@@ -87,6 +87,46 @@ describe("decision resolution diff", () => {
     );
   });
 
+  test("recording the docket a decision answers under by its citation key moves nobody", () => {
+    const keyedOnly = stored({ identifiers: [ecli] });
+    expect(holderChanged(keyedOnly, stored())).toBe(false);
+    expect(holderChanged(stored(), keyedOnly)).toBe(false);
+    // In either year form: the resolver compares match keys.
+    expect(
+      holderChanged(
+        keyedOnly,
+        stored({
+          identifiers: [{ ...caseNumber, normalizedValue: "21cdo/5/19" }, ecli],
+        }),
+      ),
+    ).toBe(false);
+    // Another docket is a new identity.
+    expect(
+      holderChanged(
+        keyedOnly,
+        stored({
+          identifiers: [
+            { ...caseNumber, normalizedValue: "21cdo/6/2019" },
+            ecli,
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  test("a citing change reopens nothing for a jurisdiction that keeps no graph citations", () => {
+    const usa = (date: string) =>
+      stored({ country: "USA", citing: ["USA", "en", date] });
+    expect(citingChanged(usa("2024-03-01"), usa("2024-03-02"))).toBe(false);
+    // Moving into or out of a graph jurisdiction still reopens them.
+    expect(
+      citingChanged(
+        usa("2024-03-01"),
+        stored({ citing: ["CZE", "en", "2024-03-01"] }),
+      ),
+    ).toBe(true);
+  });
+
   test("a parser version crossing a retype moves the holder", () => {
     expect(holderChanged(stored(), stored({ retypeReads: [true] }))).toBe(true);
   });

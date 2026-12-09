@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import type { Transaction } from "@/api/db/root";
 import {
   caseLawCitations,
   caseLawDecisions,

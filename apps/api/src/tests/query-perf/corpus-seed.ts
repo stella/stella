@@ -963,6 +963,15 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
         decisionId: resolutionSnapshotDecisionId,
       })),
     );
+    // Every stored decision states at least its docket, so the identifiers
+    // table is as large as the decisions table in production. The replay
+    // decisions state theirs here; with only the fixture's two rows the
+    // planner would read the table whole, which no production plan does.
+    await database.execute(sql`INSERT INTO case_law_decision_identifiers
+      (decision_id, type, value, normalized_value)
+      SELECT id, ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}, case_number,
+        lower(case_number)
+      FROM case_law_decisions WHERE source_id = ${REPLAY_SOURCE_ID}`);
     lap("search and quote candidates");
     return {
       candidateIds,

@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 
+import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisionJudges,
   caseLawDecisions,

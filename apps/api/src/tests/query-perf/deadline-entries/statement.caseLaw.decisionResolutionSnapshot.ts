@@ -1,4 +1,6 @@
-import { sharedPoolTimeoutPolicy } from "@/api/db/shared-pool-timeouts";
+import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
 
-// The row write runs on the shared pool under its statement timeout.
-export default sharedPoolTimeoutPolicy.effectiveStatementTimeoutMs ?? undefined;
+// The snapshot read sets this bound in the writer's transaction, or keeps
+// the writer's tighter one.
+export default READ_BUDGETS["statement.caseLaw.decisionResolutionSnapshot"]
+  .statementDeadlineMs;

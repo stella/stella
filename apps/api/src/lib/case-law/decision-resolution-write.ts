@@ -37,7 +37,16 @@ import {
 } from "@/api/db/case-law-decision-trigger-inputs";
 import { stellaIngestion } from "@/api/db/rls";
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
+import {
+  setSharedStatementTimeout,
+  withSharedTransactionTimeoutRestoration,
+} from "@/api/db/shared-pool-timeouts";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/handlers/case-law/ingestion/citation-mode";
 import type { SafeId } from "@/api/lib/branded-types";
+import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import { enqueueCitationArrivals } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
@@ -56,6 +65,7 @@ import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-t
 import { identifierRetypeReadsSql } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
+import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -210,6 +220,10 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   };
 };
 
+const SNAPSHOT_STATEMENT_DEADLINE_MS =
+  READ_BUDGETS["statement.caseLaw.decisionResolutionSnapshot"]
+    .statementDeadlineMs;
+
 const readStates = async (
   tx: CitationGraphTransaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
@@ -218,10 +232,23 @@ const readStates = async (
   /** Whether the transaction already runs as `stella_ingestion`. */
   ingestionRole: boolean;
 }> => {
-  // audit: skip — reads public case-law decisions
-  const rows = executedRows(
-    await tx.execute(decisionResolutionSnapshotSql(decisionIds)),
-  ).map((row) =>
+  // The read runs in the writer's transaction under the snapshot's own
+  // deadline, or the writer's when that is tighter, and hands the writer's
+  // back for the statements after it.
+  const read = await withSharedTransactionTimeoutRestoration(
+    tx,
+    async ({ statementTimeoutMs }) => {
+      await setSharedStatementTimeout(
+        tx,
+        statementTimeoutMs > 0
+          ? Math.min(statementTimeoutMs, SNAPSHOT_STATEMENT_DEADLINE_MS)
+          : SNAPSHOT_STATEMENT_DEADLINE_MS,
+      );
+      // audit: skip — reads public case-law decisions
+      return await tx.execute(decisionResolutionSnapshotSql(decisionIds));
+    },
+  );
+  const rows = executedRows(read).map((row) =>
     isRecord(row) &&
     typeof row["id"] === "string" &&
     typeof row["ingestion_role"] === "boolean"
@@ -256,18 +283,41 @@ const SPELLING_READ: ReadonlySet<DecisionIdentifierType> = new Set([
   DECISION_IDENTIFIER_TYPES.ECLI,
 ]);
 
-const sameIdentifiers = (
-  left: readonly DecisionIdentifierState[],
-  right: readonly DecisionIdentifierState[],
-): boolean =>
-  left.length === right.length &&
-  left.every(
-    (identifier, index) =>
-      identifier.type === right[index]?.type &&
-      identifier.normalizedValue === right[index]?.normalizedValue &&
-      (!SPELLING_READ.has(identifier.type) ||
-        identifier.value === right[index]?.value),
-  );
+type PresentState = Extract<DecisionResolutionState, { present: true }>;
+
+/**
+ * The identities resolution answers a decision under. Each identifier by its
+ * type and match key: the resolver compares keys by match key, whatever year
+ * form each side printed (`case-number-match-key.ts`). An ECLI also by its
+ * spelling. And the citation key, under which the decision answers as a case
+ * number with or without an identifier row stating it, so recording the
+ * docket it already answers under answers nobody differently.
+ */
+const answeredIdentities = (state: PresentState): ReadonlySet<string> =>
+  new Set([
+    ...state.identifiers.map(({ type, value, normalizedValue }) =>
+      JSON.stringify([
+        type,
+        caseNumberMatchKey(normalizedValue),
+        SPELLING_READ.has(type) ? value : null,
+      ]),
+    ),
+    ...(state.citationKey === null
+      ? []
+      : [
+          JSON.stringify([
+            DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            caseNumberMatchKey(state.citationKey),
+            null,
+          ]),
+        ]),
+  ]);
+
+const sameIdentities = (before: PresentState, after: PresentState): boolean => {
+  const left = answeredIdentities(before);
+  const right = answeredIdentities(after);
+  return left.size === right.size && [...left].every((key) => right.has(key));
+};
 
 /** Whether a citation resolving to the decision could be answered differently. */
 export const holderChanged = (
@@ -279,14 +329,23 @@ export const holderChanged = (
     after.present &&
     (!sameStrings(before.holder, after.holder) ||
       !sameStrings(before.retypeReads, after.retypeReads) ||
-      !sameIdentifiers(before.identifiers, after.identifiers)));
+      !sameIdentities(before, after)));
 
-/** Whether the decision's own citations could be answered differently. */
+/**
+ * Whether the decision's own citations could be answered differently. Only
+ * a jurisdiction whose decisions keep their citations in the graph has any
+ * for the resolver to answer (`citationModeOf`); a US decision's citations
+ * are its document's annotations, which no input here moves.
+ */
 export const citingChanged = (
   before: DecisionResolutionState,
   after: DecisionResolutionState,
 ): boolean =>
-  before.present && after.present && !sameStrings(before.citing, after.citing);
+  before.present &&
+  after.present &&
+  (citationModeOf(before.country) === CITATION_MODE.GRAPH ||
+    citationModeOf(after.country) === CITATION_MODE.GRAPH) &&
+  !sameStrings(before.citing, after.citing);
 
 /**
  * Queue a state's identifiers as arrivals. A decision the write removed
