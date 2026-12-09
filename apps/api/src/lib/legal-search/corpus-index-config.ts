@@ -183,7 +183,8 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
  * revision's delete: its delete pipeline picking the task up and rewriting
  * the mature splits the revision sits in. An allowance, not an engine
  * guarantee; the engine contract suite measures it
- * (`corpus-index-replacement-gap.contract.test.ts`).
+ * (`corpus-index-replacement-gap.contract.test.ts`) and holds the engine to
+ * an allowance of its own, tight enough to catch a slower pipeline.
  */
 export const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
 
@@ -199,24 +200,38 @@ export const CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS = 4;
 /**
  * The longest an entity goes unreadable when a desired upsert replaces its
  * copy in a generation whose hits do not carry their revision: erase, then
- * append. From the copy's delete request to the replacement being readable it
- * is the split maturation (a delete waits for a split younger than it), the
- * engine's delete allowance, the replacement's publish delay, and the loop
- * turns in between. A split the merge policy keeps merging restarts its
- * maturity, so such a split can hold a delete past this bound; the settlement
- * then waits for the engine rather than guess.
+ * append. From the retirement, when readers stop finding the copy, to the
+ * replacement being readable it is:
+ *
+ * - `readGraceMs`, the hold before the copy's delete may be requested, so a
+ *   request that resolved the copy just before can still read it (0 when the
+ *   window is counted from the delete request);
+ * - the split maturation, as a delete waits for a split younger than it;
+ * - the engine's delete allowance (`CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS`
+ *   unless `deleteApplyAllowanceMs` gives another);
+ * - the replacement's publish delay;
+ * - and the loop turns in between.
+ *
+ * A split the merge policy keeps merging restarts its maturity, so such a
+ * split can hold a delete past this bound; the settlement then waits for the
+ * engine rather than guess.
  */
 export const corpusIndexReplacementGapBoundMs = ({
+  readGraceMs,
   maturationMs,
+  deleteApplyAllowanceMs = CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS,
   publishDelayMs,
   loopTurnMs,
 }: {
+  readGraceMs: number;
   maturationMs: number;
+  deleteApplyAllowanceMs?: number;
   publishDelayMs: number;
   loopTurnMs: number;
 }): number =>
+  readGraceMs +
   maturationMs +
-  CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS +
+  deleteApplyAllowanceMs +
   publishDelayMs +
   CORPUS_INDEX_REPLACEMENT_GAP_LOOP_TURNS * loopTurnMs;
 

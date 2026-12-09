@@ -640,6 +640,11 @@ type ModelRun = {
   everReadable: Set<string>;
   /** Per entity a reader found before and finds no longer: since when, in loop time. */
   unreadableSince: Map<string, number>;
+  /**
+   * Per scheduled wait (a cleanup fence or a retry, keyed by row and the
+   * transition that set it): the virtual offset it was scheduled at.
+   */
+  scheduledAt: Map<string, number>;
 };
 
 /** The database clock moved ahead by the run's virtual offset. */
@@ -739,45 +744,84 @@ const erasureTurn = async (run: ModelRun) => {
  * The model's virtual clock reaching what waits on the database clock. The
  * append cycle, the cleanup claim and the settlement read the database clock,
  * which the model's turns and advances do not move, while the provers write
- * instants on the virtual one. So what is due by the virtual clock is made
- * due by the database clock: a cleanup's whole timeline moves back until its
- * fence is now, every instant by the same amount so their order holds, and a
- * retry falls due now. What is not yet due by the virtual clock stays as it
- * is: the state a retirement deferred waits for its settlement's wake.
+ * instants on the virtual one. So a wait is measured on the clock that set
+ * it: a cleanup fence or a retry waits for its own length past the
+ * transition that scheduled it (its row's `updated_at`, written by the same
+ * statement on the same clock), and it falls due once that much virtual time
+ * has passed since the model first saw it, which is the turn that scheduled
+ * it. Then a cleanup's whole timeline moves back until its fence is now,
+ * every instant by the same amount so their order holds, and a retry falls
+ * due now. What is not yet due stays as it is: the state a retirement
+ * deferred waits for its settlement's wake.
  */
-const elapseDatabaseClock = async (run: ModelRun) => {
-  const lead = sql`(${corpusIndexProjectionIntents.cleanupNotBefore} - now())`;
-  const back = (column: AnyPgColumn) => sql`${column} - ${lead}`;
-  await db
-    .update(corpusIndexProjectionIntents)
-    .set({
-      appendStartedAt: back(corpusIndexProjectionIntents.appendStartedAt),
-      appendCommittedAt: back(corpusIndexProjectionIntents.appendCommittedAt),
-      appliedAt: back(corpusIndexProjectionIntents.appliedAt),
-      appendPublishBarrierAt: back(
-        corpusIndexProjectionIntents.appendPublishBarrierAt,
-      ),
-      cleanupNotBefore: back(corpusIndexProjectionIntents.cleanupNotBefore),
+const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
+  const firstSeenAt = run.offsetMs - elapsedMs;
+  const isDue = (key: string, waitMs: number) => {
+    const scheduledAt = run.scheduledAt.get(key) ?? firstSeenAt;
+    run.scheduledAt.set(key, scheduledAt);
+    return run.offsetMs - scheduledAt >= waitMs;
+  };
+  const waitMs = (until: AnyPgColumn, from: AnyPgColumn) =>
+    sql<number>`(extract(epoch FROM (${until} - ${from})) * 1000)::float8`;
+  const intents = corpusIndexProjectionIntents;
+  const fences = await db
+    .select({
+      id: intents.id,
+      scheduledBy: sql<string>`${intents.updatedAt}::text`,
+      waitMs: waitMs(intents.cleanupNotBefore, intents.updatedAt),
     })
+    .from(intents)
     .where(
       and(
-        inArray(corpusIndexProjectionIntents.entityId, run.entityIds),
-        eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
-        sql`${corpusIndexProjectionIntents.cleanupNotBefore} > now()`,
-        // Due by the virtual clock: its lead is within the model's offset.
-        sql`${lead} <= ${run.offsetMs} * interval '1 millisecond'`,
+        inArray(intents.entityId, run.entityIds),
+        eq(intents.status, "cleanup_pending"),
+        sql`${intents.cleanupNotBefore} > now()`,
       ),
     );
-  await db
-    .update(corpusIndexProjectionStates)
-    .set({ retryNotBefore: sql`now()` })
+  const dueFences = fences
+    .filter(({ id, scheduledBy, waitMs: wait }) =>
+      isDue(`fence:${id}:${scheduledBy}`, Number(wait)),
+    )
+    .map(({ id }) => id);
+  if (dueFences.length > 0) {
+    const lead = sql`(${intents.cleanupNotBefore} - now())`;
+    const back = (column: AnyPgColumn) => sql`${column} - ${lead}`;
+    await db
+      .update(intents)
+      .set({
+        appendStartedAt: back(intents.appendStartedAt),
+        appendCommittedAt: back(intents.appendCommittedAt),
+        appliedAt: back(intents.appliedAt),
+        appendPublishBarrierAt: back(intents.appendPublishBarrierAt),
+        cleanupNotBefore: back(intents.cleanupNotBefore),
+      })
+      .where(inArray(intents.id, dueFences));
+  }
+  const states = corpusIndexProjectionStates;
+  const retries = await db
+    .select({
+      entityId: states.entityId,
+      scheduledBy: sql<string>`${states.updatedAt}::text`,
+      waitMs: waitMs(states.retryNotBefore, states.updatedAt),
+    })
+    .from(states)
     .where(
       and(
-        inArray(corpusIndexProjectionStates.entityId, run.entityIds),
-        sql`${corpusIndexProjectionStates.retryNotBefore} > now()`,
-        sql`${corpusIndexProjectionStates.retryNotBefore} <= ${dbClock.fromNow(run.offsetMs)}`,
+        inArray(states.entityId, run.entityIds),
+        sql`${states.retryNotBefore} > now()`,
       ),
     );
+  const dueRetries = retries
+    .filter(({ entityId, scheduledBy, waitMs: wait }) =>
+      isDue(`retry:${entityId}:${scheduledBy}`, Number(wait)),
+    )
+    .map(({ entityId }) => entityId);
+  if (dueRetries.length > 0) {
+    await db
+      .update(states)
+      .set({ retryNotBefore: sql`now()` })
+      .where(inArray(states.entityId, dueRetries));
+  }
 };
 
 /** Claim the cleanup that is due, send its exact delete, and record it. */
@@ -1074,7 +1118,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       await applyCommand(run, { type: "publish" });
       run.offsetMs += LOOP_TURN_MS;
       run.loopMs += LOOP_TURN_MS;
-      await elapseDatabaseClock(run);
+      await elapseDatabaseClock(run, LOOP_TURN_MS);
       await applyCommand(run, { type: "prove", crash: { type: "none" } });
       return;
     default:
@@ -1299,10 +1343,11 @@ const quiescent = async (run: ModelRun) => {
  * replacement is appended once the copy's delete lands.
  */
 const drainAndAssertConverged = async (run: ModelRun) => {
-  await applyCommand(run, { type: "publish" });
-  run.offsetMs += 30 * 60_000;
-  await applyCommand(run, { type: "sweep" });
-  await applyCommand(run, { type: "prove", crash: { type: "none" } });
+  // Steps, so every invariant holds between them too.
+  await step(run, { type: "publish" });
+  await step(run, { type: "advance", ms: 30 * 60_000 });
+  await step(run, { type: "sweep" });
+  await step(run, { type: "prove", crash: { type: "none" } });
   const decided = await readIntents(run.entityIds);
   for (const intent of decided) {
     expect([
@@ -1321,7 +1366,9 @@ const drainAndAssertConverged = async (run: ModelRun) => {
     // db-await-in-loop: the loop's turns run in order
     await step(run, { type: "turn" });
   }
-  await applyCommand(run, { type: "read" });
+  // The read is a step too: one copy and a bounded gap, asserted once more
+  // over the state the drain ends in.
+  await step(run, { type: "read" });
   const intents = await readIntents(run.entityIds);
   const states = await readStates(run.entityIds);
   for (const state of states) {
@@ -1397,6 +1444,7 @@ const runModel = async (commands: readonly Command[]) => {
     loopMs: 0,
     everReadable: new Set(),
     unreadableSince: new Map(),
+    scheduledAt: new Map(),
   };
   for (const next of commands) {
     // db-await-in-loop: the model's commands run in order

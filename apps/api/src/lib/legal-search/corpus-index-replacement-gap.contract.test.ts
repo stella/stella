@@ -36,7 +36,8 @@ import {
  * whose split is still immature, the worst case; half wait until it matured,
  * as a copy held for days has. The suite prints p50 and p95 for each and holds
  * every sample to the shared bound (`corpusIndexReplacementGapBoundMs`) at the
- * index's own maturation, publish delay and turn.
+ * index's own maturation, publish delay and turn, and at a tight delete
+ * allowance, so the bound fails well before any wait times out.
  *
  * Opt-in like the other engine suites: STELLA_RUN_CORPUS_ENGINE_TESTS=true
  * with the pinned engine serving its REST API at the test endpoints. The
@@ -60,8 +61,20 @@ const SAMPLES_PER_CASE = 6;
 const WAIT_TIMEOUT_MS = 480_000;
 const TEST_TIMEOUT_MS = 900_000;
 
+/**
+ * What this suite allows the engine to apply a delete in once the split has
+ * matured: its delete pipeline polls for work about once a minute, so two
+ * polls and the split's rewrite, with room. The production allowance
+ * (`CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS`) is far wider; this one is tight
+ * enough that a pipeline minutes slower fails here.
+ */
+const ENGINE_DELETE_APPLY_ALLOWANCE_MS = 150_000;
+
 const GAP_BOUND_MS = corpusIndexReplacementGapBoundMs({
+  // Counted from the delete request, so after any read grace.
+  readGraceMs: 0,
   maturationMs: MATURATION_MS,
+  deleteApplyAllowanceMs: ENGINE_DELETE_APPLY_ALLOWANCE_MS,
   publishDelayMs: PUBLISH_DELAY_MS,
   loopTurnMs: LOOP_TURN_MS,
 });
@@ -282,7 +295,7 @@ describe.skipIf(!runEngineTests)(
             report("immature split", gaps.immature),
             report("mature split", gaps.mature),
             report("all", [...gaps.immature, ...gaps.mature]),
-            `bound ${String(GAP_BOUND_MS)} ms at a ${MATURATION_PERIOD} maturation, ${String(PUBLISH_DELAY_MS)} ms publish delay and ${String(LOOP_TURN_MS)} ms turn`,
+            `bound ${String(GAP_BOUND_MS)} ms at a ${MATURATION_PERIOD} maturation, ${String(ENGINE_DELETE_APPLY_ALLOWANCE_MS)} ms delete allowance, ${String(PUBLISH_DELAY_MS)} ms publish delay and ${String(LOOP_TURN_MS)} ms turn`,
           ].join("\n"),
         );
         for (const gap of [...gaps.immature, ...gaps.mature]) {

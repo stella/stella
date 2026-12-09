@@ -33,6 +33,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
+  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
   corpusProjectionStateNamesStalledCopy,
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
@@ -45,6 +46,7 @@ import {
   lockLegislationProjectionRepairSources,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import type { CaseLawRankingSignals } from "@/api/lib/legal-search/case-law-ranking-signals";
@@ -80,6 +82,7 @@ import { CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE } from "@/api/lib/legal-search
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import {
   corpusProjectionAcceptedAppendCleanupFence,
+  corpusProjectionReplacedCopyCleanupNotBefore,
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
@@ -108,6 +111,7 @@ import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { isRecord } from "@/api/lib/type-guards";
 
 export type CorpusIndexProjectionSubject =
   | {
@@ -1363,7 +1367,21 @@ const SERVED_COPY_RETIREMENT_REASONS = {
 const retireServedCopiesTx = async (
   tx: Transaction,
   retired: readonly DesiredStateKey[],
-  reason: (typeof SERVED_COPY_RETIREMENT_REASONS)[keyof typeof SERVED_COPY_RETIREMENT_REASONS],
+  {
+    reason,
+    readGrace = false,
+    testNow,
+  }: {
+    reason: (typeof SERVED_COPY_RETIREMENT_REASONS)[keyof typeof SERVED_COPY_RETIREMENT_REASONS];
+    /**
+     * Hold the delete for a replaced copy's read grace too
+     * (`corpusProjectionReplacedCopyCleanupNotBefore`): for a copy a reader
+     * may still have resolved by name when the retirement commits.
+     */
+    readGrace?: boolean;
+    /** The transition instant; the database clock by default. */
+    testNow?: Date | undefined;
+  },
 ): Promise<void> => {
   const keys = desiredStateKeys(retired);
   if (keys === undefined) {
@@ -1394,7 +1412,7 @@ const retireServedCopiesTx = async (
     tx,
     revisions.map(({ revision }) => revision),
   );
-  const transitionAt = sql<Date>`clock_timestamp()`;
+  const transitionAt = testNow ?? sql<Date>`clock_timestamp()`;
   const generations = Map.groupBy(
     revisions,
     ({ family, generation }) => `${family}/${generation}`,
@@ -1402,6 +1420,10 @@ const retireServedCopiesTx = async (
   for (const group of generations.values()) {
     const first = group.at(0) ?? panic("Empty retired copy group");
     const manifest = requireCorpusIndexManifest(first.family, first.generation);
+    const fence = corpusProjectionAcceptedAppendCleanupFence(
+      manifest,
+      transitionAt,
+    );
     // db-await-in-loop: one statement per generation, each with that generation's publish fence
     await transitionBatch({
       tx,
@@ -1413,7 +1435,13 @@ const retireServedCopiesTx = async (
         set: {
           leaseToken: null,
           leaseExpiresAt: null,
-          ...corpusProjectionAcceptedAppendCleanupFence(manifest, transitionAt),
+          appendPublishBarrierAt: fence.appendPublishBarrierAt,
+          cleanupNotBefore: readGrace
+            ? corpusProjectionReplacedCopyCleanupNotBefore(
+                fence.cleanupNotBefore,
+                transitionAt,
+              )
+            : fence.cleanupNotBefore,
           lastError: reason,
           updatedAt: transitionAt,
         },
@@ -1470,17 +1498,17 @@ export const retireLegacyErasedServedCopiesTx = async (
   tx: Transaction,
   retired: readonly DesiredStateKey[],
 ): Promise<void> => {
-  await retireServedCopiesTx(
-    tx,
-    retired,
-    SERVED_COPY_RETIREMENT_REASONS.legacyUnproven,
-  );
+  await retireServedCopiesTx(tx, retired, {
+    reason: SERVED_COPY_RETIREMENT_REASONS.legacyUnproven,
+  });
 };
 
 type RetireReplacedQueryOnlyCopiesOptions = {
   manifest: CorpusIndexManifest;
   limit: number;
   scopedEntityIds: readonly string[] | null;
+  /** The erasure turn's transition instant; the database clock by default. */
+  testNow?: Date;
 };
 
 /**
@@ -1490,23 +1518,35 @@ type RetireReplacedQueryOnlyCopiesOptions = {
  * and a copy left named holds its replacement for good. Once the desired
  * upsert has moved to a newer epoch than the named `applied` copy, this
  * retires that copy through the one retirement: it goes to cleanup behind
- * its accepted-append fence, the state stops naming it, and the state is
- * queued for the instant the copy can have settled. The settlement wakes it
- * as soon as the delete lands, and the replacement is appended then. The
- * entity is found by no reader in between, for at most
- * `corpusProjectionReplacementGapBoundMs`; readers of a replaced copy already
- * refuse it while desired and applied differ.
+ * its accepted-append fence and the read grace of a replaced copy, the state
+ * stops naming it, and the state is queued for the instant the copy can have
+ * settled. The settlement wakes it as soon as the delete lands, and the
+ * replacement is appended then. The entity is found by no reader in
+ * between, for at most `corpusProjectionReplacementGapBoundMs`. Until the
+ * retirement, a reader that follows the named copy
+ * (`servedCaseLawCorpusProjection`) still serves it while the newer upsert
+ * waits; one that requires applied to equal desired
+ * (`currentLegislationCorpusProjection`) already refuses it. The read grace
+ * keeps the delete from landing under a request that resolved the copy just
+ * before it was retired.
  *
  * A blocked state keeps its copy, a quarantined one among them: nothing would
  * deliver its replacement until it is unparked. A generation whose hits carry
  * their revision appends the replacement beside the named copy, so this
  * retires nothing there. At most `limit` states per call, under the grant of
- * the erasure turn that runs it (`advanceCorpusProjectionErasuresTx`); a
- * backlog drains a turn's worth at a time, oldest queue position first.
+ * the erasure turn that runs it (`advanceCorpusProjectionErasuresTx`): each
+ * desired index of the backlog takes an even share of it, walking its own
+ * queue oldest first, so a turn costs its share per index and never the
+ * whole backlog, and no index waits behind another's.
  */
 export const retireReplacedQueryOnlyCopiesTx = async (
   tx: Transaction,
-  { manifest, limit, scopedEntityIds }: RetireReplacedQueryOnlyCopiesOptions,
+  {
+    manifest,
+    limit,
+    scopedEntityIds,
+    testNow,
+  }: RetireReplacedQueryOnlyCopiesOptions,
 ): Promise<string[]> => {
   const retrieval = corpusIndexRevisionRetrieval(manifest);
   switch (retrieval.type) {
@@ -1518,18 +1558,52 @@ export const retireReplacedQueryOnlyCopiesTx = async (
       retrieval satisfies never;
       return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
   }
-  const claimed = await corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
-    family: manifest.family,
-    generation: manifest.generation,
-    limit,
-    scopedEntityIds,
+  if (limit <= 0) {
+    return [];
+  }
+  const indexIds = await readQueryOnlyReplacementIndexIdsTx(tx, manifest);
+  const share = Math.ceil(limit / Math.max(indexIds.length, 1));
+  const claimed: DesiredStateKey[] = [];
+  for (const desiredIndexId of indexIds) {
+    const take = Math.min(share, limit - claimed.length);
+    if (take <= 0) {
+      break;
+    }
+    // db-await-in-loop: one ordered, limited walk per desired index; a
+    // generation has a few
+    claimed.push(
+      ...(await corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+        family: manifest.family,
+        generation: manifest.generation,
+        desiredIndexId,
+        limit: take,
+        scopedEntityIds,
+      })),
+    );
+  }
+  await retireServedCopiesTx(tx, claimed, {
+    reason: SERVED_COPY_RETIREMENT_REASONS.queryOnlyReplacement,
+    readGrace: true,
+    testNow,
   });
-  await retireServedCopiesTx(
-    tx,
-    claimed,
-    SERVED_COPY_RETIREMENT_REASONS.queryOnlyReplacement,
-  );
   return claimed.map(({ entityId }) => entityId);
+};
+
+const readQueryOnlyReplacementIndexIdsTx = async (
+  tx: Transaction,
+  manifest: CorpusIndexManifest,
+): Promise<string[]> => {
+  const result: unknown = await tx.execute(
+    corpusProjectionQueryOnlyReplacementIndexIdsQuery({
+      family: manifest.family,
+      generation: manifest.generation,
+    }),
+  );
+  return executedRows(result).map((row) =>
+    isRecord(row) && typeof row["index_id"] === "string"
+      ? row["index_id"]
+      : panic("Replacement backlog index probe returned a malformed row"),
+  );
 };
 
 /**
@@ -1727,11 +1801,9 @@ const writeDesiredStates = async (
         },
       ),
     });
-  await retireServedCopiesTx(
-    tx,
-    undone,
-    SERVED_COPY_RETIREMENT_REASONS.undoneErasure,
-  );
+  await retireServedCopiesTx(tx, undone, {
+    reason: SERVED_COPY_RETIREMENT_REASONS.undoneErasure,
+  });
   return { held };
 };
 

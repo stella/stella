@@ -146,6 +146,7 @@ export const advanceCorpusProjectionErasuresTx = async <
     manifest,
     limit,
     scopedEntityIds,
+    ...(testNow === undefined ? {} : { testNow }),
   });
   const states = await corpusProjectionErasureClaimQuery(tx, {
     family,

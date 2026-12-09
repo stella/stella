@@ -71,7 +71,10 @@ import {
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
-import { corpusProjectionQueryOnlyReplacementClaimQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  corpusProjectionQueryOnlyReplacementClaimQuery,
+  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
+} from "@/api/lib/db/aggregate-lock";
 import {
   corpusIndexFlipBehindCursorQuery,
   corpusIndexFlipCoveragePageQuery,
@@ -836,8 +839,8 @@ export const QUERY_PLAN_REGISTRY = [
   },
   {
     // The erasure turn's walk of the named copies query_only replacements
-    // wait behind: the partial replacement index, whose entries are exactly
-    // that backlog, never the generation.
+    // wait behind, one desired index at a time: the partial replacement
+    // index in its own order, stopping at the limit, never the generation.
     id: "corpus-index.projection-query-only-replacement-claim",
     class: "page",
     role: "root",
@@ -845,12 +848,28 @@ export const QUERY_PLAN_REGISTRY = [
       corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
         family: "case_law",
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+        desiredIndexId: `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
         limit: 64,
         scopedEntityIds: null,
       }),
     seed: "case-law",
     contract:
       planContracts["corpus-index.projection-query-only-replacement-claim"],
+  },
+  {
+    // The desired indexes that walk runs over: a loose scan of the same
+    // index, one entry per distinct index id.
+    id: "corpus-index.projection-query-only-replacement-index-ids",
+    class: "page",
+    role: "root",
+    build: () =>
+      corpusProjectionQueryOnlyReplacementIndexIdsQuery({
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+      }),
+    seed: "case-law",
+    contract:
+      planContracts["corpus-index.projection-query-only-replacement-index-ids"],
   },
   {
     // Scheduler gauge: a bounded walk of one served generation's queue

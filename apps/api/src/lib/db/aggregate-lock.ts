@@ -5387,29 +5387,86 @@ export const lockCorpusProjectionServingStatesForCleanup = async (
     .limit(entityIds.length)
     .for("update", { skipLocked: true });
 
+/**
+ * `corpus_index_projection_states_replacement_route_idx`'s predicate, word
+ * for word and with literals rather than bound values, so even a generic
+ * plan can prove the index covers a query and never walks the generation.
+ * Its entries are exactly the states whose named copy a replacement waits
+ * behind, blocked ones among them.
+ */
+const queryOnlyReplacementBacklog = sql`${corpusIndexProjectionStates.desiredAction} = 'upsert'
+  AND ${corpusIndexProjectionStates.appliedAction} = 'upsert'
+  AND ${corpusIndexProjectionStates.appliedRevision} IS NOT NULL
+  AND ${corpusIndexProjectionStates.appliedIndexId} IS NOT NULL
+  AND ${corpusIndexProjectionStates.desiredEpoch} > ${corpusIndexProjectionStates.appliedEpoch}`;
+
+/**
+ * The desired indexes of one generation's replacement backlog, in id order:
+ * a loose scan of `corpus_index_projection_states_replacement_route_idx`,
+ * which reads one entry per distinct index id, never the backlog
+ * (`corpus-index.projection-query-only-replacement-index-ids` in the
+ * query-plan contracts). The claim then walks each index's queue in order.
+ */
+export const corpusProjectionQueryOnlyReplacementIndexIdsQuery = ({
+  family,
+  generation,
+}: {
+  family: CorpusFamily;
+  generation: string;
+}) => {
+  const states = corpusIndexProjectionStates;
+  const scope = sql`${states.family} = ${family}
+    AND ${states.generation} = ${generation}
+    AND ${queryOnlyReplacementBacklog}`;
+  return sql<{ index_id: string }>`
+    WITH RECURSIVE backlog_index(index_id) AS (
+      (
+        SELECT ${states.desiredIndexId} FROM ${states}
+        WHERE ${scope}
+        ORDER BY ${states.desiredIndexId}
+        LIMIT 1
+      )
+      UNION ALL
+      SELECT (
+        SELECT ${states.desiredIndexId} FROM ${states}
+        WHERE ${scope}
+          AND ${states.desiredIndexId} > backlog_index.index_id
+        ORDER BY ${states.desiredIndexId}
+        LIMIT 1
+      )
+      FROM backlog_index
+      WHERE backlog_index.index_id IS NOT NULL
+    )
+    SELECT index_id FROM backlog_index WHERE index_id IS NOT NULL`;
+};
+
 type CorpusProjectionQueryOnlyReplacementOptions = {
   family: CorpusFamily;
   generation: string;
+  desiredIndexId: string;
   limit: number;
   scopedEntityIds: readonly string[] | null;
 };
 
 /**
- * The states whose `applied` named copy a replacement waits behind, oldest
- * queue position first, skipping any another transaction holds: each desires
- * an upsert at a newer epoch than the copy it names, and its work is not
- * blocked. The predicate restates
- * `corpus_index_projection_states_replacement_route_idx`'s, so the walk reads
- * that index, whose entries are exactly the backlog, and sorts only those
+ * The states of one desired index whose `applied` named copy a replacement
+ * waits behind, oldest queue position first, skipping any another
+ * transaction holds: each desires an upsert at a newer epoch than the copy
+ * it names, and its work is not blocked. With the index id fixed, the walk
+ * reads `corpus_index_projection_states_replacement_route_idx` in its own
+ * order and stops at `limit`: no sort, never the whole backlog
  * (`corpus-index.projection-query-only-replacement-claim` in the query-plan
- * contracts). For the erasure turn's retirement of such copies
- * (`retireReplacedQueryOnlyCopiesTx`), which locks the copies after these.
+ * contracts). A blocked state stays in that index and is read and passed
+ * over while it sits ahead of the states taken. For the erasure turn's
+ * retirement of such copies (`retireReplacedQueryOnlyCopiesTx`), which locks
+ * the copies after these.
  */
 export const corpusProjectionQueryOnlyReplacementClaimQuery = (
   tx: Transaction,
   {
     family,
     generation,
+    desiredIndexId,
     limit,
     scopedEntityIds,
   }: CorpusProjectionQueryOnlyReplacementOptions,
@@ -5425,21 +5482,16 @@ export const corpusProjectionQueryOnlyReplacementClaimQuery = (
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
+        eq(corpusIndexProjectionStates.desiredIndexId, desiredIndexId),
         scopedEntityIds === null
           ? undefined
           : inArray(corpusIndexProjectionStates.entityId, [...scopedEntityIds]),
-        // The partial index's predicate, word for word and with literals
-        // rather than bound values, so even a generic plan can prove the
-        // index covers the query and never walks the generation.
-        sql`${corpusIndexProjectionStates.desiredAction} = 'upsert'
-          AND ${corpusIndexProjectionStates.appliedAction} = 'upsert'
-          AND ${corpusIndexProjectionStates.appliedRevision} IS NOT NULL
-          AND ${corpusIndexProjectionStates.appliedIndexId} IS NOT NULL
-          AND ${corpusIndexProjectionStates.desiredEpoch} > ${corpusIndexProjectionStates.appliedEpoch}`,
+        queryOnlyReplacementBacklog,
         sql`NOT ${corpusIndexProjectionIsBlocked(corpusIndexProjectionStates.workStatus)}`,
-        // Keyed by the entity as well as the id, so each probe reads that one
-        // entity's outstanding revisions, never every revision of the
-        // generation.
+        // One probe per state the walk reaches, keyed by the entity as well as
+        // the id. `OFFSET 0` keeps it a per-row probe: as a semi-join the
+        // planner may hash every applied revision of the generation and sort
+        // the backlog, where the walk should stop at the limit.
         sql`EXISTS (
           SELECT 1
           FROM ${corpusIndexProjectionIntents} named
@@ -5448,6 +5500,7 @@ export const corpusProjectionQueryOnlyReplacementClaimQuery = (
             AND named.entity_id = ${corpusIndexProjectionStates.entityId}
             AND named.id = ${corpusIndexProjectionStates.appliedRevision}
             AND named.status = 'applied'
+          OFFSET 0
         )`,
       ),
     )
