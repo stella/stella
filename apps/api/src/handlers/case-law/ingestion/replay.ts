@@ -597,13 +597,6 @@ export const replayReceiptRejected = (
   row: Pick<ReplayReadmissionRow, "status" | "outcome">,
 ) => row.status === "blocked" && row.outcome === REPLAY_ROW_OUTCOME.REJECTED;
 
-/** {@link replayReceiptRejected}, asked of the receipt row in SQL. */
-export const replayReceiptRejectedSql = () =>
-  and(
-    eq(caseLawReplayBatches.status, "blocked"),
-    eq(caseLawReplayBatches.outcome, REPLAY_ROW_OUTCOME.REJECTED),
-  );
-
 export const canReadmitReplayBatch = (
   row: ReplayReadmissionRow,
   targetSharedTextRuleEpoch: number,
@@ -620,7 +613,7 @@ export const canReadmitReplayBatch = (
   );
 
 /** The selector and locked owner consume the same readmission dispositions. */
-export const replayBatchReadmissionPredicate = (
+const replayBatchReadmissionPredicate = (
   target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
 ) => {
   const targetEpoch = sharedTextRuleEpoch(target);
@@ -784,9 +777,9 @@ const backgroundReplayExclusions = (
 /**
  * No terminal receipt ends the row's current raw input for this parser: the
  * one rule that keeps a row out of the background replay, asked by the
- * selection and by every probe for work it could still reserve.
+ * selection the reservation and its allowance probe both sweep with.
  */
-export const noBlockingReplayReceipt = (
+const noBlockingReplayReceipt = (
   selection: Pick<
     BackgroundReplaySelection,
     "currentParserVersion" | "targetSharedTextRuleVersions"
