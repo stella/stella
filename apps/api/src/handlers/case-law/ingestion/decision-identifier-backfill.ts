@@ -45,24 +45,20 @@ import {
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
 import { activeAttachmentIdentifierClaimSql } from "@/api/lib/case-law/attachment-identifier-claims";
-import {
-  caseNumberKeysMatchSql,
-  sameStoredCaseNumberKeySql,
-} from "@/api/lib/case-law/case-number-match-key";
+import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
-import {
-  CITATION_RESOLUTION_STATUS,
-  effectiveCitationIdentifierTypeSql,
-  effectiveCitationIdentifierValueSql,
-  settledCitationSql,
-} from "@/api/lib/case-law/citation-resolution-status";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
-import { retypeLinkedTypesSql } from "@/api/lib/case-law/identifier-retypes";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -133,6 +129,8 @@ type DecisionIdentifierBackfillGaps = {
   decisionIdentifierMismatches: number;
   citationIdentifierMismatches: number;
   pendingTypedCitations: number;
+  /** Identifiers the pass added or removed whose citations wait for the arrivals drain. */
+  queuedCitationArrivals: number;
 };
 
 type VerifiedCheckpoint = {
@@ -829,14 +827,14 @@ type DecisionIdentifierProjection = {
 };
 
 /**
- * The `attached`, `restorable` and `restored` steps of the page write, over
- * its `page` and `expected` steps. An active attachment's declared
- * identifiers are stored on its host with the attachment's claim, as the
- * attachment write stores them: the first-observed spelling, its observation
- * as the declaration, and nothing past the stored limit (a host that could
- * reach it keeps what it holds). `restored` returns what it stored.
+ * The `attached` and `restorable` steps of the page write, over its `page`
+ * and `expected` steps: what its `restored` step stores. An active
+ * attachment's declared identifiers are stored on its host with the
+ * attachment's claim, as the attachment write stores them: the
+ * first-observed spelling, its observation as the declaration, and nothing
+ * past the stored limit (a host that could reach it keeps what it holds).
  */
-const attachmentIdentifierRestoreCtes = sql`attached AS (
+const attachmentIdentifierRestorableCtes = sql`attached AS (
     SELECT DISTINCT ON (attachment.host_decision_id, declared.type, declared."normalizedValue")
       attachment.host_decision_id AS decision_id, declared.type,
       declared.value, declared."normalizedValue" AS normalized_value,
@@ -877,19 +875,17 @@ const attachmentIdentifierRestoreCtes = sql`attached AS (
          WHERE sibling.decision_id = attached.decision_id
       ) AS would_hold
     ) <= ${DECISION_IDENTIFIER_STORED_MAX_COUNT}
-  ), restored AS (
-    INSERT INTO case_law_decision_identifiers (
-      decision_id, type, value, normalized_value, declared_at,
-      independent_claims
-    ) SELECT decision_id, type, value, normalized_value, declared_at,
-      ARRAY[]::varchar[]
-    FROM restorable
-    ON CONFLICT ON CONSTRAINT case_law_decision_identifiers_pk DO NOTHING
-    RETURNING decision_id, type, normalized_value
   )`;
 
+/**
+ * Inside the page's resolution write, which reopens what the rewritten
+ * identities and keys answer differently, keeping links until the walk
+ * answers again.
+ */
 const writeDecisionIdentifierPage = async (
-  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  tx: DecisionResolutionWriteTransaction<
+    ExclusiveCitationGraphTransaction<Transaction>
+  >,
   projections: readonly DecisionIdentifierProjection[],
   version: BackfillVersion,
 ): Promise<SafeId<"caseLawDecision">[]> => {
@@ -959,7 +955,7 @@ const writeDecisionIdentifierPage = async (
       decision_id uuid, next_citation_key varchar, next_docket_family_key varchar
     )
   ), changed_primary AS (
-    SELECT page.decision_id, holder.citation_key AS old_key, page.next_citation_key AS new_key
+    SELECT page.decision_id
     FROM page JOIN case_law_decisions holder ON holder.id = page.decision_id
     WHERE ${changedPrimaryKeys}
   ), deleted AS (
@@ -985,62 +981,22 @@ const writeDecisionIdentifierPage = async (
     ON CONFLICT ON CONSTRAINT case_law_decision_identifiers_pk DO UPDATE
     SET value = EXCLUDED.value
     WHERE case_law_decision_identifiers.value IS DISTINCT FROM EXCLUDED.value
-    RETURNING decision_id, type, normalized_value, (xmax = 0) AS added
-  ), ${attachmentIdentifierRestoreCtes}, changed_identifiers AS (
+    RETURNING decision_id, type, normalized_value
+  ), ${attachmentIdentifierRestorableCtes}, restored AS (
+    INSERT INTO case_law_decision_identifiers (
+      decision_id, type, value, normalized_value, declared_at,
+      independent_claims
+    ) SELECT decision_id, type, value, normalized_value, declared_at,
+      ARRAY[]::varchar[]
+    FROM restorable
+    ON CONFLICT ON CONSTRAINT case_law_decision_identifiers_pk DO NOTHING
+    RETURNING decision_id, type, normalized_value
+  ), changed_identifiers AS (
     SELECT decision_id, type, normalized_value FROM deleted
     UNION
     SELECT decision_id, type, normalized_value FROM inserted
     UNION
     SELECT decision_id, type, normalized_value FROM restored
-  ), moved_identities AS (
-    -- Who answers a citation changes only with an identity. A new spelling
-    -- of a stored identity changes nobody's answer, and neither does
-    -- recording the docket the decision already answers under through its
-    -- citation key, in either year form. Reopening for those would discard
-    -- links that still hold.
-    SELECT moved.type, moved.normalized_value
-    FROM (
-      SELECT decision_id, type, normalized_value FROM deleted
-      UNION
-      SELECT decision_id, type, normalized_value FROM inserted WHERE added
-      UNION
-      SELECT decision_id, type, normalized_value FROM restored
-    ) moved
-    JOIN case_law_decisions holder ON holder.id = moved.decision_id
-    WHERE NOT (
-      moved.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
-      AND holder.citation_key IS NOT NULL
-      AND ${caseNumberKeysMatchSql(
-        sql.raw("holder.citation_key"),
-        sql.raw("moved.normalized_value"),
-      )}
-    )
-    UNION
-    SELECT ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}::varchar, keys.key
-    FROM changed_primary, LATERAL unnest(ARRAY[old_key, new_key]) AS keys(key)
-    WHERE keys.key IS NOT NULL
-  ), reopened AS (
-    UPDATE case_law_citations citation
-    -- The link stays until the resolver answers again: this pass reaches many
-    -- citations at once, and most of them resolve to the same decision.
-    SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-        resolution_rule_id = NULL,
-        resolution_attempted_at = NULL
-    WHERE ${settledCitationSql(sql.raw("citation.resolution_status"))}
-      AND EXISTS (
-        SELECT 1 FROM moved_identities changed
-        WHERE ${effectiveCitationIdentifierTypeSql(
-          sql.raw("citation.identifier_type"),
-        )} = ANY (${retypeLinkedTypesSql(sql.raw("changed.type"))})
-          AND ${caseNumberKeysMatchSql(
-            sql.raw("changed.normalized_value"),
-            effectiveCitationIdentifierValueSql(
-              sql.raw("citation.normalized_identifier_value"),
-              sql.raw("citation.citation_key"),
-            ),
-          )}
-      )
-    RETURNING citation.id
   ), changed_decisions AS (
     SELECT decision_id FROM changed_identifiers
     UNION
@@ -1127,12 +1083,26 @@ const projectDecisionPage = async (
   if (projections.length > 0) {
     // Attachment claims are readable as the ingestion role only (the held
     // attachments force row security), so the page runs as that role.
-    const rewrittenIds = new Set(
-      await asIngestionRole(
-        tx,
-        async () => await writeDecisionIdentifierPage(tx, projections, version),
-      ),
+    const pageIds = projections.map(({ row }) =>
+      brandPersistedCaseLawDecisionId(row.id),
     );
+    const { value: rewritten } = await writeDecisionResolution(
+      tx,
+      pageIds,
+      async (pageTx) => {
+        const ids = await asIngestionRole(
+          pageTx,
+          async () =>
+            await writeDecisionIdentifierPage(pageTx, projections, version),
+        );
+        return {
+          value: ids,
+          written: writtenDecisions(pageIds.map((id) => ({ id }))),
+        };
+      },
+      { holderReopen: "keep-links" },
+    );
+    const rewrittenIds = new Set(rewritten);
     const graceBoundary =
       now.getTime() - DECISION_IDENTIFIER_RECONCILIATION_GRACE_MS;
     const repairedRows = rows.filter(
@@ -1941,6 +1911,37 @@ const normalizeBatchSize = (batchSize: number | undefined): number => {
   return normalized;
 };
 
+/**
+ * Arrivals the pass queued and the drain has not taken yet: the citations
+ * they reopen have not been answered again. The US pass counts only US
+ * arrivals, so no other jurisdiction's queue holds its cutover.
+ */
+const countQueuedCitationArrivals = async (
+  rootDb: CaseLawRootHandle,
+  version: BackfillVersion,
+): Promise<number> =>
+  await withAggregateTransaction(rootDb, async (tx) => {
+    // The queue forces row security and admits only the ingestion role: read
+    // as the owner it would count nothing and pass the verdict.
+    const row = executedRows(
+      await asIngestionRole(
+        tx,
+        async () =>
+          await tx.execute(sql`
+      SELECT count(*) AS count FROM case_law_citation_arrivals arrival
+      ${
+        version === DECISION_IDENTIFIER_BACKFILL_VERSION
+          ? sql`WHERE arrival.jurisdiction = ${US_REPORTER_JURISDICTION}`
+          : sql``
+      }
+    `),
+      ),
+    ).at(0);
+    return isRecord(row)
+      ? numberOf(row["count"])
+      : panic("Citation arrival verification returned no count");
+  });
+
 const countPendingTypedCitations = async (
   rootDb: CaseLawRootHandle,
   version: BackfillVersion,
@@ -2095,6 +2096,7 @@ export const verifyDecisionIdentifierBackfill = async (
   const gaps = {
     ...exact,
     pendingTypedCitations: await countPendingTypedCitations(rootDb, version),
+    queuedCitationArrivals: await countQueuedCitationArrivals(rootDb, version),
   };
   if (checkpoint === null) {
     return { status: "backfill-required", checkpoint: null, gaps, ...census };
@@ -2110,7 +2112,7 @@ export const verifyDecisionIdentifierBackfill = async (
   ) {
     return { status: "backfill-required", checkpoint, gaps, ...census };
   }
-  return gaps.pendingTypedCitations === 0
+  return gaps.pendingTypedCitations === 0 && gaps.queuedCitationArrivals === 0
     ? { status: "ready-for-cutover", checkpoint, gaps, ...census }
     : { status: "awaiting-resolution-drain", checkpoint, gaps, ...census };
 };

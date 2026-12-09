@@ -16,6 +16,7 @@ import {
 } from "@stll/legal-atlas/provision-extraction-admission";
 
 import {
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawProvisionExtractionScopes,
   caseLawSitemapChanges,
@@ -929,12 +930,46 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       caseNumber: "1 Test 1/2026",
       fulltext: "Stored decision text.",
     });
+    // A decision as a row write finds it: a docket key and the identifiers
+    // an ingested decision holds, for the resolution write's snapshot.
+    const resolutionSnapshotDecisionId = toSafeId<"caseLawDecision">(
+      "01990000-00a4-7000-8000-000000000002",
+    );
+    await database.insert(caseLawDecisions).values({
+      id: resolutionSnapshotDecisionId,
+      sourceId: quoteSourceId,
+      country: "CZE",
+      court: "Nejvyšší soud",
+      language: "cs",
+      caseNumber: "21 Cdo 5/2019",
+      citationKey: "21cdo/5/2019",
+      decisionDate: "2019-01-01",
+      fulltext: "Stored decision text.",
+    });
+    await database.insert(caseLawDecisionIdentifiers).values(
+      [
+        {
+          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          value: "21 Cdo 5/2019",
+          normalizedValue: "21cdo/5/2019",
+        },
+        {
+          type: DECISION_IDENTIFIER_TYPES.ECLI,
+          value: "ECLI:CZ:NS:2019:21.CDO.5.2019.1",
+          normalizedValue: "ecli:cz:ns:2019:21.cdo.5.2019.1",
+        },
+      ].map((identifier) => ({
+        ...identifier,
+        decisionId: resolutionSnapshotDecisionId,
+      })),
+    );
     lap("search and quote candidates");
     return {
       candidateIds,
       caseLawSearchCandidateIds,
       completionSourceId: COMPLETION_SOURCE_ID,
       quoteDecisionId,
+      resolutionSnapshotDecisionId,
       replayAdapterKey: REPLAY_FIXTURE_ADAPTER_KEY,
       replaySourceId: REPLAY_SOURCE_ID,
     };

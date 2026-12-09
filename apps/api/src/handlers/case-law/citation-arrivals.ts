@@ -56,7 +56,8 @@ import { pgErrorFields } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 
 type DecisionIdentifiersArrival = {
-  decisionId: SafeId<"caseLawDecision">;
+  /** The holder now; null for identifiers a removed decision held. */
+  decisionId: SafeId<"caseLawDecision"> | null;
   jurisdiction: CaseLawJurisdiction;
   decisionDate: string | null;
   identifiers: readonly {

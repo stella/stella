@@ -1,6 +1,5 @@
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 
-import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
@@ -14,7 +13,6 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { enqueueCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type { ObservationShape } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type {
@@ -41,7 +39,6 @@ import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { StagedCorpusWrite } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
-import { logger } from "@/api/lib/observability/logger";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 /** Everything one decision's row write reads, decided before it runs. */
@@ -98,54 +95,6 @@ export type StagedCorpusClaim = {
    * carries the epoch the same transaction's reconciliation gives it.
    */
   projectedAtInsert: boolean;
-};
-
-type DecisionIdentifierLookup = Pick<
-  DecisionWritePlan["identifierRows"][number],
-  "type" | "normalizedValue"
->;
-
-/**
- * Tell the citation graph which normalized identifiers this decision holds.
- *
- * A stored decision changes the answer for citations that are not its own,
- * in both directions: it can satisfy citations that gave up on that key, and
- * it can make a key that had exactly one holder ambiguous, which retracts
- * edges drawn to the earlier holder. Neither is discoverable from the citing
- * side, so the standing walk would never revisit them.
- *
- * Only when the identifier set is genuinely new to this row: a metadata
- * refresh under the same identities changes nothing about who can be cited.
- *
- * The identifiers are enqueued in this write's transaction, so they commit
- * with the row; the drain after the page (or after this decision, for a
- * caller with one) reopens and settles what they answer
- * (`citation-arrivals.ts`). Returns how many it enqueued.
- */
-export const announceDecisionIdentifiers = async (
-  tx: CitationGraphTransaction<Transaction>,
-  { result, persistedDecisionDate }: DecisionRowWrite,
-  id: SafeId<"caseLawDecision">,
-  identifiers: readonly DecisionIdentifierLookup[],
-): Promise<number> => {
-  if (identifiers.length === 0) {
-    return 0;
-  }
-  if (!isCaseLawJurisdiction(result.country)) {
-    // A stored country nobody declares a resolution policy for. Loud rather
-    // than defaulted: guessing a reach would write cross-border edges on an
-    // assumption, and the fix is a declaration, not a fallback.
-    logger.error("case_law.citation_resolution.undeclared_jurisdiction", {
-      jurisdiction: result.country,
-    });
-    return 0;
-  }
-  return await enqueueCitationArrivals(tx, {
-    identifiers,
-    decisionId: id,
-    jurisdiction: result.country,
-    decisionDate: persistedDecisionDate ?? null,
-  });
 };
 
 export const reconcileStableProjection = async (

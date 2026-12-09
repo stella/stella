@@ -11,6 +11,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
+import type { CaseLawDecisionResolutionColumn } from "@/api/db/case-law-decision-trigger-inputs";
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -625,6 +626,15 @@ export const TRIMMED_CORPUS_PAYLOAD_COLUMNS = {
   sections: null,
   documentAst: null,
 } as const satisfies CorpusPayloadColumns;
+
+// The write-owner lint trusts these column sets to leave every column
+// citation resolution reads alone; a resolution column here fails to compile.
+true satisfies Extract<
+  keyof CorpusMirrorColumns | keyof CorpusPayloadColumns,
+  CaseLawDecisionResolutionColumn
+> extends never
+  ? true
+  : never;
 
 /** What a settling write does with the Postgres payload columns. */
 const CORPUS_PAYLOAD_DISPOSITIONS = [

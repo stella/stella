@@ -111,7 +111,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    owner: "writeDecisionRow",
+    owner: "refreshDecisionRowTx",
     sites: 2,
     kind: "pending",
   },
@@ -161,6 +161,11 @@ export const REPLAY_WRITER_REGISTRY = [
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
     owner: "reopenCitationsFrom",
+    kind: "pending",
+  },
+  {
+    file: "apps/api/src/lib/case-law/citation-resolution.ts",
+    owner: "requeueCitationsResolvedTo",
     kind: "pending",
   },
   {

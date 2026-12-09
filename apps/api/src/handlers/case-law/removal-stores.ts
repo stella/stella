@@ -19,6 +19,16 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { invalidateRemovedCitationAuthorityTx } from "@/api/lib/case-law/citation-authority";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
+
+/**
+ * The removed decision's resolution write: its identifiers leave under it,
+ * which reopens what they made ambiguous or answered.
+ */
+export type CaseLawRemovalTransaction = DecisionResolutionWriteTransaction<
+  CitationGraphTransaction<Transaction>
+>;
 
 /** Retained records refer to the fenced identity; they cannot republish it. */
 
@@ -28,7 +38,10 @@ export const CASE_LAW_REMOVAL_STORES = {
   case_law_decisions: { type: "tombstone", owner: "erasure" },
   case_law_decision_identifiers: {
     type: "remove",
-    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+    erase: async (
+      tx: CaseLawRemovalTransaction,
+      id: SafeId<"caseLawDecision">,
+    ) =>
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawDecisionIdentifiers)
@@ -59,7 +72,10 @@ export const CASE_LAW_REMOVAL_STORES = {
   // they queued are withdrawn with them rather than drained.
   case_law_citation_arrivals: {
     type: "remove",
-    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+    erase: async (
+      tx: CitationGraphTransaction<Transaction>,
+      id: SafeId<"caseLawDecision">,
+    ) =>
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawCitationArrivals)
@@ -67,7 +83,10 @@ export const CASE_LAW_REMOVAL_STORES = {
   },
   case_law_citations: {
     type: "remove",
-    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+    erase: async (
+      tx: CitationGraphTransaction<Transaction>,
+      id: SafeId<"caseLawDecision">,
+    ) =>
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawCitations)
@@ -270,7 +289,7 @@ export const CASE_LAW_REMOVAL_STORES = {
 } as const;
 
 export const removeCaseLawDerivedRowsTx = async (
-  tx: Transaction,
+  tx: CaseLawRemovalTransaction,
   decisionId: SafeId<"caseLawDecision">,
 ) => {
   for (const store of Object.values(CASE_LAW_REMOVAL_STORES)) {

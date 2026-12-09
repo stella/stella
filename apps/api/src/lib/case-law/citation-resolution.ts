@@ -1902,7 +1902,8 @@ const citingReachedSql = ({
 
 /** One arrival as the reopen statement reads it. */
 export type ArrivingRow = {
-  decision_id: string;
+  /** NULL for an identifier a removed decision held. */
+  decision_id: string | null;
   type: DecisionIdentifierType;
   /**
    * `type`, or a type a retype of a source holding decisions in the
@@ -1988,7 +1989,7 @@ export const reopenForArrivalsSql = ({
         JOIN ${caseLawDecisionIdentifiers} holder
           ON holder.type = arriving.linked_type
          AND ${caseNumberMatchKeySql(sql.raw("holder.normalized_value"))} = arriving.match_key
-         AND holder.decision_id <> arriving.decision_id
+         AND holder.decision_id IS DISTINCT FROM arriving.decision_id
         JOIN ${caseLawCitations} citation
           ON citation.cited_decision_id = holder.decision_id
         JOIN ${caseLawDecisions} citing
@@ -2022,7 +2023,8 @@ export const reopenForArrivalsSql = ({
 
 /** One identifier a stored decision holds, as the citation graph reads it. */
 export type CitationArrival = {
-  decisionId: SafeId<"caseLawDecision">;
+  /** The holder now; null for an identifier a removed decision held. */
+  decisionId: SafeId<"caseLawDecision"> | null;
   type: DecisionIdentifierType;
   /** The identifier's normalized value under `caseNumberMatchKey`. */
   matchKey: string;
@@ -2137,7 +2139,7 @@ const IDENTIFIER_TYPES: ReadonlySet<string> = new Set(
   Object.values(DECISION_IDENTIFIER_TYPES),
 );
 
-const isDecisionIdentifierType = (
+export const isDecisionIdentifierType = (
   value: unknown,
 ): value is DecisionIdentifierType =>
   typeof value === "string" && IDENTIFIER_TYPES.has(value);
@@ -2151,14 +2153,17 @@ const decodeArrival = (row: unknown): CitationArrival => {
   const matchKey = row["match_key"];
   const jurisdiction = row["jurisdiction"];
   const decisionDate = row["decision_date"];
-  return typeof decisionId === "string" &&
+  return (typeof decisionId === "string" || decisionId === null) &&
     isDecisionIdentifierType(type) &&
     typeof matchKey === "string" &&
     typeof jurisdiction === "string" &&
     isCaseLawJurisdiction(jurisdiction) &&
     (typeof decisionDate === "string" || decisionDate === null)
     ? {
-        decisionId: brandPersistedCaseLawDecisionId(decisionId),
+        decisionId:
+          decisionId === null
+            ? null
+            : brandPersistedCaseLawDecisionId(decisionId),
         type,
         matchKey,
         jurisdiction,
@@ -2367,6 +2372,40 @@ export const reopenCitations = async (
   `);
   const row = executedRows(result).at(0);
   return isRecord(row) ? toCount(row["reopened"]) : 0;
+};
+
+/**
+ * Put every resolved citation of the holders back into the pending queue,
+ * each keeping its link until the walk answers again. For a write that
+ * changes a page of holders at once: most of those links still hold, and
+ * hiding or clearing them would empty the decisions they point at until the
+ * walk returns.
+ */
+export const requeueCitationsResolvedTo = async (
+  tx: CitationGraphTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<number> => {
+  if (decisionIds.length === 0) {
+    return 0;
+  }
+  // audit: skip — derived citation graph, not a user action
+  const result: unknown = await tx.execute(sql`
+    WITH requeued AS (
+      UPDATE ${caseLawCitations}
+         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}::text,
+             resolution_rule_id = NULL,
+             resolution_attempted_at = NULL
+       WHERE cited_decision_id = ANY (ARRAY[${sql.join(
+         decisionIds.map((id) => sql`${id}`),
+         sql`, `,
+       )}]::uuid[])
+         AND resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
+      RETURNING id
+    )
+    SELECT count(*)::int AS requeued FROM requeued
+  `);
+  const row = executedRows(result).at(0);
+  return isRecord(row) ? toCount(row["requeued"]) : 0;
 };
 
 export type ReadjudicateAmbiguousCitationsOptions = {

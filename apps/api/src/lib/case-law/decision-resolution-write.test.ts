@@ -1,0 +1,93 @@
+import { describe, expect, test } from "bun:test";
+
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
+import {
+  citingChanged,
+  holderChanged,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
+
+const caseNumber = {
+  type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  value: "21 Cdo 5/2019",
+  normalizedValue: "21cdo/5/2019",
+};
+const ecli = {
+  type: DECISION_IDENTIFIER_TYPES.ECLI,
+  value: "ECLI:CZ:NS:2019:21.CDO.5.2019.1",
+  normalizedValue: "ecli:cz:ns:2019:21.cdo.5.2019.1",
+};
+
+const stored = (
+  change: Partial<Extract<DecisionResolutionState, { present: true }>> = {},
+): DecisionResolutionState => ({
+  present: true,
+  holder: ["source", "21cdo/5/2019", "CZE", "cs", "2019-01-01"],
+  citing: ["CZE", "cs", "2019-01-01"],
+  retypeReads: [false],
+  identifiers: [caseNumber, ecli],
+  citationKey: "21cdo/5/2019",
+  country: "CZE",
+  decisionDate: "2019-01-01",
+  ...change,
+});
+
+const absent: DecisionResolutionState = { present: false };
+
+describe("decision resolution diff", () => {
+  test("a decision that arrives or leaves changes who holds", () => {
+    expect(holderChanged(absent, stored())).toBe(true);
+    expect(holderChanged(stored(), absent)).toBe(true);
+    expect(holderChanged(absent, absent)).toBe(false);
+    // Its own citations go with the row; nothing of it is left to cite.
+    expect(citingChanged(stored(), absent)).toBe(false);
+  });
+
+  test("an unchanged row changes nothing", () => {
+    expect(holderChanged(stored(), stored())).toBe(false);
+    expect(citingChanged(stored(), stored())).toBe(false);
+  });
+
+  test("holder and citing inputs are told apart", () => {
+    const court = stored({
+      holder: ["source", "21cdo/5/2019", "CZE", "cs", "2020-01-01"],
+    });
+    expect(holderChanged(stored(), court)).toBe(true);
+    expect(citingChanged(stored(), court)).toBe(false);
+    const citing = stored({ citing: ["SVK", "cs", "2019-01-01"] });
+    expect(citingChanged(stored(), citing)).toBe(true);
+    expect(holderChanged(stored(), citing)).toBe(false);
+  });
+
+  test("a new spelling moves an ECLI holder, not another identity", () => {
+    // The resolver reads an ECLI's stated spelling for its sheet; it reads
+    // every other identity by its normalized value only.
+    expect(
+      holderChanged(
+        stored(),
+        stored({
+          identifiers: [{ ...caseNumber, value: "21 Cdo 5 / 2019" }, ecli],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      holderChanged(
+        stored(),
+        stored({
+          identifiers: [
+            caseNumber,
+            { ...ecli, value: "ECLI:CZ:NS:2019:21.Cdo.5.2019.1" },
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(holderChanged(stored(), stored({ identifiers: [caseNumber] }))).toBe(
+      true,
+    );
+  });
+
+  test("a parser version crossing a retype moves the holder", () => {
+    expect(holderChanged(stored(), stored({ retypeReads: [true] }))).toBe(true);
+  });
+});

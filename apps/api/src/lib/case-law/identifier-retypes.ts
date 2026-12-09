@@ -169,6 +169,23 @@ export const identifierTypeReadSql = ({
     )}))`;
 };
 
+/**
+ * Whether each retype reads a holder row's `from` identifiers, in list order:
+ * a row of the retype's source its parser has not stamped since the retype.
+ * The only way resolution reads `parser_version`, so a re-parse changes what
+ * resolution reads exactly where one of these flips.
+ */
+export const identifierRetypeReadsSql = (holder: SQLWrapper): SQL =>
+  IDENTIFIER_RETYPES.length === 0
+    ? sql`ARRAY[]::boolean[]`
+    : sql`ARRAY[${sql.join(
+        IDENTIFIER_RETYPES.map(
+          ({ adapterKey, sinceParserVersion }) =>
+            sql`COALESCE(coalesce(${holder}.parser_version, 0) < ${sinceParserVersion} AND ${ofRetypedSourceSql(holder, adapterKey)}, false)`,
+        ),
+        sql`, `,
+      )}]::boolean[]`;
+
 /** The types a retype pairs with `type`, NULL where it pairs with none. */
 const retypeCounterpartsSql = (type: SQLWrapper): SQL[] =>
   IDENTIFIER_RETYPES.map(

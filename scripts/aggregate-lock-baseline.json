@@ -67,12 +67,6 @@
   },
   {
     "file": "apps/api/scripts/seed-case-law.ts",
-    "fingerprint": "4144ff311f6619bb3cb10410aa2dacffc7e9f3fba082c2bcd590ab4965a9f65b",
-    "count": 1,
-    "reason": "Existing seed insert transaction; extracting the row builder changes its fingerprint without changing the transaction boundary."
-  },
-  {
-    "file": "apps/api/scripts/seed-case-law.ts",
     "fingerprint": "8755477f4c724d507cca15dfb1ad2d285ca9378b148757897e378a6afc8ae420",
     "count": 1,
     "reason": "Existing seed insert transaction; extracting the row builder changes its fingerprint without changing the transaction boundary."
@@ -3646,12 +3640,6 @@
     "fingerprint": "e3654134703cf2a8c7a132b09fd64dcb62e3da735550edbce54fbe923e643125",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/scripts/repair-legacy-usa-court-ids.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/scripts/repair-publisher-absent-text.ts",
-    "fingerprint": "b6085a7def03c2bf9aa9129a647fd0ef36bfd1e791d1d766f7fbd84006722fd3",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/scripts/repair-publisher-absent-text.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/scripts/replay-tick-command.ts",

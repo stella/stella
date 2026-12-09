@@ -33,6 +33,7 @@ const INPUT_COLUMNS = new Set([
 const MUTATION_OWNERS = {
   "handlers/case-law/ingestion/pipeline/decision-row.ts": {
     insertDecisionRowTx: "writeDecisionRow",
+    refreshDecisionRowTx: "writeDecisionRow",
     writeDecisionRow: "writeDecisionRow",
   },
   "handlers/case-law/ingestion/pipeline/corpus-mirror.ts": {
@@ -51,6 +52,7 @@ const MUTATION_OWNERS = {
   },
   "lib/legal-search/sk-document-backfill.ts": {
     applyStoredPayload: "applyStoredPayload",
+    writeOwnedPayloadTx: "applyStoredPayload",
     markDocumentUnavailableOwned: "markDocumentUnavailableOwned",
   },
   "lib/legal-search/sk-emptied-document-repair.ts": {
@@ -63,9 +65,12 @@ const MUTATION_OWNERS = {
     enqueueBackfillRow: "enqueueBackfillRow",
   },
   "scripts/corpus-column-trim.ts": { trimColumnRow: "trimColumnRow" },
-  "scripts/repair-case-law-jsonb.ts": { repairBatch: "repairBatch" },
+  "scripts/repair-case-law-jsonb.ts": {
+    repairBatch: "repairBatch",
+    unwrapJsonbColumnsTx: "repairBatch",
+  },
   "scripts/repair-decision-dates-plan.ts": {
-    applyDecisionDateRepairsStatement: "repairDecisionDateBatch",
+    applyDecisionDateRepairsTx: "repairDecisionDateBatch",
   },
 } satisfies Record<string, Record<string, string>>;
 

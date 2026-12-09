@@ -61,15 +61,6 @@ export type ReopenedCitations = {
   queuedHosts: number;
 };
 
-/**
- * Decides reopened citations in the caller's transaction: the resolver's
- * `settleReopenedCitations`, passed in by callers outside the handlers.
- */
-export type SettleReopenedCitations = (
-  tx: CitationGraphTransaction,
-  reopened: readonly ReopenedCitations[],
-) => Promise<unknown>;
-
 /** The resolved citations of one host after a cursor, in id order. */
 const hostPageSql = (host: SQL, after: SQL, limit: number): SQL => sql`
   SELECT c.id FROM ${caseLawCitations} c

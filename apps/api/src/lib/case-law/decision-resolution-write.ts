@@ -1,0 +1,506 @@
+/**
+ * The one way to change what citation resolution reads about a decision: its
+ * identifier rows, its existence, or a column `CASE_LAW_DECISION_INPUTS`
+ * marks as a resolution input.
+ *
+ * `writeDecisionResolution` reads those inputs for the declared decisions
+ * before and after the caller's write, in one statement each, and invalidates
+ * from the difference, so no writer has to know what its write changed:
+ *
+ * - A decision a citation may resolve to changed (an input, an identifier, a
+ *   retype that reads it, or the row came or went): the citations resolved to
+ *   it are decided again (the first page in this transaction, the rest
+ *   through the host queue), the citations keyed on its old or new legacy key
+ *   are reopened, and its old and new identifiers are queued as arrivals. An
+ *   arrival for a key the decision no longer holds revives the citations
+ *   that key left ambiguous or unmatched.
+ * - The decision that cites changed (its country, date or language): its
+ *   own citations are decided again.
+ *
+ * The write's callback gets a `DecisionResolutionWriteTransaction`, the only
+ * transaction the write-owner lint accepts for those writes, and returns the
+ * decisions it wrote; writing one it did not declare is a bug and panics.
+ * Nothing here takes a lock: the snapshot reads are plain reads, and the
+ * graph admission the caller already holds orders the write.
+ */
+import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+
+import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { panic } from "@stll/errors";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
+
+import {
+  type CaseLawDecisionInput,
+  caseLawDecisionInputsFor,
+} from "@/api/db/case-law-decision-trigger-inputs";
+import { stellaIngestion } from "@/api/db/rls";
+import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
+import { enqueueCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
+import {
+  isDecisionIdentifierType,
+  reopenCitationsForKeys,
+  reopenCitationsFrom,
+  requeueCitationsResolvedTo,
+  settleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution";
+import {
+  recordCitationReopenRun,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
+import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
+import { identifierRetypeReadsSql } from "@/api/lib/case-law/identifier-retypes";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
+import { logger } from "@/api/lib/observability/logger";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
+import { isRecord } from "@/api/lib/type-guards";
+
+const RESOLUTION_WRITE = Symbol("decision-resolution-write");
+
+/** A transaction inside `writeDecisionResolution`'s write. */
+export type DecisionResolutionWriteTransaction<
+  TTx extends CitationGraphTransaction = CitationGraphTransaction,
+> = TTx & { readonly [RESOLUTION_WRITE]: true };
+
+/** The decisions a write touched, as its `RETURNING` reported them. */
+export type WrittenDecisions = ReadonlySet<SafeId<"caseLawDecision">>;
+
+type DecisionIdentifierState = {
+  type: DecisionIdentifierType;
+  value: string;
+  normalizedValue: string;
+};
+
+/** What resolution reads about one decision, or that it does not exist. */
+export type DecisionResolutionState =
+  | { present: false }
+  | {
+      present: true;
+      /** Inputs read on a decision a citation may resolve to. */
+      holder: readonly (string | null)[];
+      /** Inputs read on the decision that cites. */
+      citing: readonly (string | null)[];
+      /** Whether each identifier retype reads the row. */
+      retypeReads: readonly boolean[];
+      identifiers: readonly DecisionIdentifierState[];
+      citationKey: string | null;
+      country: string;
+      decisionDate: string | null;
+    };
+
+const HOLDER_INPUTS = caseLawDecisionInputsFor("resolution-holder");
+const CITING_INPUTS = caseLawDecisionInputsFor("resolution-citing");
+
+const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
+  const column = sql`${decision}.${sql.identifier(
+    caseLawDecisions[input.column].name,
+  )}`;
+  switch (input.read.kind) {
+    case "value":
+      return sql`${column}::text`;
+    case "json-field":
+      return sql`${column} ->> ${input.read.field}`;
+    case "presence":
+      return sql`(${column} IS NOT NULL)::text`;
+  }
+};
+
+const inputsArraySql = (
+  decision: SQL,
+  inputs: readonly CaseLawDecisionInput[],
+): SQL =>
+  sql`ARRAY[${sql.join(
+    inputs.map((input) => inputSql(decision, input)),
+    sql`, `,
+  )}]::text[]`;
+
+/**
+ * One statement: the resolution state of every declared decision. Read once
+ * before and once after each resolution write; its pages are measured as
+ * `statement.caseLaw.decisionResolutionSnapshot`.
+ */
+export const decisionResolutionSnapshotSql = (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): SQL => {
+  const decision = sql.raw("d");
+  return sql`
+    SELECT wanted.id::text AS id,
+           current_user = ${stellaIngestion.name} AS ingestion_role,
+           d.id IS NOT NULL AS present,
+           ${inputsArraySql(decision, HOLDER_INPUTS)} AS holder,
+           ${inputsArraySql(decision, CITING_INPUTS)} AS citing,
+           ${identifierRetypeReadsSql(decision)} AS retype_reads,
+           d.citation_key,
+           d.country,
+           d.decision_date::text AS decision_date,
+           COALESCE((
+             SELECT jsonb_agg(
+                      jsonb_build_array(i.type, i.value, i.normalized_value)
+                      ORDER BY i.type, i.normalized_value, i.value
+                    )
+               FROM ${caseLawDecisionIdentifiers} i
+              WHERE i.decision_id = wanted.id
+           ), '[]'::jsonb) AS identifiers
+      FROM unnest(string_to_array(${decisionIds.join(
+        ",",
+      )}, ',')::uuid[]) AS wanted(id)
+      LEFT JOIN ${caseLawDecisions} d ON d.id = wanted.id`;
+};
+
+const nullableStrings = (value: unknown): (string | null)[] =>
+  Array.isArray(value) &&
+  value.every((item) => item === null || typeof item === "string")
+    ? value
+    : panic("Invalid decision resolution snapshot inputs");
+
+const identifierStates = (value: unknown): DecisionIdentifierState[] =>
+  Array.isArray(value)
+    ? value.map((item: unknown) => {
+        if (
+          !Array.isArray(item) ||
+          typeof item[0] !== "string" ||
+          typeof item[1] !== "string" ||
+          typeof item[2] !== "string"
+        ) {
+          return panic("Invalid decision resolution snapshot identifier");
+        }
+        return {
+          type: decisionIdentifierType(item[0]),
+          value: item[1],
+          normalizedValue: item[2],
+        };
+      })
+    : panic("Invalid decision resolution snapshot identifiers");
+
+const decisionIdentifierType = (value: string): DecisionIdentifierType =>
+  isDecisionIdentifierType(value)
+    ? value
+    : panic(`Unknown decision identifier type ${value}`);
+
+const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
+  if (row["present"] !== true) {
+    return { present: false };
+  }
+  const country = row["country"];
+  const citationKey = row["citation_key"];
+  const decisionDate = row["decision_date"];
+  const retypeReads = row["retype_reads"];
+  if (
+    typeof country !== "string" ||
+    !(citationKey === null || typeof citationKey === "string") ||
+    !(decisionDate === null || typeof decisionDate === "string") ||
+    !Array.isArray(retypeReads) ||
+    !retypeReads.every((read) => typeof read === "boolean")
+  ) {
+    return panic("Invalid decision resolution snapshot row");
+  }
+  return {
+    present: true,
+    holder: nullableStrings(row["holder"]),
+    citing: nullableStrings(row["citing"]),
+    retypeReads,
+    identifiers: identifierStates(row["identifiers"]),
+    citationKey,
+    country,
+    decisionDate,
+  };
+};
+
+const readStates = async (
+  tx: CitationGraphTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<{
+  states: Map<SafeId<"caseLawDecision">, DecisionResolutionState>;
+  /** Whether the transaction already runs as `stella_ingestion`. */
+  ingestionRole: boolean;
+}> => {
+  // audit: skip — reads public case-law decisions
+  const rows = executedRows(
+    await tx.execute(decisionResolutionSnapshotSql(decisionIds)),
+  ).map((row) =>
+    isRecord(row) &&
+    typeof row["id"] === "string" &&
+    typeof row["ingestion_role"] === "boolean"
+      ? row
+      : panic("Invalid decision resolution snapshot row"),
+  );
+  return {
+    states: new Map(
+      rows.map((row) => [
+        brandPersistedCaseLawDecisionId(String(row["id"])),
+        decodeState(row),
+      ]),
+    ),
+    ingestionRole: rows.every((row) => row["ingestion_role"] === true),
+  };
+};
+
+const sameStrings = (
+  left: readonly (string | boolean | null)[],
+  right: readonly (string | boolean | null)[],
+): boolean =>
+  left.length === right.length &&
+  left.every((value, index) => value === right[index]);
+
+/**
+ * Resolution reads an identifier by its type and normalized value; its
+ * stated spelling only for an ECLI, whose sheet the resolver reads from it
+ * (`SHEET_SOURCE_SQL` in `citation-resolution.ts`). A new spelling of any
+ * other identity answers nobody differently.
+ */
+const SPELLING_READ: ReadonlySet<DecisionIdentifierType> = new Set([
+  DECISION_IDENTIFIER_TYPES.ECLI,
+]);
+
+const sameIdentifiers = (
+  left: readonly DecisionIdentifierState[],
+  right: readonly DecisionIdentifierState[],
+): boolean =>
+  left.length === right.length &&
+  left.every(
+    (identifier, index) =>
+      identifier.type === right[index]?.type &&
+      identifier.normalizedValue === right[index]?.normalizedValue &&
+      (!SPELLING_READ.has(identifier.type) ||
+        identifier.value === right[index]?.value),
+  );
+
+/** Whether a citation resolving to the decision could be answered differently. */
+export const holderChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present !== after.present ||
+  (before.present &&
+    after.present &&
+    (!sameStrings(before.holder, after.holder) ||
+      !sameStrings(before.retypeReads, after.retypeReads) ||
+      !sameIdentifiers(before.identifiers, after.identifiers)));
+
+/** Whether the decision's own citations could be answered differently. */
+export const citingChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present && after.present && !sameStrings(before.citing, after.citing);
+
+/**
+ * Queue a state's identifiers as arrivals. A decision the write removed
+ * queues its old identifiers without a decision: nothing holds them now.
+ * A country without a declared resolution policy has no citations to
+ * answer, so it queues nothing.
+ */
+const enqueueStateArrivals = async (
+  tx: CitationGraphTransaction,
+  decisionId: SafeId<"caseLawDecision"> | null,
+  state: DecisionResolutionState,
+): Promise<void> => {
+  if (!state.present) {
+    return;
+  }
+  if (!isCaseLawJurisdiction(state.country)) {
+    // A stored country nobody declares a resolution policy for. Loud rather
+    // than defaulted: guessing a reach would write cross-border edges on an
+    // assumption, and the fix is a declaration, not a fallback.
+    logger.error("case_law.citation_resolution.undeclared_jurisdiction", {
+      jurisdiction: state.country,
+    });
+    return;
+  }
+  await enqueueCitationArrivals(tx, {
+    decisionId,
+    jurisdiction: state.country,
+    decisionDate: state.decisionDate,
+    identifiers: state.identifiers,
+  });
+};
+
+const NOTHING_REOPENED: ReopenedCitations = {
+  reopened: 0,
+  citationIds: [],
+  queuedHosts: 0,
+};
+
+/**
+ * How a write's changed holders get their resolved citations decided again.
+ * `settle`: the first page now, the rest hidden behind the host queue until
+ * its drain (a single decision's write). `keep-links`: all of them back to
+ * pending, each keeping its link until the walk answers again (a page of
+ * decisions, where most links still hold and hiding them would blank them).
+ */
+export type HolderReopen = "settle" | "keep-links";
+
+const invalidate = async <TTx extends CitationGraphTransaction>(
+  tx: TTx,
+  states: readonly {
+    id: SafeId<"caseLawDecision">;
+    before: DecisionResolutionState;
+    after: DecisionResolutionState;
+  }[],
+  {
+    recordReopened,
+    holderReopen,
+    reopenReason,
+  }: {
+    recordReopened: (tx: TTx, count: number) => void | Promise<void>;
+    holderReopen: HolderReopen;
+    reopenReason: CitationHostReopenReason;
+  },
+): Promise<ReopenedCitations> => {
+  const movedHolders = states.filter(({ before, after }) =>
+    holderChanged(before, after),
+  );
+  let reopened = NOTHING_REOPENED;
+  if (movedHolders.length > 0) {
+    // Retract before announcing: the edges resolved here were decided
+    // against inputs this decision no longer has, and an arrival never
+    // contests the arriving decision's own edges.
+    const stillPresent = movedHolders.flatMap(({ id, before, after }) =>
+      before.present && after.present ? [id] : [],
+    );
+    const incoming =
+      holderReopen === "settle"
+        ? await reopenCitationsResolvedTo(tx, stillPresent, {
+            reason: reopenReason,
+            recordReopened,
+          })
+        : {
+            ...NOTHING_REOPENED,
+            reopened: await requeueCitationsResolvedTo(tx, stillPresent),
+          };
+    const keyed = await reopenCitationsForKeys(tx, [
+      ...new Set(
+        movedHolders.flatMap(({ before, after }) =>
+          [before, after].flatMap((state) =>
+            state.present && state.citationKey !== null
+              ? [state.citationKey]
+              : [],
+          ),
+        ),
+      ),
+    ]);
+    for (const { id, before, after } of movedHolders) {
+      await enqueueStateArrivals(tx, after.present ? id : null, before);
+      await enqueueStateArrivals(tx, id, after);
+    }
+    await settleReopenedCitations(tx, [incoming, keyed]);
+    reopened = {
+      reopened: incoming.reopened + keyed.reopened,
+      citationIds: [...incoming.citationIds, ...keyed.citationIds],
+      queuedHosts: incoming.queuedHosts + keyed.queuedHosts,
+    };
+  }
+  for (const { id, before, after } of states) {
+    if (citingChanged(before, after)) {
+      await reopenCitationsFrom(tx, id);
+    }
+  }
+  return reopened;
+};
+
+/** What a resolution write returned, and the citations it reopened. */
+export type DecisionResolutionWritten<T> = {
+  value: T;
+  /** Citations decided again or queued because the write changed them. */
+  reopened: ReopenedCitations;
+};
+
+type WriteDecisionResolutionOptions<TTx> = {
+  /**
+   * Records the reopened count in the write's transaction; by default as a
+   * citation reopen run of its own. A caller with its own run record counts
+   * it there instead.
+   */
+  recordReopened?: (tx: TTx, count: number) => void | Promise<void>;
+  /** `settle` by default; see `HolderReopen`. */
+  holderReopen?: HolderReopen;
+  /** Why the holders' citations are decided again; `identity-moved` by default. */
+  reopenReason?: CitationHostReopenReason;
+};
+
+/**
+ * Run a write that may change what resolution reads about `decisionIds`, and
+ * invalidate what it changed. The write returns the decisions it touched
+ * (from its `RETURNING`); one outside `decisionIds` panics.
+ */
+export const writeDecisionResolution = async <
+  TTx extends CitationGraphTransaction,
+  T,
+>(
+  tx: TTx,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  write: (
+    tx: DecisionResolutionWriteTransaction<TTx>,
+  ) => Promise<{ value: T; written: WrittenDecisions }>,
+  {
+    recordReopened = recordCitationReopenRun,
+    holderReopen = "settle",
+    reopenReason = "identity-moved",
+  }: WriteDecisionResolutionOptions<TTx> = {},
+): Promise<DecisionResolutionWritten<T>> => {
+  if (Reflect.get(tx, RESOLUTION_WRITE) === true) {
+    return panic(
+      "A decision resolution write is already open on this transaction; declare every decision in it",
+    );
+  }
+  const declared = [...new Set(decisionIds)];
+  if (declared.length === 0) {
+    const outcome = await openWrite(tx, write);
+    refuseUndeclared(outcome.written, declared);
+    return { value: outcome.value, reopened: NOTHING_REOPENED };
+  }
+  const { states: before } = await readStates(tx, declared);
+  const outcome = await openWrite(tx, write);
+  refuseUndeclared(outcome.written, declared);
+  // The role as the invalidation will run, after whatever the write did.
+  const { states: after, ingestionRole } = await readStates(tx, declared);
+  const run = async () =>
+    await invalidate(
+      tx,
+      declared.map((id) => ({
+        id,
+        before: before.get(id) ?? panic(`No snapshot for decision ${id}`),
+        after: after.get(id) ?? panic(`No snapshot for decision ${id}`),
+      })),
+      { recordReopened, holderReopen, reopenReason },
+    );
+  // The arrival and host queues admit only the ingestion role. A writer on
+  // the owner's connection (a maintenance script) takes it for the
+  // invalidation alone; the ingestion path already holds it and pays nothing.
+  const reopened = ingestionRole ? await run() : await asIngestionRole(tx, run);
+  return { value: outcome.value, reopened };
+};
+
+const openWrite = async <TTx extends CitationGraphTransaction, T>(
+  tx: TTx,
+  write: (
+    tx: DecisionResolutionWriteTransaction<TTx>,
+  ) => Promise<{ value: T; written: WrittenDecisions }>,
+) => {
+  const scoped = Object.assign(tx, { [RESOLUTION_WRITE]: true as const });
+  return await write(scoped).finally(() => {
+    Reflect.deleteProperty(tx, RESOLUTION_WRITE);
+  });
+};
+
+const refuseUndeclared = (
+  written: WrittenDecisions,
+  declared: readonly SafeId<"caseLawDecision">[],
+): void => {
+  const undeclared = [...written].filter((id) => !declared.includes(id));
+  if (undeclared.length > 0) {
+    panic(
+      `A decision resolution write touched undeclared decisions ${undeclared.join(", ")}`,
+    );
+  }
+};
+
+/** The decisions a write's `RETURNING` reported. */
+export const writtenDecisions = (
+  rows: readonly { id: SafeId<"caseLawDecision"> }[],
+): WrittenDecisions => new Set(rows.map(({ id }) => id));

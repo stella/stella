@@ -7,17 +7,21 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
 } from "@/api/lib/case-law/citation-resolution-status";
 import { isRecord } from "@/api/lib/type-guards";
 import {
-  normalizeSheetNumbersStatement,
+  normalizeSheetNumbersTx,
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -141,6 +145,17 @@ const executedRows = (result: unknown): unknown[] => {
   return [];
 };
 
+/** One batch, under the exclusive graph gate the script holds. */
+const normalize = async (limit: number) =>
+  await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) =>
+      await normalizeSheetNumbersTx(
+        asTestRaw<CitationGraphTransaction<Transaction>>(tx),
+        limit,
+      ),
+  );
+
 const firstRow = (result: unknown): Record<string, unknown> => {
   const row: unknown = executedRows(result).at(0);
   if (!isRecord(row)) {
@@ -155,12 +170,13 @@ test("the survey counts what can and cannot be split", async () => {
   expect(row["blocked"]).toBe(1);
 });
 
-test("the normalization splits the docket and retracts its edges", async () => {
-  const row = firstRow(await db.execute(normalizeSheetNumbersStatement(100)));
-  expect(row["normalized"]).toBe(2);
-  // Clearing the key retracts the edge drawn to it: what the citation matched
-  // was a docket carrying a sheet number, which was never the docket.
-  expect(row["reopened"]).toBe(2);
+test("the normalization splits the docket and decides its citations again", async () => {
+  const row = await normalize(100);
+  expect(row.normalized).toBe(2);
+  // Clearing the key reopens the edge drawn to it (what the citation matched
+  // was a docket carrying a sheet number, which was never the docket) and the
+  // ambiguous citation keyed on the key the decision gives up.
+  expect(row.reopened).toBe(2);
 
   const [split] = await db
     .select({
@@ -195,10 +211,12 @@ test("the normalization splits the docket and retracts its edges", async () => {
     })
     .from(caseLawCitations)
     .where(eq(caseLawCitations.id, edge));
+  // Decided again in the same transaction: no decision carries the
+  // sheet-bearing key any more, so nothing answers it.
   expect(reopened).toEqual({
     cited: null,
     rule: null,
-    status: CITATION_RESOLUTION_STATUS.PENDING,
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
   });
 
   const [requeued] = await db
@@ -210,7 +228,7 @@ test("the normalization splits the docket and retracts its edges", async () => {
     .where(eq(caseLawCitations.id, ambiguous));
   expect(requeued).toEqual({
     rule: null,
-    status: CITATION_RESOLUTION_STATUS.PENDING,
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
   });
 
   // The row identified by its case number is left alone, so re-running it
@@ -226,7 +244,6 @@ test("a second pass finds nothing, so the walk terminates", async () => {
   // Independent of the test above: a row already split no longer matches the
   // pattern, so run the pass here rather than relying on a sibling having done
   // it. A test that only passes in file order is not testing idempotence.
-  await db.execute(normalizeSheetNumbersStatement(100));
-  const row = firstRow(await db.execute(normalizeSheetNumbersStatement(100)));
-  expect(row["normalized"]).toBe(0);
+  await normalize(100);
+  expect((await normalize(100)).normalized).toBe(0);
 });
