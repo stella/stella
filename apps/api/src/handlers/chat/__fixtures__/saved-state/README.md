@@ -9,8 +9,9 @@ thread is still waiting on. The rows are `to_jsonb` of `chat_threads`,
 wrote them. `sourceCommit` is the commit whose code wrote them; `release` is
 its release tag, or null for unreleased main.
 
-`saved-state-compat.integration.test.ts` loads every file into the current
-schema, runs the chat data migrations the file predates
+The `saved-state-compat-<n>.integration.test.ts` shards
+(`apps/api/src/tests/helpers/chat-saved-state-shards.ts`; each file belongs to
+one shard by its `sourceCommit`) load every file into the current schema, runs the chat data migrations the file predates
 (`CHAT_DATA_MIGRATIONS`), and drives the thread with the web app's chat
 runtime: reload, answer the waiting approval (approve, and separately deny), a
 follow-up, and a retry. Every harness oracle runs after each step, and

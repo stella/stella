@@ -8,6 +8,7 @@ import {
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
+import { SAVED_STATE_COMPAT_SHARD_PATHS } from "../src/tests/helpers/chat-saved-state-shards";
 import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "../src/tests/helpers/provider-request-schema-shards";
 import { RECORDED_CONVERSATION_SUITES } from "../src/tests/helpers/recorded-conversation-suites";
 import rssData from "./test-peak-rss.json";
@@ -59,6 +60,9 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // Each shard of the provider request schema suite runs its conversations
   // for minutes; batching shards together would sum their wall time.
   ...PROVIDER_REQUEST_SCHEMA_SHARD_PATHS,
+  // Each shard of the saved-state compatibility suite replays its stored
+  // threads for minutes; batching shards together would sum their wall time.
+  ...SAVED_STATE_COMPAT_SHARD_PATHS,
   // Owns the CIMD transport module and the AS JWKS fetch for the whole process.
   "src/lib/oauth-cimd-private-key-jwt.db.test.ts",
 ]);

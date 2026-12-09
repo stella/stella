@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { readdirSync, writeFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { createChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
+import type { ChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import {
@@ -33,7 +35,13 @@ import type {
   SavedStateFixture,
   SavedStateRows,
 } from "@/api/tests/helpers/chat-saved-state";
+import {
+  SAVED_STATE_COMPAT_SHARD_COUNT,
+  SAVED_STATE_FIXTURE_SET_SHARD,
+  savedStateShardOf,
+} from "@/api/tests/helpers/chat-saved-state-shards";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import type { ScriptedProviderTestState } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -45,8 +53,6 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
 
-const testState = createTestState({ file: import.meta.path, config: env });
-
 // Threads stored by earlier releases, loaded into the current schema and
 // driven by the web app's chat runtime against the current send path. Each
 // fixture (`__fixtures__/saved-state`) holds the rows one release wrote for
@@ -54,49 +60,15 @@ const testState = createTestState({ file: import.meta.path, config: env });
 // must serve everything the release stored, show the waiting card, take the
 // user's answer, a follow-up and a retry, and keep every stored message,
 // part and turn while it does. Every harness oracle runs after each step.
-// The last test fails when the current code stores a shape no fixture has.
+// The fixture-set shard also fails when the current code stores a shape no
+// fixture has.
+//
+// The suite runs as `SAVED_STATE_COMPAT_SHARD_COUNT` test files, each a
+// process of its own (`chat-saved-state-shards.ts`): every fixture belongs to
+// exactly one shard, so the shards together replay each stored thread once.
 
 const PAST_RELEASE = CHAT_ORACLE.persistedPastReleaseLoads;
 const WRITE_ENV = "CHAT_SAVED_STATE_WRITE";
-
-let testDb: TestDatabase;
-const profile = createChatHarnessProfile(
-  "saved-state-compat.integration.test.ts",
-);
-let ids: TestIds;
-let safeDb: SafeDb;
-let scopedDb: ScopedDb;
-const seededThreadIds: SafeId<"chatThread">[] = [];
-
-testState.beforeAll(
-  async () =>
-    await profile.measure("fixture", async () => {
-      const fixture = await getRlsFixture();
-      testDb = withQueryLogger(fixture.testDb, profile.logger);
-      ids = fixture.ids;
-      scopedDb = asTestRaw<ScopedDb>(
-        createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
-      );
-      safeDb = toSafeDbMock(scopedDb);
-    }),
-);
-
-afterAll(async () => {
-  try {
-    await profile.measure("close", async () => {
-      if (seededThreadIds.length > 0) {
-        await testDb
-          .delete(chatThreads)
-          .where(inArray(chatThreads.id, seededThreadIds));
-      }
-      await releaseRlsFixture();
-    });
-  } finally {
-    profile.report();
-  }
-});
-
-const FIXTURES = readSavedStateFixtures();
 
 type RawPart = Record<string, unknown>;
 type ServedMessage = { id: string; parts: RawPart[]; role: string };
@@ -267,7 +239,7 @@ const readServed = async (
   while (page.olderCursor !== null) {
     const before = decodeMessagePageCursor(page.olderCursor);
     if (before === null) {
-      throw new TypeError("The page served an invalid cursor");
+      panic("The page served an invalid cursor");
     }
     page = await harness.readPage(threadId, before);
     served.push(...page.messages);
@@ -387,29 +359,47 @@ const attempt = async (
 
 type Decision = "approve" | "deny";
 
+/** What one shard's tests share: the database it seeds and its profile. */
+type SuiteContext = {
+  ids: TestIds;
+  profile: ChatHarnessProfile;
+  safeDb: SafeDb;
+  scopedDb: ScopedDb;
+  /** Every thread the shard wrote, deleted when it ends. */
+  seededThreadIds: SafeId<"chatThread">[];
+  testDb: TestDatabase;
+  testState: ScriptedProviderTestState;
+};
+
+/** A new approval harness on the shard's database. */
+const harnessOf = (suite: SuiteContext): ChatHarness =>
+  createApprovalHarness({
+    model: installScriptedProvider({ testState: suite.testState }),
+    ids: suite.ids,
+    profile: suite.profile,
+    safeDb: suite.safeDb,
+    scopedDb: suite.scopedDb,
+    testDb: suite.testDb,
+  });
+
 /**
  * Loads `raw`, opens the page on it, answers its waiting approval with
  * `decision`, then sends a follow-up (and, after an approval, retries the
  * answer). Returns every finding.
  */
 const continueSavedThread = async (
+  suite: SuiteContext,
   raw: SavedStateFixture,
   decision: Decision,
 ): Promise<{ executions: string[]; violations: OracleViolation[] }> => {
+  const { ids, testDb } = suite;
   const fixture = rebindSavedState(raw, {
     organizationId: ids.orgA,
     userId: ids.userA1,
   });
   const threadId = toSafeId<"chatThread">(fixture.threadId);
-  seededThreadIds.push(threadId);
-  const harness = createApprovalHarness({
-    model: installScriptedProvider({ testState }),
-    ids,
-    profile,
-    safeDb,
-    scopedDb,
-    testDb,
-  });
+  suite.seededThreadIds.push(threadId);
+  const harness = harnessOf(suite);
   const violations: OracleViolation[] = [];
   let client: WebChatClient | undefined;
   try {
@@ -547,101 +537,203 @@ const continueSavedThread = async (
   }
 };
 
-describe("a thread an earlier release stored", () => {
-  test("has fixtures to load", () => {
-    expect(FIXTURES.length).toBeGreaterThan(0);
+/** The tests that check the fixture set as a whole, in one shard. */
+const registerFixtureSetTests = (
+  fixtures: readonly SavedStateFixture[],
+  suite: () => SuiteContext,
+) => {
+  describe("the saved-state fixtures", () => {
+    test("run every migration that rewrites stored chat rows", () => {
+      const oldest = fixtures
+        .map(({ newestMigration }) => newestMigration)
+        .toSorted()
+        .at(0);
+      expect(findUnlistedChatDataMigrations(oldest ?? "")).toEqual([]);
+    });
+
+    test("leave no shard without a fixture", () => {
+      const owned = new Set(
+        fixtures.map(({ sourceCommit }) => savedStateShardOf(sourceCommit)),
+      );
+      expect(
+        Array.from(
+          { length: SAVED_STATE_COMPAT_SHARD_COUNT },
+          (_, shard) => shard,
+        ).filter((shard) => !owned.has(shard)),
+      ).toEqual([]);
+    });
+
+    test("cover the shape the current code stores", async () => {
+      await coverCurrentShape(fixtures, suite());
+    });
   });
+};
 
-  for (const fixture of FIXTURES) {
-    const label = `${fixture.release ?? "main"} (${fixture.sourceCommit.slice(0, 10)})`;
-    test(`${label} reloads, takes its approval, a follow-up and a retry`, async () => {
-      const { executions, violations } = await continueSavedThread(
-        fixture,
-        "approve",
-      );
-      expect(violations).toEqual([]);
-      expect(executions).toEqual(["lease"]);
-    });
-
-    test(`${label} reloads, takes a denial and a follow-up`, async () => {
-      const { executions, violations } = await continueSavedThread(
-        fixture,
-        "deny",
-      );
-      expect(violations).toEqual([]);
-      expect(executions).toEqual([]);
-    });
+/**
+ * Registers shard `shard` of the suite in the calling test file: the
+ * threads of the fixtures it owns and, in the fixture-set shard, the checks
+ * of the whole fixture set.
+ */
+export const registerSavedStateCompatShard = ({
+  file,
+  shard,
+}: {
+  file: string;
+  shard: number;
+}) => {
+  if (
+    !Number.isSafeInteger(shard) ||
+    shard < 0 ||
+    shard >= SAVED_STATE_COMPAT_SHARD_COUNT
+  ) {
+    panic(`No saved-state compatibility shard ${String(shard)}`);
   }
-});
+  const testState = createTestState({ file, config: env });
+  const profile = createChatHarnessProfile(path.basename(file));
+  const seededThreadIds: SafeId<"chatThread">[] = [];
+  const fixtures = readSavedStateFixtures();
+  const owned = fixtures.filter(
+    ({ sourceCommit }) => savedStateShardOf(sourceCommit) === shard,
+  );
+  if (owned.length === 0) {
+    panic(`Saved-state compatibility shard ${String(shard)} owns no fixture`);
+  }
 
-describe("the saved-state fixtures", () => {
-  test("run every migration that rewrites stored chat rows", () => {
-    const oldest = FIXTURES.map(({ newestMigration }) => newestMigration)
-      .toSorted()
-      .at(0);
-    expect(findUnlistedChatDataMigrations(oldest ?? "")).toEqual([]);
+  let suite: SuiteContext | undefined;
+  const ready = () =>
+    suite ?? panic("The saved-state suite has not opened its database");
+
+  testState.beforeAll(
+    async () =>
+      await profile.measure("fixture", async () => {
+        const fixture = await getRlsFixture();
+        const testDb = withQueryLogger(fixture.testDb, profile.logger);
+        const { ids } = fixture;
+        const scopedDb = asTestRaw<ScopedDb>(
+          createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+        );
+        suite = {
+          ids,
+          profile,
+          safeDb: toSafeDbMock(scopedDb),
+          scopedDb,
+          seededThreadIds,
+          testDb,
+          testState,
+        };
+      }),
+  );
+
+  afterAll(async () => {
+    try {
+      await profile.measure("close", async () => {
+        if (suite !== undefined && seededThreadIds.length > 0) {
+          await suite.testDb
+            .delete(chatThreads)
+            .where(inArray(chatThreads.id, seededThreadIds));
+        }
+        await releaseRlsFixture();
+      });
+    } finally {
+      profile.report();
+    }
   });
 
-  test("cover the shape the current code stores", async () => {
-    const harness = createApprovalHarness({
-      model: installScriptedProvider({ testState }),
-      ids,
-      profile,
-      safeDb,
-      scopedDb,
-      testDb,
-    });
-    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
-    seededThreadIds.push(threadId);
-    let pendingToolCallId: string;
-    try {
-      pendingToolCallId = await writeSavedStateConversation(harness, threadId);
-    } finally {
-      await harness.close();
-    }
-    const rows = await dumpSavedState(testDb, threadId);
-    const shape = savedStateShape(rows);
+  describe("a thread an earlier release stored", () => {
+    for (const fixture of owned) {
+      const label = `${fixture.release ?? "main"} (${fixture.sourceCommit.slice(0, 10)})`;
+      test(`${label} reloads, takes its approval, a follow-up and a retry`, async () => {
+        const { executions, violations } = await continueSavedThread(
+          ready(),
+          fixture,
+          "approve",
+        );
+        expect(violations).toEqual([]);
+        expect(executions).toEqual(["lease"]);
+      });
 
-    const target = process.env[WRITE_ENV];
-    if (target !== undefined && target !== "") {
-      writeFixture({ pendingToolCallId, rows, target, threadId });
+      test(`${label} reloads, takes a denial and a follow-up`, async () => {
+        const { executions, violations } = await continueSavedThread(
+          ready(),
+          fixture,
+          "deny",
+        );
+        expect(violations).toEqual([]);
+        expect(executions).toEqual([]);
+      });
     }
+  });
 
-    const nearest = FIXTURES.map((fixture) => {
+  if (shard === SAVED_STATE_FIXTURE_SET_SHARD) {
+    registerFixtureSetTests(fixtures, ready);
+  }
+};
+
+/**
+ * Writes the conversation the current code stores and fails when no fixture
+ * has its shape; with `CHAT_SAVED_STATE_WRITE` set, also writes it as a new
+ * fixture of that name.
+ */
+const coverCurrentShape = async (
+  fixtures: readonly SavedStateFixture[],
+  suite: SuiteContext,
+) => {
+  const { ids, testDb } = suite;
+  const harness = harnessOf(suite);
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  suite.seededThreadIds.push(threadId);
+  let pendingToolCallId: string;
+  try {
+    pendingToolCallId = await writeSavedStateConversation(harness, threadId);
+  } finally {
+    await harness.close();
+  }
+  const rows = await dumpSavedState(testDb, threadId);
+  const shape = savedStateShape(rows);
+
+  const target = process.env[WRITE_ENV];
+  if (target !== undefined && target !== "") {
+    writeFixture({ ids, pendingToolCallId, rows, target, threadId });
+  }
+
+  const nearest = fixtures
+    .map((fixture) => {
       const known = new Set(savedStateShape(fixture.rows));
       return {
         missing: shape.filter((entry) => !known.has(entry)),
         release: fixture.release ?? fixture.sourceCommit,
         unwritten: [...known].filter((entry) => !shape.includes(entry)),
       };
-    }).toSorted(
+    })
+    .toSorted(
       (left, right) =>
         left.missing.length +
         left.unwritten.length -
         (right.missing.length + right.unwritten.length),
     )[0];
-    // A new stored shape needs a fixture: `bun run gen:chat-saved-state`.
-    expect(
-      nearest === undefined ||
-        nearest.missing.length + nearest.unwritten.length > 0
-        ? violationsOf(PAST_RELEASE, [
-            {
-              unfixturedShape: nearest ?? shape,
-              fix: "bun run gen:chat-saved-state",
-            },
-          ])
-        : [],
-    ).toEqual([]);
-  });
-});
+  // A new stored shape needs a fixture: `bun run gen:chat-saved-state`.
+  expect(
+    nearest === undefined ||
+      nearest.missing.length + nearest.unwritten.length > 0
+      ? violationsOf(PAST_RELEASE, [
+          {
+            unfixturedShape: nearest ?? shape,
+            fix: "bun run gen:chat-saved-state",
+          },
+        ])
+      : [],
+  ).toEqual([]);
+};
 
 /** Writes the current code's rows as a fixture named `target`. */
 const writeFixture = ({
+  ids,
   pendingToolCallId,
   rows,
   target,
   threadId,
 }: {
+  ids: TestIds;
   pendingToolCallId: string;
   rows: SavedStateRows;
   target: string;
