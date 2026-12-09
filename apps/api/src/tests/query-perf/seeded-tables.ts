@@ -81,6 +81,26 @@ export const disableAutovacuum = async (database: GatedTestDb) => {
 };
 
 /**
+ * Logs how long each step of a seed took, from the previous step's end, so
+ * the seed's cost is cut where it is spent rather than budgeted around.
+ */
+export const seedStepClock = (seed: string) => {
+  let last = performance.now();
+  return (step: string) => {
+    const now = performance.now();
+    process.stdout.write(
+      `${JSON.stringify({
+        event: "query_perf_seed_step",
+        seed,
+        step,
+        durationMs: Math.round(now - last),
+      })}\n`,
+    );
+    last = now;
+  };
+};
+
+/**
  * Runs a seed, then freezes the physical state measurements read: autovacuum
  * off for every relation and its TOAST table (the fixture database starts so;
  * this covers relations the seed created) and a VACUUM (ANALYZE) of every
@@ -94,6 +114,7 @@ export const withSeededTableMaintenance = async <T>(
   seed: () => Promise<T>,
 ) => {
   const value = await seed();
+  const lap = seedStepClock("table maintenance");
   for (const relation of await publicRelations(database)) {
     // db-await-in-loop: PostgreSQL requires one relation per VACUUM statement.
     await database.execute(autovacuumOff(relation));
@@ -103,5 +124,6 @@ export const withSeededTableMaintenance = async <T>(
       );
     }
   }
+  lap("autovacuum off and VACUUM (ANALYZE) of every seeded relation");
   return value;
 };

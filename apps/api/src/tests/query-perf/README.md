@@ -116,10 +116,15 @@ Each statement runs once to warm the cache, then five times; the maximum
 block count is the measurement. Row counts must match exactly. Fixture
 sessions use a 3-second lock timeout and a 30-second statement timeout. Each
 profile shares one deadline across database creation, seed and measurements
-(150 seconds for a tenant profile, 300 for each corpus test, which also pays
-for the shared seed when it is the first to need it); teardown has
-its own 35-second deadline. Phase logs identify pending work; failures dump
-bounded activity and lock diagnostics through a separate connection.
+(150 seconds for a tenant profile, 300 for each corpus test, 400 for the
+scheduled jobs); teardown has its own 35-second deadline. The shared corpus
+seed runs in `beforeAll` under its own 400-second hang guard, so no corpus
+test's deadline pays for it. These deadlines are hang guards: a scheduled job
+is judged by its pages, written rows and statements per run, and a run may
+not issue more statements at twice the corpus size. Phase logs identify
+pending work, seed step logs (`query_perf_seed_step`) show where seeding time
+goes; failures dump bounded activity and lock diagnostics through a separate
+connection.
 
 Declarations are checked without a database by
 `apps/api/src/lib/db/read-budgets.test.ts`: every scheduled job states its reads,
