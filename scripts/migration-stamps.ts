@@ -309,17 +309,34 @@ const refuseOperationInProgress = (cwd: string) => {
   }
 };
 
+/**
+ * `startRef` is the commit the branch's author last worked on (by default
+ * HEAD). The migrations at its merge base with `baseRef` are the ones the
+ * branch already had: a new migration must sort after them, and may sort
+ * before later base migrations only when it commutes with each. In CI, HEAD
+ * is a merge or merge-group commit whose merge base with the base is the base
+ * itself, so the caller passes the pull request's own head.
+ */
 export const readMigrationBaseSnapshot = ({
   baseRef,
   cwd,
+  startRef = "HEAD",
 }: {
   baseRef: string;
   cwd: string;
+  startRef?: string;
 }) => {
   refuseOperationInProgress(cwd);
   const mergeBase = new TextDecoder()
     .decode(runGit({ arguments_: ["merge-base", baseRef, "HEAD"], cwd }))
     .trim();
+  // Every merge base when there are several, so the floor is the highest.
+  const startBases = new TextDecoder()
+    .decode(
+      runGit({ arguments_: ["merge-base", "--all", baseRef, startRef], cwd }),
+    )
+    .split("\n")
+    .filter(Boolean);
   const changes = readMigrationChanges({ baseRef: mergeBase, cwd });
   const baseInventory = readBaseInventory({ baseRef: mergeBase, cwd });
   const baseHashes = Object.fromEntries(
@@ -354,6 +371,8 @@ export const readMigrationBaseSnapshot = ({
     baseInventory,
     baseHashes,
     baseDirectories: directoriesAt(baseRef),
-    mergeBaseDirectories: directoriesAt(mergeBase),
+    mergeBaseDirectories: [
+      ...new Set(startBases.flatMap((base) => directoriesAt(base))),
+    ].toSorted(),
   };
 };
