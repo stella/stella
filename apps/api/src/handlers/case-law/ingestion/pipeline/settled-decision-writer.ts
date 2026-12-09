@@ -245,16 +245,93 @@ const settledRowValues = (
   };
 };
 
+type LadderDeclineReason = Exclude<
+  WriteSettledDecisionsResult["declined"][number]["reason"],
+  "reservation-lapsed"
+>;
+
+/**
+ * What held each row the ladder left unplaced off, in two statements for
+ * all of them. A slug counts as taken at an attempt unless only a row this
+ * chunk placed at a later attempt holds it, as the attempt itself saw it.
+ * A row that found its slug taken at every attempt exhausted its ladder;
+ * any other met another unique key: its own row, or another decision's
+ * identity.
+ */
+const declinedLadderReasonsTx = async (
+  tx: Transaction,
+  unplaced: readonly SettledDecisionRow[],
+  placedAt: ReadonlyMap<
+    SafeId<"caseLawDecision">,
+    CaseLawDecisionSlugAllocationAttempt
+  >,
+): Promise<Map<SafeId<"caseLawDecision">, LadderDeclineReason>> => {
+  if (unplaced.length === 0) {
+    return new Map();
+  }
+  const candidates = unplaced.flatMap((settled) =>
+    CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map((attempt) =>
+      slugAt(settled, attempt),
+    ),
+  );
+  const held = await tx
+    .select({ id: caseLawDecisions.id, slug: caseLawDecisions.slug })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.slug, [...new Set(candidates)]));
+  const holders = new Map(
+    held.flatMap(({ id, slug }) =>
+      slug === null ? [] : [[slug, id] as const],
+    ),
+  );
+  const existing = new Set(
+    (
+      await tx
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          inArray(
+            caseLawDecisions.id,
+            unplaced.map(({ row }) => row.id),
+          ),
+        )
+    ).map(({ id }) => id),
+  );
+  const takenAt = (
+    settled: SettledDecisionRow,
+    attempt: CaseLawDecisionSlugAllocationAttempt,
+  ) => {
+    const holder = holders.get(slugAt(settled, attempt));
+    if (holder === undefined) {
+      return false;
+    }
+    const placed = placedAt.get(holder);
+    return placed === undefined || placed <= attempt;
+  };
+  const reasonOf = (settled: SettledDecisionRow): LadderDeclineReason => {
+    if (
+      CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.every((attempt) =>
+        takenAt(settled, attempt),
+      )
+    ) {
+      return "slugs-exhausted";
+    }
+    return existing.has(settled.row.id) ? "row-exists" : "identity-held";
+  };
+  return new Map(
+    unplaced.map((settled) => [settled.row.id, reasonOf(settled)] as const),
+  );
+};
+
 /**
  * Insert new decisions settled, set-based, in the caller's exclusive graph
  * transaction: one statement claims the staged reservations, one inserts the
- * rows (one more per slug attempt, for the rows whose slug was taken), one
+ * rows (one more per slug attempt, for the rows still unplaced), one
  * records their pack references and one retires the reservations, whatever
  * the number of rows.
  *
  * A row whose reservation lapsed to cleanup is not written. A row whose slug
- * is taken takes the next of its ladder, in a further statement for those
- * rows only. A row that meets another unique key already held (its id, its
+ * is taken takes the next of its ladder, in a further statement for the
+ * unplaced rows only. A row that meets another unique key already held (its id, its
  * publisher document, its fallback identity) is not written, nor is one
  * whose every slug is taken: `ON CONFLICT DO NOTHING` with no arbiter
  * declines it rather than failing the chunk, the result says which, and the
@@ -344,12 +421,14 @@ export const writeSettledDecisions = async ({
     ({ corpus }) =>
       corpus.type === "inline" || claimed.has(corpus.staged.intentId),
   );
-  // One statement per slug attempt, for the rows no earlier attempt placed
-  // whose slug is taken: they move to the next candidate, as in the one-row
-  // insert. A row left out with its slug free met another unique key and
-  // leaves the ladder at once.
-  const inserted = new Set<SafeId<"caseLawDecision">>();
-  const heldOff = new Set<SafeId<"caseLawDecision">>();
+  // One statement per slug attempt, for every row no earlier attempt
+  // placed: it moves to its next candidate, as in the one-row insert. A row
+  // another unique key holds off is held off again at each attempt, so what
+  // held each declined row off is read once, after the ladder.
+  const placedAt = new Map<
+    SafeId<"caseLawDecision">,
+    CaseLawDecisionSlugAllocationAttempt
+  >();
   let pending = writable;
   for (const attempt of CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS) {
     if (pending.length === 0) {
@@ -366,40 +445,12 @@ export const writeSettledDecisions = async ({
       .onConflictDoNothing()
       .returning({ id: caseLawDecisions.id });
     for (const { id } of placed) {
-      inserted.add(id);
+      placedAt.set(id, attempt);
     }
-    const left = pending.filter(({ row }) => !inserted.has(row.id));
-    const asked = left.map((settled) => slugAt(settled, attempt));
-    const taken = new Set(
-      asked.length === 0
-        ? []
-        : (
-            await tx
-              .select({ slug: caseLawDecisions.slug })
-              .from(caseLawDecisions)
-              .where(inArray(caseLawDecisions.slug, asked))
-          ).map(({ slug }) => slug),
-    );
-    pending = left.filter((settled, index) => {
-      if (taken.has(asked[index] ?? null)) {
-        return true;
-      }
-      heldOff.add(settled.row.id);
-      return false;
-    });
+    pending = pending.filter(({ row }) => !placedAt.has(row.id));
   }
-  // What held each declined row off: its own row, or another decision's
-  // identity. Rows still on the ladder found every slug taken.
-  const existing = new Set(
-    heldOff.size === 0
-      ? []
-      : (
-          await tx
-            .select({ id: caseLawDecisions.id })
-            .from(caseLawDecisions)
-            .where(inArray(caseLawDecisions.id, [...heldOff]))
-        ).map(({ id }) => id),
-  );
+  const inserted = new Set(placedAt.keys());
+  const declined = await declinedLadderReasonsTx(tx, pending, placedAt);
   await settleClaimedCaseLawCorpusUploadsTx(
     tx,
     writable.flatMap((settled) =>
@@ -461,10 +512,7 @@ export const writeSettledDecisions = async ({
     if (!writableIds.has(decisionId)) {
       return "reservation-lapsed";
     }
-    if (!heldOff.has(decisionId)) {
-      return "slugs-exhausted";
-    }
-    return existing.has(decisionId) ? "row-exists" : "identity-held";
+    return declined.get(decisionId) ?? panic("A declined row has no reason");
   };
   return {
     inserted: rows.flatMap(({ row }) => (inserted.has(row.id) ? [row.id] : [])),

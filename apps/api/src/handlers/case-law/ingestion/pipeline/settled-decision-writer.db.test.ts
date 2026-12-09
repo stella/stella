@@ -561,6 +561,47 @@ test("a row whose publisher document another decision holds is declined as ident
   expect(await storedRows([held])).toEqual([]);
 });
 
+test("a held row whose free base slug a chunk row takes at a later attempt stays identity-held", async () => {
+  const [held, later] = [decisionAt(0), decisionAt(1)];
+  // `later` finds its base slug taken and lands under its next one, which
+  // is `held`'s base slug: free when `held` asked for it.
+  const laterSlug = slugOf(later, caseNumberOf(1), 1);
+  const heldCaseNumber = laterSlug;
+  expect(slugOf(held, heldCaseNumber, 0)).toBe(laterSlug);
+  const stored = (slug: string, sourceDocumentId?: string) => ({
+    id: toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+    sourceId: SOURCE_ID,
+    ...(sourceDocumentId === undefined ? {} : { sourceDocumentId }),
+    caseNumber: "9 As 9/2009",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    slug,
+  });
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      stored("rozsudek-stored", documentOf(held)),
+      stored(slugOf(later, caseNumberOf(1), 0)),
+      ...CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.filter(
+        (attempt) => attempt > 0,
+      ).map((attempt) => stored(slugOf(held, heldCaseNumber, attempt))),
+    ]);
+
+  const result = await write(
+    [inlineRow(held, 0, heldCaseNumber), inlineRow(later, 1)],
+    "canonical",
+  );
+
+  expect(result).toEqual({
+    inserted: [later],
+    declined: [{ decisionId: held, reason: "identity-held" }],
+  });
+  expect((await storedRows([later])).map(({ slug }) => slug)).toEqual([
+    laterSlug,
+  ]);
+});
+
 test("a chunk naming one publisher document twice is refused before it writes anything", async () => {
   const [first, second] = [decisionAt(0), decisionAt(1)];
   const twin = inlineRow(second, 1);
