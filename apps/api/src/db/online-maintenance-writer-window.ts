@@ -100,7 +100,9 @@ export const createMaintenanceWriterWindow =
       return "expired" as const;
     });
     const result = await Result.tryPromise(async () => {
-      const attempted = await runRawTransaction(
+      const attempted = await runRawTransaction<
+        WriterWindowOutcome<Awaited<ReturnType<typeof work>>>
+      >(
         connection,
         "BEGIN",
         async () => {
