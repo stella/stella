@@ -127,6 +127,15 @@ const createCitationIdentifierMatchKeyBackfill = ({
       pending: CITATION_MATCH_KEY_PENDING,
       reason: "citations stored before their match key await it",
       batchSize,
+      walk: {
+        pageIndex: "case_law_citations_identifier_match_key_pending_idx",
+        firstPage: (owed) =>
+          pendingRowRepairPickSql({
+            relation: 'public."case_law_citations"',
+            pending: owed,
+            after: false,
+          }),
+      },
       batch: async ({ tx, size, cursor }) => {
         const run = async (form: { after: boolean; skipLocked: boolean }) =>
           decodeBatch(

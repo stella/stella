@@ -53,6 +53,7 @@ export const createChatTurnOrdinalBackfill = ({
       pending: UNNUMBERED,
       reason: "chat turns stored before positions await their position",
       batchSize,
+      walk: { workspaceSized: true },
       batch: async ({ tx, size, cursor }) => {
         const after = cursor === null ? "" : "AND thread_id > $2::uuid";
         const threadIds = (

@@ -55,6 +55,9 @@ import {
   seedQueryPlanData,
 } from "@/api/tests/query-plans/seed";
 
+import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
+import * as onlineMigrationEntries from "../../db/online-migration-entries.gen";
+import { isPendingRowRepair } from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -307,6 +310,49 @@ for (const entry of QUERY_PLAN_REGISTRY) {
     },
     DB_TEST_TIMEOUT_MS,
   );
+}
+
+/** Every registered pending-row backfill's walk, from the entry registry. */
+const PENDING_ROW_WALKS = Object.values(onlineMigrationEntries)
+  .flatMap((entry) => (entry.type === "repairs" ? entry.values : []))
+  .filter(isPendingRowRepair)
+  .map(({ pendingRowWalk }) => pendingRowWalk)
+  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
+const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
+  highVolumeTables.has(tableName),
+);
+
+test("every pending-row walk on a high-volume table names its page index", () => {
+  expect(HIGH_VOLUME_WALKS.length).toBeGreaterThan(0);
+  expect(
+    HIGH_VOLUME_WALKS.filter(({ walk }) => !("pageIndex" in walk)).map(
+      ({ name }) => name,
+    ),
+  ).toEqual([]);
+});
+
+for (const { name, tableName, walk, firstPage } of HIGH_VOLUME_WALKS) {
+  test(`${name} reads its pages through its page index, never the whole key`, async () => {
+    if (!("pageIndex" in walk) || firstPage === null) {
+      return panic(`${name} declares no page index`);
+    }
+    // A page of the size a batch starts at; the statement is the batch's own.
+    const statement = firstPage.replaceAll("$1", "500");
+    const scans = await explainPhysical("root", () => sql.raw(statement));
+    const onTable = scans.filter(({ relation }) => relation === tableName);
+    expect(onTable.length).toBeGreaterThan(0);
+    assertPlan(
+      onTable.flatMap(({ nodeType, index }) =>
+        index === walk.pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
+          ? []
+          : [
+              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${walk.pageIndex}`,
+            ],
+      ),
+      scans,
+    );
+  });
 }
 
 test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {

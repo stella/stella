@@ -10,6 +10,18 @@
  * then on only rows changed since it, less `WATERMARK_LAG` and the
  * backfill's own margin, are probed and walked. A row an older release writes
  * after that time is still owed, so the next migrate run fills it.
+ *
+ * Completion follows the walk's own durable state. A pass opens a marker row
+ * before its first batch and clears it only once it has walked to the end,
+ * so a pass stopped on the way (a hold, a statement timeout, a lost lock
+ * wait, a crash) reads pending until a pass finishes, whatever the owed rows
+ * show: a pass can stop after its last write, on the scan that proves
+ * nothing is left.
+ *
+ * Every walk declares the index its pages are read through (`walk`); on a
+ * high-volume table the query-plan registry holds each walk's first page to
+ * that index, so a predicate the index cannot serve fails there, not in a
+ * migrate run.
  */
 
 import { panic } from "better-result";
@@ -45,6 +57,34 @@ type PendingRowBatch = (options: {
   owed: string;
 }) => Promise<{ cursor: string | null; done: boolean; value: number }>;
 
+/**
+ * How a pass reads its pages. A table that scales with the corpus names the
+ * index its pages are read through and the statement of its first page
+ * (`$1` is the page size, `owed` the pass's predicate), which the batch
+ * itself runs; a table that scales with workspaces says so.
+ */
+export type PendingRowWalk =
+  | { pageIndex: string; firstPage: (owed: string) => string }
+  | { workspaceSized: true };
+
+/** What the query-plan registry checks of a pending-row repair. */
+export type PendingRowWalkPlan = {
+  name: string;
+  tableName: string;
+  walk: PendingRowWalk;
+  /** The first page's statement over every pending row. */
+  firstPage: string | null;
+};
+
+export type PendingRowRepair = OnlineRepair & {
+  pendingRowWalk: PendingRowWalkPlan;
+};
+
+/** Whether a registered repair is a pending-row backfill. */
+export const isPendingRowRepair = (
+  repair: OnlineRepair,
+): repair is PendingRowRepair => "pendingRowWalk" in repair;
+
 type PendingRowBackfill = {
   name: string;
   introducedBy: string;
@@ -55,6 +95,7 @@ type PendingRowBackfill = {
   reason: string;
   batchSize: number;
   batch: PendingRowBatch;
+  walk: PendingRowWalk;
   /**
    * Probe only rows changed since the repair was last seen complete:
    * `changedSince(at)` is a predicate over `tableName` given `at`, a
@@ -88,6 +129,7 @@ export const createPendingRowBackfill = (
     reason,
     batchSize,
     batch,
+    walk,
     watermark,
   }: PendingRowBackfill,
   { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
@@ -97,6 +139,26 @@ export const createPendingRowBackfill = (
   }
   /** The row recording when the repair was last seen complete. */
   const watermarkName = `${name}-observed`;
+  /** The row present while a pass has started and not yet walked to its end. */
+  const passName = `${name}-pass`;
+  const openPass = async (
+    connection: Pick<OnlineMigrationConnection, "execute">,
+  ) => {
+    await connection.execute(
+      `INSERT INTO public.database_backfill_states (name, cursor, batch)
+       VALUES ($1, NULL, $2::text::jsonb)
+       ON CONFLICT (name) DO NOTHING`,
+      [passName, JSON.stringify(initialBatchState(loadGateHealthConfig()))],
+    );
+  };
+  const closePass = async (
+    connection: Pick<OnlineMigrationConnection, "execute">,
+  ) => {
+    await connection.execute(
+      "DELETE FROM public.database_backfill_states WHERE name = $1",
+      [passName],
+    );
+  };
   /**
    * The rows a pass or probe owes, with the watermark read once as a
    * full-precision timestamp literal. Read inside the statement instead
@@ -145,10 +207,31 @@ export const createPendingRowBackfill = (
       ],
     );
   };
-  return {
+  const resumable = {
+    type: "pending",
+    reason,
+    cursor: null,
+    holdUntil: null,
+    heldSince: null,
+  } as const satisfies OnlineRepairCompletion;
+  const pendingRowWalk: PendingRowWalkPlan = {
+    name,
+    tableName,
+    walk,
+    firstPage: "pageIndex" in walk ? walk.firstPage(pending) : null,
+  };
+  const repair = {
     name,
     introducedBy,
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
+      // A pass that stopped on its way resumes, whatever the rows show.
+      const open = await connection.query(
+        "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
+        [passName],
+      );
+      if (open.length > 0) {
+        return resumable;
+      }
       const left = await connection.query(
         `SELECT 1 FROM public.${tableName} WHERE ${await readOwed(connection)} LIMIT 1`,
       );
@@ -167,13 +250,7 @@ export const createPendingRowBackfill = (
             );
       return checkpoint.length === 0
         ? { type: "incomplete", reason }
-        : {
-            type: "pending",
-            reason,
-            cursor: null,
-            holdUntil: null,
-            heldSince: null,
-          };
+        : resumable;
     },
     recordComplete: async (connection) => {
       await recordWatermark(connection, null);
@@ -190,6 +267,9 @@ export const createPendingRowBackfill = (
           ? started["at"]
           : null;
       const owed = await readOwed(connection);
+      // Durable before the first batch can stop: from here until the pass
+      // walks to its end, the repair reads pending.
+      await openPass(connection);
       const runtime = createBackfillRuntime({
         name,
         tableName,
@@ -219,10 +299,12 @@ export const createPendingRowBackfill = (
           throw pass.error;
         }
         await recordWatermark(connection, startedAt);
+        await closePass(connection);
         return { type: "complete" };
       } finally {
         await runtime.close();
       }
     },
   } satisfies OnlineRepair;
+  return { ...repair, pendingRowWalk };
 };

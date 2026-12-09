@@ -47,10 +47,14 @@ const STATED_INSTANCE = czUohsStatedInstanceSql("metadata");
 /**
  * A decision owed its instance: from the ÚOHS source, stored from the
  * listing alone, its record stating one instance, and no instance written.
+ * The source is read as a set (its adapter key is unique, so one id): a page
+ * ordered by `(source_id, id)` is then served by the source's page index
+ * alone, where an equality would let the planner drop `source_id` from the
+ * order and walk the whole primary key.
  */
-const OWED = `source_id IN (
+const OWED = `source_id = ANY (ARRAY(
       SELECT source.id FROM public.case_law_sources AS source
-       WHERE source.adapter_key = '${ADAPTER_KEYS.CZ_UOHS}')
+       WHERE source.adapter_key = '${ADAPTER_KEYS.CZ_UOHS}'))
     AND jsonb_extract_path_text(metadata, '_stellaPartialObservation', 'isListingOnly') = 'true'
     AND NOT (metadata ? '${DECISION_INSTANCE_METADATA_KEY}')
     AND ${STATED_INSTANCE} IS NOT NULL`;
@@ -63,22 +67,36 @@ const RELATION = "public.case_law_decisions";
  * a row a writer holds is passed over (`pendingRowRepairPickSql`), and the
  * pass comes back for it; without it, the update waits for that row.
  */
-const batchSql = (
+/**
+ * One page of owed decisions: the source's `(source_id, id)` range in that
+ * order, so the source's page index alone serves it however few rows are
+ * owed. With `skipLocked`, a row a writer holds is passed over.
+ */
+const pageSql = (
   owed: string,
   { after, skipLocked }: { after: boolean; skipLocked: boolean },
 ) =>
-  // sql-perf-allow: bounded by the batch's primary-key keyset page (ORDER BY id LIMIT $1) before the counts over it
-  `
-  WITH picked AS MATERIALIZED (
-    ${
-      skipLocked
-        ? pendingRowRepairPickSql({ relation: RELATION, pending: owed, after })
-        : `SELECT id
+  skipLocked
+    ? pendingRowRepairPickSql({
+        relation: RELATION,
+        pending: owed,
+        after,
+        leading: ["source_id"],
+      })
+    : `SELECT id
       FROM ${RELATION}
      WHERE ${owed}${after ? "\n       AND id > $2::uuid" : ""}
-     ORDER BY id
-     LIMIT $1`
-    }
+     ORDER BY source_id, id
+     LIMIT $1`;
+
+const batchSql = (
+  owed: string,
+  form: { after: boolean; skipLocked: boolean },
+) =>
+  // sql-perf-allow: bounded by the batch's page over the source's (source_id, id) page index (LIMIT $1) before the counts over it
+  `
+  WITH picked AS MATERIALIZED (
+    ${pageSql(owed, form)}
   ),
   typed AS (
     UPDATE ${RELATION} AS decision
@@ -124,6 +142,10 @@ export const createCaseLawUohsInstanceBackfill = ({
       reason:
         "listing-only ÚOHS decisions stored before the typed instance await it",
       batchSize,
+      walk: {
+        pageIndex: "case_law_decisions_source_id_page_idx",
+        firstPage: (owed) => pageSql(owed, { after: false, skipLocked: true }),
+      },
       watermark: {
         changedSince: (at) =>
           // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- `at` is a timestamptz literal printed by the database to its microseconds, compared in the database; no JS Date is involved.
