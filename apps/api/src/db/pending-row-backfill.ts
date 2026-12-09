@@ -48,7 +48,7 @@ export type PendingRowBackfillOptions = {
   batchSize?: number;
 };
 
-type PendingRowBatch = (options: {
+export type PendingRowBatch = (options: {
   tx: Pick<OnlineMigrationConnection, "execute" | "query">;
   /** At most this many, never above the repair's own batch size. */
   size: number;

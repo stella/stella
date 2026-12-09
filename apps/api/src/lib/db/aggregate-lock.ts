@@ -250,23 +250,60 @@ export const pendingRowRepairPickSql = ({
  * the mark.
  * With `skipLocked`, a row a writer holds is passed over and the repair
  * comes back for it; without it, the pick waits for that row.
+ *
+ * The page is chosen first, without a lock (`aliasedDecisionRetirementPageSql`):
+ * each alias's decision is read in a limited subquery of its own, which is
+ * never merged into the join, so a decision is only ever reached by primary
+ * key from its alias, never walked in key order. Only the chosen rows are
+ * then locked (`aliasedDecisionRetirementLockSql`), after their sort, so no
+ * more than `$1` decisions are held and they are taken in key order.
  */
-export const aliasedDecisionRetirementPickSql = ({
-  after,
-  skipLocked,
-}: {
+export const aliasedDecisionRetirementPickSql = (form: {
   after: boolean;
   skipLocked: boolean;
 }): string =>
+  `WITH chosen AS MATERIALIZED (
+       ${aliasedDecisionRetirementPageSql(form)}
+     )
+     ${aliasedDecisionRetirementLockSql(form)}`;
+
+/**
+ * The pick's page, unlocked: up to `$1` owed decisions in the alias key order
+ * after `$2`, whether or not a writer holds them, so a caller can walk past a
+ * page whose rows are all held.
+ */
+export const aliasedDecisionRetirementPageSql = ({
+  after,
+}: {
+  after: boolean;
+}): string =>
+  `SELECT alias.retired_decision_id AS id
+         FROM public.case_law_decision_aliases AS alias
+        CROSS JOIN LATERAL (
+          SELECT 1
+            FROM public.case_law_decisions AS owed
+           WHERE owed.id = alias.retired_decision_id
+             AND owed.retired_at IS NULL
+           LIMIT 1
+        ) AS owed_row${after ? "\n        WHERE alias.retired_decision_id > $2::uuid" : ""}
+        ORDER BY alias.retired_decision_id
+        LIMIT $1`;
+
+/** The pick's locks, over the page a `chosen` relation holds. */
+export const aliasedDecisionRetirementLockSql = ({
+  skipLocked,
+}: {
+  skipLocked: boolean;
+}): string =>
   `SELECT decision.id, alias.created_at
-      FROM public.case_law_decisions AS decision
-      JOIN public.case_law_decision_aliases AS alias
-        ON alias.retired_decision_id = decision.id
-     WHERE decision.retired_at IS NULL${after ? "\n       AND alias.retired_decision_id > $2::uuid" : ""}
-     ORDER BY alias.retired_decision_id
-     LIMIT $1
-       FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
-       FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
+       FROM public.case_law_decisions AS decision
+       JOIN public.case_law_decision_aliases AS alias
+         ON alias.retired_decision_id = decision.id
+      WHERE decision.id = ANY (ARRAY(SELECT chosen.id FROM chosen))
+        AND decision.retired_at IS NULL
+      ORDER BY alias.retired_decision_id
+        FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
+        FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;
 
 /** Native online repairs serialize a maintenance checkpoint inside their batch transaction. */
 export const lockBackfillCheckpoint = async (
