@@ -2685,7 +2685,7 @@ export const installPgliteCaseLawRetiredDecisions = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261209071242_case_law_decision_retired_at",
+      "20261209092745_case_law_decision_retired_at",
       "migration.sql",
     ),
   ).filter((statement) => {
