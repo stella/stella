@@ -916,6 +916,8 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
     status: "done",
     decisionsScanned: 2,
     citationsScanned: fixtures.length,
+    // The citation walk finished both US decisions.
+    citationDecisionsScanned: 2,
   });
   const stored = await db
     .select({
@@ -1116,6 +1118,24 @@ const usIdentifierCheckpoint = async () =>
       .limit(1)
   ).at(0);
 
+/** What the US citation walk has counted: citations read and decisions finished. */
+const usWalkCounts = async () =>
+  (
+    await db
+      .select({
+        citations: caseLawDecisionIdentifierBackfills.citationsScanned,
+        decisions: caseLawDecisionIdentifierBackfills.citationDecisionsScanned,
+      })
+      .from(caseLawDecisionIdentifierBackfills)
+      .where(
+        eq(
+          caseLawDecisionIdentifierBackfills.version,
+          DECISION_IDENTIFIER_BACKFILL_VERSION,
+        ),
+      )
+      .limit(1)
+  ).at(0);
+
 /**
  * Runs the US pass's decision pages until it stands where production's pass
  * stood: the citation phase with no cursor.
@@ -1173,34 +1193,43 @@ test("the US citation pass moves its cursor a bounded window per step over decis
     };
     const citationStep = await reachUsCitationPhase(options);
     const within = CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
-    // Each window of three cites nothing: the cursor moves past it anyway.
+    expect(await usWalkCounts()).toEqual({ citations: 0, decisions: 0 });
+    // Each window of three cites nothing: the cursor moves past it anyway,
+    // and the window's decisions count as finished.
     expect(await citationStep()).toEqual({
       phase: within,
       cursorId: null,
       decisionId: nth(decisions, 2),
     });
+    expect(await usWalkCounts()).toEqual({ citations: 0, decisions: 3 });
     expect(await citationStep()).toEqual({
       phase: within,
       cursorId: null,
       decisionId: nth(decisions, 5),
     });
-    // A full page inside the window stops at its last citation ...
+    expect(await usWalkCounts()).toEqual({ citations: 0, decisions: 6 });
+    // A full page inside the window stops at its last citation; only the
+    // decision before the citing one is finished ...
     expect(await citationStep()).toEqual({
       phase: within,
       cursorId: nth(citations, 1),
       decisionId: citing,
     });
+    expect(await usWalkCounts()).toEqual({ citations: 2, decisions: 7 });
     // ... and the rest of the window, under a page, moves to its end.
     expect(await citationStep()).toEqual({
       phase: within,
       cursorId: null,
       decisionId: nth(decisions, 8),
     });
+    expect(await usWalkCounts()).toEqual({ citations: 3, decisions: 9 });
     expect(await citationStep()).toEqual({
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
       cursorId: null,
       decisionId: null,
     });
+    // Every US decision finished once, every citation read once.
+    expect(await usWalkCounts()).toEqual({ citations: 3, decisions: 9 });
 
     const typed = await db
       .select({ type: caseLawCitations.identifierType })
@@ -1255,11 +1284,14 @@ test("a US window whose page the context budget cuts resumes at the cut, not at 
       cursorId: nth(citations, 0),
       decisionId: nth(decisions, 0),
     });
+    // The cut leaves its decision unfinished.
+    expect(await usWalkCounts()).toEqual({ citations: 1, decisions: 0 });
     expect(await citationStep()).toEqual({
       phase: within,
       cursorId: null,
       decisionId: nth(decisions, 1),
     });
+    expect(await usWalkCounts()).toEqual({ citations: 2, decisions: 2 });
     const typed = await db
       .select({ type: caseLawCitations.identifierType })
       .from(caseLawCitations)

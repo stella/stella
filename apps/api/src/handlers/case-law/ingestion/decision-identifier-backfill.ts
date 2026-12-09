@@ -101,6 +101,8 @@ type BackfillCheckpointBase = {
   citationCursorDecisionId: string | null;
   decisionsScanned: number;
   citationsScanned: number;
+  /** US decisions the windowed citation walk has finished this pass. */
+  citationDecisionsScanned: number;
   repairedCount: number;
   firstTypedCitationCount: number;
   lastCompletedFirstTypedCitationCount: number;
@@ -138,6 +140,7 @@ type UsSourceCompletion = {
   status: "pending" | "done";
   decisionsScanned: number;
   citationsScanned: number;
+  citationDecisionsScanned: number;
 };
 
 export type DecisionIdentifierBackfillVerification = (
@@ -159,6 +162,7 @@ type DecisionIdentifierBackfillPageProgress = {
   phase: RunningBackfillPhase;
   decisionsScanned: number;
   citationsScanned: number;
+  citationDecisionsScanned: number;
   repairs?: DecisionIdentifierRepairDiagnostic;
 };
 
@@ -236,6 +240,7 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
     citationCursorDecisionId: row["citationCursorDecisionId"],
     decisionsScanned: numberOf(row["decisionsScanned"]),
     citationsScanned: numberOf(row["citationsScanned"]),
+    citationDecisionsScanned: numberOf(row["citationDecisionsScanned"]),
     repairedCount: numberOf(row["repairedCount"]),
     firstTypedCitationCount: numberOf(row["firstTypedCitationCount"]),
     lastCompletedFirstTypedCitationCount: numberOf(
@@ -299,6 +304,7 @@ const loadCheckpoint = async (
              citation_cursor_decision_id AS "citationCursorDecisionId",
              decisions_scanned AS "decisionsScanned",
              citations_scanned AS "citationsScanned",
+             citation_decisions_scanned AS "citationDecisionsScanned",
              repaired_count AS "repairedCount",
              first_typed_citation_count AS "firstTypedCitationCount",
              last_completed_first_typed_citation_count AS "lastCompletedFirstTypedCitationCount",
@@ -549,6 +555,37 @@ const usCitationLowerBoundSql = ({
     : sql`AND decision.id >= ${citationCursorDecisionId}::uuid`;
 };
 
+/**
+ * The US decisions one citation step finished: past where the old cursor
+ * left off, and finished by the new one. A decision is finished once the
+ * cursor is past it, or at it with no citation left (`cursorId` null). The
+ * count is bounded by one window.
+ */
+const countUsDecisionsFinished = async (
+  tx: Transaction,
+  from: CitationCursor,
+  to: CitationCursor,
+): Promise<number> => {
+  const end =
+    to.citationCursorDecisionId ??
+    panic("A US citation cursor names its citing decision");
+  const finished =
+    to.cursorId === null
+      ? sql`decision.id <= ${end}::uuid`
+      : sql`decision.id < ${end}::uuid`;
+  const row = executedRows(
+    await tx.execute(sql`
+      SELECT count(*)::int AS "finished"
+      FROM case_law_decisions decision
+      WHERE ${courtListenerUsDecisionSql} AND ${finished}
+        ${usCitationLowerBoundSql(from)}
+    `),
+  ).at(0);
+  return isRecord(row) && typeof row["finished"] === "number"
+    ? row["finished"]
+    : panic("Finished US decision count returned no row");
+};
+
 /** The last decision of the next window, or no row when none is left. */
 const usCitationDecisionWindowSql = (
   cursor: CitationCursor,
@@ -796,7 +833,7 @@ const resetCheckpoint = async (
         decisions_scanned = CASE
           WHEN ${phase} = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS}
             THEN 0 ELSE decisions_scanned END,
-        citations_scanned = 0, completed_at = NULL,
+        citations_scanned = 0, citation_decisions_scanned = 0, completed_at = NULL,
         repaired_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE repaired_count END,
         first_typed_citation_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE first_typed_citation_count END,
         verification_retry_count = CASE WHEN ${kind} <> 'verification-retry' THEN 0
@@ -1152,6 +1189,7 @@ const projectDecisionPage = async (
       phase: nextPhase,
       decisionsScanned: checkpoint.decisionsScanned,
       citationsScanned: checkpoint.citationsScanned,
+      citationDecisionsScanned: checkpoint.citationDecisionsScanned,
     };
   }
   const projections = rows.flatMap((row) => {
@@ -1208,6 +1246,7 @@ const projectDecisionPage = async (
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
     decisionsScanned,
     citationsScanned: checkpoint.citationsScanned,
+    citationDecisionsScanned: checkpoint.citationDecisionsScanned,
     ...(repairs === undefined ? {} : { repairs }),
   };
 };
@@ -1290,6 +1329,7 @@ const projectCitationPage = async (
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
       decisionsScanned: checkpoint.decisionsScanned,
       citationsScanned: checkpoint.citationsScanned,
+      citationDecisionsScanned: checkpoint.citationDecisionsScanned,
     };
   }
   const citationProjection = citationProjectionOfPage();
@@ -1391,12 +1431,20 @@ const projectCitationPage = async (
   }
   const repaired = changes.length - firstTyped;
   const citationsScanned = checkpoint.citationsScanned + rows.length;
+  // The US walk moves by decision windows, most of which cite nothing, so
+  // its progress is also counted in the decisions it finished.
+  const citationDecisionsScanned =
+    checkpoint.citationDecisionsScanned +
+    (version === DECISION_IDENTIFIER_BACKFILL_VERSION
+      ? await countUsDecisionsFinished(tx, checkpoint, next)
+      : 0);
   // Saved on every step, an empty one too: progress never waits on a full page.
   await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
     SET cursor_id = ${next.cursorId}::uuid,
         citation_cursor_decision_id = ${next.citationCursorDecisionId}::uuid,
         citations_scanned = ${citationsScanned},
+        citation_decisions_scanned = ${citationDecisionsScanned},
         repaired_count = repaired_count + ${repaired},
         first_typed_citation_count = first_typed_citation_count + ${firstTyped},
         updated_at = clock_timestamp()
@@ -1406,6 +1454,7 @@ const projectCitationPage = async (
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
     decisionsScanned: checkpoint.decisionsScanned,
     citationsScanned,
+    citationDecisionsScanned,
   };
 };
 
@@ -1575,6 +1624,7 @@ const verifyDecisionPage = async (
         phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS,
         decisionsScanned: checkpoint.decisionsScanned,
         citationsScanned: checkpoint.citationsScanned,
+        citationDecisionsScanned: checkpoint.citationDecisionsScanned,
       },
     };
   }
@@ -1593,6 +1643,7 @@ const verifyDecisionPage = async (
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
       decisionsScanned: checkpoint.decisionsScanned,
       citationsScanned: checkpoint.citationsScanned,
+      citationDecisionsScanned: checkpoint.citationDecisionsScanned,
     },
   };
 };
@@ -1629,6 +1680,7 @@ const verifyCitationPage = async (
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS,
       decisionsScanned: checkpoint.decisionsScanned,
       citationsScanned: checkpoint.citationsScanned,
+      citationDecisionsScanned: checkpoint.citationDecisionsScanned,
     },
   };
 };
@@ -2070,6 +2122,7 @@ export const verifyDecisionIdentifierBackfill = async (
           status: completed ? "done" : "pending",
           decisionsScanned: current?.decisionsScanned ?? 0,
           citationsScanned: current?.citationsScanned ?? 0,
+          citationDecisionsScanned: current?.citationDecisionsScanned ?? 0,
         } satisfies UsSourceCompletion,
       };
     },

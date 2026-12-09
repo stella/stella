@@ -1944,6 +1944,11 @@ export const caseLawDecisionIdentifierBackfills = p.pgTable(
       .bigint("citations_scanned", { mode: "number" })
       .notNull()
       .default(0),
+    /** US decisions the windowed citation walk finished this pass. */
+    citationDecisionsScanned: p
+      .bigint("citation_decisions_scanned", { mode: "number" })
+      .notNull()
+      .default(0),
     firstTypedCitationCount: p
       .bigint("first_typed_citation_count", { mode: "number" })
       .notNull()
@@ -1982,6 +1987,10 @@ export const caseLawDecisionIdentifierBackfills = p.pgTable(
     p.check(
       "case_law_decision_identifier_backfills_counts_nonnegative",
       sql`${t.decisionsScanned} >= 0 AND ${t.citationsScanned} >= 0`,
+    ),
+    p.check(
+      "case_law_identifier_citation_decisions_nonnegative",
+      sql`${t.citationDecisionsScanned} >= 0`,
     ),
     p.check(
       "case_law_identifier_retry_shape",
