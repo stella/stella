@@ -602,6 +602,12 @@ describe("test input coverage", () => {
         'export const scopes = { files: ["scripts/scope-files/one.json"] };\nexport const config = defineConfig({ overrides: [{ files: ["scripts/scope-files"] }] });\n',
       ),
     ).toEqual([]);
+    // A count keeps nothing of the array or the string it is read from.
+    expect(
+      rootModuleErrors(
+        'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = load(files.length, "scripts/scope-files/two.json".length);\n',
+      ),
+    ).toEqual([]);
     // The same path handed to a call is a read the test needs declared.
     expect(
       rootModuleErrors(
@@ -631,6 +637,7 @@ describe("test input coverage", () => {
       'import { load } from "./loader.ts";\nlet file;\nfile ??= "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
       'import { load } from "./loader.ts";\nexport const scopes = "scripts/scope-files/one.json".split("|").map(load);\n',
       'import { load } from "./loader.ts";\nconst config = { includes: "scripts/scope-files/one.json" };\nexport const scopes = load(config.includes);\n',
+      'import { load } from "./loader.ts";\nconst config = { size: "scripts/scope-files/one.json" };\nexport const scopes = load(config.size);\n',
       'import { load } from "./loader.ts";\nclass Scopes { static file = "scripts/scope-files/one.json"; }\nexport const scopes = load(Scopes.file);\n',
     ]) {
       // The directory a joined or embedded path starts from is the read.

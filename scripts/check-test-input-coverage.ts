@@ -897,7 +897,13 @@ const memberStep = (
     : undefined;
   const call = parent.parent;
   if (!(ts.isCallExpression(call) && call.expression === parent)) {
-    if (member !== undefined && TERMINAL_PROPERTIES.has(member)) {
+    // A count keeps nothing of an array or a string, but on an object
+    // holding the value the same name may be the field that holds it.
+    if (
+      member !== undefined &&
+      TERMINAL_PROPERTIES.has(member) &&
+      !holder.object
+    ) {
       return false;
     }
     // A field or an element read out of the value carries it on.
