@@ -608,6 +608,25 @@ test.each(["case-law.sitemap-month-count", "case-law.sitemap-shard-read"])(
   },
 );
 
+test("a change-log prune page starts at its position inside the key and stops at its limit", async () => {
+  const entry = QUERY_PLAN_REGISTRY.find(
+    (candidate) => candidate.id === "corpus-change-log.prune-window",
+  );
+  if (entry === undefined) {
+    panic("corpus-change-log.prune-window has no query-plan entry");
+  }
+  const scans = await explainPhysical(entry.role, entry.build);
+  expect(scans).toHaveLength(1);
+  const [scan] = scans;
+  // Both bounds as index conditions: as a filter, the page would read every
+  // entry earlier pages deleted.
+  expect(scan?.index).toBe("corpus_change_log_pkey");
+  expect(scan?.indexCond ?? "").toMatch(/\(xid >= '1200'::xid8\)/u);
+  expect(scan?.indexCond ?? "").toMatch(/\(xid < '1800'::xid8\)/u);
+  expect(scan?.filter ?? null).toBeNull();
+  expect(scan?.limitAbove).toBe(true);
+});
+
 test("every shared public-law query has a registered or reasoned disposition", () => {
   expect(Object.keys(planContracts).toSorted()).toEqual(
     QUERY_PLAN_REGISTRY.map(({ id }) => id).toSorted(),
