@@ -25,7 +25,10 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
+import {
+  deleteCorpusDocument,
+  fulltextBytesOf,
+} from "@/api/lib/legal-search/corpus-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -228,6 +231,7 @@ test("a corpus settlement does not land on a withdrawn row", async () => {
           mirrorCarriesDocument: true,
           mode: "off",
           written: null,
+          fulltextBytes: fulltextBytesOf(FIRST_TEXT),
           tx,
         }),
     );
