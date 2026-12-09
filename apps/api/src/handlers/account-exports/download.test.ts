@@ -95,6 +95,7 @@ const createDownloadRoute = (membership: { currentId: string | null }) =>
             professionalUse: { status: "required" },
             ssoAccess: { status: "not_evaluated" },
             twoFactorAccess: { status: "not_required" },
+            aiClientAccess: { status: "not_evaluated" },
           };
     },
     recordDownload: async ({ id, userId }) => {

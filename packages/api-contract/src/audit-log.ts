@@ -29,6 +29,16 @@ export const AUDIT_ACTION = {
   /** A trusted issuer's assertion made someone a member of the organization. */
   AUTO_CONNECT_MEMBER_ACTIVATED: "auto_connect.member_activated",
   /**
+   * An administrator changed who in the organization may connect AI
+   * assistants; connections it ended are counted in the entry.
+   */
+  AI_CLIENT_POLICY_CHANGED: "ai_client.policy_changed",
+  /**
+   * An administrator allowed one member to connect AI assistants, or took
+   * that away; connections it ended are counted in the entry.
+   */
+  AI_CLIENT_MEMBER_ACCESS_CHANGED: "ai_client.member_access_changed",
+  /**
    * A chat turn on a member's computer was refused because its harness could
    * not keep to the organization's network policy.
    */

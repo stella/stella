@@ -28,7 +28,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { deletePushDevices } from "@/api/lib/account-deletion-steps";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
-import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
 import type { TwoFactorRefusalAudit } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";

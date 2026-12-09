@@ -1,0 +1,418 @@
+import { Result, TaggedError } from "better-result";
+import { and, asc, eq, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+
+// The constants come from the contract: the owner connection's import graph,
+// which background workers share, stays clear of request-bound auditing.
+import {
+  AI_CLIENT_SETTINGS_REFUSAL_CODE,
+  DEFAULT_ORGANIZATION_AI_CLIENT_ACCESS_MODE,
+} from "@stll/api-contract/ai-client-access";
+import type {
+  AiClientSettingsRefusalCode,
+  OrganizationAiClientAccessMode,
+} from "@stll/api-contract/ai-client-access";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
+import { declareFingerprintFields } from "@stll/errors";
+import { isOrganizationManagementRole } from "@stll/permissions";
+
+import {
+  member,
+  oauthAccessToken,
+  oauthConsent,
+  oauthRefreshToken,
+  organizationAiClientPolicy,
+} from "@/api/db/auth-schema";
+import { oauthGrantRevocations } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  withAggregateLock,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
+import { memberRefusedAiClients } from "@/api/lib/db/ai-client-access";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { lockPermittedActorRole } from "@/api/lib/db/two-factor-policy";
+import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
+import { LIMITS } from "@/api/lib/limits";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import { typedPgArray } from "@/api/lib/search/sql";
+import { isRecord } from "@/api/lib/type-guards";
+
+/**
+ * An organization's AI assistant policy: who may connect one, which members
+ * an owner or admin allowed, and ending the connections of members the
+ * policy stops allowing. The decision itself lives in `ai-client-access.ts`.
+ */
+
+export class AiClientPolicyError extends TaggedError("ai_client_policy_error")<{
+  message: string;
+  reason: AiClientSettingsRefusalCode;
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
+
+export type AiClientPolicyDb = TwoFactorPolicyDb;
+
+export type OrganizationAiClientSettings = {
+  mode: OrganizationAiClientAccessMode;
+  /**
+   * The members an owner or admin allowed. Owners and admins are always
+   * allowed and are listed only when their flag is set; a membership is
+   * bounded by the organization's membership limit.
+   */
+  allowedMemberIds: string[];
+};
+
+const readMode = async (
+  db: Pick<AiClientPolicyDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<OrganizationAiClientAccessMode | undefined> =>
+  (
+    await db
+      .select({ mode: organizationAiClientPolicy.mode })
+      .from(organizationAiClientPolicy)
+      .where(eq(organizationAiClientPolicy.organizationId, organizationId))
+      .limit(1)
+  ).at(0)?.mode;
+
+/** The policy and the members allowed under it, in one snapshot. */
+export const readOrganizationAiClientSettings = async (
+  db: AiClientPolicyDb,
+  organizationId: SafeId<"organization">,
+): Promise<OrganizationAiClientSettings> =>
+  await withAggregateTransaction(db, async (tx) => {
+    await tx.execute(
+      sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`,
+    );
+    const mode =
+      (await readMode(tx, organizationId)) ??
+      DEFAULT_ORGANIZATION_AI_CLIENT_ACCESS_MODE;
+    const allowed = await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(eq(member.organizationId, organizationId), member.aiClientAccess),
+      )
+      .orderBy(asc(member.id))
+      // Every member of the organization at most.
+      .limit(LIMITS.organizationMembersCount);
+    return { mode, allowedMemberIds: allowed.map(({ id }) => id) };
+  });
+
+/** What ending a set of members' assistants removed, for the audit entry. */
+export type RevokedAiClientConnections = {
+  /** Apps the members had connected (consents), each now disconnected. */
+  connections: number;
+  /** Refresh tokens that can no longer renew a connection. */
+  refreshTokens: number;
+};
+
+/**
+ * Ends every connection a third-party app holds for the selected members in
+ * this organization, in the caller's transaction: the consents, the access
+ * and refresh tokens, and a grant revocation per consent so a signed access
+ * token the app still holds is refused even before it expires. stella's own
+ * apps (`firstPartyClientIds`) keep theirs. `members` is a condition on the
+ * organization's `member` rows.
+ */
+const revokeMembersAiClients = async (
+  tx: Transaction,
+  {
+    organizationId,
+    members,
+    firstPartyClientIds,
+  }: {
+    organizationId: SafeId<"organization">;
+    members: SQL;
+    firstPartyClientIds: readonly string[];
+  },
+): Promise<RevokedAiClientConnections> => {
+  const spared = typedPgArray(firstPartyClientIds, "text");
+  // audit: skip — the policy or member change that ends these connections records them, with their counts, in this transaction
+  const rows = await tx.execute(sql`
+    with refused as (
+      select ${member.userId} as user_id from ${member}
+      where ${member.organizationId} = ${organizationId}
+        and ${members}
+    ),
+    ended_consents as (
+      delete from ${oauthConsent}
+      where ${oauthConsent.referenceId} = ${organizationId}
+        and ${oauthConsent.userId} in (select user_id from refused)
+        and not (${oauthConsent.clientId} = any(${spared}))
+      returning ${oauthConsent.id} as id, ${oauthConsent.userId} as user_id,
+        ${oauthConsent.clientId} as client_id
+    ),
+    ended_refresh_tokens as (
+      delete from ${oauthRefreshToken}
+      where ${oauthRefreshToken.referenceId} = ${organizationId}
+        and ${oauthRefreshToken.userId} in (select user_id from refused)
+        and not (${oauthRefreshToken.clientId} = any(${spared}))
+      returning 1
+    ),
+    ended_access_tokens as (
+      delete from ${oauthAccessToken}
+      where ${oauthAccessToken.referenceId} = ${organizationId}
+        and ${oauthAccessToken.userId} in (select user_id from refused)
+        and not (${oauthAccessToken.clientId} = any(${spared}))
+      returning 1
+    ),
+    revoked as (
+      insert into ${oauthGrantRevocations}
+        (organization_id, user_id, oauth_client_id, grant_id, revoked_at)
+      select ${organizationId}, user_id, client_id, id, now()
+      from ended_consents
+      on conflict do nothing
+      returning 1
+    )
+    select
+      (select count(*) from ended_consents)::int as connections,
+      (select count(*) from ended_refresh_tokens)::int as refresh_tokens,
+      (select count(*) from ended_access_tokens)::int as access_tokens,
+      (select count(*) from revoked)::int as revocations
+  `);
+  const row = executedRows(rows).at(0);
+  const count = (column: string) => {
+    const value = isRecord(row) ? row[column] : undefined;
+    return typeof value === "number" ? value : 0;
+  };
+  return {
+    connections: count("connections"),
+    refreshTokens: count("refresh_tokens"),
+  };
+};
+
+const actorNotPermitted = () =>
+  Result.err(
+    new AiClientPolicyError({
+      message:
+        "Your role in this organization no longer allows this change. Reload the page to see what you can do.",
+      reason: AI_CLIENT_SETTINGS_REFUSAL_CODE.actorNotPermitted,
+    }),
+  );
+
+type PolicyActor = {
+  userId: SafeId<"user">;
+  memberRole: AuthorizedMemberRole;
+};
+
+type PolicyWriteParams = {
+  organizationId: SafeId<"organization">;
+  /** The administrator and the authority the request was admitted with. */
+  actor: PolicyActor;
+  /** stella's own apps on this deployment, whose connections are never ended. */
+  firstPartyClientIds: readonly string[];
+  /** Records the change in the organization's log, in the write's transaction. */
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Serialises every change of the policy and of members' allowances on the
+ * organization, and decides the administrator under it with their role as
+ * it stands. Both writes go through it, so a member allowed or refused while
+ * the organization switches mode is decided after the switch.
+ */
+const withPolicyLock = async <Value>(
+  db: AiClientPolicyDb,
+  {
+    organizationId,
+    actor,
+  }: Pick<PolicyWriteParams, "organizationId" | "actor">,
+  run: (tx: Transaction) => Promise<Result<Value, AiClientPolicyError>>,
+): Promise<Result<Value, AiClientPolicyError>> =>
+  await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      tx,
+      aggregate: "organization",
+      id: organizationId,
+      // As the two-factor policy: a write that holds a member row and then
+      // inserts a row naming the organization takes its key share, which
+      // this mode admits.
+      mode: "no key update",
+    });
+    const actorRole = await lockPermittedActorRole(tx, {
+      organizationId,
+      userId: actor.userId,
+      memberRole: actor.memberRole,
+      permissions: { organizationSettings: ["update"] },
+    });
+    if (actorRole === null) {
+      return actorNotPermitted();
+    }
+    return await run(tx);
+  });
+
+export type AiClientModeChange = {
+  mode: OrganizationAiClientAccessMode;
+  previousMode: OrganizationAiClientAccessMode;
+  revoked: RevokedAiClientConnections;
+};
+
+/**
+ * Lets every member connect AI assistants, or only selected members.
+ * Switching to selected members ends, in the same transaction, the
+ * connections of every member it no longer allows. Owners and admins are
+ * always allowed, so no administrator is locked out.
+ */
+export const updateOrganizationAiClientMode = async (
+  db: AiClientPolicyDb,
+  {
+    mode,
+    ...params
+  }: PolicyWriteParams & { mode: OrganizationAiClientAccessMode },
+): Promise<Result<AiClientModeChange, AiClientPolicyError>> =>
+  await withPolicyLock(db, params, async (tx) => {
+    const { organizationId, firstPartyClientIds, recordAuditEvent } = params;
+    const current = await readMode(tx, organizationId);
+    const previousMode = current ?? DEFAULT_ORGANIZATION_AI_CLIENT_ACCESS_MODE;
+    if (current === undefined) {
+      await tx
+        .insert(organizationAiClientPolicy)
+        .values({ organizationId, mode });
+    } else {
+      const write = replayWrite(
+        organizationAiClientPolicy,
+        { mode },
+        {
+          modifiedAt: {
+            column: organizationAiClientPolicy.updatedAt,
+            value: sql`now()`,
+          },
+        },
+      );
+      await tx
+        .update(organizationAiClientPolicy)
+        .set(write.set)
+        .where(
+          and(
+            eq(organizationAiClientPolicy.organizationId, organizationId),
+            write.setWhere,
+          ),
+        );
+    }
+    // Read after the write, so the condition sees the mode just stored.
+    const revoked =
+      mode === "allowed_members"
+        ? await revokeMembersAiClients(tx, {
+            organizationId,
+            members: memberRefusedAiClients(organizationId),
+            firstPartyClientIds,
+          })
+        : { connections: 0, refreshTokens: 0 };
+    if (previousMode !== mode || revoked.connections + revoked.refreshTokens) {
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.AI_CLIENT_POLICY_CHANGED,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: organizationId,
+        changes: { aiClientAccessMode: { old: previousMode, new: mode } },
+        metadata: {
+          setting: "ai_client_policy",
+          mode,
+          previousMode,
+          endedConnections: revoked.connections,
+          endedRefreshTokens: revoked.refreshTokens,
+        },
+      });
+    }
+    return Result.ok({ mode, previousMode, revoked });
+  });
+
+export type MemberAiClientAccessChange = {
+  memberId: string;
+  allowed: boolean;
+  revoked: RevokedAiClientConnections;
+};
+
+/**
+ * Allows one member to connect AI assistants, or takes it away. Taking it
+ * away while the organization allows only selected members ends that
+ * member's connections in the same transaction; an owner or admin keeps
+ * theirs, since the role always allows them.
+ */
+export const setMemberAiClientAccess = async (
+  db: AiClientPolicyDb,
+  {
+    memberId,
+    allowed,
+    ...params
+  }: PolicyWriteParams & { memberId: string; allowed: boolean },
+): Promise<Result<MemberAiClientAccessChange, AiClientPolicyError>> =>
+  await withPolicyLock(db, params, async (tx) => {
+    const { organizationId, firstPartyClientIds, recordAuditEvent } = params;
+    // Every write of the flag holds the organization's lock taken above, so
+    // the row read here is the one the update below replaces.
+    const target = (
+      await tx
+        .select({
+          id: member.id,
+          role: member.role,
+          aiClientAccess: member.aiClientAccess,
+        })
+        .from(member)
+        .where(
+          and(
+            eq(member.id, memberId),
+            eq(member.organizationId, organizationId),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    if (target === undefined) {
+      return Result.err(
+        new AiClientPolicyError({
+          message:
+            "This member is not in the organization. Reload the members list.",
+          reason: AI_CLIENT_SETTINGS_REFUSAL_CODE.memberNotFound,
+        }),
+      );
+    }
+    if (target.aiClientAccess !== allowed) {
+      const write = replayWrite(member, { aiClientAccess: allowed });
+      await tx
+        .update(member)
+        .set(write.set)
+        .where(
+          and(
+            write.setWhere,
+            eq(member.id, target.id),
+            eq(member.organizationId, organizationId),
+          ),
+        );
+    }
+    const revoked =
+      !allowed && !isOrganizationManagementRole(target.role)
+        ? await revokeMembersAiClients(tx, {
+            organizationId,
+            members: sql`${member.id} = ${target.id} and ${memberRefusedAiClients(organizationId)}`,
+            firstPartyClientIds,
+          })
+        : { connections: 0, refreshTokens: 0 };
+    if (
+      target.aiClientAccess !== allowed ||
+      revoked.connections + revoked.refreshTokens > 0
+    ) {
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED,
+        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+        resourceId: organizationId,
+        changes: {
+          aiClientAccess: { old: target.aiClientAccess, new: allowed },
+        },
+        metadata: {
+          setting: "ai_client_member_access",
+          memberId: target.id,
+          endedConnections: revoked.connections,
+          endedRefreshTokens: revoked.refreshTokens,
+        },
+      });
+    }
+    return Result.ok({ memberId: target.id, allowed, revoked });
+  });

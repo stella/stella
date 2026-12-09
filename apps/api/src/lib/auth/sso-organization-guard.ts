@@ -16,7 +16,7 @@ import {
 } from "@/api/db/root";
 import type { Transaction } from "@/api/db/types";
 import type { getAuth } from "@/api/lib/auth";
-import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
 import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import {

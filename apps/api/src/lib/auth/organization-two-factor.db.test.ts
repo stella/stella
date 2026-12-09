@@ -47,7 +47,7 @@ import {
 } from "@/api/lib/auth";
 import { revokeAllUserDurableCredentials } from "@/api/lib/auth-artifacts";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
-import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
 import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";

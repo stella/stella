@@ -84,7 +84,7 @@ const { extractMcpSession } =
 const { AUTO_CONNECT_ISSUER_CLAIM } =
   await import("@/api/lib/auth/oauth-grant-identity");
 const { admitAutoConnectGrant, organizationGrantRules } =
-  await import("@/api/lib/auth/two-factor-grant-guard");
+  await import("@/api/lib/auth/organization-grant-guard");
 const { getAuthEndpointUrl, getAuthIssuerUrl } =
   await import("@/api/lib/auth/auth-paths");
 const { toSafeId } = await import("@/api/lib/branded-types");

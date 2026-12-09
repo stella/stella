@@ -1,6 +1,10 @@
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { UserProfessionalUseState } from "@/api/lib/auth/professional-use";
 import type { SafeId } from "@/api/lib/branded-types";
+import type {
+  AiClientAccess,
+  AiClientLookup,
+} from "@/api/lib/db/ai-client-access";
 import type { SsoAccess } from "@/api/lib/db/sso-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 
@@ -41,6 +45,12 @@ export type MemberAuthorizationLookup = {
   userId: SafeId<"user">;
   workspaceId?: SafeId<"workspace"> | undefined;
   authentication: MemberAuthentication;
+  /**
+   * Whether the credential is an AI assistant the organization's policy
+   * decides (`aiClientAccess`); absent for every other lookup, which reads
+   * `not_evaluated` at no cost.
+   */
+  aiClient?: AiClientLookup | undefined;
 };
 
 /** The lookup a credential boundary makes; see {@link MemberAuthentication}. */
@@ -81,6 +91,12 @@ export type MemberAuthorization = {
    * the same statement: `setup_required` refuses this organization only.
    */
   twoFactorAccess: TwoFactorAccess;
+  /**
+   * The organization's AI assistant policy against this caller, read in the
+   * same statement when the lookup is made for an assistant:
+   * `not_allowed` refuses that assistant this organization only.
+   */
+  aiClientAccess: AiClientAccess;
 };
 
 export type ResolveCredentialMemberAuthorization = (

@@ -33,6 +33,12 @@ import {
   withAggregateSavepoint,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readMemberAiClientAccess } from "@/api/lib/db/ai-client-access";
+import {
+  readOrganizationAiClientSettings,
+  setMemberAiClientAccess,
+  updateOrganizationAiClientMode,
+} from "@/api/lib/db/ai-client-policy";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -513,6 +519,25 @@ export const recordAutoConnectToken = async (
 export const resolveAutoConnectOrganizationMember = async (
   params: Parameters<typeof resolveAutoConnectMember>[1],
 ) => await resolveAutoConnectMember(rootDb, params);
+/**
+ * The AI assistant decision for OAuth consent and grants, which run outside
+ * any request transaction; callers receive the answer, never the handle.
+ */
+export const readGrantAiClientAccess = async (
+  lookup: Parameters<typeof readMemberAiClientAccess>[1],
+) => await readMemberAiClientAccess(rootDb, lookup);
+
+export const readOrgAiClientSettings = async (
+  organizationId: Parameters<typeof readOrganizationAiClientSettings>[1],
+) => await readOrganizationAiClientSettings(rootDb, organizationId);
+
+export const updateOrgAiClientMode = async (
+  params: Parameters<typeof updateOrganizationAiClientMode>[1],
+) => await updateOrganizationAiClientMode(rootDb, params);
+
+export const setOrgMemberAiClientAccess = async (
+  params: Parameters<typeof setMemberAiClientAccess>[1],
+) => await setMemberAiClientAccess(rootDb, params);
 
 export const readOrgSsoSettings = async (
   organizationId: Parameters<typeof readOrganizationSsoSettings>[1],

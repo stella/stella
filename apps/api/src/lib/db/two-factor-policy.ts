@@ -205,7 +205,7 @@ export const readOrganizationTwoFactorSettings = async (
  * until the change commits, so a role change made meanwhile waits for it and
  * one committed first is the one decided on.
  */
-const lockPermittedActorRole = async (
+export const lockPermittedActorRole = async (
   tx: Transaction,
   {
     organizationId,

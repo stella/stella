@@ -20,10 +20,16 @@ import {
   LOOPBACK_REDIRECT_PATH,
 } from "@stll/cli/client-metadata-document";
 
+import { readGrantAiClientAccess } from "@/api/db/root";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { getOutlookAddinRedirectUri } from "@/api/lib/auth/outlook-addin-origin";
+import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import type { OAUTH_REGISTRATION_SCOPE_POLICY } from "@/api/lib/db/oauth-scope-policy";
 import { isLoopbackRedirectUri } from "@/api/lib/oauth-loopback-registration";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 
 type HttpsUrl = `https://${string}`;
 
@@ -261,6 +267,16 @@ export const findFirstPartyOAuthClient = (
   return entry && { entry, origin: url.origin };
 };
 
+/** Every first-party client id: each entry's document URL on each of stella's own origins. */
+export const firstPartyOAuthClientIds = (
+  verifiedOrigins: readonly string[],
+): string[] =>
+  verifiedOrigins.flatMap((origin) =>
+    Object.values(FIRST_PARTY_OAUTH_CLIENTS).map(
+      ({ documentPath }) => new URL(documentPath, origin).href,
+    ),
+  );
+
 /** Whether a first-party client may be sent its code at `redirectUri`. */
 export const isFirstPartyRedirectAllowed = (
   { entry: { redirect }, origin }: FirstPartyOAuthClientMatch,
@@ -442,6 +458,35 @@ export const getOAuthConsentInfo = (
   };
 };
 
+/**
+ * Whether the active organization lets this member connect the client, so
+ * the consent page can say so before the member allows it; consent itself
+ * refuses the same way (`organization-grant-guard.ts`). stella's own apps
+ * and a session with no active organization are never refused here.
+ */
+const consentAiClientAccess = async ({
+  clientId,
+  session,
+  verifiedOrigins,
+}: {
+  clientId: string;
+  session: { userId: string; activeOrganizationId?: string | null | undefined };
+  verifiedOrigins: readonly string[];
+}): Promise<"allowed" | "not_allowed"> => {
+  const organizationId = session.activeOrganizationId;
+  if (
+    !organizationId ||
+    findFirstPartyOAuthClient(clientId, verifiedOrigins) !== undefined
+  ) {
+    return "allowed";
+  }
+  const access = await readGrantAiClientAccess({
+    organizationId: brandPersistedOrganizationId(organizationId),
+    userId: brandPersistedUserId(session.userId),
+  });
+  return aiClientRefuses(access) ? "not_allowed" : "allowed";
+};
+
 export const createOAuthConsentInfoPlugin = (
   configuredUrls: readonly string[],
 ) =>
@@ -470,12 +515,15 @@ export const createOAuthConsentInfoPlugin = (
             );
           }
           ctx.setHeader(CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL);
-          return ctx.json(
-            getOAuthConsentInfo(
-              client,
-              getVerifiedOAuthOrigins(configuredUrls),
-            ),
-          );
+          const verifiedOrigins = getVerifiedOAuthOrigins(configuredUrls);
+          return ctx.json({
+            ...getOAuthConsentInfo(client, verifiedOrigins),
+            aiClientAccess: await consentAiClientAccess({
+              clientId: client.clientId,
+              session: ctx.context.session.session,
+              verifiedOrigins,
+            }),
+          });
         },
       ),
     },

@@ -123,6 +123,7 @@ import {
 import { addressProof } from "@/api/lib/auth/address-proof";
 import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
+import { getDeploymentVerifiedOAuthOrigins } from "@/api/lib/auth/ai-client-connection";
 import {
   admitApiAccessTokenRoute,
   authenticateApiAccessToken,
@@ -203,10 +204,7 @@ import type {
 import { createMemberInvitationSectionsPlugin } from "@/api/lib/auth/member-invitation-sections";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
-import {
-  createOAuthConsentInfoPlugin,
-  getVerifiedOAuthOrigins,
-} from "@/api/lib/auth/oauth-consent-info";
+import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
   getOAuthGrantIdentityClaims,
@@ -217,6 +215,12 @@ import {
   OAUTH_DISABLED_PATHS,
 } from "@/api/lib/auth/oauth-registration-policy";
 import { currentOrganizationCreationTransaction } from "@/api/lib/auth/organization-creation-transaction";
+import {
+  organizationGrantRules,
+  refuseConsentUnlessOrganizationAdmits,
+  refuseGrantUnlessOrganizationAdmits,
+  TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+} from "@/api/lib/auth/organization-grant-guard";
 import { requireOrganizationLogo } from "@/api/lib/auth/organization-logo-hooks";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
 import {
@@ -326,12 +330,6 @@ import {
   ssoSessionProvenance,
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
-import {
-  organizationGrantRules,
-  refuseConsentUnlessTwoFactorAdmits,
-  refuseGrantUnlessTwoFactorAdmits,
-  TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
-} from "@/api/lib/auth/two-factor-grant-guard";
 import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
@@ -366,6 +364,10 @@ import {
   lockMemberBillingAccessRows,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  aiClientAccessColumn,
+  aiClientAccessOf,
+} from "@/api/lib/db/ai-client-access";
 import {
   resolveWorkspaceMemberAccess,
   resolveWorkspaceMemberAuthority,
@@ -1957,11 +1959,12 @@ export const createAuth = (
         // its own connection, and every request with the token is decided
         // again, so this check only keeps a refused grant from being minted.
         if (grant !== undefined && grant.organizationId !== null) {
-          await refuseGrantUnlessTwoFactorAdmits(
+          await refuseGrantUnlessOrganizationAdmits(
             {
               organizationId: grant.organizationId,
               userId: grant.userId,
               sessionId: grant.sessionId,
+              clientId: grant.clientId,
             },
             tryGetCurrentAuthEndpointContext()?.request ?? null,
           );
@@ -3105,8 +3108,8 @@ export const createAuth = (
                         await refuseSignedAccessTokenUnlessSsoAdmits(
                           grantLookup,
                         );
-                        await refuseGrantUnlessTwoFactorAdmits(
-                          grantLookup,
+                        await refuseGrantUnlessOrganizationAdmits(
+                          { ...grantLookup, clientId: input.client.clientId },
                           tryGetCurrentAuthEndpointContext()?.request ?? null,
                         );
                         break;
@@ -3248,7 +3251,7 @@ export const createAuth = (
                 sessionId: session.id,
               };
               await refuseConsentUnlessSsoAdmits(consentLookup);
-              await refuseConsentUnlessTwoFactorAdmits(
+              await refuseConsentUnlessOrganizationAdmits(
                 consentLookup,
                 tryGetCurrentAuthEndpointContext()?.request ?? null,
               );
@@ -3304,10 +3307,7 @@ export const createAuth = (
             enabled: rateLimitEnabled,
             frameworkApi: requestBudgetFrameworkApi,
           },
-          verifiedOrigins: getVerifiedOAuthOrigins([
-            env.FRONTEND_URL,
-            getAuthIssuerUrl(),
-          ]),
+          verifiedOrigins: getDeploymentVerifiedOAuthOrigins(),
           partnerResource: {
             url: getMcpResourceUrl(),
             isPartnerClient: isPartnerOAuthClient,
@@ -3913,6 +3913,7 @@ export const resolveMemberAuthorization = async (
     userId,
     workspaceId,
     authentication,
+    aiClient = "not_ai_client",
   }: MemberAuthorizationLookup,
   db: MemberAuthorizationDb,
 ): Promise<MemberAuthorization | null> => {
@@ -3927,6 +3928,7 @@ export const resolveMemberAuthorization = async (
         ...professionalUseColumns,
         ssoAccess: ssoAccessColumn(authentication),
         twoFactorAccess: twoFactorAccessColumn(authentication),
+        aiClientAccess: aiClientAccessColumn(aiClient),
       })
       .from(member)
       .innerJoin(authUser, eq(authUser.id, member.userId))
@@ -3956,6 +3958,7 @@ export const resolveMemberAuthorization = async (
           professionalUse: professionalUseStateOf(row),
           ssoAccess: ssoAccessOf(row.ssoAccess),
           twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),
+          aiClientAccess: aiClientAccessOf(row.aiClientAccess),
         }
       : null;
   }
@@ -3972,6 +3975,7 @@ export const resolveMemberAuthorization = async (
       ...professionalUseColumns,
       ssoAccess: ssoAccessColumn(authentication),
       twoFactorAccess: twoFactorAccessColumn(authentication),
+      aiClientAccess: aiClientAccessColumn(aiClient),
     })
     .from(member)
     .innerJoin(authUser, eq(authUser.id, member.userId))
@@ -4007,6 +4011,7 @@ export const resolveMemberAuthorization = async (
     professionalUse: professionalUseStateOf(row),
     ssoAccess: ssoAccessOf(row.ssoAccess),
     twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),
+    aiClientAccess: aiClientAccessOf(row.aiClientAccess),
   };
   if (row.workspaceId === null || row.workspaceStatus === null) {
     return {
