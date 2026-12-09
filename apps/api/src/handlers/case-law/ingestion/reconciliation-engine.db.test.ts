@@ -39,7 +39,6 @@ import { createSha256 } from "@stll/sha256/node";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCompletenessCensus,
@@ -111,6 +110,7 @@ import {
 import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
+import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import {
   REMOVALS_ENABLED_CONFIG,
   WITHHELD_DESCRIPTOR,
@@ -136,10 +136,7 @@ const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
-const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the engine expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+const scopedDb = autocommitScopedDb(() => db);
 
 beforeAll(async () => {
   client = await createTestPglite();
