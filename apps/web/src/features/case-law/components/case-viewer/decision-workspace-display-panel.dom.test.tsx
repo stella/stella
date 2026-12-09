@@ -44,6 +44,8 @@ const { defaultPresentationPrefs } =
 const { createTestPresentationPrefsSync } =
   await import("@/lib/account/presentation-prefs/sync.test-fixtures");
 const { DecisionWorkspace } = await import("./decision-workspace");
+const { DOCUMENT_REST_COMPLETE } =
+  await import("@/components/legal-reader/document-rest-status");
 const { dockedChatLegalPayloads } =
   await import("../../../../../e2e/helpers/docked-chat-legal-payloads");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -174,6 +176,7 @@ const renderReader = async () => {
         <DecisionWorkspace
           aiMode="gated"
           decision={decision}
+          rest={DOCUMENT_REST_COMPLETE}
           decisionId={decision.id}
         />
       </>

@@ -313,6 +313,8 @@
       "savedQuestions": "Salvestatud küsimused",
       "title": "Uurimistabelid"
     },
+    "restFailed": "Lahendi ülejäänud osa ei õnnestunud laadida.",
+    "restLoading": "Lahendi ülejäänud osa laaditakse…",
     "results": {
       "excerpt": {
         "label": "Väljavõte",

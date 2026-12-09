@@ -11,6 +11,15 @@ export type PublicCaseLawDecision = PublicLawData<
   ReturnType<typeof api.case.decisions>["get"]
 >;
 
+/**
+ * A decision without its document: what a page's head and chrome read. The
+ * document is the one part of a decision that grows with it.
+ */
+export type PublicCaseLawDecisionHeader = Omit<
+  PublicCaseLawDecision,
+  "documentAst" | "documentWindow" | "fulltext"
+>;
+
 export type PublicDecisionLanguageAlternate = Omit<
   PublicCaseLawDecision["languageAlternates"][number],
   "hasDocument"
