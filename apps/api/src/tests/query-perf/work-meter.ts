@@ -29,6 +29,13 @@ export type RelationWork =
       idxTupFetch: number;
       inserted: number;
       updated: number;
+      /**
+       * Of `updated`, heap-only updates (`n_tup_hot_upd`): the new version
+       * stayed on its page and no index took an entry for it. Every other
+       * update wrote an entry into each of the table's non-summarizing
+       * indexes.
+       */
+      hotUpdated: number;
       deleted: number;
       touched: number;
     }
@@ -63,6 +70,7 @@ const TableCounters = v.object({
   idxTupFetch: count,
   inserted: count,
   updated: count,
+  hotUpdated: count,
   deleted: count,
 });
 
@@ -97,6 +105,7 @@ const snapshot = async (
           coalesce(counters.idx_tup_fetch, 0)::float8 AS "idxTupFetch",
           counters.n_tup_ins::float8 AS inserted,
           counters.n_tup_upd::float8 AS updated,
+          counters.n_tup_hot_upd::float8 AS "hotUpdated",
           counters.n_tup_del::float8 AS deleted
         FROM pg_catalog.pg_stat_xact_user_tables counters
         WHERE counters.seq_tup_read + coalesce(counters.idx_tup_fetch, 0)
@@ -144,6 +153,7 @@ const tableWork = (
       idxTupFetch,
       inserted,
       updated,
+      hotUpdated,
       deleted,
     }) => {
       const earlier = before.get(oid);
@@ -152,8 +162,10 @@ const tableWork = (
         idxTupFetch: idxTupFetch - (earlier?.idxTupFetch ?? 0),
         inserted: inserted - (earlier?.inserted ?? 0),
         updated: updated - (earlier?.updated ?? 0),
+        hotUpdated: hotUpdated - (earlier?.hotUpdated ?? 0),
         deleted: deleted - (earlier?.deleted ?? 0),
       };
+      // Heap-only updates are already among `updated`.
       const touched =
         delta.seqTupRead +
         delta.idxTupFetch +
