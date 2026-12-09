@@ -852,7 +852,7 @@ jobs:
       expect(report.errors).toHaveLength(count);
       for (const error of report.errors) {
         expect(error).toStartWith(
-          `${WORKFLOW}: build: Pull browser image: run-in-image.sh (${WORKFLOW})`,
+          `${WORKFLOW}: build: Pull browser image: run-in-image.sh --prepare (${WORKFLOW})`,
         );
         expect(error).toContain(
           `up to ${String(Math.round(browserImage / 1000))} s`,
@@ -917,7 +917,7 @@ jobs:
         uses: ./.github/actions/browsers
       - name: Second
         timeout-minutes: ${second}
-        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun test
 `;
 
     expect(
@@ -935,6 +935,33 @@ jobs:
       check({ ...files, [WORKFLOW]: steps(String(minutes(browserImage)), "1") })
         .errors,
     ).toEqual([]);
+  });
+
+  test("an explicit prepare pays for the pull even after an earlier call", () => {
+    // The earlier call may have been skipped, so the prepare may pull.
+    const report = check({
+      [RUN_IN_IMAGE]: runInImage,
+      [WORKFLOW]: `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: First
+        if: matrix.mode == 'a'
+        timeout-minutes: ${String(minutes(browserImage))}
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun test
+      - name: Second
+        timeout-minutes: 1
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+`,
+    });
+
+    expect(report.errors).toEqual([
+      expect.stringContaining(
+        `${WORKFLOW}: build: Second: run-in-image.sh --prepare`,
+      ),
+    ]);
   });
 
   test("a step deadline never extends a shorter job deadline", () => {

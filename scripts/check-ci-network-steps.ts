@@ -906,16 +906,19 @@ const dockerfileArgument = (
     : path.posix.normalize(argument);
 };
 
-/** The browser image helper, whose pull a job makes once. */
+/** An explicit browser image pull, budgeted wherever it runs. */
+const BROWSER_PREPARE_KIND = "run-in-image.sh --prepare";
+/** Any other browser image call, which pulls the image if no call did yet. */
 const BROWSER_IMAGE_KIND = "run-in-image.sh";
 
 const isBrowserImageUse = ({ kind }: { kind: string }): boolean =>
-  kind === BROWSER_IMAGE_KIND;
+  kind === BROWSER_IMAGE_KIND || kind === BROWSER_PREPARE_KIND;
 
 /**
- * The budgeted calls a step pays for. The job's first browser image call
- * pulls it; later ones, in the same step or after it, find it in the local
- * store.
+ * The budgeted calls a step pays for. An explicit prepare always pays, since
+ * a call before it may have been skipped. Any other browser image call pays
+ * when it is the job's first: later ones, in the same step or after it, find
+ * the image in the local store.
  */
 const payableUses = <Use extends { kind: string }>(
   budgeted: readonly Use[],
@@ -923,7 +926,7 @@ const payableUses = <Use extends { kind: string }>(
 ): readonly Use[] => {
   const first = browserImagePulled ? -1 : budgeted.findIndex(isBrowserImageUse);
   return budgeted.filter(
-    (use, index) => !isBrowserImageUse(use) || index === first,
+    (use, index) => use.kind !== BROWSER_IMAGE_KIND || index === first,
   );
 };
 
@@ -969,9 +972,15 @@ export const BUDGETED_CALLS: readonly BudgetedCall[] = [
     reason: "its pull runs only outside CI; CI steps prepare the images first",
   },
   {
+    kind: BROWSER_PREPARE_KIND,
+    pattern: /run-in-image\.sh["']?\s+--prepare(?![\w-])/u,
+    script: ".github/actions/setup-playwright/run-in-image.sh",
+    derived: true,
+  },
+  {
     // Every call pulls the browser image (`--offline` only cuts the network
-    // after the pull), but only the first in a job pays for it: later calls
-    // find the image in the local store (`networkViolations`).
+    // after the pull), but only the job's first pays for it: later calls
+    // find the image in the local store (`payableUses`).
     kind: BROWSER_IMAGE_KIND,
     pattern: /run-in-image\.sh(?=["'\s]|$)/u,
     script: ".github/actions/setup-playwright/run-in-image.sh",
