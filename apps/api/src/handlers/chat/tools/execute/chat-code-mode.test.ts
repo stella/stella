@@ -35,6 +35,7 @@ import {
   chatScriptCallCatalog,
   chatScriptReadToolNames,
   createChatCodeModeSurface,
+  refuseSecretScriptParameter,
 } from "./chat-code-mode";
 import { CHAT_READ_SCRIPT_POLICY } from "./chat-read-script-policy";
 import { classifyScriptName } from "./script-call-guide";
@@ -632,4 +633,34 @@ describe("the chat read script policy", () => {
       }
     },
   );
+});
+
+describe("secret-shaped script read parameters", () => {
+  test("a search's continuation cursor passes and a credential-shaped input stops the build", () => {
+    expect(() =>
+      refuseSecretScriptParameter({
+        toolName: "search_case_law",
+        paramName: "continuation_token",
+        paramPath: ["continuation_token"],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      refuseSecretScriptParameter({
+        toolName: "search_case_law",
+        paramName: "api_key",
+        paramPath: ["filters", "api_key"],
+      }),
+    ).toThrow("filters.api_key");
+  });
+
+  test("building the read catalog logs no secret-parameter warning", () => {
+    const warnings = spyOn(console, "warn");
+    try {
+      const codeMode = buildChatCodeMode(buildProps(selectScopedDb([])));
+      expect(codeMode.tool.name).toBe("execute_typescript");
+      expect(warnings).not.toHaveBeenCalled();
+    } finally {
+      warnings.mockRestore();
+    }
+  });
 });
