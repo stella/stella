@@ -538,3 +538,74 @@ test.each(["@stll/time", "temporal-polyfill/full"])(
     ).toEqual([5]);
   },
 );
+
+test("rejects the age of, or time left to, a stored date read against the clock", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const data: { recordedAt: string; expiresAt: string };",
+        "const now = Date.now();",
+        "const recorded = new Date(data.recordedAt).getTime();",
+        "const age = now - recorded;",
+        "expect(age).toBeLessThan(90 * 86_400_000);",
+        "expect(Date.now() - Date.parse(data.recordedAt)).toBeLessThan(1);",
+        "expect(Date.UTC(2027, 0, 1) - Date.now()).toBeGreaterThan(0);",
+        "expect(+new Date(data.expiresAt) - now > 0).toBe(true);",
+        "const deadline = new Date(data.expiresAt).getTime() + 1000;",
+        "expect(deadline - Temporal.Now.instant().epochMilliseconds).toBeGreaterThan(0);",
+      ].join("\n"),
+    ),
+  ).toEqual([6, 7, 8, 9, 11]);
+});
+
+test("accepts differences between dates, shifted dates, and a shadowed Date", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const data: { from: string; to: string };",
+        "const from = new Date(data.from).getTime();",
+        "expect(new Date(data.to).getTime() - from).toBeLessThan(86_400_000);",
+        "expect(Date.parse(data.to) - Date.parse(data.from)).toBeGreaterThan(0);",
+        "expect(from + 1000).toBeGreaterThan(from);",
+        "const local = (Date) => expect(Date.now() - new Date(1).getTime()).toBeLessThan(1);",
+        "void local;",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
+test("rejects a stored date's deadline against the clock and Temporal date reads", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        'import { Temporal } from "@stll/time";',
+        "declare const data: { recordedAt: string; expiresAt: string };",
+        "const NINETY_DAYS = 90 * 86_400_000;",
+        "expect(Date.now()).toBeLessThan(Date.parse(data.recordedAt) + NINETY_DAYS);",
+        "expect(Date.parse(data.recordedAt) + NINETY_DAYS > Date.now()).toBe(true);",
+        "const recorded = Temporal.Instant.from(data.recordedAt);",
+        "expect(Temporal.Now.instant().epochMilliseconds - recorded.epochMilliseconds).toBeLessThan(NINETY_DAYS);",
+        "const requestedAt = Date.now();",
+        "expect(Date.parse(data.expiresAt)).toBeGreaterThanOrEqual(requestedAt + 300_000);",
+        "expect(Temporal.Instant.from(data.expiresAt).epochMilliseconds - recorded.epochMilliseconds).toBeGreaterThan(0);",
+      ].join("\n"),
+    ),
+  ).toEqual([5, 6, 8]);
+});
+
+test("reads a date built from a clock read as that clock read", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const issuedAt: number;",
+        "const startedAt = new Date(Date.now()).getTime();",
+        "expect(issuedAt).toBeGreaterThanOrEqual(startedAt);",
+        "expect(Date.now() - startedAt).toBeLessThan(100);",
+      ].join("\n"),
+    ),
+  ).toEqual([5]);
+});
