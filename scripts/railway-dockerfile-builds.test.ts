@@ -230,6 +230,31 @@ describe("Railway web build variables", () => {
     ]);
   });
 
+  test("a quoted literal default sets its argument; quoted expansions do not", () => {
+    const defaults = [
+      "FROM deps AS web-build",
+      'ARG PUBLIC_API_URL="https://api.example.test"',
+      'ARG S3_BUCKET="$BUCKET"',
+      "ARG VITE_SELFHOST='true'",
+      "RUN bun --filter @stll/web build",
+      "",
+    ].join("\n");
+    expect(
+      railwayWebBuildVariableViolations({
+        requiredClientVariables: [
+          "VITE_API_URL",
+          "VITE_DOCUMENTS_BUCKET",
+          "VITE_SELFHOST",
+        ],
+        contract,
+        templateVariables: {},
+        dockerfile: defaults,
+      }),
+    ).toEqual([
+      "web template variables must set S3_BUCKET: the web build requires VITE_DOCUMENTS_BUCKET from it",
+    ]);
+  });
+
   test("flags a required client variable the build contract does not map", () => {
     expect(
       railwayWebBuildVariableViolations({

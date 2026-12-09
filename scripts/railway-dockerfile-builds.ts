@@ -89,13 +89,17 @@ export const railwayWebBuildVariableViolations = ({
 }) => {
   // Only the stage that runs the web build sees its own ARG defaults; an
   // empty, quoted-empty or expanded default can still leave the value empty.
+  // Docker strips the quotes of a quoted default, and expands `$` only
+  // inside double quotes or unquoted.
   const buildStage =
     dockerfile
       .split(/^(?=FROM\s)/mu)
       .find((stage) => stage.includes("bun --filter @stll/web build")) ?? "";
   const defaulted = new Set(
     [
-      ...buildStage.matchAll(/^ARG ([A-Z0-9_]+)=(?!""|''|\$)[^\s"'$]/gmu),
+      ...buildStage.matchAll(
+        /^ARG ([A-Z0-9_]+)=(?:"[^"$]+"|'[^']+'|[^\s"'$])/gmu,
+      ),
     ].flatMap((match) => match[1] ?? []),
   );
   return requiredClientVariables.flatMap((variable) => {
