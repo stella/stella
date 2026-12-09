@@ -123,16 +123,31 @@ export type ParseEcjDecisionOutput = {
   validationIssues: string[];
 };
 
+/**
+ * The slot above the title of the Court's own HTML, filled where it is
+ * empty with the word `null`: the template prints an unset label as the
+ * string instead of leaving the paragraph out. Other languages print the
+ * provisional-edition banner there ("DOCUMENT DE TRAVAIL", "Preliminär
+ * utgåva"), so the slot is only removed when it holds nothing but that
+ * word and comes before any other text of the body.
+ */
+const UNSET_LEADING_LABEL =
+  /(<body\b[^>]*>(?:\s|<!--[\s\S]*?-->)*)<p\b[^>]*>\s*null\s*<\/p>/iu;
+
+const withoutUnsetLeadingLabel = (html: string): string =>
+  html.replace(UNSET_LEADING_LABEL, "$1");
+
 export const parseEcjDecisionHtml = (
   input: ParseEcjDecisionInput,
 ): ParseEcjDecisionOutput => {
-  const $ = load(input.html);
+  const html = withoutUnsetLeadingLabel(input.html);
+  const $ = load(html);
   const { boundary, root: $document } = ecjDocumentRoot($);
   const blocks = buildBlocks($, $document);
   resolveNoteCallLinks(blocks);
   const keywords = extractKeywords($document);
 
-  const validationHtml = documentSource($, $document, input.html);
+  const validationHtml = documentSource($, $document, html);
   // Measured, not logged: the adapter uses the verdict to fall back to the
   // stripped text, and the pipeline reports retention for what is stored.
   const validation = validateAst(
@@ -438,7 +453,8 @@ export const ecjConverterVersion = (html: string): string | undefined =>
  * including the case where there was no marker to bound it by, which
  * the caller must be able to tell apart from a bounded document.
  */
-export const ecjDocumentHtml = (html: string): EcjDocumentSource => {
+export const ecjDocumentHtml = (input: string): EcjDocumentSource => {
+  const html = withoutUnsetLeadingLabel(input);
   const $ = load(html);
   const document = ecjDocumentRoot($);
   return {
