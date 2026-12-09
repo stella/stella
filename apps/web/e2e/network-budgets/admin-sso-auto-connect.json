@@ -1,0 +1,14 @@
+{
+  "route": "/admin/sso target",
+  "reason": "The SSO settings page shows Claude auto-connect: the tenant ID an administrator enters in Claude and the Claude organizations the organization trusts, one bounded read by organization key started beside the SSO settings read.",
+  "budget": {
+    "depth": 0,
+    "requests": ["GET /v1/organization-settings/auto-connect"],
+    "dbQueries": {
+      "GET /v1/organization-settings/auto-connect": 6
+    },
+    "responseSizes": {
+      "GET /v1/organization-settings/auto-connect": 1024
+    }
+  }
+}

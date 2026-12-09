@@ -53,15 +53,11 @@ const AUTO_CONNECT_SETTINGS_QUERY_KEY = ["org-auto-connect-settings"] as const;
 const ISSUER_PLACEHOLDER = `${AUTO_CONNECT_ISSUER_ORIGINS[0]}/issuers/…`;
 
 /**
- * Claude auto-connect: the tenant ID an administrator enters in Claude, the
- * Claude organizations the organization trusts, and trusting another by its
- * issuer URL. Shown beside SSO because it is another way members reach the
- * organization without the sign-in screen.
+ * The auto-connect settings read. The SSO page starts it beside its own
+ * settings read, so the section does not wait a network round for it.
  */
-export const AutoConnectSection = () => {
-  const t = useTranslations();
-  const queryClient = useQueryClient();
-  const settingsQuery = useQuery(
+export const useAutoConnectSettingsQuery = () =>
+  useQuery(
     resourceQueryOptions(
       queryOptions({
         queryKey: AUTO_CONNECT_SETTINGS_QUERY_KEY,
@@ -71,6 +67,21 @@ export const AutoConnectSection = () => {
       { type: "independent" },
     ),
   );
+type AutoConnectSettingsQuery = ReturnType<typeof useAutoConnectSettingsQuery>;
+
+/**
+ * Claude auto-connect: the tenant ID an administrator enters in Claude, the
+ * Claude organizations the organization trusts, and trusting another by its
+ * issuer URL. Shown beside SSO because it is another way members reach the
+ * organization without the sign-in screen.
+ */
+export const AutoConnectSection = ({
+  settingsQuery,
+}: {
+  settingsQuery: AutoConnectSettingsQuery;
+}) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
   const invalidate = async () => {
     await queryClient.invalidateQueries({
       queryKey: AUTO_CONNECT_SETTINGS_QUERY_KEY,
