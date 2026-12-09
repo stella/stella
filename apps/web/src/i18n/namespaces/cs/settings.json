@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Obnovit záložní kódy?",
         "regenerateOtpDescription": "Na váš e-mail jsme odeslali ověřovací kód. Pro potvrzení obnovení záložních kódů jej zadejte níže.",
         "scanQrDescription": "Naskenujte tento QR kód ověřovací aplikací nebo zadejte klíč nastavení ručně.",
-        "setupTitle": "Nastavit dvoufaktorové ověření",
         "title": "Dvoufaktorové ověření"
       },
       "wordEditIdentity": "Identita pro úpravy ve Wordu",
@@ -1135,7 +1134,6 @@
         "updated": "Časové pásmo bylo aktualizováno"
       },
       "twoFactor": {
-        "counts": "Členové",
         "countsDescription": "S ověřovací aplikací: {enrolled, number}, přes SSO: {ssoIdentity, number}, bez nastavení: {notSetUp, number}",
         "enablerNotCovered": "Nejprve si nastavte dvoufaktorové ověřování pro svůj účet, nebo se přihlaste přes SSO vaší organizace.",
         "intro": "Požadujte po všech členech, aby přihlášení potvrzovali ověřovací aplikací.",

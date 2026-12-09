@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Kas luua varukoodid uuesti?",
         "regenerateOtpDescription": "Saatsime teie e-postile kinnituskoodi. Varukoodide taasloomise kinnitamiseks sisestage see allpool.",
         "scanQrDescription": "Skannige see QR-kood oma autentimisrakendusega või sisestage seadistusvõti käsitsi.",
-        "setupTitle": "Seadista kahefaktoriline autentimine",
         "title": "Kahefaktoriline autentimine"
       },
       "wordEditIdentity": "Wordi muudatuste identiteet",
@@ -1135,7 +1134,6 @@
         "updated": "Ajavöönd on uuendatud"
       },
       "twoFactor": {
-        "counts": "Liikmed",
         "countsDescription": "Autentimisrakendusega: {enrolled, number}, SSO kaudu: {ssoIdentity, number}, seadistamata: {notSetUp, number}",
         "enablerNotCovered": "Seadistage esmalt kaheastmeline autentimine oma kontole või logige sisse oma organisatsiooni SSO kaudu.",
         "intro": "Paluge kõigil liikmetel kinnitada sisselogimised autentimisrakendusega.",

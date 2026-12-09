@@ -32,7 +32,7 @@ const REFUSAL_KEYS = {
 } as const;
 
 const refusalKeyOf = (error: unknown) => {
-  if (!APIError.is(error)) {
+  if (!APIError.is(error) || error.code === undefined) {
     return undefined;
   }
   switch (error.code) {

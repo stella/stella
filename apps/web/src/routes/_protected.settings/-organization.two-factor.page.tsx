@@ -121,7 +121,7 @@ export const OrganizationTwoFactorPage = () => {
             ssoIdentity: settings.memberCounts.sso_identity,
             notSetUp: settings.memberCounts.not_set_up,
           })}
-          title={t("settings.organization.twoFactor.counts")}
+          title={t("common.members")}
         />
       </SettingsSection>
       {settings.memberCounts.not_set_up > 0 && (

@@ -204,6 +204,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/admin/ai": "private-no-store",
   "/settings/organization/ai": "private-no-store",
   "/admin/sso": "private-no-store",
+  "/admin/two-factor": "private-no-store",
   "/settings/organization/sso": "private-no-store",
   "/settings/organization/two-factor": "private-no-store",
   "/admin/billing": "private-no-store",

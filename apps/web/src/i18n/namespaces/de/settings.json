@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Wiederherstellungscodes neu generieren?",
         "regenerateOtpDescription": "Wir haben einen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Neugenerierung Ihrer Wiederherstellungscodes zu bestätigen.",
         "scanQrDescription": "Scannen Sie diesen QR-Code mit Ihrer Authenticator-App oder geben Sie den Einrichtungsschlüssel manuell ein.",
-        "setupTitle": "Zwei-Faktor-Authentifizierung einrichten",
         "title": "Zwei-Faktor-Authentifizierung"
       },
       "wordEditIdentity": "Identität für Word-Bearbeitungen",
@@ -1135,7 +1134,6 @@
         "updated": "Zeitzone aktualisiert"
       },
       "twoFactor": {
-        "counts": "Mitglieder",
         "countsDescription": "{enrolled, number} mit Authenticator-App, {ssoIdentity, number} über SSO, {notSetUp, number} nicht eingerichtet",
         "enablerNotCovered": "Richten Sie zuerst die Zwei-Faktor-Authentifizierung für Ihr eigenes Konto ein oder melden Sie sich über das SSO Ihrer Organisation an.",
         "intro": "Verlangen Sie von allen Mitgliedern, Anmeldungen mit einer Authenticator-App zu bestätigen.",

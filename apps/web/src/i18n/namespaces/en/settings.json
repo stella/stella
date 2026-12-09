@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Regenerate backup codes?",
         "regenerateOtpDescription": "We sent a verification code to your email. Enter it below to confirm regenerating your backup codes.",
         "scanQrDescription": "Scan this QR code with your authenticator app, or enter the setup key manually.",
-        "setupTitle": "Set up two-factor authentication",
         "title": "Two-factor authentication"
       },
       "wordEditIdentity": "Word edit identity",
@@ -1135,7 +1134,6 @@
         "updated": "Time zone updated"
       },
       "twoFactor": {
-        "counts": "Members",
         "countsDescription": "{enrolled, number} with an authenticator app, {ssoIdentity, number} through SSO, {notSetUp, number} not set up",
         "enablerNotCovered": "Set up two-factor authentication for your own account first, or sign in through your organization's SSO.",
         "intro": "Ask every member to confirm their sign-ins with an authenticator app.",

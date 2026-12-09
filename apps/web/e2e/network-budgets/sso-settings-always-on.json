@@ -1,18 +1,21 @@
 {
   "route": "/settings/organization/sso",
-  "reason": "Organization single sign-on is served on every deployment, so the SSO settings read now answers with the organization's policy, providers, domains, provisioning and SCIM tokens instead of a 404 (bounded reads by organization key). The page and every setup step name the organization the settings belong to, from the member's organization list (one bounded read the app shell shares), and the settings read counts the members who have not yet signed in through SSO (one bounded count) so requiring SSO says why it waits.",
+  "reason": "Organization single sign-on is served on every deployment, so the SSO settings read now answers with the organization's policy, providers, domains, provisioning and SCIM tokens instead of a 404 (bounded reads by organization key). The page and every setup step name the organization the settings belong to, from the member's organization list (one bounded read the app shell shares), and the settings read counts the members who have not yet signed in through SSO (one bounded count) so requiring SSO says why it waits. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
   "budget": {
     "depth": 0,
     "requests": [
       "GET /api/auth/organization/list",
+      "GET /v1/me/two-factor-requirement",
       "GET /v1/organization-settings/sso"
     ],
     "dbQueries": {
       "GET /api/auth/organization/list": 6,
+      "GET /v1/me/two-factor-requirement": 2,
       "GET /v1/organization-settings/sso": 10
     },
     "responseSizes": {
       "GET /api/auth/organization/list": 1024,
+      "GET /v1/me/two-factor-requirement": 1024,
       "GET /v1/organization-settings/sso": 3072
     }
   }

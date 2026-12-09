@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Régénérer les codes de secours ?",
         "regenerateOtpDescription": "Nous avons envoyé un code de vérification à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la régénération de vos codes de secours.",
         "scanQrDescription": "Scannez ce code QR avec votre application d’authentification, ou saisissez la clé de configuration manuellement.",
-        "setupTitle": "Configurer l’authentification à deux facteurs",
         "title": "Authentification à deux facteurs"
       },
       "wordEditIdentity": "Identité pour les modifications Word",
@@ -1135,7 +1134,6 @@
         "updated": "Fuseau horaire mis à jour"
       },
       "twoFactor": {
-        "counts": "Membres",
         "countsDescription": "{enrolled, number} avec une application d'authentification, {ssoIdentity, number} via SSO, {notSetUp, number} non configurés",
         "enablerNotCovered": "Configurez d'abord l'authentification à deux facteurs pour votre propre compte, ou connectez-vous via le SSO de votre organisation.",
         "intro": "Demandez à chaque membre de confirmer ses connexions avec une application d'authentification.",

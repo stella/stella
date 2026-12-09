@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Gerar novos códigos de backup?",
         "regenerateOtpDescription": "Enviamos um código de verificação para o seu e-mail. Insira-o abaixo para confirmar a geração de novos códigos de backup.",
         "scanQrDescription": "Escaneie este código QR com seu aplicativo autenticador ou insira a chave de configuração manualmente.",
-        "setupTitle": "Configurar a autenticação de dois fatores",
         "title": "Autenticação de dois fatores"
       },
       "wordEditIdentity": "Identidade para edições no Word",
@@ -1135,7 +1134,6 @@
         "updated": "Fuso horário atualizado"
       },
       "twoFactor": {
-        "counts": "Membros",
         "countsDescription": "{enrolled, number} com aplicativo autenticador, {ssoIdentity, number} via SSO, {notSetUp, number} sem configurar",
         "enablerNotCovered": "Primeiro configure a autenticação em dois fatores na sua própria conta ou entre pelo SSO da sua organização.",
         "intro": "Peça a todos os membros que confirmem seus logins com um aplicativo autenticador.",

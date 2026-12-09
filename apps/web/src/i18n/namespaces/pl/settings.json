@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Wygenerować nowe kody zapasowe?",
         "regenerateOtpDescription": "Wysłaliśmy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić wygenerowanie nowych kodów zapasowych.",
         "scanQrDescription": "Zeskanuj ten kod QR aplikacją uwierzytelniającą lub wprowadź klucz konfiguracji ręcznie.",
-        "setupTitle": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
         "title": "Uwierzytelnianie dwuskładnikowe"
       },
       "wordEditIdentity": "Tożsamość edycji w Wordzie",
@@ -1135,7 +1134,6 @@
         "updated": "Strefa czasowa została zaktualizowana"
       },
       "twoFactor": {
-        "counts": "Członkowie",
         "countsDescription": "Z aplikacją uwierzytelniającą: {enrolled, number}, przez SSO: {ssoIdentity, number}, bez konfiguracji: {notSetUp, number}",
         "enablerNotCovered": "Najpierw skonfiguruj uwierzytelnianie dwuskładnikowe na własnym koncie albo zaloguj się przez SSO swojej organizacji.",
         "intro": "Poproś wszystkich członków o potwierdzanie logowania aplikacją uwierzytelniającą.",

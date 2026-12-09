@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Újragenerálja a biztonsági kódokat?",
         "regenerateOtpDescription": "Küldtünk egy ellenőrző kódot az e-mail címére. A biztonsági kódok újragenerálásának megerősítéséhez adja meg alább.",
         "scanQrDescription": "Olvassa be ezt a QR-kódot a hitelesítő alkalmazásával, vagy adja meg manuálisan a beállítási kulcsot.",
-        "setupTitle": "Kétfaktoros hitelesítés beállítása",
         "title": "Kétfaktoros hitelesítés"
       },
       "wordEditIdentity": "Word-szerkesztési azonosító",
@@ -1135,7 +1134,6 @@
         "updated": "Időzóna frissítve"
       },
       "twoFactor": {
-        "counts": "Tagok",
         "countsDescription": "Hitelesítő alkalmazással: {enrolled, number}, SSO-val: {ssoIdentity, number}, beállítás nélkül: {notSetUp, number}",
         "enablerNotCovered": "Először állítsa be a kétlépcsős hitelesítést a saját fiókjában, vagy jelentkezzen be a szervezete SSO-ján keresztül.",
         "intro": "Kérje meg az összes tagot, hogy bejelentkezéseit hitelesítő alkalmazással erősítse meg.",

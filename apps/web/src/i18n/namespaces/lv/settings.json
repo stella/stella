@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Ģenerēt jaunus rezerves kodus?",
         "regenerateOtpDescription": "Mēs nosūtījām apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu rezerves kodu ģenerēšanu no jauna.",
         "scanQrDescription": "Skenējiet šo QR kodu ar savu autentifikācijas lietotni vai ievadiet iestatīšanas atslēgu manuāli.",
-        "setupTitle": "Iestatīt divfaktoru autentifikāciju",
         "title": "Divfaktoru autentifikācija"
       },
       "wordEditIdentity": "Word rediģēšanas identitāte",
@@ -1135,7 +1134,6 @@
         "updated": "Laika josla atjaunināta"
       },
       "twoFactor": {
-        "counts": "Dalībnieki",
         "countsDescription": "Ar autentifikācijas lietotni: {enrolled, number}, ar SSO: {ssoIdentity, number}, nav iestatīts: {notSetUp, number}",
         "enablerNotCovered": "Vispirms iestatiet divu faktoru autentifikāciju savam kontam vai piesakieties ar savas organizācijas SSO.",
         "intro": "Lūdziet visiem dalībniekiem apstiprināt pieteikšanos ar autentifikācijas lietotni.",

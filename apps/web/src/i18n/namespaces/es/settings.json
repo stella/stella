@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "¿Regenerar los códigos de copia de seguridad?",
         "regenerateOtpDescription": "Hemos enviado un código de verificación a su correo electrónico. Ingréselo a continuación para confirmar la regeneración de sus códigos de copia de seguridad.",
         "scanQrDescription": "Escanee este código QR con su aplicación de autenticación o introduzca la clave de configuración manualmente.",
-        "setupTitle": "Configurar la autenticación de dos factores",
         "title": "Autenticación de dos factores"
       },
       "wordEditIdentity": "Identidad para ediciones en Word",
@@ -1135,7 +1134,6 @@
         "updated": "Zona horaria actualizada"
       },
       "twoFactor": {
-        "counts": "Miembros",
         "countsDescription": "{enrolled, number} con aplicación de autenticación, {ssoIdentity, number} mediante SSO, {notSetUp, number} sin configurar",
         "enablerNotCovered": "Primero configura la autenticación en dos pasos en tu propia cuenta o inicia sesión mediante el SSO de tu organización.",
         "intro": "Pide a todos los miembros que confirmen sus inicios de sesión con una aplicación de autenticación.",

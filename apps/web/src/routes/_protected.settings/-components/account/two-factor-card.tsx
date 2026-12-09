@@ -488,9 +488,7 @@ const EnableTwoFactorDialog = ({
           }
         />
         <DialogHeader>
-          <DialogTitle>
-            {t("settings.account.twoFactor.setupTitle")}
-          </DialogTitle>
+          <DialogTitle>{t("session.twoFactor.setUp")}</DialogTitle>
           {step === "code" && (
             <DialogDescription>
               {t("settings.account.twoFactor.enableOtpDescription")}

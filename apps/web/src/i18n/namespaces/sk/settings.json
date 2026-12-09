@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Obnoviť záložné kódy?",
         "regenerateOtpDescription": "Na váš e-mail sme odoslali overovací kód. Pre potvrdenie obnovenia záložných kódov ho zadajte nižšie.",
         "scanQrDescription": "Naskenujte tento QR kód overovacou aplikáciou alebo zadajte kľúč nastavenia manuálne.",
-        "setupTitle": "Nastaviť dvojfaktorové overenie",
         "title": "Dvojfaktorové overenie"
       },
       "wordEditIdentity": "Identita pre úpravy vo Worde",
@@ -1135,7 +1134,6 @@
         "updated": "Časové pásmo bolo aktualizované"
       },
       "twoFactor": {
-        "counts": "Členovia",
         "countsDescription": "S overovacou aplikáciou: {enrolled, number}, cez SSO: {ssoIdentity, number}, bez nastavenia: {notSetUp, number}",
         "enablerNotCovered": "Najprv si nastavte dvojfaktorové overovanie pre svoj účet alebo sa prihláste cez SSO vašej organizácie.",
         "intro": "Požadujte od všetkých členov, aby prihlásenia potvrdzovali overovacou aplikáciou.",

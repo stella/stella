@@ -513,7 +513,6 @@
         "regenerateConfirmTitle": "Sugeneruoti naujus atsarginius kodus?",
         "regenerateOtpDescription": "Išsiuntėme patvirtinimo kodą į jūsų el. paštą. Įveskite jį žemiau, kad patvirtintumėte atsarginių kodų sugeneravimą iš naujo.",
         "scanQrDescription": "Nuskaitykite šį QR kodą autentifikavimo programėle arba įveskite nustatymo raktą rankiniu būdu.",
-        "setupTitle": "Nustatyti dviejų veiksnių autentifikavimą",
         "title": "Dviejų veiksnių autentifikavimas"
       },
       "wordEditIdentity": "„Word“ redagavimo tapatybė",
@@ -1135,7 +1134,6 @@
         "updated": "Laiko juosta atnaujinta"
       },
       "twoFactor": {
-        "counts": "Nariai",
         "countsDescription": "Su autentifikavimo programėle: {enrolled, number}, per SSO: {ssoIdentity, number}, nenustatyta: {notSetUp, number}",
         "enablerNotCovered": "Pirmiausia nustatykite dviejų veiksnių autentifikavimą savo paskyrai arba prisijunkite per savo organizacijos SSO.",
         "intro": "Paprašykite visų narių patvirtinti prisijungimus autentifikavimo programėle.",
