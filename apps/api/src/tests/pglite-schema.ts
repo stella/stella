@@ -2745,7 +2745,7 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
 
 const CORPUS_INDEX_RETIRE_KEYSET_PAGES_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261209090533_corpus_index_retire_keyset_pages",
+  "20261209113512_corpus_index_retire_keyset_pages",
   "migration.sql",
 );
 

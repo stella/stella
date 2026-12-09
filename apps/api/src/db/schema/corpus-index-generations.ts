@@ -60,14 +60,14 @@ export const corpusIndexGenerations = p.pgTable(
      * A set `historyClearedAt` counts as entity-cleared too: generations
      * cleared before this column existed carry only that stamp.
      * Written only by `finish_retired_corpus_index_generation_entities`
-     * (migration 20261209090533_corpus_index_retire_keyset_pages).
+     * (migration 20261209113512_corpus_index_retire_keyset_pages).
      */
     entityHistoryClearedAt: timestamptz("entity_history_cleared_at"),
     /**
      * When the retired generation's whole projection history was found
      * gone; null on a retired generation is the cleanup it is still owed.
      * Written only by `finish_retired_corpus_index_generation_history`
-     * (migration 20261209090533_corpus_index_retire_keyset_pages).
+     * (migration 20261209113512_corpus_index_retire_keyset_pages).
      */
     historyClearedAt: timestamptz("history_cleared_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
