@@ -7,10 +7,10 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { MATTER_DEADLINES_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { workspaceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 import { confirmMatterDeadline } from "@/api/lib/workspaces/deadlines/operations";
 
@@ -56,7 +56,7 @@ const confirmMatterDeadlineRoute = createSafeHandler(
         taskFeatures: deployedTaskFeatures(),
       }),
     );
-    flushSearchAfterCommit(() => {
+    afterCommit(() => {
       detached(
         async () =>
           flushEntitySearchRepairs([taskEntityId]).catch(

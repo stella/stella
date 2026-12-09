@@ -64,6 +64,7 @@ import type {
   OrganizationFileUsageError,
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import {
   allocateMatterReference,
@@ -100,7 +101,6 @@ import {
   enqueueEntitySearchRepairs,
   enqueueWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
@@ -1169,7 +1169,7 @@ export const createDuplicateWorkspace = (
 
       // These post-commit calls only accelerate work the transaction already
       // made durable: projection marks and immutable-source extraction runs.
-      flushSearchAfterCommit(() => {
+      afterCommit(() => {
         detached(
           async () =>
             dependencies
@@ -1182,7 +1182,7 @@ export const createDuplicateWorkspace = (
           "workspaces-duplicate.flush-workspace-search-repairs",
         );
       });
-      flushSearchAfterCommit(() => {
+      afterCommit(() => {
         detached(
           async () =>
             dependencies

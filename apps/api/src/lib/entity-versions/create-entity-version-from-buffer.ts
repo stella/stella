@@ -43,6 +43,7 @@ import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
@@ -55,7 +56,6 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 class EntityVersionTargetError extends TaggedError("EntityVersionTargetError")<{
@@ -458,7 +458,7 @@ export const createEntityVersionFromBuffer = async ({
         }),
     "create-entity-version-from-buffer.process-extraction",
   );
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies
@@ -471,54 +471,58 @@ export const createEntityVersionFromBuffer = async ({
       "create-entity-version-from-buffer.flush-entity-search-repairs",
     );
   });
-  detached(
-    async () =>
-      dependencies
-        .enqueuePdfDerivativeOrMarkFailed({
-          encrypted: encryption.encrypted,
-          entityId,
-          fieldId,
-          mimeType,
-          organizationId,
-          userId,
-          workspaceId,
-        })
-        .catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityVersionBuffer.enqueuePdfDerivative", {
-              entityId,
-              fieldId,
-              mimeType,
-            }),
-          );
-        }),
-    "create-entity-version-from-buffer.enqueue-pdf-derivative-or-mark-failed",
-  );
-  detached(
-    async () =>
-      dependencies
-        .enqueueImageThumbnailOrMarkFailed({
-          encrypted: encryption.encrypted,
-          entityId,
-          fieldId,
-          mimeType,
-          organizationId,
-          userId,
-          workspaceId,
-        })
-        .catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityVersionBuffer.enqueueThumbnail", {
-              entityId,
-              fieldId,
-              mimeType,
-            }),
-          );
-        }),
-    "create-entity-version-from-buffer.enqueue-image-thumbnail-or-mark-failed",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .enqueuePdfDerivativeOrMarkFailed({
+            encrypted: encryption.encrypted,
+            entityId,
+            fieldId,
+            mimeType,
+            organizationId,
+            userId,
+            workspaceId,
+          })
+          .catch((error: unknown) => {
+            captureError(
+              error,
+              handlerErrorContext("entityVersionBuffer.enqueuePdfDerivative", {
+                entityId,
+                fieldId,
+                mimeType,
+              }),
+            );
+          }),
+      "create-entity-version-from-buffer.enqueue-pdf-derivative-or-mark-failed",
+    );
+  });
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .enqueueImageThumbnailOrMarkFailed({
+            encrypted: encryption.encrypted,
+            entityId,
+            fieldId,
+            mimeType,
+            organizationId,
+            userId,
+            workspaceId,
+          })
+          .catch((error: unknown) => {
+            captureError(
+              error,
+              handlerErrorContext("entityVersionBuffer.enqueueThumbnail", {
+                entityId,
+                fieldId,
+                mimeType,
+              }),
+            );
+          }),
+      "create-entity-version-from-buffer.enqueue-image-thumbnail-or-mark-failed",
+    );
+  });
   detached(
     async () =>
       dependencies

@@ -64,6 +64,7 @@ import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -77,7 +78,6 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -700,7 +700,7 @@ const createDocument = async ({
         ),
     "create-from-buffer.process-extraction",
   );
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies
@@ -716,45 +716,49 @@ const createDocument = async ({
     );
   });
 
-  detached(
-    async () =>
-      dependencies
-        .enqueuePdfDerivativeOrMarkFailed({
-          encrypted: encryption.encrypted,
-          entityId,
-          fieldId,
-          mimeType,
-          organizationId,
-          userId,
-          workspaceId,
-        })
-        .catch(
-          createErrorCapture(
-            handlerErrorContext("entityBuffer.enqueuePdfDerivative"),
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .enqueuePdfDerivativeOrMarkFailed({
+            encrypted: encryption.encrypted,
+            entityId,
+            fieldId,
+            mimeType,
+            organizationId,
+            userId,
+            workspaceId,
+          })
+          .catch(
+            createErrorCapture(
+              handlerErrorContext("entityBuffer.enqueuePdfDerivative"),
+            ),
           ),
-        ),
-    "create-from-buffer.enqueue-pdf-derivative-or-mark-failed",
-  );
+      "create-from-buffer.enqueue-pdf-derivative-or-mark-failed",
+    );
+  });
 
-  detached(
-    async () =>
-      dependencies
-        .enqueueImageThumbnailOrMarkFailed({
-          encrypted: encryption.encrypted,
-          entityId,
-          fieldId,
-          mimeType,
-          organizationId,
-          userId,
-          workspaceId,
-        })
-        .catch(
-          createErrorCapture(
-            handlerErrorContext("entityBuffer.enqueueThumbnail"),
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .enqueueImageThumbnailOrMarkFailed({
+            encrypted: encryption.encrypted,
+            entityId,
+            fieldId,
+            mimeType,
+            organizationId,
+            userId,
+            workspaceId,
+          })
+          .catch(
+            createErrorCapture(
+              handlerErrorContext("entityBuffer.enqueueThumbnail"),
+            ),
           ),
-        ),
-    "create-from-buffer.enqueue-image-thumbnail-or-mark-failed",
-  );
+      "create-from-buffer.enqueue-image-thumbnail-or-mark-failed",
+    );
+  });
 
   dependencies.broadcastWorkspaceResourceUpdated(
     workspaceId,

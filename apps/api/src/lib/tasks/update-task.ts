@@ -44,10 +44,10 @@ import {
   decideGateForTask,
   gateDecisionForTaskStatus,
 } from "@/api/lib/flows/review-gate-task";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import {
   agendaFieldsBodySchema,
   validateAgendaFields,
@@ -282,7 +282,7 @@ const flushTaskNameAfterCommit = (
   searchNameChanged: boolean,
 ) => {
   if (searchNameChanged) {
-    flushSearchAfterCommit(() => {
+    afterCommit(() => {
       detached(
         async () => await flushEntitySearchRepairs([taskId]),
         "update-task.flush-entity-search-repairs",

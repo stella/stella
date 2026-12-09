@@ -74,6 +74,7 @@ import { pdfDerivativeStateForFile } from "@/api/lib/files/gotenberg";
 import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivative";
 import { createFileKey } from "@/api/lib/files/utils";
 import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
@@ -84,7 +85,6 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import {
   FINALIZE_CLAIM_TIMEOUT_MS,
@@ -736,7 +736,7 @@ export const finalizeEntityCreate = async function* ({
     }
     const { finalized } = writeResult;
 
-    flushSearchAfterCommit(() => {
+    afterCommit(() => {
       detached(
         async () =>
           flushEntitySearchRepairs([entityId]).catch(
@@ -783,50 +783,54 @@ export const finalizeEntityCreate = async function* ({
           }),
         "entity-create.maybe-start-upload-triggered-flows",
       );
-      detached(
-        async () =>
-          enqueuePdfDerivativeOrMarkFailed({
-            encrypted,
-            entityId,
-            fieldId,
-            mimeType: declaredMime,
-            organizationId,
-            userId,
-            workspaceId,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityCreate.enqueuePdfDerivative", {
-                entityId,
-                fieldId,
-                mimeType: declaredMime,
-              }),
-            );
-          }),
-        "entity-create.enqueue-pdf-derivative-or-mark-failed",
-      );
-      detached(
-        async () =>
-          enqueueImageThumbnailOrMarkFailed({
-            encrypted,
-            entityId,
-            fieldId,
-            mimeType: declaredMime,
-            organizationId,
-            userId,
-            workspaceId,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityCreate.enqueueThumbnail", {
-                entityId,
-                fieldId,
-                mimeType: declaredMime,
-              }),
-            );
-          }),
-        "entity-create.enqueue-image-thumbnail-or-mark-failed",
-      );
+      afterCommit(() => {
+        detached(
+          async () =>
+            enqueuePdfDerivativeOrMarkFailed({
+              encrypted,
+              entityId,
+              fieldId,
+              mimeType: declaredMime,
+              organizationId,
+              userId,
+              workspaceId,
+            }).catch((error: unknown) => {
+              captureError(
+                error,
+                handlerErrorContext("entityCreate.enqueuePdfDerivative", {
+                  entityId,
+                  fieldId,
+                  mimeType: declaredMime,
+                }),
+              );
+            }),
+          "entity-create.enqueue-pdf-derivative-or-mark-failed",
+        );
+      });
+      afterCommit(() => {
+        detached(
+          async () =>
+            enqueueImageThumbnailOrMarkFailed({
+              encrypted,
+              entityId,
+              fieldId,
+              mimeType: declaredMime,
+              organizationId,
+              userId,
+              workspaceId,
+            }).catch((error: unknown) => {
+              captureError(
+                error,
+                handlerErrorContext("entityCreate.enqueueThumbnail", {
+                  entityId,
+                  fieldId,
+                  mimeType: declaredMime,
+                }),
+              );
+            }),
+          "entity-create.enqueue-image-thumbnail-or-mark-failed",
+        );
+      });
     };
 
     return finalizeOk({ finalizedResult: finalized, finalKey, afterPromote });

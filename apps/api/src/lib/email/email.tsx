@@ -36,6 +36,7 @@ import {
   readRecipientRefusal,
   recordRecipientFailures,
 } from "@/api/lib/email/recipient-deliverability";
+import { requireCommittedWrites } from "@/api/lib/idempotency/committed-side-effect";
 import type { SupportedLang } from "@/api/lib/locale";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -161,6 +162,7 @@ let deliveryTransport: EmailTransport | undefined;
 const getTransport = (): EmailTransport => {
   cachedTransport ??= {
     send: async (message) => {
+      requireCommittedWrites("email.send");
       if (isSyntheticPrincipal({ email: message.to })) {
         return { type: "skipped" };
       }

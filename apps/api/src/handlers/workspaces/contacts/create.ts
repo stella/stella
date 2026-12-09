@@ -17,12 +17,12 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { flushSearchAfterCommit } from "@/api/lib/search/search-after-commit";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 
 const createWorkspaceContactBodySchema = v.object({
@@ -212,7 +212,7 @@ export const createWorkspaceContactHandler = async function* ({
     );
   }
 
-  flushSearchAfterCommit(() => {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies
