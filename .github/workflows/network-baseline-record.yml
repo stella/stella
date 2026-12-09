@@ -102,7 +102,7 @@ jobs:
       # Both comparison and recording use the same action, artifact, seed,
       # browser and production server. The recorder receives no secrets.
       - name: Setup production browser stack
-        timeout-minutes: 9
+        timeout-minutes: 12
         id: stack
         uses: ./.github/actions/setup-production-e2e
         with:

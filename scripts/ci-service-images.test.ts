@@ -48,8 +48,6 @@ import mirrorImages from "./ci-service-images.json" with { type: "json" };
 import {
   IMAGE_PULL_SCHEDULE,
   LARGE_IMAGE_PULL_SCHEDULE,
-  PULL_CACHE_CHECK_MS,
-  pullScheduleBudgetMs,
 } from "./registry-retry";
 
 // Dynamic reads consume temporary fixtures (step summaries, command logs,
@@ -2180,6 +2178,59 @@ esac
     expect(stdout).toBe(`${mirror}\n`);
   });
 
+  test("once the mirror lacks the digest, the remaining attempts go to the source", async () => {
+    const image = mirrorImages.at(0);
+    if (!image) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const mirror = mirrorImageReference(image);
+    const root = fixture({
+      "bin/docker": `#!/bin/bash
+case "$1 $2" in
+  'image inspect') exit 1 ;;
+  'pull --quiet')
+    echo "$3" >> "$PULL_EVENTS"
+    if [[ "$3" == '${mirror}' ]]; then
+      echo 'manifest unknown' >&2
+      exit 1
+    fi
+    [[ "$(grep -c . "$PULL_EVENTS")" -ge 3 ]] || { echo '503 Service Unavailable' >&2; exit 1; }
+    ;;
+  *) exit 2 ;;
+esac
+`,
+    });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--pull-images",
+        mirror,
+      ],
+      {
+        cwd: root,
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          PULL_EVENTS: path.join(root, "pulls"),
+          CI_IMAGE_PULL_WAIT_SCALE: "0",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [exit, stdout, diagnostic] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exit, diagnostic).toBe(0);
+    expect(readFileSync(path.join(root, "pulls"), "utf-8")).toBe(
+      `${mirror}\n${image.source}\n${image.source}\n`,
+    );
+    expect(stdout).toBe(`${image.source}\n`);
+  });
+
   test("the wait scale accepts only a fraction, so it cannot lengthen a schedule", async () => {
     const image = mirrorImages.at(0);
     if (!image) {
@@ -2368,16 +2419,17 @@ describe("pinned image pull policy", () => {
     ["service", IMAGE_PULL_SCHEDULE],
     ["large", LARGE_IMAGE_PULL_SCHEDULE],
   ] as const)(
-    "a %s pull that keeps timing out spends exactly its budget and stops",
+    "a %s pull that keeps timing out runs every attempt, each longer, then stops",
     async (_label, schedule) => {
-      const spent: number[] = [];
+      const attempts: number[] = [];
+      const waits: number[] = [];
       const result = await pullPinnedImage(
         async (timeout) => {
-          spent.push(timeout + PULL_CACHE_CHECK_MS);
+          attempts.push(timeout);
           return { kind: "timeout" };
         },
         async (delay) => {
-          spent.push(delay);
+          waits.push(delay);
         },
         schedule,
       );
@@ -2385,12 +2437,11 @@ describe("pinned image pull policy", () => {
         kind: "registry-unavailable",
         lastFailure: "timeout",
       });
-      expect(spent.reduce((total, ms) => total + ms, 0)).toBe(
-        pullScheduleBudgetMs(schedule),
-      );
-      const timeouts = schedule.attemptTimeoutsMs;
+      expect(attempts).toEqual(schedule.attemptTimeoutsMs);
+      expect(waits).toEqual(schedule.backoffMs);
+      expect(attempts.length).toBeGreaterThan(2);
       expect(
-        timeouts.every((ms, index) => ms >= (timeouts[index - 1] ?? 0)),
+        attempts.every((ms, index) => ms > (attempts[index - 1] ?? 0)),
       ).toBe(true);
     },
   );

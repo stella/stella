@@ -98,7 +98,7 @@ jobs:
       # The same stack, build artifact, seed and browser as the pull-request
       # route smoke.
       - name: Setup production browser stack
-        timeout-minutes: 9
+        timeout-minutes: 12
         id: stack
         uses: ./.github/actions/setup-production-e2e
         with:

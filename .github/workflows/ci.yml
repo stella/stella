@@ -5192,7 +5192,7 @@ jobs:
 
       # The recorder uses this exact setup, build artifact, seed and browser.
       - name: Setup production browser stack
-        timeout-minutes: 10
+        timeout-minutes: 12
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5380,7 +5380,7 @@ jobs:
       # take over two minutes, so the deadline leaves room for that while
       # still stopping a stack that never comes up.
       - name: Setup production browser stack
-        timeout-minutes: 10
+        timeout-minutes: 12
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -6008,7 +6008,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-plan.outputs.api_image_platforms) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 8
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read

@@ -24,9 +24,12 @@
 //   (BUDGETED_CALLS: pinned image pulls, run-artifact downloads and the
 //   scripts that make them) has a deadline, its own or else its job's, at
 //   least that worst case, summed over the calls it and its composite
-//   actions make; otherwise the deadline cancels a retry that would have
-//   recovered. A repository script that makes such a call needs its own
-//   entry, so a new pull or download cannot hide in a script.
+//   actions make, plus a minute for its own work; otherwise the deadline
+//   cancels a retry that would have recovered. A script entry's worst case
+//   is read from the calls in its body. A repository script that makes such
+//   a call needs its own entry, so a new pull or download cannot hide in a
+//   script, and no workflow may override the download settings the budget
+//   reads.
 //
 // Actions such as actions/cache, actions/setup-*, oven-sh/setup-bun and
 // ./.github/actions/docker-login are cache-first or retry internally and are
@@ -40,7 +43,11 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { BASELINE_PATHS } from "./baseline-paths";
-import { PULL_MODE_BUDGET_MS, type PullMode } from "./ci-service-images";
+import {
+  buildBudgetMs,
+  IMAGE_MODE_BUDGET_MS,
+  type ImageMode,
+} from "./ci-service-images";
 import { addedEntries } from "./ledger-membership";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
@@ -780,10 +787,30 @@ type BudgetedCall = {
   pattern: RegExp;
   /** Repository script this entry stands for, if the call runs one. */
   script?: string;
-  budgetMs: (repo: Repository, segment: string) => number;
-};
+} & (
+  | {
+      /** A command with its own worst case. */
+      budgetMs: (repo: Repository, segment: string) => number;
+    }
+  | {
+      /**
+       * A script whose worst case is the sum of the budgeted calls in its
+       * own body, read from the script so the two cannot drift apart.
+       */
+      derived: true;
+    }
+  | {
+      /** A script whose calls do not run in CI, with the reason. */
+      ciBudgetMs: 0;
+      reason: string;
+    }
+);
 
 const ARTIFACT_SCRIPT = "scripts/download-run-artifact.sh";
+
+/** Settings that would stretch a download past the budget read below. */
+const ARTIFACT_SETTINGS =
+  /\bARTIFACT_DOWNLOAD_(?:ATTEMPT_SECONDS|RETRY_PAUSES_SECONDS)\b/u;
 
 /**
  * The worst case of one run-artifact download with the script's defaults:
@@ -818,76 +845,96 @@ export const artifactDownloadBudgetMs = (
 const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
 
-const pullCall = (mode: PullMode): BudgetedCall => ({
-  kind: `pinned image pull (${mode})`,
+// The image script by name, or through a variable that holds its path.
+const imageModeCall = (mode: ImageMode): BudgetedCall => ({
+  kind: `pinned image work (${mode})`,
   pattern: new RegExp(
-    String.raw`ci-service-images\.ts["']?\s+${escaped(mode)}(?![\w-])`,
+    String.raw`(?:ci-service-images\.ts|\$\{?\w+\}?)["']?\s+${escaped(mode)}(?![\w=-])`,
     "u",
   ),
-  budgetMs: () => PULL_MODE_BUDGET_MS[mode],
+  budgetMs: (_repo, segment) =>
+    mode === "--build" || mode === "--build-contexts"
+      ? buildBudgetMs(dockerfileArgument(segment, mode))
+      : IMAGE_MODE_BUDGET_MS[mode],
 });
 
 /**
- * Every command that retries pulls or downloads within a budget. Scripts
- * that run one of these calls are entries too, with the sum of their calls;
- * a repository script that runs one and is missing here is a violation, so
- * a new pull or download cannot escape the rule by moving into a script.
+ * The repository-relative Dockerfile a build call names, or undefined when
+ * only a variable names it (the budget then assumes the most stages).
+ */
+const dockerfileArgument = (
+  segment: string,
+  mode: ImageMode,
+): string | undefined => {
+  const argument = new RegExp(
+    String.raw`${escaped(mode)}\s+["']?(?:\$\{?(?:repo_root|GITHUB_WORKSPACE)\}?/)?([\w./-]+)`,
+    "u",
+  ).exec(segment)?.[1];
+  return argument === undefined || argument.startsWith("$")
+    ? undefined
+    : path.posix.normalize(argument);
+};
+
+const scriptCall = (script: string): RegExp =>
+  new RegExp(
+    String.raw`${escaped(path.posix.basename(script))}(?=["'\s]|$)`,
+    "u",
+  );
+
+/**
+ * Every command that retries pulls, lookups or downloads within a budget.
+ * Scripts that run one of these calls are entries too; a repository script
+ * that runs one and is missing here is a violation, so a new pull or
+ * download cannot escape the rule by moving into a script.
  */
 export const BUDGETED_CALLS: readonly BudgetedCall[] = [
-  ...(Object.keys(PULL_MODE_BUDGET_MS) as PullMode[]).map(pullCall),
+  ...(Object.keys(IMAGE_MODE_BUDGET_MS) as ImageMode[]).map(imageModeCall),
   {
     kind: "run artifact download",
-    pattern: /download-run-artifact\.sh(?=["'\s]|$)/u,
+    pattern: scriptCall(ARTIFACT_SCRIPT),
     script: ARTIFACT_SCRIPT,
     budgetMs: (repo, segment) =>
       artifactDownloadBudgetMs(repo.read(ARTIFACT_SCRIPT) ?? "", segment),
   },
+  ...[
+    "scripts/ci/start-service-containers.sh",
+    "scripts/ci/pull-api-smoke-images.sh",
+    "scripts/ci/build-sandbox-image.sh",
+    "scripts/rehearse-migration-upgrade.sh",
+  ].map((script): BudgetedCall => ({
+    kind: path.posix.basename(script),
+    pattern: scriptCall(script),
+    script,
+    derived: true,
+  })),
   {
-    kind: "pinned service containers",
-    pattern: /start-service-containers\.sh(?=["'\s]|$)/u,
-    script: "scripts/ci/start-service-containers.sh",
-    budgetMs: () => PULL_MODE_BUDGET_MS["--pull-images"],
-  },
-  {
-    kind: "API smoke images",
-    pattern: /pull-api-smoke-images\.sh(?=["'\s]|$)/u,
-    script: "scripts/ci/pull-api-smoke-images.sh",
-    budgetMs: () => PULL_MODE_BUDGET_MS["--pull-inventory"],
-  },
-  {
-    // It starts the service images a pull step before it prepared (see
-    // pull-api-smoke-images.sh and release.yml), so its pull finds them in
-    // the local store and spends no retry time.
-    kind: "API image smoke",
-    pattern: /smoke-api-image\.sh(?=["'\s]|$)/u,
+    kind: "smoke-api-image.sh",
+    pattern: scriptCall("scripts/smoke-api-image.sh"),
     script: "scripts/smoke-api-image.sh",
-    budgetMs: () => 0,
+    ciBudgetMs: 0,
+    reason: "its pull runs only outside CI; CI steps prepare the images first",
   },
   {
-    kind: "migration upgrade rehearsal",
-    pattern: /rehearse-migration-upgrade\.sh(?=["'\s]|$)/u,
-    script: "scripts/rehearse-migration-upgrade.sh",
-    budgetMs: () =>
-      PULL_MODE_BUDGET_MS["--pull-compose"] + PULL_MODE_BUDGET_MS["--pull"],
-  },
-  {
-    // Only --prepare is budgeted: later calls in the job reuse the image it
-    // pulled, and a step that runs the browser image without a prepare step
-    // before it pulls under its own, longer, test timeout.
-    kind: "pinned browser image",
+    // Only --prepare is budgeted: later calls in the job find the image it
+    // pulled in the local store, and a step that runs the browser image
+    // without a prepare step before it pulls under its own test timeout.
+    kind: "run-in-image.sh --prepare",
     pattern: /run-in-image\.sh["']?\s+--prepare(?![\w-])/u,
     script: ".github/actions/setup-playwright/run-in-image.sh",
-    budgetMs: () => PULL_MODE_BUDGET_MS["--pull-large-image"],
+    derived: true,
   },
 ];
 
 type BudgetedUse = { kind: string; budgetMs: number; source: string };
+
+const MAX_BUDGET_DEPTH = 4;
 
 /** The budgeted calls one shell source makes, one per command segment. */
 export const budgetedUses = (
   repo: Repository,
   source: string,
   label: string,
+  depth = 0,
 ): BudgetedUse[] =>
   logicalLines(source).flatMap((line) =>
     segments(line).flatMap((segment) => {
@@ -895,17 +942,47 @@ export const budgetedUses = (
         return [];
       }
       const call = BUDGETED_CALLS.find(({ pattern }) => pattern.test(segment));
-      return call === undefined
-        ? []
-        : [
-            {
-              kind: call.kind,
-              budgetMs: call.budgetMs(repo, segment),
-              source: label,
-            },
-          ];
+      if (call === undefined) {
+        return [];
+      }
+      return [
+        {
+          kind: call.kind,
+          budgetMs: callBudgetMs(repo, call, segment, depth),
+          source: label,
+        },
+      ];
     }),
   );
+
+const callBudgetMs = (
+  repo: Repository,
+  call: BudgetedCall,
+  segment: string,
+  depth: number,
+): number => {
+  if ("budgetMs" in call) {
+    return call.budgetMs(repo, segment);
+  }
+  if ("ciBudgetMs" in call) {
+    return call.ciBudgetMs;
+  }
+  const script =
+    call.script ?? panic(`${call.kind}: a derived entry names its script`);
+  if (depth >= MAX_BUDGET_DEPTH) {
+    return panic(`${script}: budgeted scripts call each other too deeply`);
+  }
+  const body =
+    repo.read(script) ??
+    panic(`${script}: listed in BUDGETED_CALLS but missing`);
+  const uses = budgetedUses(repo, body, script, depth + 1);
+  if (uses.length === 0) {
+    return panic(
+      `${script}: makes no budgeted call; remove its BUDGETED_CALLS entry`,
+    );
+  }
+  return uses.reduce((total, use) => total + use.budgetMs, 0);
+};
 
 /** Repository scripts that make a budgeted call without an entry of their own. */
 export const unbudgetedScripts = (
@@ -923,13 +1000,38 @@ export const unbudgetedScripts = (
             {
               id: violationId(file, "script", "budgeted calls", "budget"),
               rule: "budget" as const,
-              message: `${file}: runs ${[...new Set(uses.map(({ kind }) => kind))].join(", ")}; add the script to BUDGETED_CALLS in scripts/check-ci-network-steps.ts with the worst case of its calls`,
+              message: `${file}: runs ${[...new Set(uses.map(({ kind }) => kind))].join(", ")}; add the script to BUDGETED_CALLS in scripts/check-ci-network-steps.ts`,
             },
           ];
     });
 };
 
+/** Workflow or action files that override a budgeted download's settings. */
+const budgetOverrides = (
+  repo: Repository,
+  files: readonly string[],
+): NetworkViolation[] =>
+  files.flatMap((file) =>
+    ARTIFACT_SETTINGS.test(repo.read(file) ?? "")
+      ? [
+          {
+            id: violationId(
+              file,
+              "env",
+              "artifact download settings",
+              "budget",
+            ),
+            rule: "budget" as const,
+            message: `${file}: sets an artifact download attempt or pause; change the defaults in ${ARTIFACT_SCRIPT} instead, so the step budgets read them`,
+          },
+        ]
+      : [],
+  );
+
 const MINUTE_MS = 60_000;
+
+/** Time a budgeted step keeps for its own work beside the retries. */
+export const STEP_HEADROOM_MS = MINUTE_MS;
 
 type ActionSummary = { fetches: NetworkFetch[]; budgeted: BudgetedUse[] };
 
@@ -1070,20 +1172,20 @@ export const networkViolations = (
         }
         const budget = budgeted.reduce((total, use) => total + use.budgetMs, 0);
         // The step's own deadline, else its job's. An expression cannot be
-        // read statically and is not checked.
+        // read statically, so a budgeted step needs a number.
         const deadline = hasTimeout(step)
           ? step["timeout-minutes"]
           : rawJob["timeout-minutes"];
+        const needed = budget + STEP_HEADROOM_MS;
         if (
           budget > 0 &&
-          typeof deadline === "number" &&
-          deadline * MINUTE_MS < budget
+          (typeof deadline !== "number" || deadline * MINUTE_MS < needed)
         ) {
-          const minutes = Math.ceil(budget / MINUTE_MS);
+          const minutes = Math.ceil(needed / MINUTE_MS);
           add({
             id: violationId(file, job, name, "budget"),
             rule: "budget",
-            message: `${file}: ${job}: ${name}: ${[...new Set(budgeted.map(({ kind, source }) => `${kind} (${source})`))].join(", ")} retries for up to ${String(Math.round(budget / 1000))} s; declare timeout-minutes of at least ${String(minutes)} so a retry is never cut short`,
+            message: `${file}: ${job}: ${name}: ${[...new Set(budgeted.map(({ kind, source }) => `${kind} (${source})`))].join(", ")} retries for up to ${String(Math.round(budget / 1000))} s; declare a numeric timeout-minutes of at least ${String(minutes)} (the retries plus a minute of its own work) so a retry is never cut short`,
           });
         }
         if (fetches.length > 0 && !hasTimeout(step)) {
@@ -1096,7 +1198,10 @@ export const networkViolations = (
       }
     }
   }
-  for (const violation of unbudgetedScripts(repo, scripts)) {
+  for (const violation of [
+    ...unbudgetedScripts(repo, scripts),
+    ...budgetOverrides(repo, [...workflows, ...actions]),
+  ]) {
     add(violation);
   }
   return [...violations.values()].toSorted((left, right) => {
@@ -1173,9 +1278,14 @@ export const repositoryFiles = (root: string) => ({
       cwd: root,
     }),
   ].toSorted(),
-  scripts: [
-    ...new Bun.Glob("{scripts,.github}/**/*.sh").scanSync({ cwd: root }),
-  ].toSorted(),
+  // Every tracked shell script, wherever it lives.
+  scripts: Bun.spawnSync(["git", "ls-files", "-z", "--", "*.sh"], {
+    cwd: root,
+  })
+    .stdout.toString()
+    .split("\0")
+    .filter(Boolean)
+    .toSorted(),
 });
 
 export const diskRepository = (root: string): Repository => ({

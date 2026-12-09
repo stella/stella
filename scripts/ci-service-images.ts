@@ -547,13 +547,42 @@ const LARGE_IMAGE_PULL_BUDGET_MS = pullScheduleBudgetMs(
 );
 
 /**
- * The longest each pull mode runs: its mirror lookups, which run in
- * parallel, then its pulls, also in parallel. A step that runs one of these
- * modes declares a timeout of at least this, as
- * scripts/check-ci-network-steps.ts checks, so the pull's own retries always
- * finish before the step is cancelled.
+ * The trusted stage images a build of this Dockerfile (repository-relative)
+ * pulls one after another; for a path that cannot be read statically, the
+ * most any Dockerfile has.
  */
-export const PULL_MODE_BUDGET_MS = {
+export const trustedStageCount = (dockerfile: string | undefined): number => {
+  if (dockerfile === undefined) {
+    return Math.max(
+      0,
+      ...Object.values(TRUSTED_STAGE_IMAGES).map(
+        (stages) => Object.keys(stages).length,
+      ),
+    );
+  }
+  return Object.hasOwn(TRUSTED_STAGE_IMAGES, dockerfile)
+    ? Object.keys(TRUSTED_STAGE_IMAGES[dockerfile] ?? {}).length
+    : 0;
+};
+
+/** A build's network work: its base images, then each trusted stage. */
+export const buildBudgetMs = (dockerfile: string | undefined): number =>
+  MIRROR_LOOKUP_DEADLINE_MS +
+  (1 + trustedStageCount(dockerfile)) * IMAGE_PULL_BUDGET_MS;
+
+/**
+ * The longest the network work of each mode runs: its mirror lookups, which
+ * run in parallel, then its pulls, also in parallel, then (for builds) the
+ * trusted stage images, one after another (buildBudgetMs counts them per
+ * Dockerfile; the values here assume the most). Building is not counted.
+ * A step that runs one of these modes declares a timeout of more than this,
+ * as scripts/check-ci-network-steps.ts checks, so the retries always finish
+ * before the step is cancelled. Modes missing here reach no network.
+ */
+export const IMAGE_MODE_BUDGET_MS = {
+  "--image": MIRROR_LOOKUP_DEADLINE_MS,
+  "--compose": MIRROR_LOOKUP_DEADLINE_MS,
+  "--resolve": MIRROR_LOOKUP_DEADLINE_MS,
   "--pull": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-compose": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-images": IMAGE_PULL_BUDGET_MS,
@@ -562,9 +591,14 @@ export const PULL_MODE_BUDGET_MS = {
   "--pull-large-image": LARGE_IMAGE_PULL_BUDGET_MS,
   "--pull-inventory": SMOKE_MIRROR_LOOKUP_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-large-inventory": SMOKE_MIRROR_LOOKUP_MS + LARGE_IMAGE_PULL_BUDGET_MS,
-} as const satisfies Record<`--pull${string}`, number>;
+  "--build": buildBudgetMs(undefined),
+  "--build-contexts": buildBudgetMs(undefined),
+} as const satisfies Record<`--${string}`, number>;
 
-export type PullMode = keyof typeof PULL_MODE_BUDGET_MS;
+export type ImageMode = keyof typeof IMAGE_MODE_BUDGET_MS;
+
+/** Modes that read only local files. */
+export const LOCAL_IMAGE_MODES = ["--sync-sources", "--list"] as const;
 
 type PullAttempt =
   | { kind: "pulled" }
@@ -692,6 +726,13 @@ const pullWaitScale = (): number => {
   return scale;
 };
 
+/** Failures in which a registry speaks for itself, unlike an outage. */
+const MIRROR_ANSWERS: ReadonlySet<PullAttempt["kind"]> = new Set([
+  "manifest-unknown",
+  "not-found",
+  "authentication",
+]);
+
 const pullImage = async (
   reference: string,
   source = reference,
@@ -724,11 +765,14 @@ const pullImage = async (
     );
   }
   let selected = reference;
+  // Once the mirror answers for itself (the digest is missing there, or it
+  // refuses the credentials), later attempts belong to the source.
+  let mirrorAnswered = false;
   const result = await pullPinnedImage(
     async (timeout, attempt) => {
-      // Alternate the mirror and the source, so one registry's outage
-      // never spends every attempt.
-      selected = attempt % 2 === 0 ? reference : source;
+      // Otherwise alternate the mirror and the source, so an outage of one
+      // registry never spends every attempt.
+      selected = mirrorAnswered || attempt % 2 === 1 ? source : reference;
       const cached = await dockerCommand(
         ["image", "inspect", selected],
         PULL_CACHE_CHECK_MS,
@@ -743,9 +787,13 @@ const pullImage = async (
       if (pull.ok) {
         return { kind: "pulled" };
       }
-      return pull.timedOut
+      const failure: PullAttempt = pull.timedOut
         ? { kind: "timeout" }
         : classifyPullFailure(pull.detail);
+      if (selected === reference && MIRROR_ANSWERS.has(failure.kind)) {
+        mirrorAnswered = true;
+      }
+      return failure;
     },
     async (delayMs) => Bun.sleep(delayMs * pullWaitScale()),
     schedule,
@@ -1179,6 +1227,7 @@ export const planComposeImages = async ({
 };
 
 if (import.meta.main) {
+  pullWaitScale();
   const root = path.resolve(import.meta.dir, "..");
   const args = process.argv.slice(2);
   const mode = args.at(0);
