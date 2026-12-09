@@ -27,6 +27,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { legacyServedCopyRetirePageQuery } from "@/api/lib/legal-search/corpus-index-projection-legacy-retire";
+import { CORPUS_PROJECTION_WORK_SCOPE_MAX_ENTITY_COUNT } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
   CASE_LAW_UNSETTLED_DELETE_SCAN_CAP,
   CASE_LAW_WAITING_REPLACEMENT_SCAN_CAP,
@@ -157,7 +158,19 @@ const analyze = async () => {
 
 type Plan = { lines: string[]; rows: number; buffers: number };
 
-const explain = async (query: (tx: Transaction) => SQL): Promise<Plan> =>
+const explain = async (
+  query: (tx: Transaction) => SQL,
+  {
+    sort = "walk",
+  }: {
+    /**
+     * `walk` pins the production shape of an unscoped page, which walks the
+     * claim index in order. `planner` leaves the sort to the planner, as a
+     * page of a few named entities sorts their handful of revisions.
+     */
+    sort?: "walk" | "planner";
+  } = {},
+): Promise<Plan> =>
   await db.transaction(async (transaction) => {
     const tx = asTestRaw<Transaction>(transaction);
     // A table this small lets the planner hash or sort where production,
@@ -165,8 +178,10 @@ const explain = async (query: (tx: Transaction) => SQL): Promise<Plan> =>
     await tx.execute(sql`SET LOCAL enable_hashjoin = off`);
     await tx.execute(sql`SET LOCAL enable_mergejoin = off`);
     await tx.execute(sql`SET LOCAL enable_material = off`);
-    await tx.execute(sql`SET LOCAL enable_sort = off`);
-    await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
+    if (sort === "walk") {
+      await tx.execute(sql`SET LOCAL enable_sort = off`);
+      await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
+    }
     const lines = planLines(
       await tx.execute(sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${query(tx)}`),
     );
@@ -240,6 +255,52 @@ test("the cleanup claim reads one page of its queue, however many served revisio
   expect(large.rows).toBe(LIMIT);
   expect(large.buffers).toBeLessThanOrEqual(Math.round(small.buffers * 1.25));
   expect(large.buffers / large.rows).toBeLessThanOrEqual(25);
+}, 600_000);
+
+// timeout: seeds and vacuums thousands of rows in PGlite, with no signal to await.
+test("an erasure's claim page reads its entities alone, however long the queue ahead", async () => {
+  // The erasing entities are the newest in the queue, behind every other
+  // revision in claim order.
+  const ERASING = CORPUS_PROJECTION_WORK_SCOPE_MAX_ENTITY_COUNT;
+  const scoped = (backlog: number) => (tx: Transaction) =>
+    corpusProjectionCleanupClaimPage(tx, {
+      family: "case_law",
+      generation: GENERATION,
+      indexId: INDEX_ID,
+      limit: CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS,
+      scopedEntityIds: Array.from(
+        { length: ERASING },
+        (_, index) =>
+          `00000000-0000-4000-8000-${(backlog + index + 1).toString(16).padStart(12, "0")}`,
+      ),
+      excludedIntentIds: [],
+    }).getSQL();
+  const BACKLOG = 4000;
+  await seedUnserved(1, BACKLOG + ERASING);
+  await analyze();
+  const expectShape = (plan: Plan) => {
+    const text = plan.lines.join("\n");
+    expect(plan.rows).toBe(ERASING);
+    // From the named entities' revisions, keyed on the entity, never a walk
+    // of the queue.
+    expect(text).toMatch(
+      /(?:Index|Bitmap Index) Scan on corpus_index_projection_intents_(?:entity|outstanding)_idx|Index Scan using corpus_index_projection_intents_(?:entity|outstanding)_idx/u,
+    );
+    expect(text).not.toContain(
+      "using corpus_index_projection_intents_cleanup_claim_idx",
+    );
+    expect(text).not.toContain("Seq Scan on corpus_index_projection_intents");
+  };
+  const small = await explain(scoped(BACKLOG), { sort: "planner" });
+  expectShape(small);
+
+  // The newest entities of a queue five times as long cost the page no more.
+  const LARGE = 5 * BACKLOG;
+  await seedUnserved(BACKLOG + ERASING + 1, LARGE);
+  await analyze();
+  const large = await explain(scoped(BACKLOG + LARGE), { sort: "planner" });
+  expectShape(large);
+  expect(large.buffers).toBeLessThanOrEqual(Math.round(small.buffers * 1.25));
 }, 600_000);
 
 const SOURCE_ID = toSafeId<"caseLawSource">(

@@ -19,6 +19,7 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  claimCoalescedCorpusProjectionCleanupTx,
   claimCorpusProjectionCleanupSettlementTx,
   claimCorpusProjectionCleanupTx,
   type CorpusProjectionCleanupReissue,
@@ -411,6 +412,90 @@ if (!databaseUrl || !runPostgresTests) {
           expect(claim).toEqual([]);
         } finally {
           await cleanUp(reissueDb, fixture);
+        }
+      });
+    });
+
+    test("a turn whose erasing revision another transaction holds still sends the aged rest", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db: holderDb } = openClient();
+        const { db: claimDb } = openClient();
+        const fixture = await seed(holderDb);
+        const [erasingEntityId, otherEntityId] = fixture.entityIds;
+        const [erasingRevision, otherRevision] = fixture.intentIds;
+        if (
+          erasingEntityId === undefined ||
+          otherEntityId === undefined ||
+          erasingRevision === undefined ||
+          otherRevision === undefined
+        ) {
+          return panic("Expected two seeded entities");
+        }
+        try {
+          await holderDb.transaction(async (tx) => {
+            await tx
+              .update(caseLawDecisions)
+              .set({ contentHash: null, projectionEpoch: 2n })
+              .where(
+                eq(
+                  caseLawDecisions.id,
+                  toSafeId<"caseLawDecision">(erasingEntityId),
+                ),
+              );
+            await tx
+              .update(corpusIndexProjectionStates)
+              .set({
+                desiredAction: "erase",
+                desiredEpoch: 2n,
+                desiredFingerprint: null,
+                desiredIndexId: null,
+              })
+              .where(
+                and(
+                  eq(corpusIndexProjectionStates.generation, GENERATION),
+                  eq(corpusIndexProjectionStates.entityId, erasingEntityId),
+                ),
+              );
+          });
+
+          // Another transaction holds the erasing entity's revision.
+          const holds = Promise.withResolvers<undefined>();
+          const release = Promise.withResolvers<undefined>();
+          const holder = holderDb.transaction(async (tx) => {
+            await tx
+              .select({ id: corpusIndexProjectionIntents.id })
+              .from(corpusIndexProjectionIntents)
+              .where(eq(corpusIndexProjectionIntents.id, erasingRevision))
+              .for("update");
+            holds.resolve(undefined);
+            await release.promise;
+          });
+          await holds.promise;
+          const claim = await settledWithin(
+            claimDb.transaction(
+              async (tx) =>
+                await claimCoalescedCorpusProjectionCleanupTx(tx, {
+                  ...scopeOf(fixture),
+                  leaseMs: 60_000,
+                  testNow: new Date(LONG_AFTER_THE_TASK.epochMilliseconds),
+                }),
+            ),
+            {
+              description: "coalesced claim to skip the held erasing revision",
+              timeoutMs: 5000,
+            },
+          ).finally(() => {
+            release.resolve(undefined);
+          });
+          await holder;
+
+          // The erasure claimed nothing, so the turn decides again without
+          // it: the other revision waited past its window and goes out.
+          expect(claim.dispatch).toEqual({ type: "dispatch", reason: "aged" });
+          expect(claim.request?.kind).toBe("coalesced");
+          expect(claim.request?.revisions).toEqual([otherRevision]);
+        } finally {
+          await cleanUp(holderDb, fixture);
         }
       });
     });

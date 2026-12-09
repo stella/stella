@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
@@ -764,36 +765,39 @@ export const corpusProjectionDueErasureCleanupQuery = (
   options: CorpusProjectionDueCleanupOptions,
 ) =>
   tx
-    .selectDistinct({ entityId: corpusIndexProjectionStates.entityId })
+    .select({ entityId: corpusIndexProjectionStates.entityId })
     .from(corpusIndexProjectionStates)
-    .innerJoin(
-      corpusIndexProjectionIntents,
-      and(
-        eq(
-          corpusIndexProjectionIntents.family,
-          corpusIndexProjectionStates.family,
-        ),
-        eq(
-          corpusIndexProjectionIntents.generation,
-          corpusIndexProjectionStates.generation,
-        ),
-        eq(
-          corpusIndexProjectionIntents.entityId,
-          corpusIndexProjectionStates.entityId,
-        ),
-      ),
-    )
     .where(
       and(
         eq(corpusIndexProjectionStates.family, options.family),
         eq(corpusIndexProjectionStates.generation, options.generation),
         corpusIndexProjectionErasureIsPending(corpusIndexProjectionStates),
-        dueCleanupScope(options),
-        corpusIndexProjectionCleanupIsDue({
-          cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
-          leaseExpiresAt: corpusIndexProjectionIntents.leaseExpiresAt,
-        }),
+        // A semi-join: one state is one entity, so the read streams in the
+        // index's order into its limit and stops at the first due revision.
+        exists(
+          tx
+            .select({ one: sql`1` })
+            .from(corpusIndexProjectionIntents)
+            .where(
+              and(
+                dueCleanupScope(options),
+                eq(
+                  corpusIndexProjectionIntents.entityId,
+                  corpusIndexProjectionStates.entityId,
+                ),
+                corpusIndexProjectionCleanupIsDue({
+                  cleanupNotBefore:
+                    corpusIndexProjectionIntents.cleanupNotBefore,
+                  leaseExpiresAt: corpusIndexProjectionIntents.leaseExpiresAt,
+                }),
+              ),
+            ),
+        ),
       ),
+    )
+    .orderBy(
+      asc(corpusIndexProjectionStates.updatedAt),
+      asc(corpusIndexProjectionStates.entityId),
     )
     .limit(CORPUS_PROJECTION_WORK_SCOPE_MAX_ENTITY_COUNT);
 
@@ -869,58 +873,88 @@ export const claimCoalescedCorpusProjectionCleanupTx = async <
     ),
   };
   const coalescing = corpusProjectionDeleteCoalescing(manifest);
-  const [oldest] = await corpusProjectionOldestDueCleanupQuery(tx, dueOptions);
+  const now = testNow ?? (await readPostgresClock(tx));
   let erasingEntityIds: string[] = [];
-  const dispatch = await corpusProjectionDeleteDispatch({
-    dueCleanups: {
-      oldestDueAt: oldest?.cleanupNotBefore ?? null,
-      erasureDue: async () => {
-        erasingEntityIds = (
-          await corpusProjectionDueErasureCleanupQuery(tx, dueOptions)
-        ).map(({ entityId }) => entityId);
-        return erasingEntityIds.length > 0;
+  const decide = async (erasures: "read" | "skip") => {
+    const [oldest] = await corpusProjectionOldestDueCleanupQuery(
+      tx,
+      dueOptions,
+    );
+    return await corpusProjectionDeleteDispatch({
+      dueCleanups: {
+        oldestDueAt: oldest?.cleanupNotBefore ?? null,
+        erasureDue: async () => {
+          if (erasures === "skip") {
+            return false;
+          }
+          erasingEntityIds = (
+            await corpusProjectionDueErasureCleanupQuery(tx, dueOptions)
+          ).map(({ entityId }) => entityId);
+          return erasingEntityIds.length > 0;
+        },
+        fullTaskDue: async () =>
+          (
+            await corpusProjectionFullDeleteTaskQuery(
+              tx,
+              dueOptions,
+              coalescing.taskRevisions,
+            )
+          ).length > 0,
       },
-      fullTaskDue: async () =>
-        (
-          await corpusProjectionFullDeleteTaskQuery(
-            tx,
-            dueOptions,
-            coalescing.taskRevisions,
-          )
-        ).length > 0,
-    },
-    windowMs: coalescing.windowMs,
-    now: testNow ?? (await readPostgresClock(tx)),
-  });
-  if (dispatch.type !== "dispatch") {
+      windowMs: coalescing.windowMs,
+      now,
+    });
+  };
+  const dispatchFor = async (
+    dispatch: CorpusProjectionDeleteDispatch,
+  ): Promise<CoalescedCorpusProjectionCleanupClaim> => {
+    if (dispatch.type !== "dispatch") {
+      return {
+        leases: [],
+        claimed: noCleanupClaims(),
+        restoredIntentIds: [],
+        skippedLocked: 0,
+        dispatch,
+        request: null,
+      };
+    }
+    const erasure = dispatch.reason === "erasure";
+    // An erasure's task names the erasing entities' revisions alone, so no
+    // backlog in claim order can stand ahead of them; the rest of the queue
+    // keeps its window.
+    const claim = await claimCorpusProjectionCleanupTx(tx, {
+      ...options,
+      limit: coalescing.taskRevisions,
+      ...(erasure ? { erasingEntityIds } : {}),
+    });
+    const revisions = claim.leases.map(({ intentId }) => intentId);
+    if (revisions.length === 0) {
+      return { ...claim, dispatch, request: null };
+    }
     return {
-      leases: [],
-      claimed: noCleanupClaims(),
-      restoredIntentIds: [],
-      skippedLocked: 0,
+      ...claim,
       dispatch,
-      request: null,
+      request: erasure
+        ? erasureCorpusProjectionDelete(indexId, revisions)
+        : coalescedCorpusProjectionDeleteBatch(indexId, revisions),
     };
+  };
+
+  const first = await dispatchFor(await decide("read"));
+  if (
+    first.request !== null ||
+    first.dispatch.type !== "dispatch" ||
+    first.dispatch.reason !== "erasure"
+  ) {
+    return first;
   }
-  const erasure = dispatch.reason === "erasure";
-  // An erasure's task names the erasing entities' revisions alone, so no
-  // backlog in claim order can stand ahead of them; the rest of the queue
-  // keeps its window.
-  const claim = await claimCorpusProjectionCleanupTx(tx, {
-    ...options,
-    limit: coalescing.taskRevisions,
-    ...(erasure ? { erasingEntityIds } : {}),
-  });
-  const revisions = claim.leases.map(({ intentId }) => intentId);
-  if (revisions.length === 0) {
-    return { ...claim, dispatch, request: null };
-  }
+  // Every erasing revision was held by another transaction or restored: the
+  // turn still owes the rest of the queue its own decision.
+  const rest = await dispatchFor(await decide("skip"));
   return {
-    ...claim,
-    dispatch,
-    request: erasure
-      ? erasureCorpusProjectionDelete(indexId, revisions)
-      : coalescedCorpusProjectionDeleteBatch(indexId, revisions),
+    ...rest,
+    restoredIntentIds: [...first.restoredIntentIds, ...rest.restoredIntentIds],
+    skippedLocked: first.skippedLocked + rest.skippedLocked,
   };
 };
 
