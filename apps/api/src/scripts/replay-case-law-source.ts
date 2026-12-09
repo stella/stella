@@ -301,13 +301,19 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     scopedDb: ingestionDb,
     sourceId: source.id,
     scope,
+    after,
+    bound,
   });
+  const atLeast = (count: number): string =>
+    count >= split.rows ? `at least ${count}` : `${count}`;
   console.log(`=== REPLAY ${adapterKey} (${source.name}) ===`);
   console.log(`mode:                ${apply ? "apply" : "dry run"}`);
   console.log(`rejected rows:       ${rejectionPolicy}`);
   console.log(`lost citations:      ${citationLossPolicy}`);
-  console.log(`replayable locally:  ${split.storedLocally}`);
-  console.log(`needs a re-fetch:    ${split.needsRefetch}`);
+  console.log(
+    `replayable locally:  ${bound.type === "at-most" && split.rows === bound.limit ? split.storedLocally : atLeast(split.storedLocally)}`,
+  );
+  console.log(`needs a re-fetch:    ${atLeast(split.needsRefetch)}`);
   if (scope.type === "celex") {
     console.log(`targeting celex:     ${scope.celex}`);
   }

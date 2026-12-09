@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -36,6 +36,7 @@ import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
   REPLAY_LISTED_PROBLEMS_PER_OUTCOME,
+  REPLAY_PREFLIGHT_MAX_ROWS,
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
@@ -92,6 +93,9 @@ const scopedDb: ScopedDb = async (callback) =>
   // only issues reads under this test.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
   await callback(db as unknown as Transaction);
+
+/** A preflight for a run over the whole scope from its start. */
+const WHOLE_RUN = { after: null, bound: { type: "all" } } as const;
 
 /** Same millisecond for every row; only the last three digits differ. */
 const SHARED_MILLISECOND = "2026-03-01 12:00:00.000";
@@ -920,9 +924,12 @@ describe("replay of a source", () => {
       limit: 10,
     });
     expect(selected.map(({ id }) => id)).toEqual([matchingId]);
-    expect(await countReplayability({ scopedDb, sourceId, scope })).toEqual({
+    expect(
+      await countReplayability({ ...WHOLE_RUN, scopedDb, sourceId, scope }),
+    ).toEqual({
       storedLocally: 1,
       needsRefetch: 1,
+      rows: REPLAY_PREFLIGHT_MAX_ROWS,
     });
 
     const reads: string[] = [];
@@ -1013,10 +1020,67 @@ describe("replay of a source", () => {
       limit: 10,
     });
     expect(selected.map(({ id }) => id)).toEqual([writtenId]);
-    expect(await countReplayability({ scopedDb, sourceId, scope })).toEqual({
+    expect(
+      await countReplayability({ ...WHOLE_RUN, scopedDb, sourceId, scope }),
+    ).toEqual({
       storedLocally: 1,
       needsRefetch: 0,
+      rows: REPLAY_PREFLIGHT_MAX_ROWS,
     });
+  });
+
+  test("a preflight counts only the stretch its run walks", async () => {
+    const sourceId = await createSource();
+    // Stored, missing, stored, missing, stored, missing: in walk order.
+    const ids = Array.from({ length: 6 }, () =>
+      createSafeId<"caseLawDecision">(),
+    );
+    for (const [index, id] of ids.entries()) {
+      await insertDecision({
+        sourceId,
+        id,
+        sub: index + 1,
+        caseNumber: `C-${index + 1}/26`,
+        storedRaw: index % 2 === 0,
+        sourceHash: `stretch-${index}`,
+      });
+    }
+    const scope = CASE_LAW_REPLAY_SCOPE.SOURCE;
+    const preflight = async (
+      after: SafeId<"caseLawDecision"> | null,
+      bound: ReplayVisitBound,
+    ) => await countReplayability({ scopedDb, sourceId, scope, after, bound });
+
+    // Two rows walked end on the third row: one missing row lies before it.
+    expect(await preflight(null, { type: "at-most", limit: 2 })).toEqual({
+      storedLocally: 2,
+      needsRefetch: 1,
+      rows: 2,
+    });
+    // A walk that runs out of rows covers the scope's payload-less tail too.
+    expect(await preflight(null, { type: "at-most", limit: 5 })).toEqual({
+      storedLocally: 3,
+      needsRefetch: 3,
+      rows: 5,
+    });
+    // A resumed run counts from where it resumes.
+    const [, second] = ids;
+    expect(
+      await preflight(second ?? null, { type: "at-most", limit: 1 }),
+    ).toEqual({ storedLocally: 1, needsRefetch: 0, rows: 1 });
+    // And the walk visits exactly the rows the preflight counted.
+    const until = await selectScopeEnd({ scopedDb, sourceId, scope });
+    const walked = await selectReplayPage({
+      scopedDb,
+      sourceId,
+      scope,
+      after: null,
+      until: until ?? panic("Expected a replayable row"),
+      limit: 2,
+    });
+    expect(walked.map(({ id }) => id)).toEqual(
+      ids.filter((_, index) => index % 2 === 0).slice(0, 2),
+    );
   });
 
   test("a dry run classifies each row by its re-parsed hash and writes nothing", async () => {
@@ -2217,6 +2281,7 @@ describe("replay of a source", () => {
 
     expect(
       await countReplayability({
+        ...WHOLE_RUN,
         scopedDb,
         sourceId,
         scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
@@ -2224,6 +2289,7 @@ describe("replay of a source", () => {
     ).toEqual({
       storedLocally: 2,
       needsRefetch: 3,
+      rows: REPLAY_PREFLIGHT_MAX_ROWS,
     });
   });
 });
