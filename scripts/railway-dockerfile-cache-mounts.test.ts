@@ -25,13 +25,16 @@ describe("dockerfileCacheMountViolations", () => {
       "    bun install",
       "RUN --mount=target=/root/.cache,type=cache bun run build",
       "RUN --mount=type=cache,id=s/service-root,target=/root/.cache true",
+      'RUN --mount="type=cache,target=/c" true',
+      'RUN --mount=target="/a b",TYPE=Cache true',
+      "RUN --mount=target=/c,type=cache\\",
     ].join("\n");
 
-    expect(dockerfileCacheMountViolations("Dockerfile", text)).toEqual([
-      expect.stringContaining("Dockerfile:2 "),
-      expect.stringContaining("Dockerfile:4 "),
-      expect.stringContaining("Dockerfile:5 "),
-    ]);
+    expect(dockerfileCacheMountViolations("Dockerfile", text)).toEqual(
+      [2, 4, 5, 6, 7, 8].map((line) =>
+        expect.stringContaining(`Dockerfile:${line} `),
+      ),
+    );
   });
 
   test("leaves secret and bind mounts and comments alone", () => {
@@ -83,6 +86,11 @@ describe("railwayDockerfileCacheMountViolations", () => {
         services: { api: { build: { dockerfilePath: "missing/Dockerfile" } } },
       }),
     ).toEqual([expect.stringContaining("missing/Dockerfile is named")]);
+    expect(
+      railwayDockerfileCacheMountViolations(root, {
+        services: { api: { build: { dockerfilePath: "" } } },
+      }),
+    ).toEqual([expect.stringContaining(" is named")]);
     expect(railwayDockerfileCacheMountViolations(root, {})).toEqual([
       "The Railway template manifest names no Dockerfile builds",
     ]);

@@ -57,10 +57,10 @@ RUN turbo prune @stll/web --docker
 
 FROM build-base AS deps
 COPY --from=install-inputs /json/ .
-# Every install keeps its download cache inside its own step and drops it
-# there, so no layer carries it (Railway rejects cache mounts without a
-# service-specific id, which a template cannot know). Materialize the isolated
-# store in /app so node_modules never points into the dropped cache.
+# The workspace installs keep their download cache inside their own step and
+# drop it there, so no layer carries it (Railway rejects cache mounts without
+# a service-specific id, which a template cannot know). Materialize the
+# isolated store in /app so node_modules never points into the dropped cache.
 RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache \
     BUN_INSTALL_GLOBAL_STORE=0 bun install --filter @stll/web --frozen-lockfile --ignore-scripts --network-concurrency=8 && \
     rm -rf /tmp/bun-install-cache
@@ -188,7 +188,7 @@ RUN find apps/web/dist/client -type f -printf '%P\n' | LC_ALL=C sort \
 # but this install must never depend on that staying true.
 COPY --from=install-inputs /json/bun.lock /json/package.json ./
 COPY --from=pruner /app/scripts/publish-manifest.ts /app/scripts/stage-web-runtime.ts /app/scripts/web-runtime-closure.ts ./scripts/
-RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache \
+RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 \
     bun scripts/stage-web-runtime.ts /app/web-runtime-stage --install-build-deps && \
     rm -rf /tmp/bun-install-cache
 

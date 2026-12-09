@@ -25,7 +25,7 @@ RUN mkdir -p /json && \
 # Prune the monorepo for the API image entrypoints.
 FROM base AS pruner
 COPY package.json .
-# Every install keeps its download cache inside its own step and drops it
+# Each install keeps its download cache inside its own step and drops it
 # there, so no layer carries it. Railway rejects cache mounts without a
 # service-specific id, which a template cannot know.
 RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache \

@@ -1,13 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 /**
  * A BuildKit cache mount, whatever the order of its options. Railway rejects
  * a cache mount unless its id names the building service
  * (`id=s/<service id>-<path>`), and a template cannot know that id, so a
- * Dockerfile the template builds carries none.
+ * Dockerfile the template builds carries none. Read broadly (any later
+ * `type=cache` on a mounting line, quoted or not, in any case) so no spelling
+ * BuildKit accepts slips past.
  */
-const CACHE_MOUNT = /--mount=(?:\S*,)?type=cache(?:[,\s]|$)/u;
+const CACHE_MOUNT = /--mount[=\s].*\btype=["']?cache(?![\w-])/iu;
 const COMMENT = /^\s*#/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -58,7 +60,7 @@ export const railwayDockerfileCacheMountViolations = (
   }
   return dockerfiles.flatMap((file) => {
     const absolute = path.join(root, file);
-    return existsSync(absolute)
+    return existsSync(absolute) && statSync(absolute).isFile()
       ? dockerfileCacheMountViolations(file, readFileSync(absolute, "utf-8"))
       : [`${file} is named by the Railway template manifest but is missing`];
   });
