@@ -359,8 +359,7 @@ const receiverLevel = (
   const variable = resolveVariable(context, expression);
   const definition = variable?.defs.at(0);
   if (
-    variable === null ||
-    variable.defs.length !== 1 ||
+    variable?.defs.length !== 1 ||
     definition?.type !== "Parameter" ||
     !isAstNode(definition.node)
   ) {
@@ -464,7 +463,7 @@ const boundValue = (
   identifier: Parameters<typeof resolveVariable>[1],
 ): unknown => {
   const variable = resolveVariable(context, identifier);
-  if (variable === null || variable.defs.length !== 1) {
+  if (variable?.defs.length !== 1) {
     return null;
   }
   const definition = variable.defs.at(0);
@@ -809,8 +808,7 @@ const templateText = (context: RuleContext, template: AstNode): string => {
 const isSqlTag = (context: RuleContext, tag: unknown): boolean => {
   const imported = resolveImport(context, tag);
   return (
-    imported !== null &&
-    imported.imported === "sql" &&
+    imported?.imported === "sql" &&
     (imported.moduleId === "drizzle-orm" ||
       imported.moduleId.startsWith("drizzle-orm/"))
   );

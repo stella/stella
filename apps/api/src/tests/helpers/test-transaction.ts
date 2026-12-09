@@ -34,9 +34,9 @@ export const transactionDouble = (
  * state, which production cannot do.
  */
 export const transactionScopedDb =
-  <TTransaction extends DriverTransaction>(database: {
+  (database: {
     transaction: <TResult>(
-      run: (tx: TTransaction) => Promise<TResult>,
+      run: (tx: DriverTransaction) => Promise<TResult>,
     ) => Promise<TResult>;
   }): ScopedDb =>
   async (callback) =>
