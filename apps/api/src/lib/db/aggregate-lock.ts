@@ -203,8 +203,8 @@ export const querySearchHistoryCountryRepairBatch = async ({
   );
 };
 
-type CitationMatchKeyRepairPickOptions = {
-  /** The citations relation, quoted. */
+type PendingRowRepairPickOptions = {
+  /** The repaired relation, quoted. */
   relation: string;
   /** The repair's pending predicate over that relation. */
   pending: string;
@@ -213,16 +213,16 @@ type CitationMatchKeyRepairPickOptions = {
 };
 
 /**
- * The citation match-key repair's pick: up to `$1` pending citations in id
- * order, locked through the batch's update, passing over any a writer holds
- * so one busy citation never stalls the walk. The repair returns for the rows
- * it passed over.
+ * A pending-row repair's pick (the citation match key, the ÚOHS decision
+ * instance): up to `$1` pending rows in id order, locked through the batch's
+ * update, passing over any a writer holds so one busy row never stalls the
+ * walk. The repair returns for the rows it passed over.
  */
-export const citationMatchKeyRepairPickSql = ({
+export const pendingRowRepairPickSql = ({
   relation,
   pending,
   after,
-}: CitationMatchKeyRepairPickOptions): string =>
+}: PendingRowRepairPickOptions): string =>
   `SELECT id
       FROM ${relation}
      WHERE ${pending}${after ? "\n       AND id > $2::uuid" : ""}
