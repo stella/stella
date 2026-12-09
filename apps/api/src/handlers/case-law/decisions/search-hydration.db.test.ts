@@ -725,6 +725,7 @@ test("the blend read carries what ranking and the fold need, and nothing a card 
       "court",
       "courtId",
       "id",
+      "instance",
       "languageGroupKey",
     ]);
   }
@@ -2676,6 +2677,7 @@ test("the unresolved row statements leave provision membership to their query fo
     // § 31 of it and § 316 of another act.
     const options = {
       admission: "indexed" as const,
+      courtWeights,
       body: {
         ...SEARCH_BODY,
         provision: { work: "262/2006 Sb.", anchor: "par_316" },
@@ -3007,6 +3009,7 @@ test("the Postgres search plan and the engine page read agree on a citation past
       await caseLawDb(async (tx) => {
         const options = {
           admission: "indexed" as const,
+          courtWeights,
           body: {
             ...SEARCH_BODY,
             ...(provision === undefined ? {} : { provision }),
@@ -3041,6 +3044,7 @@ test("the provision filter reads links through an index, never by scanning them"
     await tx.execute(sql`SET LOCAL enable_seqscan = off`);
     const options = {
       admission: "indexed" as const,
+      courtWeights,
       body: {
         ...SEARCH_BODY,
         provision: {
@@ -3097,6 +3101,7 @@ test.each([true, false])(
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);
       const options = {
         admission: "indexed" as const,
+        courtWeights,
         body: { ...SEARCH_BODY, category: "A", hasLegalSentence },
         generation: GENERATION,
         ids: [czechId, slovakId],
@@ -3228,6 +3233,7 @@ test("canonical reads return content only for eligible rows and separate id-only
   await caseLawDb(async (tx) => {
     const options = {
       admission: "indexed" as const,
+      courtWeights,
       generation: GENERATION,
       ids,
       body: SEARCH_BODY,
@@ -3258,6 +3264,7 @@ test("the database returns no content columns for excluded canonical ids", async
   await caseLawDb(async (tx) => {
     const options = {
       admission: "indexed" as const,
+      courtWeights,
       body: SEARCH_BODY,
       generation: GENERATION,
       ids: [closedId, queuedId],

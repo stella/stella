@@ -17,8 +17,15 @@ import {
   courtWeightMapFromSeed,
   type CourtWeightSeedRow,
   courtWeightSeedSql,
+  CZ_DISTRICT_COURT_PATTERN,
+  CZ_REGIONAL_COURT_PATTERN,
   seededCourtWeightEntries,
 } from "@/api/handlers/case-law/court-weight-seed";
+import {
+  HIGHEST_COURT_WEIGHT,
+  RANK,
+  UNRANKED_COURT_RANK,
+} from "@/api/lib/case-law/court-ranks";
 import { courtWeightFromMap } from "@/api/lib/case-law/court-weights";
 import {
   HIGHEST_COURT_TIER,
@@ -50,7 +57,30 @@ const SEEDED_AFTER_THE_FULL_SEED: ReadonlySet<string> = new Set([
  */
 const ROWS_SEEDED_AFTER_THE_FULL_SEED: ReadonlySet<string> = new Set([
   "CZE:^úřad pro ochranu hospodářské soutěže$",
+  `CZE:${CZ_DISTRICT_COURT_PATTERN}`,
 ]);
+
+/**
+ * Rows a later migration renamed, by their declared pattern: the full seed
+ * rendered them under the pattern they replaced.
+ */
+const PATTERNS_RENAMED_AFTER_THE_FULL_SEED: ReadonlyMap<string, string> =
+  new Map([
+    [
+      `CZE:${CZ_REGIONAL_COURT_PATTERN}`,
+      "vrchní soud|krajský soud|městský soud",
+    ],
+  ]);
+
+const asTheFullSeedRenderedIt = (
+  row: CourtWeightSeedRow,
+): CourtWeightSeedRow => ({
+  ...row,
+  courtPattern:
+    PATTERNS_RENAMED_AFTER_THE_FULL_SEED.get(
+      `${row.country}:${row.courtPattern}`,
+    ) ?? row.courtPattern,
+});
 
 const seededByTheFullSeed = (row: CourtWeightSeedRow): boolean =>
   !SEEDED_AFTER_THE_FULL_SEED.has(row.country) &&
@@ -101,7 +131,7 @@ describe("court weight seed", () => {
     const fullRows = COURT_WEIGHT_SEED.filter(seededByTheFullSeed).flatMap(
       (row) => {
         if (row.country !== "SVK") {
-          return [row];
+          return [asTheFullSeedRenderedIt(row)];
         }
         return row.courtPattern === "ústavný súd" ? HISTORICAL_SVK_SEED : [];
       },
@@ -157,6 +187,24 @@ describe("court weight seed", () => {
         instance: DECISION_INSTANCE.SECOND,
       }),
     ).toEqual({ tier: 1, weight: 1 });
+  });
+
+  test("Czech district courts rank as district courts, beside the authority's first instance", () => {
+    const map = courtWeightMapFromSeed();
+    const rankOf = (court: string, instance: DecisionInstance | null = null) =>
+      courtWeightFromMap(map, { court, country: "CZE", instance });
+    const district = { tier: RANK.district.tier, weight: RANK.district.weight };
+    expect(rankOf("Okresní soud v Teplicích")).toEqual(district);
+    expect(rankOf("Obvodní soud pro Prahu 5")).toEqual(district);
+    expect(rankOf("Městský soud v Brně")).toEqual(district);
+    expect(rankOf("Městský soud v Praze")).toEqual({ tier: 2, weight: 4 });
+    // The first instance ties a district court; the remedy sits between
+    // the district and the regional courts.
+    const uohs = "Úřad pro ochranu hospodářské soutěže";
+    expect(rankOf(uohs, DECISION_INSTANCE.FIRST).weight).toBe(district.weight);
+    const remedy = rankOf(uohs, DECISION_INSTANCE.SECOND).weight;
+    expect(remedy).toBeGreaterThan(district.weight);
+    expect(remedy).toBeLessThan(RANK.regional.weight);
   });
 
   test("an instance-scoped row keeps its court's tier and a row for any instance", () => {
@@ -287,6 +335,16 @@ describe("court weight seed", () => {
       ["CZE", "Nejvyšší soud", "supreme"],
       ["CZE", "Nejvyšší správní soud", "supreme"],
       ["CZE", "Krajský soud v Brně", "regional"],
+      ["CZE", "Krajský soud v Ústí nad Labem – pobočka v Liberci", "regional"],
+      ["CZE", "Vrchní soud v Praze", "regional"],
+      ["CZE", "Městský soud v Praze", "regional"],
+      ["CZE", "Městský soud v Brně", "district"],
+      // A non-breaking space where Czech typography sets one.
+      ["CZE", "Městský soud v\u00a0Praze", "regional"],
+      ["CZE", "Městský\u00a0soud v\u00a0Brně", "district"],
+      ["CZE", "Okresní soud v Teplicích", "district"],
+      ["CZE", "Okresní soud Praha-západ", "district"],
+      ["CZE", "Obvodní soud pro Prahu 5", "district"],
       ["SVK", "Najvyšší súd Slovenskej republiky", "supreme"],
       ["SVK", "Najvyšší správny súd Slovenskej republiky", "supreme"],
       ["SVK", "Ústavný súd Slovenskej republiky", "constitutional"],
@@ -519,9 +577,7 @@ describe("court weight seed", () => {
     ]);
   });
 
-  test("the seeded tiers stay inside the range the search blend scales", () => {
-    // `courtTierValue` maps this range onto [0, 1]. A seed row outside it
-    // would clamp, silently flattening two ranks into one prior.
+  test("the seeded tiers stay inside the range the tier labels name", () => {
     for (const row of COURT_WEIGHT_SEED) {
       expect([
         row.country,
@@ -534,10 +590,26 @@ describe("court weight seed", () => {
         row.tier <= HIGHEST_COURT_TIER,
       ]).toEqual([row.country, row.courtPattern, true]);
     }
-    // The top of the scale is a rank something actually holds, so the tier
-    // prior's full weight is reachable.
     expect(Math.max(...COURT_WEIGHT_SEED.map((row) => row.tier))).toBe(
       HIGHEST_COURT_TIER,
+    );
+  });
+
+  test("the seeded weights stay inside the range the search blend scales", () => {
+    // `courtStanding` maps this range onto [0, 1]. A seed row outside it
+    // would clamp, silently flattening two ranks into one prior.
+    for (const row of COURT_WEIGHT_SEED) {
+      expect([
+        row.country,
+        row.courtPattern,
+        row.weight >= UNRANKED_COURT_RANK.weight &&
+          row.weight <= HIGHEST_COURT_WEIGHT,
+      ]).toEqual([row.country, row.courtPattern, true]);
+    }
+    // The top of the scale is a weight a seeded court holds, so the
+    // standing prior's full weight is reachable.
+    expect(Math.max(...COURT_WEIGHT_SEED.map((row) => row.weight))).toBe(
+      HIGHEST_COURT_WEIGHT,
     );
   });
 

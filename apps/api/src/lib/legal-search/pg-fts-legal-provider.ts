@@ -11,8 +11,9 @@ import {
   type CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import {
-  courtTierSqlFromMap,
   type CourtWeightMap,
+  decisionCourtStandingSql,
+  decisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
@@ -141,10 +142,12 @@ export const providerSearchPlan = ({
   // pagination is only stable while the two are the same expression.
   const scoreExpr = blendedRankSql({
     authority: sql`d.citation_authority`,
-    courtTier: courtTierSqlFromMap({
+    courtStanding: decisionCourtStandingSql({
       countryColumn: "d.country",
       courtColumn: "d.court",
       courtIdColumn: "d.court_id",
+      // Read only inside an instance-scoped branch, after its court matched.
+      instanceColumn: decisionInstanceSql("d"),
       map: courtWeights,
     }),
     lexicalRank: ftsSearch.rank,

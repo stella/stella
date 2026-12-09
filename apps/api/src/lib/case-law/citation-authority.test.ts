@@ -702,12 +702,14 @@ test("an authority's citing decision weighs by the instance it states, as citati
 });
 
 test("a United States citing court weighs its directory tier, by id", async () => {
-  // One cited decision per tier, each cited once by a court of that tier.
+  // One cited decision per directory rank, each cited once by an entry of
+  // that rank: the apex, a circuit, a trial court, and an attorney general's
+  // opinions below every court.
   const citing = [
     { courtId: "scotus", court: "Supreme Court of the United States" },
     { courtId: "ca1", court: "Court of Appeals for the First Circuit" },
     { courtId: "mad", court: "District Court, D. Massachusetts" },
-    { courtId: "masslandct", court: "Massachusetts Land Court" },
+    { courtId: "ag", court: "United States Attorneys General" },
   ].map(({ court, courtId }) => ({
     court,
     courtId,
@@ -773,12 +775,12 @@ test("a United States citing court weighs its directory tier, by id", async () =
   for (const { courtId, stored, byId } of scored) {
     expect([courtId, Math.abs(stored - byId) < 1e-9]).toEqual([courtId, true]);
   }
-  // Weights 8, 5, 2 and 3: every tier scores apart, and below the apex the
-  // name registry would have weighed each at the default.
+  // Weights 8, 5, 2 and 1: every rank scores apart, and the circuit and the
+  // trial court are ones the name registry would have weighed at the default.
   expect(new Set(scored.map(({ byId }) => byId)).size).toBe(citing.length);
   expect(
     scored.filter(({ byId, byName }) => byId !== byName).map((s) => s.courtId),
-  ).toEqual(["ca1", "mad", "masslandct"]);
+  ).toEqual(["ca1", "mad"]);
 });
 
 test("an unseeded registry recomputes at the default weight", async () => {

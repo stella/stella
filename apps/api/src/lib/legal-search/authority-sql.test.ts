@@ -1,33 +1,46 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+
+import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 
 import { caseLawCourtDirectoryRanks } from "@/api/db/schema";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { courtWeight, courtWeightSql } from "@/api/lib/case-law/citation-score";
-import { usCourtDirectoryRankRows } from "@/api/lib/case-law/court-ranks";
 import {
-  courtTierSqlFromMap,
+  courtStanding,
+  courtStandingSql,
+  HIGHEST_COURT_WEIGHT,
+  RANK,
+  UNRANKED_COURT_RANK,
+  usCourtDirectoryRankRows,
+} from "@/api/lib/case-law/court-ranks";
+import {
   courtWeightFromMap,
-  decisionCourtTier,
+  decisionCourtStanding,
+  decisionCourtStandingSql,
+  decisionCourtWeight,
+  decisionCourtWeightSql,
+  decisionInstanceSql,
   NO_DECISION_INSTANCE_SQL,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import {
   authorityBlendSql,
   blendedRankSql,
-  courtTierValueSql,
-  noCourtTierSql,
+  noCourtStandingSql,
   saturatedAuthoritySql,
 } from "@/api/lib/legal-search/authority-sql";
 import {
   AUTHORITY_PIVOT,
   blendStableCitationAuthority,
-  courtTierSignal,
-  courtTierValue,
+  courtStandingSignal,
   DEFAULT_AUTHORITY_WEIGHT,
-  HIGHEST_COURT_TIER,
-  LOWEST_COURT_TIER,
   saturateAuthority,
 } from "@/api/lib/legal-search/rerank";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -101,7 +114,7 @@ test("the blended rank is the lexical score plus the bounded terms", async () =>
   const blended = await evaluate(
     blendedRankSql({
       authority: authorityLiteral(5),
-      courtTier: noCourtTierSql(),
+      courtStanding: noCourtStandingSql(),
       lexicalRank: sql`0.5::float8`,
     }),
   );
@@ -114,33 +127,114 @@ test("the blended rank is the lexical score plus the bounded terms", async () =>
   );
 });
 
-test("the SQL court-tier scale equals courtTierValue(), rank for rank", async () => {
-  for (const tier of [LOWEST_COURT_TIER, 2, 3, HIGHEST_COURT_TIER]) {
+test("the SQL court-standing scale equals courtStanding(), weight for weight", async () => {
+  const weights = [
+    UNRANKED_COURT_RANK.weight,
+    ...new Set(Object.values(RANK).map(({ weight }) => weight)),
+  ];
+  // The declared weights, the gaps between them and beyond their ends.
+  for (const weight of [...weights, 0, 6, 7, 9, 11]) {
     const inPostgres = await evaluate(
-      courtTierValueSql(sql`${sql.raw(String(tier))}::int`),
+      courtStandingSql(sql`${sql.raw(String(weight))}::int`),
     );
-    expect(inPostgres).toBeCloseTo(courtTierValue(tier), 12);
+    expect(inPostgres, String(weight)).toBeCloseTo(courtStanding(weight), 12);
   }
-  // Integer division would collapse every rank between the ends to zero.
-  expect(await evaluate(courtTierValueSql(sql`2::int`))).toBeCloseTo(1 / 3, 12);
+  // Integer division would collapse a place inside a tier to zero.
+  expect(await evaluate(courtStandingSql(sql`2::int`))).toBeCloseTo(1 / 12, 12);
   // Clamped on both sides, as in TypeScript, so a registry row outside the
   // range cannot push the term past the weight the bound assumes.
-  expect(await evaluate(courtTierValueSql(sql`0::int`))).toBe(0);
-  expect(await evaluate(courtTierValueSql(sql`99::int`))).toBe(1);
+  expect(await evaluate(courtStandingSql(sql`0::int`))).toBe(0);
+  expect(courtStanding(0)).toBe(0);
+  expect(await evaluate(courtStandingSql(sql`99::int`))).toBe(1);
+  expect(courtStanding(99)).toBe(1);
 });
+
+test("a court stands at its tier's floor, raised by its weight's place within the tier", () => {
+  const standingOf = (weight: number): number =>
+    Math.round(courtStanding(weight) * 100) / 100;
+  expect(HIGHEST_COURT_WEIGHT).toBe(RANK.constitutional.weight);
+  expect({
+    constitutional: standingOf(RANK.constitutional.weight),
+    supreme: standingOf(RANK.supreme.weight),
+    appeal: standingOf(RANK.appeal.weight),
+    regional: standingOf(RANK.regional.weight),
+    administrative: standingOf(RANK.administrative.weight),
+    special: standingOf(RANK.special.weight),
+    authoritySecondInstance: standingOf(
+      RANK["authority-second-instance"].weight,
+    ),
+    authorityFirstInstance: standingOf(RANK["authority-first-instance"].weight),
+    district: standingOf(RANK.district.weight),
+    unranked: standingOf(UNRANKED_COURT_RANK.weight),
+  }).toEqual({
+    constitutional: 1,
+    supreme: 0.67,
+    appeal: 0.5,
+    regional: 0.33,
+    administrative: 0.17,
+    special: 0.17,
+    authoritySecondInstance: 0.17,
+    authorityFirstInstance: 0.08,
+    district: 0.08,
+    unranked: 0,
+  });
+});
+
+const UOHS = "Úřad pro ochranu hospodářské soutěže";
 
 /**
  * Decisions the two runtimes must agree on: a ranked court in its own
  * jurisdiction, one no pattern matches, one whose country the registry does
- * not know, and one named in another jurisdiction's language — the case that
- * exercises the cross-country fallback both sides walk in map order.
+ * not know, one named in another jurisdiction's language — the case that
+ * exercises the cross-country fallback both sides walk in map order — and an
+ * authority ranked by the instance it states, at each instance and at none.
+ * Fixtures without an `instance` state none.
  */
-const BLEND_FIXTURES = [
+const BLEND_FIXTURES: readonly {
+  authority: number;
+  country: string;
+  court: string;
+  courtId: string | null;
+  instance?: DecisionInstance;
+  lexical: number;
+}[] = [
   {
     authority: 0,
     country: "CZE",
     court: "Ústavní soud",
     courtId: null,
+    lexical: 0.5,
+  },
+  {
+    authority: 1,
+    country: "CZE",
+    court: UOHS,
+    courtId: null,
+    instance: DECISION_INSTANCE.SECOND,
+    lexical: 0.5,
+  },
+  {
+    authority: 1,
+    country: "CZE",
+    court: UOHS,
+    courtId: null,
+    instance: DECISION_INSTANCE.FIRST,
+    lexical: 0.5,
+  },
+  {
+    authority: 1,
+    country: "CZE",
+    court: UOHS,
+    courtId: null,
+    lexical: 0.5,
+  },
+  // A stated instance on a court no instance-scoped row names changes nothing.
+  {
+    authority: 0,
+    country: "CZE",
+    court: "Nejvyšší správní soud",
+    courtId: null,
+    instance: DECISION_INSTANCE.SECOND,
     lexical: 0.5,
   },
   {
@@ -203,55 +297,147 @@ const BLEND_FIXTURES = [
   {
     authority: 1,
     country: "USA",
-    court: "Massachusetts Land Court",
-    courtId: "masslandct",
+    court: "United States Attorneys General",
+    courtId: "ag",
     lexical: 0.3,
   },
-] as const;
+];
+
+/** The decisions columns the ranking paths read, for one fixture row. */
+const decisionRowSql = ({
+  country,
+  court,
+  courtId,
+  instance,
+}: (typeof BLEND_FIXTURES)[number]): ReturnType<typeof sql> => {
+  const metadata = JSON.stringify(
+    instance === undefined
+      ? {}
+      : { [DECISION_INSTANCE_METADATA_KEY]: instance },
+  );
+  return sql`(VALUES (${court}, ${country}, ${courtId}::text, ${metadata}::text::jsonb)) AS d(court, country, court_id, metadata)`;
+};
 
 test("the Postgres blend equals the TypeScript blend for the same decision", async () => {
   const map = courtWeightMapFromSeed();
-  const courtTier = courtTierSqlFromMap({
+  const courtStandingOfRow = decisionCourtStandingSql({
     countryColumn: "d.country",
     courtColumn: "d.court",
     courtIdColumn: "d.court_id",
+    instanceColumn: decisionInstanceSql("d"),
     map,
   });
 
-  const usaTiers: number[] = [];
+  const weights: number[] = [];
   for (const fixture of BLEND_FIXTURES) {
     const { authority, country, court, courtId, lexical } = fixture;
-    const { tier } = decisionCourtTier(map, { court, country, courtId });
-    if (country === "USA") {
-      usaTiers.push(tier);
-    }
+    const id = `${court}:${fixture.instance ?? "none"}`;
+    const decision = {
+      court,
+      country,
+      courtId,
+      instance: fixture.instance ?? null,
+    };
+    weights.push(decisionCourtWeight(map, decision).weight);
     const [inTypeScript] = blendStableCitationAuthority({
-      candidates: [{ id: court, score: lexical }],
-      authorityById: new Map([[court, authority]]),
-      signals: [courtTierSignal(new Map([[court, tier]]))],
+      candidates: [{ id, score: lexical }],
+      authorityById: new Map([[id, authority]]),
+      signals: [
+        courtStandingSignal(
+          new Map([[id, decisionCourtStanding(map, decision)]]),
+        ),
+      ],
     });
 
     const scored = sql<number>`(${blendedRankSql({
       authority: authorityLiteral(authority),
-      courtTier,
+      courtStanding: courtStandingOfRow,
       lexicalRank: sql`${sql.raw(lexical.toString())}::float8`,
     })})::float8`;
-    const [row] = await db
-      .select({ v: scored })
-      .from(
-        sql`(VALUES (${court}, ${country}, ${courtId}::text)) AS d(court, country, court_id)`,
-      );
+    const [row] = await db.select({ v: scored }).from(decisionRowSql(fixture));
 
-    expect(Number(row?.v), court).toBeCloseTo(
+    expect(Number(row?.v), id).toBeCloseTo(
       inTypeScript?.score ?? Number.NaN,
       12,
     );
   }
-  // The USA fixtures span the directory's tiers, apex first.
-  expect(usaTiers).toEqual([3, 2, 1, 1]);
+  // Not vacuous: the authority's instances weigh apart while an apex court
+  // stating an instance weighs as it always does, and the USA fixtures span
+  // the directory's ranks, apex first.
+  expect(weights).toEqual([10, 3, 2, 2, 8, 8, 2, 8, 8, 1, 8, 5, 2, 1]);
 });
 
-test("Postgres resolves an overlapping court to the tier the lookup does", async () => {
+test("the court standing reads the court's weight lookup once per row", () => {
+  const columns = {
+    countryColumn: "d.country",
+    courtColumn: "d.court",
+    courtIdColumn: "d.court_id",
+    instanceColumn: decisionInstanceSql("d"),
+    map: courtWeightMapFromSeed(),
+  };
+  const dialect = new PgDialect();
+  const patternMatches = (rendered: string) => rendered.split("~*").length - 1;
+  const weight = dialect.sqlToQuery(decisionCourtWeightSql(columns)).sql;
+  const standing = dialect.sqlToQuery(decisionCourtStandingSql(columns)).sql;
+  // Each pattern branch yields its standing as a constant, so the standing
+  // carries exactly the weight's pattern tests, not one copy per band.
+  expect(patternMatches(weight)).toBeGreaterThan(0);
+  expect(patternMatches(standing)).toBe(patternMatches(weight));
+});
+
+test("at equal relevance, ÚOHS rozklad ranks above its first instance and below regional and higher courts, and the first instance ties district courts", async () => {
+  const map = courtWeightMapFromSeed();
+  const courtStandingOfRow = decisionCourtStandingSql({
+    countryColumn: "d.country",
+    courtColumn: "d.court",
+    courtIdColumn: "d.court_id",
+    instanceColumn: decisionInstanceSql("d"),
+    map,
+  });
+  /** The search path's whole score for one Czech decision, all else equal. */
+  const scoreOf = async (
+    court: string,
+    instance?: DecisionInstance,
+  ): Promise<number> => {
+    const [row] = await db
+      .select({
+        v: sql<number>`(${blendedRankSql({
+          authority: authorityLiteral(1),
+          courtStanding: courtStandingOfRow,
+          lexicalRank: sql`0.5::float8`,
+        })})::float8`,
+      })
+      .from(
+        decisionRowSql({
+          authority: 1,
+          country: "CZE",
+          court,
+          courtId: null,
+          ...(instance === undefined ? {} : { instance }),
+          lexical: 0.5,
+        }),
+      );
+    return Number(row?.v);
+  };
+
+  const courts = {
+    supremeAdministrative: await scoreOf("Nejvyšší správní soud"),
+    highCourt: await scoreOf("Vrchní soud v Praze"),
+    regional: await scoreOf("Krajský soud v Brně"),
+    municipal: await scoreOf("Městský soud v Praze"),
+  };
+  const rozklad = await scoreOf(UOHS, DECISION_INSTANCE.SECOND);
+  const firstInstance = await scoreOf(UOHS, DECISION_INSTANCE.FIRST);
+  const district = await scoreOf("Okresní soud v Kolíně");
+
+  expect(rozklad).toBeGreaterThan(firstInstance);
+  for (const [court, score] of Object.entries(courts)) {
+    expect(score, court).toBeGreaterThan(rozklad);
+  }
+  expect(firstInstance).toBeCloseTo(district, 12);
+});
+
+test("Postgres resolves an overlapping court to the weight the lookup does", async () => {
   // Two jurisdictions whose patterns both match one court name, at different
   // ranks. The CASE takes its first true branch and the lookup takes its
   // first match, so they agree only while both walk the precedence order.
@@ -283,19 +469,20 @@ test("Postgres resolves an overlapping court to the tier the lookup does", async
       ],
     ],
   ]);
-  const courtTier = courtTierSqlFromMap({
+  const courtWeightOfRow = decisionCourtWeightSql({
     countryColumn: "d.country",
     courtColumn: "d.court",
     courtIdColumn: "d.court_id",
+    instanceColumn: decisionInstanceSql("d"),
     map: overlapping,
   });
 
   // A country the registry does not rank, so both runtimes take the
   // cross-jurisdiction fallback rather than the scoped branch.
   const [row] = await db
-    .select({ v: sql<number>`(${courtTier})::float8` })
+    .select({ v: sql<number>`(${courtWeightOfRow})::float8` })
     .from(
-      sql`(VALUES ('Shared Court', 'XZZ', NULL::text)) AS d(court, country, court_id)`,
+      sql`(VALUES ('Shared Court', 'XZZ', NULL::text, NULL::jsonb)) AS d(court, country, court_id, metadata)`,
     );
 
   expect(Number(row?.v)).toBe(
@@ -303,10 +490,10 @@ test("Postgres resolves an overlapping court to the tier the lookup does", async
       court: "Shared Court",
       country: "XZZ",
       instance: null,
-    }).tier,
+    }).weight,
   );
   // The higher rank wins in both, though the map holds the lower one first.
-  expect(Number(row?.v)).toBe(4);
+  expect(Number(row?.v)).toBe(10);
 });
 
 test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
@@ -316,10 +503,18 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
   // *and executed*, because the fault is a syntax error the renderer alone
   // cannot show.
   const empty: CourtWeightMap = new Map();
-  const courtTier = courtTierSqlFromMap({
+  const courtWeightOfRow = decisionCourtWeightSql({
     countryColumn: "d.country",
     courtColumn: "d.court",
     courtIdColumn: "d.court_id",
+    instanceColumn: decisionInstanceSql("d"),
+    map: empty,
+  });
+  const courtStandingOfRow = decisionCourtStandingSql({
+    countryColumn: "d.country",
+    courtColumn: "d.court",
+    courtIdColumn: "d.court_id",
+    instanceColumn: decisionInstanceSql("d"),
     map: empty,
   });
   const citingWeight = courtWeightSql({
@@ -332,17 +527,17 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
 
   const [row] = await db
     .select({
-      tier: sql<number>`(${courtTier})::float8`,
+      ownWeight: sql<number>`(${courtWeightOfRow})::float8`,
       weight: sql<number>`(${citingWeight})::float8`,
-      // The search path's whole score, which is where the tier lands.
+      // The search path's whole score, which is where the weight lands.
       blended: sql<number>`(${blendedRankSql({
         authority: authorityLiteral(2),
-        courtTier,
+        courtStanding: courtStandingOfRow,
         lexicalRank: sql`0.5::float8`,
       })})::float8`,
     })
     .from(
-      sql`(VALUES ('Ústavní soud', 'CZE', NULL::text)) AS d(court, country, court_id)`,
+      sql`(VALUES ('Ústavní soud', 'CZE', NULL::text, NULL::jsonb)) AS d(court, country, court_id, metadata)`,
     );
 
   // The same default the TypeScript lookup falls back to for a court no row
@@ -352,8 +547,8 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
     country: "CZE",
     instance: null,
   };
-  expect(Number(row?.tier)).toBe(
-    courtWeightFromMap(empty, constitutional).tier,
+  expect(Number(row?.ownWeight)).toBe(
+    courtWeightFromMap(empty, constitutional).weight,
   );
   expect(Number(row?.weight)).toBe(courtWeight(constitutional, empty));
   expect(Number(row?.blended)).toBeCloseTo(
@@ -363,8 +558,8 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
   // Not vacuous: the seeded registry ranks this court above that default, so
   // the assertions above cannot pass on a registry that ranked it after all.
   expect(
-    courtWeightFromMap(courtWeightMapFromSeed(), constitutional).tier,
-  ).toBeGreaterThan(Number(row?.tier));
+    courtWeightFromMap(courtWeightMapFromSeed(), constitutional).weight,
+  ).toBeGreaterThan(Number(row?.ownWeight));
 });
 
 // Every Postgres ranking path, and what it feeds the blend. A path that scores
@@ -405,29 +600,44 @@ test("every Postgres ranking path scores authority through the shared fragment",
 });
 
 /**
- * Which court-tier expression each ranking path feeds the blend: the registry
- * lookup for the two case-law paths, the no-court constant for legislation. A
- * path that stops resolving the tier ranks a jurisdiction's apex court like
- * any other, which is the drift the whole module exists to prevent.
+ * Which court-weight expression each ranking path feeds the blend: the
+ * registry lookup at the decision's stated instance for the two case-law
+ * paths, the no-court constant for legislation. A path that stops resolving
+ * the weight ranks a jurisdiction's apex court like any other, and one that
+ * stops reading the instance ranks an authority's remedy like its first
+ * decision: the drift the whole module exists to prevent.
  */
-const RANKING_COURT_TIER = {
-  "../../handlers/case-law/decisions/search.ts": "courtTierSqlFromMap({",
-  "../../handlers/legislation/search.ts": "courtTier: noCourtTierSql()",
-  "./pg-fts-legal-provider.ts": "courtTierSqlFromMap({",
-} as const satisfies Record<keyof typeof RANKING_SQL_PATHS, string>;
+const RANKING_COURT_WEIGHT = {
+  "../../handlers/case-law/decisions/search.ts": [
+    "courtStanding: decisionCourtStandingSql({",
+    'instanceColumn: decisionInstanceSql("d"),',
+  ],
+  "../../handlers/legislation/search.ts": [
+    "courtStanding: noCourtStandingSql()",
+  ],
+  "./pg-fts-legal-provider.ts": [
+    "courtStanding: decisionCourtStandingSql({",
+    'instanceColumn: decisionInstanceSql("d"),',
+  ],
+} as const satisfies Record<keyof typeof RANKING_SQL_PATHS, readonly string[]>;
 
-test("every Postgres ranking path resolves the court tier the same way", async () => {
+test("every Postgres ranking path resolves the court weight the same way", async () => {
   const audited = await Promise.all(
-    Object.entries(RANKING_COURT_TIER).map(async ([path, expression]) => {
+    Object.entries(RANKING_COURT_WEIGHT).map(async ([path, expressions]) => {
       const source = await Bun.file(`${import.meta.dir}/${path}`).text();
-      return { path, resolvesTier: source.includes(expression) };
+      return {
+        path,
+        resolvesWeight: expressions.every((expression) =>
+          source.includes(expression),
+        ),
+      };
     }),
   );
 
   expect(audited).toEqual(
-    Object.keys(RANKING_COURT_TIER).map((path) => ({
+    Object.keys(RANKING_COURT_WEIGHT).map((path) => ({
       path,
-      resolvesTier: true,
+      resolvesWeight: true,
     })),
   );
 });

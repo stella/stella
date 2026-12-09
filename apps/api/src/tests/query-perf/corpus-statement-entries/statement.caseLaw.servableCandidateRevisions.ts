@@ -1,4 +1,5 @@
 import type { TransactionOf } from "@/api/db/scoped";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { servableCandidateRevisionsStatement } from "@/api/handlers/case-law/decisions/search";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -20,6 +21,8 @@ const measureServableCandidateRevisions = (seed: CorpusReadBudgetSeed) =>
         asTestRaw<CaseLawPublicReadTransaction>(tx),
         {
           body: { country: "CZE" },
+          // The seeded registry: the projection production runs.
+          courtWeights: courtWeightMapFromSeed(),
           generation: CASE_LAW_SEARCH_GENERATION,
           ids: seed.caseLawSearchCandidateIds,
         },

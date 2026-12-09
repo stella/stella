@@ -8,15 +8,19 @@ import { type SQL, sql } from "drizzle-orm";
 
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import {
+  DECISION_INSTANCE,
   DECISION_INSTANCE_METADATA_KEY,
   type DecisionInstance,
 } from "@stll/api-contract/decision-instance";
 import { Temporal } from "@stll/time";
 
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { CourtWeightRow } from "@/api/lib/case-law/case-law-config-read";
 import {
   type CourtRank,
+  courtStanding,
+  type RankField,
   UNRANKED_COURT_RANK,
   usCourtRank,
   usCourtRankByCanonicalName,
@@ -116,7 +120,7 @@ export const compareCourtWeightPrecedence = (
 /**
  * Whether an entry ranks a court at a decision instance: its pattern matches
  * the name, and it is the entry for any instance or for exactly this one.
- * `courtNameTierSql` and `courtNameWeightSql` render the same test.
+ * `decisionCourtNameWeightSql` and `courtNameWeightSql` render the same test.
  */
 export const courtWeightEntryMatches = (
   entry: CourtWeightEntry,
@@ -148,22 +152,83 @@ export const DECISION_INSTANCE_COLUMN = "decision_instance";
 export const decisionInstanceProjectionSql = (
   decisionAlias: string,
   entries: readonly CourtWeightEntry[],
-): string => {
-  const scopedPatterns = [
-    ...new Set(
-      entries
-        .filter((entry) => entry.instance !== null)
-        .map((entry) => entry.pattern.source),
-    ),
-  ];
-  const named = scopedPatterns
+): string =>
+  `${scopedDecisionInstanceSql(decisionAlias, entries)} AS ${DECISION_INSTANCE_COLUMN}`;
+
+/**
+ * The court patterns whose decisions read a stated instance: those of the
+ * instance-scoped entries, once each, in registry order. Whatever caches a
+ * projected instance keys on them, so a registry that scopes another court
+ * never serves an instance read under the old set.
+ */
+export const scopedDecisionInstancePatterns = (
+  entries: readonly CourtWeightEntry[],
+): readonly string[] => [
+  ...new Set(
+    entries
+      .filter((entry) => entry.instance !== null)
+      .map((entry) => entry.pattern.source),
+  ),
+];
+
+/** Every value a stated instance may take, as a SQL list. */
+const STATED_INSTANCE_VALUES_SQL = Object.values(DECISION_INSTANCE)
+  .map(sqlLiteral)
+  .join(", ");
+
+/** Whether the aliased decision's court is one the scoped patterns name. */
+const scopedCourtTestSql = (
+  decisionAlias: string,
+  scopedPatterns: readonly string[],
+): string =>
+  `(${scopedPatterns
     .map((pattern) => `${decisionAlias}.court ~* ${sqlLiteral(pattern)}`)
-    .join(" OR ");
-  const value =
-    scopedPatterns.length === 0
-      ? `${SQL_NULL}::text`
-      : `CASE WHEN ${named} THEN ${decisionInstanceSql(decisionAlias)} END`;
-  return `${value} AS ${DECISION_INSTANCE_COLUMN}`;
+    .join(" OR ")})`;
+
+/**
+ * The value `decisionInstanceProjectionSql` projects, unnamed: a
+ * `DecisionInstance` or NULL. A stored value outside the enum states no
+ * instance, as `storedDecisionInstanceOf` reads it.
+ */
+export const scopedDecisionInstanceSql = (
+  decisionAlias: string,
+  entries: readonly CourtWeightEntry[],
+): string => {
+  const scopedPatterns = scopedDecisionInstancePatterns(entries);
+  const stated = decisionInstanceSql(decisionAlias);
+  return scopedPatterns.length === 0
+    ? `${SQL_NULL}::text`
+    : `CASE WHEN ${scopedCourtTestSql(decisionAlias, scopedPatterns)} AND ${stated} IN (${STATED_INSTANCE_VALUES_SQL}) THEN ${stated} END`;
+};
+
+/** The alias the instance lookup reads its one decision under. */
+const INSTANCE_LOOKUP_ALIAS = "stated_instance_decision";
+
+/**
+ * `scopedDecisionInstanceSql` for a read that must stay on the covering index
+ * (`case_law_decisions_search_candidate_published_idx`): the outer row is
+ * tested on its court alone, which the index holds, and only a row of a
+ * scoped court looks its stated instance up in a scalar subquery: a unique
+ * point read on id through the search-candidate index. A row of any other court costs nothing beyond the pattern test,
+ * and the outer read never names `metadata`, so it keeps its index-only scan.
+ * Same patterns, same test and same values as `scopedDecisionInstanceSql`.
+ */
+export const scopedDecisionInstanceLookupSql = (
+  decisionAlias: string,
+  entries: readonly CourtWeightEntry[],
+): SQL<DecisionInstance | null> => {
+  const scopedPatterns = scopedDecisionInstancePatterns(entries);
+  if (scopedPatterns.length === 0) {
+    return sql<null>`${sql.raw(SQL_NULL)}::text`;
+  }
+  const stated = decisionInstanceSql(INSTANCE_LOOKUP_ALIAS);
+  return sql<DecisionInstance | null>`CASE WHEN ${sql.raw(
+    scopedCourtTestSql(decisionAlias, scopedPatterns),
+  )} THEN (SELECT ${sql.raw(
+    `CASE WHEN ${stated} IN (${STATED_INSTANCE_VALUES_SQL}) THEN ${stated} END`,
+  )} FROM ${publishedCaseLawDecisions} AS ${sql.raw(INSTANCE_LOOKUP_ALIAS)} WHERE ${sql.raw(
+    `${INSTANCE_LOOKUP_ALIAS}.id = ${decisionAlias}.id`,
+  )}) END`;
 };
 
 /**
@@ -391,7 +456,7 @@ type CourtRankValue = { tier: number; weight: number };
 type DirectoryCourtRank = {
   byId: (courtId: string) => CourtRankValue | null;
   byCanonicalName: (court: string) => CourtRank | null;
-  sql: (courtIdColumn: string, field: "tier" | "weight") => SQL;
+  sql: (courtIdColumn: string, field: RankField) => SQL;
 };
 
 /**
@@ -531,12 +596,42 @@ export const decisionCourtWeight = (
 };
 
 /**
+ * A decision's standing in search: `courtStanding` of its court's weight at
+ * the instance it states. The TypeScript twin of `decisionCourtStandingSql`.
+ */
+export const decisionCourtStanding = (
+  map: CourtWeightMap,
+  decision: DecisionCourt,
+): number => courtStanding(decisionCourtWeight(map, decision).weight);
+
+/** Every instance a decision can state, none included. */
+const EVERY_DECISION_INSTANCE: readonly (DecisionInstance | null)[] = [
+  null,
+  ...Object.values(DECISION_INSTANCE),
+];
+
+/**
+ * The highest standing a decision of this court can hold at any instance, for
+ * a bound read before its instance is known: its actual standing is one of
+ * these, whatever the registry scopes.
+ */
+export const decisionCourtStandingAtAnyInstance = (
+  map: CourtWeightMap,
+  decision: Omit<DecisionCourt, "instance">,
+): number =>
+  Math.max(
+    ...EVERY_DECISION_INSTANCE.map((instance) =>
+      decisionCourtStanding(map, { ...decision, instance }),
+    ),
+  );
+
+/**
  * A court's tier is the same at every instance: an instance-scoped row ranks
  * its court at the tier of the court's row for any instance, and only the
  * weight differs (`court-weight-seed.test.ts` holds the seed to this). So a
- * tier read ranks over the entries for any instance, in TypeScript here and in
- * SQL (`courtTierSqlFromMap`), and the two agree by construction whatever the
- * table holds; no candidate read pays for the decision's metadata.
+ * tier read (a label, a facet, a shelf) ranks over the entries for any
+ * instance and never pays for the decision's metadata; a decision's position
+ * reads its weight at its stated instance (`decisionCourtWeight`).
  */
 export const COURT_TIER_INSTANCE = null;
 
@@ -619,12 +714,9 @@ export type CourtRankColumns = CourtNameColumns & {
   courtIdColumn: string;
 };
 
-/** The columns a tier reads: no instance (`COURT_TIER_INSTANCE`). */
-type CourtTierColumns = Omit<CourtRankColumns, "instanceColumn">;
-
 type DirectoryCourtRankSqlOptions = {
   columns: Pick<CourtRankColumns, "countryColumn" | "courtIdColumn">;
-  field: "tier" | "weight";
+  field: RankField;
   /** The rank every other jurisdiction's row takes, rendered by name. */
   byName: string;
 };
@@ -649,39 +741,60 @@ export const directoryCourtRankSql = ({
     fallback: sql.raw(byName),
   });
 
-type CourtNameTierSqlOptions = CourtNameColumns & {
+type CourtNameWeightSqlOptions = CourtNameColumns & {
   countryColumn: string;
   map: CourtWeightMap;
+  /**
+   * What a matched weight renders as, a constant per branch: the weight
+   * itself, or its standing, so a standing needs no second pass over the
+   * weight expression.
+   */
+  valueFor?: (weight: number) => number;
 };
 
-type CourtTierSqlOptions = CourtTierColumns & { map: CourtWeightMap };
+type DecisionCourtWeightSqlOptions = CourtRankColumns & { map: CourtWeightMap };
 
 /**
- * `decisionCourtTier` as SQL: a directory jurisdiction's row by its court id,
- * every other row by `courtNameTierSql` at `COURT_TIER_INSTANCE`.
+ * `decisionCourtWeight`'s weight as SQL: a directory jurisdiction's row by its
+ * court id, every other row by `decisionCourtNameWeightSql` at the instance
+ * the decision states.
  */
-export const courtTierSqlFromMap = ({
+export const decisionCourtWeightSql = ({
   map,
   ...columns
-}: CourtTierSqlOptions): SQL =>
+}: DecisionCourtWeightSqlOptions): SQL =>
   directoryCourtRankSql({
     columns,
-    field: "tier",
-    byName: courtNameTierSql({
-      countryColumn: columns.countryColumn,
-      courtColumn: columns.courtColumn,
-      instanceColumn: NO_DECISION_INSTANCE_SQL,
-      map,
-    }),
+    field: "weight",
+    byName: decisionCourtNameWeightSql({ ...columns, map }),
   });
 
 /**
- * `courtWeightFromMap`'s tier lookup rendered as SQL, branch for branch: the
- * decision's own country first, then every jurisdiction's patterns, then the
- * default tier. A CASE whose ELSE is NULL evaluates to NULL when nothing
+ * `decisionCourtStanding` as SQL: `courtStandingSql` of the decision's court
+ * weight, with the standing taken per branch (each name pattern's constant,
+ * the directory row's own weight), so the weight lookup runs once per row.
+ */
+export const decisionCourtStandingSql = ({
+  map,
+  ...columns
+}: DecisionCourtWeightSqlOptions): SQL =>
+  sql`(${directoryCourtRankSql({
+    columns,
+    field: "standing",
+    byName: decisionCourtNameWeightSql({
+      ...columns,
+      map,
+      valueFor: courtStanding,
+    }),
+  })})::float8`;
+
+/**
+ * `courtWeightFromMap`'s weight lookup rendered as SQL, branch for branch:
+ * the decision's own country first, then every jurisdiction's patterns, then
+ * the default weight. A CASE whose ELSE is NULL evaluates to NULL when nothing
  * matches, which is what makes COALESCE the fallback chain the TypeScript
  * walks with `return`. An unseeded registry renders no branches at all, and
- * both CASEs collapse to that NULL, leaving the default tier.
+ * both CASEs collapse to that NULL, leaving the default weight.
  *
  * Both CASEs are emitted from the same precedence-ordered list the TypeScript
  * walks, because a CASE takes its first true branch just as the lookup takes
@@ -690,15 +803,16 @@ export const courtTierSqlFromMap = ({
  *
  * The Postgres ranking paths score inside the statement, because the keyset
  * cursor predicate has to be the same expression as the ORDER BY. So the
- * court-tier prior exists in both runtimes, and `authority-sql.test.ts` runs
- * the two over the same fixtures and holds them equal.
+ * court-standing prior exists in both runtimes, and `authority-sql.test.ts`
+ * runs the two over the same fixtures and holds them equal.
  */
-export const courtNameTierSql = ({
+export const decisionCourtNameWeightSql = ({
   courtColumn,
   countryColumn,
   instanceColumn,
   map,
-}: CourtNameTierSqlOptions): string => {
+  valueFor = (weight) => weight,
+}: CourtNameWeightSqlOptions): string => {
   const columns = { courtColumn, instanceColumn };
   const ordered = courtWeightEntriesReadableBy(
     flattenCourtWeightEntries(map),
@@ -706,17 +820,17 @@ export const courtNameTierSql = ({
   );
   const scoped = ordered.map(
     (entry) =>
-      `WHEN ${countryColumn} = ${sqlLiteral(entry.country)} AND ${courtWeightEntryMatchSql(entry, columns)} THEN ${entry.tier}`,
+      `WHEN ${countryColumn} = ${sqlLiteral(entry.country)} AND ${courtWeightEntryMatchSql(entry, columns)} THEN ${valueFor(entry.weight)}`,
   );
   const anyCountry = ordered.map(
     (entry) =>
-      `WHEN ${courtWeightEntryMatchSql(entry, columns)} THEN ${entry.tier}`,
+      `WHEN ${courtWeightEntryMatchSql(entry, columns)} THEN ${valueFor(entry.weight)}`,
   );
 
   return `COALESCE(
       ${sqlCaseExpression({ branches: scoped, fallback: SQL_NULL })},
       ${sqlCaseExpression({ branches: anyCountry, fallback: SQL_NULL })},
-      ${DEFAULT_TIER}
+      ${valueFor(DEFAULT_WEIGHT)}
     )`;
 };
 

@@ -560,6 +560,11 @@
       "reason": "The Court of Appeals for Veterans Claims reviews decisions of the Board of Veterans' Appeals; courts-db places it at the intermediate appellate level."
     },
     {
+      "id": "cc",
+      "tier": "appellate",
+      "reason": "The Court of Claims' published decisions are the full court reviewing its trial commissioners' reports, and they bind the Federal Circuit as precedent."
+    },
+    {
       "id": "ccpa",
       "tier": "appellate",
       "reason": "The Court of Customs and Patent Appeals heard appeals from the Customs Court and the Patent Office; courts-db types it appellate."
@@ -600,6 +605,11 @@
       "reason": "A public utilities commission, not a court; the source codes it ST."
     },
     {
+      "id": "nycommnapp",
+      "tier": "appellate",
+      "reason": "The Commission of Appeals decided appeals pending before the New York Court of Appeals, with no further review in the state."
+    },
+    {
       "id": "nycterr",
       "tier": "supreme",
       "reason": "The Court for the Trial of Impeachments and Correction of Errors was New York's court of last resort (1777-1846); courts-db records it as a court of last resort."
@@ -638,6 +648,11 @@
       "id": "tecoa",
       "tier": "appellate",
       "reason": "The Temporary Emergency Court of Appeals heard appeals from the district courts; courts-db places it at the intermediate appellate level."
+    },
+    {
+      "id": "texcommnapp",
+      "tier": "appellate",
+      "reason": "The Texas Commission of Appeals decided appeals referred by the Supreme Court of Texas, which adopted or approved its opinions."
     },
     {
       "id": "vamedmalrevpan",

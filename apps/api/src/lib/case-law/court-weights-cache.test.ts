@@ -3,9 +3,10 @@ import { beforeEach, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
-  courtTierSqlFromMap,
   courtWeightFromMap,
   createCourtWeightCache,
+  decisionCourtWeightSql,
+  decisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import type {
   CourtWeightCache,
@@ -169,10 +170,11 @@ test("a cache reload ranks an overlapping court the same, whatever order the row
   const rank = (map: CourtWeightMap) => ({
     lookup: courtWeightFromMap(map, { court: "Shared Court", instance: null }),
     rendered: new PgDialect().sqlToQuery(
-      courtTierSqlFromMap({
+      decisionCourtWeightSql({
         countryColumn: "d.country",
         courtColumn: "d.court",
         courtIdColumn: "d.court_id",
+        instanceColumn: decisionInstanceSql("d"),
         map,
       }),
     ),
