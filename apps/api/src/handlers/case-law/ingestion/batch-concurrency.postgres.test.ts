@@ -163,6 +163,7 @@ if (!databaseUrl || !enabled) {
               ? { type: "timeout", error: hold.halt.error.message }
               : hold.halt,
           corpusWriteFailures: hold.corpusWriteFailures,
+          rawWriteFailures: hold.rawWriteFailures,
           inserted: hold.inserted,
           skipped: hold.skipped,
         })}`,

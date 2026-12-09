@@ -151,8 +151,9 @@ export const enqueueCorpusMirror = async ({
     observationOrder,
     shape: { preservesExistingDetail },
     plan: { corpusPayload, corpusPlan, mirrorCarriesDocument },
-    rawArtifact: { s3UploadFailed },
+    rawArtifact,
   } = write;
+  const { s3UploadFailed } = rawArtifact;
   signal?.throwIfAborted();
   if (
     write.stagedCorpus?.settledAtInsert !== true &&
@@ -289,7 +290,7 @@ export const enqueueCorpusMirror = async ({
         const flushed = await batch.flush();
         return Result.ok(
           withSourceRawRetry(
-            s3UploadFailed,
+            rawArtifact,
             processResultForCorpusOutcome(
               Result.isError(flushed)
                 ? { type: "failed", error: flushed.error }
@@ -306,7 +307,7 @@ export const enqueueCorpusMirror = async ({
     }
   }
   return Result.ok(
-    withSourceRawRetry(s3UploadFailed, {
+    withSourceRawRetry(rawArtifact, {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: true,
       searchVectorFailed: false,

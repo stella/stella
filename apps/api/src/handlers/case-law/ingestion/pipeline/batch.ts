@@ -40,7 +40,10 @@ import {
   processResultForCorpusOutcome,
   wrappedErrorDetail,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type {
+  ProcessResult,
+  RawWriteFailureKind,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { openPackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
 import type { PackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -209,6 +212,8 @@ type DecisionBatchApplication = {
   searchVectorFailures: number;
   /** Raw and corpus writes that did not land, pack flush included. */
   corpusWriteFailures: number;
+  /** Of those, the raw-source writes, by why each did not land. */
+  rawWriteFailures: Partial<Record<RawWriteFailureKind, number>>;
   halt: DecisionBatchHalt | null;
   failureLedger: FailureLedgerWrite;
   /** One per reached record, in batch order. */
@@ -220,6 +225,7 @@ type BatchTally = {
   skipped: number;
   searchVectorFailures: number;
   corpusWriteFailures: number;
+  rawWriteFailures: Partial<Record<RawWriteFailureKind, number>>;
   settlements: RecordSettlement[];
   failures: IngestionFailureRow[];
   /** The records whose failure rows are in `failures`. */
@@ -256,6 +262,10 @@ const settleDecision = (
         case PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE:
         case PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE:
           tally.corpusWriteFailures++;
+          if (outcome.rawWriteFailure !== undefined) {
+            tally.rawWriteFailures[outcome.rawWriteFailure] =
+              (tally.rawWriteFailures[outcome.rawWriteFailure] ?? 0) + 1;
+          }
           break;
         case PROCESS_DECISION_RETRY_REASON.CONTENTION:
         case PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH:
@@ -746,6 +756,7 @@ export const applyDecisionBatch = async (
     skipped: 0,
     searchVectorFailures: 0,
     corpusWriteFailures: 0,
+    rawWriteFailures: {},
     settlements: [],
     failures: [],
     ledgerIndexes: [],
@@ -928,6 +939,7 @@ export const applyDecisionBatch = async (
     skipped: tally.skipped,
     searchVectorFailures: tally.searchVectorFailures,
     corpusWriteFailures: tally.corpusWriteFailures,
+    rawWriteFailures: tally.rawWriteFailures,
     halt,
     failureLedger,
     settlements: tally.settlements,

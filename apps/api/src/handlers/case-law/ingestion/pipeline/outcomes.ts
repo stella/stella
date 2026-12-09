@@ -9,6 +9,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import type { CorpusPackBatchOutcome } from "@/api/lib/legal-search/corpus-pack-batch";
+import type { RawSourceWriteFailure } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
@@ -144,7 +145,15 @@ export type ProcessResult =
       status: typeof PROCESS_DECISION_STATUS.RETRYABLE;
       inserted: boolean;
       reason: (typeof PROCESS_DECISION_RETRY_REASON)[keyof typeof PROCESS_DECISION_RETRY_REASON];
+      /** Set when the retry is a raw-source write that did not land. */
+      rawWriteFailure?: RawWriteFailureKind;
     };
+
+/**
+ * Why a raw-source write did not land: the failure's own tag, or `thrown`
+ * for a read or check of its source that threw.
+ */
+export type RawWriteFailureKind = RawSourceWriteFailure["_tag"] | "thrown";
 
 type CorpusOutcomeContext = {
   decisionId: SafeId<"caseLawDecision">;

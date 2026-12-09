@@ -863,7 +863,10 @@ const runDecisionAttempt = async (
   const rawArtifact = sourceRawArtifact.artifact;
   if (rawArtifact.s3UploadFailed) {
     // Do not pair newly derived output with a retained older raw object.
-    return Result.ok(RETRY_SOURCE_RAW_WRITE);
+    return Result.ok({
+      ...RETRY_SOURCE_RAW_WRITE,
+      rawWriteFailure: rawArtifact.failure,
+    });
   }
 
   const attempted = await Result.tryPromise({
