@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
@@ -23,7 +23,10 @@ import {
   drainCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
-import { CASE_LAW_REMOVAL_STORES } from "@/api/handlers/case-law/removal-stores";
+import {
+  CASE_LAW_REMOVAL_STORES,
+  removeCaseLawDerivedRowsTx,
+} from "@/api/handlers/case-law/removal-stores";
 import type { CaseLawRemovalTransaction } from "@/api/handlers/case-law/removal-stores";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -46,6 +49,8 @@ import {
 import { citationResolutionPolicyRows } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   reopenCitationsForArrivals,
+  resolveCitationBatch,
+  resolveCitationsForDecision,
   tryResolveCitationBatch,
   UNKEYED_CITATIONS_REMAIN_SQL,
 } from "@/api/lib/case-law/citation-resolution";
@@ -1128,9 +1133,163 @@ test("an arrival whose reopen keeps failing does not hold the arrivals behind it
   await db.execute(sql`DELETE FROM case_law_citation_arrivals`);
 });
 
-test("removed identifiers withdraw a decision's queued arrivals, and the resolution write queues what they answered", async () => {
+/**
+ * The erasure fence's tombstone, as `redactCaseLawDecision` writes it: the
+ * row keeps its key, ECLI, court and date, and loses its text.
+ */
+const fence = async (decisionId: SafeId<"caseLawDecision">) =>
+  await db
+    .update(caseLawDecisions)
+    .set({
+      redactedAt: new Date("2026-11-02T10:00:00.000Z"),
+      fulltext: null,
+      sections: null,
+      documentAst: null,
+      contentHash: null,
+      sourceRaw: null,
+    })
+    .where(eq(caseLawDecisions.id, decisionId));
+
+/**
+ * The publisher removal after the fence, as `removePublisherDecision` runs
+ * it: the scrub and every removal store, inside the row's resolution write.
+ */
+const publisherRemoval = async (decisionId: SafeId<"caseLawDecision">) =>
+  await removalWrite(decisionId, async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({
+        analysis: null,
+        metadata: {},
+        parsedSourceHash: null,
+        parsedSourceHashVersion: null,
+        parsedSourceRawS3Key: null,
+      })
+      .where(eq(caseLawDecisions.id, decisionId));
+    await removeCaseLawDerivedRowsTx(tx, decisionId);
+  });
+
+/** Citations whose target is a decision its publisher removed. */
+const citationsToRemoved = async () =>
+  (
+    await db
+      .select({ id: caseLawCitations.id })
+      .from(caseLawCitations)
+      .innerJoin(
+        caseLawDecisions,
+        eq(caseLawDecisions.id, caseLawCitations.citedDecisionId),
+      )
+      .where(isNotNull(caseLawDecisions.redactedAt))
+  ).length;
+
+const outcomeOf = async (id: SafeId<"caseLawCitation">) =>
+  (
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        cited: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, id))
+  ).at(0);
+
+/** Settle one decision's citations, as ingestion does right after writing them. */
+const resolveOwnCitations = async (decisionId: SafeId<"caseLawDecision">) =>
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, decisionId),
+  );
+
+/** One pass of the standing walk from the start. */
+const walk = async () =>
+  await resolveCitationBatch(transactionScopedDb(db), {
+    limit: 50,
+    after: null,
+  });
+
+/** A decision ingested later, citing "23 Cdo 7/2019" in a pending row. */
+const citeLater = async (): Promise<{
+  citing: SafeId<"caseLawDecision">;
+  citation: SafeId<"caseLawCitation">;
+}> => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const citing = createSafeId<"caseLawDecision">();
+  const citation = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "arrivals-later",
+    name: "arrivals later",
+  });
+  await db.insert(caseLawDecisions).values({
+    id: citing,
+    sourceId,
+    court: "Court",
+    country: "CZE",
+    language: "cs",
+    fulltext: "text",
+    caseNumber: "23 Cdo 9/2022",
+    citationKey: "23cdo/9/2022",
+    decisionDate: "2022-01-01",
+    slug: `arrivals-${citing}`,
+    languageGroupKey: `arrivals-${citing}`,
+  });
+  await db.insert(caseLawCitations).values({
+    id: citation,
+    citingDecisionId: citing,
+    citationText: "23 Cdo 7/2019",
+    citationKey: citationFixtureKeyOf("23cdo/7/2019"),
+    identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    normalizedIdentifierValue: "23cdo/7/2019",
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+  return { citing, citation };
+};
+
+/** A citing decision and two holders of "23 Cdo 7/2019", each by its identifier. */
+const twoHolderCorpus = async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...["2019-01-01", "2019-02-01"].map((decisionDate) => ({
+        jurisdiction: "CZE" as const,
+        caseNumber: "23 Cdo 7/2019",
+        citationKey: "23cdo/7/2019",
+        decisionDate,
+        identifiers: [
+          { type: "case-number" as const, normalizedValue: "23cdo/7/2019" },
+        ],
+      })),
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: "23cdo/7/2019",
+        identifier: { type: "case-number", normalizedValue: "23cdo/7/2019" },
+        status: CITATION_RESOLUTION_STATUS.PENDING,
+        cited: 0,
+      },
+    ],
+  );
+  const [citing, removed, remaining] = decisions;
+  const [citation] = citationIds;
+  return {
+    citing: (citing ?? fail("no citing decision")).id,
+    removed: (removed ?? fail("no removed holder")).id,
+    remaining: (remaining ?? fail("no remaining holder")).id,
+    citation: citation ?? fail("no citation"),
+  };
+};
+
+test("removed identifiers withdraw a decision's queued arrivals, and what the resolution write queues finds no holder in the tombstone", async () => {
   const { arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
+  await fence(arriving.id);
   // The stores run inside the resolution write, as the erasure owner runs them.
   let afterStores: number | undefined;
   await removalWrite(arriving.id, async (tx) => {
@@ -1156,8 +1315,72 @@ test("removed identifiers withdraw a decision's queued arrivals, and the resolut
     drained: 1,
   });
   expect(await queued()).toBe(0);
-  // The decision row keeps its citation key, which still answers the citation.
-  expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.RESOLVED);
+  // The tombstone keeps its citation key, which no identifier covers any
+  // more; it still answers nothing.
+  expect(await outcomeOf(waiting)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    cited: null,
+  });
+  await walk();
+  expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.UNMATCHED);
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+test("a removed holder leaves the citation it made ambiguous to the holder that remains", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  await resolveOwnCitations(citing);
+  expect(await outcomeOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+    cited: null,
+  });
+  await fence(removed);
+  await publisherRemoval(removed);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await outcomeOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  });
+  // A decision ingested afterwards, and the walk, find the same one holder.
+  const later = await citeLater();
+  await resolveOwnCitations(later.citing);
+  expect(await outcomeOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  });
+  await walk();
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+test("with no other holder, a citation made after the removal stays unmatched", async () => {
+  const { arriving } = await queueCorpus();
+  await fence(arriving.id);
+  await publisherRemoval(arriving.id);
+  await drainCitationArrivals(db.transaction.bind(db));
+  const later = await citeLater();
+  await resolveOwnCitations(later.citing);
+  expect(await outcomeOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    cited: null,
+  });
+  await walk();
+  expect(await statusOf(later.citation)).toBe(
+    CITATION_RESOLUTION_STATUS.UNMATCHED,
+  );
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+test("a fenced holder answers nothing while its identifiers remain", async () => {
+  // Between the fence and the removal stores the identifier rows still name
+  // the decision; the identifier join must not take it either.
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  await fence(removed);
+  await resolveOwnCitations(citing);
+  expect(await outcomeOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  });
+  await walk();
+  expect(await citationsToRemoved()).toBe(0);
 });
 
 test("a deleted decision takes its queued arrivals with it", async () => {

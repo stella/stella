@@ -586,6 +586,15 @@ const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
     false
   )`;
 
+/**
+ * Whether `holder` may answer a citation at all. A decision its publisher
+ * removed keeps its row as a tombstone, its key, ECLI, court and date
+ * intact, and answers nobody: a citation it held or shared resolves among
+ * the decisions that remain.
+ */
+export const resolvableHolderSql = (holder: SQL): SQL =>
+  sql`${holder}.redacted_at IS NULL`;
+
 /** The identifier types a citation names one issued document by. */
 const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
   DECISION_DOCUMENT_NUMBER_TYPES.map((type) => sql`${type}`),
@@ -699,6 +708,7 @@ const legacyCaseNumberHoldersSql = ({
       FROM ${caseLawDecisions} ${holder}
      WHERE (${identifierType} IS NULL OR ${identifierType} = 'case-number')
        AND ${caseNumberKeysMatchSql(sql`${holder}.citation_key`, citationKey)}
+       AND ${resolvableHolderSql(holder)}
        AND ${jurisdictionPredicate}
        AND ${holder}.id <> ${citingDecisionId}
        AND ${holderOrderSql({
@@ -763,11 +773,12 @@ const citationMatchingHoldersSql = ({
       FROM ${caseLawDecisionIdentifiers} identifier
       JOIN ${caseLawDecisions} ${holder}
         ON ${holder}.id = identifier.decision_id
-     WHERE ${identifierTypeReadSql({
-       identifier: sql.raw("identifier"),
-       holder,
-       citationType: identifierType,
-     })}
+     WHERE ${resolvableHolderSql(holder)}
+       AND ${identifierTypeReadSql({
+         identifier: sql.raw("identifier"),
+         holder,
+         citationType: identifierType,
+       })}
        AND ${caseNumberKeysMatchSql(
          sql.raw("identifier.normalized_value"),
          effectiveCitationIdentifierValueSql(
@@ -1794,7 +1805,9 @@ export const reopenCitationsForDecisionKey = async (
   // match both, and none can: `revived` reads the two negative outcomes and
   // `contested` reads `resolved` ones. Postgres does not define which write
   // wins when a statement updates a row twice, so the disjointness is load
-  // bearing, not incidental.
+  // bearing, not incidental. `linked` is the edge's current target, not a
+  // candidate: an edge to a removed decision is contested like any other,
+  // and the resolver then never takes the removed one back.
   // audit: skip — derived citation graph, not a user action
   const result: unknown = await tx.execute(sql`
     WITH revived AS (
@@ -1813,11 +1826,11 @@ export const reopenCitationsForDecisionKey = async (
          SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
              cited_decision_id = NULL,
              resolution_rule_id = NULL
-        FROM ${caseLawDecisions} citing, ${caseLawDecisions} cited
+        FROM ${caseLawDecisions} citing, ${caseLawDecisions} linked
        WHERE citing.id = c.citing_decision_id
-         AND cited.id = c.cited_decision_id
-         AND cited.id <> ${decisionId}::uuid
-         AND ${caseNumberKeyAmongSql(sql.raw("cited.citation_key"), [citationKey])}
+         AND linked.id = c.cited_decision_id
+         AND linked.id <> ${decisionId}::uuid
+         AND ${caseNumberKeyAmongSql(sql.raw("linked.citation_key"), [citationKey])}
          AND c.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
          AND ${affects}
       RETURNING c.id
@@ -2266,7 +2279,8 @@ export const reopenCitationsForKeys = async (
   }
   const keys = [firstKey, ...otherKeys] as const;
   // Disjoint arms again: `revived` reads the negative outcomes, `contested`
-  // reads `resolved`, and no row can match both.
+  // reads `resolved`, and no row can match both. `linked` is the edge's
+  // current target, read whatever its state, as in the single-key path.
   // audit: skip — derived citation graph, not a user action
   const result: unknown = await tx.execute(sql`
     WITH revived AS (
@@ -2282,9 +2296,9 @@ export const reopenCitationsForKeys = async (
          SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
              cited_decision_id = NULL,
              resolution_rule_id = NULL
-        FROM ${caseLawDecisions} cited
-       WHERE cited.id = c.cited_decision_id
-         AND ${caseNumberKeyAmongSql(sql.raw("cited.citation_key"), keys)}
+        FROM ${caseLawDecisions} linked
+       WHERE linked.id = c.cited_decision_id
+         AND ${caseNumberKeyAmongSql(sql.raw("linked.citation_key"), keys)}
          AND c.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
       RETURNING c.id
     )

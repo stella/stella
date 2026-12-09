@@ -8,6 +8,7 @@ import {
   caseNumberKeyAmongSql,
   caseNumberKeysMatchSql,
 } from "@/api/lib/case-law/case-number-match-key";
+import { resolvableHolderSql } from "@/api/lib/case-law/citation-resolution";
 import {
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
@@ -158,10 +159,12 @@ test("identifier lookups and holder joins read the identifier match-key index", 
 });
 
 test("the resolver's holder join reads the decisions match-key index", async () => {
+  // The resolvable-holder filter rides on the probe; it never selects an index.
   expect(
     await indexesRead(sql`
       SELECT h.id FROM case_law_decisions h
        WHERE ${caseNumberKeysMatchSql(sql.raw("h.citation_key"), sql`${PRINTED}::varchar`)}
+         AND ${resolvableHolderSql(sql.raw("h"))}
          AND h.country = 'CZE'
     `),
   ).toEqual(["case_law_decisions_citation_match_key_all_idx"]);

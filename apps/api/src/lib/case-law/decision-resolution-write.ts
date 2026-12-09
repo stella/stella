@@ -381,9 +381,13 @@ export const citingChanged = (
 
 /**
  * Queue the changed decisions' identifiers as arrivals, before and after, in
- * one statement. A decision the write removed queues its old identifiers
- * without a decision: nothing holds them now. A country without a declared
- * resolution policy has no citations to answer, so it queues nothing.
+ * one statement. A decision the write deleted queues its old identifiers
+ * without a decision: nothing holds them now. One its publisher removed keeps
+ * its row as a tombstone and queues them under itself; the resolver never
+ * takes it as a holder (`resolvableHolderSql`), so the drain answers what it
+ * made ambiguous among the decisions that remain. A country without a
+ * declared resolution policy has no citations to answer, so it queues
+ * nothing.
  */
 const enqueueHolderArrivals = async (
   tx: CitationGraphTransaction,
