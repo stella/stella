@@ -247,9 +247,10 @@ On a Mailbox 1.5 host (classic Outlook on an on-premises mailbox):
   names one, because the draft's attachments cannot be listed.
 
 Sign-in needs DialogOrigin 1.1, a property of the Outlook client rather than
-the server. Microsoft lists it for Microsoft 365 Apps, retail Outlook 2021 and
-later, and volume-licensed Outlook 2024; volume-licensed Outlook 2016 and 2019
-cannot open the sign-in dialog, and the pane says so before the click.
+the server. Microsoft 365 Apps and recent perpetual Outlook releases have it
+(Microsoft's Dialog Origin requirement-set table lists each edition); older
+perpetual releases may not. The pane checks it at runtime and, on an Outlook
+without it, says so before the click.
 
 Installing for an on-premises mailbox: an Exchange administrator adds the
 manifest in the Exchange admin center (add-ins, add from file or URL) or with
