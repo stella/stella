@@ -22,8 +22,8 @@ import {
   AGENT_AUTH_ID_JAG_ASSERTION_TYPE,
   AGENT_AUTH_ID_JAG_JWT_TYP,
   AGENT_AUTH_IDENTITY_PATH,
-  AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
   AGENT_AUTH_TOKEN_PATH,
+  JWT_BEARER_GRANT_TYPE,
 } from "@/api/agent-auth/constants";
 import {
   agentDelegation,
@@ -676,7 +676,7 @@ describe("agent-auth ID-JAG full exchange", () => {
       try {
         testState.setConfig("AGENT_CLIENT_STORAGE_V1_ENABLED", true);
         const token = await postToken({
-          grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+          grant_type: JWT_BEARER_GRANT_TYPE,
           assertion: String(identityBody["identity_assertion"]),
         });
         expect(token.status).toBe(200);
@@ -737,7 +737,7 @@ describe("agent-auth ID-JAG full exchange", () => {
     expect(storedRows.at(0)?.credential).toStartWith("stella-agent:v1:");
 
     const tokenRes = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(tokenRes.status).toBe(200);
@@ -775,7 +775,7 @@ describe("agent-auth ID-JAG full exchange", () => {
 
     // The intermediate assertion is one-shot: a second exchange fails.
     const replayRes = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(replayRes.status).toBe(400);
@@ -801,7 +801,7 @@ describe("agent-auth ID-JAG full exchange", () => {
     // secret accepts it, whichever process signed it.
     testState.setConfig("BETTER_AUTH_SECRET", "y".repeat(32));
     const refused = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(refused.status).toBe(400);

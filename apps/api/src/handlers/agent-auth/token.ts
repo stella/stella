@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import {
   AGENT_AUTH_CLAIM_GRANT_TYPE,
-  AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+  JWT_BEARER_GRANT_TYPE,
 } from "@/api/agent-auth/constants";
 import { PRAGMA_NO_CACHE } from "@/api/http/cache";
 import {
@@ -56,7 +56,7 @@ const config = {
       claim_token: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
     }),
     v.object({
-      grant_type: v.literal(AGENT_AUTH_JWT_BEARER_GRANT_TYPE),
+      grant_type: v.literal(JWT_BEARER_GRANT_TYPE),
       assertion: v.pipe(v.string(), v.minLength(1), v.maxLength(8192)),
     }),
   ]),
@@ -143,7 +143,7 @@ const agentTokenHandler = createSafePublicHandler(
     set.headers["pragma"] = PRAGMA_NO_CACHE;
 
     const result =
-      body.grant_type === AGENT_AUTH_JWT_BEARER_GRANT_TYPE
+      body.grant_type === JWT_BEARER_GRANT_TYPE
         ? await exchangeJwtBearer(body.assertion)
         : toTokenResult(await pollClaimGrant(body.claim_token));
 
