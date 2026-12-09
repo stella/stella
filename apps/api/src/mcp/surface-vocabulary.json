@@ -341,7 +341,6 @@
       "matters.correspondence.get": 1,
       "matters.correspondence.list": 1,
       "matters.correspondence.update": 2,
-      "matters.create": 1,
       "matters.duplicate": 1,
       "matters.justifications.list": 1,
       "matters.legal-holds.place": 2,

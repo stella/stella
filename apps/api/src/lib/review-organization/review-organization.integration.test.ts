@@ -353,8 +353,8 @@ beforeAll(async () => {
       organizationId: foreignOrgId,
       userId: otherUserId,
       recordAuditEvent: foreign.recorderFor(null),
+      workspaceId: fixture.foreignWorkspaceId,
       body: {
-        id: fixture.foreignWorkspaceId,
         name: "Foreign matter",
         filePropertyName: "File",
         clientId: fixture.foreignContactId,
@@ -985,8 +985,8 @@ describe("review organization seed and reset", () => {
         organizationId: fixture.reviewOrgId,
         userId: fixture.reviewUserId,
         recordAuditEvent: actor.recorderFor(null),
+        workspaceId: extraMatterId,
         body: {
-          id: extraMatterId,
           name: "Reviewer matter",
           filePropertyName: "File",
         },
