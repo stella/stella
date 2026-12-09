@@ -4027,6 +4027,26 @@ const answerCredentialTwoFactorRefusal = async (
   return null;
 };
 
+/** The member a credential names, read on the owner connection. */
+const readCredentialMemberAuthorization = async ({
+  appGrant,
+  ...lookup
+}: CredentialMemberAuthorizationLookup): Promise<MemberAuthorization | null> =>
+  await resolveMemberAuthorization(
+    {
+      ...lookup,
+      authentication:
+        appGrant === undefined
+          ? { kind: "credential" }
+          : {
+              kind: "app_grant",
+              sessionId: appGrant.sessionId,
+              grantId: appGrant.grantId,
+            },
+    },
+    rootDb,
+  );
+
 /**
  * {@link resolveMemberAuthorization} for a credential boundary (a registry
  * key, a desktop or phone action, an app's token, work the server started)
@@ -4035,28 +4055,17 @@ const answerCredentialTwoFactorRefusal = async (
  * member, so no such boundary can admit them by not asking.
  */
 export const resolveCredentialMemberAuthorization = async (
-  { appGrant, ...lookup }: CredentialMemberAuthorizationLookup,
+  credential: CredentialMemberAuthorizationLookup,
   {
     twoFactorRefusal = "resolve_as_none",
   }: { twoFactorRefusal?: CredentialTwoFactorRefusal } = {},
-): Promise<MemberAuthorization | null> =>
-  await answerCredentialTwoFactorRefusal(
-    await resolveMemberAuthorization(
-      {
-        ...lookup,
-        authentication:
-          appGrant === undefined
-            ? { kind: "credential" }
-            : {
-                kind: "app_grant",
-                sessionId: appGrant.sessionId,
-                grantId: appGrant.grantId,
-              },
-      },
-      rootDb,
-    ),
+): Promise<MemberAuthorization | null> => {
+  const { appGrant, ...lookup } = credential;
+  return await answerCredentialTwoFactorRefusal(
+    await readCredentialMemberAuthorization(credential),
     { lookup, appToken: appGrant !== undefined, twoFactorRefusal },
   );
+};
 
 /**
  * {@link resolveCredentialMemberAuthorization} for the boundaries that answer

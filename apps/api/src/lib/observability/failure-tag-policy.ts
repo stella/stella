@@ -534,6 +534,7 @@ export const TAGGED_FAILURE_REASON = {
   ScanEngineError: "tagged_failure",
   SchedulerJobPauseError: "tagged_failure",
   SchedulerJobTimeoutError: "tagged_failure",
+  SchedulerTaskDeclined: "tagged_failure",
   SchedulerTaskFailure: "tagged_failure",
   ScreeningQueryError: "tagged_failure",
   ScreeningWorkLimitError: "tagged_failure",
