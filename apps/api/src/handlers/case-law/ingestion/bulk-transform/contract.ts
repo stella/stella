@@ -26,6 +26,8 @@ type PublisherIdentifiedRowColumns = Extract<
   NewDecisionRowColumns,
   { fallbackIdentityKey: null; fallbackCohortKey: null }
 > & { sourceDocumentId: string };
+// SAFETY: built from the keys of PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS, one
+// null schema per key; Object.fromEntries cannot carry the key set in its type.
 const FALLBACK_COLUMNS = Object.fromEntries(
   Object.keys(PUBLISHER_IDENTIFIED_FALLBACK_COLUMNS).map((column) => [
     column,
@@ -210,7 +212,7 @@ const ROW = v.pipe(
 ) satisfies v.GenericSchema<unknown, PublisherIdentifiedRowColumns>;
 
 /** One admitted decision, planned as the online write would plan it. */
-export const BULK_DECISION_RECORD = v.strictObject({
+const BULK_DECISION_RECORD_FIELDS = v.strictObject({
   contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
   sourceKey: v.string(),
   sourceDocumentId: v.string(),
@@ -263,6 +265,15 @@ export const BULK_DECISION_RECORD = v.strictObject({
     sharedTextRuleEvidence: v.optional(v.unknown()),
   }),
 });
+
+/** A decision the loader inserts: the id it reserves under is the row's own. */
+export const BULK_DECISION_RECORD = v.pipe(
+  BULK_DECISION_RECORD_FIELDS,
+  v.check(
+    (record) => record.sourceDocumentId === record.row.sourceDocumentId,
+    "A decision record names the id its row stores",
+  ),
+);
 export type BulkDecisionRecord = v.InferOutput<typeof BULK_DECISION_RECORD>;
 
 /** A record the transform could not admit, kept with the reason it gave. */
