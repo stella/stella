@@ -72,6 +72,9 @@ BEGIN
         OLD.content_hash,
         NEW.content_hash,
         NEW.fulltext IS NULL
+          AND (NEW.sections IS NULL OR NEW.sections IS NOT DISTINCT FROM OLD.sections)
+          AND (NEW.document_ast IS NULL
+            OR NEW.document_ast IS NOT DISTINCT FROM OLD.document_ast)
       )
     )
     OR (

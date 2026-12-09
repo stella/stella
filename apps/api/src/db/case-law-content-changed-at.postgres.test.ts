@@ -752,6 +752,38 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    // Clearing the text is a move only while the rest of the payload is kept
+    // or cleared: new sections in the same write are new content.
+    test("a trim that also writes new sections moves the stamp and clears the parse proof", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        await rolledBack(db, async (tx) => {
+          const id = await insertProvenDecision(tx, await insertSource(tx));
+          await planPayloadStep(
+            { type: "move", move: "settleAndRetain" },
+            INITIAL_PAYLOAD_MODEL,
+            1,
+          ).write(tx, id);
+          await reprove(tx, id);
+          const before = await moveSnapshotOf(tx, id);
+          await tx
+            .update(caseLawDecisions)
+            .set({
+              fulltext: null,
+              sections: [
+                { index: 0, type: "ruling", title: null, text: "replaced" },
+              ],
+            })
+            .where(eq(caseLawDecisions.id, id));
+          const after = await moveSnapshotOf(tx, id);
+          expect(before.proven).toBe(true);
+          expect(after.content_hash).toBe(before.content_hash);
+          expect(after.stamp).not.toBe(before.stamp);
+          expect(after.proven).toBe(false);
+        });
+      });
+    });
+
     // The storage owners' own writes, generated from their constants, in any
     // order with real changes: the stamp and the parse proof follow content,
     // never where it is stored.
