@@ -580,7 +580,7 @@ describe("online entry lifecycles", () => {
     }
     expect(() =>
       replacementTableName({
-        introducedBy: "20261209045252_case_law_unread_index_retirement",
+        introducedBy: "20261209064710_case_law_unread_index_retirement",
         legacyName: "case_law_decisions_example_idx",
         replacementNames: [],
       }),
