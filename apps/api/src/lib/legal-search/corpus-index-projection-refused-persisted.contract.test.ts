@@ -149,20 +149,18 @@ const startAppend = async (lease: CorpusProjectionIntentLease) => {
 };
 
 /**
- * The transport fault: the first ingest of the stray revision reaches the
- * engine, which persists and publishes it, and the client is answered with
- * the engine's own refusal, the way a lost persist response behind a remote
- * ingester reads. Every later send of it is refused without reaching the
- * engine, so the client's retry ends refused.
+ * The transport fault: the stray revision's batch has already reached the
+ * engine, which persisted it (`persistStray`), and every send of it is
+ * answered with the engine's own refusal, the way a lost persist response
+ * behind a remote ingester reads, so the client's retry ends refused.
+ *
+ * The answer comes back at once. The client reads a refusal only inside the
+ * engine's persist timeout, so the engine's own work stays outside the
+ * timed request: an answer held behind a real delivery would read refused
+ * or unknown by how fast the engine was.
  */
-const refuseAfterPersisting = (): typeof fetch => {
+const refuseStray = (): typeof fetch => {
   const passThrough = globalThis.fetch;
-  let delivered = false;
-  const refusal = () =>
-    new Response(
-      JSON.stringify({ message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE }),
-      { status: 503 },
-    );
   const faulty = async (
     input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1],
@@ -177,17 +175,28 @@ const refuseAfterPersisting = (): typeof fetch => {
     ) {
       return await passThrough(input, init);
     }
-    if (!delivered) {
-      delivered = true;
-      url.searchParams.set("commit", "force");
-      const persisted = await passThrough(url, init);
-      if (!persisted.ok) {
-        return panic(`delivery ${String(persisted.status)}`);
-      }
-    }
-    return refusal();
+    return new Response(
+      JSON.stringify({ message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE }),
+      { status: 503 },
+    );
   };
   return Object.assign(faulty, { preconnect: passThrough.preconnect });
+};
+
+/** The stray batch, persisted by the engine before the client's request. */
+const persistStray = async () => {
+  const persisted = await fetch(
+    `${mutationBase()}/api/v1/${INDEX_ID}/ingest?commit=auto`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-ndjson" },
+      body: ndjsonOf(STRAY),
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!persisted.ok) {
+    panic(`delivery ${String(persisted.status)}`);
+  }
 };
 
 const countOf = async (revision: typeof STRAY): Promise<number> => {
@@ -299,7 +308,8 @@ describe.skipIf(!runEngineTests)(
         // The refused request: persisted all the same.
         const stray = await reserveAs(STRAY);
         await startAppend(stray);
-        const fault = installTestFetch(refuseAfterPersisting());
+        await persistStray();
+        const fault = installTestFetch(refuseStray());
         const refused = await client
           .ingestQueuedBatch({
             indexId: INDEX_ID,
