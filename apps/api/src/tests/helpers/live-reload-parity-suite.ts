@@ -19,7 +19,10 @@ import {
 } from "@stll/api-contract/chat-approved-call";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import {
+  assertPropertyOfRegisteringFile,
+  propertyTestTimeout,
+} from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -87,6 +90,8 @@ import { withQueryLogger } from "@/api/tests/security/test-utils";
 // first tab for the same approval.
 
 let testState: ScriptedProviderTestState;
+/** Runs a property as the shard file that registered the suite. */
+let assertProperty: ReturnType<typeof assertPropertyOfRegisteringFile>;
 let testDb: TestDatabase;
 let profile: ReturnType<typeof createChatHarnessProfile>;
 let ids: TestIds;
@@ -1706,6 +1711,8 @@ export const registerLiveReloadParity = ({
   file: string;
   shard: number;
 }) => {
+  // The shard file is on the stack only now, while it registers the suite.
+  assertProperty = assertPropertyOfRegisteringFile();
   registerFixture(file);
   const test = shardedTest((title) => liveReloadParityShardOf(title) === shard);
   registerLiveView(test);
