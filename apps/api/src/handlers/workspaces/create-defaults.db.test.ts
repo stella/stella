@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import * as v from "valibot";
 
+import { IDEMPOTENCY_KEY_REUSED_CODE } from "@stll/api-contract";
 import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 
 import { propertiesRoute } from "@/api/handlers/properties/routes";
@@ -40,7 +41,6 @@ const createdSchema = v.object({ id: v.pipe(v.string(), v.uuid()) });
 const propertiesSchema = v.array(
   v.object({
     name: v.string(),
-    system: v.boolean(),
     content: v.object({ type: v.string() }),
   }),
 );
@@ -137,14 +137,14 @@ const fileColumnNames = async (browser: HumanBrowser, workspaceId: string) => {
   return v
     .parse(propertiesSchema, await response.json())
     .filter((property) => property.content.type === "file")
-    .map(({ name, system }) => ({ name, system }));
+    .map(({ name }) => name);
 };
 
 test("HTTP creation mints the id and names the documents column by default", async () => {
   const browser = await owner();
   const defaulted = await createOverHttp(browser, { name: "Lease review" });
   expect(await fileColumnNames(browser, defaulted)).toEqual([
-    { name: DEFAULT_FILE_PROPERTY_NAME, system: true },
+    DEFAULT_FILE_PROPERTY_NAME,
   ]);
 
   const named = await createOverHttp(browser, {
@@ -152,25 +152,51 @@ test("HTTP creation mints the id and names the documents column by default", asy
     filePropertyName: "Podklady",
   });
   expect(named).not.toBe(defaulted);
-  expect(await fileColumnNames(browser, named)).toEqual([
-    { name: "Podklady", system: true },
-  ]);
+  expect(await fileColumnNames(browser, named)).toEqual(["Podklady"]);
 });
 
-test("HTTP creation refuses a caller-chosen id", async () => {
+const matterIds = async (browser: HumanBrowser) => {
+  const response = await send(browser, "GET", "/workspaces");
+  expect(response.status, await response.clone().text()).toBe(200);
+  return v
+    .parse(
+      v.object({ workspaces: v.array(v.object({ id: v.string() })) }),
+      await response.json(),
+    )
+    .workspaces.map(({ id }) => id);
+};
+
+test("HTTP creation refuses a caller-chosen id and creates nothing", async () => {
   const browser = await owner();
+  const before = await matterIds(browser);
   const response = await send(browser, "PUT", "/workspaces", {
     body: { id: Bun.randomUUIDv7(), name: "Chosen id" },
   });
-  expect(response.status).toBe(400);
+  // Validation names the unknown key rather than dropping it.
+  expect(response.status).toBe(422);
+  expect(await response.text()).toContain('"id"');
+  expect(await matterIds(browser)).toEqual(before);
 });
 
 test("a retried HTTP creation under one key returns the same matter", async () => {
   const browser = await owner();
+  const before = await matterIds(browser);
   const key = Bun.randomUUIDv7();
   const first = await createOverHttp(browser, { name: "Retried" }, key);
   const retried = await createOverHttp(browser, { name: "Retried" }, key);
   expect(retried).toBe(first);
+  const after = await matterIds(browser);
+  expect(after.toSorted()).toEqual([...before, first].toSorted());
+  // The key names one request: another body under it is refused.
+  const reused = await send(browser, "PUT", "/workspaces", {
+    body: { name: "Edited" },
+    key,
+  });
+  expect(reused.status).toBe(422);
+  expect(await reused.json()).toMatchObject({
+    code: IDEMPOTENCY_KEY_REUSED_CODE,
+  });
+  expect(await matterIds(browser)).toEqual(after);
 });
 
 test("the matters.create capability takes the server defaults and keeps explicit names", async () => {
@@ -182,7 +208,7 @@ test("the matters.create capability takes the server defaults and keeps explicit
   const defaultedId =
     "result" in defaulted ? defaulted.result.id : panic("capability result");
   expect(await fileColumnNames(browser, defaultedId)).toEqual([
-    { name: DEFAULT_FILE_PROPERTY_NAME, system: true },
+    DEFAULT_FILE_PROPERTY_NAME,
   ]);
 
   const named = await createOverMcp(browser, {
@@ -191,9 +217,7 @@ test("the matters.create capability takes the server defaults and keeps explicit
   });
   const namedId =
     "result" in named ? named.result.id : panic("capability result");
-  expect(await fileColumnNames(browser, namedId)).toEqual([
-    { name: "Spis", system: true },
-  ]);
+  expect(await fileColumnNames(browser, namedId)).toEqual(["Spis"]);
 });
 
 test("save_matter creates through the same defaults", async () => {
@@ -205,6 +229,6 @@ test("save_matter creates through the same defaults", async () => {
   const matterId =
     "matterId" in created ? created.matterId : panic("save_matter result");
   expect(await fileColumnNames(browser, matterId)).toEqual([
-    { name: DEFAULT_FILE_PROPERTY_NAME, system: true },
+    DEFAULT_FILE_PROPERTY_NAME,
   ]);
 });

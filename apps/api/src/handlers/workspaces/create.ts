@@ -34,6 +34,7 @@ import {
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -124,21 +125,27 @@ export type CreateWorkspaceHandlerProps = {
   body: v.InferOutput<typeof createWorkspaceBodySchema>;
 };
 
-/** Index the committed matter without holding the response for it. */
+/**
+ * Index the committed matter without holding the response for it. Under a
+ * replayable request the creation is a savepoint of the receipt's
+ * transaction, so the flush waits for that commit to see the repair mark.
+ */
 const flushCreatedWorkspaceSearch = (
   workspaceId: Parameters<typeof flushWorkspaceSearchRepairs>[0][number],
 ) => {
-  detached(
-    async () =>
-      flushWorkspaceSearchRepairs([workspaceId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "createWorkspaceHandler.flushWorkspaceSearchRepairs",
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushWorkspaceSearchRepairs([workspaceId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "createWorkspaceHandler.flushWorkspaceSearchRepairs",
+            ),
           ),
         ),
-      ),
-    "workspaces-create.flush-workspace-search-repairs",
-  );
+      "workspaces-create.flush-workspace-search-repairs",
+    );
+  });
 };
 
 // Shared matter-creation logic reused by the HTTP handler and the

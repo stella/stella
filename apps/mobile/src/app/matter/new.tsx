@@ -1,4 +1,4 @@
-import { Suspense, use, useState, useTransition } from "react";
+import { Suspense, use, useRef, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -56,9 +56,10 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
-  // One request key for the sheet, so pressing Create again after a failure
-  // replays the same matter rather than opening another.
-  const [requestId] = useState(randomUUID);
+  // One request key per matter as entered, so pressing Create again after a
+  // failure replays the same matter rather than opening another, and an
+  // edited matter is a new request rather than a reused key.
+  const requestIds = useRef(new Map<string, string>());
   const [name, setName] = useState("");
   const [client, setClient] = useState<ContactChoice | null>(null);
   const self = source.session()?.userId;
@@ -88,13 +89,21 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
       return;
     }
     const clientId = client?.id ?? null;
+    const memberUserIds = newMatterMembers({
+      chosen,
+      clientId,
+      creatorId: self,
+    });
+    const intent = JSON.stringify([name.trim(), clientId, memberUserIds]);
+    const requestId = requestIds.current.get(intent) ?? randomUUID();
+    requestIds.current.set(intent, requestId);
     startCreating(async () => {
       setFailure(null);
       const created = await createMatter({
         clientId,
         fetch,
         requestId,
-        memberUserIds: newMatterMembers({ chosen, clientId, creatorId: self }),
+        memberUserIds,
         name: name.trim(),
         source,
       });
