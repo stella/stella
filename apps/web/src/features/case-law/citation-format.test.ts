@@ -232,6 +232,37 @@ describe("a USA citation follows what the primary reference is", () => {
   });
 });
 
+describe("a Polish citation names the number by what it is", () => {
+  const input = {
+    caseNumber: "II CSK 1/20",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "POL",
+    court: "Sąd Najwyższy",
+    decisionDate: "2020-05-12",
+    decisionType: "wyrok",
+    ecli: null,
+    name: null,
+    paragraph: null,
+    pincite: null,
+  } satisfies CitationInput;
+
+  test("a docket is a file's signature", () => {
+    expect(formatDecisionCitation(input)).toEndWith(", sygn. akt II CSK 1/20");
+  });
+
+  test("an authority's decision number is its number", () => {
+    const cited = formatDecisionCitation({
+      ...input,
+      caseNumber: "QQK-1/2020",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      court: "Prezes Urzędu Ochrony Konkurencji i Konsumentów",
+      decisionType: "decyzja",
+    });
+    expect(cited).toEndWith(", nr QQK-1/2020");
+    expect(cited).not.toContain("sygn. akt");
+  });
+});
+
 describe("Hungarian citation typography", () => {
   const input = {
     caseNumber: "Pfv.21.123/2019/5.",

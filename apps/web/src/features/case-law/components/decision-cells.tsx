@@ -78,7 +78,7 @@ export type Decision = {
   textAvailability?: DecisionTextAvailability;
   id: string;
   caseNumber: string;
-  /** What `caseNumber` is: a docket, or a reporter or neutral citation. */
+  /** What `caseNumber` is: a docket, a reference number, or a citation. */
   caseNumberType: DecisionPrimaryReferenceType;
   slug: string | null;
   ecli: string | null;

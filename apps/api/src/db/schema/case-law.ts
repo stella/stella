@@ -1114,7 +1114,8 @@ export const caseLawDecisions = p.pgTable(
     /** The decision's primary citable reference; `caseNumberType` says what kind. */
     caseNumber: p.varchar("case_number", { length: 256 }).notNull(),
     /**
-     * Whether `caseNumber` is a docket or a reporter or neutral citation. The
+     * Whether `caseNumber` is a docket, an authority's reference number, or a
+     * reporter or neutral citation. The
      * identifier rows are an unordered set, so they cannot say which of them
      * is the primary; this column does.
      */
