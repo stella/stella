@@ -29,6 +29,7 @@ const fail = (message: string): never => {
 const run = (command: readonly string[], cwd = process.cwd()) => {
   const result = Bun.spawnSync([...command], {
     cwd,
+    env: { ...process.env, DEBIAN_FRONTEND: "noninteractive" },
     stdout: "pipe",
     stderr: "inherit",
   });
@@ -42,7 +43,11 @@ const hasGit = () =>
   Bun.spawnSync(["git", "--version"], { stdout: "ignore", stderr: "ignore" })
     .exitCode === 0;
 
-if (existsSync(CONTENT_DIR) && readdirSync(CONTENT_DIR).length > 0) {
+// A submodule's own .git file is not content.
+if (
+  existsSync(CONTENT_DIR) &&
+  readdirSync(CONTENT_DIR).some((entry) => entry !== ".git")
+) {
   process.exit(0);
 }
 

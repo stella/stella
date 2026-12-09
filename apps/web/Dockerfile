@@ -186,7 +186,7 @@ RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 \
 # The published client chunks, injected with the ids the error tracker matches
 # at capture time and stripped of their maps. Official builds pass them as a
 # build context; every other build overlays nothing.
-FROM scratch AS web-client-published
+FROM --platform=$TARGETPLATFORM scratch AS web-client-published
 
 FROM runtime-base AS runner
 ENV NODE_ENV=production

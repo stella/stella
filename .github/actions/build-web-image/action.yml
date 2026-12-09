@@ -248,9 +248,7 @@ runs:
           echo "::error::Published web client carries no injected chunk."
           exit 1
         fi
-        echo "contexts<<CI_IMAGE_CONTEXTS" >> "$GITHUB_OUTPUT"
-        echo "web-client-published=$PUBLISHED" >> "$GITHUB_OUTPUT"
-        echo "CI_IMAGE_CONTEXTS" >> "$GITHUB_OUTPUT"
+        printf 'contexts<<CI_IMAGE_CONTEXTS\nweb-client-published=%s\nCI_IMAGE_CONTEXTS\n' "$PUBLISHED" >> "$GITHUB_OUTPUT"
 
     - name: Build and push web image
       id: build

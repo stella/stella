@@ -27,7 +27,7 @@ describe("web container platform boundary", () => {
     const compilerStage = stages.find((stage) =>
       stage.body.includes("bun --filter @stll/web build"),
     );
-    expect(compilerStage?.name).toBe("builder");
+    expect(compilerStage?.name).toBe("web-build");
     expect(resolvePlatform(compilerStage?.name ?? "")).toBe("$BUILDPLATFORM");
   });
 
