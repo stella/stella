@@ -1,8 +1,10 @@
-// Runs after `vite build` inside the web image build. When the build opts
-// into publishing, the client chunks are injected with chunk ids and their
-// hidden source maps uploaded, so stack frames resolve to source in the
-// tracker while the served bundle stays minified. Whether or not it
-// publishes, no map file survives into the runtime image.
+// Runs after `vite build`. Inside the web image build it never publishes and
+// only drops the maps. Official builds (build-web-image) also run it in a
+// container of the web-build stage that holds the upload key: the client
+// chunks are injected with chunk ids and their hidden source maps uploaded, so
+// stack frames resolve to source in the tracker while the served bundle stays
+// minified, and the injected chunks go back into the image build. Either way
+// no map file survives into the runtime image.
 import { panic } from "better-result";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -56,10 +58,8 @@ const isHttpsUrl = (value: string): boolean => {
 };
 
 /**
- * Publishing is an explicit, non-secret opt-in (`POSTHOG_SOURCEMAP_PUBLISH`)
- * rather than "a key happens to be present": the build argument is part of
- * the image cache key, so a cached no-publish layer can never stand in for
- * a publishing build, and a build that opts in without its key or
+ * Publishing is an explicit opt-in (`POSTHOG_SOURCEMAP_PUBLISH`) rather than
+ * "a key happens to be present", so a run that opts in without its key or
  * destination fails here instead of shipping unresolvable frames.
  */
 export const planSourcemapPublish = (

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import {
   caseLawCitationArrivals,
@@ -19,6 +19,21 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { invalidateRemovedCitationAuthorityTx } from "@/api/lib/case-law/citation-authority";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
+import {
+  recordCitationReopenRun,
+  withdrawCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
+
+/**
+ * The removed decision's resolution write: its identifiers leave under it,
+ * which reopens what they made ambiguous or answered.
+ */
+export type CaseLawRemovalTransaction = DecisionResolutionWriteTransaction<
+  CitationGraphTransaction<Transaction>
+>;
 
 /** Retained records refer to the fenced identity; they cannot republish it. */
 
@@ -28,7 +43,10 @@ export const CASE_LAW_REMOVAL_STORES = {
   case_law_decisions: { type: "tombstone", owner: "erasure" },
   case_law_decision_identifiers: {
     type: "remove",
-    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+    erase: async (
+      tx: CaseLawRemovalTransaction,
+      id: SafeId<"caseLawDecision">,
+    ) =>
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawDecisionIdentifiers)
@@ -56,30 +74,40 @@ export const CASE_LAW_REMOVAL_STORES = {
     erase: invalidateRemovedCitationAuthorityTx,
   },
   // An erased decision's identifiers answer no citation, so the arrivals
-  // they queued are withdrawn with them rather than drained.
+  // queued under it are withdrawn with them rather than drained; the removal
+  // queues them again without a holder. One for a number it gave up earlier
+  // names no holder and stays for the drain.
   case_law_citation_arrivals: {
     type: "remove",
-    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+    erase: async (
+      tx: CitationGraphTransaction<Transaction>,
+      id: SafeId<"caseLawDecision">,
+    ) =>
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawCitationArrivals)
         .where(eq(caseLawCitationArrivals.decisionId, id)),
   },
+  // The erased decision's own citations go. The citations other decisions
+  // make to it are their references: they lose the link and are answered
+  // again among the decisions that remain, the first page in this write.
   case_law_citations: {
     type: "remove",
-    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+    erase: async (
+      tx: CaseLawRemovalTransaction,
+      id: SafeId<"caseLawDecision">,
+    ) => {
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawCitations)
-        .where(
-          or(
-            eq(caseLawCitations.citingDecisionId, id),
-            eq(caseLawCitations.citedDecisionId, id),
-          ),
-        ),
+        .where(eq(caseLawCitations.citingDecisionId, id));
+      await settleReopenedCitations(tx, [
+        await withdrawCitationsResolvedTo(tx, [id], recordCitationReopenRun),
+      ]);
+    },
   },
-  // The erased decision's citations go above, so nothing is left for the
-  // drain to decide again; its queue entry is withdrawn with them.
+  // No citation is resolved to the erased decision any more (above), so a
+  // queued page of them has nothing left to decide; its entry is withdrawn.
   case_law_citation_host_reopens: {
     type: "remove",
     erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
@@ -270,7 +298,7 @@ export const CASE_LAW_REMOVAL_STORES = {
 } as const;
 
 export const removeCaseLawDerivedRowsTx = async (
-  tx: Transaction,
+  tx: CaseLawRemovalTransaction,
   decisionId: SafeId<"caseLawDecision">,
 ) => {
   for (const store of Object.values(CASE_LAW_REMOVAL_STORES)) {

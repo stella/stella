@@ -152,6 +152,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // Per-jurisdiction serving pointers: request code resolves which generation
   // serves a jurisdiction; only the gated flip and promotion write them.
   "corpus_index_jurisdiction_serving",
+  // Route modes: request code may read what a generation is told; only the
+  // operator command sets a mode.
+  "corpus_index_generation_route_modes",
   // Withdrawal history is read by requests and appended only by ingestion.
   "corpus_index_group_withdrawals",
   // Seeding facts: request code may read whether a route is seeded; only the
@@ -324,6 +327,11 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // ingestion role's settlement leases and drops them; request code never
   // reads them.
   "corpus_index_projection_delete_tasks",
+  // The change log: an owner-run trigger appends, the ingestion role's
+  // routes read and prune it; request code never reads the log or the
+  // routes' proved positions.
+  "corpus_change_log",
+  "corpus_generation_routes",
   "case_law_sitemap_refresh_cursor",
   "case_law_sitemap_shard_counts",
   "case_law_sitemap_touches",

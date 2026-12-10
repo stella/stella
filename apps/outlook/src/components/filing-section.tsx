@@ -30,11 +30,37 @@ import {
   pendingFinalizeWorkspace,
 } from "@/hooks/use-file-email";
 import { buildSavedEmailUrl } from "@/lib/saved-email-url";
-import type { WorkspaceSummary } from "@/types";
+import type { MessageFileSupport, WorkspaceSummary } from "@/types";
 
 const MAX_VISIBLE_MATTERS = 12;
 
+/**
+ * Why this email cannot be filed from this Outlook, or null when it can.
+ * An older Outlook (before Mailbox 1.8) cannot hand over attachments; the
+ * add-in refuses rather than file the email without them.
+ */
+const fileUnavailableMessage = (
+  fileSupport: MessageFileSupport,
+  t: Translate,
+): string | null => {
+  if (fileSupport.status === "available") {
+    return null;
+  }
+  switch (fileSupport.reason) {
+    case "requirement-unsupported":
+      return t("fileNeedsNewerOutlook");
+    case "api-unavailable":
+    case "read-failed":
+      return t("fileAttachmentsUnreadable");
+    default:
+      fileSupport.reason satisfies never;
+      return panic("Unknown filing support reason");
+  }
+};
+
 type FilingSectionProps = {
+  /** Whether this Outlook can hand over the whole email for filing. */
+  fileSupport: MessageFileSupport;
   matches: WorkspaceSummary[];
   onChoose: (workspaceId: string) => void;
   onFile: (workspace: WorkspaceSummary) => void;
@@ -124,6 +150,7 @@ const fileButtonLabel = (state: OpenFilingState, t: Translate): string => {
 };
 
 const FilingPanel = ({
+  fileSupport,
   matches,
   onChoose,
   onFile,
@@ -142,6 +169,9 @@ const FilingPanel = ({
   const pending = pendingFinalizeWorkspace(saveState);
   const shown = pending ?? target;
   const showPicker = shown === null || (picking && pending === null);
+  // A stored upload only needs its finalize, which reads nothing from Outlook.
+  const unavailable =
+    pending === null ? fileUnavailableMessage(fileSupport, t) : null;
 
   return (
     <Panel
@@ -212,14 +242,19 @@ const FilingPanel = ({
       {showPicker ? null : (
         <Button
           className="w-full"
-          disabled={active}
-          disabledReason={t("savingEmail")}
+          disabled={active || unavailable !== null}
+          disabledReason={unavailable ?? t("savingEmail")}
           loading={active}
           onClick={() => onFile(shown)}
           size="lg"
         >
           {fileButtonLabel(saveState, t)}
         </Button>
+      )}
+      {unavailable === null ? null : (
+        <Notice role="status" title={t("fileUnavailable")} tone="warning">
+          {unavailable}
+        </Notice>
       )}
       {saveState.type === "error" ? (
         <Notice role="alert" title={t("saveFailed")} tone="risk">

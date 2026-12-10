@@ -16,6 +16,7 @@ import { Result } from "better-result";
  */
 import * as v from "valibot";
 
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 import { classifyFailure } from "@stll/errors";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -140,6 +141,42 @@ const graphTokenResponseSchema = v.looseObject({
 
 export type GraphTokenResponse = v.InferOutput<typeof graphTokenResponseSchema>;
 
+/**
+ * The OAuth errors with which the token endpoint refuses the grant itself:
+ * revoked, expired, or waiting on the member to sign in or consent again.
+ * Only these need the member to reconnect; an outage, throttling or an
+ * unreadable answer leaves the grant usable on a later try.
+ */
+const REFUSED_GRANT_ERRORS: ReadonlySet<string> = new Set([
+  "invalid_grant",
+  "interaction_required",
+  "consent_required",
+  "login_required",
+]);
+
+const oauthErrorResponseSchema = v.looseObject({ error: v.string() });
+
+/** Whether the token endpoint answered that the grant itself is refused. */
+const refusesGrant = ({
+  status,
+  body,
+}: {
+  status: number;
+  body: ArrayBuffer;
+}): boolean => {
+  const answer = v.safeParse(
+    oauthErrorResponseSchema,
+    Result.try((): unknown =>
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)),
+    ).unwrapOr(null),
+  );
+  return (
+    (status === 400 || status === 401) &&
+    answer.success &&
+    REFUSED_GRANT_ERRORS.has(answer.output.error)
+  );
+};
+
 const requestToken = async ({
   body,
   fetchBytes = safeOutboundFetchBytes,
@@ -152,7 +189,7 @@ const requestToken = async ({
   permit: ThirdPartyOutboundPermit;
   signal?: AbortSignal | undefined;
   tenantId: string;
-}): Promise<Result<GraphTokenResponse, HandlerError<502>>> => {
+}): Promise<Result<GraphTokenResponse, HandlerError<409 | 502>>> => {
   const mapError = (cause: unknown): HandlerError<502> =>
     classifyFailure(
       new HandlerError({
@@ -184,39 +221,52 @@ const requestToken = async ({
     })
   )
     .andThen((response) => response.mapError(mapError))
-    .andThen((response) => {
-      if (!response.ok) {
-        return Result.err(
-          classifyFailure(
+    .andThen(
+      (response): Result<GraphTokenResponse, HandlerError<409 | 502>> => {
+        if (!response.ok && refusesGrant(response)) {
+          return Result.err(
             new HandlerError({
-              status: 502,
-              code: "internal_error",
-              message: `Microsoft token endpoint returned HTTP ${response.status}`,
+              status: 409,
+              code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+              message: "Microsoft refused the stored grant",
             }),
-            graphResponseFailureReason(response.status),
+          );
+        }
+        if (!response.ok) {
+          return Result.err(
+            classifyFailure(
+              new HandlerError({
+                status: 502,
+                code: "internal_error",
+                message: `Microsoft token endpoint returned HTTP ${response.status}`,
+              }),
+              graphResponseFailureReason(response.status),
+            ),
+          );
+        }
+        const json = Result.try((): unknown =>
+          JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(response.body),
           ),
         );
-      }
-      const json = Result.try((): unknown =>
-        JSON.parse(new TextDecoder().decode(response.body)),
-      );
-      const parsed = Result.isError(json)
-        ? null
-        : v.safeParse(graphTokenResponseSchema, json.value);
-      if (!parsed?.success) {
-        return Result.err(
-          classifyFailure(
-            new HandlerError({
-              status: 502,
-              code: "internal_error",
-              message: "Invalid Microsoft token response",
-            }),
-            "response_invalid",
-          ),
-        );
-      }
-      return Result.ok(parsed.output);
-    });
+        const parsed = Result.isError(json)
+          ? null
+          : v.safeParse(graphTokenResponseSchema, json.value);
+        if (!parsed?.success) {
+          return Result.err(
+            classifyFailure(
+              new HandlerError({
+                status: 502,
+                code: "internal_error",
+                message: "Invalid Microsoft token response",
+              }),
+              "response_invalid",
+            ),
+          );
+        }
+        return Result.ok(parsed.output);
+      },
+    );
 };
 
 export const exchangeSharepointAuthorizationCode = async ({
@@ -241,7 +291,7 @@ export const exchangeSharepointAuthorizationCode = async ({
   scope?: string;
   signal?: AbortSignal | undefined;
   tenantId: string;
-}): Promise<Result<GraphTokenResponse, HandlerError<502>>> =>
+}): Promise<Result<GraphTokenResponse, HandlerError<409 | 502>>> =>
   await requestToken({
     tenantId,
     permit,
@@ -276,7 +326,7 @@ export const refreshSharepointAccessToken = async ({
   scope: string;
   signal?: AbortSignal | undefined;
   tenantId: string;
-}): Promise<Result<GraphTokenResponse, HandlerError<502>>> =>
+}): Promise<Result<GraphTokenResponse, HandlerError<409 | 502>>> =>
   await requestToken({
     tenantId,
     permit,

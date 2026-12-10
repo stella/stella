@@ -1,5 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 
+import { envWebClientSchema } from "../apps/web/src/env-schema";
+import {
+  checkoutTemplatePacksPinViolations,
+  railwayDockerfileMountViolations,
+  railwayWebBuildVariableViolations,
+} from "./railway-dockerfile-builds";
+
 const API_CONFIG_PATH = "railway/api.railway.json";
 const ROOT_RAILWAY_CONFIG_PATHS = ["railway.json", "railway.toml"];
 const WEB_CONFIG_PATH = "railway/web.railway.json";
@@ -19,6 +26,7 @@ const API_VERSION_MODULE_PATH = "apps/api/src/lib/version.ts";
 const WEB_VITE_CONFIG_PATH = "apps/web/vite.config.ts";
 const API_DOCKERFILE_PATH = "apps/api/Dockerfile";
 const WEB_DOCKERFILE_PATH = "apps/web/Dockerfile";
+const WEB_BUILD_ENV_CONTRACT_PATH = "apps/web/build-env-contract.json";
 const railwayTemplateReference = (value: string) => `\${{${value}}}`;
 const railwaySecretReference = (length: number, alphabet: string) =>
   railwayTemplateReference(`secret(${String(length)}, "${alphabet}")`);
@@ -36,6 +44,19 @@ const expect = (condition: boolean, message: string) => {
     failures.push(message);
   }
 };
+
+/** The keys only one of the records names, each marked extra or missing. */
+const keyDifference = (
+  actual: Record<string, string>,
+  expected: Record<string, string>,
+) => [
+  ...Object.keys(actual)
+    .filter((key) => !Object.hasOwn(expected, key))
+    .map((key) => `extra ${key}`),
+  ...Object.keys(expected)
+    .filter((key) => !Object.hasOwn(actual, key))
+    .map((key) => `missing ${key}`),
+];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -364,6 +385,7 @@ for (const requiredText of [
   "RAILWAY_TEMPLATE_PROJECT_ID",
   "RAILWAY_TEMPLATE_ENVIRONMENT",
   "check:railway-template-source-runtime",
+  "check:railway-template-draft -- --code stella",
 ]) {
   expect(
     railwayTemplateSourceWorkflow.includes(requiredText),
@@ -482,6 +504,16 @@ expect(
   getBoolean(gotenbergTemplate, "publicNetworking") === false,
   "Gotenberg must stay private in the template",
 );
+// The app reaches its database and queue over Railway's private network
+// only; neither gets a public endpoint.
+expect(
+  getBoolean(postgresTemplate, "publicNetworking") === false,
+  "Postgres must stay private in the template",
+);
+expect(
+  getBoolean(redisTemplate, "publicNetworking") === false,
+  "Redis must stay private in the template",
+);
 
 expect(
   Object.keys(apiRequiredUserInputs).length === 0,
@@ -506,9 +538,13 @@ for (const [key, value] of Object.entries(expectedApiReferenceVariables)) {
   );
 }
 // The worker reads the same database, queue, bucket and converter as the API,
-// and nothing else: no auth, encryption or bootstrap secrets.
+// and decrypts stored content with the API's key; no auth or bootstrap
+// secrets.
 const expectedFileDerivativeWorkerVariables: Record<string, string> = {
   ...expectedApiReferenceVariables,
+  CONTENT_ENCRYPTION_KEY: railwayTemplateReference(
+    "api.CONTENT_ENCRYPTION_KEY",
+  ),
   DB_LOAD_GATE_EBS_SIGNAL: "disabled",
   GOTENBERG_PASSWORD: railwayTemplateReference(
     "gotenberg.GOTENBERG_API_BASIC_AUTH_PASSWORD",
@@ -553,7 +589,6 @@ expect(
 );
 
 const expectedPostgresVariables: Record<string, string> = {
-  DATABASE_PUBLIC_URL: `postgresql://${railwayTemplateReference("PGUSER")}:${railwayTemplateReference("POSTGRES_PASSWORD")}@${railwayTemplateReference("RAILWAY_TCP_PROXY_DOMAIN")}:${railwayTemplateReference("RAILWAY_TCP_PROXY_PORT")}/${railwayTemplateReference("PGDATABASE")}`,
   DATABASE_URL: `postgresql://${railwayTemplateReference("PGUSER")}:${railwayTemplateReference("POSTGRES_PASSWORD")}@${railwayTemplateReference("RAILWAY_PRIVATE_DOMAIN")}:5432/${railwayTemplateReference("PGDATABASE")}`,
   PGDATA: "/var/lib/postgresql/18/docker",
   PGDATABASE: railwayTemplateReference("POSTGRES_DB"),
@@ -569,6 +604,14 @@ const expectedPostgresVariables: Record<string, string> = {
   POSTGRES_USER: "postgres",
   RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "60",
 };
+const postgresKeyDifference = keyDifference(
+  postgresTemplateVariables,
+  expectedPostgresVariables,
+);
+expect(
+  postgresKeyDifference.length === 0,
+  `Postgres template variables must be exactly the private-network set: ${postgresKeyDifference.join(", ")}`,
+);
 for (const [key, value] of Object.entries(expectedPostgresVariables)) {
   expect(
     postgresTemplateVariables[key] === value,
@@ -585,9 +628,16 @@ const expectedRedisVariables: Record<string, string> = {
     32,
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
   ),
-  REDIS_PUBLIC_URL: `redis://default:${railwayTemplateReference("REDIS_PASSWORD")}@${railwayTemplateReference("RAILWAY_TCP_PROXY_DOMAIN")}:${railwayTemplateReference("RAILWAY_TCP_PROXY_PORT")}`,
   REDIS_URL: `redis://${railwayTemplateReference("REDISUSER")}:${railwayTemplateReference("REDIS_PASSWORD")}@${railwayTemplateReference("REDISHOST")}:${railwayTemplateReference("REDISPORT")}`,
 };
+const redisKeyDifference = keyDifference(
+  redisTemplateVariables,
+  expectedRedisVariables,
+);
+expect(
+  redisKeyDifference.length === 0,
+  `Redis template variables must be exactly the private-network set: ${redisKeyDifference.join(", ")}`,
+);
 for (const [key, value] of Object.entries(expectedRedisVariables)) {
   expect(
     redisTemplateVariables[key] === value,
@@ -679,6 +729,30 @@ for (const [serviceName, variables] of templateVariableSets) {
     );
   }
 }
+
+const webBuildEnvContract = readJson(WEB_BUILD_ENV_CONTRACT_PATH);
+failures.push(
+  ...railwayDockerfileMountViolations(".", readJson(TEMPLATE_MANIFEST_PATH)),
+  ...checkoutTemplatePacksPinViolations("."),
+  ...railwayWebBuildVariableViolations({
+    // A variable whose schema rejects an absent value has no default.
+    requiredClientVariables: Object.entries(envWebClientSchema).flatMap(
+      ([variable, schema]) => {
+        const result = schema["~standard"].validate(undefined);
+        // An asynchronous schema cannot be judged here, so it counts as required.
+        return result instanceof Promise || result.issues !== undefined
+          ? [variable]
+          : [];
+      },
+    ),
+    contract: getStringRecord(
+      isRecord(webBuildEnvContract) ? webBuildEnvContract : {},
+      "variables",
+    ),
+    templateVariables: webTemplateVariables,
+    dockerfile: readText(WEB_DOCKERFILE_PATH),
+  }),
+);
 
 const apiDockerfile = readText(API_DOCKERFILE_PATH);
 for (const requiredText of [

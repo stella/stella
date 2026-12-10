@@ -20,6 +20,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { selfServePrerequisites } from "@/api/lib/feature-access/self-serve";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
 const config = {
@@ -117,11 +118,13 @@ export const enrolFeatureHandler = async function* ({
       outcome satisfies never;
       return panic("Unknown feature enrolment outcome");
   }
-  detached(
-    async () =>
-      await publishMcpToolProjectionChange({ organizationId, userId }),
-    "mcp.feature-enrolment-tool-projection",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        await publishMcpToolProjectionChange({ organizationId, userId }),
+      "mcp.feature-enrolment-tool-projection",
+    );
+  });
   return Result.ok({ featureId, enrolled: true });
 };
 

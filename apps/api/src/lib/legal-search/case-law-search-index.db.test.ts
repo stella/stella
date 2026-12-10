@@ -18,7 +18,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
-import type { Transaction } from "@/api/db/root";
 import {
   CASE_LAW_SEARCH_BACKFILL_FAILURE_STATUS,
   caseLawDecisionIdentifiers,
@@ -39,7 +38,11 @@ import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observat
 import { logger } from "@/api/lib/observability/logger";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 /** Same budget as the schema push in `beforeAll`: an embedded Postgres is slow. */
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -55,10 +58,7 @@ const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
 });
 
 const scopedDb: Parameters<typeof indexDecision>[1] = async (callback) =>
-  // SAFETY: pglite stands in for the transaction used by this projection;
-  // the test exercises only the statements issued by the callback.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction shim
-  await callback(db as unknown as Transaction);
+  await transactionScopedDb(db)(callback);
 
 const withTestProjectionDb: NonNullable<
   Parameters<typeof backfillSearchIndex>[3]
@@ -535,6 +535,7 @@ test(
       throw new Error("temporary fts failure");
     };
     try {
+      const failedAfter = Date.now();
       const failed = await backfillSearchIndex(
         scopedDb,
         2,
@@ -549,7 +550,7 @@ test(
           .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId))
       ).at(0);
       expect(failure?.attemptCount).toBe(1);
-      expect(failure?.nextEligibleAt?.getTime()).toBeGreaterThan(Date.now());
+      expect(failure?.nextEligibleAt?.getTime()).toBeGreaterThan(failedAfter);
 
       await backfillSearchIndex(
         scopedDb,
@@ -916,15 +917,8 @@ test("removal clears markers and unpublished decisions do not inflate parked cou
 
 test("the ingestion role can record retry state while stella cannot read it", async () => {
   const decisionId = await seedRetryDecision("cs");
-  const ingestionDb: Parameters<typeof backfillSearchIndex>[0] = async (
-    callback,
-  ) =>
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      // SAFETY: this test transaction exposes the ingestion query surface.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- role transaction stands in for production
-      return await callback(tx as unknown as Transaction);
-    });
+  const ingestionDb: Parameters<typeof backfillSearchIndex>[0] =
+    createIngestionRoleScopedDb(db);
   const fail: NonNullable<
     Parameters<typeof backfillSearchIndex>[3]
   > = async () => {

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import * as v from "valibot";
 
 import { LIST_ITEM_TYPE, TASK_STATUS } from "@stll/api-contract/entity-options";
@@ -133,7 +133,8 @@ await runScriptWithErrorOutput(async () => {
         .where(
           and(
             eq(workspaces.id, workspaceId),
-            eq(workspaces.name, `route-smoke-${workspaceId.slice(0, 8)}`),
+            // Only a disposable route-smoke matter is seeded.
+            like(workspaces.name, "route-smoke-%"),
             eq(workspaces.organizationId, organizationId),
             eq(workspaces.status, WORKSPACE_STATUS.active),
             eq(member.userId, userId),

@@ -1039,17 +1039,13 @@ const listedDecisionTypeDateIndex = (
  *
  * Every comparison of a key reads its match key (`case-number-match-key.ts`),
  * so a citation printed with a four-digit year finds the holder stored with
- * two, and the reverse; the match-key pair serves those reads. It does not
- * carry the raw key, so a raw-key read is never answered from it. The
- * raw-key pair stays until no running release reads it.
+ * two, and the reverse. No read compares the raw key. The raw-key published
+ * index stays until a release stops requiring it, since the release before
+ * that one refuses to start without it; the next release then retires it.
  */
 const citationCandidateIndexes = (
   t: PublishedCourtDateColumns & { citationKey: PgColumn },
 ) => [
-  p
-    .index("case_law_decisions_citation_candidate_idx")
-    .on(t.citationKey, t.country, t.decisionDate, t.id)
-    .where(isNotNull(t.citationKey)),
   p
     .index("case_law_decisions_citation_candidate_published_idx")
     .on(t.citationKey, t.country, t.decisionDate, t.id)
@@ -1118,7 +1114,8 @@ export const caseLawDecisions = p.pgTable(
     /** The decision's primary citable reference; `caseNumberType` says what kind. */
     caseNumber: p.varchar("case_number", { length: 256 }).notNull(),
     /**
-     * Whether `caseNumber` is a docket or a reporter or neutral citation. The
+     * Whether `caseNumber` is a docket, an authority's reference number, or a
+     * reporter or neutral citation. The
      * identifier rows are an unordered set, so they cannot say which of them
      * is the primary; this column does.
      */
@@ -1299,6 +1296,15 @@ export const caseLawDecisions = p.pgTable(
     parsedInputState: p.text("parsed_input_state", {
       enum: PARSED_INPUT_STATES,
     }),
+    /**
+     * Whether the decision is a listing-only observation: derived from the
+     * metadata marker (`case_law_listing_only()`) by the trigger
+     * `case_law_decisions_zz_listing_only` on every insert and every write
+     * that names metadata or this column; a value a writer sets is replaced.
+     * NULL only for rows written before it existed and not yet derived by
+     * the backfill. Unindexed, so deriving it keeps an update HOT.
+     */
+    listingOnly: p.boolean("listing_only"),
     sourceObservedAt: timestamptz("source_observed_at"),
     sourceObservationOrder: p.bigint("source_observation_order", {
       mode: "bigint",
@@ -1315,6 +1321,22 @@ export const caseLawDecisions = p.pgTable(
      * `lib/case-law/decision-text-availability.ts`, never this column.
      */
     textWithdrawnAt: timestamptz("text_withdrawn_at"),
+    /**
+     * When the decision was retired into a canonical copy. Only the decision
+     * alias triggers write it: an alias naming the decision sets it, removing
+     * the alias clears it, and a guard refuses any other change. A retired
+     * decision is erased from every search generation.
+     */
+    retiredAt: timestamptz("retired_at"),
+    /**
+     * Whether the decision is public: not redacted, not listing-only and not
+     * retired (`case_law_published()`). The trigger
+     * `case_law_decisions_zz_listing_only_published` derives it on every
+     * insert and every
+     * write that names one of those columns, metadata or this one; a value a
+     * writer sets is replaced. NULL while `listing_only` is not derived.
+     */
+    published: p.boolean("published"),
     /**
      * The decision's source's redistribution policy, mirrored so a public
      * walk's index can leave a withheld source's rows out. A migration-owned
@@ -1628,13 +1650,6 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_citation_authority_idx")
       .on(t.citationAuthority),
     provisionSearchIndex(t),
-    // The previous authority sweep's order, kept for the length of one
-    // rollout: a task still on the previous revision sorts by it. Removal
-    // condition: that release fully rolled out; drop this declaration and the
-    // index together in a follow-up migration.
-    p
-      .index("case_law_decisions_authority_due_idx")
-      .on(t.citationAuthorityComputedAt.asc().nullsFirst(), t.id),
     ...citationCandidateIndexes(t),
     // The search's candidate read, answered entirely from the index. A page of
     // ten is blended from a few hundred candidates the engine proposed, and
@@ -1731,6 +1746,14 @@ const {
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
   citationExtractionVersion: _citationExtractionVersion,
+  // Not read through the views until every row is derived; the views then
+  // move their predicate onto it in the same migration that recreates them.
+  listingOnly: _listingOnly,
+  // Publication reads move to a typed published flag that includes it.
+  retiredAt: _retiredAt,
+  // That flag: the views select only published rows, so it is not a read
+  // column; their predicate moves onto it once every row is derived.
+  published: _published,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 
@@ -3593,10 +3616,6 @@ export const caseLawCitations = p.pgTable(
       .on(t.citationKey)
       .where(citationReopenableByKeySql(t.resolutionStatus)),
     p
-      .index("case_law_citations_reopenable_identifier_idx")
-      .on(t.identifierType, t.normalizedIdentifierValue)
-      .where(citationReopenableByKeySql(t.resolutionStatus)),
-    p
       .index("case_law_citations_identifier_backfill_identity_idx")
       .on(
         effectiveCitationIdentifierTypeSql(t.identifierType),
@@ -3748,9 +3767,14 @@ export const caseLawCitationArrivals = p.pgTable(
   "case_law_citation_arrivals",
   {
     id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    decisionId: safeUuid<"caseLawDecision">("decision_id")
-      .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+    /**
+     * The decision that holds the identifier now; NULL for an identifier its
+     * decision gave up or took with it, which nothing holds any more.
+     */
+    decisionId: safeUuid<"caseLawDecision">("decision_id").references(
+      () => caseLawDecisions.id,
+      { onDelete: "cascade" },
+    ),
     identifierType: p
       .varchar("identifier_type", { length: 32 })
       .$type<DecisionIdentifierType>()
@@ -4132,10 +4156,6 @@ export const caseLawStatuteCitationMemberships = p.pgTable(
         t.anchor,
       ],
     }),
-    p
-      .index("case_law_statute_citation_memberships_target_idx")
-      .on(t.jurisdiction, t.workEli, t.targetType, t.anchor),
-    p.index("case_law_statute_citation_memberships_source_idx").on(t.sourceId),
     p.check(
       "case_law_statute_citation_memberships_target_type_values",
       sql`${t.targetType} IN (${sql.join(STATUTE_CITATION_TARGET_TYPE_SQL_VALUES, sql.raw(","))})`,

@@ -264,6 +264,24 @@ const FIXTURES: readonly Fixture[] = [
     },
   }),
   resolveFixture(
+    "a number held only as another kind",
+    "resolve_case_law_decision",
+    {
+      status: "not_found",
+      reason: "other_kind_held",
+      heldDecisions: [
+        {
+          decisionId,
+          identifier: "C-131/12",
+          label: "Soudní dvůr, stanovisko generálního advokáta, 2013-06-25",
+          readerUrl: decisionReaderUrl,
+          kind: "opinion",
+          decisionDate: "2013-06-25",
+        },
+      ],
+    },
+  ),
+  resolveFixture(
     "a statute citation",
     "resolve_law_citation",
     RESOLVED_PROVISION,

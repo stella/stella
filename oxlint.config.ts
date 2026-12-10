@@ -11,6 +11,10 @@ import {
 } from "./.oxlint-plugins/no-native-ui-registry.ts";
 import { GLOBALLY_MOUNTED_UI } from "./.oxlint-plugins/no-route-context-in-panel-tabs.ts";
 import { PUBLIC_LAW_MIXED_MODULES } from "./.oxlint-plugins/public-law-decision-surface-modules.ts";
+import {
+  RAW_HASH_ADAPTER_EXCLUDES,
+  RAW_HASH_ADAPTER_FILES,
+} from "./.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
 import auditMutationLedger from "./.oxlint-plugins/require-audit-on-mutation-ledger.json" with { type: "json" };
 import { factoriesWhere } from "./apps/api/src/lib/safe-handler-factories.ts";
 import { SYSTEM_AUDIT_MODULES } from "./apps/api/src/lib/system-audit/modules.ts";
@@ -1957,6 +1961,7 @@ const config = defineConfig({
       "error",
     "no-direct-decision-identifier-column-write/no-direct-decision-identifier-column-write":
       "error",
+    "case-law-graph-write-owner/case-law-graph-write-owner": "error",
     "no-unvalidated-clause-write/no-unvalidated-clause-write": "error",
     "no-direct-template-version-write/no-direct-template-version-write":
       "error",
@@ -2376,6 +2381,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
+    "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
     "./.oxlint-plugins/no-unguarded-case-law-replay-write.ts",
     "./.oxlint-plugins/no-api-env-in-public-reader.ts",
@@ -2445,6 +2451,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-folio-snapshot-retirement.ts",
     "./.oxlint-plugins/no-direct-legislation-revision-write.ts",
     "./.oxlint-plugins/no-direct-decision-identifier-column-write.ts",
+    "./.oxlint-plugins/case-law-graph-write-owner.ts",
     "./.oxlint-plugins/no-unvalidated-clause-write.ts",
     "./.oxlint-plugins/no-direct-template-version-write.ts",
     "./.oxlint-plugins/no-direct-entity-insert.ts",
@@ -2491,12 +2498,14 @@ const config = defineConfig({
     "./.oxlint-plugins/require-query-options-key.ts",
     "./.oxlint-plugins/no-unsafe-inner-html.ts",
     "./.oxlint-plugins/no-vacuous-throw-assertion.ts",
+    "./.oxlint-plugins/no-asserted-transaction.ts",
     "./.oxlint-plugins/parser-fixture-reader-guard.ts",
     "./.oxlint-plugins/no-serial-lint-case.ts",
     "./.oxlint-plugins/no-direct-dom-unregister.ts",
     "./.oxlint-plugins/no-dropped-fake-timers.ts",
     "./.oxlint-plugins/no-internal-module-mock.ts",
     "./.oxlint-plugins/no-direct-test-state.ts",
+    "./.oxlint-plugins/no-unmigrated-test-grant.ts",
     "./.oxlint-plugins/no-ambient-time-in-tests.ts",
     "./.oxlint-plugins/no-real-timers-in-tests.ts",
     "./.oxlint-plugins/no-wallclock-assertions-in-tests.ts",
@@ -2719,6 +2728,20 @@ const config = defineConfig({
       ],
       rules: {
         "citation-evidence-text-fence/citation-evidence-text-fence": "error",
+      },
+    },
+    {
+      // The citation library modules, where a decision is read as a
+      // candidate holder; tests are skipped inside the rule. The authority
+      // ranking reads every decision to rank its incoming edges and picks no
+      // holder.
+      files: [
+        "apps/api/src/lib/case-law/citation-*.ts",
+        ".oxlint-plugins/__fixtures__/citation-holder-read-owner.fixture.ts",
+      ],
+      excludeFiles: ["apps/api/src/lib/case-law/citation-authority.ts"],
+      rules: {
+        "citation-holder-read-owner/citation-holder-read-owner": "error",
       },
     },
     {
@@ -7823,15 +7846,10 @@ const config = defineConfig({
       // Files that predate the owner are listed, shrink-only, in
       // scripts/source-fingerprint-baseline.json.
       files: [
-        "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
-        "packages/case-law-adapters/src/**/*.ts",
+        ...RAW_HASH_ADAPTER_FILES,
         ".oxlint-plugins/__fixtures__/raw-hash-from-source-fingerprint.fixture.ts",
       ],
-      excludeFiles: [
-        "apps/api/src/**/*.test.ts",
-        "packages/case-law-adapters/src/**/*.test.ts",
-        "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
-      ],
+      excludeFiles: RAW_HASH_ADAPTER_EXCLUDES,
       rules: {
         "raw-hash-from-source-fingerprint/raw-hash-from-source-fingerprint": [
           "error",
@@ -8038,6 +8056,21 @@ const config = defineConfig({
       },
     },
     {
+      // A test reaches a transaction through the shared helpers, never by
+      // asserting a database or a double into a transaction type.
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.property.test.{ts,tsx}",
+        "**/*.spec.{ts,tsx}",
+        "**/__tests__/**/*.{ts,tsx}",
+        "apps/api/src/tests/**/*.ts",
+        ".oxlint-plugins/__fixtures__/no-asserted-transaction.fixture.ts",
+      ],
+      rules: {
+        "no-asserted-transaction/no-asserted-transaction": "error",
+      },
+    },
+    {
       files: [
         "**/*.test.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
         "**/*.spec.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
@@ -8050,6 +8083,7 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {
@@ -8058,6 +8092,7 @@ const config = defineConfig({
       files: ["apps/api/src/tests/**/*.{ts,tsx}"],
       rules: {
         "no-direct-test-state/no-direct-test-state": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {

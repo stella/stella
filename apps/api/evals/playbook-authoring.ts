@@ -18,7 +18,7 @@
  * (`lib/playbook-authoring-score.ts`). How a model builds a playbook with the
  * shipped skill active is the `playbook-builder.ts` eval.
  *
- *   bun run eval:playbook-authoring -- --models gpt-5.4-nano,gpt-5.6-luna --runs 3
+ *   bun run eval:playbook-authoring -- --models gpt-5.4-mini,gpt-5.6-luna --runs 3
  *   bun run eval:playbook-authoring -- --scenario change-one --json out.json
  */
 

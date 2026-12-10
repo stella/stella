@@ -1,0 +1,18 @@
+{
+  "id": "case-law-graph-write-owner",
+  "rules": ["case-law-graph-write-owner/case-law-graph-write-owner"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-16T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "case-law-graph-write-owner/case-law-graph-write-owner",
+    "."
+  ]
+}

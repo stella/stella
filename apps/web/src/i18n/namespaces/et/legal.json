@@ -880,7 +880,10 @@
       "newLabel": "Uus üksus",
       "searchPlaceholder": "Otsi teegist",
       "usage": "Viimase 90 päeva jooksul {uses, plural, one {# kasutus} other {# kasutust}}, {people, plural, one {# kasutaja} other {# kasutajat}}",
+      "usageAllTime": "kokku {uses, plural, one {# kasutus} other {# kasutust}}",
+      "usageAllTimeLast": "kokku {uses, plural, one {# kasutus} other {# kasutust}}, viimati {date}",
       "usageNone": "Viimase 90 päeva jooksul kasutamata",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Kuva kõik ({count})"
     },
     "mcp": {

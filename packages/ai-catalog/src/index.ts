@@ -421,14 +421,10 @@ export const BYOK_MODEL_OPTIONS = {
     "gemini-4-neon",
     "gemini-4-hydrogen",
     "gemini-4-carbon",
-    "gemini-4-argon",
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-pro-preview",
-    "gemini-3.5-flash",
-    "gemini-3.1-flash-lite",
   ],
   anthropic: [
     "claude-sonnet-5-5",
@@ -453,7 +449,6 @@ export const BYOK_MODEL_OPTIONS = {
     "gpt-5.5",
     "gpt-5.4",
     "gpt-5.4-mini",
-    "gpt-5.4-nano",
     "gpt-5.2",
   ],
   openrouter: [
@@ -464,14 +459,10 @@ export const BYOK_MODEL_OPTIONS = {
     "google/gemini-4-neon",
     "google/gemini-4-hydrogen",
     "google/gemini-4-carbon",
-    "google/gemini-4-argon",
     "google/gemini-3.8-flash",
-    "google/gemini-3.7-flash",
     "google/gemini-3.6-flash",
     "google/gemini-3.5-flash-lite",
     "google/gemini-3.1-pro-preview",
-    "google/gemini-3.5-flash",
-    "google/gemini-3.1-flash-lite",
     "anthropic/claude-haiku-5.5",
     "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-5",
@@ -491,12 +482,7 @@ export const BYOK_MODEL_OPTIONS = {
     "openai.gpt-oss-120b-1:0",
     "openai.gpt-oss-20b-1:0",
   ],
-  mistral: [
-    "mistral-large-4",
-    "mistral-large-latest",
-    "mistral-medium-latest",
-    "mistral-small-latest",
-  ],
+  mistral: ["mistral-large-4", "mistral-large-latest", "mistral-small-latest"],
 } as const satisfies Record<TanStackAIProvider, readonly string[]>;
 
 export type BYOKProvider = keyof typeof BYOK_MODEL_OPTIONS;
@@ -518,6 +504,78 @@ export type BYOKModelIdByProvider = {
 };
 
 export type OfferedBYOKModelId = BYOKModelIdByProvider[BYOKProvider];
+
+type RetiredBYOKModelSuccessors = {
+  readonly [TProvider in BYOKProvider]: Readonly<
+    Record<string, BYOKModelIdByProvider[TProvider]>
+  >;
+};
+
+/**
+ * Models the catalog no longer offers, each mapped to the offered model of
+ * the same provider that replaces it. A stored choice (an organization's role
+ * override, a thread's model pick, a deployment's model setting) that names a
+ * retired model reads as its successor, so it never resolves to a dead ID or
+ * silently falls back to no choice. A successor must be offered (typed), and
+ * a retired ID must not be (checked below), so retiring a successor later
+ * fails typecheck until its own entry here points onward.
+ */
+export const RETIRED_BYOK_MODEL_SUCCESSORS = {
+  google: {
+    "gemini-4-argon": "gemini-4-hydrogen",
+    "gemini-3.7-flash": "gemini-3.8-flash",
+    "gemini-3.5-flash": "gemini-3.8-flash",
+    "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
+  },
+  openrouter: {
+    "google/gemini-4-argon": "google/gemini-4-hydrogen",
+    "google/gemini-3.7-flash": "google/gemini-3.8-flash",
+    "google/gemini-3.5-flash": "google/gemini-3.8-flash",
+    "google/gemini-3.1-flash-lite": "google/gemini-3.5-flash-lite",
+  },
+  openai: {
+    "gpt-5.4-nano": "gpt-5.4-mini",
+  },
+  anthropic: {},
+  bedrock: {},
+  mistral: {
+    "mistral-medium-latest": "mistral-large-4",
+  },
+} as const satisfies RetiredBYOKModelSuccessors;
+
+type OfferedRetiredBYOKModelId = {
+  [TProvider in BYOKProvider]: Extract<
+    keyof (typeof RETIRED_BYOK_MODEL_SUCCESSORS)[TProvider],
+    BYOKModelIdByProvider[TProvider]
+  >;
+}[BYOKProvider];
+
+true satisfies OfferedRetiredBYOKModelId extends never ? true : never;
+
+const RETIRED_BYOK_MODEL_SUCCESSOR_BY_PROVIDER: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = RETIRED_BYOK_MODEL_SUCCESSORS;
+
+/**
+ * The model a stored choice runs on today: the successor of a retired model,
+ * otherwise the stored ID unchanged (offered or not; callers still check
+ * whether it is offered for their role).
+ */
+export const resolveCurrentBYOKModelId = ({
+  provider,
+  modelId,
+}: {
+  provider: AIProvider;
+  modelId: string;
+}): string => {
+  if (!Object.hasOwn(RETIRED_BYOK_MODEL_SUCCESSOR_BY_PROVIDER, provider)) {
+    return modelId;
+  }
+  const successors = RETIRED_BYOK_MODEL_SUCCESSOR_BY_PROVIDER[provider];
+  return successors !== undefined && Object.hasOwn(successors, modelId)
+    ? (successors[modelId] ?? modelId)
+    : modelId;
+};
 
 export type ModelDisplayMetadata = {
   /** Human-readable product name; model names are trademarks and stay untranslated. */
@@ -564,18 +622,9 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "Gemini 4 Carbon",
     iconProvider: "google",
   },
-  "gemini-4-argon": {
-    displayName: "Gemini 4 Argon",
-    iconProvider: "google",
-  },
   "gemini-3.8-flash": {
     displayName: "Gemini 3.8 Flash",
     iconProvider: "google",
-  },
-  "gemini-3.7-flash": {
-    displayName: "Gemini 3.7 Flash",
-    iconProvider: "google",
-    supersededBy: "gemini-3.8-flash",
   },
   "gemini-3.6-flash": {
     displayName: "Gemini 3.6 Flash",
@@ -589,16 +638,6 @@ export const MODEL_DISPLAY_METADATA = {
   "gemini-3.1-pro-preview": {
     displayName: "Gemini 3.1 Pro Preview",
     iconProvider: "google",
-  },
-  "gemini-3.5-flash": {
-    displayName: "Gemini 3.5 Flash",
-    iconProvider: "google",
-    supersededBy: "gemini-3.8-flash",
-  },
-  "gemini-3.1-flash-lite": {
-    displayName: "Gemini 3.1 Flash Lite",
-    iconProvider: "google",
-    supersededBy: "gemini-3.5-flash-lite",
   },
   "claude-sonnet-5-5": {
     displayName: "Claude Sonnet 5.5",
@@ -719,10 +758,6 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "GPT-5.4 Mini",
     iconProvider: "openai",
   },
-  "gpt-5.4-nano": {
-    displayName: "GPT-5.4 Nano",
-    iconProvider: "openai",
-  },
   "gpt-5.2": {
     displayName: "GPT-5.2",
     iconProvider: "openai",
@@ -786,18 +821,9 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "Gemini 4 Carbon",
     iconProvider: "google",
   },
-  "google/gemini-4-argon": {
-    displayName: "Gemini 4 Argon",
-    iconProvider: "google",
-  },
   "google/gemini-3.8-flash": {
     displayName: "Gemini 3.8 Flash",
     iconProvider: "google",
-  },
-  "google/gemini-3.7-flash": {
-    displayName: "Gemini 3.7 Flash",
-    iconProvider: "google",
-    supersededBy: "google/gemini-3.8-flash",
   },
   "google/gemini-3.6-flash": {
     displayName: "Gemini 3.6 Flash",
@@ -811,16 +837,6 @@ export const MODEL_DISPLAY_METADATA = {
   "google/gemini-3.1-pro-preview": {
     displayName: "Gemini 3.1 Pro Preview",
     iconProvider: "google",
-  },
-  "google/gemini-3.5-flash": {
-    displayName: "Gemini 3.5 Flash",
-    iconProvider: "google",
-    supersededBy: "google/gemini-3.8-flash",
-  },
-  "google/gemini-3.1-flash-lite": {
-    displayName: "Gemini 3.1 Flash Lite",
-    iconProvider: "google",
-    supersededBy: "google/gemini-3.5-flash-lite",
   },
   "anthropic/claude-haiku-5.5": {
     displayName: "Claude Haiku 5.5",
@@ -895,10 +911,6 @@ export const MODEL_DISPLAY_METADATA = {
   },
   "mistral-large-latest": {
     displayName: "Mistral Large",
-    iconProvider: "mistral",
-  },
-  "mistral-medium-latest": {
-    displayName: "Mistral Medium",
     iconProvider: "mistral",
   },
   "mistral-small-latest": {
@@ -986,7 +998,7 @@ export const isBYOKModelRoleSupported = ({
  */
 export const CHAT_PDF_ATTACHMENT_MODEL_OPTIONS = {
   ...BYOK_DOCUMENT_INPUT_MODEL_OPTIONS,
-  mistral: ["mistral-medium-latest", "mistral-small-latest"],
+  mistral: ["mistral-large-4", "mistral-small-latest"],
 } as const satisfies {
   [TProvider in BYOKProvider]: readonly BYOKModelIdByProvider[TProvider][];
 };
@@ -1027,7 +1039,10 @@ const isOfferedBYOKModelForRole = ({
   );
 };
 
-/** Keep a supported override, otherwise use that provider's task default. */
+/**
+ * Keep a supported override (a retired one reads as its successor), otherwise
+ * use that provider's task default.
+ */
 export const resolveWorkingBYOKModelForTask = ({
   provider,
   modelId,
@@ -1038,8 +1053,9 @@ export const resolveWorkingBYOKModelForTask = ({
   task: ModelTask;
 }): string | null => {
   const role = MODEL_TASK_OVERRIDE_GROUP[task];
-  if (isOfferedBYOKModelForRole({ provider, modelId, role })) {
-    return modelId;
+  const currentModelId = resolveCurrentBYOKModelId({ provider, modelId });
+  if (isOfferedBYOKModelForRole({ provider, modelId: currentModelId, role })) {
+    return currentModelId;
   }
   const fallback = resolveDefaultModel({ task, orgProviders: [provider] });
   return fallback?.modelId ?? null;
@@ -1221,14 +1237,10 @@ export const MODEL_STREAMING_TOOL_USE = {
   "gemini-4-neon": "supported",
   "gemini-4-hydrogen": "supported",
   "gemini-4-carbon": "supported",
-  "gemini-4-argon": "supported",
   "gemini-3.8-flash": "supported",
-  "gemini-3.7-flash": "supported",
   "gemini-3.6-flash": "supported",
   "gemini-3.5-flash-lite": "supported",
   "gemini-3.1-pro-preview": "supported",
-  "gemini-3.5-flash": "supported",
-  "gemini-3.1-flash-lite": "supported",
   "openai/gpt-6.2-astra": "supported",
   "openai/gpt-6.2-sol": "supported",
   "openai/gpt-6.1-sol": "supported",
@@ -1242,14 +1254,10 @@ export const MODEL_STREAMING_TOOL_USE = {
   "google/gemini-4-neon": "supported",
   "google/gemini-4-hydrogen": "supported",
   "google/gemini-4-carbon": "supported",
-  "google/gemini-4-argon": "supported",
   "google/gemini-3.8-flash": "supported",
-  "google/gemini-3.7-flash": "supported",
   "google/gemini-3.6-flash": "supported",
   "google/gemini-3.5-flash-lite": "supported",
   "google/gemini-3.1-pro-preview": "supported",
-  "google/gemini-3.5-flash": "supported",
-  "google/gemini-3.1-flash-lite": "supported",
   "anthropic/claude-sonnet-5.5": "supported",
   "anthropic/claude-sonnet-5": "supported",
   "anthropic/claude-opus-5": "supported",
@@ -1270,7 +1278,6 @@ export const MODEL_STREAMING_TOOL_USE = {
   "gpt-5.5": "supported",
   "gpt-5.4": "supported",
   "gpt-5.4-mini": "supported",
-  "gpt-5.4-nano": "supported",
   "gpt-5.2": "supported",
   "claude-sonnet-5-5": "supported",
   "claude-sonnet-5": "supported",
@@ -1293,7 +1300,6 @@ export const MODEL_STREAMING_TOOL_USE = {
   "openai.gpt-oss-20b-1:0": "supported",
   "mistral-large-4": "supported",
   "mistral-large-latest": "supported",
-  "mistral-medium-latest": "supported",
   "mistral-small-latest": "supported",
 } as const satisfies Record<OfferedBYOKModelId, StreamingToolUseSupport>;
 
@@ -1463,22 +1469,17 @@ export const CONTEXT_WINDOW_TOKENS = {
   // Google Gemini: 1M-token input window across the current lineup.
   "gemini-2.5-flash": 1_048_576,
   "gemini-2.5-pro": 1_048_576,
-  "gemini-3.1-flash-lite": 1_048_576,
-  "gemini-3.5-flash": 1_048_576,
   "gemini-3.5-flash-lite": 1_048_576,
   "gemini-3.6-flash": 1_048_576,
-  "gemini-3.7-flash": 1_048_576,
   "gemini-3.8-flash": 1_048_576,
   "gemini-4-neon": 1_048_576,
   "gemini-4-hydrogen": 1_048_576,
   "gemini-4-carbon": 1_048_576,
-  "gemini-4-argon": 1_048_576,
   "gemini-3.1-pro-preview": 1_048_576,
   // OpenAI: GPT-4o family 128K; GPT-5 varies by generation.
   "gpt-4o-mini": 128_000,
   "gpt-4o": 128_000,
   "gpt-5.2": 400_000,
-  "gpt-5.4-nano": 400_000,
   "gpt-5.4-mini": 400_000,
   "gpt-5.4": 400_000,
   "gpt-5.5": 400_000,
@@ -1510,21 +1511,16 @@ export const CONTEXT_WINDOW_TOKENS = {
   "mistral-small-latest": 128_000,
   "mistral-large-4": 524_288,
   "mistral-large-latest": 128_000,
-  "mistral-medium-latest": 128_000,
   "mistral-medium-3-5": 128_000,
   "magistral-small-latest": 128_000,
   // OpenRouter provider-prefixed slugs mirror their upstream windows.
   "google/gemini-4-neon": 1_048_576,
   "google/gemini-4-hydrogen": 1_048_576,
   "google/gemini-4-carbon": 1_048_576,
-  "google/gemini-4-argon": 1_048_576,
   "google/gemini-3.8-flash": 1_048_576,
-  "google/gemini-3.7-flash": 1_048_576,
   "google/gemini-3.6-flash": 1_048_576,
   "google/gemini-3.5-flash-lite": 1_048_576,
   "google/gemini-3.1-pro-preview": 1_048_576,
-  "google/gemini-3.5-flash": 1_048_576,
-  "google/gemini-3.1-flash-lite": 1_048_576,
   "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,

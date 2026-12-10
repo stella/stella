@@ -880,7 +880,10 @@
       "newLabel": "Vytvoriť položku",
       "searchPlaceholder": "Hľadať v knižnici",
       "usage": "{uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}} od {people, plural, one {# osoby} few {# osôb} many {# osoby} other {# osôb}} za posledných 90 dní",
+      "usageAllTime": "celkom {uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}}",
+      "usageAllTimeLast": "celkom {uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}}, naposledy {date}",
       "usageNone": "Za posledných 90 dní nepoužité",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Zobraziť všetko ({count})"
     },
     "mcp": {

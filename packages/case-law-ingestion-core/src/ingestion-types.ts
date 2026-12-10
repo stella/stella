@@ -173,8 +173,9 @@ export type RawIngestionResult = {
   caseNumber: string;
   /**
    * What kind of reference `caseNumber` is. Absent means a docket. A source
-   * that cites a decision primarily by a reporter or neutral citation says
-   * so here and lists the docket, where it has one, in `identifiers`.
+   * that cites a decision primarily by a reporter or neutral citation, or an
+   * authority known by its decisions' reference numbers, says so here and
+   * lists the docket, where it has one, in `identifiers`.
    */
   caseNumberType?: DecisionPrimaryReferenceType | undefined;
   /**

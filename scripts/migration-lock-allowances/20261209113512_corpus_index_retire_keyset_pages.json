@@ -1,0 +1,4 @@
+{
+  "add-column": "A nullable column without a default on the small generation registry (a handful of rows per family) is catalog-only. The migration first takes the projection mutation fence so running projection writers finish and new ones queue, then acquisition is bounded by the 1s lock_timeout and the statement by the 5s statement_timeout.",
+  "add-constraint": "Both checks read the generation registry, a handful of rows per family, so validating them in place takes milliseconds under the same fence; acquisition is bounded by the 1s lock_timeout and each statement by the 5s statement_timeout."
+}

@@ -13,6 +13,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import {
   fanOutCrossUserNotifications,
   resolveMentionTargets,
@@ -120,10 +121,12 @@ const createItemComment = createSafeHandler(
       // than awaited because the comment is already durable and its author
       // must not see the write fail over a colleague's badge — the rejection
       // still reaches error capture rather than being swallowed.
-      detached(
-        async () => fanOutCrossUserNotifications(rows),
-        "notifications.list-item-mention",
-      );
+      afterCommit(() => {
+        detached(
+          async () => fanOutCrossUserNotifications(rows),
+          "notifications.list-item-mention",
+        );
+      });
     }
 
     return Result.ok({ id: result.id });

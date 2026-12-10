@@ -15,13 +15,20 @@ import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { reopenCitationsForKeys } from "@/api/lib/case-law/citation-resolution";
+import {
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import {
-  citationKeysToReopen,
   decisionKeysToWrite,
   rowKeysChange,
 } from "@/api/scripts/backfill-citation-keys-plan";
@@ -52,12 +59,34 @@ const readKeyedDecision = (row: unknown) => {
     storedDocketFamilyKey: storedFamily,
   });
   return {
-    id: row["id"],
+    id: brandPersistedCaseLawDecisionId(row["id"]),
     key: next.citationKey,
     stored,
     family: next.docketFamilyKey,
     storedFamily,
   };
+};
+
+/** Store the batch's new keys, one statement for the batch. */
+const writeDecisionKeysTx = async (
+  tx: DecisionResolutionWriteTransaction<ExclusiveCitationGraphTransaction>,
+  changed: readonly ReturnType<typeof readKeyedDecision>[],
+): Promise<void> => {
+  const values = sql.join(
+    changed.map(
+      ({ family, id, key }) =>
+        sql`(${id}::uuid, ${key}::varchar, ${family}::text)`,
+    ),
+    sql`, `,
+  );
+  // audit: skip — operator backfill of derived public case-law keys
+  await tx.execute(sql`
+    WITH v(id, key, family) AS (VALUES ${values})
+    UPDATE case_law_decisions AS t
+       SET citation_key = v.key,
+           docket_family_key = v.family
+      FROM v
+     WHERE t.id = v.id`);
 };
 
 // The maintenance lane serializes operator work before its first statement.
@@ -74,7 +103,7 @@ await runScriptWithErrorOutput(async () => {
       step: async () =>
         await runtime.step(
           async ({ tx: batchTx, size, cursor }) =>
-            await runCitationGraphTransaction(
+            await runExclusiveCitationGraphTransaction(
               async (run) => await run(batchTx),
               async (tx) => {
                 const result: unknown = await tx.execute(sql`
@@ -89,23 +118,19 @@ await runScriptWithErrorOutput(async () => {
                 const rows = executedRows(result).map(readKeyedDecision);
                 const changed = rows.filter(rowKeysChange);
                 if (changed.length > 0) {
-                  const values = sql.join(
-                    changed.map(
-                      ({ family, id, key }) =>
-                        sql`(${id}::uuid, ${key}::varchar, ${family}::text)`,
-                    ),
-                    sql`, `,
-                  );
-                  await tx.execute(sql`
-                    WITH v(id, key, family) AS (VALUES ${values})
-                    UPDATE case_law_decisions AS t
-                       SET citation_key = v.key,
-                           docket_family_key = v.family
-                      FROM v
-                     WHERE t.id = v.id`);
-                  await reopenCitationsForKeys(
+                  // The keys change under the rows' resolution write, which
+                  // reopens the citations under their old and new keys.
+                  await writeDecisionResolution(
                     tx,
-                    citationKeysToReopen(changed),
+                    changed.map(({ id }) => id),
+                    async (keyTx) => {
+                      await writeDecisionKeysTx(keyTx, changed);
+                      return {
+                        value: undefined,
+                        written: writtenDecisions(changed),
+                      };
+                    },
+                    { holderReopen: "keep-links" },
                   );
                 }
                 return {

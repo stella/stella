@@ -39,7 +39,6 @@ import { createSha256 } from "@stll/sha256/node";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCompletenessCensus,
@@ -120,6 +119,7 @@ import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry"
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -137,9 +137,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
 const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the engine expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+  await transactionScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();

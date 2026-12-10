@@ -42,6 +42,17 @@ const createContext = ({
     user: { id: toSafeId<"user">("user_test123") },
   });
 
+// The pre-replay authorization reads the caller's current organization role.
+const callerRoleSelect = {
+  from: () => ({
+    where: () => ({
+      limit: () => ({
+        for: async () => [{ role: "owner", billingAccess: false }],
+      }),
+    }),
+  }),
+};
+
 describe("createWorkspaces", () => {
   test("rejects teammate user IDs outside the active organization", async () => {
     const validTeamMemberId = "user_valid_member";
@@ -77,6 +88,9 @@ describe("createWorkspaces", () => {
 
     const { getCallCount, safeDb, scopedDb } = createScopedDbMock({
       select: (fields: Record<string, unknown>) => {
+        if ("role" in fields) {
+          return callerRoleSelect;
+        }
         if ("total" in fields) {
           return countSelect;
         }
@@ -97,7 +111,6 @@ describe("createWorkspaces", () => {
     const result = await createWorkspaces.handler(
       createContext({
         body: {
-          id: toSafeId<"workspace">(Bun.randomUUIDv7()),
           clientId: toSafeId<"contact">(Bun.randomUUIDv7()),
           memberUserIds: [validTeamMemberId, "user_outside_org"],
           name: "Litigation intake",
@@ -116,7 +129,8 @@ describe("createWorkspaces", () => {
     });
     // Granted memberships lock in the order organization removal uses.
     expect(lockedMemberOrder).toEqual([member.userId]);
-    expect(getCallCount()).toBe(1);
+    // One read authorizes the caller, one transaction creates the matter.
+    expect(getCallCount()).toBe(2);
   });
 
   test("personal workspace skips the contacts lookup", async () => {
@@ -133,6 +147,9 @@ describe("createWorkspaces", () => {
 
     const { safeDb, scopedDb } = createScopedDbMock({
       select: (fields: Record<string, unknown>) => {
+        if ("role" in fields) {
+          return callerRoleSelect;
+        }
         if ("total" in fields) {
           return countSelect;
         }
@@ -170,7 +187,6 @@ describe("createWorkspaces", () => {
     const result = await createWorkspaces.handler(
       createContext({
         body: {
-          id: toSafeId<"workspace">(Bun.randomUUIDv7()),
           name: "Scratchpad",
           filePropertyName: "Documents",
         },
@@ -191,34 +207,36 @@ describe("createWorkspaces", () => {
   test("personal creation holds its creator's organization membership", async () => {
     let strength: string | undefined;
     const { safeDb, scopedDb } = createScopedDbMock({
-      select: (fields: Record<string, unknown>) => ({
-        from: () => ({
-          where: (): unknown => {
-            if ("total" in fields) {
-              return Promise.resolve([{ total: 0 }]);
-            }
-            if ("name" in fields) {
-              return Promise.resolve([]);
-            }
-            return {
-              orderBy: () => ({
-                limit: () => ({
-                  for: async (lock: string) => {
-                    strength = lock;
-                    return [];
-                  },
-                }),
+      select: (fields: Record<string, unknown>) =>
+        "role" in fields
+          ? callerRoleSelect
+          : {
+              from: () => ({
+                where: (): unknown => {
+                  if ("total" in fields) {
+                    return Promise.resolve([{ total: 0 }]);
+                  }
+                  if ("name" in fields) {
+                    return Promise.resolve([]);
+                  }
+                  return {
+                    orderBy: () => ({
+                      limit: () => ({
+                        for: async (lock: string) => {
+                          strength = lock;
+                          return [];
+                        },
+                      }),
+                    }),
+                  };
+                },
               }),
-            };
-          },
-        }),
-      }),
+            },
       query: { organizationSettings: { findFirst: async () => null } },
     });
     const response = await createWorkspaces.handler(
       createContext({
         body: {
-          id: toSafeId<"workspace">(Bun.randomUUIDv7()),
           name: "Personal fixture",
           filePropertyName: "Files",
         },

@@ -14,6 +14,7 @@ import {
   parseMigrationLockAllowances,
 } from "./migration-lock-census";
 import { censusOnlineDdlSource } from "./online-ddl-lock-census";
+import { rowTriggerAdvisoryLockProblems } from "./trigger-advisory-locks";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE_PATH = "scripts/migration-lock-baseline.ts";
@@ -129,6 +130,7 @@ const main = () => {
     allowances: allowances.allowances,
   });
   result.errors.push(...allowances.errors);
+  result.errors.push(...rowTriggerAdvisoryLockProblems(sources));
   const baselineFolders = new Set(
     MIGRATION_LOCK_BASELINE.entries.map(({ migration }) => migration),
   );

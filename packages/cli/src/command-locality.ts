@@ -1,10 +1,12 @@
 // Startup decides whether to keep the per-origin registry cache current before
 // dispatching (spec 051 S5.3). The `tools/list` round-trip only earns its cost
 // when the invoked command actually consumes the server-derived command tree.
-// The hand-wired top-level routes (`auth`, `compatibility`, `tools`, `upload`) and the
+// The hand-wired top-level routes (`auth`, `compatibility`, `tools`) and the
 // global `--help`/`--version` flags run entirely from local state, so they must
-// never pay a network call; only the generated domain commands and the
-// `reference` resource commands read the registry and warrant a refresh.
+// never pay a network call. The generated domain commands, the `reference`
+// resource commands and every command that runs a capability (`upload`
+// included) read the registry: a capability call carries the digest of the
+// caller's current capability catalog.
 
 /**
  * Top-level routes that run without any server-derived registry data. Every
@@ -15,7 +17,6 @@ const LOCAL_COMMAND_ROUTES: ReadonlySet<string> = new Set([
   "auth",
   "compatibility",
   "tools",
-  "upload",
   "update",
   "doctor",
 ]);

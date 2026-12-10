@@ -246,6 +246,10 @@ const GENERATION_UPGRADES: Partial<
     reasoning: "gpt-6.2-sol",
     pdf: "gpt-6.2-sol",
   },
+  mistral: {
+    chat: "mistral-large-4",
+    reasoning: "mistral-large-4",
+  },
 };
 
 describe("task default migration", () => {

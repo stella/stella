@@ -34,6 +34,10 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import {
+  guardRetainedFailureEvidenceCorpusDb,
+  guardRetainedFailureEvidenceDb,
+} from "@/api/handlers/case-law/ingestion/failure-evidence-retry-runner";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -477,6 +481,63 @@ test.each([
     expect(transferred.length).toBe(packsBefore);
   },
 );
+
+/** A retained replay's runners: every write admitted to the graph first. */
+const retainedReplayDb = () => {
+  const guard = {
+    assertSlot: async () => await Promise.resolve(),
+    lockSourceLease: async () => await Promise.resolve(),
+  };
+  return {
+    scopedDb: guardRetainedFailureEvidenceDb(scopedDb, guard),
+    corpusDb: guardRetainedFailureEvidenceCorpusDb(scopedDb, guard),
+  };
+};
+
+const ingestRetained = async (
+  input: IngestionResult,
+  { corpusDb }: { corpusDb: ScopedDb | undefined },
+) => {
+  order += 1n;
+  return (
+    await processDecision({
+      input,
+      observationOrder: order,
+      sourceId,
+      scopedDb: retainedReplayDb().scopedDb,
+      ...(corpusDb === undefined ? {} : { corpusDb }),
+      observedAt: new Date(Date.UTC(2026, 8, 23, 12, 0, Number(order))),
+      refresh: DECISION_REFRESH.ALWAYS,
+      corpus: canonical,
+    })
+  ).unwrap();
+};
+
+test("a replay holding the citation graph settles its own pack through its corpus runner", async () => {
+  const caseNumber = "30 Cdo 310/2024";
+  const outcome = await ingestRetained(
+    withDocument(caseNumber, "retained-v1"),
+    {
+      corpusDb: retainedReplayDb().corpusDb,
+    },
+  );
+  expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+  const stored = await storedRow(caseNumber);
+  expect(stored.mirrorStatus).toBe("settled");
+  expect(
+    transferred.some(({ packKey }) =>
+      stored.textKey?.startsWith(`pack:${packKey}@`),
+    ),
+  ).toBe(true);
+
+  // Reserving on the graph-admitted runner would take the pack's address
+  // locks after the graph: refused, so the payload never settles.
+  const refused = "30 Cdo 311/2024";
+  await ingestRetained(withDocument(refused, "retained-v2"), {
+    corpusDb: undefined,
+  });
+  expect((await storedRow(refused)).mirrorStatus).not.toBe("settled");
+});
 
 test("a document arriving for a document-less decision is still written", async () => {
   const caseNumber = "30 Cdo 300/2024";

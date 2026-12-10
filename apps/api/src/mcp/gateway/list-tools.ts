@@ -21,9 +21,11 @@ import {
   resolveMcpDescriptorFeatureId,
 } from "@/api/mcp/feature-access";
 import {
-  hiddenMcpDescriptorIds,
+  type HiddenMcpDescriptors,
+  hiddenMcpDescriptors,
   scopeMcpDescriptorProse,
   scopeSchemaAnnotations,
+  scopeStaticMcpDescriptorProse,
 } from "@/api/mcp/feature-access-prose";
 import {
   getDynamicMcpToolOutputContract,
@@ -468,12 +470,6 @@ const toWireInputSchema = (schema: McpToolInputSchema): WireInputSchema => {
  */
 const SCOPED_SCHEMA_VARIANTS_PER_SCHEMA = 16;
 
-type HiddenDescriptors = {
-  ids: ReadonlySet<string>;
-  /** Canonical spelling of `ids`: sorted, one id per line. */
-  key: string;
-};
-
 const scopedWireSchemas = new WeakMap<
   Record<string, unknown>,
   BoundedLruCache<string, WireInputSchema>
@@ -481,7 +477,7 @@ const scopedWireSchemas = new WeakMap<
 
 const toScopedWireSchema = (
   schema: Record<string, unknown>,
-  hidden: HiddenDescriptors,
+  hidden: HiddenMcpDescriptors,
 ): WireInputSchema => {
   let variants = scopedWireSchemas.get(schema);
   if (variants === undefined) {
@@ -502,41 +498,6 @@ const toScopedWireSchema = (
   return scoped;
 };
 
-/**
- * Static descriptions get the same treatment, keyed by hidden set and then by
- * the text. Only registry descriptions are cached, so the inner map is bounded
- * by the registry and a dynamic tool's tenant-authored description is never
- * retained.
- */
-const scopedStaticDescriptions = new BoundedLruCache<
-  string,
-  Map<string, string>
->(SCOPED_SCHEMA_VARIANTS_PER_SCHEMA);
-
-const staticDescriptionsFor = (hidden: HiddenDescriptors) => {
-  const cached = scopedStaticDescriptions.get(hidden.key);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const descriptions = new Map<string, string>();
-  scopedStaticDescriptions.set(hidden.key, descriptions);
-  return descriptions;
-};
-
-const toScopedStaticDescription = (
-  description: string,
-  hidden: HiddenDescriptors,
-  descriptions: Map<string, string>,
-): string => {
-  const cached = descriptions.get(description);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const scoped = scopeMcpDescriptorProse(description, hidden.ids);
-  descriptions.set(description, scoped);
-  return scoped;
-};
-
 export const toMcpTools = (
   definitions: readonly McpToolDefinition[],
   {
@@ -544,24 +505,15 @@ export const toMcpTools = (
     context,
   }: { mode?: McpMode; context?: McpFeatureAccessContext } = {},
 ): McpTool[] => {
-  const hiddenIds = hiddenMcpDescriptorIds(
-    context,
-    DEFAULT_MCP_TOOL_DEFINITIONS,
-  );
-  const hidden: HiddenDescriptors = {
-    ids: hiddenIds,
-    key: [...hiddenIds].toSorted().join("\n"),
-  };
-  const staticDescriptions =
-    hiddenIds.size === 0 ? undefined : staticDescriptionsFor(hidden);
+  const hidden = hiddenMcpDescriptors(context, DEFAULT_MCP_TOOL_DEFINITIONS);
   const scopeDescription = (name: string, description: string) => {
-    if (staticDescriptions === undefined) {
+    if (hidden.ids.size === 0) {
       return description;
     }
-    if (getStaticMcpToolDefinition(name, mode) === undefined) {
-      return scopeMcpDescriptorProse(description, hiddenIds);
-    }
-    return toScopedStaticDescription(description, hidden, staticDescriptions);
+    // A dynamic tool's description is tenant-authored: scoped, never retained.
+    return getStaticMcpToolDefinition(name, mode) === undefined
+      ? scopeMcpDescriptorProse(description, hidden.ids)
+      : scopeStaticMcpDescriptorProse(description, hidden);
   };
   return definitions.map(
     ({
@@ -583,7 +535,7 @@ export const toMcpTools = (
         annotations,
         description: scopeDescription(name, description),
         inputSchema:
-          hiddenIds.size === 0
+          hidden.ids.size === 0
             ? toWireInputSchema(inputSchema)
             : toScopedWireSchema(inputSchema, hidden),
         name,
@@ -591,7 +543,7 @@ export const toMcpTools = (
           ? {}
           : {
               outputSchema:
-                hiddenIds.size === 0
+                hidden.ids.size === 0
                   ? outputSchema
                   : toScopedWireSchema(outputSchema, hidden),
             }),

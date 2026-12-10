@@ -71,12 +71,25 @@ describe("account lifecycle handlers", () => {
           params: { workspaceId: "workspace_account", userId: "user_other" },
         }),
       );
+      // Creation reads the caller's role to authorize a possible replay; the
+      // matter's own transaction (safeDb) must not start.
+      const { scopedDb: roleReadDb } = createScopedDbMock({
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: () => ({
+                for: async () => [{ role: "owner", billingAccess: false }],
+              }),
+            }),
+          }),
+        }),
+      });
       const created = await createWorkspace.handler(
         createTestHandlerContext<Parameters<typeof createWorkspace.handler>[0]>(
           {
             audit: NO_AUDIT,
             safeDb: NO_DB,
-            scopedDb: NO_DB,
+            scopedDb: roleReadDb,
             user,
             session: {
               activeOrganizationId: toSafeId<"organization">("org_account"),
@@ -87,7 +100,6 @@ describe("account lifecycle handlers", () => {
               decisions: new Map(),
             }),
             body: {
-              id: toSafeId<"workspace">("workspace_account"),
               clientId: toSafeId<"contact">("contact_account"),
               memberUserIds: ["user_member"],
               name: "Matter",

@@ -31,6 +31,7 @@ import { acquireCellLock } from "@/api/lib/cell-lock";
 import { displayNameSchema, userIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { nextCellOverride } from "@/api/lib/fields/cell-override";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -568,15 +569,17 @@ export const writeFieldValue = async function* ({
   }
 
   if (flushSearchRepairs) {
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(
-            handlerErrorContext("writeFieldValue.flushEntitySearchRepairs"),
+    afterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("writeFieldValue.flushEntitySearchRepairs"),
+            ),
           ),
-        ),
-      "write-field.flush-entity-search-repairs",
-    );
+        "write-field.flush-entity-search-repairs",
+      );
+    });
   }
   return Result.ok({});
 };

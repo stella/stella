@@ -188,8 +188,8 @@ await runScriptWithErrorOutput(async () => {
     sleep: Bun.sleep,
     emit,
   });
-  // A blocked unit fails the drain, so its alert reaches an operator; each
-  // line names the constraint, its table and the first breaking row's key.
+  // A blocked or unread unit fails the drain, so its alert reaches an
+  // operator; each line names the unit and why it was set aside.
   for (const { step, outcome } of blocked) {
     process.stdout.write(
       `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,

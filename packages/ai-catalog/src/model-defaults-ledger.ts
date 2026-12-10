@@ -245,7 +245,7 @@ const CHAT_DEFAULTS = {
   mistral: {
     kind: "candidate",
     candidate: {
-      modelId: "mistral-medium-latest",
+      modelId: "mistral-large-4",
       mode: PROVIDER_DEFAULT_EMIT_MODE,
     },
     quality: UNMEASURED_SEED_QUALITY,
@@ -333,7 +333,7 @@ const REASONING_DEFAULTS = {
   mistral: {
     kind: "candidate",
     candidate: {
-      modelId: "mistral-medium-latest",
+      modelId: "mistral-large-4",
       mode: PROVIDER_DEFAULT_EMIT_MODE,
     },
     quality: UNMEASURED_SEED_QUALITY,

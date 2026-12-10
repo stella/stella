@@ -103,6 +103,12 @@ runs:
           echo "::error::web build configuration does not match the target environment."
           exit 1
         fi
+        # Source maps publish from the web-build stage outside the image build;
+        # a source whose Dockerfile still publishes inside the build predates it.
+        if ! grep -Eq '^FROM deps AS web-build$' "${SOURCE_PATH}/apps/web/Dockerfile"; then
+          echo "::error::Release source predates source-map publication outside the image build; rebuilding it is unsupported."
+          exit 1
+        fi
 
     - name: Resolve allowlisted web build arguments
       id: args
@@ -136,6 +142,7 @@ runs:
           printf '%s\n' "$rendered"
           echo "STELLA_WEB_BUILD_ARGS"
           echo "posthog-name=$posthog_arg"
+          echo "posthog-ui-host=$(jq -er '.variables.VITE_POSTHOG_UI_HOST' "${SOURCE_PATH}/apps/web/build-env/${TARGET_ENV}.json")"
           echo "version=$version"
           echo "configuration=$(jq -c .variables "${SOURCE_PATH}/apps/web/build-env/${TARGET_ENV}.json")"
           echo "previous-image-arg=$previous_image_arg"
@@ -187,13 +194,71 @@ runs:
         contexts="$(bun --no-install "${TOOLING_PATH}/scripts/ci-service-images.ts" --build-contexts "$DOCKERFILE")"
         printf 'contexts<<CI_IMAGE_CONTEXTS\n%s\nCI_IMAGE_CONTEXTS\n' "$contexts" >> "$GITHUB_OUTPUT"
 
+    # The upload key never enters an image build: build the stage that holds
+    # the client with its maps, run its own publish script in a container
+    # that receives the key from this step's environment, and hand the
+    # injected, map-free chunks to the image build below.
+    - name: Build the web client publisher
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ${{ inputs.source-path }}
+        file: ${{ inputs.source-path }}/apps/web/Dockerfile
+        target: web-build
+        build-contexts: ${{ steps.base-contexts.outputs.contexts }}
+        platforms: linux/arm64
+        load: true
+        push: false
+        tags: stella-web-build:publisher-${{ github.run_id }}-${{ github.run_attempt }}
+        cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/stella-web:buildcache-${{ inputs.target-environment }}
+        build-args: |
+          STELLA_VERSION=${{ steps.args.outputs.version }}
+          STELLA_COMMIT_SHA=${{ inputs.release-sha }}
+          ${{ steps.args.outputs.values }}
+          ${{ steps.args.outputs.posthog-name }}=${{ inputs.posthog-key }}
+
+    - name: Publish the web client source maps
+      id: published
+      shell: bash
+      env:
+        IMAGE: stella-web-build:publisher-${{ github.run_id }}-${{ github.run_attempt }}
+        PUBLISHED: ${{ runner.temp }}/web-client-published
+        POSTHOG_SOURCEMAP_PUBLISH: "true"
+        POSTHOG_CLI_API_KEY: ${{ inputs.posthog-cli-api-key }}
+        POSTHOG_CLI_HOST: ${{ steps.args.outputs.posthog-ui-host }}
+        POSTHOG_CLI_PROJECT_ID: ${{ inputs.posthog-project-id }}
+        STELLA_VERSION: ${{ steps.args.outputs.version }}
+      run: |
+        set -euo pipefail
+        rm -rf "$PUBLISHED"
+        mkdir -p "$PUBLISHED"
+        # Variables named without a value pass from this step's environment,
+        # so the key never appears on a command line or in an image.
+        container="$(docker create \
+          -e POSTHOG_SOURCEMAP_PUBLISH -e POSTHOG_CLI_API_KEY -e POSTHOG_CLI_HOST \
+          -e POSTHOG_CLI_PROJECT_ID -e STELLA_VERSION \
+          "$IMAGE" bun apps/web/scripts/publish-sourcemaps.ts)"
+        trap 'docker rm -f "$container" >/dev/null 2>&1 || true; docker image rm -f "$IMAGE" >/dev/null 2>&1 || true' EXIT
+        docker start --attach "$container"
+        docker cp "$container:/app/apps/web/dist/client/." "$PUBLISHED"
+        if [[ -n "$(find "$PUBLISHED" -name '*.map' -print -quit)" ]]; then
+          echo "::error::Published web client still carries source maps."
+          exit 1
+        fi
+        if ! grep -rlq --include='*.js' '//# chunkId=' "$PUBLISHED"; then
+          echo "::error::Published web client carries no injected chunk."
+          exit 1
+        fi
+        printf 'contexts<<CI_IMAGE_CONTEXTS\nweb-client-published=%s\nCI_IMAGE_CONTEXTS\n' "$PUBLISHED" >> "$GITHUB_OUTPUT"
+
     - name: Build and push web image
       id: build
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: ${{ inputs.source-path }}
         file: ${{ inputs.source-path }}/apps/web/Dockerfile
-        build-contexts: ${{ steps.base-contexts.outputs.contexts }}
+        build-contexts: |
+          ${{ steps.base-contexts.outputs.contexts }}
+          ${{ steps.published.outputs.contexts }}
         platforms: linux/arm64
         push: true
         tags: ghcr.io/${{ github.repository_owner }}/stella-web:candidate-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.target-environment }}
@@ -201,14 +266,10 @@ runs:
         cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/stella-web:buildcache-${{ inputs.target-environment }},mode=max
         labels: |
           app.stella.web-configuration=${{ steps.args.outputs.configuration }}
-        secrets: |
-          posthog_cli_api_key=${{ inputs.posthog-cli-api-key }}
         build-args: |
           ${{ steps.args.outputs.previous-image-arg }}
           STELLA_VERSION=${{ steps.args.outputs.version }}
           STELLA_COMMIT_SHA=${{ inputs.release-sha }}
-          POSTHOG_SOURCEMAP_PUBLISH=true
-          POSTHOG_SOURCEMAP_PROJECT_ID=${{ inputs.posthog-project-id }}
           ${{ steps.args.outputs.values }}
           ${{ steps.args.outputs.posthog-name }}=${{ inputs.posthog-key }}
 

@@ -23,6 +23,7 @@ import { patchContactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.lo
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { cents } from "@/api/lib/money";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
@@ -349,13 +350,15 @@ export const updateContactHandler = async function* ({
     return Result.ok(outcome.row);
   }
 
-  detached(
-    async () =>
-      flushContactSearchRepairs([contactId]).catch(
-        createErrorCapture(handlerErrorContext(CONTACT_REPAIR_KEY)),
-      ),
-    "contacts-update.flush-contact-search-repairs",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushContactSearchRepairs([contactId]).catch(
+          createErrorCapture(handlerErrorContext(CONTACT_REPAIR_KEY)),
+        ),
+      "contacts-update.flush-contact-search-repairs",
+    );
+  });
 
   announceContactSetChanged(organizationId);
   return Result.ok(outcome.row);

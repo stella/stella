@@ -12,6 +12,10 @@ import type { Transaction } from "@/api/db/root";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { assignDecisionCourtIdsTx } from "@/api/lib/case-law/decision-court-assignment";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -23,8 +27,8 @@ import {
   decideCourtIdentityRepair,
   parseCourtIdentityPage,
   parseCourtIdentitySources,
-  renameCourtStatement,
-  revertCourtIdentityStatement,
+  renameCourtTx,
+  revertCourtIdentityTx,
   selectCourtIdentityPageStatement,
 } from "@/api/scripts/repair-court-identity-plan";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -73,6 +77,12 @@ const stored = async (id: SafeId<"caseLawDecision">) => {
   }
   return row;
 };
+
+/** One row write in a graph-admitted transaction of its own, as the run does. */
+const inGraph = async <T>(
+  run: (tx: CitationGraphTransaction) => Promise<T>,
+): Promise<T> =>
+  await runCitationGraphTransaction(db.transaction.bind(db), run);
 
 const walk = async (pageSize: number): Promise<CourtIdentityRow[]> => {
   const rows: CourtIdentityRow[] = [];
@@ -194,17 +204,13 @@ describe("repair-court-identity statements", () => {
     for (const row of [printedWithMetadata, printedBare]) {
       const rename = assignmentOf(row);
       expect(rename.outcome).toBe(COURT_IDENTITY_REPAIR_OUTCOMES.RENAME);
-      expect(
-        executedRows(
-          await db.execute(renameCourtStatement({ ...rename, id: row.id })),
-        ).length,
-      ).toBe(1);
+      const renameRow = async () =>
+        await inGraph(
+          async (tx) => await renameCourtTx(tx, { ...rename, id: row.id }),
+        );
+      expect(await renameRow()).toBe(true);
       // A second write is guarded out: the row no longer holds the name read.
-      expect(
-        executedRows(
-          await db.execute(renameCourtStatement({ ...rename, id: row.id })),
-        ).length,
-      ).toBe(0);
+      expect(await renameRow()).toBe(false);
     }
     // The adapter's own statement of the court is never overwritten; where
     // there was none, the printed name is kept beside the official one.
@@ -258,9 +264,9 @@ describe("repair-court-identity statements", () => {
 
     // A logged write reverts exactly what the run wrote.
     expect(
-      executedRows(
-        await db.execute(
-          revertCourtIdentityStatement({
+      await inGraph(
+        async (tx) =>
+          await revertCourtIdentityTx(tx, {
             id: printedBare.id,
             adapter: "cz-regional",
             from: PRINTED,
@@ -269,9 +275,8 @@ describe("repair-court-identity statements", () => {
             previousCourtId: null,
             addedMetadataCourt: true,
           }),
-        ),
-      ).length,
-    ).toBe(1);
+      ),
+    ).toBe(true);
     expect(await stored(printedBare.id)).toEqual({
       court: PRINTED,
       courtId: null,

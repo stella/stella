@@ -7,11 +7,18 @@ import {
 
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
 
+// The European courts' languages are read under the EU's jurisdiction.
 const COUNTRY_OF_LANGUAGE = {
   cs: "CZE",
   sk: "SVK",
   hu: "HUN",
   pl: "POL",
+  en: "EU",
+  fr: "EU",
+  de: "EU",
+  it: "EU",
+  pt: "EU",
+  es: "EU",
 } as const satisfies Record<DecisionKindWordLanguage, string>;
 
 const LANGUAGES = [
@@ -19,7 +26,22 @@ const LANGUAGES = [
   "sk",
   "hu",
   "pl",
+  "en",
+  "fr",
+  "de",
+  "it",
+  "pt",
+  "es",
 ] as const satisfies readonly DecisionKindWordLanguage[];
+
+// No stored decision type is spelled in French, Italian or Spanish, so their
+// words are compared wherever the classifier knows one but need not match
+// any.
+const UNSTORED_LANGUAGES: readonly DecisionKindWordLanguage[] = [
+  "fr",
+  "it",
+  "es",
+];
 
 describe("decision kind words and stored decision types", () => {
   test("every language with kind words is compared", () => {
@@ -41,12 +63,12 @@ describe("decision kind words and stored decision types", () => {
     expect(classified.filter(({ kind, stored }) => kind !== stored)).toEqual(
       [],
     );
-    // Every language's nouns are stored types, so the comparison is not
+    // Every other language's nouns are stored types, so the comparison is not
     // vacuous.
     expect(
       LANGUAGES.filter(
         (language) => !classified.some((entry) => entry.language === language),
       ),
-    ).toEqual([]);
+    ).toEqual([...UNSTORED_LANGUAGES]);
   });
 });

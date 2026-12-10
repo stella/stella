@@ -10,6 +10,8 @@
 
 import { panic, Result } from "better-result";
 
+import { resolveCurrentBYOKModelId } from "@stll/ai-catalog";
+
 import { env } from "@/api/env";
 import type {
   DecisionModelProvider,
@@ -38,7 +40,11 @@ const CLIENT_BY_PROVIDER = {
   openai: (config) =>
     createOpenAIDecisionsClient({
       apiKey: config.apiKey,
-      model: config.modelId,
+      // A stored pick of a retired catalog model runs on its successor.
+      model: resolveCurrentBYOKModelId({
+        provider: "openai",
+        modelId: config.modelId,
+      }),
       region: config.region,
     }),
 } as const satisfies {

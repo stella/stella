@@ -880,7 +880,10 @@
       "newLabel": "Új elem",
       "searchPlaceholder": "Keresés a könyvtárban",
       "usage": "{people, plural, one {# személy} other {# személy}} {uses, plural, one {# alkalommal} other {# alkalommal}} használta az elmúlt 90 napban",
+      "usageAllTime": "összesen {uses, plural, one {# alkalommal} other {# alkalommal}} használták",
+      "usageAllTimeLast": "összesen {uses, plural, one {# alkalommal} other {# alkalommal}} használták, legutóbb: {date}",
       "usageNone": "Az elmúlt 90 napban nem használták",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Összes megtekintése ({count})"
     },
     "mcp": {

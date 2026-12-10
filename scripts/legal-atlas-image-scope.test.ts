@@ -129,7 +129,7 @@ test("image selection includes every consumed source and workspace manifest and 
     omitted.delete(file);
     expect(violations(omitted), file).toEqual([file]);
   }
-}, 30_000);
+});
 
 test("image build entrypoints and configured aliases contribute new API dependencies automatically", () => {
   withFixture(

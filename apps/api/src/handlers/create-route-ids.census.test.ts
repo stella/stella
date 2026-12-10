@@ -8,7 +8,6 @@ import type { RouteEntry } from "@/api/http/route";
 
 const KNOWN_CALLER_MINTED_CREATE_ROUTES = [
   "PUT /v1/views/:workspaceId",
-  "PUT /v1/workspaces",
 ] as const;
 
 const acceptsTopLevelId = (body: unknown): boolean => {

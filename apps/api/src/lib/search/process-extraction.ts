@@ -1018,11 +1018,51 @@ export const requestMatterDescriptionsAsOwner = async (
   return page.runIds;
 };
 
+/**
+ * Owner-connection run writes hold their organizations and workspaces first,
+ * and hand `write` only the requests whose parents are still live. Lifecycle
+ * deletion holds the organization, then cascades through the workspace to the
+ * entity and its runs. A run write share-locks its entity, version and field
+ * (the row's gate trigger) and then waits on any run a deletion has already
+ * removed, so without the parents first it can hold the entity the deletion
+ * is about to take.
+ */
+const writeRunsUnderLiveParents = async <
+  Request extends Pick<
+    NativeExtractionRunRequest,
+    "organizationId" | "workspaceId"
+  >,
+  T,
+>(
+  database: Pick<typeof rootDb, "transaction">,
+  requests: readonly Request[],
+  write: (tx: Transaction, live: readonly Request[]) => Promise<T>,
+): Promise<T> =>
+  await withAggregateTransaction(database, async (tx: Transaction) => {
+    const parents = await lockForWrite(tx, {
+      organizationIds: requests.map((request) => request.organizationId),
+      workspaceIds: requests.map((request) => request.workspaceId),
+    });
+    return await write(
+      tx,
+      requests.filter(
+        (request) =>
+          parents.organizationIds.has(request.organizationId) &&
+          parents.workspaceIds.has(request.workspaceId),
+      ),
+    );
+  });
+
 /** Insert an operator repair page without exposing the owner transaction. */
 export const requestNativeExtractionRunsAsOwner = async (
   requests: readonly NativeExtractionRunRequest[],
 ): Promise<SafeId<"documentProcessingRun">[]> =>
-  await requestNativeExtractionRuns({ requests, tx: extractionOwnerDb });
+  await writeRunsUnderLiveParents(
+    extractionOwnerDb,
+    requests,
+    async (tx, live) =>
+      await requestNativeExtractionRuns({ requests: live, tx }),
+  );
 
 /**
  * Commit the durable extraction request with the mutation that creates its
@@ -1114,14 +1154,20 @@ export const processExtraction = async (
 
   const { entityVersionId, fieldId, fileField, organizationId, workspaceId } =
     source;
-  const inserted = await database
-    .insert(documentProcessingRuns)
-    .values(nativeExtractionRunValues(source))
-    .onConflictDoNothing({ target: NATIVE_EXTRACTION_SOURCE_TARGET })
-    .returning({ id: documentProcessingRuns.id });
+  const inserted = await writeRunsUnderLiveParents(
+    database,
+    [source],
+    async (tx, live) =>
+      live.length === 0
+        ? null
+        : await requestNativeExtractionRuns({ requests: live, tx }),
+  );
+  if (inserted === null) {
+    return;
+  }
   const created = inserted.at(0);
   if (created) {
-    await enqueueRun(created.id);
+    await enqueueRun(created);
     return;
   }
   const existing = (
@@ -1185,6 +1231,9 @@ export const processExtraction = async (
   // The unique run belongs to this immutable source, but its succeeded
   // projection was replaced by a later version. Requeue it conditionally so
   // rollback can reconstruct the promoted version without racing a worker.
+  // Unlike the insert, an update locks its own run row before the gate
+  // trigger share-locks the entity, so it never holds the entity while it
+  // waits on a run an organization deletion has already removed.
   const requeued = await database
     .update(documentProcessingRuns)
     .set({
@@ -1217,7 +1266,7 @@ export const processExtraction = async (
 };
 
 export type ProcessExtractionDependencies = {
-  database?: Pick<typeof rootDb, "insert" | "query" | "select" | "update">;
+  database?: Pick<typeof rootDb, "query" | "select" | "transaction" | "update">;
   enqueueRun?: typeof enqueueDocumentProcessingRun;
   indexEntity?: (entityId: SafeId<"entity">) => Promise<void>;
   recordStructure?: (

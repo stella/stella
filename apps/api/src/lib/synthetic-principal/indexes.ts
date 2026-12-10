@@ -1,5 +1,5 @@
 import type { OnlineStepIntroduction } from "@/api/db/online-migration-connection";
-import type { RequiredMigrationIndex } from "@/api/lib/db/migration-history";
+import type { RequiredMigrationIndex } from "@/api/lib/db/required-migration-index";
 
 import { SYNTHETIC_SESSION_PREFIX } from "./constants";
 

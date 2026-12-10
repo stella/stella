@@ -22,6 +22,10 @@ import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 // parser-output-unchanged: keeps the same tagged XML rejection in the parser-owned pure module.
+import {
+  noteCallHref,
+  resolveNoteCallLinks,
+} from "@stll/case-law-parsers/note-call-links";
 import { ParseXmlError } from "@stll/case-law-parsers/parse-xml-error";
 import {
   appendTextInline,
@@ -250,10 +254,18 @@ const inlinesOf = (state: ParseState, node: AnyNode): Inline[] => {
           state.unmapped.add(current.tagName);
           return;
         }
-        target.push({
+        const raised: Inline = {
           type: "superscript",
           children: [{ type: "text", text: mark }],
-        });
+        };
+        // A mark that names a footnote calls it; an article's raised
+        // index names none and stays a mark.
+        const noteId = collapse(current.attribs["xRef"] ?? "").trim();
+        target.push(
+          state.glossLabels.has(noteId)
+            ? { type: "link", href: noteCallHref(noteId), children: [raised] }
+            : raised,
+        );
         return;
       }
       default: {
@@ -709,6 +721,7 @@ export const parsePlUodoDecisionXml = (
     }
   }
   walkGlosses(state, root);
+  resolveNoteCallLinks(state.blocks);
 
   if (state.blocks.length === 0) {
     return Result.err(

@@ -59,6 +59,8 @@ export type ChangedFileScopeInput = {
   prTitle: string;
   /** An armed pull request proves the queue-only suites at merge-group scope. */
   armed?: boolean;
+  /** GitHub's own record that the pull request's head lives in a fork. */
+  headRepoFork?: boolean;
   versionChangedInHead?: boolean;
   root?: string | undefined;
 };
@@ -1832,6 +1834,19 @@ const isCompleteScope = (
 ): scope is ChangedFileScope =>
   OUTPUT_ORDER.every((output) => typeof scope[output] === "string");
 
+/**
+ * The outputs whose jobs pull the organization's private images. A fork pull
+ * request's token cannot read them, so those jobs leave the pull request and
+ * run in the merge queue, whose token can. ci-plan.test.ts
+ * requires every job that names one of those images to be planned by one.
+ */
+export const PRIVATE_IMAGE_OUTPUTS = [
+  "migration_rehearsal_required",
+] as const satisfies readonly ScopeOutput[];
+
+const forkPullRequest = (input: ChangedFileScopeInput) =>
+  input.eventName === "pull_request" && input.headRepoFork === true;
+
 export const computeChangedFileScope = (
   input: ChangedFileScopeInput,
   detectors: ChangedFileScopeDetectors = DEFAULT_DETECTORS,
@@ -1851,6 +1866,11 @@ export const computeChangedFileScope = (
       return [output, widened ? wide[output] : planned];
     }),
   );
+  if (forkPullRequest(input)) {
+    for (const output of PRIVATE_IMAGE_OUTPUTS) {
+      scope[output] = FALSE;
+    }
+  }
   if (!isCompleteScope(scope)) {
     throw new ScopeOutputMissingError(
       "Changed-file scope is missing an output",
@@ -1922,6 +1942,7 @@ if (import.meta.main) {
     heavyOnly,
     prTitle: Bun.env["PR_TITLE"] ?? "",
     armed: Bun.env["ARMED"] === TRUE,
+    headRepoFork: Bun.env["HEAD_REPO_FORK"] === TRUE,
     versionChangedInHead,
   });
   const output = `${scopeOutputLines(scope).join("\n")}\n`;

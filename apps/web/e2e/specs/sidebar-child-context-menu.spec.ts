@@ -93,7 +93,7 @@ test("context menus return focus to sidebar rows and matter cards", async ({
   const workspace = await createTestWorkspace(request, "menu-focus");
   const childName = "Focus return document";
   const taskName = "Focus return task";
-  const workspaceName = `menu-focus-${workspace.id.slice(0, 8)}`;
+  const workspaceName = workspace.name;
   try {
     await apiPut(request, `/entities/${workspace.id}`, {
       kind: "document",

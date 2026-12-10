@@ -3,19 +3,27 @@
  * resolver's candidate join matches them: the typed identifier (with a
  * source's pre-retype rows, `identifierTypeReadSql`), and the legacy
  * key bridge for a case-number or untyped reference whose holder has no
- * case-number identifier under that key. Nothing is filtered: jurisdiction,
- * time, self, language grouping and the cap are `resolveDecisionReference`'s.
+ * case-number identifier under that key. Only a holder that may answer a
+ * citation at all is read (`resolvableHolderSql`); jurisdiction, time, self,
+ * language grouping and the cap are `resolveDecisionReference`'s.
  *
  * The sheet and court facts and the folded decision type come from the
  * resolver's own SQL fragments, so a test comparing the two statements of the
  * doctrine compares their rules, not two spellings of a pattern or a fold.
+ * Whether the holder's source numbers across kinds comes from the manifests.
  */
 
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
+import { ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
+
+import {
+  caseLawDecisionIdentifiers,
+  caseLawDecisions,
+  caseLawSources,
+} from "@/api/db/schema";
 import type {
   ReferenceHolder,
   ResolvableReference,
@@ -24,6 +32,7 @@ import { courtNameKeySql } from "@/api/lib/case-law/citation-court-hint";
 import {
   decisionTypeKeySql,
   holderAnswersSheetSql,
+  resolvableHolderSql,
 } from "@/api/lib/case-law/citation-resolution";
 import { identifierTypeReadSql } from "@/api/lib/case-law/identifier-retypes";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -68,9 +77,12 @@ export const readReferenceHolders = async (
              ${court} IS NOT NULL
              AND ${courtNameKeySql(sql.raw("d.court"))} = ${courtNameKeySql(court)},
              false
-           ) AS sits_at_court
+           ) AS sits_at_court,
+           source.adapter_key
       FROM ${caseLawDecisions} d
-     WHERE d.id IN (
+      LEFT JOIN ${caseLawSources} source ON source.id = d.source_id
+     WHERE ${resolvableHolderSql(sql.raw("d"))}
+       AND d.id IN (
              SELECT identifier.decision_id
                FROM ${caseLawDecisionIdentifiers} identifier
                JOIN ${caseLawDecisions} holder
@@ -110,6 +122,11 @@ export const readReferenceHolders = async (
       languageGroupKey: textOrNull(row["language_group_key"]),
       answersPrintedSheet: row["answers_sheet"] === true,
       sitsAtPrintedCourt: row["sits_at_court"] === true,
+      // From the manifests, not the resolver's fragment, so the parity test
+      // holds that fragment to the declared scope.
+      numbersAcrossKinds: ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS.some(
+        (adapterKey) => adapterKey === row["adapter_key"],
+      ),
     };
   });
 };
