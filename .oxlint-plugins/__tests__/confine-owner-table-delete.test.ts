@@ -72,8 +72,9 @@ describe.serial("case-law decision removal ownership", () => {
         "await tx.execute(sql`DELETE FROM public . case_law_decisions`);",
         'await tx.execute(sql`DELETE FROM "public" .case_law_decisions`);',
         "await tx.execute(sql`TRUNCATE a . b, case_law_decisions`);",
+        "await tx.execute(sql`TRUNCATE db.public.other, case_law_decisions`);",
       ]),
-    ).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    ).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(
       await lint([
         `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, case_law_decisions_archive\`);`,
