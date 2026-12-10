@@ -30,6 +30,8 @@ export type OwnershipEnforcement =
       // other exports stay open. For a package whose entry points also
       // carry unrelated exports.
       readonly names?: readonly string[];
+      readonly within?: readonly string[];
+      readonly rollout?: string;
       readonly allowed: readonly AllowedFile[];
     }
   | {

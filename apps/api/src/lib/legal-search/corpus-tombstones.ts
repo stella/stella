@@ -183,11 +183,14 @@ type CaseLawTombstoneWriterOptions = {
  * denial, so the packs that owe a rewrite can be listed without parsing
  * addresses.
  */
-const writeTombstonesTx = async (
+export const writeCorpusTombstonesTx = async (
   tx: Transaction,
   reason: CorpusTombstoneReason,
   entries: readonly CorpusTombstoneEntry[],
 ): Promise<void> => {
+  if (entries.length === 0) {
+    return;
+  }
   const locations = entries.map(({ location }) =>
     formatCorpusLocation(location),
   );
@@ -218,7 +221,7 @@ export const caseLawCorpusTombstoneWriter =
   async (entries) => {
     if (entries.length > 0) {
       await scopedDb(
-        async (tx) => await writeTombstonesTx(tx, reason, entries),
+        async (tx) => await writeCorpusTombstonesTx(tx, reason, entries),
       );
     }
   };

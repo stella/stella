@@ -21,8 +21,7 @@ import {
   type CaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
-import { LIMITS } from "@/api/lib/limits";
-import { readS3ObjectBoundedIfPresent } from "@/api/lib/s3";
+import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
 
 import { getAdapter } from "./adapters/adapter-registry";
 import type { BackgroundReplayDependencies } from "./background-replay";
@@ -95,13 +94,10 @@ const readBackgroundStoredRaw = async (
     AbortSignal.timeout(BACKGROUND_REPLAY_LIMITS.storedRawReadTimeoutMs),
     ...(tickSignal === undefined ? [] : [tickSignal]),
   ]);
-  const bytes = await readS3ObjectBoundedIfPresent({
-    key,
-    maxBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
-    s3Policy: { mode: "replay-strict", signal },
+  return await readStoredRawBytes(key, undefined, signal, {
+    mode: "replay-strict",
     signal,
   });
-  return bytes === null ? null : new Uint8Array(bytes);
 };
 
 const readReservedReplayInput = async (

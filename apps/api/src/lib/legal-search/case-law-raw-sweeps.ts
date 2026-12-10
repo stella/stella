@@ -14,7 +14,16 @@ import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { shareCaseLawDecisionRawPointers } from "@/api/lib/db/aggregate-lock";
 import { liveCaseLawLegacyReferenceSql } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
+import {
+  PACKED_LOCATION_PREFIX,
+  parseCorpusLocation,
+} from "@/api/lib/legal-search/corpus-location";
+import {
+  CORPUS_TOMBSTONE_REASON,
+  writeCorpusTombstonesTx,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import {
   eraseRawDocument,
   isLegacyCaseLawRawKey,
@@ -179,7 +188,8 @@ export const readRawPrefixStates = async (
  * pointer names its payload, and the payload names its files, and a row
  * whose pointer is under its own prefix has had its files moved there too
  * (the write and the layout backfill both copy them in before they point
- * the row at the payload). Scoped to one source's rows through its index.
+ * the row at the payload). Packed envelopes are managed by the pack owner.
+ * Keep the prefix predicate for the existing source index.
  */
 export const liveLegacyReferenceQuery = (
   tx: Transaction,
@@ -207,6 +217,7 @@ export const liveLegacyReferenceQuery = (
           sourceId: caseLawDecisions.sourceId,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
         }),
+        sql`NOT starts_with(${caseLawDecisions.sourceRawS3Key}, ${PACKED_LOCATION_PREFIX})`,
       ),
     )
     .limit(1);
@@ -290,61 +301,70 @@ export const sweepCaseLawRawDecision = async ({
   ...owner
 }: SweepCaseLawRawDecisionOptions): Promise<CaseLawRawSweepOutcome> => {
   const { decisionId } = owner;
-  const kept = await scopedDb(async (tx) => {
+  const admission = await scopedDb(async (tx) => {
     // Erasure takes this row FOR UPDATE and writes its entry in the same
     // transaction, so the state read here holds until the entry is gone.
-    await tx
-      .select({ id: caseLawDecisions.id })
-      .from(caseLawDecisions)
-      .where(eq(caseLawDecisions.id, decisionId))
-      .for("share");
+    const row = await shareCaseLawDecisionRawPointers({ tx, decisionId });
     const state =
       (await readRawPrefixStates(tx, [decisionId])).get(decisionId) ??
       panic("Raw prefix state lost");
     if (
-      state !== RAW_PREFIX_STATE.LIVE &&
-      state !== RAW_PREFIX_STATE.RESERVED
+      state === RAW_PREFIX_STATE.LIVE ||
+      state === RAW_PREFIX_STATE.RESERVED
     ) {
-      return null;
-    }
-    // Nothing here is this entry's to delete: whatever queued it has been
-    // overtaken by a row that owns the prefix, or by a reservation whose
-    // insert will.
-    await tx
-      .delete(caseLawRawSweeps)
-      .where(eq(caseLawRawSweeps.decisionId, decisionId));
-    return state;
-  });
-  if (kept !== null) {
-    return { type: kept };
-  }
-
-  // A linked identity's raw objects stay under the decision it was moved from.
-  const identities = await scopedDb(
-    async (tx) =>
+      // The row or reservation has overtaken the sweep.
       await tx
-        .select({
-          decisionId: caseLawDecisionSourceIdentities.decisionId,
-          movedFrom: caseLawDecisionAliasMovedIdentities.retiredDecisionId,
-          sourceId: caseLawDecisionSourceIdentities.sourceId,
-        })
-        .from(caseLawDecisionSourceIdentities)
-        .leftJoin(
-          caseLawDecisionAliasMovedIdentities,
-          and(
-            eq(
-              caseLawDecisionAliasMovedIdentities.sourceId,
-              caseLawDecisionSourceIdentities.sourceId,
-            ),
-            eq(
-              caseLawDecisionAliasMovedIdentities.sourceDocumentId,
-              caseLawDecisionSourceIdentities.sourceDocumentId,
-            ),
+        .delete(caseLawRawSweeps)
+        .where(eq(caseLawRawSweeps.decisionId, decisionId));
+      return { type: state } as const;
+    }
+
+    // A linked identity's raw objects stay under the decision it was moved from.
+    const identities = await tx
+      .select({
+        decisionId: caseLawDecisionSourceIdentities.decisionId,
+        movedFrom: caseLawDecisionAliasMovedIdentities.retiredDecisionId,
+        sourceId: caseLawDecisionSourceIdentities.sourceId,
+        raw: caseLawDecisionSourceIdentities.sourceRawS3Key,
+      })
+      .from(caseLawDecisionSourceIdentities)
+      .leftJoin(
+        caseLawDecisionAliasMovedIdentities,
+        and(
+          eq(
+            caseLawDecisionAliasMovedIdentities.sourceId,
+            caseLawDecisionSourceIdentities.sourceId,
           ),
-        )
-        .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId)),
-  );
-  const identityOwners = identities.map(
+          eq(
+            caseLawDecisionAliasMovedIdentities.sourceDocumentId,
+            caseLawDecisionSourceIdentities.sourceDocumentId,
+          ),
+        ),
+      )
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
+    const addresses = new Set([
+      row?.raw ?? null,
+      row?.parsedRaw ?? null,
+      ...identities.map(({ raw }) => raw),
+    ]);
+    const entries = [...addresses].flatMap((address) => {
+      if (address === null) {
+        return [];
+      }
+      const location = parseCorpusLocation(address);
+      return location.type === "packed" ? [{ location, decisionId }] : [];
+    });
+    await writeCorpusTombstonesTx(
+      tx,
+      CORPUS_TOMBSTONE_REASON.REDACTION,
+      entries,
+    );
+    return { type: "sweep", identities } as const;
+  });
+  if (admission.type !== "sweep") {
+    return { type: admission.type };
+  }
+  const identityOwners = admission.identities.map(
     ({ decisionId: ownerId, movedFrom, sourceId }) => ({
       decisionId: movedFrom ?? ownerId,
       sourceId,

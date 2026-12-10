@@ -1,0 +1,21 @@
+{
+  "id": "case-law-raw-read",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-17T19:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "confine-owner/confine-owner",
+    "apps/api/src/handlers/case-law",
+    "apps/api/src/lib/case-law",
+    "apps/api/src/lib/legal-search",
+    "apps/api/src/scripts",
+    "apps/api/scripts"
+  ]
+}

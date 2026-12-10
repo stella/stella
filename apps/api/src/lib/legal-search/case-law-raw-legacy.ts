@@ -21,8 +21,8 @@ import { listS3ObjectPage } from "@/api/lib/s3";
  * Those objects are addressed by content, so one of them may be named by
  * any decision of the source, through its pointer or through a file its
  * payload names. The proof is therefore about the whole source and is read,
- * not assumed: no live pointer outside its own prefix, and every live
- * payload read back and found to name only files in its own prefix. Only
+ * not assumed: every live pointer is pack-owned or inside its own prefix,
+ * and each unpacked payload names only files in its own prefix. Only
  * then is every key of the older layout under the source deleted. The
  * pointers are checked once more afterwards, so a writer that re-used the
  * older layout while this ran is reported rather than silently broken.
@@ -46,7 +46,7 @@ export type LegacyRawSweepResult =
   | {
       type: "refused";
       /**
-       * `pointer`: a live row still points outside its own prefix.
+       * `pointer`: a live row points outside its own prefix and the pack layout.
        * `payload`: a live payload names a file outside its own prefix, or
        * could not be read.
        */
@@ -58,7 +58,7 @@ export type LegacyRawSweepResult =
       mode: LegacyRawSweepMode;
       census: CensusCounts;
       legacyObjects: number;
-      /** A live pointer outside its own prefix appeared while this ran. */
+      /** An unpacked live pointer outside its own prefix appeared during the sweep. */
       referencedAfter: boolean;
     };
 
@@ -75,6 +75,7 @@ const LIST_PAGE_KEYS = 1000;
 
 const emptyCounts = (): CensusCounts => ({
   current: 0,
+  packed: 0,
   migrated: 0,
   overtaken: 0,
   unmovable: 0,
@@ -83,7 +84,7 @@ const emptyCounts = (): CensusCounts => ({
   copies: 0,
 });
 
-/** Every live payload of the source, read for the files it names. */
+/** Account for every live payload, reading unpacked payloads for file references. */
 const censusSource = async ({
   scopedDb,
   sourceId,

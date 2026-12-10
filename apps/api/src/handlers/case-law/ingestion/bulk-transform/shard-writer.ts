@@ -27,7 +27,6 @@ import type {
   PlannedMember,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import { zstdCompressAsync } from "@/api/lib/compression";
-import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
 
 type ShardIdentity = Omit<
   BulkShardManifest,
@@ -71,7 +70,7 @@ export const openBulkShard = (identity: ShardIdentity) => {
   const placePack = ({
     kind,
     bytes,
-  }: PlannedMember<PackMemberKind>): BulkPackMember => ({
+  }: PlannedMember<BulkPackMember["kind"]>): BulkPackMember => ({
     kind,
     ...append(bytes),
   });

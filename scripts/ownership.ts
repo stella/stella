@@ -165,9 +165,13 @@ const enforcementCell = (enforcement: OwnershipEnforcement): string => {
     }
     case "import": {
       const specifiers = enforcement.specifiers.join("`, `");
-      return enforcement.names === undefined
-        ? `import \`${specifiers}\``
-        : `import \`${enforcement.names.join("`, `")}\` from \`${specifiers}\``;
+      const bindings =
+        enforcement.names === undefined
+          ? `import \`${specifiers}\``
+          : `import \`${enforcement.names.join("`, `")}\` from \`${specifiers}\``;
+      return enforcement.within === undefined
+        ? bindings
+        : `${bindings} in \`${enforcement.within.join("`, `")}\``;
     }
     case "global-member": {
       return `global \`${[enforcement.object, ...enforcement.path].join(".")}\``;

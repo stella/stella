@@ -24,7 +24,6 @@ import {
   paragraphsSchema,
   RAW_PART,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-raw-action";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { recordIsirAttachmentRawTx } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import type { IsirAttachmentRawKey } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
@@ -37,6 +36,7 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { headS3ObjectWithSignal, listS3ObjectPage } from "@/api/lib/s3";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";

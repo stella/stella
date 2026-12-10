@@ -18,8 +18,8 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
-import { readS3ObjectBoundedIfPresent } from "@/api/lib/s3";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const SK_DOCUMENT_RAW_PART =
@@ -35,13 +35,13 @@ export class SkDocumentRawStorageError extends TaggedError(
 
 /** The external storage boundary; tests supply an in-memory object store. */
 export type SkDocumentRawStorage = {
-  read: typeof readS3ObjectBoundedIfPresent;
+  read: typeof readStoredRawBytes;
   writeBinary: typeof writeSourceBinary;
   writeEnvelope: typeof writeCaseLawRawPayload;
 };
 
 export const skDocumentRawStorage: SkDocumentRawStorage = {
-  read: readS3ObjectBoundedIfPresent,
+  read: readStoredRawBytes,
   writeBinary: writeSourceBinary,
   writeEnvelope: writeCaseLawRawPayload,
 };
@@ -91,11 +91,11 @@ export const captureSkDocumentRaw = async ({
           ? null
           : await beforeRemoteEffect(
               async () =>
-                await storage.read({
-                  key: storedKey,
-                  maxBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
+                await storage.read(
+                  storedKey,
+                  LIMITS.corpusPayloadMaxDecompressedBytes,
                   signal,
-                }),
+                ),
             );
       if (storedKey !== null && stored === null) {
         return Result.err(

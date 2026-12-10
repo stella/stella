@@ -73,7 +73,6 @@ import {
   applySourceDatePolicy,
   sourceDatePolicyNeedsWrite,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
-import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import {
   CONTENTION_RECONCILIATION,
   DECISION_FOREIGN_OWNER_PARKED,
@@ -116,6 +115,7 @@ import {
 import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 
 /** Complete without a write: the decision was taken down or struck off. */

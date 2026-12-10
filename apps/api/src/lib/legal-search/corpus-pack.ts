@@ -48,7 +48,11 @@ export const PACK_CONTENT_TYPE = "application/octet-stream";
 // an unbounded decode.
 const FOOTER_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 
-export const PACK_MEMBER_KINDS = ["text", "sections", "ast"] as const;
+export const CORPUS_PAYLOAD_MEMBER_KINDS = ["text", "sections", "ast"] as const;
+export const PACK_MEMBER_KINDS = [
+  ...CORPUS_PAYLOAD_MEMBER_KINDS,
+  "raw",
+] as const;
 export type PackMemberKind = (typeof PACK_MEMBER_KINDS)[number];
 
 export class CorpusPackError extends TaggedError("CorpusPackError")<{
@@ -143,12 +147,6 @@ export const packKeyForMembers = ({
  * failure enqueues its decisions in whatever order it reprocesses them, and
  * the addresses it settles must not depend on that.
  */
-const MEMBER_KIND_ORDER: Record<PackMemberKind, number> = {
-  text: 0,
-  sections: 1,
-  ast: 2,
-};
-
 const inLayoutOrder = (
   members: readonly PackMemberInput[],
 ): PackMemberInput[] =>
@@ -158,7 +156,10 @@ const inLayoutOrder = (
       // runs, which a locale-aware comparison would not guarantee.
       return left.documentId < right.documentId ? -1 : 1;
     }
-    return MEMBER_KIND_ORDER[left.kind] - MEMBER_KIND_ORDER[right.kind];
+    return (
+      PACK_MEMBER_KINDS.indexOf(left.kind) -
+      PACK_MEMBER_KINDS.indexOf(right.kind)
+    );
   });
 
 /**

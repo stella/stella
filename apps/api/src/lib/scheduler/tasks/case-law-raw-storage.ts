@@ -142,6 +142,7 @@ export const reconcileCaseLawRawRowsTask: SchedulerTask = async ({
   });
   logger.info("scheduler.case_law_raw_rows_reconciled", {
     "caseLawRawRows.current": page.counts.current,
+    "caseLawRawRows.packed": page.counts.packed,
     "caseLawRawRows.migrated": page.counts.migrated,
     "caseLawRawRows.overtaken": page.counts.overtaken,
     "caseLawRawRows.unmovable": page.counts.unmovable,

@@ -4,6 +4,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type {
   BulkDecisionRecord,
+  BulkPackMember,
   BulkQuarantineRecord,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { BULK_TRANSFORM_CONTRACT_VERSION } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
@@ -26,7 +27,6 @@ import {
   corpusContentHash,
   payloadCarriesDocument,
 } from "@/api/lib/legal-search/corpus-content-hash";
-import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
 import {
   corpusPayloadFrames,
   fulltextBytesOf,
@@ -52,7 +52,7 @@ export type PlannedBulkDecision =
               type: "corpus";
               contentHash: string;
               fulltextBytes: number | null;
-              members: PlannedMember<PackMemberKind>[];
+              members: PlannedMember<BulkPackMember["kind"]>[];
             };
       };
     }

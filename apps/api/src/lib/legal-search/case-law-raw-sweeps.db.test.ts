@@ -1,3 +1,4 @@
+import { S3ServiceException } from "@aws-sdk/client-s3";
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -6,18 +7,34 @@ import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
-import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawSources,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
+  RAW_LAYOUT_MODE,
+  reconcileCaseLawRawLayoutPage,
+} from "@/api/lib/legal-search/case-law-raw-layout";
+import {
   liveLegacyReferenceQuery,
+  RAW_PREFIX_STATE,
   sourceHasLiveLegacyReferences,
+  sweepCaseLawRawDecision,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { isRecord } from "@/api/lib/type-guards";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -25,7 +42,17 @@ const sourceId = createSafeId<"caseLawSource">();
 const currentId = createSafeId<"caseLawDecision">();
 const legacyId = createSafeId<"caseLawDecision">();
 const redactedId = createSafeId<"caseLawDecision">();
+const packedId = createSafeId<"caseLawDecision">();
 const legacyKey = `${RAW_SOURCE_FAMILY.CASE_LAW}/raw/${sourceId}/${"a".repeat(64)}`;
+const packedAddress = (offset: number) =>
+  formatCorpusLocation({
+    type: "packed",
+    packKey: "case-law/packs/sweep-index.stlpack",
+    offset,
+    length: 10,
+    sha256: "b".repeat(64),
+  });
+const packedKey = packedAddress(0);
 
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
@@ -59,6 +86,15 @@ beforeAll(async () => {
       country: "CZE",
       language: "cs",
       sourceRawS3Key: legacyKey,
+    },
+    {
+      id: packedId,
+      sourceId,
+      caseNumber: "15 A 68/2023",
+      court: "Krajský soud v Brně",
+      country: "CZE",
+      language: "cs",
+      sourceRawS3Key: packedKey,
     },
     {
       id: redactedId,
@@ -117,6 +153,103 @@ test(
     );
   },
   DB_TEST_TIMEOUT_MS,
+);
+
+test(
+  "layout delegates packed raw and a sweep denies all erased raw pointers",
+  async () => {
+    const standaloneSourceId = createSafeId<"caseLawSource">();
+    const decisionId = createSafeId<"caseLawDecision">();
+    const pointers = {
+      raw: packedAddress(10),
+      parsed: packedAddress(20),
+      observation: packedAddress(30),
+    };
+    const expected = new Set(Object.values(pointers));
+    const parsedInput = {
+      parsedSourceHash: "b".repeat(64),
+      parsedSourceHashVersion: 1,
+      parsedSourceRawS3Key: pointers.parsed,
+    };
+    const scopedDb = transactionScopedDb(db);
+    await db.insert(caseLawSources).values(
+      caseLawSourceRow({
+        id: standaloneSourceId,
+        adapterKey: "packed-raw-layout",
+      }),
+    );
+    await db.insert(caseLawDecisions).values({
+      id: decisionId,
+      sourceId: standaloneSourceId,
+      caseNumber: "16 Ad 3/2024",
+      court: "Městský soud v Praze",
+      country: "CZE",
+      language: "cs",
+      sourceRawS3Key: pointers.raw,
+      ...parsedInput,
+    });
+    await db.insert(caseLawDecisionSourceIdentities).values({
+      decisionId,
+      sourceId: standaloneSourceId,
+      sourceDocumentId: "16-Ad-3-2024",
+      sourceRawS3Key: pointers.observation,
+    });
+    const fake = startFakeS3();
+    try {
+      const signal = AbortSignal.timeout(10_000);
+      const census = () =>
+        reconcileCaseLawRawLayoutPage({
+          scopedDb,
+          sourceId: standaloneSourceId,
+          cursor: null,
+          limit: 10,
+          mode: RAW_LAYOUT_MODE.PLAN,
+          readEveryPayload: true,
+          signal,
+        });
+      const sweep = () =>
+        sweepCaseLawRawDecision({
+          scopedDb,
+          sourceId: standaloneSourceId,
+          decisionId,
+          signal,
+        });
+      const tombstones = () =>
+        scopedDb(async (tx) => await selectCorpusTombstones(tx, [...expected]));
+      expect((await census()).counts).toMatchObject({
+        packed: 1,
+        dangling: 0,
+        unmovable: 0,
+      });
+      expect(await sweep()).toEqual({ type: RAW_PREFIX_STATE.LIVE });
+      expect(await tombstones()).toEqual(new Set());
+      expect(fake.requests).toHaveLength(0);
+
+      await db
+        .update(caseLawDecisions)
+        .set({ redactedAt: new Date("2026-09-28T00:00:00Z") })
+        .where(eq(caseLawDecisions.id, decisionId));
+      // The redaction trigger invalidates parsed input. Seed a retained retry
+      // target to exercise the sweep independently of the mark transaction.
+      await db
+        .update(caseLawDecisions)
+        .set(parsedInput)
+        .where(eq(caseLawDecisions.id, decisionId));
+      fake.failNext({ method: "LIST", code: "AccessDenied", status: 403 });
+      const rejected = await rejectionOf(sweep());
+      expect(rejected).toBeInstanceOf(S3ServiceException);
+      expect(rejected).toHaveProperty("name", "AccessDenied");
+      expect(await tombstones()).toEqual(expected);
+      expect(await sweep()).toEqual({ type: "swept", legacy: "none" });
+      expect((await census()).counts.packed).toBe(0);
+      expect(new Set(fake.requests.map(({ method }) => method))).toEqual(
+        new Set(["LIST"]),
+      );
+    } finally {
+      fake.stop();
+    }
+  },
+  DB_TEST_TIMEOUT_MS, // timeout: the census and two sweeps share a ten-second object-store deadline.
 );
 
 test(

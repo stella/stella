@@ -3273,6 +3273,27 @@ export const lockCaseLawDecisionRows = async ({
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
 
+/** Hold a decision against redaction while its raw sweep checks ownership. */
+export const shareCaseLawDecisionRawPointers = async ({
+  tx,
+  decisionId,
+}: {
+  tx: Pick<Transaction, "select">;
+  decisionId: SafeId<"caseLawDecision">;
+}) => {
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
+  const rows = await tx
+    .select({
+      raw: caseLawDecisions.sourceRawS3Key,
+      parsedRaw: caseLawDecisions.parsedSourceRawS3Key,
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, decisionId))
+    .for("share");
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+  return rows.at(0);
+};
+
 /**
  * Lock staged upload reservations for the inserts that claim them, those
  * still active and naming exactly their claim's decision and addresses. The

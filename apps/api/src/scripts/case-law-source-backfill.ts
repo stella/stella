@@ -24,11 +24,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { readS3ObjectIfPresent, refreshS3 } from "@/api/lib/s3";
+import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
+import { refreshS3 } from "@/api/lib/s3";
 
 const BUDGET_PREFIX = "--budget=";
-/** A stored payload is one document; nothing here should take longer. */
-const STORED_RAW_READ_TIMEOUT_MS = 30_000;
 
 /** What a pass is handed once the source is held. */
 export type CaseLawSourceBackfillContext = {
@@ -119,13 +118,7 @@ export const runCaseLawSourceBackfill = async <
         scopedDb: ingestionDb,
         sourceId: source.id,
         sourceLease,
-        readStoredRaw: async (key) => {
-          const bytes = await readS3ObjectIfPresent(
-            key,
-            AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS),
-          );
-          return bytes === null ? null : new Uint8Array(bytes);
-        },
+        readStoredRaw: readStoredRawBytes,
         requestBudget,
       }),
   );

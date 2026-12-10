@@ -57,10 +57,8 @@ import {
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
-import {
-  readS3ObjectBoundedIfPresent,
-  S3ObjectBudgetError,
-} from "@/api/lib/s3";
+import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
+import { S3ObjectBudgetError } from "@/api/lib/s3";
 
 import {
   EU_COMPLETION_LIMITS,
@@ -258,17 +256,12 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
     yield* Result.await(ensure());
     const read = await legacyOperation(async () => {
       if (row.sourceRawS3Key !== null) {
-        const boundedSignal = AbortSignal.any([
+        return await readStoredRawBytes(
+          row.sourceRawS3Key,
+          EU_COMPLETION_LIMITS.maxBytes,
           signal,
-          AbortSignal.timeout(30_000),
-        ]);
-        const value = await readS3ObjectBoundedIfPresent({
-          key: row.sourceRawS3Key,
-          maxBytes: EU_COMPLETION_LIMITS.maxBytes,
-          signal: boundedSignal,
-          s3Policy: { mode: "replay-strict", signal: boundedSignal },
-        });
-        return value === null ? null : new Uint8Array(value);
+          { mode: "replay-strict", signal },
+        );
       }
       return row.sourceRaw === null
         ? null

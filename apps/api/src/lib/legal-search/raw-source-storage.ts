@@ -17,6 +17,7 @@ import {
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
+import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
   copyReplayS3Object,
@@ -24,7 +25,6 @@ import {
   deleteS3ObjectWithSignal,
   headS3ObjectWithSignal,
   listS3ObjectKeys,
-  readS3ObjectBoundedIfPresent,
   S3_OBJECT_CREATE_STATUS,
   writeS3ObjectWithRetry,
 } from "@/api/lib/s3";
@@ -440,7 +440,9 @@ export const RAW_KEY_OWNERSHIP = {
    * were per decision. Such an object may be shared with another decision.
    */
   LEGACY: "legacy",
-  /** Anything else: another decision's prefix, another source, a pack. */
+  /** A member managed by the corpus pack owner. */
+  PACKED: "packed",
+  /** Anything else: another decision's prefix or another source. */
   FOREIGN: "foreign",
 } as const;
 
@@ -470,6 +472,9 @@ export const classifyCaseLawRawKey = (
   key: string,
   owner: Omit<RawDocumentOwner, "family">,
 ): RawKeyOwnership => {
+  if (parseCorpusLocation(key).type === "packed") {
+    return RAW_KEY_OWNERSHIP.PACKED;
+  }
   if (
     key.startsWith(
       rawDocumentPrefix({ ...owner, family: RAW_SOURCE_FAMILY.CASE_LAW }),
@@ -662,12 +667,12 @@ export const copyRawObject = async ({
     }
     return copied;
   }
-  const bytes = await readS3ObjectBoundedIfPresent({
-    key: fromKey,
-    maxBytes: RAW_COPY_VERIFY_MAX_BYTES,
+  const bytes = await readStoredRawBytes(
+    fromKey,
+    RAW_COPY_VERIFY_MAX_BYTES,
     signal,
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-  });
+    s3Policy,
+  );
   if (
     bytes === null ||
     bytes.byteLength !== ref.byteLength ||

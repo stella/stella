@@ -696,6 +696,62 @@ describe.serial("confine-owner stored content rows", () => {
   }
 });
 
+test("stored raw readers confine planted direct reads across case-law and scripts", async () => {
+  const entries = OWNERSHIP.filter(({ id }) =>
+    ["stored-file-read", "case-law-raw-read"].includes(id),
+  );
+  expect(entries.map(({ id }) => id)).toEqual([
+    "case-law-raw-read",
+    "stored-file-read",
+  ]);
+  const boundedRead = [
+    'import { readS3ObjectBoundedIfPresent as readObject } from "@/api/lib/s3";',
+    "await readObject({ key: row.sourceRawS3Key, maxBytes, signal });",
+  ].join("\n");
+  const streamRead = [
+    'const { openS3ObjectStream: open } = await import("@/api/lib/s3");',
+    "await open({ key: row.sourceRawS3Key, signal });",
+  ].join("\n");
+  const sdkRead = [
+    'import { GetObjectCommand } from "@aws-sdk/client-s3";',
+    "await client.send(new GetObjectCommand({ Key: row.sourceRawS3Key }));",
+  ].join("\n");
+  const safeRead = [
+    'import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";',
+    "await readStoredRawBytes(row.sourceRawS3Key, maxBytes, signal);",
+  ].join("\n");
+  const planted = {
+    "apps/api/src/handlers/case-law/ingestion/background-replay-runner.ts":
+      boundedRead,
+    "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts":
+      streamRead,
+    "apps/api/src/lib/legal-search/case-law-raw-layout.ts": boundedRead,
+    "apps/api/src/scripts/replay-case-law-source.ts": sdkRead,
+  };
+  const controls = {
+    "apps/api/src/lib/legal-search/stored-raw.ts": [
+      boundedRead,
+      streamRead,
+      sdkRead,
+    ].join("\n"),
+    "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts":
+      safeRead,
+    "apps/api/src/handlers/files/download-transport.ts": streamRead,
+  };
+  expect(
+    await lintRuleAcrossFiles(
+      "confine-owner",
+      { ...planted, ...controls },
+      { ruleOptions: { entries } },
+    ),
+  ).toEqual(
+    Object.fromEntries([
+      ...Object.keys(planted).map((file) => [file, [1]]),
+      ...Object.keys(controls).map((file) => [file, []]),
+    ]),
+  );
+});
+
 test("translation availability is consumed by the dialog owner", async () => {
   const source =
     'import { deepLAvailabilityOptions, deepLConfigOptions } from "@/lib/deepl/queries";';

@@ -53,26 +53,36 @@ const zstdDecompressBounded = promisify(zstdDecompress);
  * materialized, so a decompression bomb cannot exhaust the heap before
  * a post-hoc check would run.
  */
+export const zstdDecompressBytesBounded = async (
+  data: Uint8Array,
+  maxBytes: number,
+): Promise<Buffer> => {
+  try {
+    const out = await zstdDecompressBounded(data, {
+      maxOutputLength: Math.max(1, maxBytes),
+    });
+    if (out.byteLength <= maxBytes) {
+      return out;
+    }
+  } catch (error) {
+    if (
+      !(error instanceof RangeError) &&
+      !(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ERR_BUFFER_TOO_LARGE"
+      )
+    ) {
+      throw error;
+    }
+  }
+  throw new PayloadBudgetError({
+    message: `Decompressed payload exceeds the ${maxBytes}-byte ceiling`,
+  });
+};
+
 export const zstdDecompressToStringBounded = async (
   data: Uint8Array,
   maxBytes: number,
-): Promise<string> => {
-  try {
-    const out = await zstdDecompressBounded(data, {
-      maxOutputLength: maxBytes,
-    });
-    return out.toString("utf-8");
-  } catch (error) {
-    if (
-      error instanceof RangeError ||
-      (error instanceof Error &&
-        "code" in error &&
-        error.code === "ERR_BUFFER_TOO_LARGE")
-    ) {
-      throw new PayloadBudgetError({
-        message: `Decompressed payload exceeds the ${maxBytes}-byte ceiling`,
-      });
-    }
-    throw error;
-  }
-};
+): Promise<string> =>
+  (await zstdDecompressBytesBounded(data, maxBytes)).toString("utf-8");

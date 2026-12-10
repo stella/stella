@@ -227,7 +227,7 @@ export const CASE_LAW_REMOVAL_STORES = {
   },
   case_law_corpus_pack_refs: {
     type: "removed-by-owner",
-    owner: "corpus pointer triggers",
+    owner: "corpus tombstone writer",
   },
   case_law_corpus_tombstones: {
     type: "tombstone",
