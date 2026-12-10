@@ -18,6 +18,11 @@ import type {
 
 const ID = "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b";
 
+/** What `transcribe_history_put` answers, as `transcribe_history.rs`
+ *  serializes it. */
+type PutAnswer =
+  { status: "kept"; kept: Kept } | { status: "off" } | { status: "gone" };
+
 /** The transcript a request carries, without its id and revision. */
 const transcriptOfRequest = ({
   fileName,
@@ -54,6 +59,12 @@ const transcript = (edited: string | null): HistoryTranscript => ({
     markdown: "## Porada\n\nDobrý den, k té smlouvě o dílo.",
     instructions: ["Založit do spisu."],
     edited,
+    parts: [
+      {
+        markdown: "## Porada\n\nDobrý den, k té smlouvě o dílo.",
+        cleaned: true,
+      },
+    ],
   },
   savedToMatter: null,
   outcome: "done",
@@ -81,14 +92,22 @@ const store = () => {
   const sameText = (a: HistoryTranscript, b: HistoryTranscript) =>
     JSON.stringify(transcriptOfRequest(a)) ===
     JSON.stringify(transcriptOfRequest(b));
-  const apply = (request: PutRequest): Kept => {
+  const apply = (request: PutRequest): PutAnswer => {
     const landed = request.revision === null ? 0 : request.revision + 1;
     if (
       kept?.id === request.id &&
       kept.revision === landed &&
       sameText(kept.transcript, request)
     ) {
-      return { id: kept.id, revision: kept.revision, expiresAt: 1 };
+      return {
+        status: "kept",
+        kept: { id: kept.id, revision: kept.revision, expiresAt: 1 },
+      };
+    }
+    // Deleted or expired since it was opened: an update never keeps it
+    // again.
+    if (request.revision !== null && kept === null) {
+      return { status: "gone" };
     }
     if (
       request.revision === null
@@ -99,9 +118,12 @@ const store = () => {
       throw new Error("this transcript changed since it was opened");
     }
     kept = { id: request.id, revision: landed, transcript: request };
-    return { id: request.id, revision: landed, expiresAt: 1 };
+    return {
+      status: "kept",
+      kept: { id: request.id, revision: landed, expiresAt: 1 },
+    };
   };
-  const put = async (request: PutRequest): Promise<Kept | null> => {
+  const put = async (request: PutRequest): Promise<PutAnswer> => {
     requests.push(request);
     await new Promise<void>((resolve) => {
       held.push(resolve);
@@ -111,7 +133,7 @@ const store = () => {
       throw new Error("the disk is full");
     }
     if (keepsNothing) {
-      return null;
+      return { status: "off" };
     }
     const answer = apply(request);
     if (loseNextAnswer) {
@@ -144,6 +166,10 @@ const store = () => {
     },
     keepNothing: () => {
       keepsNothing = true;
+    },
+    /** Deletes the transcript, as Delete or retention does. */
+    forget: () => {
+      kept = null;
     },
   };
 };
@@ -186,7 +212,7 @@ test("a new transcript is kept once, then each change updates it in order", asyn
   expect(writer.getSnapshot()).toEqual({
     status: "saved",
     kept: { id: minted, revision: 1, expiresAt: 1 },
-    notKept: false,
+    notKept: null,
   });
   expect(await writer.flush()).toBe(true);
 });
@@ -221,6 +247,66 @@ test("a write that landed but whose answer was lost is answered on Try again, th
   expect(history.refused).toEqual([]);
   expect(history.kept()?.revision).toBe(2);
   expect(history.kept()?.transcript.cleaned?.edited).toBe("AB");
+});
+
+test("a change made while a write whose answer is lost is on its way goes after that write, on the revision it reached", async () => {
+  const history = store();
+  const writer = createHistoryWriter({
+    kept: null,
+    written: null,
+    put: history.put,
+  });
+  writer.write(transcript(null));
+  await history.answer();
+  // A lands, but its answer is lost; AB is made while A is on its way.
+  history.loseNextAnswer();
+  writer.write(transcript("A"));
+  writer.write(transcript("AB"));
+  await history.answer();
+  expect(writer.getSnapshot().status).toBe("failed");
+  writer.retry();
+  await history.answer();
+  expect(await writer.flush()).toBe(true);
+  // A is sent again as it was and answered as landed; AB follows on the
+  // revision A reached, so nothing is refused.
+  expect(history.requests.map((request) => request.cleaned?.edited)).toEqual([
+    null,
+    "A",
+    "A",
+    "AB",
+  ]);
+  expect(history.refused).toEqual([]);
+  expect(history.kept()?.revision).toBe(2);
+  expect(history.kept()?.transcript.cleaned?.edited).toBe("AB");
+});
+
+test("a change to a transcript no longer kept is never kept again, and stays unkept until let go", async () => {
+  const history = store();
+  const writer = createHistoryWriter({
+    kept: null,
+    written: null,
+    put: history.put,
+  });
+  writer.write(transcript(null));
+  await history.answer();
+  history.forget();
+  writer.write(transcript("A"));
+  const flushed = writer.flush();
+  await history.answer();
+  // Not reported as kept: the window says so and offers no Try again.
+  expect(await flushed).toBe(false);
+  expect(writer.getSnapshot()).toMatchObject({
+    status: "failed",
+    notKept: "gone",
+  });
+  const sent = history.requests.length;
+  writer.retry();
+  writer.write(transcript("AB"));
+  expect(history.requests).toHaveLength(sent);
+  expect(history.kept()).toBeNull();
+  writer.discard();
+  expect(await writer.flush()).toBe(true);
+  expect(writer.getSnapshot().notKept).toBe("gone");
 });
 
 test("however writes and answers interleave, the history takes every write and ends on the newest", async () => {
@@ -347,7 +433,7 @@ test("an account that keeps no history gets no more writes", async () => {
   });
   writer.write(transcript(null));
   await history.answer();
-  expect(writer.getSnapshot().notKept).toBe(true);
+  expect(writer.getSnapshot().notKept).toBe("off");
   writer.write(transcript("A"));
   expect(history.requests).toHaveLength(1);
   expect(await writer.flush()).toBe(true);
@@ -365,7 +451,12 @@ test("the window reads back the entry and list native code sends", () => {
     model: "thisComputer",
     matter: null,
     paragraphs: [{ startMs: 0, text: "Dobrý den." }],
-    cleaned: { markdown: "Dobrý den.", instructions: [], edited: null },
+    cleaned: {
+      markdown: "Dobrý den.",
+      instructions: [],
+      edited: null,
+      parts: [{ markdown: "Dobrý den.", cleaned: false }],
+    },
     savedToMatter: null,
     outcome: "failed",
     failure: "tooLong",
@@ -374,6 +465,9 @@ test("the window reads back the entry and list native code sends", () => {
   expect(isHistoryEntry(entry)).toBe(true);
   expect(isHistoryEntry({ ...entry, failure: null })).toBe(false);
   expect(isHistoryEntry({ ...entry, revision: -1 })).toBe(false);
+  expect(
+    isHistoryEntry({ ...entry, cleaned: { ...entry.cleaned, parts: ["x"] } }),
+  ).toBe(false);
   expect(
     isHistoryList([
       {

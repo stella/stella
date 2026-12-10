@@ -1590,6 +1590,8 @@
       "deleting": "Kustutamine…",
       "discardChanges": "Loobu muudatustest",
       "empty": "Valige salvestis, et teha oma esimene transkriptsioon.",
+      "gone": "Seda transkriptsiooni enam ei hoita. Muudatuste säilitamiseks kopeerige tekst.",
+      "goneDescription": "Seda transkriptsiooni selles arvutis enam ei hoita, seega viimaseid muudatusi ei saa salvestada. Kopeerige enne tekst või loobuge muudatustest ja jätkake.",
       "keepFailed": "Teie muudatusi ei õnnestunud selles arvutis salvestada.",
       "loadFailed": "Transkriptsioone ei õnnestunud laadida.",
       "new": "Uus transkribeerimine",

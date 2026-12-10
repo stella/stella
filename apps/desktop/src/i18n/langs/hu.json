@@ -1590,6 +1590,8 @@
       "deleting": "Törlés…",
       "discardChanges": "Módosítások elvetése",
       "empty": "Válasszon egy felvételt az első átirat elkészítéséhez.",
+      "gone": "Ezt az átiratot már nem őrizzük. Másolja ki a szöveget, hogy megmaradjanak a módosításai.",
+      "goneDescription": "Ezt az átiratot ezen a számítógépen már nem őrizzük, ezért a legutóbbi módosítások nem menthetők. Előbb másolja ki a szöveget, vagy vesse el a módosításokat, és lépjen tovább.",
       "keepFailed": "A módosításokat nem sikerült menteni ezen a számítógépen.",
       "loadFailed": "Az átiratokat nem sikerült betölteni.",
       "new": "Új átírás",

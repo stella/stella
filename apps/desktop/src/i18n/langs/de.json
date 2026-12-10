@@ -1590,6 +1590,8 @@
       "deleting": "Wird gelöscht…",
       "discardChanges": "Änderungen verwerfen",
       "empty": "Wählen Sie eine Aufnahme für Ihr erstes Transkript.",
+      "gone": "Dieses Transkript wird nicht mehr aufbewahrt. Kopieren Sie den Text, um Ihre Änderungen zu behalten.",
+      "goneDescription": "Dieses Transkript wird auf diesem Computer nicht mehr aufbewahrt, daher können Ihre letzten Änderungen nicht gespeichert werden. Kopieren Sie zuerst den Text oder verwerfen Sie die Änderungen und fahren Sie fort.",
       "keepFailed": "Ihre Änderungen konnten nicht auf diesem Computer gespeichert werden.",
       "loadFailed": "Die Transkripte konnten nicht geladen werden.",
       "new": "Neue Transkription",

@@ -1590,6 +1590,8 @@
       "deleting": "Odstraňuje sa…",
       "discardChanges": "Zahodiť zmeny",
       "empty": "Vyberte nahrávku a vytvorte prvý prepis.",
+      "gone": "Tento prepis už nie je uložený. Skopírujte text, aby ste o zmeny neprišli.",
+      "goneDescription": "Tento prepis už v tomto počítači nie je uložený, takže posledné zmeny nemožno uložiť. Najprv skopírujte text, alebo zmeny zahoďte a pokračujte.",
       "keepFailed": "Zmeny sa nepodarilo uložiť v tomto počítači.",
       "loadFailed": "Prepisy sa nepodarilo načítať.",
       "new": "Nový prepis",

@@ -30,6 +30,7 @@ import { cn } from "@stll/ui/utils";
 
 import { cleanedSource } from "./cleaned-edits";
 import type { CleanedEdits } from "./cleaned-edits";
+import type { HistoryTranscript } from "./transcribe-history";
 import type { Paragraph } from "./transcribe-logic";
 
 /** The longest part one cleanup request carries, in characters; the API
@@ -57,7 +58,8 @@ export type RecordingCleanup = {
   /** A part is being cleaned up; Try again waits for it. */
   busy: boolean;
   failed: number;
-  retry: (index: number) => void;
+  /** Cleans a failed part up again; `null` where no part can run again. */
+  retry: ((index: number) => void) | null;
   /** Whether cleanup runs: on its own, or once the speaker asked. */
   started: boolean;
   start: () => void;
@@ -145,14 +147,7 @@ export const useRecordingCleanup = ({
           first: parts.length === 0,
           maxCharacters: MAX_PART_CHARACTERS,
         }) !== null),
-    blocks: parts.flatMap((part) =>
-      part.result === null
-        ? part.text.split("\n\n").map((text) => ({
-            kind: "paragraph" as const,
-            inline: [{ text, bold: false, italic: false }],
-          }))
-        : parseCleanedMarkdown(part.result.markdown),
-    ),
+    blocks: parts.flatMap(partBlocks),
     busy: parts.some((part) => part.status === "running"),
     failed: parts.filter((part) => part.status === "failed").length,
     retry: runner.retry,
@@ -163,40 +158,53 @@ export const useRecordingCleanup = ({
 
 const NOTHING_TO_RUN = () => undefined;
 
+/** Each part is read on its own, so a list in one part never continues
+ *  another's numbering; a part not cleaned up shows its transcript text. */
+const partBlocks = (part: PartState): CleanedBlock[] =>
+  part.result === null
+    ? part.text.split("\n\n").map((text) => ({
+        kind: "paragraph" as const,
+        inline: [{ text, bold: false, italic: false }],
+      }))
+    : parseCleanedMarkdown(part.result.markdown);
+
+/** The cleaned-up text part by part, as the history keeps it. */
+export const cleanedParts = (cleanup: RecordingCleanup) =>
+  cleanup.parts.map((part) => ({
+    markdown: part.result?.markdown ?? part.text,
+    cleaned: part.result !== null,
+  }));
+
 /**
- * A kept transcript's cleanup, read back from the history: done, as one
- * part, or not started where none was kept. It runs nothing: cleanup asks
- * native code for the recording the window holds, which a past transcript
- * no longer is.
+ * A kept transcript's cleanup, read back from the history part by part, as
+ * it was shown, or not started where none was kept. It runs nothing:
+ * cleanup asks native code for the recording the window holds, which a
+ * past transcript no longer is.
  */
 export const storedCleanup = (
-  cleaned: { markdown: string; instructions: readonly string[] } | null,
-  paragraphs: readonly Paragraph[],
+  cleaned: HistoryTranscript["cleaned"],
 ): RecordingCleanup => {
-  const parts: readonly PartState[] =
-    cleaned === null
-      ? []
-      : [
-          {
-            from: 0,
-            to: paragraphs.length,
-            text: cleaned.markdown,
-            status: "done",
-            result: {
-              instructions: [...cleaned.instructions],
-              markdown: cleaned.markdown,
-            },
-          },
-        ];
+  const instructions = cleaned === null ? [] : [...cleaned.instructions];
+  const parts: PartState[] = (cleaned?.parts ?? []).map((part, index) => ({
+    // Kept parts are told apart by their place; their paragraphs are not
+    // read again.
+    from: index,
+    to: index + 1,
+    text: part.markdown,
+    status: part.cleaned ? "done" : "failed",
+    result: part.cleaned ? { instructions, markdown: part.markdown } : null,
+  }));
   return {
     parts,
-    instructions: cleaned === null ? [] : [...cleaned.instructions],
+    instructions,
     markdown: cleaned?.markdown ?? "",
     running: false,
-    blocks: cleaned === null ? [] : parseCleanedMarkdown(cleaned.markdown),
+    blocks: parts.flatMap(partBlocks),
     busy: false,
-    failed: 0,
-    retry: NOTHING_TO_RUN,
+    failed: parts.filter((part) => part.status === "failed").length,
+    // A past transcript's recording is no longer held, so no part runs
+    // again.
+    retry: null,
     started: cleaned !== null,
     start: NOTHING_TO_RUN,
   };
@@ -511,15 +519,17 @@ const FailedPart = ({
       <div className="text-muted-foreground flex items-start gap-1.5 text-xs">
         <InfoIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
         <p className="flex-1 text-pretty">{t("partFailed")}</p>
-        <Button
-          disabled={cleanup.busy}
-          disabledReason={t("running")}
-          onClick={() => cleanup.retry(index)}
-          size="xs"
-          variant="ghost"
-        >
-          {tRoot("retry")}
-        </Button>
+        {cleanup.retry === null ? null : (
+          <Button
+            disabled={cleanup.busy}
+            disabledReason={t("running")}
+            onClick={() => cleanup.retry?.(index)}
+            size="xs"
+            variant="ghost"
+          >
+            {tRoot("retry")}
+          </Button>
+        )}
       </div>
       {excerpt ? (
         <TruncatedText className={textClassName} lines={2} render={<p />}>

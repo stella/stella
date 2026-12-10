@@ -1590,6 +1590,8 @@
       "deleting": "Excluindo…",
       "discardChanges": "Descartar alterações",
       "empty": "Escolha uma gravação para fazer sua primeira transcrição.",
+      "gone": "Esta transcrição não está mais guardada. Copie o texto para manter suas alterações.",
+      "goneDescription": "Esta transcrição não está mais guardada neste computador, então suas últimas alterações não podem ser salvas. Copie o texto primeiro ou descarte as alterações e continue.",
       "keepFailed": "Não foi possível salvar suas alterações neste computador.",
       "loadFailed": "Não foi possível carregar as transcrições.",
       "new": "Nova transcrição",

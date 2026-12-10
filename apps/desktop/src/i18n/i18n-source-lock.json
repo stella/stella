@@ -1378,6 +1378,8 @@
   "transcribe.history.deleting": "Deleting…",
   "transcribe.history.discardChanges": "Discard changes",
   "transcribe.history.empty": "Choose a recording to make your first transcript.",
+  "transcribe.history.gone": "This transcript is no longer kept. Copy the text to keep your changes.",
+  "transcribe.history.goneDescription": "This transcript is no longer kept on this computer, so your latest changes cannot be kept. Copy the text first, or discard the changes and go on.",
   "transcribe.history.keepFailed": "Your changes could not be kept on this computer.",
   "transcribe.history.loadFailed": "Transcripts could not be loaded.",
   "transcribe.history.new": "New transcription",

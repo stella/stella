@@ -1590,6 +1590,8 @@
       "deleting": "Trinama…",
       "discardChanges": "Atmesti pakeitimus",
       "empty": "Pasirinkite įrašą, kad sukurtumėte pirmą transkripciją.",
+      "gone": "Ši transkripcija nebesaugoma. Nukopijuokite tekstą, kad išsaugotumėte pakeitimus.",
+      "goneDescription": "Ši transkripcija šiame kompiuteryje nebesaugoma, todėl paskutinių pakeitimų išsaugoti negalima. Pirmiausia nukopijuokite tekstą arba atmeskite pakeitimus ir tęskite.",
       "keepFailed": "Jūsų pakeitimų nepavyko išsaugoti šiame kompiuteryje.",
       "loadFailed": "Transkripcijų įkelti nepavyko.",
       "new": "Naujas transkribavimas",

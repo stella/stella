@@ -72,6 +72,8 @@ const DEBUG_PERSISTENCE_ENV: &str =
   "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE";
 
 const NO_ACCOUNT: &str = "transcript history needs a linked account";
+const ACCOUNT_CHANGED: &str =
+  "the linked account changed; open the Transcribe window again";
 const NOT_FOUND: &str = "this transcript is no longer kept";
 const LOCKED: &str = "transcript history cannot be opened on this computer";
 const CHANGED: &str = "this transcript changed since it was opened";
@@ -91,6 +93,15 @@ pub struct MatterRef {
   name: String,
 }
 
+/// One part of the cleaned-up text, as cleanup ran it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanedPart {
+  markdown: String,
+  /// False for a part cleanup could not clean: its transcript text as is.
+  cleaned: bool,
+}
+
 /// The transcript after AI cleanup, what the user asked cleanup to do, and
 /// the speaker's own edits to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +114,10 @@ pub struct Cleaned {
   /// The text as the speaker edited it; none while unedited.
   #[serde(default)]
   edited: Option<String>,
+  /// The AI text part by part, as it was cleaned up: read apart, so a list
+  /// in one part never continues another's numbering.
+  #[serde(default)]
+  parts: Vec<CleanedPart>,
 }
 
 /// Where the transcript was saved in stella.
@@ -256,6 +271,11 @@ impl Summary {
       + transcript.cleaned.as_ref().map_or(0, |cleaned| {
         cleaned.markdown.len()
           + cleaned.edited.as_ref().map_or(0, String::len)
+          + cleaned
+            .parts
+            .iter()
+            .map(|part| part.markdown.len())
+            .sum::<usize>()
           + cleaned.instructions.iter().map(String::len).sum::<usize>()
       });
     Self {
@@ -512,6 +532,13 @@ fn normalized(mut transcript: Transcript) -> Result<Transcript, String> {
         .edited
         .as_ref()
         .is_some_and(|edited| edited.len() > MAX_TEXT_BYTES)
+      || cleaned.parts.len() > MAX_PARAGRAPHS
+      || cleaned
+        .parts
+        .iter()
+        .map(|part| part.markdown.len())
+        .sum::<usize>()
+        > MAX_TEXT_BYTES
     {
       return Err("the cleaned transcript is too large to keep".to_string());
     }
@@ -754,8 +781,8 @@ impl<'v> History<'v> {
   /// Keeps a new transcript, or updates the one `id` names when it is still
   /// at the revision the update was made on. A request that already landed
   /// (its answer lost to a failure after the write) is answered again, not
-  /// written twice. None while the account keeps no history, or once it no
-  /// longer keeps the transcript an update names.
+  /// written twice. None while the account keeps no history. An update of
+  /// a transcript no longer kept is refused, never kept again.
   fn put(&mut self, request: PutRequest, now: i64) -> Result<Option<Kept>, String> {
     if self.settings.retention_days == 0 {
       return Ok(None);
@@ -772,8 +799,9 @@ impl<'v> History<'v> {
       .map(|summary| (summary.created_at, summary.revision));
     let (created_at, revision) = match (stored, request.revision) {
       (None, None) => (now, 0),
-      // Deleted, expired or pruned since it was opened.
-      (None, Some(_)) => return Ok(None),
+      // Deleted, expired or pruned since it was opened: the window keeps
+      // the change and says it was not kept, never that it was.
+      (None, Some(_)) => return Err(NOT_FOUND.to_string()),
       (Some((created_at, at)), Some(made_on)) if made_on == at => {
         (created_at, at.saturating_add(1))
       }
@@ -1000,6 +1028,22 @@ struct Stores {
 #[derive(Default)]
 pub struct TranscribeHistoryState {
   stores: Mutex<Stores>,
+  /// The account the open window was created for. Every history request
+  /// from it must still be for that account, so a transcript read or
+  /// written for one account never reaches another's history.
+  window_account: Mutex<Option<(u64, String)>>,
+}
+
+/// Whether a window created for `window` may reach the history of the
+/// account bound now.
+fn same_account(
+  window: Option<&(u64, String)>,
+  current: &(u64, String),
+) -> Result<(), String> {
+  match window {
+    Some(window) if window == current => Ok(()),
+    _ => Err(ACCOUNT_CHANGED.to_string()),
+  }
 }
 
 /// Moves a history kept in memory to disk once the keychain holds its key:
@@ -1199,6 +1243,15 @@ async fn run<T: Send + 'static>(
   apply: impl FnOnce(&mut History<'_>, i64) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
   let (generation, namespace) = binding(&app)?;
+  same_account(
+    app
+      .state::<TranscribeHistoryState>()
+      .window_account
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .as_ref(),
+    &(generation, namespace.clone()),
+  )?;
   tauri::async_runtime::spawn_blocking(move || {
     let now = now_ms();
     let root = storage_root();
@@ -1238,6 +1291,26 @@ pub(crate) fn start_retention_sweep(app: AppHandle) {
 /// The window opened: expired transcripts go before it lists any.
 pub(crate) fn window_opened(app: &AppHandle) {
   sweep_now(app);
+}
+
+/// The window was created: its history is the account bound now.
+pub(crate) fn window_created(app: &AppHandle) {
+  if let Some(state) = app.try_state::<TranscribeHistoryState>() {
+    *state
+      .window_account
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner) = binding(app).ok();
+  }
+}
+
+/// The window closed: a request it left on its way reaches no history.
+pub(crate) fn window_closed(app: &AppHandle) {
+  if let Some(state) = app.try_state::<TranscribeHistoryState>() {
+    *state
+      .window_account
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner) = None;
+  }
 }
 
 /// Deletes the history of an account being disconnected.
@@ -1288,16 +1361,38 @@ pub async fn transcribe_history_get(
   run(app, move |history, _now| history.get(&id)).await
 }
 
-/// Keeps a transcript, or updates the one the request names; `null` while
-/// the account keeps no history.
+/// What a write of a transcript came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum PutAnswer {
+  Kept {
+    kept: Kept,
+  },
+  /// The account keeps no history.
+  Off,
+  /// The transcript an update names is no longer kept (deleted or
+  /// expired): the window keeps the change for the speaker to copy.
+  Gone,
+}
+
+fn put_answer(answer: Result<Option<Kept>, String>) -> Result<PutAnswer, String> {
+  match answer {
+    Ok(Some(kept)) => Ok(PutAnswer::Kept { kept }),
+    Ok(None) => Ok(PutAnswer::Off),
+    Err(error) if error == NOT_FOUND => Ok(PutAnswer::Gone),
+    Err(error) => Err(error),
+  }
+}
+
+/// Keeps a transcript, or updates the one the request names.
 #[tauri::command]
 pub async fn transcribe_history_put(
   app: AppHandle,
   window: Window,
   entry: PutRequest,
-) -> Result<Option<Kept>, String> {
+) -> Result<PutAnswer, String> {
   require(&app, &window)?;
-  run(app, move |history, now| history.put(entry, now)).await
+  put_answer(run(app, move |history, now| history.put(entry, now)).await)
 }
 
 #[tauri::command]
@@ -1420,6 +1515,7 @@ mod tests {
       markdown: "# Memo\n\nDobrý den.".to_string(),
       instructions: vec!["headings".to_string()],
       edited: None,
+      parts: Vec::new(),
     });
     cleaned.saved_to_matter = Some(SavedToMatter {
       matter_id: "m-1".to_string(),
@@ -1486,6 +1582,10 @@ mod tests {
       markdown: ai.to_string(),
       instructions: vec!["File it in the matter.".to_string()],
       edited: edited.map(str::to_string),
+      parts: vec![CleanedPart {
+        markdown: ai.to_string(),
+        cleaned: true,
+      }],
     });
     kept
   }
@@ -1554,6 +1654,21 @@ mod tests {
   }
 
   #[test]
+  fn the_window_reaches_only_the_history_of_the_account_it_was_opened_for() {
+    let a = (3, "a".repeat(64));
+    let b = (4, "b".repeat(64));
+    assert_eq!(same_account(Some(&a), &a), Ok(()));
+    // Another account linked, the same account linked again (a new
+    // generation), or a window already closed: all refused.
+    assert_eq!(same_account(Some(&a), &b), Err(ACCOUNT_CHANGED.to_string()));
+    assert_eq!(
+      same_account(Some(&a), &(4, a.1.clone())),
+      Err(ACCOUNT_CHANGED.to_string())
+    );
+    assert_eq!(same_account(None, &a), Err(ACCOUNT_CHANGED.to_string()));
+  }
+
+  #[test]
   fn a_request_that_already_landed_is_answered_again_and_written_once() {
     let mut vault = MemoryVault::default();
     let mut history = History::open(&mut vault, NOW).unwrap();
@@ -1613,13 +1728,18 @@ mod tests {
   }
 
   #[test]
-  fn an_update_of_a_transcript_no_longer_kept_keeps_nothing() {
+  fn an_update_of_a_transcript_no_longer_kept_is_refused_and_never_recreates_it() {
     let mut vault = MemoryVault::default();
     let mut history = History::open(&mut vault, NOW).unwrap();
     let id = uuid::Uuid::new_v4().to_string();
+    let gone = history.put(update(&id, Some(0), transcript("a.wav", "x")), NOW);
+    assert_eq!(gone, Err(NOT_FOUND.to_string()));
+    // The window hears it apart from a history that is off.
+    assert_eq!(put_answer(gone), Ok(PutAnswer::Gone));
+    assert_eq!(put_answer(Ok(None)), Ok(PutAnswer::Off));
     assert_eq!(
-      history.put(update(&id, Some(0), transcript("a.wav", "x")), NOW),
-      Ok(None)
+      serde_json::to_value(PutAnswer::Gone).unwrap(),
+      serde_json::json!({ "status": "gone" })
     );
     assert!(history.list().is_empty());
     // An id that is no UUID never reaches a file name.
@@ -1756,6 +1876,7 @@ mod tests {
       markdown: too_big,
       instructions: Vec::new(),
       edited: None,
+      parts: Vec::new(),
     });
     assert!(history.put(new(cleaned), NOW).is_err());
     let mut failed = transcript("a.wav", "ok");
@@ -2092,6 +2213,7 @@ mod tests {
       markdown: "# Memo\n\nDobrý den.".to_string(),
       instructions: Vec::new(),
       edited: None,
+      parts: Vec::new(),
     });
     // The process stops after the transcript is written, before the index
     // catches up.

@@ -1590,6 +1590,8 @@
       "deleting": "Usuwanie…",
       "discardChanges": "Odrzuć zmiany",
       "empty": "Wybierz nagranie, aby utworzyć pierwszą transkrypcję.",
+      "gone": "Ta transkrypcja nie jest już przechowywana. Skopiuj tekst, aby zachować zmiany.",
+      "goneDescription": "Ta transkrypcja nie jest już przechowywana na tym komputerze, więc ostatnich zmian nie można zapisać. Najpierw skopiuj tekst albo odrzuć zmiany i przejdź dalej.",
       "keepFailed": "Nie udało się zapisać zmian na tym komputerze.",
       "loadFailed": "Nie udało się wczytać transkrypcji.",
       "new": "Nowa transkrypcja",

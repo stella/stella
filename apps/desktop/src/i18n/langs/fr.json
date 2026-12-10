@@ -1590,6 +1590,8 @@
       "deleting": "Suppression…",
       "discardChanges": "Abandonner les modifications",
       "empty": "Choisissez un enregistrement pour créer votre première transcription.",
+      "gone": "Cette transcription n’est plus conservée. Copiez le texte pour garder vos modifications.",
+      "goneDescription": "Cette transcription n’est plus conservée sur cet ordinateur : vos dernières modifications ne peuvent donc pas être enregistrées. Copiez d’abord le texte, ou abandonnez les modifications et continuez.",
       "keepFailed": "Vos modifications n’ont pas pu être enregistrées sur cet ordinateur.",
       "loadFailed": "Les transcriptions n’ont pas pu être chargées.",
       "new": "Nouvelle transcription",

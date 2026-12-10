@@ -10,12 +10,22 @@ import type { Paragraph, TranscribeFailure } from "./transcribe-logic";
 
 type HistoryOutcome = "done" | "stopped" | "failed";
 
+/** One part of the cleaned-up text, as cleanup ran it. */
+type HistoryCleanedPart = {
+  markdown: string;
+  /** `false` for a part cleanup could not clean: its transcript text. */
+  cleaned: boolean;
+};
+
 /** The AI text, the dictation's instructions, and the speaker's edits. */
 type HistoryCleaned = {
   markdown: string;
   instructions: readonly string[];
   /** The text as the speaker edited it; `null` while unedited. */
   edited: string | null;
+  /** The text part by part, read apart when the transcript is opened
+   *  again, so a list in one part never continues another's numbering. */
+  parts: readonly HistoryCleanedPart[];
 };
 
 type HistorySavedToMatter = {
@@ -89,11 +99,18 @@ const isParagraph = (value: unknown): value is Paragraph =>
   isCount(value["startMs"]) &&
   typeof value["text"] === "string";
 
+const isCleanedPart = (value: unknown): value is HistoryCleanedPart =>
+  isRecord(value) &&
+  typeof value["markdown"] === "string" &&
+  typeof value["cleaned"] === "boolean";
+
 const isCleaned = (value: unknown): value is HistoryCleaned =>
   isRecord(value) &&
   typeof value["markdown"] === "string" &&
   isStrings(value["instructions"]) &&
-  (value["edited"] === null || typeof value["edited"] === "string");
+  (value["edited"] === null || typeof value["edited"] === "string") &&
+  Array.isArray(value["parts"]) &&
+  value["parts"].every(isCleanedPart);
 
 const isSavedToMatter = (value: unknown): value is HistorySavedToMatter =>
   isRecord(value) &&
@@ -142,11 +159,24 @@ export const isHistoryEntry = (value: unknown): value is HistoryEntry =>
     ? isTranscribeFailure(value["failure"])
     : value["failure"] === null);
 
-export const isKept = (value: unknown): value is Kept =>
+const isKept = (value: unknown): value is Kept =>
   isRecord(value) &&
   typeof value["id"] === "string" &&
   isCount(value["revision"]) &&
   isMillis(value["expiresAt"]);
+
+/** Why the history keeps no more of a transcript: the account keeps no
+ *  history, or this transcript is no longer kept (deleted or expired). */
+type NotKept = "off" | "gone";
+
+/** What `transcribe_history_put` answers. */
+type PutAnswer = { status: "kept"; kept: Kept } | { status: NotKept };
+
+const isPutAnswer = (value: unknown): value is PutAnswer =>
+  isRecord(value) &&
+  ((value["status"] === "kept" && isKept(value["kept"])) ||
+    value["status"] === "off" ||
+    value["status"] === "gone");
 
 /** What `transcribe_history_put` takes: the transcript under the id the
  *  window minted for it, with the revision the update was made on, or none
@@ -198,9 +228,9 @@ export type HistoryWriterState = {
    *  waits for Try again. */
   status: "saved" | "saving" | "failed";
   kept: Kept | null;
-  /** The account keeps no history, or no longer keeps this transcript
-   *  (deleted or expired): nothing more is written. */
-  notKept: boolean;
+  /** Set once nothing more is written, and why; the change stays on
+   *  screen for the speaker to copy. */
+  notKept: NotKept | null;
 };
 
 export type HistoryWriter = {
@@ -243,7 +273,12 @@ export const createHistoryWriter = ({
 }): HistoryWriter => {
   // Minted once, so a new transcript sent again is kept once.
   const id = kept?.id ?? crypto.randomUUID();
-  let state: HistoryWriterState = { status: "saved", kept, notKept: false };
+  let state: HistoryWriterState = { status: "saved", kept, notKept: null };
+  // A write that failed may still have landed (its answer lost). It is sent
+  // again exactly as it was, on the same revision, before any newer change:
+  // the history answers it as landed or takes it now, and the newer change
+  // then follows on the revision it reached.
+  let unresolved: HistoryTranscript | null = null;
   let waiting: HistoryTranscript | null = null;
   let writing = false;
   let writtenSignature = written === null ? null : signatureOf(written);
@@ -258,11 +293,13 @@ export const createHistoryWriter = ({
     }
   };
 
+  const pending = () => unresolved !== null || waiting !== null;
+
   const settle = () => {
-    if (writing || (waiting !== null && state.status !== "failed")) {
+    if (writing || (pending() && state.status !== "failed")) {
       return;
     }
-    const saved = waiting === null;
+    const saved = !pending();
     for (const resolve of settled) {
       resolve(saved);
     }
@@ -270,11 +307,14 @@ export const createHistoryWriter = ({
   };
 
   const send = async (): Promise<void> => {
-    if (writing || waiting === null || state.notKept) {
+    const transcript = unresolved ?? waiting;
+    if (writing || transcript === null || state.notKept !== null) {
       return;
     }
-    const transcript = waiting;
-    waiting = null;
+    if (unresolved === null) {
+      waiting = null;
+    }
+    unresolved = null;
     writing = true;
     set({ status: "saving" });
     const { kept: current } = state;
@@ -285,17 +325,28 @@ export const createHistoryWriter = ({
     };
     const result = await Result.tryPromise(async () => put(request));
     writing = false;
-    if (Result.isOk(result) && result.value === null) {
+    const answer =
+      Result.isOk(result) && isPutAnswer(result.value) ? result.value : null;
+    if (answer?.status === "off") {
       waiting = null;
-      set({ status: "saved", notKept: true });
+      set({ status: "saved", notKept: "off" });
       settle();
       return;
     }
-    if (Result.isOk(result) && isKept(result.value)) {
+    if (answer?.status === "gone") {
+      // Nothing can keep the change now; it stays unkept, on screen, until
+      // the speaker copies it or lets it go.
+      unresolved = waiting ?? transcript;
+      waiting = null;
+      set({ status: "failed", notKept: "gone" });
+      settle();
+      return;
+    }
+    if (answer?.status === "kept") {
       writtenSignature = signatureOf(transcript);
-      set({ status: "saved", kept: result.value });
+      set({ status: "saved", kept: answer.kept });
       if (current === null) {
-        onKept?.(result.value);
+        onKept?.(answer.kept);
       }
       // A change made while this one was on its way goes next; with none,
       // whoever waits for the writes hears they are kept.
@@ -303,8 +354,9 @@ export const createHistoryWriter = ({
       settle();
       return;
     }
-    // A newer change replaces this one; otherwise this one waits.
-    waiting ??= transcript;
+    // Kept exactly as sent until the history answers it; a newer change
+    // waits behind it.
+    unresolved = transcript;
     set({ status: "failed" });
     settle();
   };
@@ -319,7 +371,7 @@ export const createHistoryWriter = ({
     getSnapshot: () => state,
     write: (transcript) => {
       const signature = signatureOf(transcript);
-      if (state.notKept || signature === newestSignature) {
+      if (state.notKept !== null || signature === newestSignature) {
         return;
       }
       newestSignature = signature;
@@ -331,7 +383,7 @@ export const createHistoryWriter = ({
       void send();
     },
     retry: () => {
-      if (state.status !== "failed") {
+      if (state.status !== "failed" || state.notKept !== null) {
         return;
       }
       set({ status: "saved" });
@@ -349,6 +401,7 @@ export const createHistoryWriter = ({
         return;
       }
       waiting = null;
+      unresolved = null;
       newestSignature = writtenSignature;
       set({ status: "saved" });
       settle();

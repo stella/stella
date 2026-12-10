@@ -106,6 +106,7 @@ import type {
 } from "./transcribe-logic";
 import type { CleanedEditing, RecordingCleanup } from "./TranscribeCleanup";
 import {
+  cleanedParts,
   CleanedText,
   CleanupOffer,
   PaneActions,
@@ -274,6 +275,30 @@ const TranscribeApp = () => {
   });
   const { pieces, finished, clearProgress } = useTranscribeProgress();
 
+  /** Ends the session the window shows, once its transcript is kept. */
+  const endSession = () => {
+    if (session !== null) {
+      writers.delete(sessionWriterKey(session.job));
+    }
+    setSession(null);
+    clearProgress();
+    setSessionKept(null);
+    void invoke("transcribe_clear_file").catch(() => undefined);
+  };
+  const show = (next: Selected) => {
+    // A new transcription starts once the last one has ended.
+    if (next.kind === "new" && session !== null) {
+      endSession();
+    }
+    setSelected(next);
+  };
+  // The session view without a session is the start view.
+  const shown: Selected =
+    selected.kind === "session" && session === null
+      ? { kind: "new" }
+      : selected;
+  const { go, ...held } = useGuardedSwitch({ writers, shown, show });
+
   useExternalSyncEffect(() => {
     let starting = false;
     // A file announced while another start is on its way; native code
@@ -350,8 +375,9 @@ const TranscribeApp = () => {
         startedAt: Temporal.Now.instant().epochMilliseconds,
         writer,
       });
-      // The transcription in progress is what the window shows.
-      setSelected({ kind: "session" });
+      // The transcription in progress is what the window shows, once the
+      // changes to the transcript shown are kept or let go.
+      void go({ kind: "session" });
     };
     startFile.current = start;
     const stopFile = subscribeDesktopEvent<unknown>({
@@ -373,7 +399,7 @@ const TranscribeApp = () => {
       startFile.current = null;
       stopFile();
     };
-  }, [reloadList, reloadModel, writers]);
+  }, [go, reloadList, reloadModel, writers]);
 
   const outcome =
     session === null
@@ -384,24 +410,6 @@ const TranscribeApp = () => {
       ? sessionKept.id
       : null;
 
-  /** Ends the session the window shows, once its transcript is kept. */
-  const endSession = () => {
-    if (session !== null) {
-      writers.delete(sessionWriterKey(session.job));
-    }
-    setSession(null);
-    clearProgress();
-    setSessionKept(null);
-    void invoke("transcribe_clear_file").catch(() => undefined);
-  };
-  const show = (next: Selected) => {
-    // A new transcription starts once the last one has ended.
-    if (next.kind === "new" && session !== null) {
-      endSession();
-    }
-    setSelected(next);
-  };
-  const { go, ...held } = useGuardedSwitch({ writers, show });
   const onDeleted = (item: HistoryListItem) => {
     // Whatever was left to write to it goes with it.
     forgetWriters(writers, (_key, state) => state.kept?.id === item.id);
@@ -444,11 +452,6 @@ const TranscribeApp = () => {
       />
     );
   })();
-  // The session view without a session is the start view.
-  const shown: Selected =
-    selected.kind === "session" && session === null
-      ? { kind: "new" }
-      : selected;
   const showsSession = shown.kind === "session";
   return (
     <Shell
@@ -513,6 +516,7 @@ const TranscribeApp = () => {
         }}
         onStay={held.stay}
         open={held.held}
+        retryable={held.retryable}
       />
     </Shell>
   );
@@ -1182,10 +1186,9 @@ const LiveScreen = ({
   );
 };
 
-/** The cleaned-up text as the history keeps it: the AI text and the
- *  speaker's edits apart; none before cleanup has run. */
-/** The cleaned text to keep: none until cleanup has finished, so a half
- *  cleaned text is never kept as if it were whole. */
+/** The cleaned-up text as the history keeps it: the AI text, part by part,
+ *  and the speaker's edits apart. None until cleanup has finished, so a
+ *  half cleaned text is never kept as if it were whole. */
 const cleanedForHistory = (
   cleanup: RecordingCleanup,
   editing: CleanedEditing,
@@ -1195,6 +1198,7 @@ const cleanedForHistory = (
         markdown: cleanup.markdown,
         instructions: cleanup.instructions,
         edited: editing.edited ? editing.markdown : null,
+        parts: cleanedParts(cleanup),
       }
     : null;
 
@@ -1328,26 +1332,34 @@ const PastScreen = ({
           },
         },
   );
-  const cleanup = storedCleanup(entry.cleaned, entry.paragraphs);
+  const cleanup = storedCleanup(entry.cleaned);
   const editing = useCleanedEditing(cleanup, entry.cleaned?.edited ?? null);
   const history = useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const savedFolder =
     saving.status === "saved" ? saving.folder.folderName : null;
   const matter = entry.matter ?? null;
-  const keep = useLatestCallback(() => {
+  const keep = useLatestCallback((folder: string | null = savedFolder) => {
     writer.write({
       ...transcriptOf(entry),
       cleaned: cleanedForHistory(cleanup, editing),
       savedToMatter:
-        savedFolder === null || matter === null
+        folder === null || matter === null
           ? null
           : {
               matterId: matter.id,
               matterName: matter.name,
-              folderName: savedFolder,
+              folderName: folder,
             },
     });
   });
+  // A save that lands after the speaker moved on is still kept: the folder
+  // it made is written from here, not from a screen no longer shown.
+  const onSavingChange: Dispatch<SetStateAction<Saving>> = (next) => {
+    setSaving(next);
+    if (typeof next !== "function" && next.status === "saved") {
+      keep(next.folder.folderName);
+    }
+  };
   // The writer skips what it already holds, so opening writes nothing.
   useExternalSyncEffect(() => {
     keep();
@@ -1383,7 +1395,7 @@ const PastScreen = ({
         </p>
       }
       onRetryHistory={writer.retry}
-      onSavingChange={setSaving}
+      onSavingChange={onSavingChange}
       paragraphs={entry.paragraphs}
       running={false}
       saving={saving}
@@ -1670,7 +1682,7 @@ const TranscriptView = ({
       <StatusRow
         actionFailed={actionFailed}
         doneMs={status.doneMs}
-        historyFailed={history.status === "failed"}
+        historyProblem={historyProblemOf(history)}
         job={status.job}
         matterName={matter?.name ?? null}
         onAnother={onAnother}
@@ -1683,6 +1695,17 @@ const TranscriptView = ({
   );
 };
 
+/** What the status row says about keeping the latest change. */
+const historyProblemOf = ({
+  status,
+  notKept,
+}: HistoryWriterState): "failed" | "gone" | null => {
+  if (notKept === "gone") {
+    return "gone";
+  }
+  return status === "failed" ? "failed" : null;
+};
+
 /** The row under the text: progress and Stop while it runs, then how it
  *  ended and what was saved. */
 const StatusRow = ({
@@ -1693,7 +1716,7 @@ const StatusRow = ({
   saving,
   matterName,
   actionFailed,
-  historyFailed,
+  historyProblem,
   onRetryHistory,
   onAnother,
 }: {
@@ -1704,8 +1727,9 @@ const StatusRow = ({
   saving: Saving;
   matterName: string | null;
   actionFailed: boolean;
-  /** The latest change could not be kept on this computer. */
-  historyFailed: boolean;
+  /** The latest change could not be kept on this computer: `failed` until
+   *  Try again keeps it, `gone` when the transcript is no longer kept. */
+  historyProblem: "failed" | "gone" | null;
   onRetryHistory: () => void;
   onAnother: (() => void) | undefined;
 }) => {
@@ -1763,20 +1787,24 @@ const StatusRow = ({
           saving={saving}
         />
       </div>
-      {historyFailed ? (
+      {historyProblem === null ? null : (
         <div className="flex shrink-0 items-center gap-2">
           <p className="text-destructive flex gap-1.5" role="alert">
             <TriangleAlertIcon
               aria-hidden="true"
               className="mt-px size-3.5 shrink-0"
             />
-            {t("history.keepFailed")}
+            {historyProblem === "gone"
+              ? t("history.gone")
+              : t("history.keepFailed")}
           </p>
-          <Button onClick={onRetryHistory} size="xs" variant="outline">
-            {t("retry")}
-          </Button>
+          {historyProblem === "gone" ? null : (
+            <Button onClick={onRetryHistory} size="xs" variant="outline">
+              {t("retry")}
+            </Button>
+          )}
         </div>
-      ) : null}
+      )}
       {onAnother === undefined ? null : (
         <Button onClick={onAnother} size="xs" variant="ghost">
           {t("progress.another")}

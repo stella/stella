@@ -1590,6 +1590,8 @@
       "deleting": "Deleting…",
       "discardChanges": "Discard changes",
       "empty": "Choose a recording to make your first transcript.",
+      "gone": "This transcript is no longer kept. Copy the text to keep your changes.",
+      "goneDescription": "This transcript is no longer kept on this computer, so your latest changes cannot be kept. Copy the text first, or discard the changes and go on.",
       "keepFailed": "Your changes could not be kept on this computer.",
       "loadFailed": "Transcripts could not be loaded.",
       "new": "New transcription",

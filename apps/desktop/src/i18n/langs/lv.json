@@ -1590,6 +1590,8 @@
       "deleting": "Notiek dzēšana…",
       "discardChanges": "Atmest izmaiņas",
       "empty": "Izvēlieties ierakstu, lai izveidotu pirmo transkripciju.",
+      "gone": "Šis atšifrējums vairs netiek glabāts. Nokopējiet tekstu, lai saglabātu izmaiņas.",
+      "goneDescription": "Šis atšifrējums šajā datorā vairs netiek glabāts, tāpēc pēdējās izmaiņas nevar saglabāt. Vispirms nokopējiet tekstu vai atmetiet izmaiņas un turpiniet.",
       "keepFailed": "Jūsu izmaiņas neizdevās saglabāt šajā datorā.",
       "loadFailed": "Transkripcijas neizdevās ielādēt.",
       "new": "Jauna transkribēšana",

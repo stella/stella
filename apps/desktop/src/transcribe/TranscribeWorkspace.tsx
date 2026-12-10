@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
@@ -60,63 +60,120 @@ export const useHistoryList = () => {
  */
 export const useGuardedSwitch = ({
   writers,
+  shown,
   show,
 }: {
   writers: HistoryWriters;
+  /** What the window shows now: switching to it is no switch. */
+  shown: Selected;
   show: (next: Selected) => void;
 }) => {
-  const [held, setHeld] = useState<Selected | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
+  // Each switch asked for; one asked for later, or Cancel, supersedes any
+  // still waiting for its writes.
+  const asked = useRef(0);
   // Called once the writes land: by then a new transcription may have
   // started, so the switch acts on the window as it is, not as it was.
   const showNow = useLatestCallback(show);
+  const isShown = useLatestCallback((next: Selected) =>
+    sameSelection(next, shown),
+  );
   const failed = () =>
     [...writers.values()].filter(
       (writer) => writer.getSnapshot().status === "failed",
     );
-  const go = async (next: Selected) => {
-    if (await flushAll(writers)) {
-      showNow(next);
+  const switchTo = async (next: Selected, ask: number) => {
+    if (await settledAll(writers)) {
+      if (ask === asked.current) {
+        setHeld(null);
+        showNow(next);
+      }
       return;
     }
-    setHeld(next);
+    if (ask === asked.current) {
+      setHeld({
+        next,
+        retryable: failed().some(
+          (writer) => writer.getSnapshot().notKept === null,
+        ),
+      });
+    }
   };
+  // Stable, so a subscription that switches keeps its place.
+  const go = useLatestCallback(async (next: Selected) => {
+    asked.current += 1;
+    if (isShown(next)) {
+      setHeld(null);
+      return;
+    }
+    await switchTo(next, asked.current);
+  });
   const retry = async () => {
+    if (held === null) {
+      return;
+    }
+    asked.current += 1;
     for (const writer of failed()) {
       writer.retry();
     }
-    if (held !== null && (await flushAll(writers))) {
-      setHeld(null);
-      showNow(held);
-    }
+    await switchTo(held.next, asked.current);
   };
   const discard = () => {
+    asked.current += 1;
     for (const writer of failed()) {
       writer.discard();
     }
     setHeld(null);
     if (held !== null) {
-      showNow(held);
+      showNow(held.next);
     }
   };
   return {
     go,
     held: held !== null,
+    retryable: held?.retryable ?? false,
     retry,
     discard,
     stay: () => {
+      asked.current += 1;
       setHeld(null);
     },
   };
 };
 
+type Held = {
+  next: Selected;
+  /** A held change can still be kept: Try again is offered. */
+  retryable: boolean;
+};
+
+const sameSelection = (a: Selected, b: Selected) =>
+  a.kind === "past" && b.kind === "past" ? a.id === b.id : a.kind === b.kind;
+
+/** Settles once every writer is done, also one that started a write while
+ *  the others were waited for: `true` when all changes are kept. */
+const settledAll = async (writers: HistoryWriters): Promise<boolean> => {
+  if (!(await flushAll(writers))) {
+    return false;
+  }
+  const busy = [...writers.values()].some(
+    (writer) => writer.getSnapshot().status !== "saved",
+  );
+  return busy ? settledAll(writers) : true;
+};
+
 /** Asks what to do with changes that could not be kept before switching. */
 export const UnsavedChangesDialog = ({
   open,
+  retryable,
   onRetry,
   onDiscard,
   onStay,
 }: {
   open: boolean;
+  /** `false` when the transcript is no longer kept: nothing can keep the
+   *  change, so the speaker copies it or lets it go. */
+  retryable: boolean;
   onRetry: () => void;
   onDiscard: () => void;
   onStay: () => void;
@@ -135,7 +192,9 @@ export const UnsavedChangesDialog = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("history.unsavedTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("history.unsavedDescription")}
+            {retryable
+              ? t("history.unsavedDescription")
+              : t("history.goneDescription")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -145,7 +204,7 @@ export const UnsavedChangesDialog = ({
           <Button onClick={onDiscard} variant="destructive-ghost">
             {t("history.discardChanges")}
           </Button>
-          <Button onClick={onRetry}>{t("retry")}</Button>
+          {retryable ? <Button onClick={onRetry}>{t("retry")}</Button> : null}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

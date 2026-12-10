@@ -64,6 +64,7 @@ type KeptTranscript = {
     markdown: string;
     instructions: readonly string[];
     edited: string | null;
+    parts: readonly { markdown: string; cleaned: boolean }[];
   } | null;
   savedToMatter: null;
   outcome: "done" | "stopped";
@@ -241,10 +242,14 @@ const open = async (
               expiresAt: createdAt + 30 * DAY_MS,
             };
             writeKept([...entries, kept]);
-            return { id, revision: 0, expiresAt: kept["expiresAt"] };
+            return {
+              status: "kept",
+              kept: { id, revision: 0, expiresAt: kept["expiresAt"] },
+            };
           }
+          // Deleted or expired since it was opened.
           if (stored === undefined) {
-            return null;
+            return { status: "gone" };
           }
           const current = stored;
           if (request["revision"] !== current.revision) {
@@ -261,9 +266,12 @@ const open = async (
             entries.map((kept) => (kept.id === current.id ? updated : kept)),
           );
           return {
-            id: updated.id,
-            revision: updated.revision,
-            expiresAt: updated["expiresAt"],
+            status: "kept",
+            kept: {
+              id: updated.id,
+              revision: updated.revision,
+              expiresAt: updated["expiresAt"],
+            },
           };
         },
         transcribe_history_delete: ({ id }) => {
@@ -972,6 +980,13 @@ const KEPT = [
         "## Settlement\n\nThe client accepts the settlement figure, with costs.",
       instructions: [],
       edited: null,
+      parts: [
+        {
+          markdown:
+            "## Settlement\n\nThe client accepts the settlement figure, with costs.",
+          cleaned: true,
+        },
+      ],
     },
     savedToMatter: null,
     outcome: "done",
@@ -1143,6 +1158,51 @@ test("a past transcript opens from the list, takes edits and shows them after a 
   ).toBeVisible();
   expect(pageErrors).toEqual([]);
   expect(await desktopCspViolations(page)).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("an edit to a transcript no longer kept is never shown as kept, and stays until the speaker lets it go", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  const t = en.transcribe;
+  await historyRow(page, "Porada Horáková").click();
+  const editor = cleanedEditor(page);
+  await expect(
+    editor.getByRole("heading", { name: "Settlement" }),
+  ).toBeVisible();
+  // Retention deletes it while it is open.
+  await page.evaluate(
+    ([store, id]) => {
+      const stored: unknown = JSON.parse(sessionStorage.getItem(store) ?? "[]");
+      sessionStorage.setItem(
+        store,
+        JSON.stringify(
+          Array.isArray(stored)
+            ? stored.filter((kept) => Reflect.get(kept, "id") !== id)
+            : [],
+        ),
+      );
+    },
+    [HISTORY_STORE, KEPT[0].id] as const,
+  );
+  await typeAfter(page, "with costs", ` ${EDIT}`);
+  await expect(page.getByRole("alert")).toHaveText(t.history.gone);
+
+  // Moving on asks first, offering no Try again that could not keep it.
+  await newTranscription(page).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(t.history.goneDescription);
+  await expect(dialog.getByRole("button", { name: t.retry })).toHaveCount(0);
+  await dialog.getByRole("button", { name: t.history.cancel }).click();
+  await expect(dialog).toHaveCount(0);
+  // The edit is still there to copy.
+  await expect(editor).toContainText(EDIT);
+
+  await newTranscription(page).click();
+  await dialog.getByRole("button", { name: t.history.discardChanges }).click();
+  await expect(page.getByText(t.drop.title)).toBeVisible();
+  expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
