@@ -23,7 +23,9 @@
           ]
         },
         "role": {
-          "enum": ["developer"],
+          "enum": [
+            "developer"
+          ],
           "type": "string"
         },
         "tools": {
@@ -33,11 +35,17 @@
           "type": "array"
         },
         "type": {
-          "enum": ["additional_tools"],
+          "enum": [
+            "additional_tools"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "role", "tools"],
+      "required": [
+        "type",
+        "role",
+        "tools"
+      ],
       "type": "object"
     },
     "Annotation": {
@@ -57,11 +65,17 @@
       ]
     },
     "ApplyPatchCallOutputStatusParam": {
-      "enum": ["completed", "failed"],
+      "enum": [
+        "completed",
+        "failed"
+      ],
       "type": "string"
     },
     "ApplyPatchCallStatusParam": {
-      "enum": ["in_progress", "completed"],
+      "enum": [
+        "in_progress",
+        "completed"
+      ],
       "type": "string"
     },
     "ApplyPatchCreateFileOperationParam": {
@@ -75,11 +89,17 @@
           "type": "string"
         },
         "type": {
-          "enum": ["create_file"],
+          "enum": [
+            "create_file"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "path", "diff"],
+      "required": [
+        "type",
+        "path",
+        "diff"
+      ],
       "type": "object"
     },
     "ApplyPatchDeleteFileOperationParam": {
@@ -89,11 +109,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["delete_file"],
+          "enum": [
+            "delete_file"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "path"],
+      "required": [
+        "type",
+        "path"
+      ],
       "type": "object"
     },
     "ApplyPatchOperationParam": {
@@ -143,11 +168,18 @@
           "$ref": "#/$defs/ApplyPatchCallStatusParam"
         },
         "type": {
-          "enum": ["apply_patch_call"],
+          "enum": [
+            "apply_patch_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "call_id", "status", "operation"],
+      "required": [
+        "type",
+        "call_id",
+        "status",
+        "operation"
+      ],
       "type": "object"
     },
     "ApplyPatchToolCallOutputItemParam": {
@@ -192,11 +224,17 @@
           "$ref": "#/$defs/ApplyPatchCallOutputStatusParam"
         },
         "type": {
-          "enum": ["apply_patch_call_output"],
+          "enum": [
+            "apply_patch_call_output"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "call_id", "status"],
+      "required": [
+        "type",
+        "call_id",
+        "status"
+      ],
       "type": "object"
     },
     "ApplyPatchToolParam": {
@@ -216,11 +254,15 @@
           ]
         },
         "type": {
-          "enum": ["apply_patch"],
+          "enum": [
+            "apply_patch"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ApplyPatchUpdateFileOperationParam": {
@@ -234,11 +276,17 @@
           "type": "string"
         },
         "type": {
-          "enum": ["update_file"],
+          "enum": [
+            "update_file"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "path", "diff"],
+      "required": [
+        "type",
+        "path",
+        "diff"
+      ],
       "type": "object"
     },
     "ApproximateLocation": {
@@ -284,11 +332,15 @@
           ]
         },
         "type": {
-          "enum": ["approximate"],
+          "enum": [
+            "approximate"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "AutoCodeInterpreterToolParam": {
@@ -321,19 +373,52 @@
           ]
         },
         "type": {
-          "enum": ["auto"],
+          "enum": [
+            "auto"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "BackgroundCompletionWindowEnum": {
+      "enum": [
+        "soonest",
+        "2h",
+        "8h"
+      ],
+      "type": "string"
+    },
+    "BackgroundOptionsParam": {
+      "properties": {
+        "completion_window": {
+          "$ref": "#/$defs/BackgroundCompletionWindowEnum"
+        },
+        "continuation_id": {
+          "type": "string"
+        }
+      },
+      "required": [],
       "type": "object"
     },
     "CallableToolAllowedCaller": {
-      "enum": ["direct", "programmatic"],
+      "enum": [
+        "direct",
+        "programmatic"
+      ],
       "type": "string"
     },
     "ClickButtonType": {
-      "enum": ["left", "right", "wheel", "back", "forward"],
+      "enum": [
+        "left",
+        "right",
+        "wheel",
+        "back",
+        "forward"
+      ],
       "type": "string"
     },
     "ClickParam": {
@@ -355,7 +440,9 @@
           ]
         },
         "type": {
-          "enum": ["click"],
+          "enum": [
+            "click"
+          ],
           "type": "string"
         },
         "x": {
@@ -365,13 +452,20 @@
           "type": "integer"
         }
       },
-      "required": ["type", "button", "x", "y"],
+      "required": [
+        "type",
+        "button",
+        "x",
+        "y"
+      ],
       "type": "object"
     },
     "CodeInterpreterOutputImage": {
       "properties": {
         "type": {
-          "enum": ["image"],
+          "enum": [
+            "image"
+          ],
           "type": "string"
         },
         "url": {
@@ -379,7 +473,10 @@
           "type": "string"
         }
       },
-      "required": ["type", "url"],
+      "required": [
+        "type",
+        "url"
+      ],
       "type": "object"
     },
     "CodeInterpreterOutputLogs": {
@@ -388,11 +485,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["logs"],
+          "enum": [
+            "logs"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "logs"],
+      "required": [
+        "type",
+        "logs"
+      ],
       "type": "object"
     },
     "CodeInterpreterTool": {
@@ -422,11 +524,14 @@
           ]
         },
         "type": {
-          "enum": ["code_interpreter"],
+          "const": "code_interpreter",
           "type": "string"
         }
       },
-      "required": ["type", "container"],
+      "required": [
+        "type",
+        "container"
+      ],
       "type": "object"
     },
     "CodeInterpreterToolCall": {
@@ -478,11 +583,18 @@
           "type": "string"
         },
         "type": {
-          "enum": ["code_interpreter_call"],
+          "const": "code_interpreter_call",
           "type": "string"
         }
       },
-      "required": ["type", "id", "status", "container_id", "code", "outputs"],
+      "required": [
+        "type",
+        "id",
+        "status",
+        "container_id",
+        "code",
+        "outputs"
+      ],
       "type": "object"
     },
     "CompactionSummaryItemParam": {
@@ -502,11 +614,16 @@
           ]
         },
         "type": {
-          "enum": ["compaction"],
+          "enum": [
+            "compaction"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "encrypted_content"],
+      "required": [
+        "type",
+        "encrypted_content"
+      ],
       "type": "object"
     },
     "CompactionTriggerItemParam": {
@@ -522,11 +639,15 @@
           ]
         },
         "type": {
-          "enum": ["compaction_trigger"],
+          "enum": [
+            "compaction_trigger"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ComparisonFilter": {
@@ -536,7 +657,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["eq", "ne", "gt", "gte", "lt", "lte", "in", "nin"],
+          "enum": [
+            "eq",
+            "ne",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "in",
+            "nin"
+          ],
           "type": "string"
         },
         "value": {
@@ -566,7 +696,11 @@
           ]
         }
       },
-      "required": ["type", "key", "value"],
+      "required": [
+        "type",
+        "key",
+        "value"
+      ],
       "type": "object"
     },
     "CompoundFilter": {
@@ -586,11 +720,17 @@
           "type": "array"
         },
         "type": {
-          "enum": ["and", "or"],
+          "enum": [
+            "and",
+            "or"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "filters"],
+      "required": [
+        "type",
+        "filters"
+      ],
       "type": "object"
     },
     "ComputerAction": {
@@ -674,11 +814,17 @@
           ]
         },
         "type": {
-          "enum": ["computer_call_output"],
+          "enum": [
+            "computer_call_output"
+          ],
           "type": "string"
         }
       },
-      "required": ["call_id", "type", "output"],
+      "required": [
+        "call_id",
+        "type",
+        "output"
+      ],
       "type": "object"
     },
     "ComputerCallSafetyCheckParam": {
@@ -707,11 +853,19 @@
           ]
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "ComputerEnvironment": {
-      "enum": ["windows", "mac", "linux", "ubuntu", "browser"],
+      "enum": [
+        "windows",
+        "mac",
+        "linux",
+        "ubuntu",
+        "browser"
+      ],
       "type": "string"
     },
     "ComputerScreenshotImage": {
@@ -724,21 +878,27 @@
           "type": "string"
         },
         "type": {
-          "enum": ["computer_screenshot"],
+          "const": "computer_screenshot",
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ComputerTool": {
       "properties": {
         "type": {
-          "enum": ["computer"],
+          "enum": [
+            "computer"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ComputerToolCall": {
@@ -762,15 +922,27 @@
           "type": "array"
         },
         "status": {
-          "enum": ["in_progress", "completed", "incomplete"],
+          "enum": [
+            "in_progress",
+            "completed",
+            "incomplete"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["computer_call"],
+          "enum": [
+            "computer_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "id", "call_id", "pending_safety_checks", "status"],
+      "required": [
+        "type",
+        "id",
+        "call_id",
+        "pending_safety_checks",
+        "status"
+      ],
       "type": "object"
     },
     "ComputerUsePreviewTool": {
@@ -785,11 +957,18 @@
           "$ref": "#/$defs/ComputerEnvironment"
         },
         "type": {
-          "enum": ["computer_use_preview"],
+          "enum": [
+            "computer_use_preview"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "environment", "display_width", "display_height"],
+      "required": [
+        "type",
+        "environment",
+        "display_width",
+        "display_height"
+      ],
       "type": "object"
     },
     "ContainerAutoParam": {
@@ -836,11 +1015,15 @@
           "type": "array"
         },
         "type": {
-          "enum": ["container_auto"],
+          "enum": [
+            "container_auto"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ContainerFileCitationBody": {
@@ -861,7 +1044,9 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["container_file_citation"],
+          "enum": [
+            "container_file_citation"
+          ],
           "type": "string"
         }
       },
@@ -876,7 +1061,12 @@
       "type": "object"
     },
     "ContainerMemoryLimit": {
-      "enum": ["1g", "4g", "16g", "64g"],
+      "enum": [
+        "1g",
+        "4g",
+        "16g",
+        "64g"
+      ],
       "type": "string"
     },
     "ContainerNetworkPolicyAllowlistParam": {
@@ -896,21 +1086,30 @@
           "type": "array"
         },
         "type": {
-          "enum": ["allowlist"],
+          "enum": [
+            "allowlist"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "allowed_domains"],
+      "required": [
+        "type",
+        "allowed_domains"
+      ],
       "type": "object"
     },
     "ContainerNetworkPolicyDisabledParam": {
       "properties": {
         "type": {
-          "enum": ["disabled"],
+          "enum": [
+            "disabled"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ContainerNetworkPolicyDomainSecretParam": {
@@ -929,7 +1128,11 @@
           "type": "string"
         }
       },
-      "required": ["domain", "name", "value"],
+      "required": [
+        "domain",
+        "name",
+        "value"
+      ],
       "type": "object"
     },
     "ContainerReferenceParam": {
@@ -938,11 +1141,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["container_reference"],
+          "enum": [
+            "container_reference"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "container_id"],
+      "required": [
+        "type",
+        "container_id"
+      ],
       "type": "object"
     },
     "ContextManagementParam": {
@@ -962,7 +1170,9 @@
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ConversationParam": {
@@ -981,7 +1191,9 @@
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "CoordParam": {
@@ -993,7 +1205,10 @@
           "type": "integer"
         }
       },
-      "required": ["x", "y"],
+      "required": [
+        "x",
+        "y"
+      ],
       "type": "object"
     },
     "CreateModelResponseProperties": {
@@ -1003,9 +1218,6 @@
         },
         {
           "properties": {
-            "prompt_cache_options": {
-              "$ref": "#/$defs/PromptCacheOptionsParam"
-            },
             "top_logprobs": {
               "maximum": 20,
               "minimum": 0,
@@ -1028,6 +1240,9 @@
           "properties": {
             "access_programs": {
               "$ref": "#/$defs/AccessProgramsParam"
+            },
+            "background_options": {
+              "$ref": "#/$defs/BackgroundOptionsParam"
             },
             "context_management": {
               "anyOf": [
@@ -1052,6 +1267,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "image": {
+              "$ref": "#/$defs/ImageOptionsParam"
             },
             "include": {
               "anyOf": [
@@ -1126,6 +1344,9 @@
             "service_tier": {
               "$ref": "#/$defs/ServiceTierResponses"
             },
+            "storage_routing": {
+              "$ref": "#/$defs/storage_routing"
+            },
             "store": {
               "anyOf": [
                 {
@@ -1152,7 +1373,10 @@
             "truncation": {
               "anyOf": [
                 {
-                  "enum": ["auto", "disabled"],
+                  "enum": [
+                    "auto",
+                    "disabled"
+                  ],
                   "type": "string"
                 },
                 {
@@ -1174,21 +1398,31 @@
           "$ref": "#/$defs/GrammarSyntax1"
         },
         "type": {
-          "enum": ["grammar"],
+          "enum": [
+            "grammar"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "syntax", "definition"],
+      "required": [
+        "type",
+        "syntax",
+        "definition"
+      ],
       "type": "object"
     },
     "CustomTextFormatParam": {
       "properties": {
         "type": {
-          "enum": ["text"],
+          "enum": [
+            "text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "CustomToolCall": {
@@ -1222,11 +1456,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["custom_tool_call"],
+          "const": "custom_tool_call",
           "type": "string"
         }
       },
-      "required": ["type", "call_id", "name", "input"],
+      "required": [
+        "type",
+        "call_id",
+        "name",
+        "input"
+      ],
       "type": "object"
     },
     "CustomToolCallOutput": {
@@ -1261,11 +1500,15 @@
           ]
         },
         "type": {
-          "enum": ["custom_tool_call_output"],
+          "const": "custom_tool_call_output",
           "type": "string"
         }
       },
-      "required": ["type", "call_id", "output"],
+      "required": [
+        "type",
+        "call_id",
+        "output"
+      ],
       "type": "object"
     },
     "CustomToolParam": {
@@ -1307,39 +1550,61 @@
           "type": "string"
         },
         "type": {
-          "enum": ["custom"],
+          "enum": [
+            "custom"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "name"],
+      "required": [
+        "type",
+        "name"
+      ],
       "type": "object"
     },
     "CyberAccessProgramEnum": {
-      "enum": ["standard", "daybreak_blue", "daybreak_red"],
+      "enum": [
+        "standard",
+        "daybreak_blue",
+        "daybreak_red"
+      ],
       "type": "string"
     },
     "DetailEnum": {
-      "enum": ["low", "high", "auto", "original"],
+      "enum": [
+        "low",
+        "high",
+        "auto",
+        "original"
+      ],
       "type": "string"
     },
     "DirectToolCallCaller": {
       "properties": {
         "type": {
-          "enum": ["direct"],
+          "enum": [
+            "direct"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "DirectToolCallCallerParam": {
       "properties": {
         "type": {
-          "enum": ["direct"],
+          "enum": [
+            "direct"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "DoubleClickAction": {
@@ -1358,7 +1623,9 @@
           ]
         },
         "type": {
-          "enum": ["double_click"],
+          "enum": [
+            "double_click"
+          ],
           "type": "string"
         },
         "x": {
@@ -1368,7 +1635,12 @@
           "type": "integer"
         }
       },
-      "required": ["type", "x", "y", "keys"],
+      "required": [
+        "type",
+        "x",
+        "y",
+        "keys"
+      ],
       "type": "object"
     },
     "DragParam": {
@@ -1393,11 +1665,16 @@
           "type": "array"
         },
         "type": {
-          "enum": ["drag"],
+          "enum": [
+            "drag"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "path"],
+      "required": [
+        "type",
+        "path"
+      ],
       "type": "object"
     },
     "EasyInputMessage": {
@@ -1423,15 +1700,23 @@
           ]
         },
         "role": {
-          "enum": ["user", "assistant", "system", "developer"],
+          "enum": [
+            "user",
+            "assistant",
+            "system",
+            "developer"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["message"],
+          "const": "message",
           "type": "string"
         }
       },
-      "required": ["role", "content"],
+      "required": [
+        "role",
+        "content"
+      ],
       "type": "object"
     },
     "EmptyModelParam": {
@@ -1451,19 +1736,34 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["file_citation"],
+          "enum": [
+            "file_citation"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "file_id", "index", "filename"],
+      "required": [
+        "type",
+        "file_id",
+        "index",
+        "filename"
+      ],
       "type": "object"
     },
     "FileDetailEnum": {
-      "enum": ["auto", "low", "high"],
+      "enum": [
+        "auto",
+        "low",
+        "high"
+      ],
       "type": "string"
     },
     "FileInputDetail": {
-      "enum": ["auto", "low", "high"],
+      "enum": [
+        "auto",
+        "low",
+        "high"
+      ],
       "type": "string"
     },
     "FilePath": {
@@ -1475,11 +1775,15 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["file_path"],
+          "const": "file_path",
           "type": "string"
         }
       },
-      "required": ["type", "file_id", "index"],
+      "required": [
+        "type",
+        "file_id",
+        "index"
+      ],
       "type": "object"
     },
     "FileSearchTool": {
@@ -1501,7 +1805,9 @@
           "$ref": "#/$defs/RankingOptions"
         },
         "type": {
-          "enum": ["file_search"],
+          "enum": [
+            "file_search"
+          ],
           "type": "string"
         },
         "vector_store_ids": {
@@ -1511,7 +1817,10 @@
           "type": "array"
         }
       },
-      "required": ["type", "vector_store_ids"],
+      "required": [
+        "type",
+        "vector_store_ids"
+      ],
       "type": "object"
     },
     "FileSearchToolCall": {
@@ -1567,11 +1876,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["file_search_call"],
+          "const": "file_search_call",
           "type": "string"
         }
       },
-      "required": ["id", "type", "status", "queries"],
+      "required": [
+        "id",
+        "type",
+        "status",
+        "queries"
+      ],
       "type": "object"
     },
     "Filters": {
@@ -1598,7 +1912,11 @@
       ]
     },
     "FunctionCallItemStatus": {
-      "enum": ["in_progress", "completed", "incomplete"],
+      "enum": [
+        "in_progress",
+        "completed",
+        "incomplete"
+      ],
       "type": "string"
     },
     "FunctionCallOutputItemParam": {
@@ -1650,7 +1968,7 @@
         "namespace": {
           "anyOf": [
             {
-              "maxLength": 64,
+              "maxLength": 128,
               "minLength": 1,
               "pattern": "^[a-zA-Z0-9_-]+$",
               "type": "string"
@@ -1695,11 +2013,16 @@
           ]
         },
         "type": {
-          "enum": ["function_call_output"],
+          "enum": [
+            "function_call_output"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "output"],
+      "required": [
+        "type",
+        "output"
+      ],
       "type": "object"
     },
     "FunctionShellActionParam": {
@@ -1731,7 +2054,9 @@
           ]
         }
       },
-      "required": ["commands"],
+      "required": [
+        "commands"
+      ],
       "type": "object"
     },
     "FunctionShellCallItemParam": {
@@ -1792,15 +2117,25 @@
           ]
         },
         "type": {
-          "enum": ["shell_call"],
+          "enum": [
+            "shell_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["call_id", "type", "action"],
+      "required": [
+        "call_id",
+        "type",
+        "action"
+      ],
       "type": "object"
     },
     "FunctionShellCallItemStatus": {
-      "enum": ["in_progress", "completed", "incomplete"],
+      "enum": [
+        "in_progress",
+        "completed",
+        "incomplete"
+      ],
       "type": "string"
     },
     "FunctionShellCallOutputContentParam": {
@@ -1817,7 +2152,11 @@
           "type": "string"
         }
       },
-      "required": ["stdout", "stderr", "outcome"],
+      "required": [
+        "stdout",
+        "stderr",
+        "outcome"
+      ],
       "type": "object"
     },
     "FunctionShellCallOutputExitOutcomeParam": {
@@ -1826,11 +2165,16 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["exit"],
+          "enum": [
+            "exit"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "exit_code"],
+      "required": [
+        "type",
+        "exit_code"
+      ],
       "type": "object"
     },
     "FunctionShellCallOutputItemParam": {
@@ -1887,11 +2231,17 @@
           ]
         },
         "type": {
-          "enum": ["shell_call_output"],
+          "enum": [
+            "shell_call_output"
+          ],
           "type": "string"
         }
       },
-      "required": ["call_id", "type", "output"],
+      "required": [
+        "call_id",
+        "type",
+        "output"
+      ],
       "type": "object"
     },
     "FunctionShellCallOutputOutcomeParam": {
@@ -1907,11 +2257,15 @@
     "FunctionShellCallOutputTimeoutOutcomeParam": {
       "properties": {
         "type": {
-          "enum": ["timeout"],
+          "enum": [
+            "timeout"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "FunctionShellToolParam": {
@@ -1951,11 +2305,15 @@
           ]
         },
         "type": {
-          "enum": ["shell"],
+          "enum": [
+            "shell"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "FunctionTool": {
@@ -2025,11 +2383,18 @@
           ]
         },
         "type": {
-          "enum": ["function"],
+          "enum": [
+            "function"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "name", "strict", "parameters"],
+      "required": [
+        "type",
+        "name",
+        "strict",
+        "parameters"
+      ],
       "type": "object"
     },
     "FunctionToolCall": {
@@ -2063,15 +2428,24 @@
           "type": "string"
         },
         "status": {
-          "enum": ["in_progress", "completed", "incomplete"],
+          "enum": [
+            "in_progress",
+            "completed",
+            "incomplete"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["function_call"],
+          "const": "function_call",
           "type": "string"
         }
       },
-      "required": ["type", "call_id", "name", "arguments"],
+      "required": [
+        "type",
+        "call_id",
+        "name",
+        "arguments"
+      ],
       "type": "object"
     },
     "FunctionToolParam": {
@@ -2144,15 +2518,23 @@
           ]
         },
         "type": {
-          "enum": ["function"],
+          "enum": [
+            "function"
+          ],
           "type": "string"
         }
       },
-      "required": ["name", "type"],
+      "required": [
+        "name",
+        "type"
+      ],
       "type": "object"
     },
     "GrammarSyntax1": {
-      "enum": ["lark", "regex"],
+      "enum": [
+        "lark",
+        "regex"
+      ],
       "type": "string"
     },
     "HTTPError": {
@@ -2164,11 +2546,17 @@
           "type": "string"
         },
         "type": {
-          "enum": ["http_error"],
+          "enum": [
+            "http_error"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "code", "message"],
+      "required": [
+        "type",
+        "code",
+        "message"
+      ],
       "type": "object"
     },
     "HybridSearchOptions": {
@@ -2180,19 +2568,43 @@
           "type": "number"
         }
       },
-      "required": ["embedding_weight", "text_weight"],
+      "required": [
+        "embedding_weight",
+        "text_weight"
+      ],
       "type": "object"
     },
     "ImageBackground": {
-      "enum": ["transparent", "opaque", "auto"],
+      "enum": [
+        "transparent",
+        "opaque",
+        "auto"
+      ],
+      "type": "string"
+    },
+    "ImageContextCompression": {
+      "enum": [
+        "auto",
+        "enabled",
+        "disabled"
+      ],
       "type": "string"
     },
     "ImageDetail": {
-      "enum": ["low", "high", "auto", "original"],
+      "enum": [
+        "low",
+        "high",
+        "auto",
+        "original"
+      ],
       "type": "string"
     },
     "ImageGenActionEnum": {
-      "enum": ["generate", "edit", "auto"],
+      "enum": [
+        "generate",
+        "edit",
+        "auto"
+      ],
       "type": "string"
     },
     "ImageGenTool": {
@@ -2201,8 +2613,30 @@
           "$ref": "#/$defs/ImageGenActionEnum"
         },
         "background": {
-          "enum": ["transparent", "opaque", "auto"],
+          "enum": [
+            "transparent",
+            "opaque",
+            "auto"
+          ],
           "type": "string"
+        },
+        "complexity": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string"
+        },
+        "frame_count": {
+          "maximum": 16,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "frame_duration_ms": {
+          "maximum": 2000,
+          "minimum": 20,
+          "type": "integer"
         },
         "input_fidelity": {
           "anyOf": [
@@ -2236,20 +2670,26 @@
               "enum": [
                 "gpt-image-1",
                 "gpt-image-1-mini",
-                "gpt-image-1.5",
                 "gpt-image-2",
                 "gpt-image-2-2026-04-21",
                 "gpt-image-2.5-sunburst",
                 "gpt-image-2.5-sunburst-2026-09-08",
                 "gpt-image-2.5-flare",
-                "gpt-image-2.5-flare-2026-09-08"
+                "gpt-image-2.5-flare-2026-09-08",
+                "gpt-image-2.6-sunburst",
+                "gpt-image-2.6-flare",
+                "gpt-image-1.5",
+                "chatgpt-image-latest"
               ],
               "type": "string"
             }
           ]
         },
         "moderation": {
-          "enum": ["auto", "low"],
+          "enum": [
+            "auto",
+            "low"
+          ],
           "type": "string"
         },
         "output_compression": {
@@ -2258,7 +2698,13 @@
           "type": "integer"
         },
         "output_format": {
-          "enum": ["png", "webp", "jpeg"],
+          "enum": [
+            "png",
+            "webp",
+            "jpeg",
+            "gif",
+            "svg"
+          ],
           "type": "string"
         },
         "partial_images": {
@@ -2267,7 +2713,14 @@
           "type": "integer"
         },
         "quality": {
-          "enum": ["low", "medium", "high", "xhigh", "max", "auto"],
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "auto"
+          ],
           "type": "string"
         },
         "size": {
@@ -2276,17 +2729,27 @@
               "type": "string"
             },
             {
-              "enum": ["1024x1024", "1024x1536", "1536x1024", "auto"],
+              "enum": [
+                "1024x1024",
+                "1024x1536",
+                "1536x1024",
+                "auto"
+              ],
               "type": "string"
             }
           ]
         },
+        "svg": {
+          "$ref": "#/$defs/SvgParam"
+        },
         "type": {
-          "enum": ["image_generation"],
+          "const": "image_generation",
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ImageGenToolCall": {
@@ -2330,7 +2793,14 @@
         "quality": {
           "anyOf": [
             {
-              "enum": ["low", "medium", "high", "xhigh", "max", "auto"],
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "auto"
+              ],
               "type": "string"
             },
             {
@@ -2366,7 +2836,11 @@
                   "type": "string"
                 },
                 {
-                  "enum": ["1024x1024", "1024x1536", "1536x1024"],
+                  "enum": [
+                    "1024x1024",
+                    "1024x1536",
+                    "1536x1024"
+                  ],
                   "type": "string"
                 }
               ]
@@ -2377,15 +2851,30 @@
           ]
         },
         "status": {
-          "enum": ["in_progress", "completed", "generating", "failed"],
+          "enum": [
+            "in_progress",
+            "completed",
+            "generating",
+            "failed"
+          ],
           "type": "string"
         },
+        "svg_usage": {
+          "$ref": "#/$defs/SvgUsage"
+        },
         "type": {
-          "enum": ["image_generation_call"],
+          "enum": [
+            "image_generation_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "id", "status", "result"],
+      "required": [
+        "type",
+        "id",
+        "status",
+        "result"
+      ],
       "type": "object"
     },
     "ImageGenToolCallError": {
@@ -2420,7 +2909,12 @@
           "type": "string"
         }
       },
-      "required": ["code", "type", "message", "param"],
+      "required": [
+        "code",
+        "type",
+        "message",
+        "param"
+      ],
       "type": "object"
     },
     "ImageGenToolCallModerationDetails": {
@@ -2432,15 +2926,38 @@
           "type": "array"
         },
         "moderation_stage": {
-          "enum": ["input", "output", "unknown"],
+          "enum": [
+            "input",
+            "output",
+            "unknown"
+          ],
           "type": "string"
         }
       },
-      "required": ["moderation_stage", "categories"],
+      "required": [
+        "moderation_stage",
+        "categories"
+      ],
+      "type": "object"
+    },
+    "ImageOptionsParam": {
+      "additionalProperties": false,
+      "properties": {
+        "context_compression": {
+          "$ref": "#/$defs/ImageContextCompression"
+        }
+      },
+      "required": [],
       "type": "object"
     },
     "ImageOutputFormat": {
-      "enum": ["png", "webp", "jpeg"],
+      "enum": [
+        "png",
+        "webp",
+        "jpeg",
+        "gif",
+        "svg"
+      ],
       "type": "string"
     },
     "IncludeEnum": {
@@ -2468,11 +2985,18 @@
           "$ref": "#/$defs/InlineSkillSourceParam"
         },
         "type": {
-          "enum": ["inline"],
+          "enum": [
+            "inline"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "name", "description", "source"],
+      "required": [
+        "type",
+        "name",
+        "description",
+        "source"
+      ],
       "type": "object"
     },
     "InlineSkillSourceParam": {
@@ -2483,15 +3007,23 @@
           "type": "string"
         },
         "media_type": {
-          "enum": ["application/zip"],
+          "enum": [
+            "application/zip"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["base64"],
+          "enum": [
+            "base64"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "media_type", "data"],
+      "required": [
+        "type",
+        "media_type",
+        "data"
+      ],
       "type": "object"
     },
     "InputContent": {
@@ -2508,7 +3040,10 @@
       ]
     },
     "InputFidelity": {
-      "enum": ["high", "low"],
+      "enum": [
+        "high",
+        "low"
+      ],
       "type": "string"
     },
     "InputFileContent": {
@@ -2540,11 +3075,15 @@
           "$ref": "#/$defs/PromptCacheBreakpointConfig"
         },
         "type": {
-          "enum": ["input_file"],
+          "enum": [
+            "input_file"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "InputFileContentParam": {
@@ -2605,11 +3144,15 @@
           ]
         },
         "type": {
-          "enum": ["input_file"],
+          "enum": [
+            "input_file"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "InputImageContent": {
@@ -2642,11 +3185,16 @@
           "$ref": "#/$defs/PromptCacheBreakpointConfig"
         },
         "type": {
-          "enum": ["input_image"],
+          "enum": [
+            "input_image"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "detail"],
+      "required": [
+        "type",
+        "detail"
+      ],
       "type": "object"
     },
     "InputImageContentParamAutoParam": {
@@ -2694,11 +3242,15 @@
           ]
         },
         "type": {
-          "enum": ["input_image"],
+          "enum": [
+            "input_image"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "InputItem": {
@@ -2730,19 +3282,30 @@
           "$ref": "#/$defs/InputMessageContentList"
         },
         "role": {
-          "enum": ["user", "system", "developer"],
+          "enum": [
+            "user",
+            "system",
+            "developer"
+          ],
           "type": "string"
         },
         "status": {
-          "enum": ["in_progress", "completed", "incomplete"],
+          "enum": [
+            "in_progress",
+            "completed",
+            "incomplete"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["message"],
+          "const": "message",
           "type": "string"
         }
       },
-      "required": ["role", "content"],
+      "required": [
+        "role",
+        "content"
+      ],
       "type": "object"
     },
     "InputMessageContentList": {
@@ -2773,11 +3336,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["input_text"],
+          "enum": [
+            "input_text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
       "type": "object"
     },
     "InputTextContentParam": {
@@ -2797,11 +3365,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["input_text"],
+          "enum": [
+            "input_text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
       "type": "object"
     },
     "Item": {
@@ -2855,12 +3428,6 @@
           "$ref": "#/$defs/CodeInterpreterToolCall"
         },
         {
-          "$ref": "#/$defs/LocalShellToolCall"
-        },
-        {
-          "$ref": "#/$defs/LocalShellToolCallOutput"
-        },
-        {
           "$ref": "#/$defs/FunctionShellCallItemParam"
         },
         {
@@ -2901,7 +3468,9 @@
         "type": {
           "anyOf": [
             {
-              "enum": ["item_reference"],
+              "enum": [
+                "item_reference"
+              ],
               "type": "string"
             },
             {
@@ -2910,7 +3479,9 @@
           ]
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "KeyPressAction": {
@@ -2922,11 +3493,16 @@
           "type": "array"
         },
         "type": {
-          "enum": ["keypress"],
+          "enum": [
+            "keypress"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "keys"],
+      "required": [
+        "type",
+        "keys"
+      ],
       "type": "object"
     },
     "LocalEnvironmentParam": {
@@ -2939,123 +3515,15 @@
           "type": "array"
         },
         "type": {
-          "enum": ["local"],
+          "enum": [
+            "local"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
-      "type": "object"
-    },
-    "LocalShellExecAction": {
-      "properties": {
-        "command": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "env": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "timeout_ms": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "type": {
-          "enum": ["exec"],
-          "type": "string"
-        },
-        "user": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "working_directory": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": ["type", "command", "env"],
-      "type": "object"
-    },
-    "LocalShellToolCall": {
-      "properties": {
-        "action": {
-          "$ref": "#/$defs/LocalShellExecAction"
-        },
-        "call_id": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "status": {
-          "enum": ["in_progress", "completed", "incomplete"],
-          "type": "string"
-        },
-        "type": {
-          "enum": ["local_shell_call"],
-          "type": "string"
-        }
-      },
-      "required": ["type", "id", "call_id", "action", "status"],
-      "type": "object"
-    },
-    "LocalShellToolCallOutput": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "output": {
-          "type": "string"
-        },
-        "status": {
-          "anyOf": [
-            {
-              "enum": ["in_progress", "completed", "incomplete"],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "type": {
-          "enum": ["local_shell_call_output"],
-          "type": "string"
-        }
-      },
-      "required": ["id", "type", "call_id", "output"],
-      "type": "object"
-    },
-    "LocalShellToolParam": {
-      "properties": {
-        "type": {
-          "enum": ["local_shell"],
-          "type": "string"
-        }
-      },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "LocalSkillParam": {
@@ -3070,7 +3538,11 @@
           "type": "string"
         }
       },
-      "required": ["name", "description", "path"],
+      "required": [
+        "name",
+        "description",
+        "path"
+      ],
       "type": "object"
     },
     "LogProb": {
@@ -3094,7 +3566,12 @@
           "type": "array"
         }
       },
-      "required": ["token", "logprob", "bytes", "top_logprobs"],
+      "required": [
+        "token",
+        "logprob",
+        "bytes",
+        "top_logprobs"
+      ],
       "type": "object"
     },
     "MCPApprovalRequest": {
@@ -3112,11 +3589,17 @@
           "type": "string"
         },
         "type": {
-          "enum": ["mcp_approval_request"],
+          "const": "mcp_approval_request",
           "type": "string"
         }
       },
-      "required": ["type", "id", "server_label", "name", "arguments"],
+      "required": [
+        "type",
+        "id",
+        "server_label",
+        "name",
+        "arguments"
+      ],
       "type": "object"
     },
     "MCPApprovalResponse": {
@@ -3148,11 +3631,16 @@
           ]
         },
         "type": {
-          "enum": ["mcp_approval_response"],
+          "const": "mcp_approval_response",
           "type": "string"
         }
       },
-      "required": ["type", "request_id", "approve", "approval_request_id"],
+      "required": [
+        "type",
+        "request_id",
+        "approve",
+        "approval_request_id"
+      ],
       "type": "object"
     },
     "MCPListTools": {
@@ -3180,11 +3668,16 @@
           "type": "array"
         },
         "type": {
-          "enum": ["mcp_list_tools"],
+          "const": "mcp_list_tools",
           "type": "string"
         }
       },
-      "required": ["type", "id", "server_label", "tools"],
+      "required": [
+        "type",
+        "id",
+        "server_label",
+        "tools"
+      ],
       "type": "object"
     },
     "MCPListToolsTool": {
@@ -3216,7 +3709,10 @@
           "type": "string"
         }
       },
-      "required": ["name", "input_schema"],
+      "required": [
+        "name",
+        "input_schema"
+      ],
       "type": "object"
     },
     "MCPProtocolError": {
@@ -3228,11 +3724,17 @@
           "type": "string"
         },
         "type": {
-          "enum": ["mcp_protocol_error"],
+          "enum": [
+            "mcp_protocol_error"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "code", "message"],
+      "required": [
+        "type",
+        "code",
+        "message"
+      ],
       "type": "object"
     },
     "MCPTool": {
@@ -3320,7 +3822,10 @@
                   "type": "object"
                 },
                 {
-                  "enum": ["always", "never"],
+                  "enum": [
+                    "always",
+                    "never"
+                  ],
                   "type": "string"
                 }
               ]
@@ -3345,11 +3850,14 @@
           "type": "string"
         },
         "type": {
-          "enum": ["mcp"],
+          "const": "mcp",
           "type": "string"
         }
       },
-      "required": ["type", "server_label"],
+      "required": [
+        "type",
+        "server_label"
+      ],
       "type": "object"
     },
     "MCPToolCall": {
@@ -3400,11 +3908,17 @@
           "$ref": "#/$defs/MCPToolCallStatus"
         },
         "type": {
-          "enum": ["mcp_call"],
+          "const": "mcp_call",
           "type": "string"
         }
       },
-      "required": ["type", "id", "server_label", "name", "arguments"],
+      "required": [
+        "type",
+        "id",
+        "server_label",
+        "name",
+        "arguments"
+      ],
       "type": "object"
     },
     "MCPToolCallError": {
@@ -3421,18 +3935,29 @@
       ]
     },
     "MCPToolCallStatus": {
-      "enum": ["in_progress", "completed", "incomplete", "calling", "failed"],
+      "enum": [
+        "in_progress",
+        "completed",
+        "incomplete",
+        "calling",
+        "failed"
+      ],
       "type": "string"
     },
     "MCPToolExecutionError": {
       "properties": {
         "content": {},
         "type": {
-          "enum": ["mcp_tool_execution_error"],
+          "enum": [
+            "mcp_tool_execution_error"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "content"],
+      "required": [
+        "type",
+        "content"
+      ],
       "type": "object"
     },
     "MCPToolFilter": {
@@ -3452,7 +3977,10 @@
       "type": "object"
     },
     "MessagePhase": {
-      "enum": ["commentary", "final_answer"],
+      "enum": [
+        "commentary",
+        "final_answer"
+      ],
       "type": "string"
     },
     "Metadata": {
@@ -3494,7 +4022,14 @@
             "gpt-daybreak-blue-latest",
             "gpt-daybreak-red-latest",
             "gpt-5.6-cyber",
-            "gpt-rosalind-research"
+            "gpt-6-cyber",
+            "gpt-rosalind-research",
+            "gpt-6-rosalind",
+            "gpt-6.2-astra-law",
+            "gpt-6-astra-healthcare",
+            "gpt-6.1-sol-healthcare",
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol-healthcare"
           ],
           "type": "string"
         }
@@ -3508,7 +4043,10 @@
         {
           "enum": [
             "gpt-6-astra",
+            "gpt-6.2-astra",
             "gpt-6.1-sol",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
             "gpt-6-sol",
             "gpt-6-luna",
             "gpt-5.6-sol",
@@ -3619,7 +4157,10 @@
         "prompt_cache_retention": {
           "anyOf": [
             {
-              "enum": ["in_memory", "24h"],
+              "enum": [
+                "in_memory",
+                "24h"
+              ],
               "type": "string"
             },
             {
@@ -3675,7 +4216,10 @@
           ]
         },
         "user": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -3686,11 +4230,16 @@
           "$ref": "#/$defs/ModerationMode"
         }
       },
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "type": "object"
     },
     "ModerationMode": {
-      "enum": ["score", "block"],
+      "enum": [
+        "score",
+        "block"
+      ],
       "type": "string"
     },
     "ModerationParam": {
@@ -3709,7 +4258,9 @@
           ]
         }
       },
-      "required": ["model"],
+      "required": [
+        "model"
+      ],
       "type": "object"
     },
     "ModerationPolicyParam": {
@@ -3754,7 +4305,9 @@
           ]
         },
         "type": {
-          "enum": ["move"],
+          "enum": [
+            "move"
+          ],
           "type": "string"
         },
         "x": {
@@ -3764,7 +4317,11 @@
           "type": "integer"
         }
       },
-      "required": ["type", "x", "y"],
+      "required": [
+        "type",
+        "x",
+        "y"
+      ],
       "type": "object"
     },
     "NamespaceToolParam": {
@@ -3791,11 +4348,18 @@
           "type": "array"
         },
         "type": {
-          "enum": ["namespace"],
+          "enum": [
+            "namespace"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "name", "description", "tools"],
+      "required": [
+        "type",
+        "name",
+        "description",
+        "tools"
+      ],
       "type": "object"
     },
     "OutputMessage": {
@@ -3820,19 +4384,29 @@
           ]
         },
         "role": {
-          "enum": ["assistant"],
+          "const": "assistant",
           "type": "string"
         },
         "status": {
-          "enum": ["in_progress", "completed", "incomplete"],
+          "enum": [
+            "in_progress",
+            "completed",
+            "incomplete"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["message"],
+          "const": "message",
           "type": "string"
         }
       },
-      "required": ["id", "type", "role", "content", "status"],
+      "required": [
+        "id",
+        "type",
+        "role",
+        "content",
+        "status"
+      ],
       "type": "object"
     },
     "OutputMessageContent": {
@@ -3863,11 +4437,18 @@
           "type": "string"
         },
         "type": {
-          "enum": ["output_text"],
+          "enum": [
+            "output_text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text", "annotations", "logprobs"],
+      "required": [
+        "type",
+        "text",
+        "annotations",
+        "logprobs"
+      ],
       "type": "object"
     },
     "ProgramItemParam": {
@@ -3889,11 +4470,19 @@
           "type": "string"
         },
         "type": {
-          "enum": ["program"],
+          "enum": [
+            "program"
+          ],
           "type": "string"
         }
       },
-      "required": ["id", "type", "call_id", "code", "fingerprint"],
+      "required": [
+        "id",
+        "type",
+        "call_id",
+        "code",
+        "fingerprint"
+      ],
       "type": "object"
     },
     "ProgramOutputItemParam": {
@@ -3914,15 +4503,26 @@
           "$ref": "#/$defs/ProgramOutputItemStatus"
         },
         "type": {
-          "enum": ["program_output"],
+          "enum": [
+            "program_output"
+          ],
           "type": "string"
         }
       },
-      "required": ["id", "type", "call_id", "result", "status"],
+      "required": [
+        "id",
+        "type",
+        "call_id",
+        "result",
+        "status"
+      ],
       "type": "object"
     },
     "ProgramOutputItemStatus": {
-      "enum": ["completed", "incomplete"],
+      "enum": [
+        "completed",
+        "incomplete"
+      ],
       "type": "string"
     },
     "ProgramToolCallCaller": {
@@ -3931,11 +4531,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["program"],
+          "enum": [
+            "program"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "caller_id"],
+      "required": [
+        "type",
+        "caller_id"
+      ],
       "type": "object"
     },
     "ProgramToolCallCallerParam": {
@@ -3946,21 +4551,30 @@
           "type": "string"
         },
         "type": {
-          "enum": ["program"],
+          "enum": [
+            "program"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "caller_id"],
+      "required": [
+        "type",
+        "caller_id"
+      ],
       "type": "object"
     },
     "ProgrammaticToolCallingParam": {
       "properties": {
         "type": {
-          "enum": ["programmatic_tool_calling"],
+          "enum": [
+            "programmatic_tool_calling"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "Prompt": {
@@ -3984,7 +4598,9 @@
               ]
             }
           },
-          "required": ["id"],
+          "required": [
+            "id"
+          ],
           "type": "object"
         },
         {
@@ -3995,49 +4611,57 @@
     "PromptCacheBreakpointConfig": {
       "properties": {
         "mode": {
-          "enum": ["explicit"],
+          "enum": [
+            "explicit"
+          ],
+          "type": "string"
+        },
+        "ttl": {
+          "enum": [
+            "30m",
+            "12h"
+          ],
           "type": "string"
         }
       },
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "type": "object"
     },
     "PromptCacheBreakpointParam": {
       "properties": {
         "mode": {
-          "enum": ["explicit"],
+          "enum": [
+            "explicit"
+          ],
           "type": "string"
         },
         "ttl": {
-          "enum": ["30m", "12h"],
+          "enum": [
+            "30m",
+            "12h"
+          ],
           "type": "string"
         }
       },
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "type": "object"
     },
     "PromptCacheModeEnum": {
-      "enum": ["implicit", "explicit"],
-      "type": "string"
-    },
-    "PromptCacheOptionsParam": {
-      "properties": {
-        "mode": {
-          "$ref": "#/$defs/PromptCacheModeEnum"
-        },
-        "ttl": {
-          "$ref": "#/$defs/PromptCacheTTLEnum"
-        }
-      },
-      "required": [],
-      "type": "object"
-    },
-    "PromptCacheTTLEnum": {
-      "enum": ["30m"],
+      "enum": [
+        "implicit",
+        "explicit"
+      ],
       "type": "string"
     },
     "RankerVersionType": {
-      "enum": ["auto", "default-2024-11-15"],
+      "enum": [
+        "auto",
+        "default-2024-11-15"
+      ],
       "type": "string"
     },
     "RankingOptions": {
@@ -4060,7 +4684,11 @@
         "context": {
           "anyOf": [
             {
-              "enum": ["auto", "current_turn", "all_turns"],
+              "enum": [
+                "auto",
+                "current_turn",
+                "all_turns"
+              ],
               "type": "string"
             },
             {
@@ -4074,7 +4702,11 @@
         "generate_summary": {
           "anyOf": [
             {
-              "enum": ["auto", "concise", "detailed"],
+              "enum": [
+                "auto",
+                "concise",
+                "detailed"
+              ],
               "type": "string"
             },
             {
@@ -4088,7 +4720,11 @@
         "summary": {
           "anyOf": [
             {
-              "enum": ["auto", "concise", "detailed"],
+              "enum": [
+                "auto",
+                "concise",
+                "detailed"
+              ],
               "type": "string"
             },
             {
@@ -4102,13 +4738,33 @@
     "ReasoningEffort": {
       "anyOf": [
         {
-          "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
           "type": "string"
         },
         {
           "type": "null"
         }
       ]
+    },
+    "ReasoningEffortEnum": {
+      "enum": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "type": "string"
     },
     "ReasoningItem": {
       "properties": {
@@ -4132,7 +4788,11 @@
           "type": "string"
         },
         "status": {
-          "enum": ["in_progress", "completed", "incomplete"],
+          "enum": [
+            "in_progress",
+            "completed",
+            "incomplete"
+          ],
           "type": "string"
         },
         "summary": {
@@ -4142,11 +4802,15 @@
           "type": "array"
         },
         "type": {
-          "enum": ["reasoning"],
+          "const": "reasoning",
           "type": "string"
         }
       },
-      "required": ["id", "summary", "type"],
+      "required": [
+        "id",
+        "summary",
+        "type"
+      ],
       "type": "object"
     },
     "ReasoningModeEnum": {
@@ -4155,7 +4819,10 @@
           "type": "string"
         },
         {
-          "enum": ["standard", "pro"],
+          "enum": [
+            "standard",
+            "pro"
+          ],
           "type": "string"
         }
       ]
@@ -4166,11 +4833,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["reasoning_text"],
+          "enum": [
+            "reasoning_text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
       "type": "object"
     },
     "RefusalContent": {
@@ -4179,11 +4851,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["refusal"],
+          "enum": [
+            "refusal"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "refusal"],
+      "required": [
+        "type",
+        "refusal"
+      ],
       "type": "object"
     },
     "ResponseConfigurationUpdateItemParam": {
@@ -4206,22 +4883,44 @@
           },
           "type": "object"
         },
+        "text": {
+          "properties": {
+            "format": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ResponseFormatText"
+                },
+                {
+                  "$ref": "#/$defs/TextResponseFormatJsonSchema"
+                }
+              ]
+            }
+          },
+          "required": [
+            "format"
+          ],
+          "type": "object"
+        },
         "type": {
-          "enum": ["configuration_update"],
+          "const": "configuration_update",
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ResponseFormatJsonObject": {
       "properties": {
         "type": {
-          "enum": ["json_object"],
+          "const": "json_object",
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ResponseFormatJsonSchemaSchema": {
@@ -4231,11 +4930,13 @@
     "ResponseFormatText": {
       "properties": {
         "type": {
-          "enum": ["text"],
+          "const": "text",
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ResponsePromptCacheOptionsParam": {
@@ -4257,7 +4958,11 @@
           "type": "boolean"
         },
         "ttl": {
-          "$ref": "#/$defs/PromptCacheTTLEnum"
+          "enum": [
+            "30m",
+            "12h"
+          ],
+          "type": "string"
         }
       },
       "required": [],
@@ -4368,11 +5073,15 @@
     "ScreenshotParam": {
       "properties": {
         "type": {
-          "enum": ["screenshot"],
+          "enum": [
+            "screenshot"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ScrollParam": {
@@ -4397,7 +5106,9 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["scroll"],
+          "enum": [
+            "scroll"
+          ],
           "type": "string"
         },
         "x": {
@@ -4407,15 +5118,28 @@
           "type": "integer"
         }
       },
-      "required": ["type", "x", "y", "scroll_x", "scroll_y"],
+      "required": [
+        "type",
+        "x",
+        "y",
+        "scroll_x",
+        "scroll_y"
+      ],
       "type": "object"
     },
     "SearchContentType": {
-      "enum": ["text", "image"],
+      "enum": [
+        "text",
+        "image"
+      ],
       "type": "string"
     },
     "SearchContextSize": {
-      "enum": ["low", "medium", "high"],
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
       "type": "string"
     },
     "ServiceTierResponses": {
@@ -4445,44 +5169,80 @@
           "type": "string"
         },
         "type": {
-          "enum": ["skill_reference"],
+          "enum": [
+            "skill_reference"
+          ],
           "type": "string"
         },
         "version": {
           "type": "string"
         }
       },
-      "required": ["type", "skill_id"],
+      "required": [
+        "type",
+        "skill_id"
+      ],
       "type": "object"
     },
     "SpecificApplyPatchParam": {
       "properties": {
         "type": {
-          "enum": ["apply_patch"],
+          "enum": [
+            "apply_patch"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "SpecificFunctionShellParam": {
       "properties": {
         "type": {
-          "enum": ["shell"],
+          "enum": [
+            "shell"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "SpecificProgrammaticToolCallingParam": {
       "properties": {
         "type": {
-          "enum": ["programmatic_tool_calling"],
+          "enum": [
+            "programmatic_tool_calling"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "StorageRoutingParam": {
+      "additionalProperties": false,
+      "properties": {
+        "routing_key": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [],
       "type": "object"
     },
     "SummaryTextContent": {
@@ -4491,11 +5251,76 @@
           "type": "string"
         },
         "type": {
-          "enum": ["summary_text"],
+          "enum": [
+            "summary_text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
+      "type": "object"
+    },
+    "SvgParam": {
+      "properties": {
+        "model": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SvgReasoningParam"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "SvgReasoningParam": {
+      "properties": {
+        "effort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffortEnum"
+            }
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "SvgUsage": {
+      "properties": {
+        "input_tokens": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "reasoning_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "reasoning_tokens"
+      ],
       "type": "object"
     },
     "TextResponseFormatConfiguration": {
@@ -4533,11 +5358,15 @@
           ]
         },
         "type": {
-          "enum": ["json_schema"],
+          "const": "json_schema",
           "type": "string"
         }
       },
-      "required": ["type", "schema", "name"],
+      "required": [
+        "type",
+        "schema",
+        "name"
+      ],
       "type": "object"
     },
     "Tool": {
@@ -4568,9 +5397,6 @@
         },
         {
           "$ref": "#/$defs/ImageGenTool"
-        },
-        {
-          "$ref": "#/$defs/LocalShellToolParam"
         },
         {
           "$ref": "#/$defs/FunctionShellToolParam"
@@ -4615,7 +5441,10 @@
     "ToolChoiceAllowed": {
       "properties": {
         "mode": {
-          "enum": ["auto", "required"],
+          "enum": [
+            "auto",
+            "required"
+          ],
           "type": "string"
         },
         "tools": {
@@ -4626,11 +5455,15 @@
           "type": "array"
         },
         "type": {
-          "enum": ["allowed_tools"],
+          "const": "allowed_tools",
           "type": "string"
         }
       },
-      "required": ["type", "mode", "tools"],
+      "required": [
+        "type",
+        "mode",
+        "tools"
+      ],
       "type": "object"
     },
     "ToolChoiceCustom": {
@@ -4639,11 +5472,14 @@
           "type": "string"
         },
         "type": {
-          "enum": ["custom"],
+          "const": "custom",
           "type": "string"
         }
       },
-      "required": ["type", "name"],
+      "required": [
+        "type",
+        "name"
+      ],
       "type": "object"
     },
     "ToolChoiceFunction": {
@@ -4652,11 +5488,14 @@
           "type": "string"
         },
         "type": {
-          "enum": ["function"],
+          "const": "function",
           "type": "string"
         }
       },
-      "required": ["type", "name"],
+      "required": [
+        "type",
+        "name"
+      ],
       "type": "object"
     },
     "ToolChoiceMCP": {
@@ -4675,15 +5514,22 @@
           "type": "string"
         },
         "type": {
-          "enum": ["mcp"],
+          "const": "mcp",
           "type": "string"
         }
       },
-      "required": ["type", "server_label"],
+      "required": [
+        "type",
+        "server_label"
+      ],
       "type": "object"
     },
     "ToolChoiceOptions": {
-      "enum": ["none", "auto", "required"],
+      "enum": [
+        "none",
+        "auto",
+        "required"
+      ],
       "type": "string"
     },
     "ToolChoiceParam": {
@@ -4733,7 +5579,9 @@
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ToolSearchCallItemParam": {
@@ -4777,15 +5625,23 @@
           ]
         },
         "type": {
-          "enum": ["tool_search_call"],
+          "enum": [
+            "tool_search_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "arguments"],
+      "required": [
+        "type",
+        "arguments"
+      ],
       "type": "object"
     },
     "ToolSearchExecutionType": {
-      "enum": ["server", "client"],
+      "enum": [
+        "server",
+        "client"
+      ],
       "type": "string"
     },
     "ToolSearchOutputFunctionToolParam": {
@@ -4858,11 +5714,16 @@
           ]
         },
         "type": {
-          "enum": ["function"],
+          "enum": [
+            "function"
+          ],
           "type": "string"
         }
       },
-      "required": ["name", "type"],
+      "required": [
+        "name",
+        "type"
+      ],
       "type": "object"
     },
     "ToolSearchOutputItemParam": {
@@ -4909,11 +5770,16 @@
           "type": "array"
         },
         "type": {
-          "enum": ["tool_search_output"],
+          "enum": [
+            "tool_search_output"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "tools"],
+      "required": [
+        "type",
+        "tools"
+      ],
       "type": "object"
     },
     "ToolSearchOutputNamespaceToolParam": {
@@ -4940,11 +5806,18 @@
           "type": "array"
         },
         "type": {
-          "enum": ["namespace"],
+          "enum": [
+            "namespace"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "name", "description", "tools"],
+      "required": [
+        "type",
+        "name",
+        "description",
+        "tools"
+      ],
       "type": "object"
     },
     "ToolSearchOutputTool": {
@@ -4975,9 +5848,6 @@
         },
         {
           "$ref": "#/$defs/ImageGenTool"
-        },
-        {
-          "$ref": "#/$defs/LocalShellToolParam"
         },
         {
           "$ref": "#/$defs/FunctionShellToolParam"
@@ -5025,11 +5895,15 @@
           ]
         },
         "type": {
-          "enum": ["tool_search"],
+          "enum": [
+            "tool_search"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ToolsArray": {
@@ -5053,7 +5927,11 @@
           "type": "string"
         }
       },
-      "required": ["token", "logprob", "bytes"],
+      "required": [
+        "token",
+        "logprob",
+        "bytes"
+      ],
       "type": "object"
     },
     "TypeParam": {
@@ -5062,11 +5940,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["type"],
+          "enum": [
+            "type"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
       "type": "object"
     },
     "UrlCitationBody": {
@@ -5081,7 +5964,9 @@
           "type": "string"
         },
         "type": {
-          "enum": ["url_citation"],
+          "enum": [
+            "url_citation"
+          ],
           "type": "string"
         },
         "url": {
@@ -5089,7 +5974,13 @@
           "type": "string"
         }
       },
-      "required": ["type", "url", "start_index", "end_index", "title"],
+      "required": [
+        "type",
+        "url",
+        "start_index",
+        "end_index",
+        "title"
+      ],
       "type": "object"
     },
     "VectorStoreFileAttributes": {
@@ -5124,7 +6015,11 @@
     "Verbosity": {
       "anyOf": [
         {
-          "enum": ["low", "medium", "high"],
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
           "type": "string"
         },
         {
@@ -5135,11 +6030,15 @@
     "WaitParam": {
       "properties": {
         "type": {
-          "enum": ["wait"],
+          "enum": [
+            "wait"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "WebSearchActionFind": {
@@ -5148,7 +6047,7 @@
           "type": "string"
         },
         "type": {
-          "enum": ["find_in_page"],
+          "const": "find_in_page",
           "type": "string"
         },
         "url": {
@@ -5163,13 +6062,16 @@
           ]
         }
       },
-      "required": ["type", "pattern"],
+      "required": [
+        "type",
+        "pattern"
+      ],
       "type": "object"
     },
     "WebSearchActionOpenPage": {
       "properties": {
         "type": {
-          "enum": ["open_page"],
+          "const": "open_page",
           "type": "string"
         },
         "url": {
@@ -5184,7 +6086,9 @@
           ]
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "WebSearchActionSearch": {
@@ -5202,7 +6106,7 @@
           "items": {
             "properties": {
               "type": {
-                "enum": ["url"],
+                "const": "url",
                 "type": "string"
               },
               "url": {
@@ -5210,17 +6114,22 @@
                 "type": "string"
               }
             },
-            "required": ["type", "url"],
+            "required": [
+              "type",
+              "url"
+            ],
             "type": "object"
           },
           "type": "array"
         },
         "type": {
-          "enum": ["search"],
+          "const": "search",
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "WebSearchApproximateLocation": {
@@ -5268,7 +6177,7 @@
               ]
             },
             "type": {
-              "enum": ["approximate"],
+              "const": "approximate",
               "type": "string"
             }
           },
@@ -5280,7 +6189,13 @@
       ]
     },
     "WebSearchCallStatus": {
-      "enum": ["in_progress", "searching", "completed", "failed", "incomplete"],
+      "enum": [
+        "in_progress",
+        "searching",
+        "completed",
+        "failed",
+        "incomplete"
+      ],
       "type": "string"
     },
     "WebSearchPreviewTool": {
@@ -5295,7 +6210,10 @@
           "$ref": "#/$defs/SearchContextSize"
         },
         "type": {
-          "enum": ["web_search_preview", "web_search_preview_2025_03_11"],
+          "enum": [
+            "web_search_preview",
+            "web_search_preview_2025_03_11"
+          ],
           "type": "string"
         },
         "user_location": {
@@ -5309,7 +6227,9 @@
           ]
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "WebSearchTool": {
@@ -5343,18 +6263,27 @@
           ]
         },
         "search_context_size": {
-          "enum": ["low", "medium", "high"],
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
           "type": "string"
         },
         "type": {
-          "enum": ["web_search", "web_search_2025_08_26"],
+          "enum": [
+            "web_search",
+            "web_search_2025_08_26"
+          ],
           "type": "string"
         },
         "user_location": {
           "$ref": "#/$defs/WebSearchApproximateLocation"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "WebSearchToolCall": {
@@ -5380,12 +6309,26 @@
           "$ref": "#/$defs/WebSearchCallStatus"
         },
         "type": {
-          "enum": ["web_search_call"],
+          "const": "web_search_call",
           "type": "string"
         }
       },
-      "required": ["id", "type", "status"],
+      "required": [
+        "id",
+        "type",
+        "status"
+      ],
       "type": "object"
+    },
+    "storage_routing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StorageRoutingParam"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$ref": "#/$defs/CreateResponse",
