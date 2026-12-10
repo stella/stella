@@ -13,13 +13,13 @@ import {
 import { XIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 
-import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import Tooltip from "@/components/tooltip";
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
 import {
   languagePickerLabel,
   languagePickerOptions,
+  matchesLanguagePickerOption,
 } from "@/lib/language-picker-options.logic";
 
 const MAX_TEMPLATE_LANGUAGES = 4;
@@ -28,6 +28,9 @@ const MAX_TEMPLATE_LANGUAGES = 4;
 
 type TemplateLanguagesFieldProps = {
   languages: string[];
+  /** The languages the template is saved with: one outside the short list
+   *  stays pickable after its chip is removed, so removing it is undoable. */
+  storedLanguages: readonly string[];
   onChange: (languages: string[]) => void;
 };
 
@@ -35,17 +38,19 @@ type TemplateLanguagesFieldProps = {
  *  short list of shipped languages, both named by `languagePickerLabel`. */
 export const TemplateLanguagesField = ({
   languages,
+  storedLanguages,
   onChange,
 }: TemplateLanguagesFieldProps) => {
   const t = useTranslations();
   const lang = useI18nStore(selectLang);
 
   const selectedCodes = new Set(languages);
-  // Offer the short list of languages stella ships, minus already-picked
-  // codes, sorted by the localized label so search and scanning are
-  // predictable.
+  // Offer the short list of languages stella ships plus the saved ones,
+  // minus already-picked codes, sorted by the localized label so search and
+  // scanning are predictable.
   const options = languagePickerOptions({
     displayLocale: lang,
+    keep: storedLanguages,
     exclude: selectedCodes,
   });
 
@@ -55,8 +60,9 @@ export const TemplateLanguagesField = ({
     if (!pick || atLimit) {
       return;
     }
-    const code = toLanguageCode(pick.code);
-    if (!code || selectedCodes.has(code)) {
+    // A saved legacy value has no base code; re-adding it keeps it as saved.
+    const code = toLanguageCode(pick.code) ?? pick.code;
+    if (selectedCodes.has(code)) {
       return;
     }
     onChange([...languages, code]);
@@ -96,7 +102,7 @@ export const TemplateLanguagesField = ({
       {!atLimit && (
         <Combobox<LanguagePickerOption>
           autoHighlight
-          filter={matchesComboboxItem}
+          filter={matchesLanguagePickerOption}
           isItemEqualToValue={(a, b) => a.code === b.code}
           items={options}
           itemToStringLabel={(item) => item.label}

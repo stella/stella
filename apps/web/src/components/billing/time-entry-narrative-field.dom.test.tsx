@@ -89,6 +89,16 @@ const openList = async (input: HTMLInputElement) => {
   });
 };
 
+const type = async (input: HTMLInputElement, value: string) => {
+  await testing.act(async () => {
+    input.focus();
+    testing.fireEvent.input(input, {
+      target: { value },
+      inputType: "insertText",
+    });
+  });
+};
+
 // Each row reads the language name, then its code.
 const optionTexts = (ui: ReturnType<typeof testing.render>) =>
   ui.queryAllByRole("option").map((option) => option.textContent ?? "");
@@ -106,6 +116,16 @@ describe("time entry narrative language", () => {
     expect(texts).toContain("Englishen");
     expect(texts.some((text) => text.startsWith("Afar"))).toBe(false);
     expect(texts.some((text) => text.startsWith("Avestan"))).toBe(false);
+  });
+
+  test("finds a language by its own name or its code in an English interface", async () => {
+    const { input, ui } = renderField({ locale: "en", initial: null });
+    await type(input, "Deutsch");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["Germande"]));
+    await type(input, "Čeština");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["Czechcs"]));
+    await type(input, "cs");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["Czechcs"]));
   });
 
   test("names the languages in a Czech interface in Czech", async () => {

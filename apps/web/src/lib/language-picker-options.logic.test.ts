@@ -6,6 +6,7 @@ import { LANGUAGES, UI_LANGUAGES } from "@stll/locales";
 import {
   languagePickerLabel,
   languagePickerOptions,
+  matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/lib/language-picker-options.logic";
 
@@ -42,6 +43,7 @@ describe("languagePickerOptions", () => {
     expect(selectedLanguagePickerOption(options, "it")).toEqual({
       code: "it",
       label: "Italian",
+      searchTerms: ["Italian", "Italiano", "it"],
     });
   });
 
@@ -65,6 +67,19 @@ describe("languagePickerOptions", () => {
     }
     expect(languagePickerLabel("de", "en")).toBe("German");
     expect(languagePickerLabel("de", "cs")).toBe("Němčina");
+  });
+
+  test("a query finds a row by its label, its own name or its code", () => {
+    const options = languagePickerOptions({ displayLocale: "en" });
+    const found = (query: string) =>
+      options
+        .filter((option) => matchesLanguagePickerOption(option, query))
+        .map(({ code }) => code);
+    expect(found("German")).toEqual(["de"]);
+    expect(found("deutsch")).toEqual(["de"]);
+    expect(found("Cestina")).toEqual(["cs"]);
+    expect(found("cs")).toEqual(["cs"]);
+    expect(found("")).toHaveLength(options.length);
   });
 
   test("leaves out codes the field has already picked", () => {

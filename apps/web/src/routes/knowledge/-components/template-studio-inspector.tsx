@@ -11,7 +11,6 @@ import type {
   TemplatePreviewSpan,
   TemplatePreviewValue,
 } from "@stll/folio-react";
-import { displayLanguageName } from "@stll/locales";
 import type { DeterministicFieldConfig } from "@stll/template-conditions";
 import {
   assertNever,
@@ -89,6 +88,7 @@ import {
   templateFillDiscoverOptions,
   templateRecipesOptions,
 } from "@/lib/knowledge/queries";
+import { languagePickerLabel } from "@/lib/language-picker-options.logic";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -257,7 +257,7 @@ function TemplateStudioInspectorView({
                   key={tag}
                   render={
                     <span className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5 font-medium">
-                      {languageChipLabel(tag, lang)}
+                      {languagePickerLabel(tag, lang)}
                     </span>
                   }
                 />
@@ -1602,11 +1602,6 @@ const GuidanceNote = ({
     </div>
   );
 };
-
-/** Language-chip text from the shared language list (endonym), with an
- *  Intl fallback localized to the UI language for tags outside the list. */
-const languageChipLabel = (tag: string, uiLang: string): string =>
-  displayLanguageName(tag, { displayLocale: uiLang });
 
 /** A condition string that is exactly one field's bare name (the "is filled"
  *  / yes-no truthy check) maps back to that field, so the question input can

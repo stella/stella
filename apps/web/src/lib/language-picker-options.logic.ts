@@ -4,11 +4,15 @@ import {
   toLanguageCode,
   UI_LANGUAGES,
 } from "@stll/locales";
+import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 
-/** One language a picker offers: the stored code and its display label. */
+/** One language a picker offers: the stored code, its display label, and
+ *  every name a reader may type to find it. */
 export type LanguagePickerOption = {
   readonly code: string;
   readonly label: string;
+  /** The label, the language's own name and the code. */
+  readonly searchTerms: readonly string[];
 };
 
 type LanguagePickerOptionsInput = {
@@ -26,9 +30,10 @@ const SHIPPED_CODES: ReadonlySet<string> = new Set(
   UI_LANGUAGES.map(({ code }) => code),
 );
 
-/** A language's name in a picker and its chosen chips: named as the
- *  interface speaks ("Czech" in English, "Čeština" in Czech), so a chip and
- *  the list it was picked from always read the same. */
+/** A content language's name wherever stella shows it (picker rows, chosen
+ *  chips, template rows, the template studio): named as the interface speaks
+ *  ("Czech" in English, "Čeština" in Czech), so one language reads the same
+ *  on every surface. */
 export const languagePickerLabel = (
   code: string,
   displayLocale: string,
@@ -57,7 +62,17 @@ export const languagePickerOptions = ({
   // Sorted by the label the reader scans, in the interface's collation.
   return [...new Set([...SHIPPED_CODES, ...kept])]
     .filter((code) => exclude?.has(code) !== true)
-    .map((code) => ({ code, label: languagePickerLabel(code, displayLocale) }))
+    .map((code) => ({
+      code,
+      label: languagePickerLabel(code, displayLocale),
+      // A reader may type the language's own name ("Deutsch") or its code
+      // ("de") in any interface language.
+      searchTerms: [
+        languagePickerLabel(code, displayLocale),
+        displayLanguageName(code, { displayLocale }),
+        code,
+      ],
+    }))
     .toSorted((a, b) => compareLabel(a.label, b.label));
 };
 
@@ -77,3 +92,10 @@ export const selectedLanguagePickerOption = (
     null
   );
 };
+
+/** The combobox `filter` for language options: a query finds a row by its
+ *  label, the language's own name, or its code. */
+export const matchesLanguagePickerOption = (
+  option: LanguagePickerOption,
+  query: string,
+): boolean => option.searchTerms.some(createSearchQueryMatcher(query));

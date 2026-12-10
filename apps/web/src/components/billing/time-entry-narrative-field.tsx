@@ -19,7 +19,6 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { SavedTimeNarratives } from "@/components/billing/saved-time-narratives";
-import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { harnessName } from "@/lib/ai-execution/harness-name";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -29,6 +28,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
 import {
   languagePickerOptions,
+  matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/lib/language-picker-options.logic";
 import { polishTimeEntryNarrative } from "@/lib/workspaces/time-entries-api";
@@ -167,7 +167,7 @@ export const TimeEntryNarrativeField = ({
         <Label htmlFor={`${id}-language`}>{tCommon("language")}</Label>
         <Combobox<LanguagePickerOption>
           autoHighlight
-          filter={matchesComboboxItem}
+          filter={matchesLanguagePickerOption}
           isItemEqualToValue={(a, b) => a.code === b.code}
           items={languageOptions}
           itemToStringLabel={(item) => item.label}

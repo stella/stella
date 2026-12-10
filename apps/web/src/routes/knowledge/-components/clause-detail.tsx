@@ -7,7 +7,6 @@ import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
-import { toLanguageCode } from "@stll/locales";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -18,14 +17,6 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-} from "@stll/ui/combobox";
 import {
   Dialog,
   DialogClose,
@@ -68,12 +59,10 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -87,11 +76,6 @@ import {
   invalidateClauses,
   invalidateTemplateClauseSources,
 } from "@/lib/knowledge/queries";
-import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
-import {
-  languagePickerOptions,
-  selectedLanguagePickerOption,
-} from "@/lib/language-picker-options.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { ClauseEditorReviewStatus } from "@/routes/knowledge/-components/clause-ai-tracked-changes";
@@ -101,6 +85,7 @@ import type { ParagraphDiff } from "@/routes/knowledge/-components/clause-diff";
 import { ClauseDiffView } from "@/routes/knowledge/-components/clause-diff-view";
 import type { ClauseRewrite } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseEditor } from "@/routes/knowledge/-components/clause-editor";
+import { ClauseLanguageField } from "@/routes/knowledge/-components/clause-language-field";
 import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseFieldSave } from "@/routes/knowledge/-components/use-clause-field-save";
@@ -1063,111 +1048,6 @@ const ClauseInlineTextField = ({
         placeholder={placeholder}
         value={draft}
       />
-    </div>
-  );
-};
-
-// ── Language field (searchable single-select over the shipped languages) ─
-
-/** Single nullable clause language, picked from the short list of languages
- *  stella ships via a searchable combobox and autosaved as the base ISO 639-1
- *  code (region tags canonicalized through `toLanguageCode`). Clearing the
- *  selection saves `null`. A stored value outside that list (another language
- *  or legacy free text) is still offered and stays selected until the user
- *  re-picks. */
-const ClauseLanguageField = ({
-  value,
-  clauseId,
-  canEdit,
-  onRefresh,
-}: {
-  value: string | null;
-  clauseId: string;
-  canEdit: boolean;
-  onRefresh: () => void;
-}) => {
-  const t = useTranslations();
-  const lang = useI18nStore(selectLang);
-
-  const options = languagePickerOptions({ displayLocale: lang, keep: [value] });
-  const selected = selectedLanguagePickerOption(options, value);
-
-  const save = async (next: string | null) => {
-    const response = await api.clauses({ clauseId }).post({ language: next });
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
-
-    onRefresh();
-  };
-
-  const handleChange = (pick: LanguagePickerOption | null) => {
-    // A kept legacy value has no base code; re-picking it keeps it as stored.
-    const next =
-      pick === null ? null : (toLanguageCode(pick.code) ?? pick.code);
-    if (next === value) {
-      return;
-    }
-    detached(save(next), "clause-detail.save");
-  };
-
-  if (!canEdit) {
-    if (selected === null) {
-      return null;
-    }
-    return (
-      <div className="grid gap-1">
-        <span className="text-muted-foreground text-xs font-medium">
-          {t("common.language")}
-        </span>
-        <p className="text-muted-foreground text-sm">{selected.label}</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor="clause-language">{t("common.language")}</Label>
-      <Combobox<LanguagePickerOption>
-        autoHighlight
-        filter={matchesComboboxItem}
-        isItemEqualToValue={(a, b) => a.code === b.code}
-        items={options}
-        itemToStringLabel={(item) => item.label}
-        onValueChange={handleChange}
-        value={selected}
-      >
-        <ComboboxInput
-          className="w-60"
-          id="clause-language"
-          placeholder={t("clauses.languagePlaceholder")}
-          showClear
-          triggerLabel={t("common.showOptions")}
-          clearLabel={t("common.clearSelection")}
-        />
-        <ComboboxPopup>
-          <ComboboxList>
-            {(item: LanguagePickerOption) => (
-              <ComboboxItem key={item.code} value={item}>
-                {item.label}
-                <span className="text-muted-foreground ms-2 uppercase">
-                  {item.code}
-                </span>
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-          <ComboboxEmpty>
-            {t("translate.dialog.noLanguagesFound")}
-          </ComboboxEmpty>
-        </ComboboxPopup>
-      </Combobox>
     </div>
   );
 };

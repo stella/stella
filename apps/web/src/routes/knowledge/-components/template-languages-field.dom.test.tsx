@@ -26,7 +26,11 @@ const renderField = (initial: string[]) => {
   const Host = () => {
     const [languages, setLanguages] = useState(initial);
     return (
-      <TemplateLanguagesField languages={languages} onChange={setLanguages} />
+      <TemplateLanguagesField
+        languages={languages}
+        onChange={setLanguages}
+        storedLanguages={initial}
+      />
     );
   };
   const ui = testing.render(
@@ -91,5 +95,32 @@ describe("template languages field", () => {
     });
     // The picked row becomes a chip with the same words it had in the list.
     expect(chipTexts(ui)).toEqual(["Germande", "Czechcs"]);
+  });
+
+  test("a saved language outside the list can be removed and added back", async () => {
+    const { input, ui } = renderField(["it"]);
+    expect(chipTexts(ui)).toEqual(["Italianit"]);
+
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.common.remove }),
+      );
+    });
+    expect(chipTexts(ui)).toEqual([]);
+
+    await openList(input);
+    await testing.waitFor(() =>
+      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
+    );
+    const italian = ui
+      .queryAllByRole("option")
+      .find((option) => option.textContent === "Italianit");
+    if (italian === undefined) {
+      throw new TypeError("Expected the saved Italian option");
+    }
+    await testing.act(async () => {
+      testing.fireEvent.click(italian);
+    });
+    expect(chipTexts(ui)).toEqual(["Italianit"]);
   });
 });

@@ -763,7 +763,11 @@ const TemplateGuidanceDialogBody = ({
             value={whenNotToUse}
           />
         </div>
-        <TemplateLanguagesField languages={languages} onChange={setLanguages} />
+        <TemplateLanguagesField
+          languages={languages}
+          onChange={setLanguages}
+          storedLanguages={template.languages}
+        />
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" />}>
