@@ -353,9 +353,13 @@ export const STEP_RECORD_READERS = {
       }
       switch (data.status) {
         case "running":
+          // Nothing had finished yet: no partial answer to name from.
+          if (data.partial === null) {
+            return { type: "running", items: [] };
+          }
           return {
             type: "running",
-            items: (data.partial?.decisions ?? []).map((decision) =>
+            items: data.partial.decisions.map((decision) =>
               foundDecision(decisionIdentity(decision), null),
             ),
           };

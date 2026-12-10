@@ -277,9 +277,9 @@ const StepRefLabel = ({ row }: { row: StepDigestRow }) => {
       // A decision's one line, or how many of its passages a search inside
       // it matched.
       const note =
-        ref.type === "decision"
-          ? ref.summary
-          : t("passagesMatched", { count: ref.hitCount });
+        "hitCount" in ref
+          ? t("passagesMatched", { count: ref.hitCount })
+          : ref.summary;
       // The citation chip's anatomy: the court's identity badge, then the
       // case number and date; the decision's one line follows it, quiet.
       const label = (

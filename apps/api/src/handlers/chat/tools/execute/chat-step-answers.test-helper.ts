@@ -21,14 +21,14 @@ import type { STEP_RECORD_READERS } from "./chat-step-ledger";
  */
 
 export const DECISION_ID = "f46d5994-ab9f-5a53-8172-80d000959426";
-export const OTHER_DECISION_ID = "5c3e9a17-2b4d-5f6e-9a8b-7c6d5e4f3a2b";
+const OTHER_DECISION_ID = "5c3e9a17-2b4d-5f6e-9a8b-7c6d5e4f3a2b";
 export const MATTER_ID = brandPersistedWorkspaceId(
   "0dc54d0c-10d7-501d-897e-e801dbd0998c",
 );
 export const DOCUMENT_ID = brandPersistedEntityId(
   "11111111-1111-5111-8111-111111111111",
 );
-export const READER_URL =
+const READER_URL =
   "https://app.example.test/law/cze/cases/ustavni-soud/iii-us-2429-24";
 const PUBLISHER_URL = "https://publisher.example.test/decision/2429-24";
 const ELI = "https://www.e-sbirka.cz/eli/cz/sb/1963/99";
@@ -178,7 +178,7 @@ const statuteVersionLabel = {
   windowDispositionBasis: null,
 } as const;
 
-export const foundProvision = {
+const foundProvision = {
   status: "found" as const,
   eli: ELI,
   anchor: "par_243f",

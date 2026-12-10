@@ -10,7 +10,6 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { READ_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
-import { toSafeId } from "@/api/lib/branded-types";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
   getProjectionBranchSource,
@@ -24,6 +23,8 @@ import {
   caseLawHit,
   caseLawSearchPage,
   DECISION_ID,
+  DOCUMENT_ID,
+  MATTER_ID,
   type RecordedReadName,
   runningCaseLawSearch,
   STEP_ANSWER_SHAPES,
@@ -38,9 +39,7 @@ import {
   stepCallSink,
 } from "./chat-step-ledger";
 
-const MATTER_ID = toSafeId<"workspace">("0dc54d0c-10d7-501d-897e-e801dbd0998c");
 const FOREIGN_MATTER_ID = "7a1f0f7e-2c3b-5d4e-8f90-112233445566";
-const DOCUMENT_ID = toSafeId<"entity">("11111111-1111-5111-8111-111111111111");
 const FOREIGN_DOCUMENT_ID = "22222222-2222-5222-8222-222222222222";
 
 const searchArgs = {
