@@ -49,6 +49,7 @@ import {
   SITEMAP_SHARD_FILE_PLAN_LIMIT,
   writeSitemapShardFile,
 } from "@/api/lib/case-law/sitemap-shard-files";
+import * as sitemapShardFiles from "@/api/lib/case-law/sitemap-shard-files";
 import type { SitemapShardFileCandidate } from "@/api/lib/case-law/sitemap-shard-files";
 import {
   invalidateCaseLawSitemapShardsTx,
@@ -222,6 +223,9 @@ const plan = async ({
  * Plan and render until a plan leaves nothing behind, each shard in its own
  * transaction, as consecutive runs would.
  */
+/** A run's remaining time no render here comes near. */
+const UNSPENT_RUN_MS = 60_000;
+
 const renderAll = async ({
   now = RENDERED_AT,
   limit = SITEMAP_SHARD_FILE_PLAN_LIMIT,
@@ -237,7 +241,7 @@ const renderAll = async ({
         async (tx) =>
           await renderCaseLawSitemapShardFile(
             asTestRaw<RenderTransaction>(tx),
-            { candidate, now },
+            { candidate, now, remainingMs: () => UNSPENT_RUN_MS },
           ),
       );
       if (rendered.outcome === "written") {
@@ -900,6 +904,86 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
+// timeout: the refresh and the renderer each run on an embedded Postgres.
+test(
+  "a render stops between its statements once the run's time is spent, and stores nothing",
+  async () => {
+    const MARCH = { year: "2023", month: "03" };
+    const group = "sitemap-render-stop-group";
+    const listed = decisionOn({
+      ...MARCH,
+      day: 3,
+      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+      languageGroupKey: group,
+    });
+    const alternate = decisionOn({
+      ...MARCH,
+      day: 4,
+      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+      language: "en",
+      languageGroupKey: group,
+    });
+    const ids = [listed.id, alternate.id];
+    await db.insert(caseLawDecisions).values([listed, alternate]);
+    try {
+      await refreshUntilDone();
+      const candidate =
+        (await plan()).candidates.find(
+          ({ state }) =>
+            state.year === MARCH.year && state.month === MARCH.month,
+        ) ?? panic("The month is planned");
+      // The render reads the month's decisions, then each batch of their
+      // language groups, every statement only while the run has time left:
+      // here the time ends after the decisions are read.
+      let asked = 0;
+      const stopped = await db.transaction(
+        async (tx) =>
+          await renderCaseLawSitemapShardFile(
+            asTestRaw<RenderTransaction>(tx),
+            {
+              candidate,
+              now: RENDERED_AT,
+              remainingMs: () => {
+                asked += 1;
+                return asked === 1 ? UNSPENT_RUN_MS : 0;
+              },
+            },
+          ),
+      );
+      expect(stopped).toEqual({ outcome: "stopped" });
+      expect(asked).toBe(2);
+      expect(await files(MARCH.year, MARCH.month)).toEqual([]);
+
+      // With time left, every statement runs: the decisions, one batch.
+      let ran = 0;
+      const written = await db.transaction(
+        async (tx) =>
+          await renderCaseLawSitemapShardFile(
+            asTestRaw<RenderTransaction>(tx),
+            {
+              candidate,
+              now: RENDERED_AT,
+              remainingMs: () => {
+                ran += 1;
+                return UNSPENT_RUN_MS;
+              },
+            },
+          ),
+      );
+      expect(written).toEqual({ outcome: "written" });
+      expect(ran).toBe(2);
+      expect(await files(MARCH.year, MARCH.month)).toHaveLength(1);
+    } finally {
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, ids));
+      await refreshUntilDone();
+      await renderAll();
+    }
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
 // timeout: the renderer reads its candidates once on an embedded Postgres.
 test(
   "a shard listed past what one file may serve gets no file, as the route refuses it",
@@ -981,6 +1065,7 @@ const runTask = async ({
   stepFailure = () => undefined,
   cancelSavepointInStep,
   auditWriteFails = false,
+  budgetEndsAfterStep,
 }: {
   readVerdict?: TaskRuntimeOptions["readVerdict"];
   laneRefused?: boolean;
@@ -994,6 +1079,8 @@ const runTask = async ({
   cancelSavepointInStep?: number;
   /** The run's system audit row fails to insert, as with the database gone. */
   auditWriteFails?: boolean;
+  /** The runtime's step (from 1) after which the run's time budget ends. */
+  budgetEndsAfterStep?: number;
 } = {}) => {
   const job =
     (await db.select().from(schedulerJobs)).find(({ id }) => id === JOB_ID) ??
@@ -1052,10 +1139,12 @@ const runTask = async ({
   const info = spyOn(logger, "info");
   const error = spyOn(logger, "error");
   let steps = 0;
+  const budget = new AbortController();
   try {
     const task = createCaseLawSitemapShardFilesTask({
       clock: () => elapsed,
       laneSleep: async () => {},
+      runBudgetSignal: () => budget.signal,
       createRuntime: (options) => {
         const runtime = createScriptBackfillRuntime({
           // Embedded PostgreSQL owns one session, so the slot always grants;
@@ -1084,6 +1173,11 @@ const runTask = async ({
                 ),
             );
             elapsed += batchMs;
+            if (step === budgetEndsAfterStep) {
+              budget.abort(
+                new DOMException("The run's budget ended", "TimeoutError"),
+              );
+            }
             return result;
           },
         };
@@ -1197,6 +1291,75 @@ test(
     expect(run.outcome?.isErr() ? run.outcome.error.message : "").toContain(
       "audit write failed",
     );
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: the scheduled run paces governed batches against embedded PostgreSQL.
+test(
+  "a run its budget ends stops quietly, and an audit write failing after it still fails the run",
+  async () => {
+    await listShardsWithoutFiles();
+    // The budget ends after the plan and one render (steps 1 and 2).
+    const quiet = await runTask({ budgetEndsAfterStep: 2 });
+    expect(quiet.outcome?.isOk()).toBe(true);
+    expect(quiet.logged).toMatchObject({
+      "caseLawSitemap.fileRenderStop": "budget",
+      "caseLawSitemap.filesMissing": 1,
+    });
+    expect(await fileCount()).toBe(1);
+
+    // The audit row of a run its budget ended is written after that end:
+    // its failure is the audit write's, not the budget's.
+    await listShardsWithoutFiles();
+    const audited = await runTask({
+      budgetEndsAfterStep: 2,
+      auditWriteFails: true,
+    });
+    expect(audited.logged).toMatchObject({
+      "caseLawSitemap.fileRenderStop": "budget",
+      "caseLawSitemap.filesMissing": 1,
+    });
+    expect(audited.outcome?.isErr()).toBe(true);
+    expect(
+      audited.outcome?.isErr() ? audited.outcome.error.message : "",
+    ).toContain("audit write failed");
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: the scheduled run renders five shards against embedded PostgreSQL.
+test(
+  "a shard whose read the run's time stopped ends the run quietly, stores nothing, and goes last to the next run",
+  async () => {
+    await listShardsWithoutFiles();
+    const render = spyOn(
+      sitemapShardFiles,
+      "renderCaseLawSitemapShardFile",
+    ).mockResolvedValueOnce({ outcome: "stopped" });
+    try {
+      const stopped = await runTask();
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(stopped.outcome?.isOk()).toBe(true);
+      expect(stopped.failures).toEqual([]);
+      expect(stopped.logged).toMatchObject({
+        "caseLawSitemap.fileRenderStop": "budget",
+        "caseLawSitemap.filesMissing": 0,
+        "caseLawSitemap.filesFailed": 0,
+        "caseLawSitemap.filesDeferred": 1,
+      });
+      expect(await fileCount()).toBe(0);
+      expect(await deferredCursor()).toBe(JSON.stringify(["CZE|2025|01|all"]));
+    } finally {
+      render.mockRestore();
+    }
+    const drained = await runTask();
+    expect(drained.logged).toMatchObject({
+      "caseLawSitemap.fileRenderStop": "drained",
+      "caseLawSitemap.filesMissing": SHARDS_NEEDING_FILES,
+    });
+    expect(await fileCount()).toBe(SHARDS_NEEDING_FILES);
+    expect(await deferredCursor()).toBe(JSON.stringify([]));
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -1579,7 +1742,8 @@ const planAndRead = async () => {
       ({ state }) => state.year === MONTH.year && state.month === MONTH.month,
     ) ?? panic("The fixture month is planned");
   const read = await renderTransaction(
-    async (tx) => await readSitemapShardFileBody(tx, candidate),
+    async (tx) =>
+      await readSitemapShardFileBody(tx, candidate, () => UNSPENT_RUN_MS),
   );
   return {
     candidate,

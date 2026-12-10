@@ -25,6 +25,7 @@ import {
 import {
   getShardConditions,
   renderSitemapShardBody,
+  runEverySitemapShardStatement,
 } from "@/api/lib/case-law/sitemap-shard-render";
 import type { SitemapShardState } from "@/api/lib/case-law/sitemap-shard-render";
 import {
@@ -255,14 +256,18 @@ export const listSitemapShardDecisionsHandler = async (
   const rendered = await caseLawPublicReadUnderSchemaLane(
     caseLawDb,
     async (tx) =>
-      await renderSitemapShardBody(tx, {
-        ...key,
-        total: listed.total,
-        range: {
-          start: rangeKey(listed.rangeStartDate, listed.rangeStartId),
-          end: rangeKey(listed.rangeEndDate, listed.rangeEndId),
+      await renderSitemapShardBody(
+        tx,
+        {
+          ...key,
+          total: listed.total,
+          range: {
+            start: rangeKey(listed.rangeStartDate, listed.rangeStartId),
+            end: rangeKey(listed.rangeEndDate, listed.rangeEndId),
+          },
         },
-      }),
+        runEverySitemapShardStatement,
+      ),
     lane,
   );
   switch (rendered.type) {

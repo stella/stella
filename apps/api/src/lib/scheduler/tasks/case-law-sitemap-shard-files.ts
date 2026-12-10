@@ -61,6 +61,8 @@ type SitemapShardFileTaskOptions = {
   poolIdleTimeoutS?: number;
   /** Test seam: how a refused lane try waits before the next. */
   laneSleep?: (ms: number) => Promise<void>;
+  /** Test seam: the signal that ends the run's time budget of `budgetMs`. */
+  runBudgetSignal?: (budgetMs: number) => AbortSignal;
 };
 
 type RunStop = "drained" | "budget" | "held" | "lockWait" | "yielded";
@@ -149,7 +151,8 @@ const createDeferredShards = () => {
     attempt: (key: string) => {
       attempted.add(key);
     },
-    fail: (key: string) => {
+    /** A shard this run failed or stopped in: the next run takes it last. */
+    putLast: (key: string) => {
       failures.push(key);
     },
     /** Whether a step has read the handed-on shards, so the run owns the cursor. */
@@ -191,18 +194,40 @@ const underCorpusSchemaLane = (
 };
 
 /**
- * Why a failed transaction ends the run without failing it: the governor held
- * it or a statement ran past its budget (the runtime holds it), a lock wait
- * ran out (the transaction rolled back whole and the next run retries it),
- * the schema lane is held, or the run's own time budget ran out. `null` for
- * anything else.
+ * Whether `cause` is the run's own time budget ending: the budget signal's
+ * reason, as an abort check throws it, or an abort that carries it as its
+ * cause, as an aborted sleep does. A failure that merely comes after the
+ * budget ran out is not.
  */
-const quietStop = (
+const isRunBudgetEnd = (
   cause: unknown,
   {
     signal,
     boundedSignal,
   }: { signal: AbortSignal; boundedSignal: AbortSignal },
+): boolean => {
+  if (signal.aborted || !boundedSignal.aborted) {
+    return false;
+  }
+  const reason: unknown = boundedSignal.reason;
+  return (
+    cause === reason ||
+    (cause instanceof Error &&
+      cause.name === "AbortError" &&
+      cause.cause === reason)
+  );
+};
+
+/**
+ * Why a failed transaction ends the run without failing it: the governor held
+ * it or a statement ran past its budget (the runtime holds it), a lock wait
+ * ran out (the transaction rolled back whole and the next run retries it),
+ * the schema lane is held, or the run's own time budget ended it
+ * (`isRunBudgetEnd`). `null` for anything else, whenever it fails.
+ */
+const quietStop = (
+  cause: unknown,
+  stops: { signal: AbortSignal; boundedSignal: AbortSignal },
 ): RunStop | null => {
   if (cause instanceof BackfillHeldError) {
     return "held";
@@ -213,7 +238,7 @@ const quietStop = (
   if (CorpusSchemaLaneUnavailableError.is(cause)) {
     return "yielded";
   }
-  if (!signal.aborted && boundedSignal.aborted) {
+  if (isRunBudgetEnd(cause, stops)) {
     return "budget";
   }
   return null;
@@ -258,6 +283,13 @@ const writeDeferredCursor = async ({
  * the one its last committed step wrote.
  */
 type RenderLoopEnd = { type: "ended" | "quiet"; stop: RunStop };
+
+/**
+ * Whether a render leaves its shard to the next run, taken after every other
+ * shard: its read timed out, or the run's time ran out inside it.
+ */
+const putsShardLast = (render: SitemapShardFileRender): boolean =>
+  render.outcome === "timedOut" || render.outcome === "stopped";
 
 /** What a run counts besides the files it writes. */
 const emptyRunTotals = () => ({
@@ -328,21 +360,19 @@ const logRenderFailure = (
 
 /**
  * Record the run's system audit row: what it wrote and deleted, however it
- * ended. The failure it answers, or `null`: a quiet stop (`quietStop`) is
- * none, as it is none for the run.
+ * ended. The failure it answers, or `null`. The write takes neither the
+ * governor nor the run's budget, so none of its failures is a quiet stop.
  */
 const recordRunAudit = async ({
   db,
   runId,
   written,
   deleted,
-  stops,
 }: {
   db: SchedulerDb;
   runId: SafeId<"schedulerJobRun">;
   written: ReadonlyMap<SitemapShardFileCandidate["reason"], number>;
   deleted: number;
-  stops: { signal: AbortSignal; boundedSignal: AbortSignal };
 }): Promise<unknown> => {
   const audited = await Result.tryPromise({
     try: async () =>
@@ -358,9 +388,7 @@ const recordRunAudit = async ({
       }),
     catch: (cause: unknown) => cause,
   });
-  return audited.isErr() && quietStop(audited.error, stops) === null
-    ? audited.error
-    : null;
+  return audited.isErr() ? audited.error : null;
 };
 
 /**
@@ -423,6 +451,7 @@ export const createCaseLawSitemapShardFilesTask =
     clock = () => performance.now(),
     poolIdleTimeoutS = envBase.DATABASE_POOL_IDLE_TIMEOUT_S,
     laneSleep,
+    runBudgetSignal = (budgetMs) => AbortSignal.timeout(budgetMs),
   }: SitemapShardFileTaskOptions = {}): SchedulerTask =>
   async ({ db, dueAt, logger, runId, signal }) => {
     const startedAt = clock();
@@ -434,7 +463,7 @@ export const createCaseLawSitemapShardFilesTask =
     signal.throwIfAborted();
     const boundedSignal = AbortSignal.any([
       signal,
-      AbortSignal.timeout(SITEMAP_SHARD_FILE_RUN_BUDGET_MS),
+      runBudgetSignal(SITEMAP_SHARD_FILE_RUN_BUDGET_MS),
     ]);
     // A render reads one range as the refresh counts one: under the same
     // statement budget, which outlasts the shard read's own deadline so a
@@ -473,7 +502,7 @@ export const createCaseLawSitemapShardFilesTask =
       logRenderFailure(logger, shard, cause);
       skipped.push(shard);
       failed.push({ shard, cause });
-      deferred.fail(shard);
+      deferred.putLast(shard);
     };
     // Files written, by why their shard was rendered.
     const written = new Map<SitemapShardFileCandidate["reason"], number>();
@@ -525,10 +554,11 @@ export const createCaseLawSitemapShardFilesTask =
                   await renderCaseLawSitemapShardFile(tx, {
                     candidate,
                     now: now(),
+                    remainingMs: () => deadline - clock(),
                   });
                 return {
                   cursor: deferred.cursor(
-                    value.outcome === "timedOut" ? [candidate.key] : [],
+                    putsShardLast(value) ? [candidate.key] : [],
                   ),
                   done: false,
                   value,
@@ -561,11 +591,14 @@ export const createCaseLawSitemapShardFilesTask =
               skipped.push(candidate.key);
               break;
             case "timedOut":
-              // The run's own budget may have cancelled the read.
-              boundedSignal.throwIfAborted();
               totals.timedOut += 1;
               failShard(candidate.key, render.cause);
               break;
+            case "stopped":
+              // The run's time ran out inside the shard's read: nothing was
+              // stored, and the next run takes the shard after the others.
+              deferred.putLast(candidate.key);
+              return ended("budget");
             default:
               render satisfies never;
               return panic("Unknown sitemap file render outcome");
@@ -605,7 +638,6 @@ export const createCaseLawSitemapShardFilesTask =
       runId,
       written,
       deleted: totals.deleted,
-      stops,
     });
     const stop = outcome.isOk()
       ? outcome.value

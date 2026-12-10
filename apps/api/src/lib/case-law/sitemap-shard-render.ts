@@ -370,16 +370,39 @@ type SitemapShardRender =
   | { type: "capacityExceeded" }
   | { type: "body"; body: SitemapShardBody };
 
+/** A render's statement that ran, and what it read. */
+type SitemapShardStatementRan<Value> = { type: "ran"; value: Value };
+
+/**
+ * Runs each statement of a render, or declines to start it with `Declined`,
+ * which the render then answers with, reading no further. The live read
+ * runs every statement (`runEverySitemapShardStatement`), so its render
+ * answers no `Declined`; the renderer stops once its run's time is spent.
+ */
+export type SitemapShardStatementRunner<Declined extends { type: "stopped" }> =
+  <Value>(
+    statement: () => Promise<Value>,
+  ) => Promise<SitemapShardStatementRan<Value> | Declined>;
+
+export const runEverySitemapShardStatement: SitemapShardStatementRunner<
+  never
+> = async (statement) => ({ type: "ran", value: await statement() });
+
 /**
  * The listed decisions of one shard with their language alternates: the one
  * read that builds a shard's answer. The shard read calls it when it has no
  * servable file, and the renderer (`lib/case-law/sitemap-shard-files.ts`)
  * calls it to write one, so a served file and a live read answer alike.
+ * Each statement runs under `runStatement`; one it declines is answered with
+ * what the runner declined it with, between statements, with nothing built.
  */
-export const renderSitemapShardBody = async (
+export const renderSitemapShardBody = async <
+  Declined extends { type: "stopped" } = never,
+>(
   tx: CaseLawPublicReadTransaction,
   shard: SitemapShardState,
-): Promise<SitemapShardRender> => {
+  runStatement: SitemapShardStatementRunner<Declined>,
+): Promise<SitemapShardRender | Declined> => {
   const conditions = getShardConditions(shard);
   if ("error" in conditions) {
     return { type: "invalidShard" };
@@ -389,16 +412,22 @@ export const renderSitemapShardBody = async (
   if (shard.total > SITEMAP_RANGE_ROWS_CEILING) {
     return { type: "capacityExceeded" };
   }
-  const read = await readBounded(
-    sitemapShardDecisionsQuery(tx, conditions, shard.range).orderBy(
-      ...SITEMAP_SHARD_DECISIONS_ORDER,
-    ),
-    SITEMAP_RANGE_ROWS_CEILING,
+  const read = await runStatement(
+    async () =>
+      await readBounded(
+        sitemapShardDecisionsQuery(tx, conditions, shard.range).orderBy(
+          ...SITEMAP_SHARD_DECISIONS_ORDER,
+        ),
+        SITEMAP_RANGE_ROWS_CEILING,
+      ),
   );
-  if (read.type === "overflow") {
+  if (read.type !== "ran") {
+    return read;
+  }
+  if (read.value.type === "overflow") {
     return { type: "capacityExceeded" };
   }
-  const { rows } = read;
+  const { rows } = read.value;
 
   const languageGroupKeys = [
     ...new Set(
@@ -416,11 +445,18 @@ export const renderSitemapShardBody = async (
     languageGroupKeys,
     SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE,
   )) {
-    const batch = await readSitemapDecisionAlternates(tx, {
-      // As the shard's decisions are read (`getShardConditions`).
-      country: shard.country.toUpperCase(),
-      languageGroupKeys: groupKeyBatch,
-    });
+    const alternatesRead = await runStatement(
+      async () =>
+        await readSitemapDecisionAlternates(tx, {
+          // As the shard's decisions are read (`getShardConditions`).
+          country: shard.country.toUpperCase(),
+          languageGroupKeys: groupKeyBatch,
+        }),
+    );
+    if (alternatesRead.type !== "ran") {
+      return alternatesRead;
+    }
+    const batch = alternatesRead.value;
     for (const groupKey of batch.overflowed) {
       logger.warn("case_law.sitemap.language_group_overflow", {
         groupKey: String(groupKey),

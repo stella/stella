@@ -11,6 +11,7 @@ import {
   caseLawSitemapShardFiles,
   caseLawSitemapShards,
 } from "@/api/db/schema";
+import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-budget";
 import {
@@ -21,7 +22,10 @@ import {
   sitemapShardFileFreshSql,
 } from "@/api/lib/case-law/sitemap-shard-file";
 import { renderSitemapShardBody } from "@/api/lib/case-law/sitemap-shard-render";
-import type { SitemapShardState } from "@/api/lib/case-law/sitemap-shard-render";
+import type {
+  SitemapShardState,
+  SitemapShardStatementRunner,
+} from "@/api/lib/case-law/sitemap-shard-render";
 import {
   caseLawSitemapShardFileOrphanClaimLock,
   caseLawSitemapShardRenderLock,
@@ -380,26 +384,63 @@ class SitemapShardFileEncodingError extends TaggedError(
 )<{ message: string; shard: string }> {}
 
 export type SitemapShardFileRead =
-  { type: "refused" } | { type: "body"; body: Buffer };
+  | { type: "refused" }
+  | { type: "body"; body: Buffer }
+  /** The run's time was spent between two of the render's statements. */
+  | { type: "stopped" };
+
+/**
+ * Runs each of a render's statements while the run has time left
+ * (`remainingMs`), under a statement timeout no longer than that time, and
+ * declines the next one once it has none: a render stops between statements
+ * rather than holding the run past its budget.
+ */
+const runSitemapShardStatementsWithin =
+  (
+    tx: RenderTransaction,
+    remainingMs: () => number,
+  ): SitemapShardStatementRunner<{ type: "stopped" }> =>
+  async (statement) => {
+    const remaining = Math.floor(remainingMs());
+    if (remaining <= 0) {
+      return { type: "stopped" };
+    }
+    return {
+      type: "ran",
+      value: await withTightenedSharedStatementTimeout(
+        tx,
+        remaining,
+        statement,
+      ),
+    };
+  };
 
 /**
  * Read one planned shard's decisions with the shard read's own render and
- * encode its answer. Takes no row lock: a write that changes the shard
- * meanwhile is caught by the write (`writeSitemapShardFile`). An encoding
- * that does not decode back to the same body is never stored: it rejects the
- * enclosing transaction, so the route's unreadable-file branch stays one that
- * should not happen.
+ * encode its answer, while the run has time left (`remainingMs`,
+ * `runSitemapShardStatementsWithin`). Takes no row lock: a write that changes
+ * the shard meanwhile is caught by the write (`writeSitemapShardFile`). An
+ * encoding that does not decode back to the same body is never stored: it
+ * rejects the enclosing transaction, so the route's unreadable-file branch
+ * stays one that should not happen.
  */
 export const readSitemapShardFileBody = async (
   tx: RenderTransaction,
   candidate: SitemapShardFileCandidate,
+  remainingMs: () => number,
 ): Promise<SitemapShardFileRead> => {
-  const render = await renderSitemapShardBody(tx, candidate.state);
+  const render = await renderSitemapShardBody(
+    tx,
+    candidate.state,
+    runSitemapShardStatementsWithin(tx, remainingMs),
+  );
   switch (render.type) {
     case "invalidShard":
       return panic(`Listed sitemap shard ${candidate.key} names no month`);
     case "capacityExceeded":
       return { type: "refused" };
+    case "stopped":
+      return { type: "stopped" };
     case "body": {
       const body = encodeSitemapShardBody(render.body);
       const decoded = decodeSitemapShardBody(body);
@@ -493,40 +534,61 @@ export const writeSitemapShardFile = async (
 export type SitemapShardFileRender =
   | { outcome: "refused" | "superseded" | "written" }
   /** The shard's read ran past the statement timeout; nothing was stored. */
-  | { outcome: "timedOut"; cause: unknown };
+  | { outcome: "timedOut"; cause: unknown }
+  /**
+   * The run's time was spent before the shard's read finished: between two
+   * of its statements, or by the statement timeout its remaining time set.
+   * Nothing was stored.
+   */
+  | { outcome: "stopped" };
 
 /**
  * Render one planned shard: read its decisions, then write the file if its
  * shard is unchanged (`writeSitemapShardFile`). The caller runs each in a
  * transaction of its own, so no shard row is held while decisions are read.
  *
- * The read runs in a savepoint. One that runs past the statement timeout
- * rolls back to it and is answered as this shard's outcome, and the
- * transaction commits: a slow shard is that shard's failure, not a sign of
- * load for the whole run, which the governor reads from its own indicators.
+ * The read runs in a savepoint, within the run's remaining time
+ * (`remainingMs`). One that runs past the statement timeout rolls back to it
+ * and is answered as this shard's outcome, and the transaction commits: a
+ * slow shard is that shard's failure, not a sign of load for the whole run,
+ * which the governor reads from its own indicators. A read the run's time
+ * ended, between statements or by the timeout that time set, is `stopped`.
  */
 export const renderCaseLawSitemapShardFile = async (
   tx: SavepointRenderTransaction,
-  { candidate, now }: { candidate: SitemapShardFileCandidate; now: Date },
+  {
+    candidate,
+    now,
+    remainingMs,
+  }: {
+    candidate: SitemapShardFileCandidate;
+    now: Date;
+    remainingMs: () => number;
+  },
 ): Promise<SitemapShardFileRender> => {
   const read = await Result.tryPromise({
     try: async () =>
       await withAggregateSavepoint(
         tx,
         async (savepoint: SavepointRenderTransaction) =>
-          await readSitemapShardFileBody(savepoint, candidate),
+          await readSitemapShardFileBody(savepoint, candidate, remainingMs),
       ),
     catch: (cause: unknown) => cause,
   });
   if (read.isErr()) {
     if (isPgError(read.error, PG_ERROR.QUERY_CANCELED)) {
-      return { outcome: "timedOut", cause: read.error };
+      return remainingMs() <= 0
+        ? { outcome: "stopped" }
+        : { outcome: "timedOut", cause: read.error };
     }
     // Any other failure rolls the shard's transaction back whole.
     return abortTransaction(read.error);
   }
   if (read.value.type === "refused") {
     return { outcome: "refused" };
+  }
+  if (read.value.type === "stopped") {
+    return { outcome: "stopped" };
   }
   const written = await writeSitemapShardFile(tx, {
     candidate,

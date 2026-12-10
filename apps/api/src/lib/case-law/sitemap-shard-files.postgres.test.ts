@@ -163,7 +163,8 @@ const readBody = async (
   tx: RenderTransaction,
   candidate: SitemapShardFileCandidate,
 ) => {
-  const read = await readSitemapShardFileBody(tx, candidate);
+  // A run's remaining time no read here comes near.
+  const read = await readSitemapShardFileBody(tx, candidate, () => 60_000);
   return read.type === "body" ? read.body : panic("The shard's body is read");
 };
 
