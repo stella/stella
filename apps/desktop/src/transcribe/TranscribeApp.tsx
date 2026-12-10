@@ -519,10 +519,7 @@ const TranscribeApp = () => {
         open={held.held}
         retryable={held.retryable}
       />
-      <TranscribeCloseGuard
-        onSubscriptionError={onSubscriptionError}
-        writers={writers}
-      />
+      <TranscribeCloseGuard report={report} writers={writers} />
     </Shell>
   );
 };

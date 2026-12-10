@@ -23,6 +23,7 @@ import {
 } from "@stll/ui/effects";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { DESKTOP_TELEMETRY_ERROR_CODES } from "../telemetry/desktop-telemetry";
 import { flushAll, isHistoryList } from "./transcribe-history";
 import type { HistoryListItem, HistoryWriters } from "./transcribe-history";
 import { recordingTitle } from "./transcribe-logic";
@@ -178,8 +179,28 @@ const CLOSE_WAIT_MS = 5000;
 
 type CloseAnswer = "writing" | "close" | "stay";
 
-const answerClose = async (answer: CloseAnswer) =>
-  Result.tryPromise(async () => invoke("transcribe_close_answer", { answer }));
+/** Reports what failed: the codes the window's telemetry takes. */
+type Report = (
+  code:
+    | typeof DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed
+    | typeof DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+  rejection?: unknown,
+) => void;
+
+/** Tells native code the answer; `false` when it could not be told. */
+const answerClose = async (
+  answer: CloseAnswer,
+  report: Report,
+): Promise<boolean> => {
+  const result = await Result.tryPromise(async () =>
+    invoke("transcribe_close_answer", { answer }),
+  );
+  if (Result.isError(result)) {
+    report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, result.error);
+    return false;
+  }
+  return true;
+};
 
 /**
  * Lets the window close once every change is kept. Changes that are not
@@ -188,10 +209,10 @@ const answerClose = async (answer: CloseAnswer) =>
  */
 const useCloseGuard = ({
   writers,
-  onSubscriptionError,
+  report,
 }: {
   writers: HistoryWriters;
-  onSubscriptionError: (rejection: unknown) => void;
+  report: Report;
 }) => {
   const [held, setHeld] = useState(false);
   const closing = useRef(false);
@@ -200,7 +221,8 @@ const useCloseGuard = ({
       return;
     }
     closing.current = true;
-    await answerClose("writing");
+    // Unheard, native code closes on its own after a moment.
+    await answerClose("writing", report);
     // An edit made a moment ago reaches its writer before the writes are
     // waited for.
     await sleep(0);
@@ -211,7 +233,8 @@ const useCloseGuard = ({
       }),
     );
     if (Result.isOk(kept) && kept.value) {
-      await answerClose("close");
+      // Unheard, the window stays open, and the next close asks again.
+      closing.current = await answerClose("close", report);
       return;
     }
     setHeld(true);
@@ -222,13 +245,18 @@ const useCloseGuard = ({
       handler: () => {
         void settle();
       },
-      onError: onSubscriptionError,
+      onError: (rejection) => {
+        report(
+          DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
+        );
+      },
     }),
   );
   const answer = (next: "close" | "stay") => {
     setHeld(false);
     closing.current = false;
-    void answerClose(next);
+    void answerClose(next, report);
   };
   return {
     held,
@@ -285,7 +313,7 @@ const CloseWithUnsavedDialog = ({
  *  speaker when one is not kept in time. */
 export const TranscribeCloseGuard = (props: {
   writers: HistoryWriters;
-  onSubscriptionError: (rejection: unknown) => void;
+  report: Report;
 }) => {
   const closing = useCloseGuard(props);
   return (

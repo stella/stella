@@ -76,7 +76,7 @@ pub enum CloseAnswer {
 #[derive(Debug, Clone, Copy)]
 struct Asking {
   id: u64,
-  at: Instant,
+  at: Duration,
   acknowledged: bool,
   then: Then,
 }
@@ -92,13 +92,13 @@ struct CloseGate {
 }
 
 impl CloseGate {
-  fn request(&mut self, now: Instant, then: Then) -> Request {
+  fn request(&mut self, now: Duration, then: Then) -> Request {
     if self.released {
       return Request::Proceed;
     }
     if let Some(asking) = &mut self.asking {
       // A page that heard but never answered holds a close only so long.
-      if now.saturating_duration_since(asking.at) >= UNANSWERED {
+      if now.saturating_sub(asking.at) >= UNANSWERED {
         self.asking = None;
         self.released = true;
         return Request::Proceed;
@@ -156,6 +156,12 @@ impl CloseGate {
   }
 }
 
+/// The gate's clock: time since it was first read, which never goes back.
+fn since_start() -> Duration {
+  static START: OnceLock<Instant> = OnceLock::new();
+  START.get_or_init(Instant::now).elapsed()
+}
+
 fn gate() -> &'static Mutex<CloseGate> {
   static GATE: OnceLock<Mutex<CloseGate>> = OnceLock::new();
   GATE.get_or_init(Mutex::default)
@@ -169,7 +175,7 @@ fn with_gate<T>(apply: impl FnOnce(&mut CloseGate) -> T) -> T {
 /// time, and goes on if the page does not hear it in time. Returns whether
 /// it may go on now.
 fn hold(app: &AppHandle, then: Then) -> bool {
-  let Request::Ask { id, first } = with_gate(|gate| gate.request(Instant::now(), then))
+  let Request::Ask { id, first } = with_gate(|gate| gate.request(since_start(), then))
   else {
     return true;
   };
@@ -332,7 +338,7 @@ mod tests {
 
   #[test]
   fn a_close_waits_for_the_page_to_finish_its_writes() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
     assert_eq!(gate.request(now, Then::Close), FIRST);
     assert_eq!(gate.answer(CloseAnswer::Writing), None);
@@ -353,7 +359,7 @@ mod tests {
 
   #[test]
   fn keep_open_drops_what_was_asked_and_holds_the_next_close_again() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
     assert_eq!(gate.request(now, Then::Exit(0)), FIRST);
     gate.answer(CloseAnswer::Writing);
@@ -368,7 +374,7 @@ mod tests {
 
   #[test]
   fn an_exit_asked_while_a_close_waits_goes_on_after_the_answer() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
     assert_eq!(gate.request(now, Then::Close), FIRST);
     assert_eq!(gate.request(now, Then::Restart), AGAIN);
@@ -379,7 +385,7 @@ mod tests {
 
   #[test]
   fn a_page_that_never_heard_holds_nothing() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
     assert_eq!(gate.request(now, Then::Exit(0)), FIRST);
     assert_eq!(gate.unheard(1), Some(Then::Exit(0)));
@@ -390,7 +396,7 @@ mod tests {
 
   #[test]
   fn a_page_that_heard_but_never_answers_holds_a_close_only_so_long() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
     assert_eq!(gate.request(now, Then::Close), FIRST);
     gate.answer(CloseAnswer::Writing);
@@ -406,7 +412,7 @@ mod tests {
 
   #[test]
   fn an_answer_nothing_asked_for_changes_nothing() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
     assert_eq!(gate.answer(CloseAnswer::Close), None);
     assert_eq!(gate.request(now, Then::Close), FIRST);
