@@ -11,6 +11,8 @@ import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCitationArrivals,
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
@@ -33,6 +35,7 @@ import type { Transaction } from "@/api/db/types";
 import { removeErasedCaseLawDecisionTx } from "@/api/handlers/case-law/decision-removal";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { toSafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -46,7 +49,10 @@ import {
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -79,10 +85,7 @@ beforeAll(async () => {
   fakeS3 = startFakeS3();
   client = await createTestPglite();
   db = drizzle({ client });
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
+  scopedDb = transactionScopedDb(db);
 });
 
 afterAll(async () => {
@@ -92,6 +95,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   fakeS3.objects.clear();
+  await db.delete(caseLawCitationArrivals).where(sql`true`);
+  await db.delete(caseLawCitations).where(sql`true`);
   await db.delete(caseLawRemovalReconciliationItems).where(sql`true`);
   await db.delete(caseLawWithdrawalHolds).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
@@ -180,7 +185,7 @@ beforeEach(async () => {
   await db.transaction(async (tx) => {
     for (const entityId of [DECISION_ID, OTHER_DECISION_ID]) {
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw(tx),
+        testTransaction(tx),
         { family: "case_law", entityId },
         SERVING_GENERATION,
       );
@@ -189,9 +194,20 @@ beforeEach(async () => {
 });
 
 const remove = async () =>
-  await db.transaction(
-    async (tx) =>
-      await removeErasedCaseLawDecisionTx(asTestRaw(tx), DECISION_ID),
+  await runExclusiveCitationGraphTransaction(
+    scopedDb,
+    async (tx) => await removeErasedCaseLawDecisionTx(tx, DECISION_ID),
+  );
+
+/**
+ * A graph transaction whose handle `wrap` stands in for, to watch or race
+ * the statements the removal runs.
+ */
+const removeThrough = async (wrap: (raw: Transaction) => Transaction) =>
+  await runExclusiveCitationGraphTransaction(
+    async <T>(run: (tx: Transaction) => Promise<T>) =>
+      await db.transaction(async (tx) => await run(wrap(testTransaction(tx)))),
+    async (tx) => await removeErasedCaseLawDecisionTx(tx, DECISION_ID),
   );
 
 const erase = async () => {
@@ -466,7 +482,7 @@ test("removal waits for every registered generation and every intent", async () 
   });
   await db.transaction(async (tx) => {
     await ensureCorpusProjectionDesiredStateTx(
-      asTestRaw(tx),
+      testTransaction(tx),
       { family: "case_law", entityId: DECISION_ID },
       BUILDING_GENERATION,
     );
@@ -502,13 +518,12 @@ test("removal waits for every registered generation and every intent", async () 
 test("an identity bound while the removal takes its locks refuses it", async () => {
   await erase();
   await settleProjectionErasure();
-  const outcome = await db.transaction(async (tx) => {
-    const raw: Transaction = asTestRaw(tx);
+  const outcome = await removeThrough((raw) => {
     // An import binds a new publisher id to the row after the removal read
     // its identities: here, at the first lock statement after that read.
     let read = false;
     let bound = false;
-    const racing = new Proxy(raw, {
+    return new Proxy(raw, {
       get: (target, property, receiver) => {
         const value: unknown = Reflect.get(target, property, receiver);
         if (typeof value !== "function") {
@@ -539,42 +554,42 @@ test("an identity bound while the removal takes its locks refuses it", async () 
         return method;
       },
     });
-    return await removeErasedCaseLawDecisionTx(racing, DECISION_ID);
   });
   expect(outcome).toEqual({ type: "refused", reason: "identities-changed" });
   expect(await rowExists(DECISION_ID)).toBe(true);
 });
 
-test("removal locks republication, identities, then the row, before any delete", async () => {
+test("removal admits the graph, then locks republication, identities and the row, before any delete", async () => {
   await erase();
   await settleProjectionErasure();
   const dialect = new PgDialect();
   const statements: { text: string; params: string }[] = [];
-  const outcome = await db.transaction(async (tx) => {
-    const raw: Transaction = asTestRaw(tx);
-    const recording = new Proxy(raw, {
-      get: (target, property, receiver) => {
-        const value: unknown = Reflect.get(target, property, receiver);
-        if (typeof value !== "function") {
-          return value;
-        }
-        if (property === "execute") {
-          return async (query: SQL): Promise<unknown> => {
-            const rendered = dialect.sqlToQuery(query);
-            statements.push({
-              text: rendered.sql,
-              params: JSON.stringify(rendered.params),
-            });
-            const result: unknown = await Reflect.apply(value, target, [query]);
-            return result;
-          };
-        }
-        const method: unknown = value.bind(target);
-        return method;
-      },
-    });
-    return await removeErasedCaseLawDecisionTx(recording, DECISION_ID);
-  });
+  const outcome = await removeThrough(
+    (raw) =>
+      new Proxy(raw, {
+        get: (target, property, receiver) => {
+          const value: unknown = Reflect.get(target, property, receiver);
+          if (typeof value !== "function") {
+            return value;
+          }
+          if (property === "execute") {
+            return async (query: SQL): Promise<unknown> => {
+              const rendered = dialect.sqlToQuery(query);
+              statements.push({
+                text: rendered.sql,
+                params: JSON.stringify(rendered.params),
+              });
+              const result: unknown = await Reflect.apply(value, target, [
+                query,
+              ]);
+              return result;
+            };
+          }
+          const method: unknown = value.bind(target);
+          return method;
+        },
+      }),
+  );
   expect(outcome).toEqual({ type: "removed" });
   const first = (
     matches: (statement: (typeof statements)[number]) => boolean,
@@ -594,7 +609,9 @@ test("removal locks republication, identities, then the row, before any delete",
     ({ text }) =>
       text.includes("FROM case_law_decisions") && text.includes("FOR UPDATE"),
   );
-  expect(republication).toBeGreaterThanOrEqual(0);
+  const graph = first(({ text }) => text.includes("pg_advisory_xact_lock("));
+  expect(graph).toBeGreaterThanOrEqual(0);
+  expect(republication).toBeGreaterThan(graph);
   for (const identity of identities) {
     expect(identity).toBeGreaterThan(republication);
     expect(identity).toBeLessThan(fallback);
@@ -607,4 +624,26 @@ test("a missing decision is refused", async () => {
   await settleProjectionErasure();
   expect(await remove()).toEqual({ type: "removed" });
   expect(await remove()).toEqual({ type: "refused", reason: "not-found" });
+});
+
+test("a citation of the removed decision stays with its citing decision and is answered again", async () => {
+  await db.insert(caseLawCitations).values({
+    citingDecisionId: OTHER_DECISION_ID,
+    citedDecisionId: DECISION_ID,
+    citationText: "4 As 3/2008",
+    resolutionStatus: "resolved",
+  });
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+  const citations = await db
+    .select({
+      citedDecisionId: caseLawCitations.citedDecisionId,
+      resolutionStatus: caseLawCitations.resolutionStatus,
+    })
+    .from(caseLawCitations)
+    .where(eq(caseLawCitations.citingDecisionId, OTHER_DECISION_ID));
+  expect(citations).toHaveLength(1);
+  expect(citations[0]?.citedDecisionId).toBeNull();
+  expect(citations[0]?.resolutionStatus).not.toBe("resolved");
 });
