@@ -65,10 +65,10 @@ export const corpusProjectionErasureIsRecorded = ({
           AND ${caseLawIndexJobs.createdAt} >= ${reservedAt}::timestamptz
           ${before === null ? sql`` : sql`AND ${caseLawIndexJobs.createdAt} < ${before}::timestamptz`}
       )
-      AND EXISTS (
-        SELECT 1 FROM ${caseLawDecisions}
+      AND (
+        SELECT true FROM ${caseLawDecisions}
         WHERE ${caseLawDecisions.id} = ${entityId}
-      )
+      ) IS TRUE
     )`,
     legislation: sql`false`,
   } satisfies Record<CorpusFamily, SQL>;
