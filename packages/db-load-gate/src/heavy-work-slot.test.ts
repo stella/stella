@@ -143,10 +143,12 @@ test("a refresh registers its intent first, waits out the batch in flight, and g
     busyPolls,
     higher = false,
     clock = () => 0,
+    onSleep = () => {},
   }: {
     busyPolls: number;
     higher?: boolean;
     clock?: () => number;
+    onSleep?: () => void;
   }) => {
     const calls: string[] = [];
     let workTries = 0;
@@ -175,6 +177,7 @@ test("a refresh registers its intent first, waits out the batch in flight, and g
         pollMs: 10,
         sleep: async () => {
           slept += 1;
+          onSleep();
         },
         clock,
       },
@@ -203,6 +206,19 @@ test("a refresh registers its intent first, waits out the batch in flight, and g
   });
   expect(timed.acquired).toBe(false);
   expect(timed.slept).toBeLessThan(10);
+
+  // A sleep that overruns the wait admits nothing, even once the batch ends.
+  let late = 0;
+  const overslept = await run({
+    busyPolls: 1,
+    clock: () => late,
+    onSleep: () => {
+      late = 101;
+    },
+  });
+  expect(overslept.acquired).toBe(false);
+  expect(overslept.slept).toBe(1);
+  expect(overslept.calls.filter((call) => call === "work")).toHaveLength(1);
 
   // Higher-priority work holding the work lock is never waited on.
   const outranked = await run({ busyPolls: 0, higher: true });

@@ -179,6 +179,10 @@ export const tryAcquireRefreshTransactionSlot = async (
     }
     polls += 1;
     await sleep(pollMs);
+    // A sleep that overran the wait admits nothing late.
+    if (clock() > deadline) {
+      return false;
+    }
     return await attempt();
   };
   return await attempt();
