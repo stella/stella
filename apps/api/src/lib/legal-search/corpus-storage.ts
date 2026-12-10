@@ -627,10 +627,14 @@ export const TRIMMED_CORPUS_PAYLOAD_COLUMNS = {
   documentAst: null,
 } as const satisfies CorpusPayloadColumns;
 
+/** Every key of every member of a union, not only the keys they share. */
+type UnionKeys<T> = T extends unknown ? keyof T : never;
+
 // The write-owner lint trusts these column sets to leave every column
-// citation resolution reads alone; a resolution column here fails to compile.
+// citation resolution reads alone; a resolution column here, in any member,
+// fails to compile.
 true satisfies Extract<
-  keyof CorpusMirrorColumns | keyof CorpusPayloadColumns,
+  UnionKeys<CorpusMirrorColumns | CorpusPayloadColumns>,
   CaseLawDecisionResolutionColumn
 > extends never
   ? true
