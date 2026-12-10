@@ -2099,7 +2099,7 @@ const GENERATOR_DECLARATIONS = [
       "--check",
     ],
     autofix: true,
-    after: ["cli-runtime"],
+    after: ["capability-catalog", "cli-runtime"],
   },
   {
     id: "mcp-app-contracts",
