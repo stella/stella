@@ -59,7 +59,6 @@ import {
 import { RELEASE_SCRIPT } from "@/api/lib/rate-limit/concurrency-lease";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
-import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import type { McpMode } from "@/api/mcp/constants";
 import { MCP_ERROR_CODES } from "@/api/mcp/error-codes";
 import { createLegislationContinuation } from "@/api/mcp/legislation-tools";
@@ -226,9 +225,6 @@ const createContext = (): AuthorizedMcpRequestContext => {
         store: createFakeContinuationStore().store,
       }),
       legislationSearchContinuation: createLegislationContinuation({
-        store: createFakeContinuationStore().store,
-      }),
-      compatCorpusContinuation: createCompatCorpusContinuation({
         store: createFakeContinuationStore().store,
       }),
     },
@@ -625,12 +621,6 @@ const installSlowEngine = (): void => {
   );
 };
 
-/** What a continued tool answers when its read has not finished. */
-const continuedAnswer = (toolName: string): Record<string, unknown> =>
-  toolName === "search"
-    ? { paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET }
-    : { status: "running" };
-
 /** A tool call inside the latency scope the MCP server opens for it. */
 const callWithinBudget = async (
   tool: IndexBackedTool,
@@ -650,10 +640,17 @@ describe("a search the tool's latency budget ends is a timeout", () => {
       // A query of its own: this engine never answers, and a later test must
       // not join the search it leaves behind.
       const result = await callWithinBudget(tool, 50, "slow engine");
-      if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
-        // The caller is told the search continues; nothing timed out for it.
+      if (tool.toolName === "search") {
         expect(result.isError).not.toBe(true);
-        expect(payloadOf(result)).toMatchObject(continuedAnswer(tool.toolName));
+        expect(payloadOf(result)).toMatchObject({
+          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+          nextCursor: expect.any(String),
+        });
+        return;
+      }
+      if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
+        expect(result.isError).not.toBe(true);
+        expect(payloadOf(result)).toMatchObject({ status: "running" });
         return;
       }
       expect(result.isError).toBe(true);

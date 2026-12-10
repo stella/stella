@@ -18,6 +18,7 @@ import {
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -120,6 +121,7 @@ beforeEach(async () => {
 });
 
 test("redaction queues the erase the projection worker applies", async () => {
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
   const before = await db
     .select({ desiredAction: corpusIndexProjectionStates.desiredAction })
     .from(corpusIndexProjectionStates)
@@ -139,6 +141,9 @@ test("redaction queues the erase the projection worker applies", async () => {
     erasure: "deleted",
     legacyRaw: "none",
   });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
   expect(
     await db
       .select({
@@ -383,6 +388,7 @@ test("redaction clears the inline raw column a row may still hold", async () => 
 });
 
 test("a failed file delete keeps the redaction a retry target", async () => {
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
   const owner = {
     family: RAW_SOURCE_FAMILY.CASE_LAW,
     sourceId: SOURCE_ID,
@@ -416,6 +422,9 @@ test("a failed file delete keeps the redaction a retry target", async () => {
   expect(Result.isOk(outcome) && outcome.value).toMatchObject({
     type: "corpus-objects-remain",
   });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
   expect(
     await db
       .select({ sourceRawS3Key: caseLawDecisions.sourceRawS3Key })
@@ -424,5 +433,15 @@ test("a failed file delete keeps the redaction a retry target", async () => {
   ).toEqual([{ sourceRawS3Key: "case-law/raw/envelope" }]);
   expect(fakeS3.objects.has(`${envBase.S3_BUCKET}/${file.location}`)).toBe(
     true,
+  );
+  (
+    await redactCaseLawDecision({
+      reason: "takedown",
+      decisionId: DECISION_ID,
+      scopedDb,
+    })
+  ).unwrap();
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
   );
 });

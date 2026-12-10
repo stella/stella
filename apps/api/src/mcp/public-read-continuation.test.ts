@@ -3,8 +3,6 @@ import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { waitFor } from "@stll/test-kit";
-
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { createCorpusSearchAdmission } from "@/api/lib/legal-search/corpus-index-admission";
@@ -18,7 +16,6 @@ import { isRecord } from "@/api/lib/type-guards";
 import {
   createToolContinuation,
   runContinuablePublicRead,
-  waitForPublicRead,
 } from "@/api/mcp/public-read-continuation";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
@@ -213,42 +210,6 @@ describe("public read continuation over MCP", () => {
     );
     await run.call(2000, token);
     expect(run.runs()).toBe(2);
-  });
-
-  test("a wait the attach already spent ends without another round", async () => {
-    let attaches = 0;
-    let clock = 0;
-    const waited = await waitForPublicRead({
-      toolName: "search",
-      continuation: {
-        attach: async () => {
-          attaches += 1;
-          clock += 6;
-          return await Promise.resolve({
-            status: "running" as const,
-            token: "work",
-            retryAfterMs: 60_000,
-            phase: "running" as const,
-            progress: null,
-          });
-        },
-        resolveToken: async () =>
-          await Promise.resolve({ status: "unknown" as const }),
-      },
-      args: { query: "smlouva" },
-      context: {
-        organizationId,
-        userId,
-        clientId: null,
-        testDependencies: { publicReadResponseDeadlineMs: 5 },
-      },
-      waitMs: 5,
-      execute: async () =>
-        await Promise.resolve(toolDataResult<Data, Data>({ ok: true })),
-      now: () => clock,
-    });
-    expect(waited).toEqual({ type: "still_running" });
-    expect(attaches).toBe(1);
   });
 
   test("a full fleet-wide caller pool is waited out, not refused", async () => {
@@ -454,95 +415,6 @@ describe("public read continuation over MCP", () => {
       });
       expect(run.runs()).toBe(1);
       engine.release();
-    });
-
-    test("a wait that outlasts its first answer ends with the timeout of the run it waited on", async () => {
-      const fake = createFakeContinuationStore();
-      // Each "running" answer writes its work's spec.
-      let runningAnswers = 0;
-      const store = {
-        ...fake.store,
-        writeSpec: async (id: string, spec: string, ttlMs: number) => {
-          runningAnswers += 1;
-          return await fake.store.writeSpec(id, spec, ttlMs);
-        },
-      };
-      const continuation = createToolContinuation<
-        typeof argsSchema,
-        Data,
-        null
-      >(argsSchema, {
-        store,
-        ownerId: "a",
-        // One slot per caller, and a first answer that says "queued".
-        limits: { ...limits, perCallerConcurrency: 1, minRetryAfterMs: 200 },
-        progress: () => null,
-      });
-      const context = {
-        organizationId,
-        userId,
-        clientId: null,
-        testDependencies: { admitPublicRead: admitAlways },
-      };
-      // Another search by the same caller holds its only slot for a moment.
-      const blocker = Promise.withResolvers<undefined>();
-      await runContinuablePublicRead({
-        toolName: "search",
-        continuation,
-        args: { query: "other" },
-        continuationToken: undefined,
-        context: {
-          ...context,
-          testDependencies: {
-            ...context.testDependencies,
-            publicReadResponseDeadlineMs: 0,
-          },
-        },
-        execute: async () => {
-          await blocker.promise;
-          return toolDataResult<Data, Data>({ ok: true });
-        },
-        finish: async (response) => await Promise.resolve(response),
-      });
-      let runs = 0;
-      const waiting = waitForPublicRead({
-        toolName: "search",
-        continuation,
-        args: { query: "smlouva" },
-        context,
-        waitMs: 2000,
-        execute: async () => {
-          runs += 1;
-          return await Promise.resolve(
-            structuredErrorResult({
-              code: "public_read_timeout",
-              message: "Search exceeded its time budget.",
-              retryable: true,
-            }),
-          );
-        },
-      });
-      // Once the wait has been told "queued" and sleeps, the slot frees.
-      await waitFor(() => (runningAnswers >= 2 ? true : undefined), {
-        description: "the wait was answered queued",
-      });
-      blocker.resolve(undefined);
-      const waited = await waiting;
-      expect(waited).toMatchObject({
-        type: "finished",
-        result: {
-          status: "error",
-          error: { code: "public_read_timeout", retryable: true },
-        },
-      });
-      if (waited.type === "finished" && waited.result.status === "error") {
-        // The search tool takes no token, so its hint names none.
-        expect(JSON.stringify(waited.result.error)).not.toContain(
-          "continuation_token",
-        );
-      }
-      // It settled while the wait slept: read as this wait's answer.
-      expect(runs).toBe(1);
     });
   });
 

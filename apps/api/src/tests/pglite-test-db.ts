@@ -475,6 +475,7 @@ export const availableSchemaRelationNames = new Set(
 
 const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
   getTableName(schema.caseLawDecisionAliases),
+  getTableName(schema.caseLawVisibilityRevision),
 ]);
 
 /**
@@ -667,6 +668,11 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "corpus_generation_routes" TO stella_ingestion`,
   `
     GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_sitemap_country_generations"
+    TO stella_ingestion
+  `,
+  `GRANT SELECT ON TABLE "case_law_visibility_revision" TO stella_ingestion`,
+  `
+    GRANT UPDATE ("revision") ON TABLE "case_law_visibility_revision"
     TO stella_ingestion
   `,
   // Provision extraction state: request code reads it and ingestion updates
@@ -1061,6 +1067,13 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  await db.insert(schema.caseLawVisibilityRevision).values({
+    id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
+    revision: 0n,
+  });
+  await db.execute(
+    sql`ALTER TABLE ${schema.caseLawVisibilityRevision} FORCE ROW LEVEL SECURITY`,
+  );
   await installPgliteFlowTransitions(db);
   await installPgliteWorkspaceAccessObjects(db);
   await installPgliteInvoiceObjects(db);

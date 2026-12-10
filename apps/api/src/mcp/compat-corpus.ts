@@ -1,5 +1,4 @@
-import { panic } from "better-result";
-import * as v from "valibot";
+import { panic, Result } from "better-result";
 
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
@@ -17,12 +16,18 @@ import {
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
+import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
+import {
+  ActionAdmissionError,
+  actionAdmissionRefusal,
+} from "@/api/lib/errors/action-admission-error";
 import {
   corpusCountryQuotas,
   type CorpusSubCursors,
@@ -31,8 +36,18 @@ import {
   searchCaseLawCountries,
   subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import {
+  runAsCorpusSearchCaller,
+  runWithPatientCorpusReads,
+} from "@/api/lib/legal-search/corpus-index-admission";
+import {
+  getPublicReadSignal,
+  runWithPublicReadScope,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
+import { remainingRequestBudgetMs } from "@/api/lib/load/request-latency-budget";
+import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   ACTION_COST_CALL_KIND,
@@ -51,10 +66,7 @@ import {
   isReadCaseLawDecisionSuccess,
   isStatuteDocument,
 } from "@/api/mcp/public-law-handlers";
-import {
-  createToolContinuation,
-  waitForPublicRead,
-} from "@/api/mcp/public-read-continuation";
+import { underFleetCallerSlot } from "@/api/mcp/public-read-continuation";
 import type {
   InternalToolErrorResult,
   McpCompatSearchResult,
@@ -63,9 +75,10 @@ import {
   buildCaseLawDecisionAppUrl,
   buildLegislationDocumentAppUrl,
   errorResult,
+  internalFailureResult,
   legalCitationLinkFields,
   searchRefusalResult,
-  toolDataResult,
+  structuredErrorResult,
   toPlainCorpusText,
 } from "@/api/mcp/tool-utils";
 
@@ -215,18 +228,25 @@ const searchDecisions = async ({
   query: string;
   readingLanguages: readonly string[];
 }): Promise<CorpusPageOutcome> => {
+  const { caseLawVisibilityRevision } = context;
+  const search =
+    context.testDependencies?.searchDecisionsHandler ??
+    defaultSearchDecisionsHandler;
   const outcome = await searchCaseLawCountries({
     query,
     countries,
     cursors,
     cap: LIMITS.mcpCompatDecisionPageSizeDefault,
+    signal: getPublicReadSignal(),
     observer: actionRequestObserver(
       context.organizationId,
       ACTION_COST_CALL_KIND.corpusRequest,
     ),
     search:
-      context.testDependencies?.searchDecisionsHandler ??
-      defaultSearchDecisionsHandler,
+      caseLawVisibilityRevision === undefined
+        ? search
+        : async (options) =>
+            await search({ ...options, caseLawVisibilityRevision }),
   });
   if (outcome.type === "failed") {
     return {
@@ -460,103 +480,71 @@ const searchCompatCorpus = async ({
   };
 };
 
-/** How long `search` waits on the server for a continued corpus read. */
+/** Leave time to write the compatibility page before the request deadline. */
 const COMPAT_CORPUS_WAIT_MS = 25_000;
+const COMPAT_RESPONSE_RESERVE_MS = 1500;
+const COMPAT_CORPUS_TIMEOUT_LABEL = "compat corpus search";
 
-const compatSubCursors = v.record(v.string(), v.nullable(v.string()));
-
-const compatCorpusWorkArgs = v.strictObject({
-  countries: v.strictObject({
-    caseLaw: v.array(v.picklist(PUBLIC_CASE_LAW_COUNTRIES)),
-    legislation: v.array(v.picklist(PUBLIC_LEGISLATION_COUNTRIES)),
-  }),
-  cursors: v.strictObject({
-    decisions: compatSubCursors,
-    statutes: compatSubCursors,
-  }),
-  query: v.string(),
-  readingLanguages: v.array(v.string()),
-});
-
-type CompatCorpusPage = Omit<
-  Extract<CompatCorpusSearchOutcome, { type: "page" }>,
-  "type"
->;
-
-export const createCompatCorpusContinuation = (
-  options: Pick<
-    Parameters<typeof createToolContinuation>[1],
-    "store" | "ownerId" | "limits" | "clock"
-  > = {},
-) =>
-  createToolContinuation<typeof compatCorpusWorkArgs, CompatCorpusPage, null>(
-    compatCorpusWorkArgs,
-    { ...options, progress: () => null },
+/** The compatibility projection is built per call from the underlying search. */
+export const readCompatCorpus = async (
+  options: Parameters<typeof searchCompatCorpus>[0],
+): Promise<CompatCorpusSearchOutcome | { type: "deadline" }> => {
+  const { context } = options;
+  const waitMs = Math.min(
+    context.testDependencies?.publicReadResponseDeadlineMs ??
+      COMPAT_CORPUS_WAIT_MS,
+    (remainingRequestBudgetMs() ?? Number.POSITIVE_INFINITY) -
+      COMPAT_RESPONSE_RESERVE_MS,
   );
-
-export type CompatCorpusContinuation = ReturnType<
-  typeof createCompatCorpusContinuation
->;
-
-let compatCorpusContinuation: CompatCorpusContinuation | undefined;
-
-/** One per process, so concurrent calls on this task can find each other. */
-const getCompatCorpusContinuation = (): CompatCorpusContinuation => {
-  compatCorpusContinuation ??= createCompatCorpusContinuation();
-  return compatCorpusContinuation;
-};
-
-type WaitForCompatCorpusOptions = {
-  context: McpRequestResources;
-  countries: CompatCorpusCountries;
-  cursors: CompatCorpusCursors;
-  query: string;
-  readingLanguages: readonly string[];
-};
-
-/** The corpus half of `search`, continued like the other public searches. */
-export const waitForCompatCorpus = async ({
-  context,
-  countries,
-  cursors,
-  query,
-  readingLanguages,
-}: WaitForCompatCorpusOptions): Promise<
-  CompatCorpusSearchOutcome | { type: "still_running" }
-> => {
-  const waited = await waitForPublicRead({
-    toolName: "search",
-    continuation:
-      context.testDependencies?.compatCorpusContinuation ??
-      getCompatCorpusContinuation(),
-    args: {
-      countries: {
-        caseLaw: [...countries.caseLaw],
-        legislation: [...countries.legislation],
-      },
-      cursors,
-      query,
-      readingLanguages: [...readingLanguages],
-    },
-    context,
-    waitMs: COMPAT_CORPUS_WAIT_MS,
-    execute: async (workArgs) => {
-      const outcome = await searchCompatCorpus({ context, ...workArgs });
-      return outcome.type === "failed"
-        ? outcome.result
-        : toolDataResult({
-            results: [...outcome.results],
-            cursors: outcome.cursors,
-            paginationOutcome: outcome.paginationOutcome,
-          });
-    },
-  });
-  if (waited.type === "still_running") {
-    return waited;
+  if (waitMs <= 0) {
+    return { type: "deadline" };
   }
-  return waited.result.status === "error"
-    ? { type: "failed", result: waited.result }
-    : { type: "page", ...waited.result.data };
+
+  const waited = await Result.tryPromise({
+    try: async () =>
+      await withTimeout(
+        async (signal) =>
+          await runAsCorpusSearchCaller(
+            mcpPublicReadCallerKey(context),
+            async () =>
+              await runWithPatientCorpusReads(
+                async () =>
+                  await underFleetCallerSlot({
+                    context,
+                    signal,
+                    run: async (admittedSignal) =>
+                      await runWithPublicReadScope(
+                        {
+                          budgetMs: PUBLIC_READ_STATEMENT_TIMEOUT_MS.search,
+                          signal: admittedSignal,
+                        },
+                        async () => await searchCompatCorpus(options),
+                      ),
+                  }),
+              ),
+          ),
+        {
+          label: COMPAT_CORPUS_TIMEOUT_LABEL,
+          timeoutMs: waitMs,
+          signal: getPublicReadSignal(),
+        },
+      ),
+    catch: (cause) => cause,
+  });
+  const result = waited.andThen((read) => read);
+  if (Result.isOk(result)) {
+    return result.value;
+  }
+  const { error } = result;
+  if (TimeoutError.is(error) && error.label === COMPAT_CORPUS_TIMEOUT_LABEL) {
+    return { type: "deadline" };
+  }
+  return {
+    type: "failed",
+    result: ActionAdmissionError.is(error)
+      ? structuredErrorResult(actionAdmissionRefusal(error))
+      : internalFailureResult(error, "mcp.compatSearch.corpus"),
+  };
 };
 
 /** Whether any corpus source can still answer a further page. */

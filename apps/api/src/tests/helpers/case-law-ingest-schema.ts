@@ -6,7 +6,7 @@
  * included, without another suite's rows or the other run's in the way.
  */
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { getTableName, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/parser-registry.gen";
@@ -14,7 +14,11 @@ import { chunk } from "@stll/concurrency/chunk";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { caseLawSources } from "@/api/db/schema";
+import {
+  CASE_LAW_VISIBILITY_REVISION_ID,
+  caseLawSources,
+  caseLawVisibilityRevision,
+} from "@/api/db/schema";
 import { applyDecisionBatch } from "@/api/handlers/case-law/ingestion/pipeline/batch";
 import {
   type CaseLawIngestionBatchRecord,
@@ -178,6 +182,10 @@ export const cloneCaseLawSchema = async (
       ),
     );
     const cloned = new Set(tables);
+    await tx.execute(sql`
+      INSERT INTO ${schema}.${sql.identifier(getTableName(caseLawVisibilityRevision))} ("id", "revision")
+      VALUES (${CASE_LAW_VISIBILITY_REVISION_ID}, 0)
+    `);
     const foreignKeys = executedRows(
       await tx.execute(sql`
         SELECT r.relname::text AS "table", c.conname::text AS name,

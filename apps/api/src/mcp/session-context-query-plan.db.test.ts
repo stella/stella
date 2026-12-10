@@ -254,6 +254,7 @@ const measure = async (credential: string): Promise<Measured> => {
     },
   );
   const contextTransactions = transactions - transactionsBefore;
+  expect(requestContext.caseLawVisibilityRevision).toMatch(/^\d+$/u);
   const registryTransactionsBefore = transactions;
   const registryLoad = await runWithQueryCounter(async (counter) => {
     await requestContext.loadEnabledRegistrySlugs?.();

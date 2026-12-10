@@ -44,6 +44,7 @@ import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-link
 import { deleteMatterLinkHandler } from "@/api/handlers/case-law/matter-links/delete";
 import { toSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { readWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copies";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import type { quoteFieldsForProjection } from "@/api/lib/case-law/withdrawn-copy-registry";
@@ -353,7 +354,11 @@ test("removal waits until the projection erasure has settled", async () => {
 test("removal takes the decision's identities and leaves every other row", async () => {
   await erase();
   await settleProjectionErasure();
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
   expect(await remove()).toEqual({ type: "removed" });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
 
   expect(
     await db

@@ -18,6 +18,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawCollectionBodies: "case_law_collection_bodies",
   caseLawCompletenessCensus: "case_law_completeness_census",
   caseLawWithdrawalStatus: "case_law_withdrawal_status",
+  caseLawVisibilityRevision: "case_law_visibility_revision",
   caseLawCorpusTombstones: "case_law_corpus_tombstones",
   caseLawCourtDirectoryRanks: "case_law_court_directory_ranks",
   caseLawCourtWeights: "case_law_court_weights",
@@ -519,6 +520,10 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     decision_id: "required",
     status: "required",
     withdrawn_at: "required",
+  },
+  case_law_visibility_revision: {
+    id: "permitted",
+    revision: "permitted",
   },
   ...CENSUS_COLUMN_GRANTS_BY_RELATION,
   ...INGESTION_STATUS_COLUMN_GRANTS_BY_RELATION,

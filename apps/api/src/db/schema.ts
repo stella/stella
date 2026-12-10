@@ -7,6 +7,7 @@ export * from "./schema/contacts";
 export * from "./schema/legal-holds";
 export * from "./schema/backfill-state";
 export * from "./schema/case-law-replay";
+export * from "./schema/case-law-visibility-revision";
 export * from "./schema/eu-completion";
 export * from "./schema/system-audit";
 export * from "./schema/service-oauth-clients";

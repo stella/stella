@@ -116,13 +116,12 @@ const runningMessage = (
     ? `Nothing has failed, but the server is at capacity and this ${toolName} call is not running now. Call ${toolName} again after retryAfterMs with the same arguments plus continuation_token.`
     : `Nothing has failed. This ${toolName} call is still ${phase === "queued" ? "queued" : "running"} and the results are not complete. Call ${toolName} again after retryAfterMs with the same arguments plus continuation_token. Do not report the search as empty or finished.`;
 
-type ContinuableToolName = "search_case_law" | "search_legislation" | "search";
+type ContinuableToolName = "search_case_law" | "search_legislation";
 
 /** The tools whose calls answer through the continuation. */
 export const CONTINUABLE_PUBLIC_READ_TOOLS: ReadonlySet<string> = new Set([
   "search_case_law",
   "search_legislation",
-  "search",
 ] satisfies ContinuableToolName[]);
 
 /** What a read that ran out of its time budget answers. */
@@ -403,14 +402,6 @@ const NARROWING_BY_TOOL = {
   search_case_law:
     "use fewer queries or a narrower court, date range or provision filter",
   search_legislation: "narrow the query or its filters",
-  search: "narrow the query",
-} as const satisfies Record<ContinuableToolName, string>;
-
-/** How a tool's caller repeats a call: only some tools take a token. */
-const REPEAT_BY_TOOL = {
-  search_case_law: "with the same arguments and without continuation_token",
-  search_legislation: "with the same arguments and without continuation_token",
-  search: "with the same arguments",
 } as const satisfies Record<ContinuableToolName, string>;
 
 type TimedOutOutcome = Extract<
@@ -434,7 +425,7 @@ const publicReadTimedOutResult = (
       return structuredErrorResult({
         code: TIMEOUT_ERROR_CODE,
         message: `This ${toolName} call ran out of time before it finished. ${nothingReturned}`,
-        hint: `Call ${toolName} once more ${REPEAT_BY_TOOL[toolName]}: the server runs it one more time. If that also runs out of time, ${NARROWING_BY_TOOL[toolName]}.`,
+        hint: `Call ${toolName} once more with the same arguments and without continuation_token: the server runs it one more time. If that also runs out of time, ${NARROWING_BY_TOOL[toolName]}.`,
         retryable: true,
       });
     case "closed":
@@ -476,6 +467,8 @@ type RunContinuablePublicReadOptions<TArgs, TData, P> = {
   continuation: ToolContinuation<TArgs, TData, P>;
   args: TArgs;
   continuationToken: string | undefined;
+  /** Authority version embedded in the work ID and checked by token resolution. */
+  visibilityRevision?: string;
   context: Pick<
     McpRequestContext,
     "organizationId" | "userId" | "clientId" | "testDependencies"
@@ -655,13 +648,17 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
   continuation,
   args,
   continuationToken,
+  visibilityRevision,
   context,
   execute,
   finish,
 }: RunContinuablePublicReadOptions<TArgs, TData, P>): Promise<
   TypedMcpToolResponse<TData | PublicReadRunning<P>>
 > => {
-  const scope = context.organizationId;
+  const scope =
+    visibilityRevision === undefined
+      ? context.organizationId
+      : canonicalCorpusJson([context.organizationId, visibilityRevision]);
   const callerWorkId = continuationWorkId(toolName, scope, args);
   let workArgs = args;
   let via: "call" | "token" = "call";
@@ -720,96 +717,5 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
     default:
       outcome satisfies never;
       return panic("Unhandled continuation outcome");
-  }
-};
-
-type WaitForPublicReadOptions<TArgs, TData> = {
-  toolName: ContinuableToolName;
-  continuation: ToolContinuation<TArgs, TData, null>;
-  args: TArgs;
-  context: RunContinuablePublicReadOptions<TArgs, TData, null>["context"];
-  waitMs: number;
-  execute: (args: TArgs) => Promise<InternalToolResult<TData>>;
-  now?: () => number;
-};
-
-export type WaitedPublicRead<TData> =
-  | { type: "finished"; result: InternalToolResult<TData> }
-  | { type: "still_running" };
-
-/**
- * The same continued read for a tool whose result has no way to say "still
- * running": it waits on the server, up to `waitMs`, and its caller decides
- * what to answer if the read has not finished by then.
- */
-export const waitForPublicRead = async <TArgs, TData>({
-  toolName,
-  continuation,
-  args,
-  context,
-  waitMs,
-  execute,
-  now = () => performance.now(),
-}: WaitForPublicReadOptions<TArgs, TData>): Promise<
-  WaitedPublicRead<TData>
-> => {
-  const scope = context.organizationId;
-  const work = continuedWork<TArgs, TData, null>({
-    toolName,
-    workId: continuationWorkId(toolName, scope, args),
-    caller: mcpPublicReadCallerKey(context),
-    scope,
-    args,
-    context,
-    execute: async (workArgs) => await execute(workArgs),
-  });
-  const waitLimitMs = Math.min(
-    context.testDependencies?.publicReadResponseDeadlineMs ?? waitMs,
-    Math.max(
-      0,
-      (remainingRequestBudgetMs() ?? Number.POSITIVE_INFINITY) -
-        RESPONSE_RESERVE_MS,
-    ),
-  );
-  const startedAt = now();
-  // After the first attach this request holds the work's token: a timeout of
-  // the run it started or followed is its answer, not a reason to run again.
-  let via: "call" | "token" = "call";
-  for (;;) {
-    const remainingMs = waitLimitMs - (now() - startedAt);
-    const outcome = await continuation.attach({
-      via,
-      responseDeadlineMs: Math.max(0, remainingMs),
-      work,
-    });
-    via = "token";
-    switch (outcome.status) {
-      case "finished":
-        return { type: "finished", result: outcome.result };
-      case "timed_out":
-        return {
-          type: "finished",
-          result: publicReadTimedOutResult(toolName, outcome),
-        };
-      case "exhausted":
-        return {
-          type: "finished",
-          result: publicReadUnfinishedResult(toolName),
-        };
-      case "failed":
-        return { type: "finished", result: failedReadResult(outcome.error) };
-      case "running": {
-        // Measured again: the attach above can spend all of the wait.
-        const leftMs = waitLimitMs - (now() - startedAt);
-        if (leftMs <= 0) {
-          return { type: "still_running" };
-        }
-        await sleep(Math.min(outcome.retryAfterMs, leftMs));
-        break;
-      }
-      default:
-        outcome satisfies never;
-        return panic("Unhandled continuation outcome");
-    }
   }
 };

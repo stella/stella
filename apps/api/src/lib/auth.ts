@@ -361,6 +361,7 @@ import type {
   ConsumeDesktopLinkGrantOptions,
   CreateDesktopLinkGrantOptions,
 } from "@/api/lib/business-registries/desktop/link-grant-store";
+import { caseLawVisibilityRevisionProjection } from "@/api/lib/case-law/visibility-revision";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import {
   TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE,
@@ -4016,6 +4017,7 @@ export const resolveMemberAuthorization = async (
     workspaceId,
     authentication,
     aiClient = "not_ai_client",
+    caseLawVisibility,
   }: MemberAuthorizationLookup,
   db: MemberAuthorizationDb,
 ): Promise<MemberAuthorization | null> => {
@@ -4028,6 +4030,9 @@ export const resolveMemberAuthorization = async (
         email: authUser.email,
         ...featureAccessColumns(organizationId),
         ...professionalUseColumns,
+        ...(caseLawVisibility === "local"
+          ? { caseLawVisibilityRevision: caseLawVisibilityRevisionProjection() }
+          : {}),
         ssoAccess: ssoAccessColumn(authentication),
         twoFactorAccess: twoFactorAccessColumn(authentication),
         aiClientAccess: aiClientAccessColumn(aiClient),
@@ -4057,6 +4062,13 @@ export const resolveMemberAuthorization = async (
           emailVerified: row.emailVerified,
           userDeleted: row.userDeleted,
           enrolledFeatureIds: row.enrolledFeatureIds,
+          ...(caseLawVisibility === "local"
+            ? {
+                caseLawVisibilityRevision:
+                  row.caseLawVisibilityRevision ??
+                  panic("Missing local case-law visibility revision"),
+              }
+            : {}),
           professionalUse: professionalUseStateOf(row),
           ssoAccess: ssoAccessOf(row.ssoAccess),
           twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),

@@ -41,7 +41,7 @@ export const MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS = 2000;
 /** A corpus or workspace search: an index scan plus row hydration. */
 const SEARCH_BUDGET_MS = 8000;
 
-/** The OpenAI-compatible search, which waits out a continued read. */
+/** The OpenAI-compatible search, which reads both public corpora. */
 const COMPAT_SEARCH_BUDGET_MS = 30_000;
 
 /**
@@ -76,7 +76,7 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
   search: {
     budgetMs: COMPAT_SEARCH_BUDGET_MS,
     reason:
-      "Searches case law and legislation for the OpenAI-compatible search surface in one call. Its result has no way to say a search is still running, so under load it waits for the continued read.",
+      "Searches case law and legislation for the OpenAI-compatible search surface in one call. A deadline yields a truncated page and a retry cursor.",
   },
   search_case_law: {
     budgetMs: SEARCH_BUDGET_MS,

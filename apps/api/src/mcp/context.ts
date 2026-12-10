@@ -25,6 +25,7 @@ import {
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
 import type { RlsDatabase, TransactionDeadline } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readCaseLawCoverageHandler } from "@/api/handlers/case-law/decisions/coverage";
@@ -162,7 +163,6 @@ import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import type { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
-import type { CompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
@@ -197,6 +197,8 @@ export type McpRequestDataAccess = Pick<
 >;
 
 export type McpRequestContext = {
+  /** Same-database corpus authority captured at member admission. */
+  caseLawVisibilityRevision?: string | undefined;
   /** Set by the in-app chat projection; absent on MCP client requests. */
   softLawReadSurface?: SoftLawReadSurface | undefined;
   /** Explicit seams used by focused MCP tests; production contexts leave these unset. */
@@ -246,7 +248,6 @@ export type McpRequestContext = {
     /** The clock a continued run is timed on; the engine queue's in tests. */
     publicReadRunClock?: () => number;
     legislationSearchContinuation?: LegislationContinuation;
-    compatCorpusContinuation?: CompatCorpusContinuation;
     listCaseLawProvisionDecisions?: typeof listCaseLawProvisionDecisions;
     /** Reads a provision's citing set once per agent search. */
     readCaseLawProvisionScope?: (
@@ -699,6 +700,9 @@ const admitMcpMember = async ({
   const authorization = await resolveAuthorization({
     organizationId,
     userId,
+    ...(envBase.PUBLIC_LAW_DATABASE_URL === undefined
+      ? { caseLawVisibility: "local" }
+      : {}),
     // An app's token is covered by single sign-on only through the session
     // that granted it; a key, which has none, through the owner's identity.
     ...(session.credential?.type === "oauth_client"
@@ -985,6 +989,9 @@ export const resolveMcpSessionContext = async (
 
   return {
     ...webHandoffIdentity,
+    ...(authorization.caseLawVisibilityRevision === undefined
+      ? {}
+      : { caseLawVisibilityRevision: authorization.caseLawVisibilityRevision }),
     ...(auditExecution ? { auditExecution } : {}),
     ...(session.credential === undefined
       ? {}
