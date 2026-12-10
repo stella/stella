@@ -182,6 +182,7 @@ describe.skipIf(!enabled)("withdrawn replay timing (postgres)", () => {
       ]);
       await writer.close();
       const withdrawn = await redactCaseLawDecision({
+        reason: "takedown",
         decisionId,
         scopedDb: asTestRaw<ScopedDb>(
           async <T>(read: (tx: Transaction) => Promise<T>) =>

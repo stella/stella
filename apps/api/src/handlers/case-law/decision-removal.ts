@@ -16,7 +16,10 @@
  * (republication, the identities ingestion can resolve to the row, the row)
  * and refuses if those identities moved meanwhile. Under them it:
  *
- * 1. refuses a row that is not erased, whose erasure left work behind
+ * 1. refuses a row that is not erased, whose erasure recorded a cause other
+ *    than an import rollback (a takedown or personal data are final, and an
+ *    erasure recorded before causes were is not removable), whose erasure
+ *    left work behind
  *    (stored object pointers, recovery items, owned withdrawal holds, pack
  *    pointers, an active upload), that is part of an alias, that holds
  *    content another publisher record supplies (supplements, hosted
@@ -39,7 +42,10 @@
  *    cascade to the remaining dependants, and `CASE_LAW_DECISION_ROW_REMOVAL`
  *    records what happens to each reference that has no foreign key. The
  *    same write records the id in `case_law_removed_decisions`, so
- *    `case_law_withdrawal_status` keeps listing the decision as withdrawn.
+ *    `case_law_withdrawal_status` keeps listing the decision as withdrawn,
+ *    and writes the removal's `remove` row on `case_law_index_jobs`,
+ *    naming the caller's run and the erasure it relied on. The trail has no
+ *    key on the decision, so the erasure's own rows stay too.
  *
  * Tenant rows never go with the row: a matter link refuses the removal, and
  * the copies that name the decision without a foreign key (chat subjects,
@@ -48,7 +54,7 @@
  * recorded id. A refusal writes nothing.
  */
 
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import {
@@ -59,10 +65,12 @@ import {
   caseLawDecisionSourceIdentities,
   caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
+  caseLawIndexJobs,
   caseLawRemovalReconciliationItems,
   caseLawRemovedDecisions,
   caseLawWithdrawalHolds,
 } from "@/api/db/schema";
+import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockSourceIdentitiesTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-links/decision-reference";
@@ -79,6 +87,7 @@ import {
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
 import { activeCaseLawCorpusUploadExistsSql } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { recordCaseLawDecisionRemovalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { WITHDRAWAL_HOLD_OWNERS } from "@/api/lib/legal-search/withdrawal-hold-state";
 
@@ -86,6 +95,7 @@ const CASE_LAW_DECISION_REMOVAL_REFUSALS = [
   "not-found",
   "identities-changed",
   "not-erased",
+  "not-import-rollback",
   "erasure-unsettled",
   "aliased",
   "holds-publisher-content",
@@ -99,6 +109,16 @@ type CaseLawDecisionRemovalRefusal =
 export type CaseLawDecisionRemoval =
   | { type: "removed" }
   | { type: "refused"; reason: CaseLawDecisionRemovalRefusal };
+
+/**
+ * Why the caller removes the row. Only an import rolled back: its run is
+ * recorded on the removal's `remove` row, and the decision's erasure must
+ * have recorded the same cause (`import_rollback`).
+ */
+export type CaseLawDecisionRemovalCause = {
+  type: "import-rollback";
+  runId: SafeId<"systemScriptRun">;
+};
 
 type RowRemovalDisposition =
   | "removed"
@@ -283,7 +303,8 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
   {
     table: "case_law_index_jobs",
     type: "kept",
-    reason: "The erasure's audit of index work; the foreign key cascades it.",
+    reason:
+      "The append-only trail of what left the corpus, the removal's own row included; it has no key on the decision.",
   },
   {
     table: "case_law_provision_extractions",
@@ -442,9 +463,21 @@ const lockIdentityKeysTx = async (
  * the caller's transaction, admitted to the citation graph exclusive before
  * any lock here; a refusal leaves every row as it was.
  */
+const IMPORT_ROLLBACK =
+  "import_rollback" as const satisfies CaseLawErasureReason;
+
+/** A succeeded `redact` row of the decision `decisionId` names. */
+const succeededErasureOf = (decisionId: SQLWrapper) =>
+  and(
+    sql`${caseLawIndexJobs.decisionId} = ${decisionId}`,
+    eq(caseLawIndexJobs.operation, "redact"),
+    eq(caseLawIndexJobs.status, "succeeded"),
+  );
+
 export const removeErasedCaseLawDecisionTx = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   decisionId: SafeId<"caseLawDecision">,
+  cause: CaseLawDecisionRemovalCause,
 ): Promise<CaseLawDecisionRemoval> => {
   // After the graph, the erasure's order: republication, identities, then
   // the row.
@@ -466,6 +499,26 @@ export const removeErasedCaseLawDecisionTx = async (
   const [state] = await tx
     .select({
       erased: sql<boolean>`${caseLawDecisions.redactedAt} IS NOT NULL`,
+      // The erasure's latest success, and whether any success recorded a
+      // cause other than an import rollback (none, on erasures recorded
+      // before the cause was).
+      erasureJobId: sql<SafeId<"caseLawIndexJob"> | null>`(${tx
+        .select({ id: caseLawIndexJobs.id })
+        .from(caseLawIndexJobs)
+        .where(succeededErasureOf(caseLawDecisions.id))
+        .orderBy(desc(caseLawIndexJobs.createdAt), desc(caseLawIndexJobs.id))
+        .limit(1)})`,
+      erasedOtherwise: exists(
+        tx
+          .select(probe)
+          .from(caseLawIndexJobs)
+          .where(
+            and(
+              succeededErasureOf(caseLawDecisions.id),
+              sql`${caseLawIndexJobs.erasureReason} IS DISTINCT FROM ${IMPORT_ROLLBACK}`,
+            ),
+          ),
+      ),
       objectPointers: sql<boolean>`(
         ${caseLawDecisions.textS3Key} IS NOT NULL
         OR ${caseLawDecisions.normalizedS3Key} IS NOT NULL
@@ -566,6 +619,14 @@ export const removeErasedCaseLawDecisionTx = async (
   if (!state.erased) {
     return refused("not-erased");
   }
+  if (state.erasedOtherwise) {
+    return refused("not-import-rollback");
+  }
+  const { erasureJobId } = state;
+  if (erasureJobId === null) {
+    // Erased, but its success is not recorded yet.
+    return refused("erasure-unsettled");
+  }
   if (
     state.objectPointers ||
     state.identityRaw ||
@@ -593,7 +654,6 @@ export const removeErasedCaseLawDecisionTx = async (
   // the owner sees the holder leave, so citations of it are answered again
   // among the decisions that remain and its old identifiers queue as arrivals.
   await writeDecisionResolution(tx, [decisionId], async (removalTx) => {
-    // audit: skip - removing an erased public decision row acts for no member; its erasure is the audited record.
     await removeCaseLawDerivedRowsTx(removalTx, decisionId);
     await removalTx
       .delete(caseLawDecisionSourceIdentities)
@@ -613,6 +673,13 @@ export const removeErasedCaseLawDecisionTx = async (
         .values(removed.map(({ id }) => ({ decisionId: id })))
         // No target: one needs SELECT, which the ingestion role lacks.
         .onConflictDoNothing();
+      // The trail keeps the erasure's rows, and records the removal beside
+      // them: the run and the erasure it relied on.
+      await recordCaseLawDecisionRemovalAuditEvent(removalTx, {
+        decisionId,
+        runId: cause.runId,
+        erasureJobId,
+      });
     }
     return { value: undefined, written: writtenDecisions(removed) };
   });

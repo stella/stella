@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, getTableName, type SQL, sql, type Table } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -36,6 +36,7 @@ import {
   corpusIndexProjectionStates,
   workspaces,
 } from "@/api/db/schema";
+import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { removeErasedCaseLawDecisionTx } from "@/api/handlers/case-law/decision-removal";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
@@ -238,10 +239,17 @@ beforeEach(async () => {
   });
 });
 
+/** The import-rollback run the removals in this file act for. */
+const ROLLBACK_RUN_ID = toSafeId<"systemScriptRun">(
+  "0198e331-e578-7000-8000-0000000003c1",
+);
+const ROLLBACK = { type: "import-rollback", runId: ROLLBACK_RUN_ID } as const;
+
 const remove = async () =>
   await runExclusiveCitationGraphTransaction(
     scopedDb,
-    async (tx) => await removeErasedCaseLawDecisionTx(tx, DECISION_ID),
+    async (tx) =>
+      await removeErasedCaseLawDecisionTx(tx, DECISION_ID, ROLLBACK),
   );
 
 /**
@@ -252,16 +260,34 @@ const removeThrough = async (wrap: (raw: Transaction) => Transaction) =>
   await runExclusiveCitationGraphTransaction(
     async <T>(run: (tx: Transaction) => Promise<T>) =>
       await db.transaction(async (tx) => await run(wrap(testTransaction(tx)))),
-    async (tx) => await removeErasedCaseLawDecisionTx(tx, DECISION_ID),
+    async (tx) =>
+      await removeErasedCaseLawDecisionTx(tx, DECISION_ID, ROLLBACK),
   );
 
-const erase = async () => {
+/** The erasure of an import rolled back, the only one a removal accepts. */
+const erase = async (reason: CaseLawErasureReason = "import_rollback") => {
   const outcome = await redactCaseLawDecision({
+    reason,
     decisionId: DECISION_ID,
     scopedDb,
   });
   expect(Result.isOk(outcome)).toBe(true);
 };
+
+/** The decision's rows on the index-job trail, oldest first. */
+const indexJobs = async () =>
+  await db
+    .select({
+      id: caseLawIndexJobs.id,
+      operation: caseLawIndexJobs.operation,
+      status: caseLawIndexJobs.status,
+      erasureReason: caseLawIndexJobs.erasureReason,
+      runId: caseLawIndexJobs.runId,
+      erasureJobId: caseLawIndexJobs.erasureJobId,
+    })
+    .from(caseLawIndexJobs)
+    .where(eq(caseLawIndexJobs.decisionId, DECISION_ID))
+    .orderBy(caseLawIndexJobs.createdAt, caseLawIndexJobs.id);
 
 /**
  * What the projection worker records once it applied the erase, in one
@@ -1038,6 +1064,63 @@ test("a removed id stays withdrawn when a row with it is written again", async (
     .set({ textWithdrawnAt: NOW })
     .where(eq(caseLawDecisions.id, DECISION_ID));
   expect(await statuses()).toEqual([{ status: "withdrawn" }]);
+});
+
+test("a removal keeps the erasure's trail and records itself beside it", async () => {
+  await erase();
+  await settleProjectionErasure();
+  const trail = await indexJobs();
+  expect(trail).toHaveLength(1);
+  const erasure = trail.at(0) ?? panic("The erasure recorded no trail row");
+  expect(erasure).toMatchObject({
+    operation: "redact",
+    status: "succeeded",
+    erasureReason: "import_rollback",
+    runId: null,
+    erasureJobId: null,
+  });
+  expect(await remove()).toEqual({ type: "removed" });
+  expect(await rowExists(DECISION_ID)).toBe(false);
+  expect(await indexJobs()).toEqual([
+    erasure,
+    {
+      id: expect.any(String),
+      operation: "remove",
+      status: "succeeded",
+      erasureReason: null,
+      runId: ROLLBACK_RUN_ID,
+      erasureJobId: erasure.id,
+    },
+  ]);
+});
+
+test.each(["takedown", "personal_data"] as const)(
+  "a settled %s erasure is refused, and nothing is written",
+  async (reason) => {
+    await erase(reason);
+    await settleProjectionErasure();
+    const trail = await indexJobs();
+    expect(await remove()).toEqual({
+      type: "refused",
+      reason: "not-import-rollback",
+    });
+    expect(await rowExists(DECISION_ID)).toBe(true);
+    expect(await indexJobs()).toEqual(trail);
+    expect(await db.select().from(caseLawRemovedDecisions)).toEqual([]);
+  },
+);
+
+test("an erasure recorded without a cause is not removable", async () => {
+  await erase();
+  await settleProjectionErasure();
+  await db
+    .update(caseLawIndexJobs)
+    .set({ erasureReason: null })
+    .where(eq(caseLawIndexJobs.decisionId, DECISION_ID));
+  expect(await remove()).toEqual({
+    type: "refused",
+    reason: "not-import-rollback",
+  });
 });
 
 test("a refused removal records nothing", async () => {

@@ -4,6 +4,7 @@ export { default as constraints_billing_activity_hour_cap_constraints } from "./
 export { default as constraints_billing_drafts_constraints } from "./online-migration-entries/constraints-billing-drafts-constraints";
 export { default as constraints_case_law_decision_source_redistribution } from "./online-migration-entries/constraints-case-law-decision-source-redistribution";
 export { default as constraints_case_law_identifier_retry_constraints } from "./online-migration-entries/constraints-case-law-identifier-retry-constraints";
+export { default as constraints_case_law_index_job_removal_constraints } from "./online-migration-entries/constraints-case-law-index-job-removal-constraints";
 export { default as constraints_case_law_ingestion_events_pause_reason } from "./online-migration-entries/constraints-case-law-ingestion-events-pause-reason";
 export { default as constraints_case_law_matter_link_decision_constraints } from "./online-migration-entries/constraints-case-law-matter-link-decision-constraints";
 export { default as constraints_case_law_parsed_source_constraint } from "./online-migration-entries/constraints-case-law-parsed-source-constraint";
@@ -227,6 +228,7 @@ export { default as repairs_case_law_citation_rule_state } from "./online-migrat
 export { default as repairs_case_law_decision_retirement_backfill } from "./online-migration-entries/repairs-case-law-decision-retirement-backfill";
 export { default as repairs_case_law_decision_source_redistribution_validation } from "./online-migration-entries/repairs-case-law-decision-source-redistribution-validation";
 export { default as repairs_case_law_identifier_retry_constraint_validation } from "./online-migration-entries/repairs-case-law-identifier-retry-constraint-validation";
+export { default as repairs_case_law_index_job_removal_constraint_validation } from "./online-migration-entries/repairs-case-law-index-job-removal-constraint-validation";
 export { default as repairs_case_law_ingestion_events_pause_reason_validation } from "./online-migration-entries/repairs-case-law-ingestion-events-pause-reason-validation";
 export { default as repairs_case_law_matter_link_decision_constraint_validation } from "./online-migration-entries/repairs-case-law-matter-link-decision-constraint-validation";
 export { default as repairs_case_law_parsed_source_validation } from "./online-migration-entries/repairs-case-law-parsed-source-validation";

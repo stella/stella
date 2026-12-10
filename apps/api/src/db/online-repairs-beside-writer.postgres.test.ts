@@ -1772,6 +1772,29 @@ const SEEDS = {
     },
     { parents: withCaseLawLinkParents },
   ),
+  case_law_index_jobs_erasure_reason_values: typedNoRowSeed(
+    caseLawIndexJobs,
+    "case_law_index_jobs_erasure_reason_values",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "redact",
+      status: "succeeded",
+      erasureReason: "import_rollback",
+    },
+  ),
+  case_law_index_jobs_removal_shape: typedNoRowSeed(
+    caseLawIndexJobs,
+    "case_law_index_jobs_removal_shape",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "remove",
+      status: "succeeded",
+      runId: toSafeId(ID_3),
+      erasureJobId: toSafeId(ID_3),
+    },
+  ),
   case_law_identifier_retry_shape: noRowSeed(
     "case_law_decision_identifier_backfills",
     "case_law_identifier_retry_shape",

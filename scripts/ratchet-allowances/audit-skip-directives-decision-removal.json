@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "Removing an erased public decision row writes its identities, the row and the removal record in one resolution callback that acts for no member. One directive covers that callback; the decision's erasure, which must settle first, is the audited record."
-}
