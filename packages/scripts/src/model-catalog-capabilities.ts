@@ -12,7 +12,8 @@
  *    lists must match upstream `modalities.input`, except for dated source
  *    corrections. Corrections are rejected once upstream catches up.
  *  - Temperature policy (`MODEL_TEMPERATURE_POLICIES`): `"emit"` is
- *    allowed only while upstream positively reports support. `"omit"`
+ *    allowed only while upstream positively reports support and the
+ *    provider's endpoint accepts the field (`PROVIDER_SAMPLING_FIELDS`). `"omit"`
  *    is always safe because providers may accept but ignore a deprecated
  *    parameter before eventually rejecting it.
  *
@@ -28,6 +29,7 @@
 
 import { panic } from "better-result";
 
+import { providerAcceptsSamplingField } from "@stll/ai-catalog";
 import type { ReasoningEffort, TemperaturePolicy } from "@stll/ai-catalog";
 
 export type CatalogEntry = { provider: string; modelId: string };
@@ -61,7 +63,10 @@ export const resolveTemperaturePolicy = ({
   releaseDate,
   upstreamSupportsTemperature,
 }: ResolveTemperaturePolicyOptions): TemperaturePolicy => {
-  if (!upstreamSupportsTemperature) {
+  if (
+    !upstreamSupportsTemperature ||
+    !providerAcceptsSamplingField(provider, "temperature")
+  ) {
     return "omit";
   }
 
