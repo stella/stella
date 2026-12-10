@@ -600,7 +600,7 @@ const sameConjuncts = (left: string, right: string): boolean => {
 };
 
 /** A `LIMIT` and the argument it takes, as the statement spells it. */
-const LIMIT_ARGUMENT = /\bLIMIT\s+([^\s)]+)/giu;
+const LIMIT_ARGUMENT = /\bLIMIT\b\s*([^\s)]+)/giu;
 
 /**
  * Where a walk's statement reads past one page, by its text: the plan

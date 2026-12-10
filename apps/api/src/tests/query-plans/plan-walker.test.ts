@@ -651,6 +651,14 @@ test("a page walk's Limit holds at most one page", () => {
       `walk reads LIMIT ${read}, above its page of ${WALK_PAGE}`,
     ]);
   }
+  // A LIMIT read with no space before its argument is read all the same.
+  const unspaced = WINDOW_STATEMENT.replace(
+    `LIMIT ${WALK_PAGE}`,
+    () => "LIMIT(100000)",
+  );
+  expect(
+    walkViolations(windowOf(pageIndexScan(), 300), { statement: unspaced }),
+  ).toEqual([`walk reads LIMIT (100000, above its page of ${WALK_PAGE}`]);
 });
 
 test("a page walk never skips rows it reads past", () => {
