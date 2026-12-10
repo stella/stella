@@ -7,7 +7,6 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import type { ReconciliationListingItem } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawIsirStruckOffProceedings,
@@ -31,6 +30,7 @@ import {
   REMOVALS_ENABLED_CONFIG,
   WITHHELD_DESCRIPTOR,
 } from "@/api/tests/helpers/controlled-source-row";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 // A census is a fold over slices with a durable accumulator. What is asserted
 // is the fold's contract rather than one run: however the calls are cut, by
@@ -47,12 +47,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
 const scopedDb: ScopedDb = async (callback) =>
-  await db.transaction(
-    async (tx) =>
-      // SAFETY: pglite's transaction stands in for the one the helper expects.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite transaction is the test's transaction
-      await callback(tx as unknown as Transaction),
-  );
+  await transactionScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();

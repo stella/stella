@@ -99,6 +99,9 @@ const actionSizePolicyMock = mock((): ReturnType<typeof getActionSizePolicy> =>
   Result.ok(undefined),
 );
 const authenticateMcpRequestMock = mock();
+const admitStreamMemberMock = mock(
+  async (): Promise<boolean> => await Promise.resolve(true),
+);
 const captureErrorMock = mock();
 const observeTransportFailureMock = mock();
 const resolveMcpSessionContextMock = mock();
@@ -123,6 +126,10 @@ const readMcpResourceMock = mock((): ReadResourceResult => ({ contents: [] }));
 beforeEach(() => {
   actionSizePolicyMock.mockReset();
   actionSizePolicyMock.mockImplementation(() => Result.ok(undefined));
+  admitStreamMemberMock.mockReset();
+  admitStreamMemberMock.mockImplementation(
+    async () => await Promise.resolve(true),
+  );
   authenticateMcpRequestMock.mockReset();
   captureErrorMock.mockReset();
   observeTransportFailureMock.mockReset();
@@ -145,6 +152,7 @@ beforeEach(() => {
 
 const mcpHandlerDependencies = {
   actionSizePolicy: actionSizePolicyMock,
+  admitStreamMember: admitStreamMemberMock,
   authenticateMcpRequest: authenticateMcpRequestMock,
   captureError: (error, { context }) => {
     captureErrorMock(error, context);
@@ -834,6 +842,40 @@ describe("handleMcpHttpRequest", () => {
     expect(captureErrorMock).not.toHaveBeenCalled();
   });
 
+  test("tells a member the organization holds for two-factor how to restore access", async () => {
+    authenticateMcpRequestMock.mockResolvedValue(
+      Result.ok({
+        organizationId: "org_1",
+        scopes: ["stella:read"],
+        userId: "user_1",
+      }),
+    );
+    resolveMcpSessionContextMock.mockRejectedValue(
+      new McpOrganizationAccessError({
+        message: "Set up an authenticator app, then try again.",
+        refusal: "two_factor_setup_required",
+      }),
+    );
+
+    const response = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        headers: { authorization: "Bearer token" },
+        method: "POST",
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(await readTestJson<McpJsonRpcError>(response)).toEqual({
+      error: {
+        code: -32_001,
+        message: "Set up an authenticator app, then try again.",
+      },
+      id: null,
+      jsonrpc: "2.0",
+    });
+    expect(captureErrorMock).not.toHaveBeenCalled();
+  });
+
   test("returns a policy 403 for an authenticated account refusal", async () => {
     authenticateMcpRequestMock.mockResolvedValue(
       Result.ok({
@@ -858,6 +900,8 @@ describe("handleMcpHttpRequest", () => {
               enrolledFeatureIds: [],
               professionalUse: { status: "required" },
               ssoAccess: { status: "not_evaluated" },
+              twoFactorAccess: { status: "not_required" },
+              aiClientAccess: { status: "not_evaluated" },
             }) satisfies NonNullable<
               Awaited<ReturnType<ResolveCredentialMemberAuthorization>>
             >,
@@ -914,6 +958,8 @@ describe("handleMcpHttpRequest", () => {
               enrolledFeatureIds: [],
               professionalUse: { status: "required" },
               ssoAccess: { status: "not_evaluated" },
+              twoFactorAccess: { status: "not_required" },
+              aiClientAccess: { status: "not_evaluated" },
             }) satisfies NonNullable<
               Awaited<ReturnType<ResolveCredentialMemberAuthorization>>
             >,
@@ -993,6 +1039,8 @@ describe("handleMcpHttpRequest", () => {
               enrolledFeatureIds: [],
               professionalUse: { status: "required" },
               ssoAccess: { status: "not_evaluated" },
+              twoFactorAccess: { status: "not_required" },
+              aiClientAccess: { status: "not_evaluated" },
             }) satisfies NonNullable<
               Awaited<ReturnType<ResolveCredentialMemberAuthorization>>
             >,
@@ -1662,6 +1710,56 @@ describe("handleMcpHttpRequest", () => {
       };
       const frames = await framesBeforeEnd([]);
       expect(frames.length).toBeLessThanOrEqual(1);
+      for (const frame of frames) {
+        expect(frame).toContain("notifications/tools/list_changed");
+      }
+    } finally {
+      await reader.cancel();
+    }
+  });
+
+  test("a stream ends once the member its credential acts as is refused", async () => {
+    const session = {
+      organizationId: "org_1",
+      scopes: ["stella:read"],
+      userId: "user_1",
+    };
+    authenticateMcpRequestMock.mockResolvedValue(Result.ok(session));
+    resolveMcpSessionContextMock.mockResolvedValue({ type: "mcp-context" });
+    const response = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        headers: { accept: "text/event-stream", authorization: "Bearer token" },
+        method: "GET",
+      }),
+    );
+    expect(response.status).toBe(200);
+    const reader =
+      response.body?.getReader() ??
+      expect.unreachable("An event stream has a body");
+    try {
+      // Still admitted: the sweep keeps the stream and asks about the
+      // member the revalidated credential acts as.
+      await sweepBoundStreams(async () => new Set());
+      expect(admitStreamMemberMock).toHaveBeenLastCalledWith(
+        session,
+        expect.any(Request),
+      );
+      // The organization now refuses the member (two-factor required): the
+      // credential still authenticates, and the stream ends all the same.
+      admitStreamMemberMock.mockImplementation(
+        async () => await Promise.resolve(false),
+      );
+      await sweepBoundStreams(async () => new Set());
+      const decoder = new TextDecoder();
+      const framesBeforeEnd = async (
+        frames: readonly string[],
+      ): Promise<readonly string[]> => {
+        const read = await reader.read();
+        return read.done
+          ? frames
+          : await framesBeforeEnd([...frames, decoder.decode(read.value)]);
+      };
+      const frames = await framesBeforeEnd([]);
       for (const frame of frames) {
         expect(frame).toContain("notifications/tools/list_changed");
       }

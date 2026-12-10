@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawCitationHostReopens,
   caseLawDecisions,
@@ -81,9 +84,26 @@ const withQueuedHost = async (
   });
 };
 
+const checkpoints = async (db: GatedTestDb) =>
+  await db
+    .select({
+      name: databaseBackfillStates.name,
+      heldSince: sql<
+        number | null
+      >`(${databaseBackfillStates.batch} ->> 'heldSince')::bigint`,
+    })
+    .from(databaseBackfillStates)
+    .where(
+      eq(
+        databaseBackfillStates.name,
+        SCHEDULER_BACKFILL_IDS.citationHostReopens,
+      ),
+    );
+
 const runTask = async (
   db: GatedTestDb,
   verdict: "normal" | "stop",
+  afterRun: () => Promise<void> = async () => {},
 ): Promise<boolean> => {
   const runId = createSafeId<"schedulerJobRun">();
   const [job] = await db
@@ -101,9 +121,11 @@ const runTask = async (
     const task = createCaseLawCitationHostReopenDrainTask({
       createRuntime: (options) =>
         createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
           readVerdict: async () => ({ kind: verdict, signals: [] }),
-          slot: { tryAcquire: async () => true, release: () => {} },
         }),
     });
     const outcome = await task({
@@ -116,6 +138,7 @@ const runTask = async (
       signal: new AbortController().signal,
       logger,
     });
+    await afterRun();
     return outcome === undefined || outcome.isOk();
   } finally {
     await db.delete(schedulerJobs).where(eq(schedulerJobs.id, scheduled.id));
@@ -159,6 +182,26 @@ describe.skipIf(!enabled)("citation host reopen drain task", () => {
       await withQueuedHost(async (db, host) => {
         expect(await runTask(db, "normal")).toBe(true);
         expect(await queued(db, host)).toEqual([]);
+      });
+    },
+    DRAIN_TEST_TIMEOUT_MS, // timeout: claims and pages in separate committed transactions on the shared test database.
+  );
+
+  test(
+    "a run with no host queued writes a runnable checkpoint the heartbeat reads",
+    async () => {
+      await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
+        const { db } = openClient({ max: 2 });
+        expect(await checkpoints(db)).toEqual([]);
+        let afterRun: Awaited<ReturnType<typeof checkpoints>> = [];
+        expect(
+          await runTask(db, "stop", async () => {
+            afterRun = await checkpoints(db);
+          }),
+        ).toBe(true);
+        expect(afterRun).toEqual([
+          { name: SCHEDULER_BACKFILL_IDS.citationHostReopens, heldSince: null },
+        ]);
       });
     },
     DRAIN_TEST_TIMEOUT_MS, // timeout: claims and pages in separate committed transactions on the shared test database.

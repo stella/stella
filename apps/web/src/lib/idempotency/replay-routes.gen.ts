@@ -49,6 +49,15 @@ export const REPLAY_CAPABLE_ROUTES = [
     method: "POST",
     path: "/v1/work-obligations/:workspaceId/:entityId/acknowledge",
   },
+  { method: "POST", path: "/v1/workspaces/:workspaceId/deadlines" },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/deadlines/:deadlineId/confirmations",
+  },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/deadlines/:deadlineId/dismissals",
+  },
   {
     method: "POST",
     path: "/v1/workspaces/:workspaceId/recording-transcriptions/runs",
@@ -71,6 +80,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/template-recipes" },
   { method: "PUT", path: "/v1/time-entries/:workspaceId" },
   { method: "PUT", path: "/v1/view-templates/:workspaceId" },
+  { method: "PUT", path: "/v1/workspaces" },
   {
     method: "PUT",
     path: "/v1/workspaces/:workspaceId/anonymization-allowlist",

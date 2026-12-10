@@ -571,6 +571,7 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
       const captured: unknown[] = [];
       const handler = createMcpHttpRequestHandler({
         actionSizePolicy: () => Result.ok(undefined),
+        admitStreamMember: async () => await Promise.resolve(true),
         authenticateMcpRequest: async () =>
           Result.ok({
             organizationId: context.organizationId,

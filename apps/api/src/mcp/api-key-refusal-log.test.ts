@@ -83,6 +83,8 @@ const dependenciesFor = (reason?: ApiKeyRefusalReason) => {
       enrolledFeatureIds: [],
       professionalUse: { status: "required" },
       ssoAccess: { status: "not_evaluated" },
+      twoFactorAccess: { status: "not_required" },
+      aiClientAccess: { status: "not_evaluated" },
     }),
   );
   switch (reason) {

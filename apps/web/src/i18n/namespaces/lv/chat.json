@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "Programmēšanas aģents jūsu datorā ir sasniedzis lietojuma limitu. Vēlreiz mēģināt varēsiet pēc {time}.",
       "errorLost": "Jūsu dators pārņēma šo atbildi un pēc tam pārstāja reaģēt. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
       "errorNeedsLogin": "Programmēšanas aģents jūsu datorā prasa pieteikties vēlreiz. Piesakieties lietotnē stella desktop un mēģiniet vēlreiz.",
+      "errorNetworkPolicyUnavailable": "Jūsu organizācija ierobežo, kam programmēšanas aģents drīkst piekļūt internetā, un aģents jūsu datorā nevar ievērot šo ierobežojumu, tāpēc tas netika palaists. Atjauniniet Claude Code Mac datorā un izvēlieties to šai tērzēšanai vai jautājiet administratoram par ierobežojumu, un nosūtiet vēlreiz.",
       "errorNotReached": "Jūsu dators nepārņēma šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
@@ -905,6 +906,8 @@
       "moreLookups": "{count, plural, zero {Vēl # vaicājumi nav parādīti} one {Vēl # vaicājums nav parādīts} other {Vēl # vaicājumi nav parādīti}}",
       "notRecorded": "Šis solis tika veikts, pirms stella sāka saglabāt, ko meklē katrs solis.",
       "nothingFound": "Nekas neatbilst.",
+      "passagesMatched": "{count, plural, zero {# atbilstošu fragmentu} one {# atbilstošs fragments} other {# atbilstoši fragmenti}}",
+      "stillRunning": "Vēl notiek. Rezultātus saņems vēlāks vaicājums.",
       "technicalDetails": "Tehniskā informācija",
       "usedInAnswer": "Izmantots atbildē",
       "versionFrom": "Redakcija no {date}"

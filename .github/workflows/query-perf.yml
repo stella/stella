@@ -48,7 +48,7 @@ jobs:
           ref: ${{ inputs.heavy_only == true && inputs.sha || '' }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -71,7 +71,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh

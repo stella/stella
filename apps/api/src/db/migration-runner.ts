@@ -1050,6 +1050,7 @@ export const runMigrations = async ({
         scope: onlineScope,
         observeRepair,
         repairs: ONLINE_MIGRATION_REPAIRS,
+        settlement: "tracked",
       },
     );
     clock.retriesSpent = lockTelemetry.retriesSpent - onlineRetriesAtStart;

@@ -371,12 +371,20 @@ test("a failed second-round index read keeps both index intervals", async () => 
   ]);
 });
 
+/** A search the way the web client sends it: a JSON body. */
+const statuteSearchRequest = (body: Record<string, unknown>) =>
+  new Request("http://localhost/law/statutes/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
 const testSearchRoute = (search: typeof searchLegislationHandler) => {
   const definition = createPublicStatuteSearch(search);
   expect(isSafePublicHandler(definition.handler)).toBe(true);
   return serveForTest(
     createHttpApp({
-      routes: routes({ "/law/statutes/search": { GET: definition } }),
+      routes: routes({ "/law/statutes/search": { POST: definition } }),
       middleware: [errorBoundary],
     }),
   );
@@ -389,9 +397,17 @@ test("signed-out statute search normalizes country and forwards filters through 
     return result;
   });
   const response = await app.fetch(
-    new Request(
-      "http://localhost/law/statutes/search?query=n%C3%A1hrada&country=CZ&documentType=act&status=current&language=cs&dateFrom=2024-01-01&dateTo=2025-01-01&asOf=2027-01-01&limit=20",
-    ),
+    statuteSearchRequest({
+      query: "náhrada",
+      country: "CZ",
+      documentType: "act",
+      status: "current",
+      language: "cs",
+      dateFrom: "2024-01-01",
+      dateTo: "2025-01-01",
+      asOf: "2027-01-01",
+      limit: 20,
+    }),
   );
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(result);
@@ -419,15 +435,13 @@ test("public page limits are bounded before the shared operation runs", async ()
   });
   for (const limit of [0, 21, 100]) {
     const response = await app.fetch(
-      new Request(
-        `http://localhost/law/statutes/search?query=text&country=CZE&limit=${String(limit)}`,
-      ),
+      statuteSearchRequest({ query: "text", country: "CZE", limit }),
     );
     expect(response.status).toBe(422);
   }
   expect(calls).toHaveLength(0);
   const response = await app.fetch(
-    new Request("http://localhost/law/statutes/search?query=text&country=CZE"),
+    statuteSearchRequest({ query: "text", country: "CZE" }),
   );
   expect(response.status).toBe(200);
   expect(calls.at(0)?.at(0)).toMatchObject({
@@ -444,9 +458,7 @@ test.each(["Freedonia", "AUT"])(
       return result;
     });
     const response = await app.fetch(
-      new Request(
-        `http://localhost/law/statutes/search?query=text&country=${country}`,
-      ),
+      statuteSearchRequest({ query: "text", country }),
     );
     expect(response.status).toBe(
       country === "AUT" ? PUBLIC_COUNTRY_UNAVAILABLE_STATUS : 400,
@@ -478,9 +490,7 @@ test("public pagination preserves the corpus phase cursor in both directions", a
     return { ...result, nextCursor: cursor };
   });
   const response = await app.fetch(
-    new Request(
-      `http://localhost/law/statutes/search?query=text&country=CZE&cursor=${encodeURIComponent(cursor)}`,
-    ),
+    statuteSearchRequest({ query: "text", country: "CZE", cursor }),
   );
   expect(response.status).toBe(200);
   const body: unknown = await response.json();

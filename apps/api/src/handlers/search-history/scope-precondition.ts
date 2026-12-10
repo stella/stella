@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
-  defaultVarcharSchema,
+  authProviderIdSchema,
   userIdSchema,
   withDescription,
 } from "@/api/lib/custom-schema";
@@ -10,7 +10,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export const searchHistoryScopeQuery = v.object({
   expectedOrganizationId: withDescription(
-    defaultVarcharSchema,
+    authProviderIdSchema,
     "The organizationId from search-history.list.scope. A changed active organization rejects the mutation; this never selects another owner.",
   ),
   expectedUserId: withDescription(

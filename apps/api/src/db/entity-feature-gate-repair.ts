@@ -55,13 +55,48 @@ export const ENTITY_FEATURE_GATE_CONSTRAINT_NAMES = [
 ] as const;
 
 /**
+ * Whether every relation of the graph holds both gate checks validated. A
+ * relation the registry adds later gets its checks NOT VALID and its
+ * row-local policy in the same migration, so a cut-over policy alone does not
+ * prove its checks hold.
+ */
+const GATE_CHECKS_VALIDATED = `(SELECT count(*) FROM pg_catalog.pg_constraint c
+  JOIN pg_catalog.pg_class t ON t.oid = c.conrelid
+  WHERE t.relnamespace = 'public'::regnamespace
+    AND public.entity_feature_gate_graph() ? t.relname
+    AND c.conname IN (${ENTITY_FEATURE_GATE_CONSTRAINT_NAMES.map((name) => `'${name}'`).join(", ")})
+    AND c.convalidated) = ${ENTITY_FEATURE_GATE_CONSTRAINT_NAMES.length} * (SELECT count(*) FROM jsonb_object_keys(public.entity_feature_gate_graph()))`;
+
+const readUnvalidatedChecks = async (
+  connection: OnlineMigrationConnection,
+  tableName: string,
+): Promise<string[]> => {
+  const unvalidated: string[] = [];
+  for (const constraintName of ENTITY_FEATURE_GATE_CONSTRAINT_NAMES) {
+    if (
+      !(await readConstraintValidated({
+        connection,
+        tableName,
+        constraintName,
+        reader: "Entity feature gate validation",
+      }))
+    ) {
+      unvalidated.push(constraintName);
+    }
+  }
+  return unvalidated;
+};
+
+/**
  * ANALYZE and VALIDATE each take SHARE UPDATE EXCLUSIVE, which queues behind
  * an autovacuum of the table, so they run through the gate, one table at a
- * time; a deferral leaves the next run to repeat them.
+ * time; a deferral leaves the next run to repeat them. A check already
+ * validated is not validated again, which would rescan the table for nothing.
  */
 const analyzeAndValidate = async (
   tables: OnlineTableGate,
   tableName: string,
+  unvalidated: readonly string[],
 ): Promise<OnlineMigrationOutcome> =>
   await tables.run({
     target: { tableName, name: `${tableName}.entity_feature_gate` },
@@ -71,13 +106,44 @@ const analyzeAndValidate = async (
       // flag, avoiding a second scan under the lock that replaces the
       // relation's policy.
       await session.run(analyzeTable(tableName));
-      for (const constraintName of ENTITY_FEATURE_GATE_CONSTRAINT_NAMES) {
+      for (const constraintName of unvalidated) {
         await session.run(
           await validateConstraint(session, { tableName, constraintName }),
         );
       }
     },
   });
+
+const POLICY_NAME = "workspace_entity_feature";
+
+/**
+ * Whether a `pg_policies` row is the row-local gate policy the cutover
+ * installs: the entities fence reads the list item type, every other relation
+ * its backfilled gate column.
+ */
+const CUT_OVER_POLICY = `(CASE WHEN tablename = 'entities' THEN coalesce(
+    qual LIKE '%list_item_type IS NULL%' AND qual LIKE '%list_item_type = ''task''%'
+    AND qual LIKE '%app.enabled_features%' AND qual LIKE '%? ''legal-lists''%', false)
+  ELSE coalesce(qual LIKE '%entity_feature_gate%', false) END)
+  AND permissive = 'RESTRICTIVE' AND cmd = 'ALL' AND 'stella' = ANY(roles)`;
+
+const readCutOver = async (
+  connection: OnlineMigrationConnection,
+  tableName: string,
+): Promise<boolean> => {
+  const row = (
+    await connection.query(
+      `SELECT coalesce(bool_and(${CUT_OVER_POLICY}), false) AS "cutOver"
+      FROM pg_catalog.pg_policies
+      WHERE schemaname = 'public' AND policyname = $1 AND tablename = $2`,
+      [POLICY_NAME, tableName],
+    )
+  ).at(0);
+  if (!isRecord(row) || typeof row["cutOver"] !== "boolean") {
+    return panic("Invalid entity feature relation cutover state");
+  }
+  return row["cutOver"];
+};
 
 const backfillRelation = async (
   connection: OnlineMigrationConnection,
@@ -93,9 +159,20 @@ const backfillRelation = async (
     return panic("Invalid entity feature backfill readiness");
   }
   if (!pendingRow["pending"]) {
-    return await analyzeAndValidate(tables, tableName);
+    // A relation already on its row-local policy with both checks validated
+    // has nothing left to analyze or validate, and takes no lock. One still
+    // awaiting cutover is analyzed first, whoever validated its checks.
+    const unvalidated = await readUnvalidatedChecks(connection, tableName);
+    if (
+      unvalidated.length === 0 &&
+      (await readCutOver(connection, tableName))
+    ) {
+      return { type: "complete" };
+    }
+    return await analyzeAndValidate(tables, tableName, unvalidated);
   }
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: `${REPAIR_NAME}:${tableName}`,
     tableName,
     initialSize: BATCH_SIZE,
@@ -142,38 +219,11 @@ const backfillRelation = async (
   }
   // Gate and empty-array selectivity must describe the backfilled data before
   // cutover; otherwise the planner can choose a nested loop over the tenant.
-  return await analyzeAndValidate(tables, tableName);
-};
-
-const POLICY_NAME = "workspace_entity_feature";
-
-/**
- * Whether a `pg_policies` row is the row-local gate policy the cutover
- * installs: the entities fence reads the list item type, every other relation
- * its backfilled gate column.
- */
-const CUT_OVER_POLICY = `(CASE WHEN tablename = 'entities' THEN coalesce(
-    qual LIKE '%list_item_type IS NULL%' AND qual LIKE '%list_item_type = ''task''%'
-    AND qual LIKE '%app.enabled_features%' AND qual LIKE '%? ''legal-lists''%', false)
-  ELSE coalesce(qual LIKE '%entity_feature_gate%', false) END)
-  AND permissive = 'RESTRICTIVE' AND cmd = 'ALL' AND 'stella' = ANY(roles)`;
-
-const readCutOver = async (
-  connection: OnlineMigrationConnection,
-  tableName: string,
-): Promise<boolean> => {
-  const row = (
-    await connection.query(
-      `SELECT coalesce(bool_and(${CUT_OVER_POLICY}), false) AS "cutOver"
-      FROM pg_catalog.pg_policies
-      WHERE schemaname = 'public' AND policyname = $1 AND tablename = $2`,
-      [POLICY_NAME, tableName],
-    )
-  ).at(0);
-  if (!isRecord(row) || typeof row["cutOver"] !== "boolean") {
-    return panic("Invalid entity feature relation cutover state");
-  }
-  return row["cutOver"];
+  return await analyzeAndValidate(
+    tables,
+    tableName,
+    await readUnvalidatedChecks(connection, tableName),
+  );
 };
 
 /**
@@ -254,7 +304,8 @@ export const createEntityFeatureGateRepair = ({
     }
     const rows =
       await connection.query(`SELECT count(*) = (SELECT count(*) FROM jsonb_object_keys(public.entity_feature_gate_graph()))
-      AND bool_and(${CUT_OVER_POLICY}) AS complete
+      AND bool_and(${CUT_OVER_POLICY})
+      AND ${GATE_CHECKS_VALIDATED} AS complete
       FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND policyname = '${POLICY_NAME}'
         AND public.entity_feature_gate_graph() ? tablename`);
     const row = rows.at(0);
@@ -265,7 +316,7 @@ export const createEntityFeatureGateRepair = ({
       return { type: "complete" };
     }
     const reason =
-      "Entity feature gates await backfill and per-relation cutover";
+      "Entity feature gates await backfill, validation and per-relation cutover";
     const checkpoint = (
       await connection.query(
         `SELECT cursor, batch FROM public.database_backfill_states

@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} jest teraz niedostępny dla klucza Twojej organizacji.} other {Dostawca AI jest teraz niedostępny.}}",
         "retryAfter": "Możesz spróbować ponownie po {time}.",
         "sourceRestricted": "Źródło nie zezwala na analizę AI. Przeczytaj tekst orzeczenia lub materiał źródłowy.",
+        "textWithdrawn": "Tekst orzeczenia został wycofany, dlatego analiza jest niedostępna.",
         "timedOut": "{source, select, organization {{provider} nie odpowiedział na czas z kluczem Twojej organizacji.} other {Model AI nie odpowiedział na czas.}}"
       },
       "generate": "Ułóż tezy w AI",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Odpowiadam na # komórkę…} few {Odpowiadam na # komórki…} many {Odpowiadam na # komórek…} other {Odpowiadam na # komórki…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Tekst orzeczenia od tego czasu się zmienił. Uruchom pytanie ponownie.",
           "decisionUnavailable": "Orzeczenie niedostępne",
           "missingAnswer": "Model nie odpowiedział",
           "modelError": "Błąd modelu",
@@ -311,6 +313,8 @@
       "savedQuestions": "Zapisane pytania",
       "title": "Tabele badawcze"
     },
+    "restFailed": "Nie udało się wczytać pozostałej części orzeczenia.",
+    "restLoading": "Wczytywanie pozostałej części orzeczenia…",
     "results": {
       "excerpt": {
         "label": "Fragment",
@@ -876,7 +880,10 @@
       "newLabel": "Utwórz element",
       "searchPlaceholder": "Szukaj w bibliotece",
       "usage": "{uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}} przez {people, plural, one {# osobę} few {# osoby} many {# osób} other {# osoby}} w ciągu ostatnich 90 dni",
+      "usageAllTime": "łącznie {uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}}",
+      "usageAllTimeLast": "łącznie {uses, plural, one {# użycie} few {# użycia} many {# użyć} other {# użycia}}, ostatnio {date}",
       "usageNone": "Nieużywane w ciągu ostatnich 90 dni",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Pokaż wszystkie ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Cofnij zmianę wyróżnienia lub komentarza",
         "visibilityRestored": "Przywrócono udostępnianie"
       },
+      "openWithQuote": "{label}: „{quote}”",
       "orphaned": {
         "description": "Tekst tego dokumentu zmienił się od ich utworzenia: nie udało się ponownie odnaleźć w nim oznaczonych fragmentów albo występują one teraz w kilku miejscach. Nie są one wyświetlane w tekście.",
         "summary": "{count, plural, one {# zaznaczenie lub komentarz nie pasuje już do tekstu} few {# zaznaczenia lub komentarze nie pasują już do tekstu} many {# zaznaczeń lub komentarzy nie pasuje już do tekstu} other {# zaznaczenia lub komentarza nie pasuje już do tekstu}}"

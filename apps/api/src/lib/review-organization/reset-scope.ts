@@ -43,6 +43,12 @@ export const REVIEW_RESET_KEPT_TABLES = {
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
     "Sign-in policy set by operators, not reviewer content.",
+  organization_two_factor_policy:
+    "Sign-in policy set by operators, not reviewer content.",
+  organization_trusted_issuer:
+    "Auto-connect issuers trusted by operators, not reviewer content.",
+  organization_ai_client_policy:
+    "Connection policy set by operators, not reviewer content.",
   organization_sso_domain:
     "Sign-in domain verification records set by operators, not reviewer content.",
   scim_connection_binding:

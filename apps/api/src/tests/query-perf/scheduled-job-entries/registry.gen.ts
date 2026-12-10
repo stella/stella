@@ -12,8 +12,10 @@ import entry10 from "./legislation.backfillExpressionIds.fiveMinute";
 import entry11 from "./library.recountUsage.minute";
 import entry12 from "./referenceRates.refresh.sixHourly";
 import entry13 from "./requests.sweepReceipts.hourly";
-import entry14 from "./softLaw.sync.daily";
-import entry15 from "./usage.eraseHostedCustomers.minute";
+import entry14 from "./sharepoint.syncPoll.everyFiveMinutes";
+import entry15 from "./softLaw.sync.daily";
+import entry16 from "./usage.eraseHostedCustomers.minute";
+import entry17 from "./usage.reconcilePolicySeeds.hourly";
 
 export default {
   "agentSkills.cleanOriginalObjects.oneMinute": entry0,
@@ -30,6 +32,8 @@ export default {
   "library.recountUsage.minute": entry11,
   "referenceRates.refresh.sixHourly": entry12,
   "requests.sweepReceipts.hourly": entry13,
-  "softLaw.sync.daily": entry14,
-  "usage.eraseHostedCustomers.minute": entry15,
+  "sharepoint.syncPoll.everyFiveMinutes": entry14,
+  "softLaw.sync.daily": entry15,
+  "usage.eraseHostedCustomers.minute": entry16,
+  "usage.reconcilePolicySeeds.hourly": entry17,
 } as const;

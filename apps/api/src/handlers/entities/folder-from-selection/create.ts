@@ -21,6 +21,7 @@ import { resolveSiblingNameForInsert } from "@/api/lib/entities/sibling-name-ins
 import { validateParentIdForInsert } from "@/api/lib/entities/validate-parent-id";
 import { insertEntityBatch } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
@@ -165,14 +166,16 @@ export const createFolderFromSelectionHandler = async function* ({
   }
   const entityId = yield* attempt;
 
-  detached(
-    async () => flushSearchRepairs([entityId]),
-    "folder-from-selection.flush-search-repairs",
-  );
-  detached(
-    async () => syncSearchActivity(workspaceId),
-    "folder-from-selection.sync-search-activity",
-  );
+  afterCommit(() => {
+    detached(
+      async () => flushSearchRepairs([entityId]),
+      "folder-from-selection.flush-search-repairs",
+    );
+    detached(
+      async () => syncSearchActivity(workspaceId),
+      "folder-from-selection.sync-search-activity",
+    );
+  });
 
   return Result.ok({ entityId });
 };

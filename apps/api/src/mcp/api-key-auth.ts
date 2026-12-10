@@ -7,7 +7,7 @@ import * as v from "valibot";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { runOutsideRouteEffect } from "@/api/http/route-effect-probe";
-import { getAuth, resolveCredentialMemberAuthorization } from "@/api/lib/auth";
+import { getAuth, resolveCredentialMemberAdmission } from "@/api/lib/auth";
 import type { VerifyApiKey } from "@/api/lib/auth/api-key-endpoints";
 import {
   API_KEY_REFUSAL_REASON,
@@ -138,7 +138,10 @@ const resolvePresentedMachineApiKey = async (
     verifyApiKey,
     getAuthContext,
     clock,
-    resolveAuthorization = resolveCredentialMemberAuthorization,
+    // The key's owner is admitted or refused by the MCP member lookup that
+    // follows (`admitMcpMember`), which answers a two-factor refusal with
+    // what to do next instead of an unknown-key error.
+    resolveAuthorization = resolveCredentialMemberAdmission,
     resolvePersonalPolicy = readPersonalApiKeyPolicy,
   }: PresentedMachineApiKeyOptions,
 ): Promise<MachineApiKeyCredential> => {
@@ -262,7 +265,12 @@ const resolvePresentedMachineApiKey = async (
   // Branding happens here, at the same boundary `resolveMcpSessionContext` uses:
   // these two ids arrive as plain strings (one parsed out of a metadata column,
   // one read off the key row) and only become ownership ids once they cross it.
-  const authorization = await resolveAuthorization(identity);
+  // A key used against the MCP server is decided as an AI assistant; the
+  // session admission answers the refusal (`admitMcpMember`).
+  const authorization = await resolveAuthorization({
+    ...identity,
+    aiClient: "ai_client",
+  });
 
   if (
     personalPolicy === "denied" ||

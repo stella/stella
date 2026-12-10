@@ -73,6 +73,8 @@ import type {
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
+// parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
+import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import {
   legacyQuarantineHtmlText,
   ownTableRows,
@@ -514,10 +516,8 @@ const fieldAboveAbstractMinimum = (field: TextField): TextField => {
 const supplementText = ($: cheerio.CheerioAPI, selector: string): string => {
   const cells: string[] = [];
   $(selector).each((_, element) => {
-    const cell = $(element).clone();
-    cell.find("br").replaceWith("\n");
     const text = reflowPrintedText(
-      visibleHtmlText(cell).replaceAll(/\r\n?/gu, "\n").split("\n"),
+      publisherCellText($(element)).replaceAll(/\r\n?/gu, "\n").split("\n"),
     )
       .join("\n")
       .replaceAll(/\n{3,}/gu, "\n\n")

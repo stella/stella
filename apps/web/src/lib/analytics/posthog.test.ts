@@ -787,6 +787,23 @@ describe("PostHog browser analytics adapter", () => {
   });
 
   test.each([
+    ["without a code", undefined],
+    ["coded permission_denied", "permission_denied"],
+  ])("drops a session refusal a boundary wrapped, %s", (_label, code) => {
+    expect(
+      isNoiseException(
+        exceptionEvent(
+          { type: "ClientTelemetryError", value: "x" },
+          {
+            error_status: 401,
+            ...(code === undefined ? {} : { error_code: code }),
+          },
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  test.each([
     ["AuthClientError", undefined],
     ["ApiError", 403],
   ])("keeps a user-visible %s", (type, status) => {
@@ -847,6 +864,16 @@ describe("PostHog browser analytics adapter", () => {
       "a 404 a viewer boundary caught",
       { type: "ClientTelemetryError", value: "x" },
       { error_status: 404 },
+    ],
+    [
+      "a 403 a viewer boundary caught",
+      { type: "ClientTelemetryError", value: "x" },
+      { error_status: 403, error_code: "permission_denied" },
+    ],
+    [
+      "another 401 refusal a boundary caught",
+      { type: "ClientTelemetryError", value: "x" },
+      { error_status: 401, error_code: "INVALID_CODE" },
     ],
     [
       "a TypeError of ours",

@@ -12,11 +12,15 @@ import {
 } from "@/api/lib/db-query-counter";
 
 const REGISTRATION_QUERY_BUDGET = 13;
-// A cold metadata grant includes client discovery, consent, token writes and
-// the organization's SSO decision: measured at 79 for the coldest.
-const GRANT_QUERY_BUDGET = 80;
-// Measured at 19 for a rotation on current main.
-const REFRESH_QUERY_BUDGET = 22;
+// A cold metadata grant includes client discovery, consent, token writes,
+// the organization's SSO, two-factor and AI assistant decisions (two-factor
+// reads at authorization, consent, the signed token and each stored token;
+// the AI assistant decision one read at consent and one per token) and the
+// session that granted it: measured at 88 for the coldest.
+const GRANT_QUERY_BUDGET = 89;
+// A rotation includes the two-factor decision and the granting session for
+// the stored token: measured at 23.
+const REFRESH_QUERY_BUDGET = 24;
 
 const DOCUMENT_URL = "https://client.example.com/oauth/refresh-client.json";
 const REDIRECT_URI = "https://connector.example.test/oauth/callback";

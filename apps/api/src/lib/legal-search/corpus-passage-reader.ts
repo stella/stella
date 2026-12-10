@@ -11,7 +11,7 @@
  */
 
 import { panic } from "better-result";
-import { inArray } from "drizzle-orm";
+import { and, inArray } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -20,6 +20,7 @@ import type { EmptyAst } from "@stll/legal-ast/document-types";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import {
@@ -95,7 +96,13 @@ export const readCaseLawPassagePointersTx = async (
       astS3Key: caseLawDecisions.astS3Key,
     })
     .from(caseLawDecisions)
-    .where(inArray(caseLawDecisions.id, ids))
+    // A decision whose text is not shown has no payload to read.
+    .where(
+      and(
+        inArray(caseLawDecisions.id, ids),
+        decisionTextShownSql(caseLawDecisions),
+      ),
+    )
     .limit(ids.length);
   return rows.map((row) => ({
     documentId: String(row.documentId),

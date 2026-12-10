@@ -75,9 +75,8 @@ import {
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
-  hasResolvedCitations,
+  createCitationAuthoritySweepRuntime,
   loadCitationCourtWeightEntries,
-  tryAdvanceCitationAuthoritySweep,
 } from "@/api/lib/case-law/citation-authority";
 import {
   countPendingCitations,
@@ -260,16 +259,14 @@ const DEFERRED_DOCUMENT_REQUESTED_POLL_INTERVAL_MS = 5000;
 // quickly after boot from adding a batch to every start.
 const CITATION_AUTHORITY_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const CITATION_AUTHORITY_STARTUP_DELAY_MS = 5 * 60 * 1000;
-// Decisions per statement, and the gap between two statements. Together they
-// are the sweep's throughput and the share of the database it takes: at the
-// defaults a sweep covers a few million decisions in well under the refresh
-// interval while leaving the ingest loops and readers the rest of the time.
-// Env-configurable (CITATION_AUTHORITY_BATCH_SIZE / _BATCH_DELAY_MS) like the
-// citation-resolution walk, so the sweep can be slowed without a build.
+// Decisions in the first batch of a process. The shared load governor sizes
+// every later batch and the gap after it from the database's health and the
+// time each batch takes.
 const CITATION_AUTHORITY_BATCH_SIZE =
   LEGAL_ATLAS_RUNNER_ENV.citationAuthorityBatchSize;
-const CITATION_AUTHORITY_BATCH_DELAY_MS =
-  LEGAL_ATLAS_RUNNER_ENV.citationAuthorityBatchDelayMs;
+// The first failure's delay, doubled per consecutive failure up to the idle
+// poll. Fixed, since the governor's gap narrows on a healthy database.
+const CITATION_AUTHORITY_FAILURE_BASE_MS = 2000;
 // Poll gap once the corpus is current, and the ceiling any failure backoff
 // settles at. Short relative to the refresh interval, so the first decisions
 // to fall due are picked up promptly rather than at the next interval mark.
@@ -1192,83 +1189,131 @@ export const runCaseLawIngest = async (
   // is a keyset slice, it writes only the decisions whose value moved, and its
   // position is persisted with it, so a replaced task resumes the pass.
   //
-  // Runs via the ingestion role outside the DB slot. The try-lock is per batch
-  // rather than per sweep, so a rolling deployment costs one batch's
-  // contention instead of a sweep's worth of progress.
+  // Runs via the ingestion role outside the DB slot, and every batch is
+  // admitted by the shared load governor, which holds the sweep while the
+  // database is stopped or unreadable and shrinks and spaces it while it is
+  // degraded. The try-lock is per batch rather than per sweep, so a rolling
+  // deployment costs one batch's contention instead of a sweep's worth of
+  // progress.
+  const advanceCitationAuthoritySweep = createCitationAuthoritySweepRuntime(
+    ingestionDb,
+    {
+      initialSize: CITATION_AUTHORITY_BATCH_SIZE,
+      intervalMs: CITATION_AUTHORITY_INTERVAL_MS,
+    },
+  );
+  const logCitationAuthorityFailure = (
+    error: unknown,
+    message = isTransientConnectionError(error)
+      ? "[citation-authority] DB connection error (will retry):"
+      : "[citation-authority] Recompute error:",
+  ): void => {
+    logError(message, error);
+  };
   const citationAuthorityLoop = (async () => {
     await Bun.sleep(CITATION_AUTHORITY_STARTUP_DELAY_MS);
     let consecutiveFailures = 0;
     let writtenSinceLog = 0;
     let scannedSinceLog = 0;
+    // The governor's gap after the last batch it admitted.
+    let batchDelayMs = CITATION_AUTHORITY_FAILURE_BASE_MS;
     while (true) {
       if (isDraining()) {
         return;
       }
       let outcome: RecomputeOutcome = RECOMPUTE_OUTCOME.FAILED;
+      let holdDelayMs = 0;
       try {
-        const rankable = await ingestionDb(hasResolvedCitations);
-        if (!rankable) {
-          // A sweep would walk the corpus writing zeroes.
-          outcome = RECOMPUTE_OUTCOME.IDLE;
-          logInfo(
-            "[citation-authority] Idle (no resolved citations to rank yet)",
-          );
-        } else {
-          // The weights load inside the deadline that covers the work they
-          // feed: their loader reads through the API's root pool on a cache
-          // miss, and a reaped connection there would otherwise wedge the
-          // recompute loop with nothing watching it.
-          const step = await runWithHardDeadline(
-            "citation-authority",
-            BACKFILL_HARD_DEADLINE_MS,
-            async () => {
-              const courtWeightEntries = await loadCitationCourtWeightEntries();
-              return await ingestionDb(
-                async (tx) =>
-                  await tryAdvanceCitationAuthoritySweep(tx, {
-                    limit: CITATION_AUTHORITY_BATCH_SIZE,
-                    intervalMs: CITATION_AUTHORITY_INTERVAL_MS,
-                    courtWeightEntries,
-                  }),
-              );
-            },
-          );
-          if (step === null) {
-            outcome = RECOMPUTE_OUTCOME.SKIPPED;
-          } else if (step.type === "current") {
-            outcome = RECOMPUTE_OUTCOME.CURRENT;
-          } else {
-            outcome = RECOMPUTE_OUTCOME.ADVANCED;
-            scannedSinceLog += step.batch.scanned;
-            writtenSinceLog += step.batch.written;
-            if (step.passComplete) {
-              logInfo(
-                `[citation-authority] Pass complete (${scannedSinceLog} decisions examined, ${writtenSinceLog} rewritten)`,
-              );
-              scannedSinceLog = 0;
-              writtenSinceLog = 0;
+        // The weights load inside the deadline that covers the work they
+        // feed: their loader reads through the API's root pool on a cache
+        // miss, and a reaped connection there would otherwise wedge the
+        // recompute loop with nothing watching it.
+        const turn = await runWithHardDeadline(
+          "citation-authority",
+          BACKFILL_HARD_DEADLINE_MS,
+          async () =>
+            await advanceCitationAuthoritySweep(loadCitationCourtWeightEntries),
+        );
+        switch (turn.type) {
+          case "held": {
+            outcome = RECOMPUTE_OUTCOME.HELD;
+            holdDelayMs = Math.max(
+              0,
+              turn.holdUntil - Temporal.Now.instant().epochMilliseconds,
+            );
+            const line = `[citation-authority] Held by the load governor (${turn.verdict.kind}) for ${Math.round(holdDelayMs / 1000)} s`;
+            if (turn.heldTooLong) {
+              logError(`${line}; held past the governor's limit`);
+            } else {
+              logInfo(line);
             }
+            break;
           }
+          case "failed":
+            logCitationAuthorityFailure(turn.cause);
+            break;
+          case "stopped":
+            // The governor stopped the sweep for this process; a release
+            // that fixes the query starts it again.
+            logCitationAuthorityFailure(
+              turn.cause,
+              `[citation-authority] Stopped by the load governor: its smallest batch timed out ${String(turn.timeouts)} times in a row; fix the query or its index`,
+            );
+            return;
+          case "ran": {
+            batchDelayMs = turn.sleepMs;
+            const { step } = turn;
+            if (step === null) {
+              outcome = RECOMPUTE_OUTCOME.SKIPPED;
+            } else if (step.type === "current") {
+              outcome = RECOMPUTE_OUTCOME.CURRENT;
+            } else if (step.type === "idle") {
+              outcome = RECOMPUTE_OUTCOME.IDLE;
+              logInfo(
+                "[citation-authority] Idle (no resolved citations to rank yet)",
+              );
+            } else {
+              outcome = RECOMPUTE_OUTCOME.ADVANCED;
+              scannedSinceLog += step.batch.scanned;
+              writtenSinceLog += step.batch.written;
+              if (step.passComplete) {
+                logInfo(
+                  `[citation-authority] Pass complete (${scannedSinceLog} decisions examined, ${writtenSinceLog} rewritten)`,
+                );
+                scannedSinceLog = 0;
+                writtenSinceLog = 0;
+              }
+            }
+            break;
+          }
+          default:
+            turn satisfies never;
+            panic("Unhandled citation authority turn");
         }
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        if (isTransientConnectionError(error)) {
-          logError(
-            `[citation-authority] DB connection error (will retry): ${msg}`,
-          );
-        } else {
-          logError("[citation-authority] Recompute error:", error);
-        }
+        logCitationAuthorityFailure(error);
       }
       consecutiveFailures =
         outcome === RECOMPUTE_OUTCOME.FAILED ? consecutiveFailures + 1 : 0;
       await Bun.sleep(
-        nextRecomputeDelayMs({
-          outcome,
-          consecutiveFailures,
-          batchDelayMs: CITATION_AUTHORITY_BATCH_DELAY_MS,
-          idleDelayMs: CITATION_AUTHORITY_IDLE_DELAY_MS,
-        }),
+        nextRecomputeDelayMs(
+          outcome === RECOMPUTE_OUTCOME.HELD
+            ? {
+                outcome,
+                holdDelayMs,
+                consecutiveFailures,
+                batchDelayMs,
+                failureBaseMs: CITATION_AUTHORITY_FAILURE_BASE_MS,
+                idleDelayMs: CITATION_AUTHORITY_IDLE_DELAY_MS,
+              }
+            : {
+                outcome,
+                consecutiveFailures,
+                batchDelayMs,
+                failureBaseMs: CITATION_AUTHORITY_FAILURE_BASE_MS,
+                idleDelayMs: CITATION_AUTHORITY_IDLE_DELAY_MS,
+              },
+        ),
       );
     }
   })();

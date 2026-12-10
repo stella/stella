@@ -151,7 +151,6 @@ import {
 } from "@/api/lib/ocr-local/recognize-local";
 import { createOcrSearchablePdf } from "@/api/lib/ocr-searchable-pdf";
 import { isTransientPgConnectionError } from "@/api/lib/pg-error";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   createBullMqConnection,
   createLazyRedisClient,
@@ -3910,6 +3909,7 @@ export const initDocumentProcessingWorker = ({ db }: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "document_processing.worker_error" },
       connection: createDocumentProcessingWorkerConnection(),
       concurrency: WORKER_CONCURRENCY,
       lockDuration: 35 * 60 * 1000,
@@ -3934,11 +3934,6 @@ export const initDocumentProcessingWorker = ({ db }: BullMqWorkerContext) => {
         return undefined;
       }),
     "document-processing.publish-readiness",
-  );
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("document_processing.worker_error"),
   );
 
   let reconciling = false;

@@ -28,7 +28,6 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCoverageSlices,
@@ -49,6 +48,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import {
@@ -60,6 +60,7 @@ import { planLines } from "@/api/tests/helpers/explain-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
@@ -93,9 +94,7 @@ let db: ReturnType<typeof connect>;
 let fake: FakeS3;
 
 const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the pipeline expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+  await transactionScopedDb(db)(callback);
 
 const originalFetch = globalThis.fetch;
 
@@ -439,6 +438,43 @@ test("textless listing-only rows become due after seven days and publish recover
 
   expect(await runUnit({ sourceId })).toEqual({ type: "idle" });
   expect(detailReads).toBe(1);
+});
+
+test("a withdrawn textless listing-only row is not rechecked and stays withdrawn", async () => {
+  const sourceId = await seedSource();
+  await seedTextlessListing(sourceId, new Date(NOW.getTime() - 8 * DAY_IN_MS));
+  await seedSettledLedger(sourceId);
+  const withdrawnAt = new Date(NOW.getTime() - DAY_IN_MS);
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: withdrawnAt })
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+  // The detail is gone: a recheck could only rebuild from the stored listing.
+  let detailReads = 0;
+  serveSaos(() => {
+    detailReads += 1;
+    return new Response("Not found", { status: 404 });
+  });
+
+  expect(await runUnit({ sourceId })).toEqual({ type: "idle" });
+
+  const [row] = await db
+    .select({
+      fulltext: caseLawDecisions.fulltext,
+      redactedAt: caseLawDecisions.redactedAt,
+      textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+      textlessDetailRecheckedAt: caseLawDecisions.textlessDetailRecheckedAt,
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+  if (row === undefined) {
+    throw new Error("expected the judgment to be stored");
+  }
+  expect(row.textWithdrawnAt).toEqual(withdrawnAt);
+  expect(row.textlessDetailRecheckedAt).toBeNull();
+  expect(row.fulltext).toBeNull();
+  expect(decisionTextShown(row)).toBe(false);
+  expect(detailReads).toBe(0);
 });
 
 test("textless listing-only rows younger than seven days remain untouched", async () => {

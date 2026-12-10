@@ -31,6 +31,7 @@ import {
   organization,
   organizationSsoDomain,
   organizationSsoPendingMember,
+  organizationTrustedIssuer,
   scimIdentityTombstone,
   scimProjectionGrant,
   scimSubject,
@@ -131,6 +132,7 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import {
   lockAccountDeletionPendingUploads,
+  lockLibraryUsageItemsUsedBy,
   withAggregateLock,
   withAggregateParentBatch,
 } from "@/api/lib/db/aggregate-lock";
@@ -272,6 +274,7 @@ const REVOKE_AUTH_CREDENTIALS_TABLES = [
   apikey,
   organizationSsoDomain,
   organizationSsoPendingMember,
+  organizationTrustedIssuer,
   scimIdentityTombstone,
   scimProjectionGrant,
   scimSubject,
@@ -326,6 +329,13 @@ export const revokeAuthCredentialsAndInvitations = async ({
     .update(organizationSsoDomain)
     .set({ createdBy: null })
     .where(eq(organizationSsoDomain.createdBy, currentUserId));
+  // A Claude issuer the organization trusts outlives the admin who added it;
+  // only the attribution is cleared.
+  // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
+  await tx
+    .update(organizationTrustedIssuer)
+    .set({ createdBy: null })
+    .where(eq(organizationTrustedIssuer.createdBy, currentUserId));
   // Remove pending SSO membership requests for the deleted user and clear reviewer attribution.
   // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
   await tx
@@ -1853,43 +1863,52 @@ const DELETE_LIBRARY_USAGE_TABLES = [
 
 /**
  * 18. The person's library uses, in every organization. The items they used
- * are marked for a recount, which takes the uses out of the totals and the
- * person out of the people counts. The user row is soft-deleted, so the
- * `user_id` cascade never fires.
+ * are marked for a recount, which takes the uses out of the ninety-day
+ * totals and the person out of the people counts. The all-time counts name
+ * no one and keep the uses: those no recount has counted yet are added here,
+ * before they are erased. The user row is soft-deleted, so the `user_id`
+ * cascade never fires.
  */
 export const deleteLibraryUsage = async (
   tx: Transaction,
   currentUserId: SafeId<"user">,
 ): Promise<void> => {
-  await tx.execute(sql`
-    UPDATE ${libraryUsageItems} AS item
-    SET refresh_due_at = LEAST(COALESCE(item.refresh_due_at, now()), now())
-    WHERE EXISTS (
-      SELECT 1 FROM ${libraryUsageEvents} AS used
-      WHERE used.user_id = ${currentUserId}
-        AND used.organization_id = item.organization_id
-        AND used.item_kind = item.item_kind
-        AND used.item_id = item.item_id)`);
-  const erased = tx
-    .$with("erased")
-    .as(
-      tx
-        .delete(libraryUsageEvents)
-        .where(eq(libraryUsageEvents.userId, currentUserId))
-        .returning({ organizationId: libraryUsageEvents.organizationId }),
-    );
-  const groups = (
-    await tx
-      .with(erased)
-      .select({
-        organizationId: erased.organizationId,
-        useCount: count(),
-      })
-      .from(erased)
-      .groupBy(erased.organizationId)
-  ).map((group) => ({
+  await lockLibraryUsageItemsUsedBy(tx, currentUserId);
+  // One statement: the uses it adds to the all-time counts are exactly those
+  // it erases.
+  const erased = await tx.execute<{
+    organization_id: SafeId<"organization">;
+    use_count: number;
+  }>(sql`
+    WITH erased AS (
+      DELETE FROM ${libraryUsageEvents}
+      WHERE user_id = ${currentUserId}
+      RETURNING organization_id, item_kind, item_id, occurred_at, all_time_counted
+    ),
+    per_item AS (
+      SELECT organization_id, item_kind, item_id,
+        (count(*) FILTER (WHERE NOT all_time_counted))::integer AS uncounted,
+        max(occurred_at) FILTER (WHERE NOT all_time_counted) AS last_uncounted_at
+      FROM erased
+      GROUP BY organization_id, item_kind, item_id
+    ),
+    marked AS (
+      UPDATE ${libraryUsageItems} AS item
+      SET refresh_due_at = LEAST(COALESCE(item.refresh_due_at, now()), now()),
+        all_time_uses = item.all_time_uses + per_item.uncounted,
+        last_used_at = GREATEST(item.last_used_at, per_item.last_uncounted_at)
+      FROM per_item
+      WHERE item.organization_id = per_item.organization_id
+        AND item.item_kind = per_item.item_kind
+        AND item.item_id = per_item.item_id
+      RETURNING 1
+    )
+    SELECT organization_id, count(*)::integer AS use_count
+    FROM erased
+    GROUP BY organization_id`);
+  const groups = erased.map((group) => ({
     bindings: {
-      organizationId: group.organizationId,
+      organizationId: group.organization_id,
       workspaceId: null,
       userId: currentUserId,
       execution: {
@@ -1900,7 +1919,7 @@ export const deleteLibraryUsage = async (
     events: [
       libraryUsageAuditEvent({
         resourceId: currentUserId,
-        useCount: group.useCount,
+        useCount: group.use_count,
       }),
     ],
   }));

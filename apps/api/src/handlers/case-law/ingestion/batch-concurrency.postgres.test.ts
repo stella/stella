@@ -8,6 +8,7 @@ import { deferred, waitFor } from "@stll/test-kit";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
 } from "@/api/db/schema";
@@ -140,6 +141,7 @@ if (!databaseUrl || !enabled) {
     >,
   ): Promise<{ passes: number; applied: AppliedBatch[] }> => {
     const applied: AppliedBatch[] = [];
+    const holds: string[] = [];
     let fromBatch = 0;
     for (let pass = 1; pass <= 6; pass++) {
       const batches = await applyIngestStream({
@@ -153,9 +155,73 @@ if (!databaseUrl || !enabled) {
         return { passes: pass, applied };
       }
       fromBatch += held;
+      // What held each pass, so a stream that never settles says why.
+      const hold = batches[held] ?? panic("Held batch lost");
+      holds.push(
+        `pass ${pass} batch ${fromBatch}: ${JSON.stringify({
+          halt:
+            hold.halt?.type === "timeout"
+              ? { type: "timeout", error: hold.halt.error.message }
+              : hold.halt,
+          corpusWriteFailures: hold.corpusWriteFailures,
+          writeFailures: hold.writeFailures,
+          inserted: hold.inserted,
+          skipped: hold.skipped,
+        })}`,
+      );
     }
-    return panic("The stream did not settle in six passes");
+    return panic(
+      `The stream did not settle in six passes:\n${holds.join("\n")}\n` +
+        `reservations: ${await reservationSummary(options.scopedDb)}`,
+    );
   };
+
+  /**
+   * Every upload reservation, grouped by what explains a held decision:
+   * its status, whether its lease is live, whether its decision has a row and
+   * how that row's corpus stands, and whether it predates the row (a stage
+   * reserves before the insert, the pending path after it).
+   */
+  const reservationSummary = async (scopedDb: ScopedDb): Promise<string> => {
+    // The hold lines are the finding; a summary that cannot be read says so
+    // rather than replace them with its own error.
+    const read = await Result.tryPromise({
+      try: async () => await reservationRows(scopedDb),
+      catch: (cause) => cause,
+    });
+    if (Result.isError(read)) {
+      return `unreadable (${read.error instanceof Error ? read.error.message : "unknown error"})`;
+    }
+    const groups = new Map<string, number>();
+    for (const row of read.value) {
+      const key = JSON.stringify(row);
+      groups.set(key, (groups.get(key) ?? 0) + 1);
+    }
+    return [...groups].map(([key, count]) => `${count}x ${key}`).join("; ");
+  };
+
+  const reservationRows = async (scopedDb: ScopedDb) =>
+    await scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            status: caseLawCorpusUploadIntents.status,
+            live: sql<boolean>`${caseLawCorpusUploadIntents.leaseExpiresAt} > now()`,
+            rowStatus: caseLawDecisions.corpusMirrorStatus,
+            beforeRow: sql<
+              boolean | null
+              // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- two columns compared in Postgres at full precision, no Date involved
+            >`${caseLawCorpusUploadIntents.createdAt} < ${caseLawDecisions.createdAt}`,
+            packed: sql<boolean>`${caseLawCorpusUploadIntents.packKey} IS NOT NULL`,
+          })
+          .from(caseLawCorpusUploadIntents)
+          .leftJoin(
+            caseLawDecisions,
+            eq(caseLawDecisions.id, caseLawCorpusUploadIntents.decisionId),
+          )
+          // SAFETY: a test schema holds one stream's reservations, a few hundred.
+          .limit(10_000),
+    );
 
   const decisionRows = async (scopedDb: ScopedDb): Promise<number> =>
     await scopedDb(

@@ -1,4 +1,5 @@
 import type { ChatPersistedState, UIMessage } from "@tanstack/ai-client";
+import { panic } from "better-result";
 
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
 import { chatLocalRunFilePartsOf } from "@stll/api-contract/chat-run-target";
@@ -122,22 +123,46 @@ const isDroppedPart = (part: ClientPart): boolean => {
   return dropped;
 };
 
+declare const shownChatMessageBrand: unique symbol;
+
+/**
+ * A message as the page draws it. Only `toPersistedChatMessages` makes one,
+ * so a transcript the page shows, streamed, stored or reloaded, has been
+ * through the same projection: a stored answer draws the cards its stream
+ * drew instead of reading them from its parts alone.
+ */
+export type ShownChatMessage = PersistedChatMessage & {
+  readonly [shownChatMessageBrand]: true;
+};
+
+/** Every message the projection below returned, and nothing else. */
+const projectedMessages = new WeakSet<PersistedChatMessage>();
+
+const isShownChatMessage = (
+  message: PersistedChatMessage,
+): message is ShownChatMessage => projectedMessages.has(message);
+
 const persistedByClientMessage = new WeakMap<
   UIMessage<ChatClientTools>,
-  PersistedChatMessage
+  ShownChatMessage
 >();
 
 export const toPersistedChatMessages = (
   messages: readonly UIMessage<ChatClientTools>[],
-): PersistedChatMessage[] =>
+): ShownChatMessage[] =>
   messages.map((message) => {
     const known = persistedByClientMessage.get(message);
     if (known !== undefined) {
       return known;
     }
+    // The brand's one producer: every message passed the projection above.
     const persisted = withLocalRunFileParts(
       withoutDroppedParts(withLocalRunApprovals(message), isDroppedPart),
     );
+    projectedMessages.add(persisted);
+    if (!isShownChatMessage(persisted)) {
+      return panic("A projected message is always recorded as shown");
+    }
     persistedByClientMessage.set(message, persisted);
     return persisted;
   });

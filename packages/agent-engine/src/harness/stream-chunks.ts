@@ -125,6 +125,9 @@ const FAILURE_KIND = {
   // Actions automatic approval could not check did not run: run them at a
   // level that asks about them.
   actions_unchecked: "local_runner_actions_unchecked",
+  // The organization's network limit cannot be kept by this harness here:
+  // choose another coding agent, or ask an administrator.
+  network_policy_unavailable: "local_runner_network_policy_unavailable",
 } as const satisfies Record<HarnessFailure["type"], HarnessFailureKind>;
 
 const toTokenUsage = (usage: HarnessUsage): TokenUsage => {

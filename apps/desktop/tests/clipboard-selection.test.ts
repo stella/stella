@@ -190,6 +190,7 @@ test("every history replacement prunes missing IDs atomically without changing s
     welcomeStatus: "completed",
   } satisfies ClipboardSnapshot;
   const state = {
+    read: "read" as const,
     snapshot,
     selection: {
       ids: ["third", "first", "second"],

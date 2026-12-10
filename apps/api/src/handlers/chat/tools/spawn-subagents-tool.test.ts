@@ -110,7 +110,7 @@ describe("resolveValidatedSubagentModelId", () => {
 
   test("rejects a provider-qualified override ('provider::model') even under BYOK", () => {
     const modelId = resolveValidatedSubagentModelId({
-      subModel: "openrouter::google/gemini-3.5-flash",
+      subModel: "openrouter::google/gemini-3.8-flash",
       modelInfo: {
         availability: "available",
         keySource: "byok",
@@ -139,7 +139,7 @@ describe("resolveValidatedSubagentModelId", () => {
   test("rejects a BYOK override that is not in the provider's curated catalog", () => {
     const modelId = resolveValidatedSubagentModelId({
       // A real model id, but from a different provider's catalog.
-      subModel: "gpt-5.4-nano",
+      subModel: "gpt-5.4-mini",
       modelInfo: {
         availability: "available",
         keySource: "byok",

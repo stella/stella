@@ -6,6 +6,10 @@ import {
   LEGISLATION_WINDOW_DISPOSITION_BASES,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
+import {
+  clampSearchQueryParam,
+  STATUTE_TITLE_QUERY_MAX_BYTES,
+} from "@stll/api-contract/limits";
 import { PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX } from "@stll/api-contract/search";
 import type { StatuteListSort } from "@stll/api-contract/statute-list-sort";
 import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
@@ -15,6 +19,7 @@ import type { PublicLawPageSize } from "@/components/public-law-table/public-law
 import type { StatuteWindowGap } from "@/features/statutes/statute-expression";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { ClientOperationError } from "@/lib/errors/client";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import {
@@ -129,7 +134,12 @@ const readStatutesPage = async ({
       }),
       ...(filters.language !== undefined && { language: filters.language }),
       ...(filters.number !== undefined && { number: filters.number }),
-      ...(filters.query !== undefined && { query: filters.query }),
+      ...(filters.query !== undefined && {
+        query: clampSearchQueryParam(
+          filters.query,
+          STATUTE_TITLE_QUERY_MAX_BYTES,
+        ),
+      }),
       ...(filters.sort !== undefined && { sort: filters.sort }),
       ...(filters.validity !== undefined && { validity: filters.validity }),
       ...(filters.year !== undefined && { year: Number(filters.year) }),
@@ -188,22 +198,25 @@ const readStatuteSearchPage = async ({
   cursor: string | null;
   filters: StatuteSearchFilters;
   signal: AbortSignal;
-}) => {
-  const response = await api.law.statutes.search.get({
-    query: {
-      ...filters,
-      limit: PUBLIC_STATUTE_SEARCH_PAGE_SIZE,
-      ...(cursor === null ? {} : { cursor }),
-    },
-    fetch: {
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-      ]),
-    },
+}) =>
+  await invokeAppOnlyWrite("law.statutes.search.read", async () => {
+    const response = await api.law.statutes.search.post(
+      {
+        ...filters,
+        limit: PUBLIC_STATUTE_SEARCH_PAGE_SIZE,
+        ...(cursor === null ? {} : { cursor }),
+      },
+      {
+        fetch: {
+          signal: AbortSignal.any([
+            signal,
+            AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+          ]),
+        },
+      },
+    );
+    return unwrapPublicLawResponse(response, "searchPublicStatutes");
   });
-  return unwrapPublicLawResponse(response, "searchPublicStatutes");
-};
 
 export type StatuteSearchHit = Awaited<
   ReturnType<typeof readStatuteSearchPage>

@@ -247,6 +247,20 @@ async fn probe_39() {
   let _ = tokio::fs::copy("unused", "unused").await;
 }
 
+fn probe_save_dialog<R: tauri::Runtime>(
+  dialog: tauri_plugin_dialog::FileDialogBuilder<R>,
+) {
+  // guard: tauri_plugin_dialog::FileDialogBuilder::save_file
+  dialog.save_file(|_| {});
+}
+
+fn probe_blocking_save_dialog<R: tauri::Runtime>(
+  dialog: tauri_plugin_dialog::FileDialogBuilder<R>,
+) {
+  // guard: tauri_plugin_dialog::FileDialogBuilder::blocking_save_file
+  let _ = dialog.blocking_save_file();
+}
+
 #[cfg(unix)]
 fn probe_rename_with(directory: &std::fs::File) {
   // guard: rustix::fs::renameat_with

@@ -19,10 +19,18 @@ import type { MailSnapshot } from "@/types";
 
 export const App = () => {
   const t = useTranslations("outlook");
-  const { signIn, signInState, signOut, status } = useOutlookAuth();
+  const { signIn, signInState, signInUnsupported, signOut, status } =
+    useOutlookAuth();
 
   if (status === "signed-out") {
-    return <SignInPanel onSignIn={signIn} signInState={signInState} t={t} />;
+    return (
+      <SignInPanel
+        onSignIn={signIn}
+        signInState={signInState}
+        signInUnsupported={signInUnsupported}
+        t={t}
+      />
+    );
   }
 
   return <AuthedApp onSignOut={signOut} t={t} />;
@@ -40,10 +48,7 @@ const AuthedApp = ({
     loadLatest,
     refresh,
     state: loadState,
-  } = useMailSnapshot({
-    attachmentErrorFallback: t("attachmentReadError"),
-    errorFallback: t("loadError"),
-  });
+  } = useMailSnapshot({ errorFallback: t("loadError") });
   const { error: workspaceError, workspaces } = useWorkspaces(
     t("matterLoadError"),
   );
@@ -124,6 +129,7 @@ const MessageApp = ({
   const assist = useAssist(t("aiErrorFallback"));
   const fileEmail = useFileEmail({
     attachmentError: t("attachmentReadError"),
+    attachmentRequirement: t("fileNeedsNewerOutlook"),
     errorFallback: t("saveErrorFallback"),
     itemChanged: t("itemChanged"),
     noFileColumn: t("noFileColumn"),
@@ -135,6 +141,7 @@ const MessageApp = ({
     <>
       <MailContext snapshot={snapshot} t={t} />
       <FilingSection
+        fileSupport={snapshot.fileSupport}
         matches={filteredWorkspaces}
         onChoose={setSelectedWorkspaceId}
         onFile={(workspace) =>

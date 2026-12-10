@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "O agente de programação do seu computador atingiu o limite de uso. Você poderá tentar novamente a partir de {time}.",
       "errorLost": "Seu computador assumiu esta resposta e depois parou de responder. Verifique se o stella desktop está aberto e conectado e tente de novo.",
       "errorNeedsLogin": "O agente de programação do seu computador precisa que você entre novamente. Entre pelo stella desktop e tente de novo.",
+      "errorNetworkPolicyUnavailable": "Sua organização limita o que o agente de programação pode acessar na internet, e o agente do seu computador não consegue respeitar esse limite, então ele não foi iniciado. Atualize o Claude Code em um Mac e escolha-o para este chat, ou pergunte a um administrador sobre o limite, e envie de novo.",
       "errorNotReached": "Seu computador não assumiu esta resposta. Verifique se o stella desktop está aberto e conectado e tente de novo.",
       "errorRelinked": "O stella desktop foi vinculado de novo no seu computador, então esta resposta parou. Envie-a de novo.",
       "errorRestoring": "Seu computador ainda está desfazendo alterações de arquivos. Envie isto de novo em instantes.",
@@ -905,6 +906,8 @@
       "moreLookups": "{count, plural, one {Mais # consulta não exibida} many {Mais # consultas não exibidas} other {Mais # consultas não exibidas}}",
       "notRecorded": "Esta etapa foi executada antes de a stella registrar o que cada etapa consulta.",
       "nothingFound": "Nenhum resultado.",
+      "passagesMatched": "{count, plural, one {# trecho correspondente} many {# trechos correspondentes} other {# trechos correspondentes}}",
+      "stillRunning": "Ainda em andamento. Uma consulta posterior traz os resultados.",
       "technicalDetails": "Detalhes técnicos",
       "usedInAnswer": "Usada na resposta",
       "versionFrom": "Versão desde {date}"

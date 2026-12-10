@@ -2,16 +2,29 @@ import { panic } from "better-result";
 
 import type { EffectiveGrants } from "./auth/command-scopes.js";
 import { scopePreflightFailure } from "./auth/command-scopes.js";
+import {
+  capabilityCatalogMissingMessage,
+  capabilityCatalogUnreadReason,
+} from "./capability-catalog-session.js";
 import type { CallerFeatureAccess } from "./feature-command-projection.js";
+import { invokesCapabilityCommand } from "./live-capability-catalog.js";
 import { EXIT_CODES } from "./mcp-constants.js";
-import type { CurrentRegistry } from "./registry-refresh.js";
+import type {
+  CapabilityCatalogState,
+  CurrentRegistry,
+} from "./registry-refresh.js";
 import type { RouteNode } from "./route-types.js";
 
 export type CommandUnavailableCause =
   | { type: "missing-scope"; scope: string; loginCommand: string }
   | { type: "feature-disabled"; command: string; feature?: string }
   | { type: "protocol-incompatible"; message: string }
-  | { type: "unknown-to-server"; command: string };
+  | { type: "unknown-to-server"; command: string }
+  | {
+      type: "capability-catalog-unavailable";
+      reason: string;
+      signedIn: boolean;
+    };
 
 /** Reasons remain distinct: a missing grant never implies a disabled feature. */
 export const commandUnavailableMessage = (
@@ -26,6 +39,8 @@ export const commandUnavailableMessage = (
       return `Server protocol is incompatible. ${cause.message}`;
     case "unknown-to-server":
       return `Command '${cause.command}' is unknown to this server.`;
+    case "capability-catalog-unavailable":
+      return capabilityCatalogMissingMessage(cause.reason);
     default:
       cause satisfies never;
       return panic("Unexpected command unavailability cause");
@@ -40,6 +55,8 @@ export const commandUnavailableExitCode = (
       return EXIT_CODES.auth;
     case "feature-disabled":
       return EXIT_CODES.featureDisabled;
+    case "capability-catalog-unavailable":
+      return cause.signedIn ? EXIT_CODES.server : EXIT_CODES.auth;
     case "protocol-incompatible":
     case "unknown-to-server":
       return EXIT_CODES.server;
@@ -47,6 +64,41 @@ export const commandUnavailableExitCode = (
       cause satisfies never;
       return panic("Unexpected command unavailability cause");
   }
+};
+
+/**
+ * A `capability <domain> <action>` invocation without a catalog to build it
+ * from needs the server, whatever the command. With a catalog, an unknown or
+ * hidden capability command is attributed like any other command.
+ */
+export const capabilityCommandUnavailableCause = ({
+  argv,
+  tree,
+  catalog,
+  signedIn,
+}: {
+  argv: readonly string[];
+  tree: RouteNode;
+  catalog: CapabilityCatalogState | undefined;
+  signedIn: boolean;
+}): CommandUnavailableCause | undefined => {
+  if (
+    catalog?.status === "loaded" ||
+    !invokesCapabilityCommand({ argv, tree })
+  ) {
+    return undefined;
+  }
+  return {
+    type: "capability-catalog-unavailable",
+    reason:
+      catalog?.status === "unavailable"
+        ? catalog.reason
+        : capabilityCatalogUnreadReason({
+            localBatchValidation: false,
+            signedIn,
+          }),
+    signedIn,
+  };
 };
 
 type ResolveCommandUnavailableCauseOptions = {

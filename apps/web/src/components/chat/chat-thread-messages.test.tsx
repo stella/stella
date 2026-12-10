@@ -561,6 +561,10 @@ describe("chat thread messages", () => {
         "local_runner_tools_unavailable",
         messages.chat.localRun.errorToolsUnavailable,
       ],
+      [
+        "local_runner_network_policy_unavailable",
+        messages.chat.localRun.errorNetworkPolicyUnavailable,
+      ],
     ] as const) {
       const stored = {
         id: `assistant-${kind}`,

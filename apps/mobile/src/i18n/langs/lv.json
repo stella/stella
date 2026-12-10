@@ -137,6 +137,7 @@
       "errorLimitReached": "Programmēšanas aģents jūsu datorā ir sasniedzis lietojuma limitu. Mēģiniet vēlreiz, kad limits tiks atjaunots.",
       "errorLost": "Jūsu dators pārņēma šo atbildi un pēc tam pārstāja reaģēt. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
       "errorNeedsLogin": "Programmēšanas aģents jūsu datorā prasa pieteikties vēlreiz. Piesakieties lietotnē stella desktop un mēģiniet vēlreiz.",
+      "errorNetworkPolicyUnavailable": "Jūsu organizācija ierobežo, kam programmēšanas aģents drīkst piekļūt internetā, un aģents jūsu datorā nevar ievērot šo ierobežojumu, tāpēc tas netika palaists. Atjauniniet Claude Code Mac datorā un izvēlieties to šai tērzēšanai vai jautājiet administratoram par ierobežojumu, un nosūtiet vēlreiz.",
       "errorNotReached": "Jūsu dators nepārņēma šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
@@ -754,7 +755,9 @@
     "outdated": "Serveris atbildēja formātā, ko šī lietotnes versija nesaprot. Atjauniniet lietotni vai serveri, ja to pārvaldāt.",
     "refused": "Serveris noraidīja pieprasījumu (kļūdas kods {status}).",
     "server": "Serverī radās problēma (kļūdas kods {status}). Pēc brīža mēģiniet vēlreiz.",
-    "session": "Jūsu pieteikšanās ir beigusies. Piesakieties vēlreiz."
+    "session": "Jūsu pieteikšanās ir beigusies. Piesakieties vēlreiz.",
+    "twoFactor": "Šī organizācija pieprasa divu faktoru autentifikāciju. Konta drošības iestatījumos iestatiet autentifikācijas lietotni un mēģiniet vēlreiz.",
+    "twoFactorSetUp": "Iestatīt divu faktoru autentifikāciju"
   },
   "mailbox": {
     "back": "Atpakaļ uz e-pasta ziņojumiem",

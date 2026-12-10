@@ -314,6 +314,7 @@ export const createLegislationExpressionIdBackfill =
   async ({ db, job, logger, runId, scheduleContinuation, signal }) => {
     signal.throwIfAborted();
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.expressionIds,
       tableName: "legislation_documents",

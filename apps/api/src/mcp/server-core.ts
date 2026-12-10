@@ -23,6 +23,7 @@ import { isTaggedError, panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import type { HandlerExceptionScope } from "@stll/errors";
 
@@ -65,9 +66,11 @@ import {
 import type { McpAuthenticationFailure } from "@/api/mcp/auth";
 import {
   accessibleFeatureCapabilityIds,
+  callerCapabilityCatalogDigest,
   disabledFeatureCapabilityIds,
   featureOmittedCapabilityIds,
   invokedCapabilityConsumesServices,
+  isLocalCliRequest,
 } from "@/api/mcp/capability-tools";
 import type { RecordMcpSessionInitialized } from "@/api/mcp/client-identity";
 import { compatFetchConsumesServices } from "@/api/mcp/compat-tools";
@@ -88,6 +91,8 @@ import {
   type McpAccessRefusalError,
   McpAuthenticationError,
   McpGatewayLoadError,
+  McpOrganizationAccessError,
+  type McpOrganizationRefusal,
 } from "@/api/mcp/errors";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
@@ -225,6 +230,16 @@ type McpServerDependencies = {
   chargeReadBytes?: typeof chargeMcpReadBytes;
   actionSizePolicy?: typeof getActionSizePolicy;
   decorateToolResult?: typeof withWebHandoffLinks;
+  /** The caller's capability catalog digest, advertised on `tools/list`. */
+  capabilityCatalogDigest?: typeof callerCapabilityCatalogDigest;
+  /**
+   * Whether the member an open stream's credential acts as is still
+   * admitted; a refusal ends the stream, a rejection is an outage.
+   */
+  admitStreamMember: (
+    session: AdmittedMcpSession,
+    request: Request,
+  ) => Promise<boolean>;
   authenticateMcpRequest: (
     token: string,
     options: {
@@ -440,7 +455,23 @@ const MCP_ACCESS_DENIALS = {
     message: "Forbidden",
     status: 403,
   },
-} as const;
+  // A member the organization's two-factor requirement holds: setting it up
+  // restores access, so the refusal's own message, which says where, is sent.
+  two_factor_setup_required: {
+    challengeError: "none",
+    message: "Forbidden",
+    status: 403,
+  },
+  // A member the organization does not allow to connect AI assistants: an
+  // owner or admin can allow them, so the refusal's own message, which says
+  // whom to ask, is sent. A new token does not help, so no error is stated.
+  ai_client_access_not_allowed: {
+    challengeError: "none",
+    message: "Forbidden",
+    status: 403,
+  },
+} as const satisfies Record<McpOrganizationRefusal, unknown> &
+  Record<string, unknown>;
 
 type McpAccessDenial = keyof typeof MCP_ACCESS_DENIALS;
 
@@ -460,21 +491,36 @@ const isMcpAccessRefusalTag = (
   Object.hasOwn(MCP_DENIAL_BY_REFUSAL, tag);
 
 /** The denial a thrown or returned refusal answers with; none for a fault. */
-const accessRefusalDenial = (error: unknown): McpAccessDenial | undefined =>
-  isTaggedError(error) && isMcpAccessRefusalTag(error._tag)
-    ? MCP_DENIAL_BY_REFUSAL[error._tag]
-    : undefined;
+const accessRefusalDenial = (
+  error: unknown,
+): { denial: McpAccessDenial; message?: string } | undefined => {
+  if (!isTaggedError(error) || !isMcpAccessRefusalTag(error._tag)) {
+    return undefined;
+  }
+  if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
+    return { denial: error.refusal, message: error.message };
+  }
+  return { denial: MCP_DENIAL_BY_REFUSAL[error._tag] };
+};
 
 const accessDeniedResponse = ({
   denial,
+  message: refusalMessage,
   mode,
   requestId,
 }: {
   denial: McpAccessDenial;
+  /** The refusal's own message, for a denial that tells the caller what to do. */
+  message?: string | undefined;
   mode: McpMode;
   requestId: RequestId | null;
 }) => {
-  const { challengeError, message, status } = MCP_ACCESS_DENIALS[denial];
+  const {
+    challengeError,
+    message: deniedMessage,
+    status,
+  } = MCP_ACCESS_DENIALS[denial];
+  const message = refusalMessage ?? deniedMessage;
   const headers = createMcpCorsHeaders();
   headers.set(
     "WWW-Authenticate",
@@ -881,17 +927,21 @@ const boundMcpToolResult = async ({
 };
 
 type AuthenticateMcpStreamOptions = {
+  admitStreamMember: McpServerDependencies["admitStreamMember"];
   authenticateMcpRequest: McpServerDependencies["authenticateMcpRequest"];
   session: AdmittedMcpSession;
   token: string;
   mode: McpMode;
+  request: Request;
 };
 
 const authenticatedMcpStream = ({
+  admitStreamMember,
   authenticateMcpRequest,
   session,
   token,
   mode,
+  request,
 }: AuthenticateMcpStreamOptions): McpAuthenticated => ({
   session,
   stream: {
@@ -902,7 +952,10 @@ const authenticatedMcpStream = ({
         resolveApiKeySession: revalidateMachineApiKeySession,
       });
       if (Result.isOk(again)) {
-        return true;
+        // The credential still authenticates; the member it acts as must
+        // still be admitted too, as a new request would be (membership, the
+        // organization's two-factor requirement).
+        return await admitStreamMember(again.value, request);
       }
       return again.error instanceof McpAuthenticationError
         ? false
@@ -1046,6 +1099,8 @@ export const createMcpHttpRequestHandler = ({
   chargeReadBytes = chargeMcpReadBytes,
   actionSizePolicy = getActionSizePolicy,
   decorateToolResult = withWebHandoffLinks,
+  capabilityCatalogDigest = callerCapabilityCatalogDigest,
+  admitStreamMember,
   authenticateMcpRequest,
   captureError,
   observeTransportFailure = observeMcpTransportFailure,
@@ -1353,6 +1408,17 @@ export const createMcpHttpRequestHandler = ({
               .filter((tool) => typeof tool._meta?.["featureId"] === "string")
               .map(({ name }) => name),
           },
+          // For the command-line client, which builds capability commands from
+          // the caller's catalog, its digest: the client rereads the catalog
+          // only when it changes, and every capability call carries it.
+          ...(isLocalCliRequest(context.request) &&
+          tools.some(({ name }) => name === "describe_capability")
+            ? {
+                [MCP_CAPABILITY_CATALOG.toolsListMetaKey]: {
+                  digest: await capabilityCatalogDigest(context),
+                },
+              }
+            : {}),
         },
       };
     });
@@ -1652,9 +1718,9 @@ export const createMcpHttpRequestHandler = ({
     request,
     requestId,
   }: FailureResponseOptions): Response => {
-    const denial = accessRefusalDenial(error);
-    if (denial !== undefined) {
-      return accessDeniedResponse({ denial, mode, requestId });
+    const refused = accessRefusalDenial(error);
+    if (refused !== undefined) {
+      return accessDeniedResponse({ ...refused, mode, requestId });
     }
 
     observeTransportFailure(error, { mode, request });
@@ -1750,10 +1816,12 @@ export const createMcpHttpRequestHandler = ({
               // a genuine rejection ends it, a verification outage leaves it to
               // the next sweep.
               const accepted = authenticatedMcpStream({
+                admitStreamMember,
                 authenticateMcpRequest,
                 session,
                 token,
                 mode,
+                request: incomingRequest,
               });
 
               // Refuse session termination only after the token is accepted, so an

@@ -1,4 +1,7 @@
-import { readChatStepLedger } from "./chat-step-ledger";
+import {
+  CHAT_STEP_CALL_ANSWERED,
+  readChatStepLedger,
+} from "./chat-step-ledger";
 import type { StellaMcpToolName } from "./mcp-tool-names.gen";
 import { isOwnKey } from "./own-key";
 
@@ -320,7 +323,9 @@ export const codeStepReads = (call: {
   }
   const ledger = readChatStepLedger(call.output);
   if (ledger !== null) {
-    const done = ledger.calls.filter(({ outcome }) => outcome === "ok");
+    const done = ledger.calls.filter(
+      ({ outcome }) => CHAT_STEP_CALL_ANSWERED[outcome],
+    );
     return {
       areas: new Set(done.map(({ tool }) => scriptReadArea(tool))),
       lookups: done.length + ledger.callsOmitted,

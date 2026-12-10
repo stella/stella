@@ -1,4 +1,3 @@
-import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 import { printError } from "@stll/errors";
 /**
  * Chat orientation benchmark: can a (weak) model complete simple workspace
@@ -734,18 +733,19 @@ const setTextField = async ({
 
 const createFixture = async (client: ApiClient): Promise<Fixture> => {
   const runId = shortRunId();
-  const matterId = Bun.randomUUIDv7();
   const matterName = `Eval Bench ${runId}`;
 
-  await client.requestJson({
+  const created = await client.requestJson({
     method: "PUT",
     path: `${API_VERSION_PREFIX}/workspaces`,
-    body: {
-      id: matterId,
-      name: matterName,
-      filePropertyName: DEFAULT_FILE_PROPERTY_NAME,
-    },
+    body: { name: matterName },
   });
+  const matterId = isRecord(created) ? getString(created, "id") : undefined;
+  if (matterId === undefined) {
+    throw new EvalHarnessError(
+      `Matter create for "${matterName}" returned no id`,
+    );
+  }
 
   const docAlphaName = `EvalDoc Alpha ${runId}`;
   const docBetaName = `EvalDoc Beta ${runId}`;

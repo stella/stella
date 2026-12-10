@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} je pre kľúč vašej organizácie momentálne nedostupný.} other {Poskytovateľ AI je momentálne nedostupný.}}",
         "retryAfter": "Znova to môžete skúsiť po {time}.",
         "sourceRestricted": "Zdroj nepovoľuje AI analýzu. Prečítajte si text rozhodnutia alebo pôvodný zdroj.",
+        "textWithdrawn": "Text rozhodnutia bol stiahnutý, analýza preto nie je k dispozícii.",
         "timedOut": "{source, select, organization {{provider} s kľúčom vašej organizácie neodpovedal včas.} other {AI model neodpovedal včas.}}"
       },
       "generate": "Zostaviť právne vety pomocou AI",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Odpovedám na # bunku…} few {Odpovedám na # bunky…} many {Odpovedám na # bunky…} other {Odpovedám na # buniek…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Text rozhodnutia sa medzitým zmenil. Spustite otázku znova.",
           "decisionUnavailable": "Rozhodnutie nie je dostupné",
           "missingAnswer": "Model neodpovedal",
           "modelError": "Chyba modelu",
@@ -311,6 +313,8 @@
       "savedQuestions": "Uložené otázky",
       "title": "Rešeršné tabuľky"
     },
+    "restFailed": "Zvyšok rozhodnutia sa nepodarilo načítať.",
+    "restLoading": "Načítava sa zvyšok rozhodnutia…",
     "results": {
       "excerpt": {
         "label": "Úryvok",
@@ -876,7 +880,10 @@
       "newLabel": "Vytvoriť položku",
       "searchPlaceholder": "Hľadať v knižnici",
       "usage": "{uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}} od {people, plural, one {# osoby} few {# osôb} many {# osoby} other {# osôb}} za posledných 90 dní",
+      "usageAllTime": "celkom {uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}}",
+      "usageAllTimeLast": "celkom {uses, plural, one {# použitie} few {# použitia} many {# použitia} other {# použití}}, naposledy {date}",
       "usageNone": "Za posledných 90 dní nepoužité",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Zobraziť všetko ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Vrátiť zmenu zvýraznenia alebo komentára",
         "visibilityRestored": "Zdieľanie obnovené"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Text tohto dokumentu sa od ich vytvorenia zmenil: označené pasáže sa v ňom už nepodarilo nájsť, alebo sa v ňom teraz vyskytujú na viacerých miestach. V texte sa preto nezobrazujú.",
         "summary": "{count, plural, one {# zvýraznenie alebo komentár už nezodpovedá textu} few {# zvýraznenia alebo komentáre už nezodpovedajú textu} many {# zvýraznenia alebo komentára už nezodpovedá textu} other {# zvýraznení a komentárov už nezodpovedá textu}}"

@@ -51,6 +51,14 @@ const seededTemplateIds: SafeId<"template">[] = [];
 const ZERO_WEEKS = Array.from({ length: 13 }, () => 0);
 /** Thirteen weeks, oldest first, with uses in the last two. */
 const RECENT_WEEKS = [...ZERO_WEEKS.slice(0, 11), 3, 4];
+/** Uses of a counted item before the window. */
+const EARLIER_USES = 30;
+const LAST_USED_AT = new Date("2026-12-06T09:30:00.000Z");
+const NEVER_USED = { uses: 0, lastUsedAt: null };
+const allTime = (uses: number) => ({
+  uses: uses + EARLIER_USES,
+  lastUsedAt: LAST_USED_AT,
+});
 
 /** A member's own request scope, under row security. */
 const memberDb = (
@@ -129,6 +137,8 @@ const countTemplateUse = async (
     people90d: people,
     weeklyUses: weekly,
     windowEndOn: "2026-12-07",
+    allTimeUses: uses + EARLIER_USES,
+    lastUsedAt: LAST_USED_AT,
   });
 
 const countBuiltInStyleUse = async (
@@ -143,6 +153,8 @@ const countBuiltInStyleUse = async (
     people90d: people,
     weeklyUses: weekly,
     windowEndOn: "2026-12-07",
+    allTimeUses: uses + EARLIER_USES,
+    lastUsedAt: LAST_USED_AT,
   });
 
 const listTemplatesOf = async (
@@ -206,11 +218,13 @@ describe("library usage on the list endpoints", () => {
       uses: 7,
       people: 2,
       weekly: RECENT_WEEKS,
+      allTime: allTime(7),
     });
     expect(usageById.get(unused)).toEqual({
       uses: 0,
       people: 0,
       weekly: ZERO_WEEKS,
+      allTime: NEVER_USED,
     });
   });
 
@@ -232,6 +246,7 @@ describe("library usage on the list endpoints", () => {
       uses: 5,
       people: 3,
       weekly: RECENT_WEEKS,
+      allTime: allTime(5),
     });
     await testDb
       .delete(libraryUsageItems)
@@ -242,6 +257,7 @@ describe("library usage on the list endpoints", () => {
       uses: 0,
       people: 0,
       weekly: ZERO_WEEKS,
+      allTime: NEVER_USED,
     });
   });
 
@@ -276,6 +292,7 @@ describe("library usage on the list endpoints", () => {
       uses: 0,
       people: 0,
       weekly: ZERO_WEEKS,
+      allTime: NEVER_USED,
     });
     // B itself reads the counts, so the row is there to be kept out.
     const forB = await listTemplatesOf(

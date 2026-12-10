@@ -14,6 +14,7 @@ import {
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -118,19 +119,23 @@ if (!databaseUrl || !enabled) {
         const linkReady = new Promise<void>((resolve) => {
           markLinkReady = resolve;
         });
-        const linking = linker.db.transaction(async (tx) => {
-          await applyRepublishedDecisionBatch(
-            tx,
-            [candidate],
-            async () => undefined,
-          );
-          markLinkReady?.();
-          await new Promise<void>((resolve) => {
-            releaseLink = resolve;
-          });
-        });
+        const linking = runExclusiveCitationGraphTransaction(
+          linker.db.transaction.bind(linker.db),
+          async (tx) => {
+            await applyRepublishedDecisionBatch(
+              tx,
+              [candidate],
+              async () => undefined,
+            );
+            markLinkReady?.();
+            await new Promise<void>((resolve) => {
+              releaseLink = resolve;
+            });
+          },
+        );
         await linkReady;
         const erasingAfterLink = redactCaseLawDecision({
+          reason: "takedown",
           decisionId: canonicalId,
           scopedDb: directScopedDb,
           sweepRaw,
@@ -200,12 +205,14 @@ if (!databaseUrl || !enabled) {
             }),
         );
         const heldErasure = redactCaseLawDecision({
+          reason: "takedown",
           decisionId: canonicalId,
           scopedDb: heldScopedDb,
           sweepRaw,
         });
         await erasureReady;
-        const linkingAfterErasure = linker.db.transaction(
+        const linkingAfterErasure = runExclusiveCitationGraphTransaction(
+          linker.db.transaction.bind(linker.db),
           async (tx) =>
             await applyRepublishedDecisionBatch(tx, [candidate], async () =>
               panic("An erased pair must not be reconciled"),

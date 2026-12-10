@@ -109,9 +109,9 @@ const COURTLISTENER_EXPORT = {
 /** The courts-db revision the location projection is taken from. */
 const COURTS_DB = {
   repository: "https://github.com/freelawproject/courts-db",
-  commit: "97b60845aa2558b71f3b8dcc7bd67f30188d0a03",
+  commit: "152dd09f55a920c8a176d2c092765521698a228a",
   file: "courts_db/data/courts.json",
-  sha256: "61a26db4e4c17d9b97613739da20f3cb27cf64a447df0449d9c12d49974a84bf",
+  sha256: "d4162eb506b460bda8ba20e11912bf22f23120b1352ff3f042a15289c0095bf9",
   license: "BSD-2-Clause",
 } as const;
 

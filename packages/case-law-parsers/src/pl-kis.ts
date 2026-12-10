@@ -35,6 +35,11 @@ import {
   PL_DECISION_LAYOUT,
   PL_DECISION_MARKUP,
 } from "@stll/case-law-parsers/pl-courts";
+// parser-output-unchanged: publisher breaks go through the shared break owner, which yields the text or DOM the hand-written copy did.
+import {
+  PUBLISHER_BREAK,
+  replacePublisherBreaks,
+} from "@stll/case-law-parsers/publisher-cell-text";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -230,7 +235,7 @@ const stateTemplateHeadings = ($: cheerio.CheerioAPI): void => {
       continue;
     }
     // A heading is one line: a wrap inside it is a space, as in a paragraph.
-    $(paragraph).find("br").replaceWith(" ");
+    replacePublisherBreaks($(paragraph), PUBLISHER_BREAK.SPACE);
     paragraph.name = tag;
   }
 };

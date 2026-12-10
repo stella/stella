@@ -25,6 +25,7 @@ import {
   BROWSER_SYNTAX_PROBE_SCRIPT,
   browserGateScript,
 } from "@/boot/browser-gate.gen";
+import { documentBootSessionPlaceholder } from "@/boot/session-read-attributes";
 import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
 import {
@@ -79,6 +80,7 @@ import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
+import { runsSignedInGuard } from "@/routes/-signed-in-guard-routes";
 import { StrayFileDropGuard } from "@/routes/-stray-file-drop-guard";
 import {
   APP_ROOT_ID,
@@ -107,7 +109,7 @@ export const Route = createRootRouteWithContext<{
 }>()({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname),
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, matches }) => {
     const handoffRedirect = await loadMcpHandoff();
     if (handoffRedirect) {
       redirect({ ...handoffRedirect.options, throw: true });
@@ -141,6 +143,9 @@ export const Route = createRootRouteWithContext<{
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
       location,
+      entersSignedInFrame: matches.some((match) =>
+        runsSignedInGuard(match.routeId),
+      ),
     });
     return {
       presentationPrefs: await loadDocumentPresentation(context.queryClient),
@@ -278,10 +283,15 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  const bootSessionScript = documentBootSessionScript({
-    pathname,
-    acceptLanguage: interfaceLocale,
-  });
+  const bootSessionScript = import.meta.env.SSR
+    ? documentBootSessionScript({
+        pathname,
+        acceptLanguage: interfaceLocale,
+      })
+    : documentBootSessionPlaceholder({
+        pathname,
+        acceptLanguage: interfaceLocale,
+      });
   // Hydrated: the boot gate's watchdog stands down. Errors from here on are
   // the route error boundary's.
   useMountEffect(markBooted);
@@ -341,7 +351,11 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           />
           {/* Before the blocking scripts, so the read leaves at once. */}
           {bootSessionScript === undefined ? null : (
-            <script nonce={nonce} {...bootSessionScript} />
+            <script
+              nonce={nonce}
+              suppressHydrationWarning
+              {...bootSessionScript}
+            />
           )}
           <HeadContent />
           {documentBootChainLinks({ nonce, locale: interfaceLocale }) ?? null}

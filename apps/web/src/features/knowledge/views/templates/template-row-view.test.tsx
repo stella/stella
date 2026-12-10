@@ -49,6 +49,7 @@ const LIBRARY_TEMPLATE: KnowledgeTemplate = {
     uses: 3,
     people: 2,
     weekly: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2],
+    allTime: { uses: 40, lastUsedAt: null },
   },
   updatedBy: { id: "user-holubova", name: "Markéta Holubová", image: null },
 };
@@ -57,7 +58,9 @@ describe("template row", () => {
   test("shows usage, times and who last changed it, as a library records", () => {
     const html = render(LIBRARY_TEMPLATE);
     expect(html).toContain("7 fields");
-    expect(html).toContain("3 uses by 2 people in the last 90 days");
+    expect(html).toContain(
+      "3 uses by 2 people in the last 90 days; 40 uses in all",
+    );
     expect(html).toContain('data-slot="sparkline"');
     expect(html).toContain("Updated");
     expect(html).toContain(EDITOR_PLACE);

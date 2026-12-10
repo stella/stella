@@ -66,6 +66,11 @@ export const FAILURE_REASON_GRADE = {
   timeout_budgeted: "transient",
   redis_connection: "transient",
   redis_poll_blip: "transient",
+  // parser-output-unchanged: Valkey reply grades classify telemetry only; no parser reads them.
+  // Valkey answered LOADING: it is reading its dataset into memory after a
+  // restart or a host replacement and refuses commands until it is done. The
+  // same command succeeds once it has finished.
+  redis_loading: "transient",
   network_reset: "transient",
   network_timeout: "transient",
   dns_unavailable: "transient",
@@ -169,6 +174,10 @@ export const FAILURE_REASON_GRADE = {
   pg_lock_unavailable: "defect",
   pg_query_canceled: "defect",
   pg_auth_failed: "defect",
+  // Valkey refused the command for the connection's ACL user (NOPERM) or
+  // refused the user itself (NOAUTH, WRONGPASS). No retry clears it: the
+  // grant or the credential has to change.
+  redis_access_denied: "defect",
   // 22007, 22008, 22P02: Postgres could not read a value as its column type.
   // A value that fails there passed input validation, so the gap is a defect.
   pg_invalid_input: "defect",

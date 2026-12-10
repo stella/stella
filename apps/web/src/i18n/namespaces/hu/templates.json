@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Megjegyzés hozzáadása egy bekezdéshez} other {Megjegyzés hozzáadása a(z) {label} bekezdéshez}}",
       "commentOnSelection": "Megjegyzés hozzáadása a kijelölt szöveghez",
+      "deleteNote": "{kind, select, endnote {Végjegyzet törlése} other {Lábjegyzet törlése}}",
       "deleteParagraph": "{label, select, none {Bekezdés törlése} other {A(z) {label} bekezdés törlése}}",
       "deleteParagraphRange": "A(z) {first}–{last} bekezdések törlése",
       "deleteParagraphs": "{count, plural, one {# bekezdés törlése} other {# bekezdés törlése}}",

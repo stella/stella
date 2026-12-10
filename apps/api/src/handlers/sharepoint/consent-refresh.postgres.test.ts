@@ -2,14 +2,19 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 import { systemClock } from "@stll/test-kit";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  entities,
   organizationSettings,
+  SHAREPOINT_FILE_LINK_MODE,
   sharepointConnections,
+  sharepointFileLinks,
   sharepointOAuthState,
 } from "@/api/db/schema";
+import { createMembershipSafeDb } from "@/api/db/scoped";
 import { createSharepointOAuthCallback } from "@/api/handlers/sharepoint/oauth-callback";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import {
@@ -78,6 +83,26 @@ const safeDbForOwner =
         userId,
       ),
     );
+
+/**
+ * The member's request database as a route handler gets it: their own
+ * matters are reachable through their membership, so a write to a matter's
+ * rows meets the policies it meets in production.
+ */
+const memberRequestSafeDb = ({
+  organizationId,
+  userId,
+}: {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}): SafeDb =>
+  asTestRaw<SafeDb>(
+    createMembershipSafeDb(testDb, {
+      organizationId,
+      userId,
+      serverValidatedWorkspaceIds: [],
+    }),
+  );
 
 test("calendar consent stores only the requested grant and consumes its state once", async () => {
   await testDb.transaction(async (tx) => {
@@ -342,6 +367,57 @@ const expiredCalendarConnection = async ({
   return row ?? panic("Expected expired connection fixture");
 };
 
+/** A synced link of matter A1 checked for `syncUserId`, after `checkFailures`
+ *  checks in a row that could not read it. */
+const seedBackedOffLink = async ({
+  syncUserId,
+  checkFailures,
+  nextCheckAt,
+}: {
+  syncUserId: SafeId<"user">;
+  checkFailures: number;
+  nextCheckAt: Date;
+}): Promise<SafeId<"sharepointFileLink">> => {
+  const entityId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "Lease agreement.docx",
+    createdBy: ids.userA1,
+  });
+  const linkId = createSafeId<"sharepointFileLink">();
+  await testDb.insert(sharepointFileLinks).values({
+    id: linkId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    entityId,
+    driveId: "drive-reconnect",
+    itemId: `item-${linkId}`,
+    webUrl: "https://contoso.sharepoint.com/lease.docx",
+    remoteEtag: '"{ETAG},1"',
+    remoteCtag: '"c:{ETAG},1"',
+    remoteContentHash: "a".repeat(64),
+    createdBy: ids.userA1,
+    mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    syncUserId,
+    nextCheckAt,
+    checkFailures,
+  });
+  return linkId;
+};
+
+const readSchedule = async (linkId: SafeId<"sharepointFileLink">) =>
+  (
+    await testDb
+      .select({
+        checkFailures: sharepointFileLinks.checkFailures,
+        nextCheckAt: sharepointFileLinks.nextCheckAt,
+      })
+      .from(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.id, linkId))
+  ).at(0) ?? panic(`Link ${linkId} is missing`);
+
 test("fresh consent restores a reconnect-required connection", async () => {
   await testDb
     .delete(sharepointConnections)
@@ -359,6 +435,14 @@ test("fresh consent restores a reconnect-required connection", async () => {
     .update(sharepointConnections)
     .set({ status: "reconnect_required" })
     .where(eq(sharepointConnections.id, previous.id));
+  // A calendar grant cannot read files, so it leaves the member's
+  // backed-off link checks where they are.
+  const backedOffUntil = new Date(systemClock.now() + 60 * 60_000);
+  const backedOff = await seedBackedOffLink({
+    syncUserId: ids.userA1,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
   const state = `restore-calendar-consent-${createSafeId<"sharepointConnection">()}`;
   await testDb.insert(sharepointOAuthState).values({
     state,
@@ -391,7 +475,10 @@ test("fresh consent restores a reconnect-required connection", async () => {
       request: new Request(
         "https://api.example.test/v1/sharepoint/oauth/callback",
       ),
-      safeDb: safeDbForOwner({ organizationId: ids.orgA, userId: ids.userA1 }),
+      safeDb: memberRequestSafeDb({
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
       memberRole: sessionMemberRole("owner"),
@@ -412,6 +499,96 @@ test("fresh consent restores a reconnect-required connection", async () => {
   expect(stored?.accessTokenEncrypted).not.toEqual(
     previous.accessTokenEncrypted,
   );
+  expect(await readSchedule(backedOff)).toEqual({
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+});
+
+test("a file grant given again resumes the member's backed-off link checks", async () => {
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointConnectionEnabled: true })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await testDb
+    .update(sharepointConnections)
+    .set({ status: "reconnect_required" })
+    .where(
+      and(
+        eq(sharepointConnections.organizationId, ids.orgA),
+        eq(sharepointConnections.userId, ids.userA1),
+      ),
+    );
+  // Checks that found the grant refused backed the member's link off; a
+  // colleague's backed-off link is not theirs to resume.
+  const backedOffUntil = new Date(systemClock.now() + 60 * 60_000);
+  const backedOff = await seedBackedOffLink({
+    syncUserId: ids.userA1,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+  const colleagues = await seedBackedOffLink({
+    syncUserId: ids.userA2,
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
+  const state = `restore-file-consent-${createSafeId<"sharepointConnection">()}`;
+  await testDb.insert(sharepointOAuthState).values({
+    state,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    codeVerifier: "verifier",
+    redirectUri: "https://api.example.test/v1/sharepoint/oauth/callback",
+    requestedScope: "User.Read Files.Read.All Sites.Read.All",
+  });
+  const callback = createSharepointOAuthCallback({
+    deploymentEnabled: () => true,
+    getSharepointOAuthConfig: () =>
+      Result.ok({
+        clientId: "client",
+        clientSecret: "secret",
+        tenantId: "tenant",
+      }),
+    exchangeAuthorizationCode: async () =>
+      Result.ok({
+        access_token: "restored-file-access",
+        refresh_token: "restored-file-refresh",
+        scope: "User.Read Files.Read.All Sites.Read.All",
+        expires_in: 3600,
+      }),
+    fetchAccountLabel: async () => Result.ok(null),
+  });
+  const response = await callback.handler(
+    asTestRaw<Parameters<typeof callback.handler>[0]>({
+      route: "/v1/sharepoint/oauth/callback" satisfies ApiRoutePath,
+      query: { code: "restore-file-code", state },
+      request: new Request(
+        "https://api.example.test/v1/sharepoint/oauth/callback",
+      ),
+      safeDb: memberRequestSafeDb({
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      memberRole: sessionMemberRole("owner"),
+      recordAuditEvent: async () => {},
+    }),
+  );
+  if (!(response instanceof Response)) {
+    panic("Expected reconnect callback redirect");
+  }
+  expect(
+    new URL(response.headers.get("Location") ?? "").searchParams.get("status"),
+  ).toBe("connected");
+  // The member's link is due at once and its missed checks are forgiven.
+  const resumed = await readSchedule(backedOff);
+  expect(resumed.checkFailures).toBe(0);
+  expect(resumed.nextCheckAt?.getTime()).toBeLessThanOrEqual(systemClock.now());
+  expect(await readSchedule(colleagues)).toEqual({
+    checkFailures: 4,
+    nextCheckAt: backedOffUntil,
+  });
 });
 
 test("a committed newer consent invalidates an unexpired calendar token snapshot", async () => {
@@ -708,3 +885,64 @@ test("successful refresh retains the original refresh secret and rejects extra p
     ),
   ).toBe("fresh-calendar-access");
 });
+
+test.each([
+  {
+    error: new HandlerError({
+      status: 502,
+      code: "internal_error",
+      message: "Microsoft token endpoint returned HTTP 503",
+    }),
+    status: "connected",
+  },
+  {
+    error: new HandlerError({
+      status: 409,
+      code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+      message: "Microsoft refused the stored grant",
+    }),
+    status: "reconnect_required",
+  },
+] as const)(
+  "a refresh that fails with $error.status leaves the connection $status",
+  async ({ error, status }) => {
+    await testDb
+      .delete(sharepointConnections)
+      .where(
+        and(
+          eq(sharepointConnections.organizationId, ids.orgA),
+          eq(sharepointConnections.userId, ids.userA1),
+        ),
+      );
+    const connection = await expiredCalendarConnection({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+    });
+    const refreshed = await ensureSharepointAccessToken(
+      {
+        connection: { ...connection, userId: ids.userA1 },
+        safeDb: safeDbForOwner({
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        }),
+        capability: "calendar.read",
+        permit: grantThirdPartyOutboundPermit(),
+        recordAuditEvent: async () => {},
+      },
+      {
+        getSharepointOAuthConfig: () =>
+          Result.ok({
+            clientId: "client",
+            clientSecret: "secret",
+            tenantId: "tenant",
+          }),
+        refreshAccessToken: async () => Result.err(error),
+      },
+    );
+    expect(Result.isError(refreshed)).toBe(true);
+    const stored = await testDb.query.sharepointConnections.findFirst({
+      where: { id: { eq: connection.id } },
+    });
+    expect(stored?.status).toBe(status);
+  },
+);

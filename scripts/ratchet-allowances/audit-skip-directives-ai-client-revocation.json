@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Ending a refused member's AI assistant connections and disabling their MCP API keys are parts of one policy, member or role change: that change records them, with their counts, as one audit entry in the same transaction."
+}

@@ -15,6 +15,11 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  storedDecisionInstanceOf,
+} from "@stll/api-contract/decision-instance";
 import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -100,6 +105,7 @@ import {
 } from "@/api/lib/legal-search/ingestion-normalization";
 import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { executeChangingNothing } from "@/api/tests/helpers/decision-resolution-snapshot-double";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
@@ -177,7 +183,7 @@ const cursorOnlyDb =
           }),
         }),
       }),
-      execute: async () => await Promise.resolve([]),
+      execute: executeChangingNothing,
       update: (table: unknown) => ({
         set: (values: { syncCursor?: string | null }) => {
           if (table === caseLawSources && "syncCursor" in values) {
@@ -259,6 +265,52 @@ describe("publisher document role persistence", () => {
         ...splitStoredDecisionTextMetadata(stored.metadata),
       }).unwrap(),
     ).toEqual(stored);
+  });
+});
+
+describe("publisher decision instance persistence", () => {
+  test.each(Object.values(DECISION_INSTANCE))(
+    "projects the typed %s instance over adapter metadata and converges",
+    (instance) => {
+      const input = {
+        ...baseResult(EMPTY_AST),
+        instance,
+        metadata: {
+          [DECISION_INSTANCE_METADATA_KEY]: "untrusted",
+          instance: ["publisher code list entry"],
+        },
+      };
+      const stored = sanitizeResult(input).unwrap();
+      expect(stored.metadata[DECISION_INSTANCE_METADATA_KEY] === instance).toBe(
+        true,
+      );
+      expect(storedDecisionInstanceOf(stored.metadata)).toBe(instance);
+      expect(stored.instance).toBe(instance);
+      expect(JSON.stringify(stored.metadata["instance"])).toBe(
+        JSON.stringify(["publisher code list entry"]),
+      );
+      expect(input.metadata[DECISION_INSTANCE_METADATA_KEY]).toBe("untrusted");
+      expect(
+        sanitizeResult({
+          ...stored,
+          ...splitStoredDecisionTextMetadata(stored.metadata),
+        }).unwrap(),
+      ).toEqual(stored);
+    },
+  );
+
+  test("omission is unstated even when raw metadata claims an instance", () => {
+    const stored = sanitizeResult({
+      ...baseResult(EMPTY_AST),
+      metadata: {
+        [DECISION_INSTANCE_METADATA_KEY]: DECISION_INSTANCE.SECOND,
+      },
+    }).unwrap();
+    expect(stored.instance).toBeUndefined();
+    expect(Object.hasOwn(stored.metadata, DECISION_INSTANCE_METADATA_KEY)).toBe(
+      false,
+    );
+    expect(storedDecisionInstanceOf(stored.metadata)).toBeNull();
   });
 });
 
@@ -895,7 +947,7 @@ describe("runIngestionPipeline — database timeouts", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         update: (table: unknown) => ({
           set: (values: { syncCursor?: string | null }) => {
             if (table === caseLawSources) {
@@ -1073,7 +1125,7 @@ describe("runIngestionPipeline — failure records", () => {
             });
           },
         }),
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         update: (table: unknown) => ({
           set: (
             values: { syncCursor?: string | null } & Record<string, unknown>,
@@ -1502,7 +1554,7 @@ describe("runIngestionPipeline — empty-page cursor progress", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         update: (table: unknown) => ({
           set: (values: { syncCursor?: string | null }) => {
             if (table === caseLawSources) {
@@ -2252,6 +2304,9 @@ describe("processDecision — corpus storage off", () => {
     // the row would keep pointing at objects that no longer match its text.
     const sourceId = createSafeId<"caseLawSource">();
     const existing = {
+      redactedAt: null,
+      textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: {},
@@ -2290,7 +2345,7 @@ describe("processDecision — corpus storage off", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(existing),
@@ -2368,6 +2423,9 @@ describe("processDecision — the decision's judges", () => {
   }: RefreshOptions): Promise<ReplacedJudges[]> => {
     const sourceId = createSafeId<"caseLawSource">();
     const existing = {
+      redactedAt: null,
+      textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: {},
@@ -2401,7 +2459,7 @@ describe("processDecision — the decision's judges", () => {
             }),
           }),
         }),
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(existing),
@@ -2493,6 +2551,9 @@ describe("processDecision — fields on an existing row", () => {
   > => {
     const sourceId = createSafeId<"caseLawSource">();
     const existing = {
+      redactedAt: null,
+      textWithdrawnToken: null,
+      textWithdrawnAt: null,
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       metadata: storedMetadata,
@@ -2560,7 +2621,7 @@ describe("processDecision — fields on an existing row", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(existing),
@@ -2720,7 +2781,7 @@ describe("processDecision — source raw upload failure", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(undefined),
@@ -2813,7 +2874,7 @@ describe("processDecision — source raw upload failure", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(undefined),

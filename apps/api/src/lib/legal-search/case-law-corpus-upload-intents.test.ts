@@ -10,6 +10,7 @@ import {
   corpusUploadCleanupDelayMs,
   planCorpusUploadIntentCleanup,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 const source = readFileSync(
   new URL("case-law-corpus-upload-intents.ts", import.meta.url),
@@ -112,7 +113,8 @@ describe("case-law corpus upload intents", () => {
     const exclusiveLock = source.indexOf('.for("update")');
     const preflight = source.indexOf("await preflight(tx)");
     const apply = source.indexOf("await apply({");
-    const packRefs = source.indexOf("await recordCorpusPackRefsTx(");
+    // The repoint's own record, not a staged insert's settle elsewhere.
+    const packRefs = source.indexOf("await recordCorpusPackRefsTx(", apply);
     const intentRemoved = source.indexOf(
       ".delete(caseLawCorpusUploadIntents)",
       packRefs,
@@ -129,6 +131,27 @@ describe("case-law corpus upload intents", () => {
     expect(intentRemoved).toBeGreaterThan(packRefs);
     expect(skipLocked).toBeGreaterThan(-1);
     expect(source).toContain("row.leaseExpiresAt.getTime() > now");
+  });
+
+  test("asks whether a pack is live in one statement, so one snapshot", () => {
+    // A settle records its pack reference and drops its reservation in one
+    // commit. Two reads could fall either side of it and each miss the pack,
+    // which cleanup would then delete under a committed row.
+    const reconcile = source.slice(
+      source.indexOf("export const reconcileCaseLawCorpusUploadIntents"),
+    );
+    const liveness = reconcile.slice(
+      reconcile.indexOf("const referencedPackKeys"),
+      reconcile.indexOf("const currentKeys"),
+    );
+    expect(liveness).toMatch(
+      /await unionAll\(\s*tx\s*\.select\(\{ packKey: caseLawCorpusPackRefs\.packKey \}\)/u,
+    );
+    expect(liveness).toContain("CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE");
+    expect(liveness.match(/await /gu)).toHaveLength(1);
+    expect(reconcile.match(/\.from\(caseLawCorpusPackRefs\)/gu)).toHaveLength(
+      1,
+    );
   });
 
   test("keeps rollout tombstones synchronous and historical repair bounded", () => {
@@ -156,15 +179,15 @@ describe("case-law corpus upload intents", () => {
     expect(schedulerJobsSource).toContain(
       "id: REDACTION_TOMBSTONE_BACKFILL_JOB_ID",
     );
-    expect(redactionBackfillTask).toContain(
-      '"caseLaw.backfillRedactionTombstones.v3"',
+    expect(REDACTION_TOMBSTONE_BACKFILL_JOB_ID).toBe(
+      "caseLaw.backfillRedactionTombstones.v3",
     );
     expect(redactionBackfillTask).toContain(".limit(BACKFILL_LIMIT)");
     expect(redactionBackfillTask).not.toContain(
       "isNull(caseLawDecisions.fulltext)",
     );
     expect(redactionBackfillTask).toContain(
-      ".insert(caseLawCorpusUploadIntents)",
+      "await enqueueStoredCaseLawCorpusKeyCleanupsTx(",
     );
     expect(redactionBackfillTask).toContain("fulltext: null");
     expect(redactionBackfillTask).toContain("textS3Key: null");
@@ -178,7 +201,7 @@ describe("case-law corpus upload intents", () => {
       ".delete(caseLawSearchDocuments)",
     );
     const cleanupOwnership = redactionBackfillTask.indexOf(
-      ".insert(caseLawCorpusUploadIntents)",
+      "await enqueueStoredCaseLawCorpusKeyCleanupsTx(",
     );
     const checkpoint = redactionBackfillTask.indexOf(
       ".set({ payload: { cursor: lastDecisionId } })",

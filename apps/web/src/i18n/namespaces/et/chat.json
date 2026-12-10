@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "Teie arvutis töötav programmeerimisagent jõudis kasutuslimiidini. Uuesti saate proovida alates {time}.",
       "errorLost": "Teie arvuti võttis selle vastuse vastu ja lõpetas siis reageerimise. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
       "errorNeedsLogin": "Teie arvutis töötav programmeerimisagent vajab uuesti sisselogimist. Logige sisse stella desktopi kaudu ja proovige uuesti.",
+      "errorNetworkPolicyUnavailable": "Teie organisatsioon piirab, millele programmeerimisagent internetis ligi pääseb, ja teie arvutis töötav agent ei suuda seda piirangut järgida, seega see ei käivitunud. Värskendage Claude Code'i Macis ja valige see selle vestluse jaoks või küsige piirangu kohta administraatorilt ning saatke see uuesti.",
       "errorNotReached": "Teie arvuti ei võtnud seda vastust vastu. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
       "errorRelinked": "stella desktop seoti teie arvutis uuesti, seega see vastus peatus. Saatke see uuesti.",
       "errorRestoring": "Teie arvuti võtab veel failimuudatusi tagasi. Saatke see hetke pärast uuesti.",
@@ -905,6 +906,8 @@
       "moreLookups": "{count, plural, one {Veel # päringut pole näidatud} other {Veel # päringut pole näidatud}}",
       "notRecorded": "See samm tehti enne, kui stella hakkas salvestama, mida iga samm otsib.",
       "nothingFound": "Vasteid ei leitud.",
+      "passagesMatched": "{count, plural, one {# sobiv lõik} other {# sobivat lõiku}}",
+      "stillRunning": "Veel käib. Tulemused toob hilisem päring.",
       "technicalDetails": "Tehnilised üksikasjad",
       "usedInAnswer": "Kasutati vastuses",
       "versionFrom": "Redaktsioon alates {date}"

@@ -1,15 +1,21 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import { DEFAULT_STATEMENT_CEILING } from "@/api/lib/db/statement-ceiling";
-import {
-  BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
-  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
-} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 import { withQueryPerfFixture } from "./fixture";
-import { budgetProblem, scaleViolations } from "./measurement";
 import {
+  scaleViolations,
+  scheduledJobBudgetProblems,
+  writeScaleViolations,
+} from "./measurement";
+import {
+  REDACTION_ACTIVE_GENERATIONS,
+  redactionPageErasures,
   redactionTombstonePageCompleted,
   seedRedactionTombstoneScenario,
 } from "./redaction-tombstone-seed";
@@ -31,11 +37,11 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
           const measurements = [];
           for (const rows of [15_000, 30_000]) {
             // db-await-in-loop: each population starts from the same unprocessed audit page.
-            await seedRedactionTombstoneScenario(database, {
-              type: "redaction-tombstones",
-              cohort,
-              rows,
-            });
+            await seedRedactionTombstoneScenario(
+              database,
+              { type: "redaction-tombstones", cohort, rows },
+              { generations: REDACTION_ACTIVE_GENERATIONS },
+            );
             // db-await-in-loop: measure the registered task at each independent population size.
             const measured = await measureScheduledJobRun({
               database,
@@ -43,14 +49,27 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
               task: BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
             });
             expect(measured.planViolations).toEqual([]);
+            // A writing job is held to its read and write limits separately.
             expect(
-              budgetProblem(
+              scheduledJobBudgetProblems(
                 "scheduled.caseLaw.redactionTombstones.v3",
-                measured.metrics,
+                measured,
               ),
-            ).toBeUndefined();
+            ).toEqual([]);
             // db-await-in-loop: the assertion observes committed work before reseeding the next population.
             expect(await redactionTombstonePageCompleted(database)).toBe(true);
+            // Each decision the page tombstones is erased from every active
+            // generation in the measured run.
+            expect(await redactionPageErasures(database)).toEqual(
+              cohort === "repair"
+                ? REDACTION_ACTIVE_GENERATIONS.map(({ generation }) => ({
+                    generation,
+                    erasures: 50,
+                  })).toSorted((left, right) =>
+                    compareCodeUnit(left.generation, right.generation),
+                  )
+                : [],
+            );
             expect(
               measured.statements.some(({ statement }) =>
                 statement.startsWith(
@@ -62,13 +81,16 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
             expect(measured.statements.length).toBeLessThanOrEqual(
               DEFAULT_STATEMENT_CEILING,
             );
-            measurements.push(measured.metrics.sharedBlocks);
+            measurements.push(measured);
             console.info(
               "redaction-tombstone-read-budget",
               JSON.stringify({
                 cohort,
                 rows,
                 ...measured.metrics,
+                reads: measured.readMetrics,
+                writes: measured.writeMetrics,
+                writtenRows: measured.writtenRows,
                 statements: measured.statements,
               }),
             );
@@ -77,7 +99,13 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
           if (size === undefined || double === undefined) {
             panic("Missing redaction measurements");
           }
-          expect(scaleViolations({ size, double })).toEqual([]);
+          expect([
+            ...scaleViolations({
+              size: size.readMetrics.sharedBlocks,
+              double: double.readMetrics.sharedBlocks,
+            }),
+            ...writeScaleViolations({ size, double }),
+          ]).toEqual([]);
         },
       });
     },

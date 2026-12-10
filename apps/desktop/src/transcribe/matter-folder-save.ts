@@ -21,6 +21,9 @@ export type MatterFolderRequest = {
   instructionsLabel: string;
   /** The cleaned-up text, as the speaker left it; `null` without one. */
   cleaned: { markdown: string; instructions: readonly string[] } | null;
+  /** The recording goes too: only while the window holds it, never for a
+   *  transcript opened from the history. */
+  includeAudio: boolean;
 };
 
 export type SaveProgress =

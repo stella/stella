@@ -41,8 +41,9 @@ describe("test workspace setup", () => {
         let deletedId: string | null = null;
         const result = createTestWorkspaceWithOperations(
           {
-            create: async ({ id }) => {
-              createdId = id;
+            create: async () => {
+              createdId = `created-${failure.name}`;
+              return createdId;
             },
             delete: async (workspaceId) => {
               deletedId = workspaceId;

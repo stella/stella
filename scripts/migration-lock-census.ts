@@ -2,12 +2,14 @@ import { panic } from "better-result";
 
 import {
   matchingMigrationGuardedRules,
+  reviewedMigrationStatements,
+} from "./check-migration-safety";
+import {
   migrationStatementTokens,
   parseMigrationStatements,
   readMigrationRelation,
-  reviewedMigrationStatements,
   splitMigrationAlterActions,
-} from "./check-migration-safety";
+} from "./migration-statements";
 
 type LockMode =
   | "ACCESS SHARE"

@@ -1,9 +1,14 @@
-import { statSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+import {
+  activeMatrixScenarios,
+  readChatMatrix,
+  verifyMatrixScenarios,
+} from "@stll/scripts/src/chat-matrix-scenarios";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 import {
   createProcessMemoryReader,
@@ -15,7 +20,7 @@ import { spawnTestProcess } from "@stll/scripts/src/process-spawn";
 import { forwardTestStderr } from "@stll/scripts/src/process-stderr";
 import { warmReactCompilerCache } from "@stll/scripts/src/react-compiler-bun-plugin";
 
-import { planTestRuns } from "./test-run-plan";
+import { planTestRuns, runCoversFile, withJunitReport } from "./test-run-plan";
 import type { PathKind } from "./test-run-plan";
 import { writeChunks } from "./write-chunks";
 
@@ -101,6 +106,46 @@ type RunOutcome = {
   readonly interrupted: boolean;
 };
 
+// Reports the runner adds for the chat mutation matrix check; one file per
+// run label, so parallel lanes never share one.
+let matrixReportDirectory: string | undefined;
+const matrixReportPath = (label: string): string => {
+  if (matrixReportDirectory === undefined) {
+    const directory = mkdtempSync(path.join(tmpdir(), "stella-web-junit-"));
+    matrixReportDirectory = directory;
+    process.on("exit", () => {
+      rmSync(directory, { force: true, recursive: true });
+    });
+  }
+  return path.join(matrixReportDirectory, `${label}.xml`);
+};
+
+/**
+ * A run that executes a chat mutation matrix scenario file in full writes a
+ * JUnit report, so a passed run can show that each active entry of the file
+ * still names a test that ran.
+ */
+// Whether a run leaves tests out is read from the caller's arguments in its
+// scope, not from its own: the unit run ignores DOM and e2e paths by design.
+const webMatrixScenarios = activeMatrixScenarios(readChatMatrix(), "web");
+
+const planMatrixCheck = (run: (typeof runs)[number]) => {
+  const scenarios = webMatrixScenarios.filter(({ file }) =>
+    runCoversFile(run.scope, file),
+  );
+  if (scenarios.length === 0) {
+    return undefined;
+  }
+  const report = withJunitReport(run.args, matrixReportPath(run.label));
+  return report === undefined
+    ? undefined
+    : {
+        args: report.args,
+        junitPath: path.resolve(WEB_ROOT_PATH, report.junitPath),
+        scenarios,
+      };
+};
+
 const executeRun = async (
   run: (typeof runs)[number],
   buffered: boolean,
@@ -109,13 +154,14 @@ const executeRun = async (
     run.args
       .filter((arg) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(arg))
       .join(", ") || `${run.label} suite (before first file)`;
+  const matrixCheck = planMatrixCheck(run);
   const stderrBuffer = buffered ? createBufferedWritable() : undefined;
   const stdoutChunks: Uint8Array[] = [];
   const shutdown = attachTestProcessShutdown({
     spawn: () =>
       spawnTestProcess({
         limitBytes,
-        command: ["bun", "--smol", "test", ...run.args],
+        command: ["bun", "--smol", "test", ...(matrixCheck?.args ?? run.args)],
         options: {
           cwd: WEB_ROOT_PATH,
           stdin: "inherit",
@@ -251,6 +297,18 @@ const executeRun = async (
           : 1,
       interrupted: false,
     };
+  }
+  const matrixFailure =
+    matrixCheck === undefined
+      ? undefined
+      : verifyMatrixScenarios({
+          junitPath: matrixCheck.junitPath,
+          ranFiles: new Set(matrixCheck.scenarios.map(({ file }) => file)),
+          scenarios: matrixCheck.scenarios,
+        });
+  if (matrixFailure !== undefined) {
+    console.error(`${matrixFailure}\nThe ${run.label} tests failed.`);
+    return { label: run.label, exitCode: 1, interrupted: false };
   }
   return { label: run.label, exitCode: 0, interrupted: false };
 };

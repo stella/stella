@@ -42,8 +42,12 @@
 //     `record*AuditEvent` parameter), a recorder built by the audit-log
 //     factories, or an imported audited helper (`auditedPresignDownload`,
 //     `recordWebhookAuditEvent`, `recordCorpusWithdrawalAuditEvent`,
+//     `recordCaseLawDecisionRemovalAuditEvent`,
 //     `recordSystemAudit`). A locally defined function of the same name does
 //     not count.
+//   - The file is the corpus trail's writer (corpus-index-job-audit.ts) and the
+//     write is its insert into the case-law index-job trail, which is the
+//     audit record of corpus changes.
 //   - The file is a system module: the `systemModules` option (generated from
 //     SYSTEM_AUDIT_MODULES in apps/api/src/lib/system-audit/modules.ts) maps
 //     it to a system run actor, whose run records one aggregated
@@ -127,7 +131,10 @@ const AUDITED_HELPERS = [
   },
   {
     module: "apps/api/src/lib/legal-search/corpus-index-job-audit",
-    names: new Set(["recordCorpusWithdrawalAuditEvent"]),
+    names: new Set([
+      "recordCaseLawDecisionRemovalAuditEvent",
+      "recordCorpusWithdrawalAuditEvent",
+    ]),
   },
   {
     module: "apps/api/src/lib/system-audit/record",
@@ -208,6 +215,17 @@ const isAuditRecorderInsert = (
   AUDIT_RECORDER_INSERTS.has(databaseWriteTarget(context, node)) ||
   isRawAuditInsert(context, node);
 const SYSTEM_AUDIT_RECORDER_FILE = "apps/api/src/lib/system-audit/record.ts";
+// The case-law corpus trail's writer: a corpus row belongs to no tenant, so
+// its index-job row is the audit record of what entered or left the corpus.
+const CORPUS_TRAIL_RECORDER_FILE =
+  "apps/api/src/lib/legal-search/corpus-index-job-audit.ts";
+const CORPUS_TRAIL_INSERTS: ReadonlySet<string> = new Set([
+  "insert:caseLawIndexJobs",
+]);
+const isCorpusTrailInsert = (
+  context: RuleContext,
+  node: ESTree.CallExpression,
+): boolean => CORPUS_TRAIL_INSERTS.has(databaseWriteTarget(context, node));
 const MEMBER_RUN_MODULE_FILES: ReadonlySet<string> = new Set(
   MEMBER_RUN_MODULES,
 );
@@ -653,6 +671,7 @@ export const createAuditOnMutationPlugin = (
           // writes are recorded by its actor's run, not per function.
           let systemFile = false;
           let auditRecorderFile = false;
+          let corpusTrailFile = false;
           const isBudgeted = () => census || fileBudgets.size > 0;
           const unauditedByOwner = new Map<string, Mutation[]>();
           // Justified directives are collected once per file. Block bodies
@@ -768,6 +787,7 @@ export const createAuditOnMutationPlugin = (
               }
               systemFile ||= relative === SYSTEM_AUDIT_RECORDER_FILE;
               auditRecorderFile = relative === AUDIT_RECORDER_FILE;
+              corpusTrailFile = relative === CORPUS_TRAIL_RECORDER_FILE;
               const fileKey = `${relative}::`;
               fileBudgets = new Map(
                 [...budgetsFromOptions(options)].flatMap(([key, budget]) =>
@@ -813,7 +833,8 @@ export const createAuditOnMutationPlugin = (
                 isDatabaseWriteCall(context, node) &&
                 !isPublicCorpusMutation({ context, node, tables }) &&
                 // Writing the audit row is the emission, not another audited mutation.
-                !(auditRecorderFile && isAuditRecorderInsert(context, node))
+                !(auditRecorderFile && isAuditRecorderInsert(context, node)) &&
+                !(corpusTrailFile && isCorpusTrailInsert(context, node))
               ) {
                 if (
                   hasCallSkipDirective({

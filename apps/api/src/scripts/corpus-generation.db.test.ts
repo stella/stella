@@ -22,14 +22,20 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
   corpusIndexGenerationFlips,
+  corpusIndexGenerationRouteModes,
   corpusIndexGenerations,
+  corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
+  corpusIndexProjectionRevisions,
   corpusIndexProjectionStates,
   databaseBackfillStates,
   systemAuditRuns,
@@ -47,6 +53,7 @@ import {
   corpusIndexManifestDigest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { purgeRetiredBookkeepingPageTx } from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import {
   CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
   CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
@@ -61,6 +68,7 @@ import {
   createCorpusFlipFixture,
   flipRouteOf,
 } from "@/api/tests/helpers/corpus-flip-fixture";
+import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -242,11 +250,13 @@ const run = async ({
     seedingBrake: {
       createRuntime: (options) =>
         createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
           initialSize: seeding.pageSize ?? options.initialSize,
           readVerdict: async () => ({ kind: seeding.verdict, signals: [] }),
           // Embedded PostgreSQL owns one session; there is no slot to share.
-          slot: { tryAcquire: async () => true, release: () => {} },
         }),
       // A held page stops the run at once instead of waiting.
       maxWaitMs: 0,
@@ -1039,7 +1049,9 @@ describe("retire", () => {
   const clearCleanupCheckpoints = async () => {
     await db
       .delete(databaseBackfillStates)
-      .where(sql`${databaseBackfillStates.name} LIKE 'corpus-retire:%'`);
+      .where(
+        sql`${databaseBackfillStates.name} LIKE 'corpus-retire:%' OR ${databaseBackfillStates.name} LIKE 'corpus-retire-bookkeeping:%'`,
+      );
   };
   beforeEach(clearCleanupCheckpoints);
   const registerRow = async (
@@ -1064,6 +1076,22 @@ describe("retire", () => {
         .where(eq(systemAuditRuns.actor, "system:corpus-generation-retire"))
         .orderBy(systemAuditRuns.id)
     ).map(({ counts }) => counts);
+  /** The bookkeeping a generation keeps beside its entity history. */
+  const seedBookkeeping = async (generation: "case_law_v6" | "case_law_v7") => {
+    await db.insert(corpusIndexProjectionDeleteTasks).values({
+      family: "case_law",
+      generation,
+      indexId: `${generation}_cs_sk`,
+      deleteOpstamp: 7n,
+      taskCreatedAt: NOW,
+      cleanupStartedAt: NOW,
+    });
+    await db.insert(corpusIndexProjectionRevisions).values({
+      family: "case_law",
+      generation,
+      transactionId: generation === "case_law_v6" ? 61 : 71,
+    });
+  };
   const historyOf = async (generation: string) => ({
     states: (
       await db
@@ -1077,6 +1105,25 @@ describe("retire", () => {
         .from(corpusIndexProjectionIntents)
         .where(eq(corpusIndexProjectionIntents.generation, generation))
     ).length,
+    deleteTasks: (
+      await db
+        .select({ indexId: corpusIndexProjectionDeleteTasks.indexId })
+        .from(corpusIndexProjectionDeleteTasks)
+        .where(eq(corpusIndexProjectionDeleteTasks.generation, generation))
+    ).length,
+    revisions: (
+      await db
+        .select({ revision: corpusIndexProjectionRevisions.revision })
+        .from(corpusIndexProjectionRevisions)
+        .where(eq(corpusIndexProjectionRevisions.generation, generation))
+    ).length,
+    cleared:
+      (
+        await db
+          .select({ at: corpusIndexGenerations.historyClearedAt })
+          .from(corpusIndexGenerations)
+          .where(eq(corpusIndexGenerations.generation, generation))
+      ).at(0)?.at instanceof Date,
   });
   const APPLY = [
     "--apply",
@@ -1091,6 +1138,8 @@ describe("retire", () => {
     await registerRow("case_law_v6", "building");
     await seedConvergedProjection("case_law_v7");
     await seedConvergedProjection("case_law_v6");
+    await seedBookkeeping("case_law_v7");
+    await seedBookkeeping("case_law_v6");
     const engine = retireEngineWith([
       "case_law_v6_cs_sk",
       "case_law_v6_eu",
@@ -1106,7 +1155,13 @@ describe("retire", () => {
     expect(report.out).toContain(
       "plan: case_law_v6 building -> retired; no writer projects it from that commit on",
     );
-    expect(report.out).toContain("holds: 1 projection states, 1 revisions");
+    // The writes' own triggers add revision log rows beside the seeded one.
+    const before = await historyOf("case_law_v6");
+    const keptBefore = await historyOf("case_law_v7");
+    expect(before.revisions).toBeGreaterThan(0);
+    expect(report.out).toContain(
+      `holds: 1 projection states, 1 revisions, 1 delete tasks, ${String(before.revisions)} revision log rows`,
+    );
     expect(report.out).toContain(
       "plan: delete 2 engine indexes: case_law_v6_cs_sk (2 splits), case_law_v6_eu (2 splits)",
     );
@@ -1131,18 +1186,72 @@ describe("retire", () => {
       "Applied: case_law/case_law_v6 is retired as of",
     );
     expect(applied.out).toContain("deleted engine index case_law_v6_cs_sk");
-    expect(applied.out).toContain("left: 0 projection states, 0 revisions");
+    expect(applied.out).toContain(
+      "left: 0 projection states, 0 revisions, 0 delete tasks, 0 revision log rows",
+    );
     expect(await statusOf("case_law_v6")).toBe("retired");
     expect([...engine.indexes].toSorted()).toEqual([
       "case_law_v60_cze",
       "case_law_v7_cs_sk",
     ]);
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
-    expect(await historyOf("case_law_v7")).toEqual({ states: 1, intents: 1 });
-    expect(await retireAuditCounts()).toEqual([
-      { retired: 1, deletedIndexes: 0, deletedStates: 0, deletedIntents: 0 },
-      { retired: 0, deletedIndexes: 2, deletedStates: 1, deletedIntents: 1 },
+    expect(await historyOf("case_law_v6")).toEqual({
+      states: 0,
+      intents: 0,
+      deleteTasks: 0,
+      revisions: 0,
+      cleared: true,
+    });
+    // The generation still serving keeps all of its history.
+    expect(await historyOf("case_law_v7")).toEqual(keptBefore);
+    const audited = await retireAuditCounts();
+    // Every revision log row it held, and the one each purge page appended.
+    const deletedRevisions = audited.at(1)?.["deletedRevisions"];
+    expect(deletedRevisions).toBeGreaterThanOrEqual(before.revisions);
+    expect(audited).toEqual([
+      {
+        retired: 1,
+        deletedIndexes: 0,
+        deletedStates: 0,
+        deletedIntents: 0,
+        deletedDeleteTasks: 0,
+        deletedRevisions: 0,
+      },
+      {
+        retired: 0,
+        deletedIndexes: 2,
+        deletedStates: 1,
+        deletedIntents: 1,
+        deletedDeleteTasks: 1,
+        deletedRevisions: expect.any(Number),
+      },
     ]);
+
+    // A finished pass resets its runtime's cursor, so a walk after it would
+    // start at the range start: a rerun walks no part recorded cleared, and
+    // leaves both runtimes' checkpoints as they were.
+    const checkpointsOf = async () =>
+      await db
+        .select({
+          name: databaseBackfillStates.name,
+          cursor: databaseBackfillStates.cursor,
+          updatedAt: databaseBackfillStates.updatedAt,
+        })
+        .from(databaseBackfillStates)
+        .where(
+          sql`${databaseBackfillStates.name} LIKE 'corpus-retire%:case_law:case_law_v6'`,
+        )
+        .orderBy(databaseBackfillStates.name);
+    const finished = await checkpointsOf();
+    expect(finished.map(({ name, cursor }) => ({ name, cursor }))).toEqual([
+      { name: "corpus-retire-bookkeeping:case_law:case_law_v6", cursor: null },
+      { name: "corpus-retire:case_law:case_law_v6", cursor: null },
+    ]);
+    // A generation cleared before the entity stamp existed carries only the
+    // whole-history stamp, and counts as entity-cleared too.
+    await db
+      .update(corpusIndexGenerations)
+      .set({ entityHistoryClearedAt: null })
+      .where(eq(corpusIndexGenerations.generation, "case_law_v6"));
 
     const rerun = await run({
       args: caseLaw("retire", "case_law_v6", ...APPLY),
@@ -1151,6 +1260,7 @@ describe("retire", () => {
     expect(rerun.code).toBe(0);
     expect(rerun.out).toContain("checked: already retired at");
     expect(rerun.out).toContain("by operator:test (never serves)");
+    expect(await checkpointsOf()).toEqual(finished);
     // A run that deleted nothing records nothing.
     expect(await retireAuditCounts()).toHaveLength(2);
   });
@@ -1175,7 +1285,30 @@ describe("retire", () => {
     expect(braked.err).toContain("run retire again to resume");
     // Retired at once; the history waits for the brake.
     expect(await statusOf("case_law_v6")).toBe("retired");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 1, intents: 1 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 1,
+      intents: 1,
+      cleared: false,
+    });
+    // The bookkeeping waits for the entity pages; it never runs ahead of them.
+    expect(
+      await rejectionOf(
+        db.transaction(
+          async (tx) =>
+            await purgeRetiredBookkeepingPageTx(
+              asTestRaw<Transaction>(tx),
+              { family: "case_law", generation: "case_law_v6" },
+              { keyset: { task: null, revision: null }, limit: 10 },
+            ),
+        ),
+      ),
+    ).toMatchObject({
+      cause: expect.objectContaining({
+        message: expect.stringContaining(
+          "runs after the entity history of case_law/case_law_v6 is recorded cleared",
+        ),
+      }),
+    });
     // The hold the brake left on the run's checkpoint has run out.
     await clearCleanupCheckpoints();
 
@@ -1183,7 +1316,11 @@ describe("retire", () => {
       args: caseLaw("retire", "case_law_v6", ...APPLY),
     });
     expect(resumed.code).toBe(0);
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 0,
+      intents: 0,
+      cleared: true,
+    });
   });
   test("an engine that cannot delete leaves the history cleanup to run, exits engine, and a rerun finishes the indexes", async () => {
     await registerRow("case_law_v6", "building");
@@ -1205,7 +1342,10 @@ describe("retire", () => {
     expect(failed.code).toBe(15);
     expect(failed.err).toContain("did not delete case_law_v6_cs_sk");
     expect(await statusOf("case_law_v6")).toBe("retired");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 0,
+      intents: 0,
+    });
     expect([...engine.indexes].toSorted()).toEqual([
       "case_law_v6_cs_sk",
       "case_law_v7_cs_sk",
@@ -1243,7 +1383,10 @@ describe("retire", () => {
     });
     expect(applied.code).toBe(15);
     expect(await statusOf("case_law_v6")).toBe("retired");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 0,
+      intents: 0,
+    });
   });
   test("--defer-cleanup retires and deletes the indexes but leaves the history, which takes no writes, for a later run", async () => {
     await registerRow("case_law_v7", "serving");
@@ -1269,11 +1412,15 @@ describe("retire", () => {
     expect(deferred.err).toBe("");
     expect(deferred.code).toBe(0);
     expect(deferred.out).toContain(
-      "Deferred: history cleanup of case_law/case_law_v6 is left for a later run",
+      "Deferred: the history cleanup of case_law/case_law_v6 stays owed",
     );
     expect(await statusOf("case_law_v6")).toBe("retired");
     expect([...engine.indexes]).toEqual(["case_law_v7_cs_sk"]);
-    expect(await historyOf("case_law_v6")).toEqual({ states: 1, intents: 1 });
+    expect(await historyOf("case_law_v6")).toMatchObject({
+      states: 1,
+      intents: 1,
+      cleared: false,
+    });
     // The history it left takes no write.
     expect(
       await rejectionOf(
@@ -1290,8 +1437,22 @@ describe("retire", () => {
       }),
     });
     expect(await retireAuditCounts()).toEqual([
-      { retired: 1, deletedIndexes: 0, deletedStates: 0, deletedIntents: 0 },
-      { retired: 0, deletedIndexes: 1, deletedStates: 0, deletedIntents: 0 },
+      {
+        retired: 1,
+        deletedIndexes: 0,
+        deletedStates: 0,
+        deletedIntents: 0,
+        deletedDeleteTasks: 0,
+        deletedRevisions: 0,
+      },
+      {
+        retired: 0,
+        deletedIndexes: 1,
+        deletedStates: 0,
+        deletedIntents: 0,
+        deletedDeleteTasks: 0,
+        deletedRevisions: 0,
+      },
     ]);
 
     const cleaned = await run({
@@ -1300,14 +1461,28 @@ describe("retire", () => {
     });
     expect(cleaned.code).toBe(0);
     expect(cleaned.out).toContain("checked: already retired at");
-    expect(await historyOf("case_law_v6")).toEqual({ states: 0, intents: 0 });
-    expect(await historyOf("case_law_v7")).toEqual({ states: 1, intents: 1 });
-    expect((await retireAuditCounts()).at(-1)).toEqual({
+    // The owed cleanup ends with the bookkeeping, and says so.
+    expect(await historyOf("case_law_v6")).toEqual({
+      states: 0,
+      intents: 0,
+      deleteTasks: 0,
+      revisions: 0,
+      cleared: true,
+    });
+    expect(await historyOf("case_law_v7")).toMatchObject({
+      states: 1,
+      intents: 1,
+    });
+    const cleanup = (await retireAuditCounts()).at(-1);
+    expect(cleanup).toMatchObject({
       retired: 0,
       deletedIndexes: 0,
       deletedStates: 1,
       deletedIntents: 1,
+      deletedDeleteTasks: 0,
     });
+    // The revision log rows its writes and the purge page appended.
+    expect(cleanup?.["deletedRevisions"]).toBeGreaterThan(0);
   });
 
   test("--defer-cleanup belongs to retire", async () => {
@@ -1316,5 +1491,318 @@ describe("retire", () => {
     });
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("--defer-cleanup belongs to retire.");
+  });
+});
+
+describe("route-mode", () => {
+  const ERASE_ONLY_USA = ["--jurisdiction", "usa", "--mode", "erase-only"];
+  const APPLY = [
+    "--apply",
+    "--actor",
+    "operator:test",
+    "--reason",
+    "a partial generation takes the jurisdiction",
+  ];
+  const modeRows = async () =>
+    await db
+      .select({
+        generation: corpusIndexGenerationRouteModes.generation,
+        jurisdiction: corpusIndexGenerationRouteModes.jurisdiction,
+        mode: corpusIndexGenerationRouteModes.mode,
+        actor: corpusIndexGenerationRouteModes.actor,
+      })
+      .from(corpusIndexGenerationRouteModes);
+
+  test("a dry run writes nothing; --apply needs a receipt, sets the mode once and reports a repeat as nothing to do", async () => {
+    await db.insert(corpusIndexGenerations).values({
+      family: "case_law",
+      generation: "case_law_v11",
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS.case_law_v11,
+      ),
+      status: "serving",
+    });
+
+    const dryRun = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA),
+    });
+    expect(dryRun.code).toBe(0);
+    expect(dryRun.out).toContain("before: upsert");
+    expect(dryRun.out).toContain("after: erase-only");
+    expect(dryRun.out).toContain("Dry run: nothing written.");
+    expect(await modeRows()).toEqual([]);
+
+    const unsigned = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, "--apply"),
+    });
+    expect(unsigned.code).toBe(1);
+    expect(await modeRows()).toEqual([]);
+
+    const applied = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain(
+      "Applied: case_law/case_law_v11 USA is erase-only.",
+    );
+    expect(await modeRows()).toEqual([
+      {
+        generation: "case_law_v11",
+        jurisdiction: "USA",
+        mode: "erase-only",
+        actor: "operator:test",
+      },
+    ]);
+
+    const repeated = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(repeated.code).toBe(0);
+    expect(repeated.out).toContain("Applied: nothing to do");
+  });
+
+  test("a dry run refuses what --apply refuses, with the same message", async () => {
+    const register = async (
+      generation: "case_law_v11" | "case_law_v12" | "case_law_v13",
+      status: "serving" | "building" | "retired",
+    ) => {
+      await db.insert(corpusIndexGenerations).values({
+        family: "case_law",
+        generation,
+        cluster: "q09",
+        manifestDigest: corpusIndexManifestDigest(
+          CORPUS_INDEX_MANIFESTS[generation],
+        ),
+        status,
+      });
+    };
+    await register("case_law_v11", "serving");
+    await register("case_law_v12", "retired");
+    await register("case_law_v13", "building");
+    const both = async (
+      family: string,
+      generation: string,
+      flags: readonly string[],
+    ) => {
+      const args = [
+        "route-mode",
+        "--family",
+        family,
+        "--generation",
+        generation,
+        ...flags,
+      ];
+      return {
+        dry: await run({ args }),
+        apply: await run({ args: [...args, ...APPLY] }),
+      };
+    };
+    const cases = [
+      // Not registered.
+      ["case_law", "case_law_v10", ERASE_ONLY_USA, "not registered"],
+      // Retired.
+      ["case_law", "case_law_v12", ERASE_ONLY_USA, "is retired"],
+      // Uncovered: the partial generation holds USA only.
+      [
+        "case_law",
+        "case_law_v13",
+        ["--jurisdiction", "CZE", "--mode", "erase-only"],
+        "does not hold CZE decisions",
+      ],
+      // Undeclared.
+      [
+        "case_law",
+        "case_law_v11",
+        ["--jurisdiction", "XYZ", "--mode", "erase-only"],
+        "XYZ is not a declared case-law jurisdiction",
+      ],
+      // Legislation takes no route modes.
+      [
+        "legislation",
+        "legislation_v2",
+        ["--jurisdiction", "CZE", "--mode", "erase-only"],
+        "only case-law generations take route modes",
+      ],
+    ] as const;
+    for (const [family, generation, flags, message] of cases) {
+      // db-await-in-loop: each case is its own pair of runs, in order.
+      const { dry, apply } = await both(family, generation, flags);
+      expect([dry.code, apply.code]).toEqual([1, 1]);
+      expect(dry.err).toContain(message);
+      expect(apply.err).toContain(message);
+      expect(dry.err.split("\n").at(0)).toBe(apply.err.split("\n").at(0));
+    }
+
+    // One-way: set erase-only, then both refuse going back.
+    const set = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(set.code).toBe(0);
+    const back = await both("case_law", "case_law_v11", [
+      "--jurisdiction",
+      "USA",
+      "--mode",
+      "upsert",
+    ]);
+    expect([back.dry.code, back.apply.code]).toEqual([1, 1]);
+    expect(back.dry.err).toContain("erase-only for good");
+    expect(back.dry.err.split("\n").at(0)).toBe(
+      back.apply.err.split("\n").at(0),
+    );
+    expect(await modeRows()).toEqual([
+      {
+        generation: "case_law_v11",
+        jurisdiction: "USA",
+        mode: "erase-only",
+        actor: "operator:test",
+      },
+    ]);
+  });
+
+  test("route-mode refuses an unregistered generation and an unknown mode, and its options belong to it alone", async () => {
+    const unregistered = await run({
+      args: caseLaw("route-mode", "case_law_v11", ...ERASE_ONLY_USA, ...APPLY),
+    });
+    expect(unregistered.code).toBe(1);
+    expect(unregistered.err).toContain("CorpusIndexRouteModeRefusedError");
+
+    const unknownMode = await run({
+      args: caseLaw(
+        "route-mode",
+        "case_law_v11",
+        "--jurisdiction",
+        "USA",
+        "--mode",
+        "paused",
+      ),
+    });
+    expect(unknownMode.code).toBe(1);
+
+    const elsewhere = await run({
+      args: caseLaw("seed", "case_law_v11", "--jurisdiction", "USA"),
+    });
+    expect(elsewhere.code).toBe(1);
+    expect(elsewhere.err).toContain(
+      "--jurisdiction belongs to route-mode and stale-held.",
+    );
+    const modeElsewhere = await run({
+      args: caseLaw(
+        "stale-held",
+        "case_law_v11",
+        "--jurisdiction",
+        "USA",
+        "--mode",
+        "upsert",
+      ),
+    });
+    expect(modeElsewhere.code).toBe(1);
+    expect(modeElsewhere.err).toContain("--mode belongs to route-mode.");
+    expect(await modeRows()).toEqual([]);
+  });
+
+  test("stale-held counts the copies a generation holds behind their decision, and only reads", async () => {
+    const SOURCE_ID = toSafeId<"caseLawSource">(
+      "0198e331-e578-7000-8000-000000000701",
+    );
+    const decisionId = (n: number) =>
+      toSafeId<"caseLawDecision">(
+        `0198e331-e578-7000-8000-${String(800 + n).padStart(12, "0")}`,
+      );
+    await db.insert(corpusIndexGenerations).values({
+      family: "case_law",
+      generation: "case_law_v11",
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS.case_law_v11,
+      ),
+      status: "serving",
+    });
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
+      );
+      await tx.insert(caseLawSources).values({
+        id: SOURCE_ID,
+        adapterKey: "stale-held",
+        name: "Stale held",
+      });
+      // Three USA decisions and a Czech one, each at projection epoch 2.
+      await tx.insert(caseLawDecisions).values(
+        [1, 2, 3, 4].map((n) => ({
+          id: decisionId(n),
+          sourceId: SOURCE_ID,
+          ...(n === 4
+            ? {
+                caseNumber: "4 As 1/2020",
+                court: "Nejvyšší správní soud",
+                country: "CZE",
+                language: "cs",
+              }
+            : {
+                caseNumber: `No. ${String(n)}-1392`,
+                court: "Supreme Court of the United States",
+                courtId: "scotus",
+                country: "USA",
+                language: "en",
+              }),
+          contentHash: "a".repeat(64),
+          projectionEpoch: 2n,
+        })),
+      );
+      // Held at epoch 1 (behind): decisions 1 and 4; current: decision 2.
+      // Decision 3 has no copy in the generation.
+      await tx.insert(corpusIndexProjectionStates).values(
+        [1, 2, 4].map((n) => ({
+          family: "case_law" as const,
+          generation: "case_law_v11",
+          entityId: decisionId(n),
+          desiredAction: "upsert" as const,
+          desiredEpoch: n === 2 ? 2n : 1n,
+          desiredFingerprint: "b".repeat(64),
+          desiredIndexId: n === 4 ? "case_law_v11_cs_sk" : "case_law_v11_usa",
+        })),
+      );
+    });
+    const stateCount = async () =>
+      (await db.select().from(corpusIndexProjectionStates)).length;
+
+    const usa = await run({
+      args: caseLaw("stale-held", "case_law_v11", "--jurisdiction", "usa"),
+    });
+    expect(usa.code).toBe(0);
+    expect(usa.out).toContain(
+      "stale-held case_law/case_law_v11 USA: count=1 bound=exact",
+    );
+    const cze = await run({
+      args: caseLaw("stale-held", "case_law_v11", "--jurisdiction", "CZE"),
+    });
+    expect(cze.out).toContain("CZE: count=1 bound=exact");
+    expect(await stateCount()).toBe(3);
+
+    const applied = await run({
+      args: caseLaw(
+        "stale-held",
+        "case_law_v11",
+        "--jurisdiction",
+        "USA",
+        "--apply",
+      ),
+    });
+    expect(applied.code).toBe(1);
+    expect(applied.err).toContain(
+      "stale-held only reads; it takes no --apply or --dry-run.",
+    );
+    const undeclared = await run({
+      args: caseLaw("stale-held", "case_law_v11", "--jurisdiction", "XYZ"),
+    });
+    expect(undeclared.code).toBe(1);
+    expect(undeclared.err).toContain("stale-held needs --jurisdiction");
+
+    await db.execute(
+      sql.raw(
+        'TRUNCATE TABLE "corpus_index_projection_states", "case_law_decisions", "case_law_sources" CASCADE',
+      ),
+    );
   });
 });

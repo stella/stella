@@ -126,6 +126,16 @@ export const EffectiveSettingsSchema = v.object({
       enabled: v.optional(v.boolean()),
       failIfUnavailable: v.optional(v.boolean()),
       enabledPlatforms: v.optional(v.array(v.string())),
+      allowUnsandboxedCommands: v.optional(v.boolean()),
+      // Whether a sandboxed command runs without being asked about; under an
+      // ask network a command may name hosts, so it must be asked about.
+      autoAllowBashIfSandboxed: v.optional(v.boolean()),
+      // What the pinned release lists as loosening the sandbox's egress:
+      // commands run outside it, a weaker network lock, and macOS
+      // automation, through which a command can have another app fetch.
+      excludedCommands: SettingsListSchema,
+      enableWeakerNetworkIsolation: v.optional(v.boolean()),
+      allowAppleEvents: v.optional(v.boolean()),
       filesystem: v.optional(
         v.object({
           denyWrite: SettingsListSchema,
@@ -133,9 +143,28 @@ export const EffectiveSettingsSchema = v.object({
         }),
         {},
       ),
+      // `sandbox.network` in the pinned release's settings schema: hosts its
+      // proxy lets commands reach, whether it refuses the rest without
+      // asking, the sockets and services commands reach past it, and a
+      // proxy of the member's own that would replace it.
+      network: v.optional(
+        v.object({
+          allowedDomains: SettingsListSchema,
+          strictAllowlist: v.optional(v.boolean()),
+          allowUnixSockets: SettingsListSchema,
+          allowAllUnixSockets: v.optional(v.boolean()),
+          allowMachLookup: SettingsListSchema,
+          httpProxyPort: v.optional(v.unknown()),
+          socksProxyPort: v.optional(v.unknown()),
+        }),
+        {},
+      ),
     }),
   ),
-  permissions: v.optional(v.object({ deny: SettingsListSchema }), {}),
+  permissions: v.optional(
+    v.object({ allow: SettingsListSchema, deny: SettingsListSchema }),
+    {},
+  ),
   allowManagedPermissionRulesOnly: v.optional(v.boolean()),
 });
 

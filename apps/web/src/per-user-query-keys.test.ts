@@ -481,7 +481,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   },
   "chat/skill-availability/list.ts": {
     kind: "keyed",
-    calls: ['api.chat["skill-availability"].get'],
+    calls: ['api.chat["skill-availability"].post'],
     files: ["lib/knowledge/queries.ts"],
     keys: () => [chatUnavailableSkillsOptions(ORG, USER).queryKey],
   },

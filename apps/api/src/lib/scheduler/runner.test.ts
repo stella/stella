@@ -15,6 +15,7 @@ import {
   BackfillFailedError,
   BackfillHeldError,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import type { SchedulerSchedule } from "@/api/db/schema";
 import { schedulerJobRuns, schedulerJobs } from "@/api/db/schema";
@@ -43,6 +44,7 @@ import { createLegislationExpressionIdBackfill } from "./tasks/legislation-expre
 import {
   type SchedulerTask,
   type SchedulerTaskContext,
+  SchedulerTaskDeclined,
   SchedulerTaskFailure,
   type SchedulerTaskRegistry,
 } from "./types";
@@ -244,6 +246,48 @@ test.each([
   },
 );
 
+test("a declined tick is recorded as skipped with its reason and scheduled on", async () => {
+  const taskName = "test.declined";
+  const id = await seedJob({ task: taskName });
+  // A run that times out on a statement, then one that declines: the streak
+  // ends, as it does on any outcome but another statement timeout.
+  await testDb
+    .update(schedulerJobs)
+    .set({ consecutiveStatementTimeouts: 1 })
+    .where(eq(schedulerJobs.id, id));
+  const result = await runSchedulerOnce({
+    db,
+    leaseMs: LEASE_MS,
+    registry: registryOf(taskName, async () =>
+      Result.err(
+        new SchedulerTaskDeclined({
+          message: "declined",
+          reason: "ActorTwoFactorSetupRequired",
+        }),
+      ),
+    ),
+    runnerId: "runner-declined",
+  });
+  expect(result).toMatchObject({
+    acquired: 1,
+    failed: 0,
+    skipped: 1,
+    succeeded: 0,
+  });
+  const job = await readJob(id);
+  // Not a success, not a failure to retry: the job shows why and moves on.
+  expect(job.lastSuccessAt).toBeNull();
+  expect(job.lastFailureAt).toBeNull();
+  expect(job.lastError).toBe("ActorTwoFactorSetupRequired");
+  expect(job.lockedBy).toBeNull();
+  expect(job.nextRunAt.getTime()).toBeGreaterThan(PAST.getTime());
+  expect(job.parkedReason).toBeNull();
+  expect(job.consecutiveStatementTimeouts).toBe(0);
+  const run = await readLatestRun(id);
+  expect(run.status).toBe("skipped");
+  expect(run.error).toBe("ActorTwoFactorSetupRequired");
+});
+
 test.each(["expression", "provision"] as const)(
   "%s task timeouts persist failure even when the following decision is held",
   async (taskKind) => {
@@ -265,8 +309,10 @@ test.each(["expression", "provision"] as const)(
           observeStatus: () => undefined,
           createRuntime: (options) => ({
             ...createScriptBackfillRuntime({
-              ...options,
-              slot: { tryAcquire: async () => true, release: () => {} },
+              ...onSuppliedSlot(options, {
+                tryAcquire: async () => true,
+                release: () => {},
+              }),
             }),
             step: async () => {
               throw failure;
@@ -322,8 +368,10 @@ test("a genuine expression hold keeps success semantics and omits an absent held
   const task = createLegislationExpressionIdBackfill({
     createRuntime: (options) => ({
       ...createScriptBackfillRuntime({
-        ...options,
-        slot: { tryAcquire: async () => true, release: () => {} },
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
       }),
       step: async () => {
         throw new BackfillHeldError({

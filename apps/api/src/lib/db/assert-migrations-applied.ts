@@ -16,10 +16,7 @@ import {
 } from "@/api/lib/db/rls-role-posture";
 import { logger } from "@/api/lib/observability/logger";
 
-import {
-  ONLINE_MIGRATION_REPAIRS,
-  reportOnlineMigrations,
-} from "../../db/online-migrations";
+import { reportOnlineMigrations } from "../../db/online-migrations";
 import {
   APPLICATION_RLS_ROLE_NAME,
   INGESTION_ROLE_NAME,
@@ -91,37 +88,27 @@ export const assertMigrationsApplied = async (): Promise<void> => {
       `Run \`bun run db:migrate\` against this database, or set ${ESCAPE_HATCH_ENV}=true ` +
       "to bypass the check (emergency only).",
   });
-  const onlineReport = await reportOnlineMigrations(
-    {
-      reserve: async () => {
-        const connection = await rootDb.$client.reserve();
-        return {
-          execute: async (query, params = []) => {
-            await connection.unsafe(query, [...params]);
-          },
-          query: async (query, params = []) =>
-            await connection.unsafe(query, [...params]),
-          release: async () => {
-            await connection.release();
-          },
-        };
-      },
+  // Catalog reads only: repairs are left to the migrate run and the drain.
+  const onlineReport = await reportOnlineMigrations({
+    reserve: async () => {
+      const connection = await rootDb.$client.reserve();
+      return {
+        execute: async (query, params = []) => {
+          await connection.unsafe(query, [...params]);
+        },
+        query: async (query, params = []) =>
+          await connection.unsafe(query, [...params]),
+        release: async () => {
+          await connection.release();
+        },
+      };
     },
-    { repairs: ONLINE_MIGRATION_REPAIRS },
-  );
+  });
   switch (onlineReport.type) {
     case "migrator_active":
       logger.warn("startup.online_validation_left_to_migrator");
       return;
     case "validated":
-      // Boots anyway (see `reportPendingRepair`), but an operator must know:
-      // the next migrate run repairs it, and a writer may be breaking it.
-      if (onlineReport.report.regressed.length > 0) {
-        logger.error("startup.online_repair_regressed", {
-          newestAppliedMigration: onlineReport.report.newestAppliedMigration,
-          repairs: onlineReport.report.regressed,
-        });
-      }
       if (onlineReport.report.pending.length > 0) {
         logger.warn("startup.online_migrations_pending", {
           newestAppliedMigration: onlineReport.report.newestAppliedMigration,

@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditExecutionContext } from "@/api/lib/audit-log";
 import { AGENT_IDENTITY_CREATE_USER_PATH } from "@/api/lib/auth/agent-auth-user";
+import { AUTO_CONNECT_CREATE_USER_PATH } from "@/api/lib/auth/auto-connect-user";
 import { REVIEW_ACCOUNT_CREATE_USER_PATH } from "@/api/lib/auth/review-account-plugin";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -55,6 +56,12 @@ const USER_CREATION_ORIGIN = {
   scimProvisioning: "scim_provisioning",
   /** An agent's verified identity, provisioned without a browser. */
   agentProvisioning: "agent_provisioning",
+  /**
+   * A Claude organization's assertion for an address on a domain the
+   * organization verified; the account accepts on its first interactive
+   * sign-in.
+   */
+  autoConnectProvisioning: "auto_connect_provisioning",
   /** The operator command that creates the review account. */
   operatorCommand: "operator_command",
 } as const;
@@ -85,6 +92,7 @@ const STATEMENT_AT_CREATION = {
   sso_registration: { type: "not_shown" },
   scim_provisioning: { type: "not_shown" },
   agent_provisioning: { type: "not_shown" },
+  auto_connect_provisioning: { type: "not_shown" },
   operator_command: { type: "not_shown" },
 } as const satisfies Record<UserCreationOrigin, StatementAtCreation>;
 
@@ -102,6 +110,7 @@ const USER_CREATION_PATH_ORIGINS = new Map([
   // so every account created here came through the OAuth state above.
   ["/sign-in/social", USER_CREATION_ORIGIN.socialRegistration],
   [AGENT_IDENTITY_CREATE_USER_PATH, USER_CREATION_ORIGIN.agentProvisioning],
+  [AUTO_CONNECT_CREATE_USER_PATH, USER_CREATION_ORIGIN.autoConnectProvisioning],
   [REVIEW_ACCOUNT_CREATE_USER_PATH, USER_CREATION_ORIGIN.operatorCommand],
   ["/sso/callback/:providerId", USER_CREATION_ORIGIN.ssoRegistration],
   ["/sso/saml2/sp/acs/:providerId", USER_CREATION_ORIGIN.ssoRegistration],

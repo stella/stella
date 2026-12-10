@@ -137,6 +137,7 @@
       "errorLimitReached": "Programovací agent vo vašom počítači vyčerpal svoj limit využitia. Skúste to znova, keď sa limit obnoví.",
       "errorLost": "Váš počítač túto odpoveď prevzal a potom prestal reagovať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorNeedsLogin": "Programovací agent vo vašom počítači vyžaduje nové prihlásenie. Prihláste sa cez stella desktop a skúste to znova.",
+      "errorNetworkPolicyUnavailable": "Vaša organizácia obmedzuje, kam sa programovací agent smie na internete pripojiť, a agent vo vašom počítači toto obmedzenie dodržať nevie, takže sa nespustil. Aktualizujte Claude Code na Macu a zvoľte ho pre tento chat, alebo sa na obmedzenie opýtajte správcu, a pošlite to znova.",
       "errorNotReached": "Váš počítač túto odpoveď neprevzal. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",
       "errorRestoring": "Váš počítač ešte vracia zmeny súborov. Odošlite to znova o chvíľu.",
@@ -754,7 +755,9 @@
     "outdated": "Server odpovedal vo formáte, ktorému táto verzia aplikácie nerozumie. Aktualizujte aplikáciu, prípadne server, ak ho spravujete.",
     "refused": "Server požiadavku odmietol (kód {status}).",
     "server": "Na serveri nastala chyba (kód {status}). Skúste to o chvíľu znova.",
-    "session": "Vaše prihlásenie vypršalo. Prihláste sa znova."
+    "session": "Vaše prihlásenie vypršalo. Prihláste sa znova.",
+    "twoFactor": "Táto organizácia vyžaduje dvojfaktorové overovanie. Nastavte si overovaciu aplikáciu v zabezpečení účtu a skúste to znova.",
+    "twoFactorSetUp": "Nastaviť dvojfaktorové overovanie"
   },
   "mailbox": {
     "back": "Späť na správy",

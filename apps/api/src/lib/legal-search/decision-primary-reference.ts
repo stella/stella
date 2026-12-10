@@ -4,7 +4,8 @@
  * `case_number` is the decision's primary citable reference. For most
  * sources that is the court's docket, but a source may cite its decisions
  * primarily by a reporter or neutral citation and carry the docket as an
- * additional identifier. The type is stored in `case_number_type`; ingestion
+ * additional identifier, and an authority may be known by the reference
+ * numbers of its decisions. The type is stored in `case_number_type`; ingestion
  * validates it here, and readers that receive the column untyped read it
  * back here.
  *

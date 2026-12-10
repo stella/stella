@@ -17,6 +17,7 @@ import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, TrashIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -376,21 +377,26 @@ const BillingCodesPanel = ({
                   {/* A matter shows the team's codes but changes only its own. */}
                   {code.scope === owner.scope && (
                     <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
-                      <Button
-                        className="size-7"
-                        onClick={() =>
-                          writes.update({ id: code.id, active: !code.active })
-                        }
-                        size="icon"
-                        title={
+                      <Tooltip
+                        content={
                           code.active
                             ? t("billing.codes.inactive")
                             : commonT("active")
                         }
-                        variant="ghost"
+                        render={<span className="flex" />}
                       >
-                        <Checkbox checked={code.active} />
-                      </Button>
+                        {/* The label forwards a press anywhere in the square
+                            to its checkbox, as the button around it did. */}
+                        <Label className="size-7 cursor-pointer justify-center">
+                          <Checkbox
+                            aria-label={commonT("active")}
+                            checked={code.active}
+                            onCheckedChange={(active) =>
+                              writes.update({ id: code.id, active })
+                            }
+                          />
+                        </Label>
+                      </Tooltip>
                       <Button
                         aria-label={t("common.delete")}
                         className="size-7"

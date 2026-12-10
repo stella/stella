@@ -15,6 +15,7 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   runCitationGraphTransaction,
@@ -41,7 +42,6 @@ import {
   runDecisionIdentifierBackfill,
 } from "./decision-identifier-backfill";
 import { processDecision } from "./pipeline/decision";
-import { classifyObservation } from "./pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
@@ -54,6 +54,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "./pipeline/dependencies";
+import { classifyObservation } from "./pipeline/observation-shape";
 import {
   languageIdentityForAdapter,
   sourceContractForAdapter,
@@ -216,6 +217,7 @@ if (!databaseUrl || !enabled) {
           }
           // db-await-in-loop: schema fixture grants are ordered before use
           await db.execute(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the grants the migrated catalog holds for the role into the test schema
             sql`GRANT ${sql.raw(row["privileges"])} ON ${schema}.${sql.identifier(row["name"])} TO ${sql.identifier(stellaIngestion.name)}`,
           );
         }
@@ -540,8 +542,15 @@ if (!databaseUrl || !enabled) {
                             sourceDocumentId: "standalone",
                             judgmentId: fixture.judgmentId(),
                             observationOrder: 3n,
-                            withdraw: async () =>
-                              Result.ok({ type: "withdrawn" }),
+                            withdraw: async (input) =>
+                              await withdrawCaseLawDecisionDocument({
+                                ...input,
+                                deleteCorpus: async () =>
+                                  await Promise.resolve({
+                                    type: "deleted" as const,
+                                    keys: [],
+                                  }),
+                              }),
                             eraseRaw: async () => Result.ok(undefined),
                           });
                           if (absorbed.isErr()) {

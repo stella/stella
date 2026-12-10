@@ -168,6 +168,17 @@ export const deriveCorpusProjectionRow = <
 const QUARANTINED_SEED_FINGERPRINT = "0".repeat(64);
 
 /**
+ * The index a row of `jurisdiction` routes to in the manifest's generation,
+ * from the manifest and the jurisdiction alone, as `deriveCorpusProjectionRow`
+ * resolves it. A writer compares a held copy's index with it to tell a copy
+ * left under another route.
+ */
+export const corpusProjectionRowIndexId = (
+  manifest: CorpusIndexManifest,
+  jurisdiction: string,
+): string => corpusIndexIdFromManifest(manifest, jurisdiction);
+
+/**
  * The desired upsert a writer records for a generation whose upsert the row
  * cannot become (`QUARANTINED_SEED_FINGERPRINT`, on the row's index). Every
  * writer that must account for such a generation writes this one descriptor:
@@ -184,7 +195,7 @@ export const corpusProjectionQuarantineSeed = (
 ): Extract<CorpusIndexProjectionDescriptor, { action: "upsert" }> => ({
   action: "upsert",
   fingerprint: QUARANTINED_SEED_FINGERPRINT,
-  indexId: corpusIndexIdFromManifest(manifest, jurisdiction),
+  indexId: corpusProjectionRowIndexId(manifest, jurisdiction),
 });
 
 /**

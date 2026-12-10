@@ -39,15 +39,13 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
   processDecision,
   processRecoveredDecision,
   processStoredDecision,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import {
-  classifyObservation,
-  resolveExistingDecisionPolicy,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
@@ -60,6 +58,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
@@ -79,6 +78,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
@@ -283,7 +283,8 @@ const linkRepublished = async (
   retiredId: SafeId<"caseLawDecision">,
   canonicalId: SafeId<"caseLawDecision">,
 ) => {
-  const outcomes = await db.transaction(
+  const outcomes = await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,
@@ -335,11 +336,13 @@ const aliasedPublication = async () => {
     order: 1,
   });
   const hostRow = await onlyRow(host.id);
-  const publicationRow = await onlyRow(republisher.id);
-  await linkRepublished(publicationRow.id, hostRow.id);
+  await linkRepublished((await onlyRow(republisher.id)).id, hostRow.id);
   expect(await identityOwner(republisher.id, PUBLICATION_ID)).toEqual([
     hostRow.id,
   ]);
+  // The link retires the republished row; later writes must leave it so.
+  const publicationRow = await onlyRow(republisher.id);
+  expect(publicationRow.retiredAt).not.toBeNull();
   return { host, republisher, hostRow, publicationRow };
 };
 
@@ -1147,8 +1150,9 @@ describe("a record that declares a held-decision attachment", () => {
       order: 1,
       declaration,
     });
+    await linkRepublished((await onlyRow(collection.id)).id, hostRow.id);
     const ownRow = await onlyRow(collection.id);
-    await linkRepublished(ownRow.id, hostRow.id);
+    expect(ownRow.retiredAt).not.toBeNull();
 
     const outcome = await store({
       sourceId: collection.id,
@@ -1189,9 +1193,10 @@ describe("source-declared date observations", () => {
     const observedAt = new Date("2026-11-02T10:00:00Z");
     const observationOrder = 20n;
     // Frozen no-read-outcome statement from 6e253b98, before the optional
-    // date fence, returning whether the write changed the metadata. Compare
-    // the real owner's compiled UPDATE, including every parameter and its
-    // order, rather than only testing a predicate helper.
+    // date fence, returning whether the write changed the metadata, plus the
+    // withdrawal as read (none here). Compare the real owner's compiled
+    // UPDATE, including every parameter and its order, rather than only
+    // testing a predicate helper.
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -1211,6 +1216,7 @@ describe("source-declared date observations", () => {
           eq(caseLawDecisions.sourceId, source.id),
           storedObservationPrecedes({ order: observationOrder }),
           isNull(caseLawDecisions.redactedAt),
+          isNull(caseLawDecisions.textWithdrawnAt),
           sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
           eq(caseLawDecisions.sourceHashVersion, existing.sourceHashVersion),
           eq(caseLawDecisions.caseNumber, existing.caseNumber),
@@ -1268,6 +1274,7 @@ describe("source-declared date observations", () => {
         citationExtractionVersion: existing.citationExtractionVersion,
         reviewExtractionVersion: existing.reviewExtractionVersion,
       },
+      rederived: false,
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
@@ -1815,4 +1822,191 @@ describe("source-declared date observations", () => {
       }
     },
   );
+});
+
+/** The ids of the rows a relational read returned. */
+const rowIdsOf = (rows: unknown): unknown[] =>
+  (Array.isArray(rows) ? rows : [rows]).flatMap((row: unknown) =>
+    typeof row === "object" && row !== null && "id" in row ? [row.id] : [],
+  );
+
+/**
+ * A row stored before publisher ids: none on the row, none reserved. A writer
+ * of it locks no identity an observation holds, so only the row lock orders
+ * the two.
+ */
+const storeLegacyRow = async (label: string) => {
+  const { id: sourceId } = await createSource(label);
+  const sourceDocumentId = `${label}-${sourceId}`;
+  const input = observation({
+    sourceDocumentId,
+    ecli: "ECLI:CZ:NS:2025:30.CDO.2417.2025.1",
+  });
+  expect((await store({ sourceId, input, order: HOST_ORDER })).status).toBe(
+    PROCESS_DECISION_STATUS.COMPLETE,
+  );
+  const legacy = await onlyRow(sourceId);
+  await db
+    .update(caseLawDecisions)
+    .set({ sourceDocumentId: null })
+    .where(eq(caseLawDecisions.id, legacy.id));
+  await db
+    .delete(caseLawDecisionSourceIdentities)
+    .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+  return { sourceId, sourceDocumentId, input, legacy };
+};
+
+/**
+ * Resolve an observation while another writer's `write` commits right after
+ * resolution first read `rowId` without a lock.
+ */
+const resolveWithWriteAfterRead = async ({
+  sourceId,
+  input,
+  rowId,
+  write,
+  storedDecisionId,
+}: {
+  sourceId: SafeId<"caseLawSource">;
+  input: IngestionResult;
+  rowId: SafeId<"caseLawDecision">;
+  write: (tx: Transaction) => Promise<void>;
+  storedDecisionId?: SafeId<"caseLawDecision">;
+}) => {
+  const observed = observeDecision({ input, sourceId }).unwrap();
+  const proposedDecisionId = createSafeId<"caseLawDecision">();
+  let writes = 0;
+
+  const resolution = await scopedDb(async (tx) => {
+    const removeAfterRead = async (rows: unknown): Promise<unknown> => {
+      if (writes === 0 && rowIdsOf(rows).includes(rowId)) {
+        writes += 1;
+        await write(tx);
+      }
+      return rows;
+    };
+    const decisions = new Proxy(tx.query.caseLawDecisions, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        const bound: unknown = value.bind(target);
+        return property === "findFirst" || property === "findMany"
+          ? async (...args: unknown[]): Promise<unknown> => {
+              const rows: unknown = await Reflect.apply(value, target, args);
+              return await removeAfterRead(rows);
+            }
+          : bound;
+      },
+    });
+    const query = new Proxy(tx.query, {
+      get: (target, property): unknown =>
+        property === "caseLawDecisions"
+          ? decisions
+          : Reflect.get(target, property),
+    });
+    const racing = new Proxy(tx, {
+      get(target, property) {
+        if (property === "query") {
+          return query;
+        }
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        const bound: unknown = value.bind(target);
+        return bound;
+      },
+    });
+    return await resolveDecisionIdentityTx(racing, {
+      ...observed,
+      sourceId,
+      statedEcliIdentity: contractFor(null).statedEcliIdentity,
+      proposedDecisionId,
+      storedDecisionId,
+    });
+  });
+  return { resolution, proposedDecisionId, writes };
+};
+
+test("a row removed after identity resolution read it is resolved again", async () => {
+  const { sourceId, sourceDocumentId, input, legacy } =
+    await storeLegacyRow("removed-after-read");
+  const { resolution, proposedDecisionId, writes } =
+    await resolveWithWriteAfterRead({
+      sourceId,
+      input,
+      rowId: legacy.id,
+      write: async (tx) => {
+        await tx
+          .delete(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, legacy.id));
+      },
+    });
+
+  expect(writes).toBe(1);
+  expect(resolution).toMatchObject({
+    type: DECISION_IDENTITY_OUTCOME.RESOLVED,
+    decisionId: proposedDecisionId,
+    existing: undefined,
+  });
+  expect(await identityOwner(sourceId, sourceDocumentId)).toEqual([
+    proposedDecisionId,
+  ]);
+});
+
+test("a row bound by another writer after resolution read it is never bound from the stale read", async () => {
+  const { sourceId, input, legacy } = await storeLegacyRow("bound-after-read");
+  const boundElsewhere = `bound-elsewhere-${sourceId}`;
+  const { resolution, writes } = await resolveWithWriteAfterRead({
+    sourceId,
+    input,
+    rowId: legacy.id,
+    write: async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ sourceDocumentId: boundElsewhere })
+        .where(eq(caseLawDecisions.id, legacy.id));
+    },
+  });
+
+  expect(writes).toBe(1);
+  if (resolution.type !== DECISION_IDENTITY_OUTCOME.RESOLVED) {
+    throw new TypeError("the observation names its own source's decision");
+  }
+  // The read that found the row saw no publisher id; whatever resolution
+  // decided, it decided from the row as the other writer left it.
+  expect(resolution.existing?.sourceDocumentId).not.toBeNull();
+});
+
+test("a stored input whose row is gone reserves no identity for it", async () => {
+  const { id: sourceId } = await createSource("stored-row-gone");
+  const sourceDocumentId = `stored-row-gone-${sourceId}`;
+  const input = observation({ sourceDocumentId });
+  expect((await store({ sourceId, input, order: HOST_ORDER })).status).toBe(
+    PROCESS_DECISION_STATUS.COMPLETE,
+  );
+  const removed = await onlyRow(sourceId);
+  await db
+    .delete(caseLawDecisionSourceIdentities)
+    .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, removed.id));
+
+  const { resolution } = await resolveWithWriteAfterRead({
+    sourceId,
+    input,
+    rowId: removed.id,
+    write: async () => {
+      await Promise.resolve();
+    },
+    storedDecisionId: removed.id,
+  });
+
+  expect(resolution).toMatchObject({
+    type: DECISION_IDENTITY_OUTCOME.RESOLVED,
+    decisionId: removed.id,
+    existing: undefined,
+  });
+  expect(await identityOwner(sourceId, sourceDocumentId)).toEqual([]);
 });

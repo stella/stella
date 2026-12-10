@@ -42,16 +42,18 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
-  cancelCorpusProjectionReservationsTx,
   classifyCorpusProjectionReservationFailureTx,
   CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MAX,
   CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MIN,
   CORPUS_PROJECTION_RETRY_MAX_MS,
   CORPUS_PROJECTION_RETRY_MIN_MS,
   CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
+  type CorpusProjectionCancelDisposition,
   type CorpusProjectionIntentLease,
   type CorpusProjectionReservationFailure,
+  type CorpusProjectionSettledReservations,
   releaseCorpusProjectionReservationForQuarantineTx,
+  settleCorpusProjectionReservationsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import {
   readCorpusText,
@@ -136,25 +138,33 @@ export const validateCorpusProjectionPayloadPolicy = ({
   }
 };
 
-type CancelCorpusProjectionReservationsOptions = {
+type SettleCorpusProjectionReservationsOptions = {
   runInTransaction: ProjectionTransactionRunner;
   leases: readonly CorpusProjectionIntentLease[];
-  errorMessage: string;
+  /** What the cancel does to each state it leaves behind. */
+  disposition: CorpusProjectionCancelDisposition;
   /** Deterministic database-test clock; production reads PostgreSQL. */
   testNow?: Date | undefined;
 };
 
-export const cancelCorpusProjectionReservations = async ({
+/**
+ * Cancel `leases` and settle each state they leave behind as `disposition`
+ * says (`settleCorpusProjectionReservationsTx`).
+ */
+export const settleCorpusProjectionReservations = async ({
   runInTransaction,
   leases,
-  errorMessage,
+  disposition,
   testNow,
-}: CancelCorpusProjectionReservationsOptions): Promise<{
-  cancelled: number;
-  leaseLost: number;
-}> => {
+}: SettleCorpusProjectionReservationsOptions): Promise<CorpusProjectionSettledReservations> => {
+  const settled: CorpusProjectionSettledReservations = {
+    cancelled: 0,
+    leaseLost: 0,
+    backedOff: 0,
+    notSuperseded: 0,
+  };
   if (leases.length === 0) {
-    return { cancelled: 0, leaseLost: 0 };
+    return settled;
   }
   // One statement per store batch of each generation, each in its own short
   // transaction, never one statement per row.
@@ -166,22 +176,22 @@ export const cancelCorpusProjectionReservations = async ({
   ].flatMap((sameGeneration) =>
     chunkItems(sameGeneration, CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE),
   );
-  let cancelled = 0;
-  let leaseLost = 0;
   for (const batch of batches) {
-    // db-await-in-loop: one bounded cancel statement per store batch
+    // db-await-in-loop: one bounded settlement per store batch
     const outcome = await runInTransaction(
       async (tx) =>
-        await cancelCorpusProjectionReservationsTx(tx, {
+        await settleCorpusProjectionReservationsTx(tx, {
           leases: batch,
-          errorMessage,
+          disposition,
           testNow,
         }),
     );
-    cancelled += outcome.cancelled;
-    leaseLost += outcome.leaseLost;
+    settled.cancelled += outcome.cancelled;
+    settled.leaseLost += outcome.leaseLost;
+    settled.backedOff += outcome.backedOff;
+    settled.notSuperseded += outcome.notSuperseded;
   }
-  return { cancelled, leaseLost };
+  return settled;
 };
 
 export type CorpusProjectionReservationFailureOfLease = {
@@ -698,12 +708,22 @@ export const settleRejectedCorpusProjectionMaterials = async ({
     ({ status }) => status === "canonical_input_mismatch",
   );
   const unreadable = rejected.filter(({ status }) => status === "unreadable");
-  const cancellation = await cancelCorpusProjectionReservations({
+  // The read found each stale lease's state had moved past it; a state that
+  // still wants it after all is backed off, never left runnable at once.
+  const cancellation = await settleCorpusProjectionReservations({
     runInTransaction,
     leases: staleLeases,
-    errorMessage: "projection material is no longer current",
+    disposition: {
+      type: "superseded",
+      message: "projection material is no longer current",
+    },
     testNow,
   });
+  if (cancellation.notSuperseded > 0) {
+    logger.warn("corpus_projection.stale_cancel_not_superseded", {
+      count: cancellation.notSuperseded,
+    });
+  }
   // A row the material read found canonically invalid may have been repaired
   // by a canonical writer since: it is re-derived under the canonical locks
   // with the mismatches, and quarantined only if it still cannot become

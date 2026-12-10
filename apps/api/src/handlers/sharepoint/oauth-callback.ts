@@ -8,6 +8,7 @@ import { Temporal } from "@stll/time";
 
 import { sharepointConnections, sharepointOAuthState } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { resumeMemberLinkChecks } from "@/api/handlers/sharepoint/file-links";
 import { fetchAccountLabel } from "@/api/handlers/sharepoint/graph-client";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -26,6 +27,12 @@ import {
   getSharepointOAuthConfig,
   tokenExpiresAt,
 } from "@/api/lib/auth/microsoft365/graph-oauth";
+import {
+  authorizationCodeBudget,
+  authorizationCodeSchema,
+  authorizationErrorSchema,
+  oauthStateSchema,
+} from "@/api/lib/auth/oauth-authorization-response";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { readLockedSharepointPolicy } from "@/api/lib/db/sharepoint-policy-lock";
@@ -37,11 +44,28 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 const STATE_TTL_MS = 10 * 60 * 1000;
 const CONNECTED_STATUS = "connected";
 
-const requestQuery = v.object({
-  code: v.optional(v.pipe(v.string(), v.maxLength(16_384))),
-  state: v.optional(v.pipe(v.string(), v.maxLength(512))),
-  error: v.optional(v.pipe(v.string(), v.maxLength(512))),
-});
+/**
+ * Entra may add `session_state`, a GUID, to a code response; the code gets
+ * the rest of the edge's query limit.
+ */
+const ENTRA_SESSION_STATE_BYTES = "&session_state=".length + 36;
+
+/**
+ * Entra answers with an error (any `error_description` it adds is not read)
+ * or with a code and the state this API minted. A refusal is matched first,
+ * so a response naming an error is never read as a code.
+ */
+const requestQuery = v.union([
+  v.object({ error: authorizationErrorSchema }),
+  v.object({
+    code: v.optional(
+      authorizationCodeSchema(
+        authorizationCodeBudget(ENTRA_SESSION_STATE_BYTES),
+      ),
+    ),
+    state: v.optional(oauthStateSchema),
+  }),
+]);
 
 const config = {
   effect: "write",
@@ -183,6 +207,34 @@ const prepareSharepointGrant = async ({
   } as const;
 };
 
+/**
+ * What the member's consent grants: every capability they asked for must be
+ * enabled by the organization's policy and granted by Microsoft.
+ */
+const decideGrant = ({
+  providerScope,
+  requestedScope,
+  policy,
+}: Parameters<typeof consentedScopes>[0]) => {
+  const requestedCapabilities = grantedCapabilities(requestedScope);
+  if (
+    requestedCapabilities.length === 0 ||
+    requestedCapabilities.some(
+      (capability) => !capabilityEnabled(policy, capability),
+    )
+  ) {
+    return { status: "not-enabled" } as const;
+  }
+  const scope = consentedScopes({ providerScope, requestedScope, policy });
+  const granted = grantedCapabilities(scope);
+  if (
+    requestedCapabilities.some((capability) => !granted.includes(capability))
+  ) {
+    return { status: "capability-not-granted" } as const;
+  }
+  return { status: "granted", scope, granted } as const;
+};
+
 export const createSharepointOAuthCallback = (
   dependencies: SharepointOAuthCallbackDependencies = defaultSharepointOAuthCallbackDependencies,
 ) =>
@@ -203,7 +255,7 @@ export const createSharepointOAuthCallback = (
           );
         }
 
-        if (input.error) {
+        if ("error" in input) {
           return Result.ok(
             redirect({ status: "error", reason: "consent-denied" }),
           );
@@ -315,28 +367,15 @@ export const createSharepointOAuthCallback = (
                 return { status: "state-consumed" as const };
               }
 
-              const requestedCapabilities = grantedCapabilities(requestedScope);
-              if (
-                requestedCapabilities.length === 0 ||
-                requestedCapabilities.some(
-                  (capability) => !capabilityEnabled(policy, capability),
-                )
-              ) {
-                return { status: "not-enabled" as const };
-              }
-              const scope = consentedScopes({
+              const decision = decideGrant({
                 providerScope: token.value.scope,
                 requestedScope,
                 policy,
               });
-              const granted = grantedCapabilities(scope);
-              if (
-                requestedCapabilities.some(
-                  (capability) => !granted.includes(capability),
-                )
-              ) {
-                return { status: "capability-not-granted" as const };
+              if (decision.status !== "granted") {
+                return decision;
               }
+              const { scope, granted } = decision;
 
               const connectionGrant = {
                 accessTokenEncrypted: encryptedAccess.ciphertext,
@@ -367,6 +406,13 @@ export const createSharepointOAuthCallback = (
                     updatedAt: new Date(),
                   },
                 });
+              // Only a grant that reads files lets the check read the links.
+              if (granted.includes("files.read")) {
+                await resumeMemberLinkChecks(innerTx, {
+                  organizationId: row.organizationId,
+                  userId: rowUserId,
+                });
+              }
               await recordAuditEvent(innerTx, {
                 action: AUDIT_ACTION.UPDATE,
                 resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,

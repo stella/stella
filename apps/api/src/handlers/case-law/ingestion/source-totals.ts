@@ -44,7 +44,9 @@ import {
   replayWriteOutcome,
 } from "@/api/lib/case-law/replay-write";
 import {
+  claimCaseLawSourceRow,
   lockCaseLawReplaySource,
+  lockCaseLawSourceRows,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -193,6 +195,11 @@ export const recordSourceStoredTotalHold = async ({
   admission,
 }: RecordSourceHoldOptions) => {
   const warn = await scopedDb(async (tx) => {
+    await lockCaseLawSourceRows({
+      tx,
+      sourceIds: [sourceId],
+      strength: "update",
+    });
     const row = (
       await tx
         .select({
@@ -203,7 +210,6 @@ export const recordSourceStoredTotalHold = async ({
         .from(caseLawSources)
         .where(eq(caseLawSources.id, sourceId))
         .limit(1)
-        .for("update")
     ).at(0);
     if (
       row === undefined ||
@@ -1222,24 +1228,30 @@ const selectMostOverdueSourceTx = async ({
     spacingOpen: boolean;
   }) => StoredTotalRefreshOutcome | undefined;
 }) => {
-  const due = (
-    await tx
-      .select({
-        id: caseLawSources.id,
-        slot: caseLawSources.storedTotalNextRefreshAt,
-        spacingOpen: sql<boolean>`${sourceStoredTotalSpacingAvailable(now)}`,
-      })
-      .from(caseLawSources)
-      .where(
-        sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`,
-      )
-      .orderBy(
-        asc(caseLawSources.storedTotalNextRefreshAt),
-        asc(caseLawSources.id),
-      )
-      .limit(1)
-      .for("update", { skipLocked: true })
-  ).at(0);
+  const dueWhere = sql`${caseLawSources.storedTotalNextRefreshAt} <= ${now.toISOString()}::timestamptz`;
+  const claimed = await claimCaseLawSourceRow({
+    tx,
+    where: dueWhere,
+    orderBy: [
+      asc(caseLawSources.storedTotalNextRefreshAt),
+      asc(caseLawSources.id),
+    ],
+  });
+  // The claimed row is read again under its lock: still due, or not ours.
+  const due =
+    claimed === undefined
+      ? undefined
+      : (
+          await tx
+            .select({
+              id: caseLawSources.id,
+              slot: caseLawSources.storedTotalNextRefreshAt,
+              spacingOpen: sql<boolean>`${sourceStoredTotalSpacingAvailable(now)}`,
+            })
+            .from(caseLawSources)
+            .where(and(eq(caseLawSources.id, claimed), dueWhere))
+            .limit(1)
+        ).at(0);
   const outcome = due === undefined ? undefined : heldAs(due);
   if (due === undefined || outcome === undefined) {
     return due;

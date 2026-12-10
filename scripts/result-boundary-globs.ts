@@ -39,6 +39,8 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/render-probe/src/**/*.{ts,tsx}",
   "apps/web/src/features/law-search-history/**/*.ts",
   "apps/web/src/features/sso/**/*.ts",
+  "apps/web/src/features/two-factor/**/*.ts",
+  "apps/web/src/features/auto-connect/**/*.ts",
   "apps/desktop/src/activity/**/*.ts",
   "apps/desktop/src/activity/**/*.tsx",
   "apps/api/src/handlers/mobile-updates/**/*.ts",
@@ -366,6 +368,13 @@ export const RESULT_BOUNDARY_GLOBS = [
   // rejected APIError value.
   "apps/api/src/lib/auth/sso-organization-guard.ts",
   "apps/api/src/lib/auth/sso-organization-guard.ts",
+  // Better Auth consumes the OAuth consent and token endpoints'
+  // organization refusals (two-factor, AI assistant access) as rejected
+  // APIError values.
+  "apps/api/src/lib/auth/organization-grant-guard.ts",
+  // The OAuth provider answers an extension grant's refusal from the
+  // rejected APIError it throws, as the token endpoint's own grants do.
+  "apps/api/src/lib/auth/auto-connect-grant.ts",
 
   "apps/api/src/lib/api-handlers.ts",
   "apps/api/src/handlers/**/routes.ts",
@@ -384,6 +393,8 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/recording-transcription/run-queue.ts",
   "apps/api/src/lib/entity-deletion-cleanup-queue.ts",
   "apps/api/src/lib/file-derivative-queue.ts",
+  // BullMQ's worker fetch loop consumes the errors its fetch overrides rethrow.
+  "apps/api/src/lib/bullmq-queue.ts",
   // BullMQ retries an attempt only when its processor rejects.
   "apps/api/src/lib/push/push-delivery-worker.ts",
   "apps/api/src/lib/push/timer-activity-worker.ts",

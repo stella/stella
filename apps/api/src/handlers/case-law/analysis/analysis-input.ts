@@ -33,6 +33,7 @@ import {
   DECISION_ROW_AST_VERSION_CHANGED,
   readCachedDecisionRowAst,
 } from "@/api/lib/case-law/decision-row-ast-cache";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
@@ -62,6 +63,8 @@ export type AnalysisInputResolution =
       anchorIds: string[];
     }
   | { kind: "decision-not-found" }
+  /** Only the decision's identity is served; no text reaches a model. */
+  | { kind: "text-withdrawn" }
   | { kind: "unparseable-document" }
   /** No analysis prompt is written for the decision's language. */
   | { kind: "unsupported-language"; language: string };
@@ -70,6 +73,33 @@ type AnalysisInputResult = Result<
   AnalysisInputResolution,
   AnalysisInputVersionChangedError
 >;
+
+type AnalysisDecisionRead = {
+  decisionId: SafeId<"caseLawDecision">;
+  scopedDb: ScopedDb;
+};
+
+const readAnalysisDecision = async ({
+  decisionId,
+  scopedDb,
+}: AnalysisDecisionRead) =>
+  envBase.PUBLIC_LAW_DATABASE_URL === undefined
+    ? await scopedDb(async (tx) => await readDecisionAnalysis(tx, decisionId))
+    : await caseLawPublicReadDb(
+        async (tx) => await readDecisionAnalysis(tx, decisionId),
+      );
+
+/**
+ * Whether the decision's text is shown now. The input was resolved before
+ * the claim; a run asks again once it holds the claim, so a withdrawal that
+ * committed in between sends no text to the model.
+ */
+export const analysisTextShownNow = async (
+  read: AnalysisDecisionRead,
+): Promise<boolean> => {
+  const decision = await readAnalysisDecision(read);
+  return decision !== undefined && decisionTextShown(decision);
+};
 
 export const resolveAnalysisInput = defineWindowedRead(
   "analysis-input",
@@ -83,17 +113,14 @@ export const resolveAnalysisInput = defineWindowedRead(
     const resolveAttempt = async (
       attempt: number,
     ): Promise<AnalysisInputResult> => {
-      const decision =
-        envBase.PUBLIC_LAW_DATABASE_URL === undefined
-          ? await scopedDb(
-              async (tx) => await readDecisionAnalysis(tx, decisionId),
-            )
-          : await caseLawPublicReadDb(
-              async (tx) => await readDecisionAnalysis(tx, decisionId),
-            );
+      const decision = await readAnalysisDecision({ decisionId, scopedDb });
 
       if (!decision) {
         return Result.ok({ kind: "decision-not-found" });
+      }
+      // Before the stored analysis is consulted: it was derived from the text.
+      if (!decisionTextShown(decision)) {
+        return Result.ok({ kind: "text-withdrawn" });
       }
       // Decided from the row alone, before the tree is read from storage.
       const systemPrompt = getSystemPrompt(decision.language);

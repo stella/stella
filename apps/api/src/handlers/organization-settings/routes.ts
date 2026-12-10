@@ -1,7 +1,13 @@
 import readAIAvailability from "@/api/handlers/organization-settings/ai-availability/get";
+import readOrganizationAiClients from "@/api/handlers/organization-settings/ai-clients/get";
+import updateMemberAiClientAccess from "@/api/handlers/organization-settings/ai-clients/members/update";
+import updateOrganizationAiClientPolicy from "@/api/handlers/organization-settings/ai-clients/update-policy";
 import previewAIConfigDefaults from "@/api/handlers/organization-settings/ai-config/defaults/preview";
 import readAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/get";
 import updateAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/update";
+import readOrganizationAutoConnect from "@/api/handlers/organization-settings/auto-connect/get";
+import createAutoConnectIssuer from "@/api/handlers/organization-settings/auto-connect/issuers/create";
+import deleteAutoConnectIssuer from "@/api/handlers/organization-settings/auto-connect/issuers/delete";
 import {
   deleteBusinessRegistryCredential,
   readBusinessRegistryCredentials,
@@ -31,6 +37,7 @@ import enrolFeature from "@/api/handlers/organization-settings/feature-enrolment
 import getFeatureEnrolments from "@/api/handlers/organization-settings/feature-enrolments/get";
 import unenrolFeature from "@/api/handlers/organization-settings/feature-enrolments/unenrol";
 import readOrganizationSettings from "@/api/handlers/organization-settings/get";
+import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
 import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
@@ -53,6 +60,9 @@ import revokeOrganizationScimToken from "@/api/handlers/organization-settings/ss
 import testOrganizationSsoProvider from "@/api/handlers/organization-settings/sso/test-provider";
 import updateOrganizationSsoPolicy from "@/api/handlers/organization-settings/sso/update-policy";
 import verifyOrganizationSsoDomain from "@/api/handlers/organization-settings/sso/verify-domain";
+import readOrganizationTwoFactor from "@/api/handlers/organization-settings/two-factor/get";
+import resetMemberTwoFactor from "@/api/handlers/organization-settings/two-factor/reset-member";
+import updateOrganizationTwoFactorPolicy from "@/api/handlers/organization-settings/two-factor/update-policy";
 import updateOrganizationSettings from "@/api/handlers/organization-settings/update";
 import updateAIConfig from "@/api/handlers/organization-settings/update-ai-config";
 import updateDeepLKey from "@/api/handlers/organization-settings/update-deepl-key";
@@ -93,6 +103,30 @@ export const organizationSettingsRoute = mount(
         prefix: "/verification-decision-model",
         deployment: { type: "flag", flag: "FEATURE_LEGAL_LISTS" },
       },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationAiClients },
+        "/policy": { PUT: updateOrganizationAiClientPolicy },
+        "/members/:memberId": { PUT: updateMemberAiClientAccess },
+      },
+      { prefix: "/ai-clients" },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationTwoFactor },
+        "/policy": { PUT: updateOrganizationTwoFactorPolicy },
+        "/members/:memberId/reset": { POST: resetMemberTwoFactor },
+      },
+      { prefix: "/two-factor" },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationAutoConnect },
+        "/issuers": { POST: createAutoConnectIssuer },
+        "/issuers/:issuerId": { DELETE: deleteAutoConnectIssuer },
+      },
+      { prefix: "/auto-connect" },
     ),
     routes(
       {
@@ -144,6 +178,7 @@ export const organizationSettingsRoute = mount(
       },
       "/sanctions-monitoring": { POST: updateSanctionsMonitoring },
       "/local-runs": { POST: updateLocalRunApprovalCeiling },
+      "/local-runs/network": { POST: updateLocalRunNetworkPolicy },
       "/desktop-ai-actions": { POST: updateDesktopAIActionPolicy },
       "/practice-jurisdictions": { POST: updatePracticeJurisdictions },
       "/preview": { POST: previewOrganizationSettings },

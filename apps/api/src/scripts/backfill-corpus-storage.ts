@@ -59,13 +59,34 @@ import type {
   CorpusPackBatch,
   CorpusPackBatchOutcome,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
   EMPTY_CORPUS_CONTENT_HASHES,
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
+import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
+
+// A redacted or withdrawn row's objects are its removal's to delete, never
+// this repair's to write. Checked again on the pointer write, so a withdrawal
+// marked after the selection read the row finds the row as its mark left it.
+const rowOpenToRepair = and(
+  isNull(caseLawDecisions.redactedAt),
+  isNull(caseLawDecisions.textWithdrawnAt),
+);
+
+/** The mirror columns of a row this backfill stored, with its text's size. */
+const settledBackfillColumns = (
+  uploaded: WriteCorpusResult | null,
+  fulltext: string | null,
+) =>
+  corpusMirrorColumns({
+    status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+    written: uploaded,
+    fulltextBytes: fulltextBytesOf(fulltext),
+  });
 
 // Hold the maintenance lane before the first statement: operator passes over
 // the case-law tables serialize here instead of deadlocking on row locks.
@@ -108,10 +129,7 @@ await runScriptWithErrorOutput(async () => {
   const rowsToBackfill: SQL | undefined = includeStaleEmpty
     ? or(missingCorpusObjects, staleEmptyCorpusObjects)
     : missingCorpusObjects;
-  const eligibleForBackfill = and(
-    rowsToBackfill,
-    isNull(caseLawDecisions.redactedAt),
-  );
+  const eligibleForBackfill = and(rowsToBackfill, rowOpenToRepair);
 
   await refreshS3();
   await refreshCorpusS3();
@@ -131,7 +149,7 @@ await runScriptWithErrorOutput(async () => {
   ): ReturnType<CorpusPackBatch["enqueue"]> => {
     const ownerPredicate = and(
       eq(caseLawDecisions.id, row.id),
-      isNull(caseLawDecisions.redactedAt),
+      rowOpenToRepair,
       sql`${caseLawDecisions.contentHash} IS NOT DISTINCT FROM ${row.contentHash}`,
       timestampMatchesCasToken(caseLawDecisions.updatedAt, row.updatedAtToken),
     );
@@ -150,12 +168,7 @@ await runScriptWithErrorOutput(async () => {
             // audit: skip — one-time corpus storage repair; derived state
             const recorded = await tx
               .update(caseLawDecisions)
-              .set(
-                corpusMirrorColumns({
-                  status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-                  written: uploaded,
-                }),
-              )
+              .set(settledBackfillColumns(uploaded, row.fulltext))
               .where(ownerPredicate)
               .returning({ id: caseLawDecisions.id });
             if (recorded.length > 0) {

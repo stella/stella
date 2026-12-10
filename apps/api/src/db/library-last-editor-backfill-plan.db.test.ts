@@ -25,6 +25,8 @@ import { createLibraryLastEditorBackfills } from "./library-last-editor-backfill
 
 const DB_TEST_TIMEOUT_MS = 120_000;
 const RESOURCE_INDEX = "audit_logs_org_resource_created_id_idx";
+/** A test-only index on the items' time, to show the bound can seek one. */
+const UPDATED_AT_INDEX = "templates_updated_at_plan_idx";
 const TEMPLATES = 200;
 /** Events per template, spread over a year: a long history per item. */
 const EVENTS_PER_TEMPLATE = 100;
@@ -75,19 +77,31 @@ afterAll(async () => {
 });
 
 /** The statement the templates backfill probes completion with. */
-const probeStatement = async () => {
+const probeStatement = async (
+  seenCompleteAt = "2026-01-01T00:00:00.000000Z",
+) => {
   const [templates] = createLibraryLastEditorBackfills();
   const statements: string[] = [];
   const recording = {
     query: async (text: string) => {
       statements.push(text);
-      return [];
+      // Seen complete once, so the probe reads the items changed since; no
+      // pass is open and no other checkpoint row exists.
+      return text.includes("database_backfill_states") &&
+        text.includes(" AS at")
+        ? [{ at: seenCompleteAt }]
+        : [];
     },
     execute: async () => {},
     release: () => undefined,
   };
   await (templates ?? panic("no templates backfill")).readCompletion(recording);
-  return statements.at(0) ?? panic("the probe ran no statement");
+  // The watermark is read first; the probe is the read of the table itself.
+  return (
+    statements.find((statement) =>
+      statement.startsWith("SELECT 1 FROM public.templates"),
+    ) ?? panic("the probe ran no statement")
+  );
 };
 
 /** How each read of `audit_logs` in the probe's plan reaches its rows. */
@@ -113,6 +127,38 @@ test(
   "a probe seeks an item's events within the window by their time",
   async () => {
     expect(await eventReads()).toEqual(SEEKS_WINDOW);
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: planning on the full schema can exceed the default budget.
+test(
+  "a probe bounds the items it reads by an index condition on their time",
+  async () => {
+    // Only an index path is costed, and a few items changed after the
+    // watermark, so the plan shows whether the bound reaches an index.
+    await client.exec(
+      `CREATE INDEX ${UPDATED_AT_INDEX} ON templates (updated_at)`,
+    );
+    try {
+      await client.exec("SET enable_seqscan = off");
+      const root = explainRoot(
+        await client.query(
+          `EXPLAIN (FORMAT JSON) ${await probeStatement("2026-01-09T00:00:00.000000Z")}`,
+        ),
+      );
+      expect(
+        scanOccurrences(root)
+          .filter(({ relation }) => relation === "templates")
+          .map(({ index, indexCond }) => ({
+            index,
+            bounded: indexCond !== null && /updated_at >= /u.test(indexCond),
+          })),
+      ).toEqual([{ index: UPDATED_AT_INDEX, bounded: true }]);
+    } finally {
+      await client.exec("RESET enable_seqscan");
+      await client.exec(`DROP INDEX ${UPDATED_AT_INDEX}`);
+    }
   },
   DB_TEST_TIMEOUT_MS,
 );

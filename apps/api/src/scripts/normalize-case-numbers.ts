@@ -15,7 +15,8 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  *
  * `citation_key` is cleared in the same statement, since it derives from the
  * case number and would otherwise keep pointing at the un-normalized form, and
- * the citations resolved to those decisions are reopened with it.
+ * the citations resolved to those decisions or keyed on that form are decided
+ * again with it.
  *
  * Idempotent: a row already split no longer matches the pattern.
  *
@@ -23,12 +24,12 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  *   bun apps/api/src/scripts/normalize-case-numbers.ts --dry-run
  */
 
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import {
-  normalizeSheetNumbersStatement,
+  normalizeSheetNumbersTx,
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
 
@@ -64,16 +65,15 @@ await runScriptWithErrorOutput(async () => {
     // cleared can commit a `resolved` edge to a decision that no longer carries
     // that key, and nothing revisits it.
     // db-await-in-loop: bounded batch per iteration under the graph lock
-    const result = await runCitationGraphTransaction(
+    const result = await runExclusiveCitationGraphTransaction(
       rootDb.transaction.bind(rootDb),
-      async (tx) => await tx.execute(normalizeSheetNumbersStatement(BATCH)),
+      async (tx) => await normalizeSheetNumbersTx(tx, BATCH),
     );
-    const batch = firstNumber(result, "normalized");
-    if (batch === 0) {
+    if (result.normalized === 0) {
       break;
     }
-    normalized += batch;
-    reopened += firstNumber(result, "reopened");
+    normalized += result.normalized;
+    reopened += result.reopened;
     console.info(`${normalized.toLocaleString()} normalized`);
   }
 

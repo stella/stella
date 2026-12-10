@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,10 +9,17 @@ import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
 import {
+  checkIndexReaders,
   checkMigrationSources,
-  parseMigrationStatements,
+  formatIndexLedgerIssue,
+  parseIndexLedger,
   reviewedMigrationStatements,
 } from "./check-migration-safety";
+import {
+  currentIndexReaderInput,
+  headIndexLedger,
+} from "./migration-index-readers";
+import { parseMigrationStatements } from "./migration-statements";
 
 type CheckerResult = {
   exitCode: number | null;
@@ -26,9 +34,9 @@ SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '30s';
 `;
 
-const runCheckerOn = (...args: string[]): CheckerResult => {
+const runScript = (script: string, args: readonly string[]): CheckerResult => {
   const result = Bun.spawnSync(
-    ["bun", path.join(import.meta.dir, "check-migration-safety.ts"), ...args],
+    ["bun", path.join(import.meta.dir, script), ...args],
     { cwd: path.resolve(import.meta.dir, "..") },
   );
 
@@ -38,6 +46,11 @@ const runCheckerOn = (...args: string[]): CheckerResult => {
     stdout: decoder.decode(result.stdout),
   };
 };
+
+const runCheckerOn = (...args: string[]): CheckerResult =>
+  runScript("check-migration-safety.ts", args);
+const runIndexReadersOn = (...args: string[]): CheckerResult =>
+  runScript("migration-index-readers.ts", args);
 
 const runCheckerOnSource = (sql: string): CheckerResult => {
   const directory = mkdtempSync(
@@ -1497,6 +1510,428 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
           $$ LANGUAGE plpgsql;
         `),
       );
+    });
+  });
+
+  describe("indexes on high-volume tables", () => {
+    const head = headIndexLedger();
+    if (!head.success) {
+      panic(head.issues.map(formatIndexLedgerIssue).join(" "));
+    }
+    const tree = currentIndexReaderInput(head.ledger);
+    const check = (
+      input: Partial<Parameters<typeof checkIndexReaders>[0]> = {},
+    ) => checkIndexReaders({ ...tree, baseLedger: null, ...input });
+    const without = (names: readonly string[], name: string) =>
+      names.filter((entry) => entry !== name);
+    const indexNamed = (name: string) =>
+      tree.indexes.find((index) => index.name === name) ??
+      panic(`${name} is not an online index on a high-volume table`);
+
+    it("passes on the tree, against its own ledger as the base", () => {
+      expect(check({ baseLedger: tree.ledger })).toEqual([]);
+      expectClean(runIndexReadersOn());
+    });
+
+    // Every ledger entry is a real hit: without it the index fails the rule.
+    it("flags each ledgered unproven index once its entry is gone", () => {
+      expect(tree.ledger.unproven.length).toBeGreaterThan(0);
+      for (const name of tree.ledger.unproven) {
+        // A cutover's staged index is read under the final name too.
+        const readBy = tree.indexes
+          .filter((index) => (index.readerName ?? index.name) === name)
+          .map((index) => expect.stringContaining(`${index.name} on `));
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              unproven: without(tree.ledger.unproven, name),
+            },
+          }),
+        ).toEqual(readBy);
+      }
+    });
+
+    it("reads a cutover's staged index under its final name", () => {
+      const staged = tree.indexes.find(
+        ({ readerName }) => readerName !== undefined,
+      );
+      if (staged?.readerName === undefined) {
+        panic("No cutover stages an index on a high-volume table");
+      }
+      const final = staged.readerName;
+      const ledger = {
+        ...tree.ledger,
+        unproven: without(tree.ledger.unproven, final),
+      };
+      expect(
+        check({
+          ledger,
+          scannedIndexes: new Set([...tree.scannedIndexes, final]),
+        }),
+      ).toEqual([]);
+      expect(
+        check({
+          ledger: {
+            ...tree.ledger,
+            unproven: [...tree.ledger.unproven, staged.name],
+          },
+        }),
+      ).toEqual([expect.stringContaining(`lists ${staged.name} as unproven`)]);
+    });
+
+    it("reads no stamped column inside a string literal", () => {
+      const read = indexNamed("corpus_index_projection_states_created_seq_idx");
+      const literal = {
+        ...read,
+        definitionBody: `ON public.${read.tableName} USING btree (((payload ->> 'updated_at'::text)))`,
+      };
+      expect(
+        check({
+          indexes: [...tree.indexes, literal],
+          stampedColumns: new Map([[read.tableName, ["updated_at"]]]),
+        }).filter((problem) => problem.startsWith(`${read.name} on`)),
+      ).toEqual([]);
+      expect(
+        check({
+          indexes: [
+            ...tree.indexes,
+            {
+              ...literal,
+              definitionBody: `ON public.${read.tableName} USING btree (updated_at)`,
+            },
+          ],
+          stampedColumns: new Map([[read.tableName, ["updated_at"]]]),
+        }).filter((problem) => problem.startsWith(`${read.name} on`)),
+      ).toEqual([expect.stringContaining("reads updated_at")]);
+    });
+
+    it("flags each ledgered index on an every-update column once its entry is gone", () => {
+      expect(tree.ledger.stamped).toContain(
+        "case_law_decisions_updated_id_idx",
+      );
+      for (const name of tree.ledger.stamped) {
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              stamped: without(tree.ledger.stamped, name),
+            },
+          }),
+        ).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `^${name} on .* reads updated_at, which every update stamps`,
+              "u",
+            ),
+          ),
+        ]);
+      }
+    });
+
+    it("accepts a new index a committed plan scans, and flags it unscanned", () => {
+      // A real scanned index, under a name the ledger does not know.
+      const read = indexNamed("corpus_index_projection_states_created_seq_idx");
+      expect(tree.scannedIndexes.has(read.name)).toBe(true);
+      const added = { ...read, name: "corpus_index_projection_states_new_idx" };
+      expect(check({ indexes: [...tree.indexes, added] })).toEqual([
+        expect.stringContaining(
+          `${added.name} on ${read.tableName} names no reader`,
+        ),
+      ]);
+      expect(
+        check({
+          indexes: [...tree.indexes, added],
+          scannedIndexes: new Set([...tree.scannedIndexes, added.name]),
+        }),
+      ).toEqual([]);
+    });
+
+    it("never asks a unique index for a reader", () => {
+      const unique = tree.indexes.find(
+        ({ isUnique, name }) => isUnique && !tree.scannedIndexes.has(name),
+      );
+      expect(unique).toBeDefined();
+      expect(check().join("\n")).not.toContain(unique?.name ?? "");
+    });
+
+    it("refuses a stale entry and a ledger that grows", () => {
+      const [first] = tree.ledger.unproven;
+      if (first === undefined) {
+        panic("The ledger lists no unproven index");
+      }
+      expect(
+        check({ scannedIndexes: new Set([...tree.scannedIndexes, first]) }),
+      ).toEqual([expect.stringContaining(`lists ${first} as unproven`)]);
+      expect(
+        check({
+          baseLedger: {
+            ...tree.ledger,
+            unproven: without(tree.ledger.unproven, first),
+          },
+        }),
+      ).toEqual([expect.stringContaining(`gained ${first}`)]);
+    });
+
+    it("refuses a malformed invocation", () => {
+      expect(runIndexReadersOn("--base").exitCode).toBe(2);
+    });
+
+    describe("built by a schema migration", () => {
+      const schemaIndexNamed = (name: string) =>
+        tree.schemaIndexes.find((index) => index.name === name) ??
+        panic(`${name} is not a schema index on a high-volume table`);
+
+      it("holds every schema index no online migration builds", () => {
+        const online = new Set(tree.indexes.map(({ name }) => name));
+        expect(tree.schemaIndexes.length).toBeGreaterThan(0);
+        expect(
+          tree.schemaIndexes.filter(({ name }) => online.has(name)),
+        ).toEqual([]);
+      });
+
+      it("accepts a schema index a committed plan scans, and flags it unscanned", () => {
+        const read = schemaIndexNamed("case_law_decisions_created_at_idx");
+        expect(read.isUnique).toBe(false);
+        expect(tree.scannedIndexes.has(read.name)).toBe(true);
+        expect(tree.ledger.schemaUnproven).not.toContain(read.name);
+        expect(
+          check({
+            scannedIndexes: new Set(
+              [...tree.scannedIndexes].filter((name) => name !== read.name),
+            ),
+          }),
+        ).toEqual([
+          expect.stringContaining(
+            `${read.name} on ${read.tableName} names no reader`,
+          ),
+        ]);
+      });
+
+      it("flags each ledgered unproven schema index once its entry is gone", () => {
+        expect(tree.ledger.schemaUnproven).toContain(
+          "case_law_decisions_case_number_idx",
+        );
+        for (const name of tree.ledger.schemaUnproven) {
+          expect(
+            check({
+              ledger: {
+                ...tree.ledger,
+                schemaUnproven: without(tree.ledger.schemaUnproven, name),
+              },
+            }),
+          ).toEqual([expect.stringContaining(`${name} on `)]);
+        }
+      });
+
+      it("flags each ledgered schema index on an every-update column once its entry is gone", () => {
+        // An expression key names the column too.
+        expect(
+          schemaIndexNamed("case_law_decisions_textless_detail_recheck_idx")
+            .definitionBody,
+        ).toContain('coalesce("textless_detail_rechecked_at", "updated_at")');
+        for (const name of tree.ledger.schemaStamped) {
+          expect(
+            check({
+              ledger: {
+                ...tree.ledger,
+                schemaStamped: without(tree.ledger.schemaStamped, name),
+              },
+            }),
+          ).toEqual([
+            expect.stringMatching(
+              new RegExp(
+                `^${name} on .* reads updated_at, which every update stamps`,
+                "u",
+              ),
+            ),
+          ]);
+        }
+      });
+
+      it("refuses a stale schema entry and one listed in the online section", () => {
+        const read = schemaIndexNamed("case_law_decisions_created_at_idx");
+        const [first] = tree.ledger.schemaUnproven;
+        if (first === undefined) {
+          panic("The ledger lists no unproven schema index");
+        }
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              schemaUnproven: [...tree.ledger.schemaUnproven, read.name],
+            },
+          }),
+        ).toEqual([
+          expect.stringContaining(`lists ${read.name} as schemaUnproven`),
+        ]);
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              unproven: [...tree.ledger.unproven, first],
+              schemaUnproven: without(tree.ledger.schemaUnproven, first),
+            },
+          }),
+        ).toEqual([
+          // Gone from the online indexes, the entry still is no evidence
+          // that nothing read the index.
+          expect.stringMatching(
+            new RegExp(
+              `lists ${first} as unproven, but no online index .*no query-plan contract proves a reader yet, not that nothing reads the index, so dropping one needs production scan evidence`,
+              "u",
+            ),
+          ),
+          expect.stringContaining(`${first} on `),
+        ]);
+      });
+
+      it("creates a section once, then only lets it shrink", () => {
+        const [first] = tree.ledger.schemaUnproven;
+        const [stamped] = tree.ledger.schemaStamped;
+        if (first === undefined || stamped === undefined) {
+          panic("The ledger lists no unproven or stamped schema index");
+        }
+        const [online] = tree.ledger.unproven;
+        if (online === undefined) {
+          panic("The ledger lists no unproven online index");
+        }
+        const beforeSections = {
+          unproven: tree.ledger.unproven,
+          stamped: tree.ledger.stamped,
+        };
+        expect(check({ baseLedger: beforeSections })).toEqual([]);
+        expect(
+          check({
+            baseLedger: {
+              stamped: tree.ledger.stamped,
+              schemaUnproven: tree.ledger.schemaUnproven,
+              schemaStamped: tree.ledger.schemaStamped,
+            },
+          }),
+        ).toEqual([]);
+        // Creating the schema sections lets no online entry in.
+        expect(
+          check({
+            baseLedger: {
+              ...beforeSections,
+              unproven: without(tree.ledger.unproven, online),
+            },
+          }),
+        ).toEqual([expect.stringContaining(`gained ${online}`)]);
+        expect(
+          check({
+            baseLedger: {
+              ...tree.ledger,
+              schemaUnproven: without(tree.ledger.schemaUnproven, first),
+            },
+          }),
+        ).toEqual([expect.stringContaining(`gained ${first}`)]);
+        expect(
+          check({
+            baseLedger: {
+              ...tree.ledger,
+              schemaStamped: without(tree.ledger.schemaStamped, stamped),
+            },
+          }),
+        ).toEqual([expect.stringContaining(`gained ${stamped}`)]);
+        // An index rebuilt online under its own name keeps its entry.
+        expect(
+          check({
+            baseLedger: {
+              ...tree.ledger,
+              unproven: [...tree.ledger.unproven, first],
+              schemaUnproven: without(tree.ledger.schemaUnproven, first),
+            },
+          }),
+        ).toEqual([]);
+      });
+    });
+
+    describe("the ledger file", () => {
+      const issuesOf = (value: unknown) => {
+        const parsed = parseIndexLedger(value);
+        return parsed.success
+          ? []
+          : parsed.issues.map((issue) => ({
+              key: issue.key,
+              text: formatIndexLedgerIssue(issue),
+            }));
+      };
+
+      it("holds exactly the four sections", () => {
+        expect(issuesOf(tree.ledger)).toEqual([]);
+      });
+
+      it("refuses a missing section", () => {
+        const { schemaStamped, ...rest } = tree.ledger;
+        expect(schemaStamped.length).toBeGreaterThan(0);
+        expect(issuesOf(rest)).toEqual([
+          {
+            key: "schemaStamped",
+            text: expect.stringContaining(
+              "section schemaStamped is missing; the ledger holds exactly unproven, stamped, schemaUnproven, schemaStamped",
+            ),
+          },
+        ]);
+      });
+
+      it("refuses an unknown section, such as an earlier name", () => {
+        expect(
+          issuesOf({ ...tree.ledger, unread: tree.ledger.unproven }),
+        ).toEqual([
+          {
+            key: "unread",
+            text: expect.stringContaining(
+              "section unread is not a ledger section",
+            ),
+          },
+        ]);
+      });
+
+      it("refuses an entry that is not an index name", () => {
+        expect(
+          issuesOf({ ...tree.ledger, stamped: [...tree.ledger.stamped, 7] }),
+        ).toEqual([
+          {
+            key: "stamped",
+            text: expect.stringContaining(
+              "section stamped holds an entry that is not an index name",
+            ),
+          },
+        ]);
+      });
+
+      it("refuses an index listed twice in one section", () => {
+        const [first] = tree.ledger.schemaUnproven;
+        if (first === undefined) {
+          panic("The ledger lists no unproven schema index");
+        }
+        expect(
+          issuesOf({
+            ...tree.ledger,
+            schemaUnproven: [...tree.ledger.schemaUnproven, first],
+          }),
+        ).toEqual([
+          {
+            key: "schemaUnproven",
+            text: expect.stringContaining(
+              `section schemaUnproven lists ${first} more than once`,
+            ),
+          },
+        ]);
+      });
+
+      it("refuses a ledger that is not an object of sections", () => {
+        expect(issuesOf("unproven")).toEqual([
+          {
+            key: null,
+            text: expect.stringContaining(
+              "is not an object of ledger sections",
+            ),
+          },
+        ]);
+      });
     });
   });
 });

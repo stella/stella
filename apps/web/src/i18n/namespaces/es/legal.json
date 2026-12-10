@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} no está disponible ahora mismo para la clave de tu organización.} other {El proveedor de IA no está disponible ahora mismo.}}",
         "retryAfter": "Podrá intentarlo de nuevo a partir del {time}.",
         "sourceRestricted": "La fuente no permite el análisis con IA. Consulte el texto de la resolución o la fuente original.",
+        "textWithdrawn": "El texto de la resolución se ha retirado, por lo que no hay análisis.",
         "timedOut": "{source, select, organization {{provider} no respondió a tiempo con la clave de tu organización.} other {El modelo de IA no respondió a tiempo.}}"
       },
       "generate": "Generar sumarios con IA",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Respondiendo # celda…} other {Respondiendo # celdas…} many {Respondiendo # celdas…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "El texto de la resolución ha cambiado desde entonces. Vuelva a ejecutar la pregunta.",
           "decisionUnavailable": "Resolución no disponible",
           "missingAnswer": "El modelo no respondió",
           "modelError": "Error del modelo",
@@ -311,6 +313,8 @@
       "savedQuestions": "Preguntas guardadas",
       "title": "Tablas de investigación"
     },
+    "restFailed": "No se pudo cargar el resto de la resolución.",
+    "restLoading": "Cargando el resto de la resolución…",
     "results": {
       "excerpt": {
         "label": "Extracto",
@@ -876,7 +880,10 @@
       "newLabel": "Nuevo elemento",
       "searchPlaceholder": "Buscar en la biblioteca",
       "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} de {people, plural, one {# persona} many {# personas} other {# personas}} en los últimos 90 días",
+      "usageAllTime": "{uses, plural, one {# uso} many {# usos} other {# usos}} en total",
+      "usageAllTimeLast": "{uses, plural, one {# uso} many {# usos} other {# usos}} en total, el último el {date}",
       "usageNone": "Sin usar en los últimos 90 días",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Ver todo ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Deshacer cambio de resaltado o comentario",
         "visibilityRestored": "Uso compartido restablecido"
       },
+      "openWithQuote": "{label}: «{quote}»",
       "orphaned": {
         "description": "El texto de este documento se actualizó después de que se crearan: no se han podido volver a encontrar los pasajes marcados o ahora aparecen en varios lugares. No se muestran en el texto.",
         "summary": "{count, plural, one {# resaltado o comentario ya no coincide con el texto} other {# resaltados y comentarios ya no coinciden con el texto} many {# resaltados y comentarios ya no coinciden con el texto}}"

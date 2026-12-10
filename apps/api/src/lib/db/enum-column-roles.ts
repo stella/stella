@@ -204,6 +204,10 @@ export const ENUM_COLUMN_ROLES = {
   case_law_statute_citation_memberships: {
     target_type: ATTRIBUTE,
   },
+  case_law_withdrawal_holds: {
+    cannot_rebuild_reason: ATTRIBUTE,
+    owner_kind: ATTRIBUTE,
+  },
   cell_metadata: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -272,10 +276,23 @@ export const ENUM_COLUMN_ROLES = {
   corpus_index_generation_flips: {
     family: ATTRIBUTE,
   },
+  // The mode is an operator setting written once with its row: erase-only is
+  // final, so no value ever follows another.
+  corpus_index_generation_route_modes: {
+    family: ATTRIBUTE,
+    mode: ATTRIBUTE,
+  },
   corpus_index_generation_seeding_passes: {
     family: ATTRIBUTE,
   },
   corpus_index_group_withdrawals: {
+    family: ATTRIBUTE,
+  },
+  corpus_change_log: {
+    family: ATTRIBUTE,
+    op: ATTRIBUTE,
+  },
+  corpus_generation_routes: {
     family: ATTRIBUTE,
   },
   corpus_index_jurisdiction_serving: {
@@ -625,6 +642,12 @@ export const ENUM_COLUMN_ROLES = {
   library_usage_items: {
     item_kind: ATTRIBUTE,
   },
+  matter_deadlines: {
+    holiday_coverage: ATTRIBUTE,
+    jurisdiction: ATTRIBUTE,
+    period_unit: ATTRIBUTE,
+    source_type: ATTRIBUTE,
+  },
   mcp_connectors: {
     auth_type: ATTRIBUTE,
   },
@@ -668,12 +691,21 @@ export const ENUM_COLUMN_ROLES = {
   organization_sso_pending_member: {
     reason: ATTRIBUTE,
   },
+  // Either requirement may follow the other at any time.
+  organization_two_factor_policy: {
+    requirement: ATTRIBUTE,
+  },
+  // Either mode may follow the other at any time.
+  organization_ai_client_policy: {
+    mode: ATTRIBUTE,
+  },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,
     desktop_ai_actions: ATTRIBUTE,
     document_processing_mode: ATTRIBUTE,
     invoice_language: ATTRIBUTE,
     local_run_max_approval_mode: ATTRIBUTE,
+    local_run_network_mode: ATTRIBUTE,
     managed_ai_residency: ATTRIBUTE,
     personal_api_key_policy: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
@@ -752,6 +784,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   sharepoint_file_links: {
     entity_feature_gate: ATTRIBUTE,
+    mode: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

@@ -1,5 +1,39 @@
 # @stll/chat
 
+## 0.6.40
+
+### Patch Changes
+
+- Updated dependencies [[`3664031`](https://github.com/stella/stella/commit/366403173acb7d3baaaf06b2487f91d222b94ec2)]:
+  - @stll/ai-catalog@0.22.0
+
+## 0.6.39
+
+### Patch Changes
+
+- Updated dependencies [[`0a23e5d`](https://github.com/stella/stella/commit/0a23e5d792d3af6087042c7604b9eff6758906ce)]:
+  - @stll/ai-catalog@0.21.0
+
+## 0.6.38
+
+### Patch Changes
+
+- Updated dependencies [[`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761), [`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761)]:
+  - @stll/ui@0.110.0
+
+## 0.6.37
+
+### Patch Changes
+
+- [#10428](https://github.com/stella/stella/pull/10428) [`549812a`](https://github.com/stella/stella/commit/549812a8dfc0308807a28192d440ff8b5ece87cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `@tanstack/ai-client` to `1.4.0`.
+
+## 0.6.36
+
+### Patch Changes
+
+- Updated dependencies [[`5d60de5`](https://github.com/stella/stella/commit/5d60de5b4b52ee7f9d5fb09f2dc349688fa3adff), [`4e48d6f`](https://github.com/stella/stella/commit/4e48d6faec24f8bcfab799ccc68095fff0161a62), [`1610020`](https://github.com/stella/stella/commit/1610020f111023d09173ee8f5e06aa3c7c928ddd)]:
+  - @stll/ui@0.109.0
+
 ## 0.6.35
 
 ### Patch Changes

@@ -36,7 +36,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   createAuditRecorder,
 } from "@/api/lib/audit-log";
-import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { FLOW_RUN_TRANSITIONS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import {
@@ -58,6 +58,7 @@ import {
   flowRunCompletedNotification,
   resolveActorUserId,
 } from "@/api/lib/flows/flow-run-actor";
+import { flowRunAuditExecution } from "@/api/lib/flows/flow-run-audit-execution";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import {
   broadcastFlowRunUpdate,
@@ -84,6 +85,7 @@ import type {
   FlowStepOutput,
   FlowTriggerSource,
 } from "@/api/lib/flows/flow-types";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
@@ -719,11 +721,7 @@ export const loadInputDocuments = async ({
     .map((row) => ({ label: row.name, text: row.text }));
 };
 
-/**
- * The audit identity of work a run performs on the actor's behalf: the flow
- * is the performer, and the trigger says whether a person dispatched it, a
- * schedule fired it, or an upload started it.
- */
+/** Records what a run does as its flow, on the author's behalf. */
 const flowRunAuditRecorder = ({
   run,
   organizationId,
@@ -732,42 +730,16 @@ const flowRunAuditRecorder = ({
   run: LoadedRun;
   organizationId: SafeId<"organization">;
   actorUserId: SafeId<"user">;
-}): AuditRecorder => {
-  const trigger = ((): AuditExecutionContext["trigger"] => {
-    switch (run.triggerSource.type) {
-      case "manual":
-        return {
-          source: "action",
-          sourceId: run.id,
-          type: "user_dispatch",
-          userId: actorUserId,
-        };
-      case "schedule":
-        return {
-          ownerUserId: actorUserId,
-          source: "flow",
-          sourceId: run.definitionId ?? run.id,
-          type: "schedule",
-        };
-      case "file-upload":
-        return { source: "file-upload", type: "system" };
-      default: {
-        run.triggerSource satisfies never;
-        return panic(`Unhandled trigger source: ${String(run.triggerSource)}`);
-      }
-    }
-  })();
-
-  return createAuditRecorder({
+}): AuditRecorder =>
+  createAuditRecorder({
     execution: {
-      performer: {
-        type: "agent",
-        id: run.definitionId
-          ? `flow:${run.definitionId}`
-          : `flow-run:${run.id}`,
-        name: run.definitionSnapshot.name,
-      },
-      trigger,
+      ...flowRunAuditExecution({
+        triggerSource: run.triggerSource,
+        runId: run.id,
+        definitionId: run.definitionId,
+        definitionName: run.definitionSnapshot.name,
+        actorUserId,
+      }),
       runId: run.id,
     },
     organizationId,
@@ -776,7 +748,6 @@ const flowRunAuditRecorder = ({
     request: new Request("http://flow-run.internal/"),
     server: null,
   });
-};
 
 type ReviewTaskSettlement = keyof typeof WORK_OBLIGATION_SOURCE_SETTLEMENT;
 
@@ -1270,15 +1241,17 @@ const pauseAtReviewGate = async ({
   }
   broadcastUpdate(workspaceId, payload);
   pingNotificationRecipients(pings);
-  detached(
-    async () =>
-      flushSearchRepairs([task.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext("pauseAtReviewGate.flushSearchRepairs"),
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushSearchRepairs([task.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext("pauseAtReviewGate.flushSearchRepairs"),
+          ),
         ),
-      ),
-    "flow-executor.flush-search-repairs",
-  );
+      "flow-executor.flush-search-repairs",
+    );
+  });
 };
 
 const readRunProgress = async (

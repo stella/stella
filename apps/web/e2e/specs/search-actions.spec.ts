@@ -221,7 +221,7 @@ test.describe("global create actions", () => {
     await expect(matterPicker).toBeVisible();
     await matterPicker.click();
     const matterOption = page.getByRole("option", {
-      name: `search-actions-${testWorkspace.id.slice(0, 8)}`,
+      name: testWorkspace.name,
     });
     await expect(matterOption).toBeVisible();
     await matterOption.click();
@@ -281,9 +281,7 @@ test.describe("global create actions", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("combobox")).toHaveCount(0);
-    await expect(
-      dialog.getByText(`search-actions-${testWorkspace.id.slice(0, 8)}`),
-    ).toBeVisible();
+    await expect(dialog.getByText(testWorkspace.name)).toBeVisible();
   });
   test("fixed matter upload recovers when its name is missing from navigation", async ({
     page,
@@ -320,9 +318,7 @@ test.describe("global create actions", () => {
     ).toHaveCount(0);
     await page.unroute(navigationRoute);
     await retry.click();
-    await expect(
-      dialog.getByText(`search-actions-${testWorkspace.id.slice(0, 8)}`),
-    ).toBeVisible();
+    await expect(dialog.getByText(testWorkspace.name)).toBeVisible();
     await expect(
       dialog.getByRole("button", { name: "Upload files", exact: true }),
     ).toBeEnabled();

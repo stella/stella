@@ -5,6 +5,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
+import {
+  DECISION_INSTANCE,
+  DECISION_INSTANCE_METADATA_KEY,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 import { assertProperty } from "@stll/property-testing";
 
 import type { Transaction } from "@/api/db/root";
@@ -19,9 +24,10 @@ import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-see
 import {
   type ReadServableCaseLawCopies,
   rehydrateCaseLawCandidates,
+  servableCandidateRevisionsStatement,
 } from "@/api/handlers/case-law/decisions/search";
 import { createSharedKeyedReads } from "@/api/handlers/case-law/decisions/search-shared-keyed-reads";
-import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -66,8 +72,13 @@ type Fixture = {
   authority: number;
   group: string | null;
   language?: string;
+  /** The instance the decision states in its metadata, if any. */
+  instance?: DecisionInstance;
   text: string;
 };
+
+/** A court the seeded registry ranks by instance. */
+const SCOPED_COURT = "Úřad pro ochranu hospodářské soutěže";
 
 /** Courts of several tiers, authorities across many buckets, shared groups. */
 const FIXTURES: readonly Fixture[] = [
@@ -113,7 +124,38 @@ const FIXTURES: readonly Fixture[] = [
     group: "g-10",
     text: "Krátký text",
   },
+  // One court at each instance it can state, and none: the index stores no
+  // instance, so the index path ranks these off the servable read's.
+  {
+    court: SCOPED_COURT,
+    authority: 0,
+    group: "g-11",
+    instance: DECISION_INSTANCE.SECOND,
+    text: "Krátký text",
+  },
+  {
+    court: SCOPED_COURT,
+    authority: 0,
+    group: "g-12",
+    instance: DECISION_INSTANCE.FIRST,
+    text: "Krátký text",
+  },
+  { court: SCOPED_COURT, authority: 0, group: "g-13", text: "Krátký text" },
 ];
+
+/** The fixtures' indexes, by the instance they state. */
+const SCOPED_AT = {
+  second: FIXTURES.findIndex(
+    (fixture) => fixture.instance === DECISION_INSTANCE.SECOND,
+  ),
+  first: FIXTURES.findIndex(
+    (fixture) => fixture.instance === DECISION_INSTANCE.FIRST,
+  ),
+  unstated: FIXTURES.findIndex(
+    (fixture) =>
+      fixture.court === SCOPED_COURT && fixture.instance === undefined,
+  ),
+};
 
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
@@ -172,6 +214,11 @@ beforeAll(async () => {
       language: fixture.language ?? "cs",
       languageGroupKey: fixture.group,
       contentHash: "index-parity",
+      ...(fixture.instance === undefined
+        ? {}
+        : {
+            metadata: { [DECISION_INSTANCE_METADATA_KEY]: fixture.instance },
+          }),
     })),
   );
   await db.insert(corpusIndexGenerations).values({
@@ -203,6 +250,7 @@ beforeAll(async () => {
         redistributionEligible: true,
         redacted: false,
         listingOnly: false,
+        retired: false,
         provisionKeys: [],
         rankingSignals: signals.get(id) ?? panic("No signals for a fixture"),
         vacatedFrom: null,
@@ -218,7 +266,7 @@ beforeAll(async () => {
       payload: { text: fixture.text, ast: null },
       revision,
     });
-    // db-await-in-loop: ten fixture rows, each with its own passage count.
+    // db-await-in-loop: a dozen fixture rows, each with its own passage count.
     await db.insert(corpusIndexProjectionIntents).values({
       id: revision,
       family: "case_law",
@@ -233,7 +281,7 @@ beforeAll(async () => {
       expectedDocumentCount: documents.length,
       appliedAt,
     });
-    // db-await-in-loop: ten fixture rows, each naming its own revision.
+    // db-await-in-loop: a dozen fixture rows, each naming its own revision.
     await db.insert(corpusIndexProjectionStates).values({
       family: "case_law",
       generation: GENERATION,
@@ -329,6 +377,108 @@ test("the index ranks a candidate set as the database does, within the bucket bo
   }
   // The fixture reaches the fault: bucketing moved real blends.
   expect(differingScores).toBeGreaterThan(0);
+});
+
+test("a scoped court ranks at its stated instance on the index path as on the database path", async () => {
+  const scoped = [SCOPED_AT.unstated, SCOPED_AT.first, SCOPED_AT.second].map(
+    (at) => ids[at] ?? panic("Scoped fixture missing"),
+  );
+  const [unstated, first, second] = scoped;
+  // Equal lexical scores, uncited: only the court's standing separates them.
+  const candidates = scoped.map((id) => ({ id, score: 0.5 }));
+  const database = await rank(candidates, false);
+  const indexed = await rank(candidates, true);
+  const scoreOf = (ranked: typeof database.ranked, id: string | undefined) =>
+    ranked.find((hit) => hit.id === id)?.score ?? panic("A scoped hit dropped");
+  for (const id of scoped) {
+    expect(scoreOf(indexed.ranked, id)).toBe(scoreOf(database.ranked, id));
+  }
+  expect(indexed.ranked[0]?.id).toBe(second);
+  // The second instance outranks the first; an unstated instance ranks as
+  // the first does, the row for any instance.
+  expect(scoreOf(indexed.ranked, second)).toBeGreaterThan(
+    scoreOf(indexed.ranked, first),
+  );
+  expect(scoreOf(indexed.ranked, first)).toBe(
+    scoreOf(indexed.ranked, unstated),
+  );
+});
+
+type PlanNode = {
+  "Relation Name"?: string;
+  "Parent Relationship"?: string;
+  "Actual Loops"?: number;
+  "Actual Rows"?: number;
+  Plans?: PlanNode[];
+};
+
+const planNodes = (node: PlanNode): PlanNode[] => [
+  node,
+  ...(node.Plans ?? []).flatMap(planNodes),
+];
+
+/**
+ * The servable read, executed under EXPLAIN ANALYZE: how many rows it
+ * returned, and how often the stated-instance lookup ran (the loops of the
+ * SubPlan that reads `case_law_decisions`; zero when it never ran).
+ */
+const servableInstanceLookups = async (
+  requested: readonly SafeId<"caseLawDecision">[],
+) => {
+  const query = servableCandidateRevisionsStatement(
+    asTestRaw<CaseLawPublicReadTransaction>(drizzle({ client })),
+    {
+      body: { country: "CZE" },
+      courtWeights: courtWeightMapFromSeed(),
+      generation: GENERATION,
+      ids: requested,
+    },
+  ).toSQL();
+  const { rows } = await client.query<{ "QUERY PLAN": unknown }>(
+    `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
+    query.params,
+  );
+  const document = rows[0]?.["QUERY PLAN"];
+  // SAFETY: EXPLAIN (FORMAT JSON) returns one document of plan nodes.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PostgreSQL's plan document shape
+  const [{ Plan: plan }] = (
+    typeof document === "string" ? JSON.parse(document) : document
+  ) as [{ Plan: PlanNode }];
+  const lookups = planNodes(plan).filter(
+    (node) =>
+      node["Parent Relationship"] === "SubPlan" &&
+      node["Relation Name"] === "case_law_decisions",
+  );
+  expect(lookups).toHaveLength(1);
+  return {
+    lookups: lookups[0]?.["Actual Loops"] ?? 0,
+    returned: plan["Actual Rows"] ?? 0,
+  };
+};
+
+test("the servable read looks the stated instance up for a scoped court's rows only", async () => {
+  const scopedIds = ids.filter(
+    (_, index) => FIXTURES[index]?.court === SCOPED_COURT,
+  );
+  const unscopedIds = ids.filter(
+    (_, index) => FIXTURES[index]?.court !== SCOPED_COURT,
+  );
+  expect(scopedIds).toHaveLength(3);
+  expect(unscopedIds.length).toBeGreaterThan(scopedIds.length);
+
+  // Every row returned; the lookup ran once per scoped row and for no other.
+  expect(await servableInstanceLookups(ids)).toEqual({
+    lookups: scopedIds.length,
+    returned: ids.length,
+  });
+  expect(await servableInstanceLookups(unscopedIds)).toEqual({
+    lookups: 0,
+    returned: unscopedIds.length,
+  });
+  expect(await servableInstanceLookups(scopedIds)).toEqual({
+    lookups: scopedIds.length,
+    returned: scopedIds.length,
+  });
 });
 
 test("a hit without a well-formed signal set is excluded, not ranked on a guess", async () => {

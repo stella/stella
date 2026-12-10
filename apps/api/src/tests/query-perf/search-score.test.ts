@@ -1,11 +1,14 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { storedDecisionInstanceOf } from "@stll/api-contract/decision-instance";
 import { compareCodeUnit } from "@stll/collation";
 
+import { caseLawDecisions } from "@/api/db/schema";
 import { resetCaseLawSearchAnswersForTesting } from "@/api/handlers/case-law/decisions/search";
 import {
   SEARCH_CALL_FILTER,
@@ -14,6 +17,7 @@ import {
   SEARCH_CALL_PHRASINGS,
   searchCallShapeKey,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
+import { toSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import type { LogRecord } from "@/api/lib/observability/logger";
@@ -45,8 +49,12 @@ import {
 import {
   isFailingRow,
   judgeSearchScore,
+  SEARCH_SCORE_VERDICT,
   searchScoreBaselineSchema,
+  type SearchScoreDecisionFacts,
   type SearchScoreMeasurement,
+  searchScorePageMoves,
+  searchScorePageMovesTable,
   searchScoreTable,
 } from "./search-score-judge";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -248,6 +256,32 @@ const scoreAll = async (options: ScoreRunOptions) => {
   return measured;
 };
 
+/** The court and stated instance of each decision a changed page names. */
+const decisionFacts = async (
+  database: GatedTestDb,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, SearchScoreDecisionFacts>> => {
+  const rows = await database
+    .select({
+      id: caseLawDecisions.id,
+      court: caseLawDecisions.court,
+      metadata: caseLawDecisions.metadata,
+    })
+    .from(caseLawDecisions)
+    .where(
+      inArray(
+        caseLawDecisions.id,
+        [...new Set(ids)].map((id) => toSafeId<"caseLawDecision">(id)),
+      ),
+    );
+  return new Map(
+    rows.map(({ id, court, metadata }) => [
+      id,
+      { court, instance: storedDecisionInstanceOf(metadata) },
+    ]),
+  );
+};
+
 const sortedShapes = (measured: ReadonlyMap<string, SearchScoreMeasurement>) =>
   Object.fromEntries(
     [...measured].toSorted(([left], [right]) => compareCodeUnit(left, right)),
@@ -306,6 +340,25 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
               },
             });
             console.info(searchScoreTable(rows));
+            for (const { shape, verdict } of rows) {
+              const base = baseline.shapes[shape]?.page;
+              const branch = measured.get(shape)?.page;
+              if (
+                verdict === SEARCH_SCORE_VERDICT.resultsChanged &&
+                base !== undefined &&
+                branch !== undefined
+              ) {
+                // db-await-in-loop: only changed pages, read one at a time for the report.
+                console.info(
+                  searchScorePageMovesTable({
+                    shape,
+                    moves: searchScorePageMoves(base, branch),
+                    facts: await decisionFacts(db, [...base, ...branch]),
+                    branchPage: branch,
+                  }),
+                );
+              }
+            }
             if (outputDirectory !== undefined) {
               mkdirSync(outputDirectory, { recursive: true });
               writeFileSync(

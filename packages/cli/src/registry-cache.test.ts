@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -7,16 +7,20 @@ import {
   CACHE_SCHEMA_VERSION,
   cacheDir,
   cachePathFor,
+  capabilityCatalogDir,
   computeDelta,
   DEFAULT_TTL_SECONDS,
   isCacheStale,
   isDeltaEmpty,
   originHash,
   readCacheFile,
+  readCapabilityCatalogFile,
   type RegistryCacheFile,
   writeCacheFile,
+  writeCapabilityCatalogFile,
 } from "./registry-cache.js";
 import type { RegistryToolListing } from "./route-types.js";
+import { sha256Hex } from "./sha256.js";
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -277,5 +281,36 @@ describe("computeDelta / isDeltaEmpty (S5.3)", () => {
     expect(
       isDeltaEmpty(computeDelta({ baked, fetched, omittedTools: [] })),
     ).toBe(true);
+  });
+});
+
+describe("capability catalog files", () => {
+  const tempEnv = async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "stella-catalog-cache-"));
+    tempDirs.push(dir);
+    return { XDG_CACHE_HOME: dir };
+  };
+  const text = (index: number) => JSON.stringify([{ id: `x.${index}` }]);
+  const fileName = (index: number) => `${sha256Hex(text(index))}.json`;
+
+  test("pruning keeps the catalogs used most recently, not the newest written", async () => {
+    const env = await tempEnv();
+    const directory = capabilityCatalogDir(env);
+    // Eight catalogs, the first written longest ago.
+    for (let index = 0; index < 8; index += 1) {
+      await writeCapabilityCatalogFile(text(index), env);
+      const written = new Date(Date.UTC(2026, 0, 1, 0, index));
+      await utimes(path.join(directory, fileName(index)), written, written);
+    }
+    // Reading the oldest marks it used; the ninth write prunes the next oldest.
+    expect(await readCapabilityCatalogFile(sha256Hex(text(0)), env)).toBe(
+      text(0),
+    );
+    await writeCapabilityCatalogFile(text(8), env);
+    const kept = await readdir(directory);
+    expect(kept).toHaveLength(8);
+    expect(kept).toContain(fileName(0));
+    expect(kept).toContain(fileName(8));
+    expect(kept).not.toContain(fileName(1));
   });
 });

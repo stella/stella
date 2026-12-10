@@ -466,6 +466,7 @@
       "errorLimitResetsAt": "Agent programistyczny na Twoim komputerze osiągnął limit użycia. Możesz spróbować ponownie po {time}.",
       "errorLost": "Twój komputer przejął tę odpowiedź, a potem przestał odpowiadać. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "errorNeedsLogin": "Agent programistyczny na Twoim komputerze wymaga ponownego zalogowania. Zaloguj się w stella desktop i spróbuj ponownie.",
+      "errorNetworkPolicyUnavailable": "Twoja organizacja ogranicza, do czego agent programistyczny może sięgać w internecie, a agent na Twoim komputerze nie potrafi przestrzegać tego ograniczenia, więc się nie uruchomił. Zaktualizuj Claude Code na Macu i wybierz go dla tego czatu albo zapytaj administratora o to ograniczenie, a potem wyślij to ponownie.",
       "errorNotReached": "Twój komputer nie przejął tej odpowiedzi. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "errorRelinked": "stella desktop został ponownie połączony na Twoim komputerze, więc ta odpowiedź została zatrzymana. Wyślij ją ponownie.",
       "errorRestoring": "Twój komputer wciąż cofa zmiany w plikach. Wyślij to ponownie za chwilę.",
@@ -905,6 +906,8 @@
       "moreLookups": "{count, plural, one {Nie pokazano # zapytania} few {Nie pokazano # zapytań} many {Nie pokazano # zapytań} other {Nie pokazano # zapytania}}",
       "notRecorded": "Ten krok został wykonany, zanim stella zaczęła zapisywać, czego szuka każdy krok.",
       "nothingFound": "Brak wyników.",
+      "passagesMatched": "{count, plural, one {# pasujący fragment} few {# pasujące fragmenty} many {# pasujących fragmentów} other {# pasującego fragmentu}}",
+      "stillRunning": "Nadal trwa. Wyniki pobierze kolejne zapytanie.",
       "technicalDetails": "Szczegóły techniczne",
       "usedInAnswer": "Użyte w odpowiedzi",
       "versionFrom": "Wersja od {date}"

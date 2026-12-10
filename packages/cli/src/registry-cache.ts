@@ -1,5 +1,15 @@
 import { Result } from "better-result";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 // The per-origin XDG registry cache (spec 051 S5.3). One file per server origin
 // under `$XDG_CACHE_HOME/stella/registry/<origin-hash>.json` (`~/.cache/...`
 // fallback). Only deployment omissions and version-nudge metadata persist.
@@ -7,7 +17,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 //
 // This module is I/O-bounded (reads/writes the cache file); pure helpers
 // (`computeDelta`, `isCacheStale`, `isDeltaEmpty`) are exported for the runtime
-// path and its tests. It stores no secrets: only deployment and version metadata.
+// path and its tests. It stores no secrets: deployment and version metadata,
+// and capability catalogs named by the digest of their content.
 import path from "node:path";
 import { Temporal } from "temporal-polyfill/full";
 
@@ -313,4 +324,86 @@ export const writeCacheFile = async (
     ...(file.cliLatest === undefined ? {} : { cliLatest: file.cliLatest }),
   };
   await writeFile(filePath, `${JSON.stringify(metadata, null, 2)}\n`);
+};
+
+/** Catalog files kept beside the registry cache; older ones are removed. */
+const KEPT_CAPABILITY_CATALOGS = 8;
+const CAPABILITY_CATALOG_FILE = /^[0-9a-f]{64}\.json$/u;
+
+/** The capability catalog cache directory, beside the per-origin files. */
+export const capabilityCatalogDir = (env: CacheEnv): string =>
+  path.join(cacheDir(env), "capability-catalog");
+
+/**
+ * The cached catalog text with this digest, or `undefined`. A file is named
+ * by the digest of its content, so one whose bytes do not hash to its name is
+ * corrupt and is not read.
+ */
+export const readCapabilityCatalogFile = async (
+  digest: string,
+  env: CacheEnv,
+): Promise<string | undefined> => {
+  const filePath = path.join(capabilityCatalogDir(env), `${digest}.json`);
+  const text = await Result.tryPromise(
+    async () => await readFile(filePath, "utf-8"),
+  );
+  if (!Result.isOk(text) || hashSha256Hex(text.value) !== digest) {
+    return undefined;
+  }
+  // A catalog in use stays among the kept ones: pruning goes by last use.
+  // Best effort; a file another process just removed is read again later.
+  const now = new Date();
+  (
+    await Result.tryPromise(async () => {
+      await utimes(filePath, now, now);
+    })
+  ).unwrapOr(undefined);
+  return text.value;
+};
+
+/**
+ * Remove all but the most recently used catalogs. Best effort: another
+ * process may prune the same directory at the same time.
+ */
+const pruneCapabilityCatalogs = async (directory: string): Promise<void> => {
+  const names = (await readdir(directory)).filter((name) =>
+    CAPABILITY_CATALOG_FILE.test(name),
+  );
+  const files = (
+    await Promise.allSettled(
+      names.map(async (name) => {
+        const filePath = path.join(directory, name);
+        return { filePath, used: (await stat(filePath)).mtimeMs };
+      }),
+    )
+  ).flatMap((settled) =>
+    settled.status === "fulfilled" ? [settled.value] : [],
+  );
+  for (const { filePath } of files
+    .toSorted((left, right) => right.used - left.used)
+    .slice(KEPT_CAPABILITY_CATALOGS)) {
+    await rm(filePath, { force: true });
+  }
+};
+
+/**
+ * Cache catalog text under the digest of its content, written whole or not at
+ * all, then keep only the most recently used catalogs.
+ */
+export const writeCapabilityCatalogFile = async (
+  text: string,
+  env: CacheEnv,
+): Promise<void> => {
+  const directory = capabilityCatalogDir(env);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const target = path.join(directory, `${hashSha256Hex(text)}.json`);
+  const temp = `${target}.${randomUUID()}.tmp`;
+  await writeFile(temp, text, { mode: 0o600, flag: "wx" });
+  await rename(temp, target);
+  // The catalog is cached once renamed; a failed prune leaves extra files.
+  (
+    await Result.tryPromise(async () => {
+      await pruneCapabilityCatalogs(directory);
+    })
+  ).unwrapOr(undefined);
 };

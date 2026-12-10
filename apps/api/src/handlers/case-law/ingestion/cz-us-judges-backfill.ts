@@ -23,7 +23,7 @@ import { panic, Result, TaggedError } from "better-result";
  * Not a migration: it spends publisher requests, so it is bounded per run by
  * a request budget and run as an operator job.
  */
-import { and, asc, eq, gt, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { NALUS_DAILY_REQUEST_LIMIT } from "@stll/case-law-adapters/publisher-policy";
 import {
@@ -49,6 +49,7 @@ import type { NalusSession } from "@/api/handlers/case-law/ingestion/adapters/cz
 import { NalusRateLimitedError } from "@/api/handlers/case-law/ingestion/adapters/cz-us-throttle";
 import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import type { SafeId } from "@/api/lib/branded-types";
+import { keptOrSetMetadataKeySql } from "@/api/lib/case-law/decision-key-scoped-metadata";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { logger } from "@/api/lib/observability/logger";
@@ -220,6 +221,8 @@ const backfillPageReader =
         .where(
           and(
             eq(caseLawDecisions.sourceId, sourceId),
+            // A withdrawn row is rebuilt only by its withdrawal's owner.
+            isNull(caseLawDecisions.textWithdrawnAt),
             isNotNull(caseLawDecisions.sourceRawS3Key),
             isNotNull(caseLawDecisions.sourceDocumentId),
             isNotNull(caseLawDecisions.sourceUrl),
@@ -286,10 +289,11 @@ const markRecordCardAbsent = async (
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
+    const absent = sql`${JSON.stringify(CZ_US_RECORD_CARD_STATE.ABSENT)}::text::jsonb`;
+    // A row already marked keeps its stored value, so the write stays
+    // heap-only.
     const write = replayWrite(caseLawDecisions, {
-      metadata: sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${CZ_US_RECORD_CARD_METADATA_KEY}}`}::text[], ${JSON.stringify(
-        CZ_US_RECORD_CARD_STATE.ABSENT,
-      )}::text::jsonb, true)`,
+      metadata: keptOrSetMetadataKeySql(CZ_US_RECORD_CARD_METADATA_KEY, absent),
     });
     await tx
       .update(caseLawDecisions)

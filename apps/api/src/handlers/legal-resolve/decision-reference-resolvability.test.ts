@@ -35,7 +35,7 @@ import {
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { normalizeDecisionIdentifierValueIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
-import { plannedIdentifiers } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { plannedIdentifiers } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { decisionResolveIntent } from "@/api/handlers/legal-resolve/decision-constraints";
 import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import { CASE_LAW_CONFORMANCE_FIXTURES } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -272,6 +272,7 @@ describe("every stored identifier kind remains reachable", () => {
           break;
         case "incomplete_identifier":
         case "none":
+        case "other_kind_held":
           return panic(
             `Stored identifier did not resolve to its owner: ${resolution.status}`,
           );

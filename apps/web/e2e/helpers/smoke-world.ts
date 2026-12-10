@@ -101,6 +101,7 @@ const cleanupSchema = v.object({
 const worldSchema = v.object({
   workspace: v.object({
     id: v.string(),
+    name: v.string(),
     filePropertyId: v.string(),
     viewId: v.string(),
   }),

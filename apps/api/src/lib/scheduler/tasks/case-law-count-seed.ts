@@ -98,6 +98,7 @@ export const createCaseLawCountSeedTask =
       );
     };
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: seed.repairName,
       tableName: seed.tableName,

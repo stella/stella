@@ -226,6 +226,10 @@ export const DIFF_SCOPED_STEPS = {
     fullTree(JOB_CLASSIFICATION),
   "ci.yml:ci-checks-generated#parser-output-proof: Prove unchanged parser output":
     expands(PARSER_VERSIONS),
+  "ci.yml:ci-checks-generated#source-fingerprint-guard: Check source fingerprint baseline":
+    fullTree(
+      "Re-derives every source's fixture fingerprint and every exempt file on each run; the base only dates the fingerprint evolution it judges.",
+    ),
   "ci.yml:ci-checks-generated#Load merge base measurement": operational(
     "Loads the type-cost measurement of the merge base.",
   ),

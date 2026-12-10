@@ -64,7 +64,9 @@ test("a route with no app frame still has the extension bridge, across navigatio
   );
   try {
     await testing.waitFor(() => view.getByTestId("law"));
-    expect(isBrowserExtensionBridgeMounted()).toBe(true);
+    await testing.waitFor(() => {
+      expect(isBrowserExtensionBridgeMounted()).toBe(true);
+    });
 
     testing.act(() => {
       window.dispatchEvent(

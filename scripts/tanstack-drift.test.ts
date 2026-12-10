@@ -16,11 +16,13 @@ const REGISTRY = "https://registry.npmjs.org";
 const SCRIPT = "scripts/tanstack-drift.ts";
 const SUITES = "apps/api/src/tests/helpers/recorded-conversation-suites.ts";
 const SHARDS = "apps/api/src/tests/helpers/provider-request-schema-shards.ts";
+const LIVE_VIEW_SHARDS =
+  "apps/api/src/tests/helpers/live-reload-parity-shards.ts";
 
 test("drift CLI bounds registry reads and preserves ordered catalog and patch outcomes", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "tanstack-drift-test-"));
   try {
-    for (const file of [SCRIPT, SUITES, SHARDS]) {
+    for (const file of [SCRIPT, SUITES, SHARDS, LIVE_VIEW_SHARDS]) {
       const target = path.join(root, file);
       mkdirSync(path.dirname(target), { recursive: true });
       copyFileSync(path.join(ROOT, file), target);

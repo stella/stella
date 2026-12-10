@@ -20,8 +20,11 @@ import {
   caseLawSearchDocuments,
   caseLawSources,
   caseLawStatuteCitationMemberships,
+  corpusChangeLog,
   corpusIndexGenerations,
+  corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
+  corpusIndexProjectionRevisions,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationIndexJobs,
@@ -519,6 +522,25 @@ export const seedQueryPlanData = async (
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
 
+  // A generation's bookkeeping, across three of its indexes.
+  await db.execute(sql`
+    INSERT INTO ${corpusIndexProjectionDeleteTasks}
+      (family, generation, index_id, delete_opstamp, task_created_at,
+       cleanup_started_at)
+    SELECT
+      'case_law', ${CASE_LAW_GENERATION},
+      ${CASE_LAW_GENERATION} || '_' ||
+        lower(CASE n % 3 WHEN 0 THEN 'CZE' WHEN 1 THEN 'SVK' ELSE 'POL' END),
+      n, TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-01 00:00:00+00'
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
+  `);
+  await db.execute(sql`
+    INSERT INTO ${corpusIndexProjectionRevisions}
+      (family, generation, transaction_id)
+    SELECT 'case_law', ${CASE_LAW_GENERATION}, n
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
+  `);
+
   await db.execute(sql`
     INSERT INTO ${legislationIndexJobs}
       (id, document_id, generation, operation, status)
@@ -581,6 +603,16 @@ export const seedQueryPlanData = async (
       CASE WHEN n % 2 = 1 THEN 1 ELSE -1 END
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
     ORDER BY n
+  `);
+
+  // Changes from a run of transactions, three per transaction.
+  await db.execute(sql`
+    INSERT INTO ${corpusChangeLog} (xid, decision_id, family, epoch, op)
+    SELECT
+      ((1000 + n / 3)::text)::xid8,
+      md5('qpg-change-' || n::text)::uuid,
+      'case_law', n, 'upsert'
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
 
   for (const table of PLAN_GUARD_TABLES) {

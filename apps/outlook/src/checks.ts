@@ -1,4 +1,5 @@
 import type { Translate } from "@/components/panel";
+import { listedAttachments } from "@/lib/mail-snapshot";
 import type { DraftCheck, MailAddress, MailSnapshot } from "@/types";
 
 const ATTACHMENT_WORDS = [
@@ -107,10 +108,12 @@ export const runReplyChecks = ({
     }
   }
 
-  // An inline image is part of the body, not the file the draft names.
+  // An inline image is part of the body, not the file the draft names. A
+  // draft whose attachments Outlook cannot list (before Mailbox 1.8) counts
+  // as carrying none, so the reminder still shows.
   const replyHasAttachments =
     snapshot.mode === "compose" &&
-    snapshot.attachments.some((attachment) => !attachment.isInline);
+    listedAttachments(snapshot).some((attachment) => !attachment.isInline);
   if (mentionsAttachment(draft) && !replyHasAttachments) {
     checks.push({
       description: t("draftMentionsAttachmentDescription"),

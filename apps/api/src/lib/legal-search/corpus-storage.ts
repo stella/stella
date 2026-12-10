@@ -1,6 +1,4 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
-import type { Column, SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -11,12 +9,12 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
+import type { CaseLawDecisionResolutionColumn } from "@/api/db/case-law-decision-trigger-inputs";
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   PayloadBudgetError,
-  zstdCompressAsync,
   zstdCompressBound,
   zstdDecompressToStringBounded,
 } from "@/api/lib/compression";
@@ -50,6 +48,11 @@ import {
   corpusMemberDigest,
   packJurisdictionPrefix,
 } from "@/api/lib/legal-search/corpus-pack";
+import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
+import {
+  type StoredCorpusWriteColumns,
+  storedCorpusWriteIsComplete,
+} from "@/api/lib/legal-search/corpus-stored-write";
 import type {
   CorpusTombstoneReader,
   CorpusTombstoneWriter,
@@ -380,43 +383,6 @@ const settleCancellableCorpusIoGroup = async ({
 
 export type WriteCorpusResult = CorpusKeys & { contentHash: string };
 
-/** The corpus pointer columns as a decision or legislation row stores them. */
-type StoredCorpusWriteColumns = {
-  textS3Key: string | null;
-  normalizedS3Key: string | null;
-  astS3Key: string | null;
-  contentHash: string | null;
-};
-
-/** The complete corpus pointer tuple shared by row reads and writes. */
-const storedCorpusWriteValues = <T>({
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-  contentHash,
-}: { [K in keyof StoredCorpusWriteColumns]: T }) => [
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-  contentHash,
-];
-
-const storedCorpusWriteIsComplete = (
-  row: StoredCorpusWriteColumns,
-): row is { [K in keyof StoredCorpusWriteColumns]: string } =>
-  storedCorpusWriteValues(row).every((value) => value !== null);
-
-/** SQL twin of the complete pointer tuple required by `storedCorpusWrite`. */
-export const storedCorpusWriteIsCompleteSql = (columns: {
-  [K in keyof StoredCorpusWriteColumns]: Column | SQL;
-}): SQL<boolean> =>
-  sql<boolean>`(${sql.join(
-    storedCorpusWriteValues(columns).map(
-      (column) => sql`${column} is not null`,
-    ),
-    sql` and `,
-  )})`;
-
 /**
  * The corpus write a row records, in the shape {@link writeCorpusDocument}
  * compares against, or null when the row records none. All four columns
@@ -510,36 +476,17 @@ export const planCorpusDocumentWrite = ({
     : { type: "put", written };
 };
 
-/** The three payload kinds a corpus write stores, as stored bytes. */
-export type CorpusPayloadFrames = {
-  text: Uint8Array;
-  sections: Uint8Array;
-  ast: Uint8Array;
-};
-
-/**
- * The exact bytes of a document's three payloads.
- *
- * One definition for both writers: the standalone objects and the members of
- * a pack must be byte-identical, or a document read through one path would
- * not decode through the other — and the member digests recorded in a pack
- * would describe bytes no object ever held.
- */
-export const corpusPayloadFrames = async ({
-  text,
-  sections,
-  ast,
-}: CorpusPayload): Promise<CorpusPayloadFrames> => ({
-  text: await zstdCompressAsync(text ?? ""),
-  sections: await zstdCompressAsync(JSON.stringify(sections ?? null)),
-  ast: await zstdCompressAsync(JSON.stringify(ast ?? null)),
-});
-
 type CorpusMirrorState =
   | { status: typeof CASE_LAW_CORPUS_MIRROR_STATUS.PENDING }
   | {
       status: typeof CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
       written: WriteCorpusResult | null;
+      /**
+       * The UTF-8 size of the full text this settle stores (`fulltextBytesOf`),
+       * or null when it stores none. Once the columns are trimmed it is the
+       * only record of the text's size, so every settle declares it.
+       */
+      fulltextBytes: number | null;
     };
 
 type CorpusMirrorColumns =
@@ -556,6 +503,7 @@ type CorpusMirrorColumns =
       normalizedS3Key: string | null;
       astS3Key: string | null;
       contentHash: string | null;
+      fulltextBytes: number | null;
     };
 
 /**
@@ -582,6 +530,7 @@ export const corpusMirrorColumns = (
         normalizedS3Key: state.written?.sectionsKey ?? null,
         astS3Key: state.written?.astKey ?? null,
         contentHash: state.written?.contentHash ?? null,
+        fulltextBytes: state.fulltextBytes,
       };
     default: {
       state satisfies never;
@@ -610,6 +559,19 @@ export const TRIMMED_CORPUS_PAYLOAD_COLUMNS = {
   sections: null,
   documentAst: null,
 } as const satisfies CorpusPayloadColumns;
+
+/** Every key of every member of a union, not only the keys they share. */
+type UnionKeys<T> = T extends unknown ? keyof T : never;
+
+// The write-owner lint trusts these column sets to leave every column
+// citation resolution reads alone; a resolution column here, in any member,
+// fails to compile.
+true satisfies Extract<
+  UnionKeys<CorpusMirrorColumns | CorpusPayloadColumns>,
+  CaseLawDecisionResolutionColumn
+> extends never
+  ? true
+  : never;
 
 /** What a settling write does with the Postgres payload columns. */
 const CORPUS_PAYLOAD_DISPOSITIONS = [

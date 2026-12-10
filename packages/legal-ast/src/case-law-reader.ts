@@ -2,8 +2,8 @@ import { panic } from "better-result";
 
 import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
 import {
-  DECISION_IDENTIFIER_TYPES,
   type DecisionPrimaryReferenceType,
+  isPrintedPrimaryReference,
 } from "./decision-identifier.js";
 import {
   type Block,
@@ -74,8 +74,9 @@ export const buildFulltextParagraphBlocks = (text: string): ParagraphBlock[] =>
  * Remove structural metadata that the reader renders elsewhere. Content is
  * never hidden by matching its words: a court's title and constitutional
  * formula are part of the decision and remain visible as AST headings. The
- * case-number header is the reference line only for a docket primary; under
- * any other primary it is the docket, which nothing else shows, so it stays.
+ * case-number header is the reference line only for a primary the decision
+ * prints there (a docket, an authority's reference number); under any other
+ * primary it is the docket, which nothing else shows, so it stays.
  * A publisher's leading table of contents is navigation the reader draws from
  * the headings itself, so its lines are left out of the view, and a heading
  * stored at its parent's level is nested where its designator (`(a)`, `1.`,
@@ -87,8 +88,7 @@ export const visibleDecisionBlocks = (
   caseNumberType: DecisionPrimaryReferenceType,
   fulltext?: string | null,
 ): Block[] => {
-  const docketIsReferenceLine =
-    caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+  const docketIsReferenceLine = isPrintedPrimaryReference(caseNumberType);
   const sourceContents = leadingSourceContentsBlockIds(ast?.blocks ?? []);
   const visible: Block[] = [];
   for (const block of ast?.blocks ?? []) {

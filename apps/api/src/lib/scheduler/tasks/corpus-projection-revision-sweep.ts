@@ -8,6 +8,7 @@ import {
   BackfillHeldError,
   createScriptBackfillRuntime,
 } from "@/api/db/backfill-runtime";
+import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -70,10 +71,13 @@ const isSweepDeleteTimeout = (
 /**
  * What one batch did. `contended`: a row it chose was locked past the lock
  * timeout (the fenced prune deleting the same rows); nothing was deleted and
- * the next run takes them.
+ * the next run takes them. `yielded`: the corpus schema lane stayed held for
+ * the batch's whole lane budget; nothing was deleted and the next run retries.
  */
 export type CorpusProjectionRevisionSweepBatch =
-  { type: "deleted"; deleted: number } | { type: "contended" };
+  | { type: "deleted"; deleted: number }
+  | { type: "contended" }
+  | { type: "yielded" };
 
 type SweepBatchOptions = {
   ingestionDb: IngestionScopedDb;
@@ -163,6 +167,9 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
     if (isSweepDeleteTimeout(swept.error)) {
       return Result.err(swept.error);
     }
+    if (CorpusSchemaLaneUnavailableError.is(swept.error)) {
+      return Result.ok({ type: "yielded" } as const);
+    }
     return isPgError(swept.error, PG_ERROR.LOCK_NOT_AVAILABLE)
       ? Result.ok({ type: "contended" } as const)
       : Result.err(
@@ -209,7 +216,9 @@ const runSweepCorpusProjectionRevisions = async (
   const healthConfig = schedulerBackfillConfig();
   const maxBatchesPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
   const contended = new Error("Corpus projection revision sweep contended");
+  const yielded = new Error("Corpus projection revision sweep yielded");
   const runtime = createRuntime({
+    slotPriority: { kind: "backfill" },
     db,
     name: SCHEDULER_BACKFILL_IDS.projectionRevisions,
     tableName: "corpus_index_projection_revisions",
@@ -244,13 +253,21 @@ const runSweepCorpusProjectionRevisions = async (
               limit: size,
               subject: runId,
               signal: boundedSignal,
-              laneWaitMs: Math.max(0, Math.ceil(deadline - clock())),
+              // The lane wait ends before the run budget, leaving room for
+              // the bounded delete once the lane is granted.
+              laneWaitMs: Math.max(
+                0,
+                Math.floor(deadline - clock() - BATCH_STATEMENT_TIMEOUT_MS),
+              ),
             });
             if (swept.isErr()) {
               return abortTransaction(swept.error);
             }
             if (swept.value.type === "contended") {
               return abortTransaction(contended);
+            }
+            if (swept.value.type === "yielded") {
+              return abortTransaction(yielded);
             }
             return {
               cursor: null,
@@ -285,6 +302,13 @@ const runSweepCorpusProjectionRevisions = async (
   if (outcome.error === contended) {
     logger.info("scheduler.corpus_projection_revisions_swept", {
       "corpusProjectionRevisions.outcome": "contended",
+      "corpusProjectionRevisions.deleted": 0,
+    });
+    return Result.ok();
+  }
+  if (outcome.error === yielded) {
+    logger.info("scheduler.corpus_projection_revisions_swept", {
+      "corpusProjectionRevisions.outcome": "yielded",
       "corpusProjectionRevisions.deleted": 0,
     });
     return Result.ok();

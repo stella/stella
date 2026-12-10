@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 
-import { initialBatchState } from "@stll/db-load-gate/health";
+import { defaultConfig, initialBatchState } from "@stll/db-load-gate/health";
 
 import {
   BackfillFailedError,
@@ -702,7 +702,20 @@ export const registerExpressionBackfillCases = ({
                 ),
               )
           ).at(0);
-          expect(checkpoint?.batch.holdUntil).toBeNull();
+          // The smallest page timed out: the run fails and the checkpoint
+          // holds for the first backoff, so no run retries it at once.
+          expect(checkpoint?.batch).toMatchObject({
+            holdCause: "statement_timeout",
+            minSizeTimeouts: 1,
+          });
+          const { heldSince, holdUntil } =
+            checkpoint?.batch ?? panic("Expected expression checkpoint");
+          expect(
+            (holdUntil ?? panic("a timeout hold has an end")) -
+              (heldSince ?? panic("a timeout hold has a start")),
+          ).toBe(defaultConfig.holdBackoffMs);
+          // The scheduler's own record of the failure, from a fresh checkpoint.
+          await resetFromLegacyCursor(17);
           const job =
             (
               await db

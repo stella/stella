@@ -139,7 +139,13 @@ export type ClaimedErasureRecovery =
       type: "owned";
       id: SafeId<"caseLawRemovalReconciliationItem">;
       attempts: number;
+      sourceId: SafeId<"caseLawSource">;
     };
+
+export type OwnedErasureRecovery = Extract<
+  ClaimedErasureRecovery,
+  { type: "owned" }
+>;
 
 /**
  * The decision fence has accepted this evidence. Only a newly created item
@@ -202,8 +208,39 @@ export const retainClaimedErasureTx = async (
   const row =
     retained.at(0) ?? panic("Accepted erasure did not retain recovery work");
   return row.id === proposedId
-    ? { type: "owned", id: row.id, attempts: row.attempts }
+    ? { type: "owned", id: row.id, attempts: row.attempts, sourceId }
     : { type: "external" };
+};
+
+/**
+ * Retire an erasure's own recovery item once its owner finished the work, at
+ * the revision it was retained with. Two writers meet on one removal source
+ * here: the owner and a retry worker that took the same due item. The worker
+ * reads the item and writes its next revision under the source's lock
+ * (`persistRemovalOutcomeTx`); a delete outside that lock could land between
+ * its read and its write, and the write would then insert the item afresh,
+ * putting settled erasure work back as due. Under the lock the delete either
+ * comes first (the worker finds no item and stops) or after the worker's
+ * write (the revision moved on, so the delete matches nothing and the
+ * worker's revision stands). A caller that also locks decision rows takes
+ * the source first, before them, as projection writers lock a source and
+ * its decisions; here it is then already held.
+ */
+export const clearOwnedErasureRecoveryTx = async (
+  tx: Transaction,
+  { id, attempts, sourceId }: OwnedErasureRecovery,
+): Promise<void> => {
+  await lockCaseLawRemovalSource({ tx, sourceId });
+  // audit: skip - retires only this erasure's completed recovery obligation.
+  await tx
+    .delete(caseLawRemovalReconciliationItems)
+    .where(
+      and(
+        eq(caseLawRemovalReconciliationItems.id, id),
+        eq(caseLawRemovalReconciliationItems.sourceId, sourceId),
+        eq(caseLawRemovalReconciliationItems.attempts, attempts),
+      ),
+    );
 };
 
 type PersistRemovalOutcomeOptions = {
@@ -477,6 +514,12 @@ export const removalReconciliationCountsQuery = (
         sql<number>`count(*) filter (where ${caseLawRemovalReconciliationItems.kind} = ${REMOVAL_RETRY_KIND.UNPROBEABLE})::int`.as(
           "unprobeable",
         ),
+      // An erasure item stays while its work does: its next retry is when the
+      // holds it left pending are next worked (`withdrawal-hold-store.ts`).
+      nextErasureRetryAt:
+        sql<Date | null>`min(${caseLawRemovalReconciliationItems.nextAttemptAt}) filter (where ${caseLawRemovalReconciliationItems.kind} = ${REMOVAL_RETRY_KIND.ERASURE})`
+          .mapWith(caseLawRemovalReconciliationItems.nextAttemptAt)
+          .as("next_erasure_retry_at"),
     })
     .from(caseLawRemovalReconciliationItems)
     .where(eq(caseLawRemovalReconciliationItems.sourceId, caseLawSources.id))
@@ -486,6 +529,7 @@ export const removalReconciliationCountsQuery = (
       sourceId: caseLawSources.id,
       pendingRemovals: counts.pendingRemovals,
       unprobeable: counts.unprobeable,
+      nextErasureRetryAt: counts.nextErasureRetryAt,
     })
     .from(caseLawSources)
     .innerJoinLateral(counts, sql`true`)

@@ -56,6 +56,7 @@ import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/typ
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   censusCaseLawRawObjectsPage,
   RAW_CENSUS_MODE,
@@ -269,7 +270,11 @@ const namedBy = async (
 };
 
 const redact = async (decisionId: SafeId<"caseLawDecision">) => {
-  const outcome = await redactCaseLawDecision({ decisionId, scopedDb });
+  const outcome = await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId,
+    scopedDb,
+  });
   if (Result.isError(outcome)) {
     throw outcome.error;
   }
@@ -355,27 +360,29 @@ const seedLinkedPair = async () => {
       decisionId: retiredId,
     },
   ]);
-  await db.transaction(async (tx) => {
-    await applyRepublishedDecisionBatch(
-      tx,
-      [
-        {
-          canonical: {
-            adapterKey: ADAPTER_KEYS.PL_TK,
-            createdAt: new Date("2026-01-01"),
-            id: canonicalId,
+  await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) =>
+      await applyRepublishedDecisionBatch(
+        tx,
+        [
+          {
+            canonical: {
+              adapterKey: ADAPTER_KEYS.PL_TK,
+              createdAt: new Date("2026-01-01"),
+              id: canonicalId,
+            },
+            duplicate: {
+              adapterKey: ADAPTER_KEYS.PL_COURTS,
+              createdAt: new Date("2026-01-02"),
+              id: retiredId,
+            },
+            disposition: "link",
           },
-          duplicate: {
-            adapterKey: ADAPTER_KEYS.PL_COURTS,
-            createdAt: new Date("2026-01-02"),
-            id: retiredId,
-          },
-          disposition: "link",
-        },
-      ],
-      async () => undefined,
-    );
-  });
+        ],
+        async () => undefined,
+      ),
+  );
   return { canonicalId, canonicalSource, retiredId, republisherSource };
 };
 
@@ -404,7 +411,8 @@ test("erasing a canonical decision removes raw objects under both original owner
     ]),
   );
 
-  const reverseOutcome = await db.transaction(
+  const reverseOutcome = await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
     async (tx) =>
       await reverseRepublishedDecisionBatch(tx, 10, async () => undefined),
   );
@@ -455,6 +463,7 @@ test("a retired decision address acquires its canonical holder claim", async () 
   await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, retiredId));
   expect(await rowOf(retiredId)).toBeUndefined();
   const result = await redactCaseLawDecisionWithSupplementHolders({
+    reason: "takedown",
     decisionId: retiredId,
     scopedDb,
     leaseWaitMs: 0,
@@ -525,6 +534,7 @@ test("a linked decision whose projection lock fails leaves every decision unreda
   const lockFailure = new Error("projection source lock failed");
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: canonicalId,
     scopedDb,
     lockSource: async (tx, subject) =>
@@ -839,6 +849,7 @@ describe("a sweep", () => {
       order: 1n,
     });
     const a = await decisionIdOf(sourceId, "X. ÚS 2/2026");
+    const redactedAfter = Date.now();
     await redact(a);
     // What a writer that died after its write landed leaves: nothing
     // recorded but the erasure's own entry.
@@ -860,7 +871,7 @@ describe("a sweep", () => {
         nextAttemptAt: caseLawRawSweeps.nextAttemptAt,
       })
       .from(caseLawRawSweeps);
-    expect(entry?.settleAfter.getTime()).toBeGreaterThan(Date.now());
+    expect(entry?.settleAfter.getTime()).toBeGreaterThan(redactedAfter);
     expect(entry?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
       entry?.settleAfter.getTime() ?? Number.POSITIVE_INFINITY,
     );

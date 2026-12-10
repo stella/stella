@@ -67,11 +67,9 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { protectEcjFormexParts } from "@/api/handlers/case-law/ingestion/eu-completion-protection";
-import {
-  classifyObservation,
-  resolveExistingDecisionPolicy,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -772,6 +770,7 @@ describe("notice publication outcomes", () => {
       sourceObservedAt: new Date("2026-10-01T00:00:00Z"),
       sourceObservationHash: result.rawHash,
       redactedAt: null,
+      textWithdrawnToken: null,
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
       fulltext: result.fulltext ?? null,
       sections: result.sections ?? null,
@@ -862,6 +861,7 @@ describe("notice publication outcomes", () => {
           documentType: "judgment",
           contentHash: "refused-secondary-with-complete-primary-text",
           redactedAt: null,
+          retiredAt: null,
           caseNumber: refused.caseNumber,
           caseNumberType:
             refused.caseNumberType ?? DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

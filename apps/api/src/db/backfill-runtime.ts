@@ -5,6 +5,7 @@ import {
   BackfillFailedError,
   BackfillHeldError,
   BackfillLockWaitError,
+  BackfillStoppedError,
 } from "@stll/db-load-gate/backfill-pass";
 import {
   backfillHeartbeat,
@@ -26,7 +27,9 @@ import {
 } from "@stll/db-load-gate/indicators";
 import {
   createHeavyWorkSlot,
+  type HeavyWorkSession,
   tryAcquireBackfillTransactionSlot,
+  tryAcquireRefreshTransactionSlot,
 } from "@stll/db-load-gate/slot";
 import { Temporal } from "@stll/time";
 
@@ -55,7 +58,10 @@ import type {
 import { runAdaptiveBackfillBatch } from "./adaptive-backfill";
 import { createBoundedIndicatorQuery } from "./indicator-query";
 import type { IndicatorQuery } from "./indicator-query";
-import type { OnlineMigrationConnection } from "./online-migration-connection";
+import type {
+  OnlineMigrationConnection,
+  OnlineMigrationParam,
+} from "./online-migration-connection";
 import type { Transaction } from "./root";
 import type { CreateIngestionDbOptions } from "./scoped";
 import { setSharedQueryTimeouts } from "./shared-pool-timeouts";
@@ -94,8 +100,14 @@ export type BackfillRunStatus = ReturnType<typeof backfillHeartbeat> & {
   transitionEvent?: "backfill.yielded" | "backfill.resumed";
 };
 
+/**
+ * What a batch statement timeout ends the step with. Every policy shrinks
+ * the batch, holds it at the minimum size and stops it past the governor's
+ * holds; `hold` (the default) waits the hold out, `fail` also fails the
+ * step at once, and `maxConsecutive` fails it after that many timeouts.
+ */
 type StatementTimeoutPolicy =
-  | "defer"
+  | "hold"
   | "fail"
   | { maxConsecutive: number; isStatementTimeout: (cause: unknown) => boolean };
 
@@ -162,6 +174,42 @@ export const backfillSeedParams = ({
   JSON.stringify({ ...initialBatchState(config), size: initialSize }),
 ];
 
+/**
+ * Write the checkpoint row the first step would write, leaving an existing
+ * row as it is, under the batch timeouts. A task that pages only once it
+ * claims work seeds each run, so its checkpoint exists, and the heartbeat
+ * reports it, while there is no work.
+ */
+const seedCheckpoint = async (
+  q: Query,
+  seed: Parameters<typeof backfillSeedParams>[0],
+) => {
+  await setSharedQueryTimeouts(q, {
+    statementTimeoutMs: seed.config.batchStatementTimeoutMs,
+    lockTimeoutMs: seed.config.batchLockTimeoutMs,
+  });
+  await q(BACKFILL_SEED_SQL, backfillSeedParams(seed));
+};
+
+/**
+ * A stored hold cause. Older checkpoints recorded none, and a cause this
+ * build does not know reads the same way: a held one as `other`, a runnable
+ * one as none. Every reader of a stored checkpoint's cause goes through here.
+ */
+export const decodeHoldCause = (
+  holdCause: unknown,
+  heldSince: unknown,
+): BatchState["holdCause"] => {
+  switch (holdCause) {
+    case "load":
+    case "other":
+    case "statement_timeout":
+      return holdCause;
+    default:
+      return heldSince === null || heldSince === undefined ? null : "other";
+  }
+};
+
 export const decodeCheckpoint = (row: unknown) => {
   if (!isRecord(row) || !isRecord(row["batch"])) {
     return panic("Invalid backfill checkpoint");
@@ -170,6 +218,9 @@ export const decodeCheckpoint = (row: unknown) => {
   const cursor = row["cursor"];
   const holdCause = b["holdCause"];
   const consecutive = b["consecutiveStatementTimeouts"];
+  const minSizeTimeouts = b["minSizeTimeouts"];
+  const isCount = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   if (cursor !== null && typeof cursor !== "string") {
     return panic("Invalid backfill checkpoint cursor");
   }
@@ -184,19 +235,12 @@ export const decodeCheckpoint = (row: unknown) => {
     ) ||
     !(b["heldSince"] === null || typeof b["heldSince"] === "number") ||
     !(b["holdUntil"] === null || typeof b["holdUntil"] === "number") ||
-    (consecutive !== undefined &&
-      !(
-        typeof consecutive === "number" &&
-        Number.isSafeInteger(consecutive) &&
-        consecutive >= 0
-      ))
+    (consecutive !== undefined && !isCount(consecutive)) ||
+    (minSizeTimeouts !== undefined && !isCount(minSizeTimeouts))
   ) {
     return panic("Invalid backfill batch state");
   }
-  // Older checkpoints recorded no cause; unknown causes use that same policy.
-  const legacyCause = b["heldSince"] === null ? null : "other";
-  const decodedCause =
-    holdCause === "load" || holdCause === "other" ? holdCause : legacyCause;
+  const decodedCause = decodeHoldCause(holdCause, b["heldSince"]);
   return {
     cursor,
     batch: {
@@ -208,6 +252,9 @@ export const decodeCheckpoint = (row: unknown) => {
       heldSince: b["heldSince"],
       holdCause: decodedCause,
       holdUntil: b["holdUntil"],
+      // Older checkpoints counted no timeouts at the minimum size.
+      minSizeTimeouts:
+        typeof minSizeTimeouts === "number" ? minSizeTimeouts : 0,
       ...(consecutive === undefined
         ? {}
         : { consecutiveStatementTimeouts: consecutive }),
@@ -323,7 +370,7 @@ type RuntimeReportingOptions = {
   observeStatus: RuntimeOptions["observeStatus"];
 };
 type RuntimeDecision = {
-  status: "done" | "advanced" | "held" | "retry";
+  status: BackfillBatchResult["status"];
   verdict: Verdict;
   holdCause: BatchState["holdCause"];
 };
@@ -408,6 +455,18 @@ const throwIfBackfillDeferred = ({
   result,
   statementTimeoutPolicy,
 }: BackfillDeferralOptions) => {
+  if (result.status === "stopped") {
+    const holdUntil =
+      result.checkpoint.batch.holdUntil ??
+      panic("A governor stop carries its quarantine end");
+    throw new BackfillStoppedError({
+      message: `Backfill ${name} stopped: its smallest batch timed out ${String(result.timeouts)} times in a row and is quarantined until ${Temporal.Instant.fromEpochMilliseconds(holdUntil).toString()}; fix the query or its index, then rerun to resume`,
+      cause: result.error,
+      reason: "statement_timeout_at_min_size",
+      timeouts: result.timeouts,
+      holdUntil,
+    });
+  }
   if (
     result.status === "retry" &&
     (statementTimeoutPolicy === "fail" ||
@@ -427,6 +486,9 @@ const throwIfBackfillDeferred = ({
       message: `Backfill ${name} deferred (${result.status})`,
       holdUntil: result.checkpoint.batch.holdUntil,
       heldSince: result.checkpoint.batch.heldSince,
+      heldBy: result.verdict.signals.filter(
+        ({ kind }) => kind === "stop" || kind === "unknown",
+      ),
     });
   }
 };
@@ -506,7 +568,7 @@ const createRuntime = <BatchTransaction>({
   readEbsSignal,
   observeStatus,
   reporting = "detailed",
-  statementTimeoutPolicy = "defer",
+  statementTimeoutPolicy = "hold",
   log = (record) =>
     process.stderr.write(
       `${JSON.stringify({ event: "database_backfill_decision", name, record })}\n`,
@@ -535,16 +597,10 @@ const createRuntime = <BatchTransaction>({
     name,
     clock,
   });
+  const seedOptions = { name, initialCursor, config, initialSize };
   const readCheckpoint = async (tx: BatchTransaction) => {
     const q = transactionQuery(tx);
-    await setSharedQueryTimeouts(q, {
-      statementTimeoutMs: config.batchStatementTimeoutMs,
-      lockTimeoutMs: config.batchLockTimeoutMs,
-    });
-    await q(
-      BACKFILL_SEED_SQL,
-      backfillSeedParams({ name, initialCursor, config, initialSize }),
-    );
+    await seedCheckpoint(q, seedOptions);
     const checkpoint = decodeCheckpoint(
       (
         await q(
@@ -691,6 +747,12 @@ const createRuntime = <BatchTransaction>({
   };
   return {
     step,
+    /** Seed the checkpoint without a page; see seedCheckpoint. */
+    seed: async () => {
+      await runInTransaction(async (tx) => {
+        await seedCheckpoint(transactionQuery(tx), seedOptions);
+      });
+    },
     recordCompletion,
     close: async () => {
       try {
@@ -702,9 +764,17 @@ const createRuntime = <BatchTransaction>({
   };
 };
 
-const drizzleQuery =
-  (tx: { execute: (statement: SQL) => PromiseLike<unknown> }): Query =>
-  async (statement, parameters = []) => {
+/**
+ * A Drizzle transaction as a raw-statement connection, its `$n` placeholders
+ * bound as parameters: what a walk written for a migrate connection reads
+ * and writes through inside a scheduler batch.
+ */
+export const drizzleQuery =
+  (tx: { execute: (statement: SQL) => PromiseLike<unknown> }) =>
+  async (
+    statement: string,
+    parameters: readonly OnlineMigrationParam[] = [],
+  ): Promise<readonly unknown[]> => {
     // PgDialect emits the same numbered scalar parameters as the raw repair connections.
     const fragments = statement.split(/\$(\d+)/u);
     const parts = fragments.map((fragment, index) =>
@@ -949,35 +1019,110 @@ const sizedRuntimeConfig = ({
   maxSize: Math.max(initialSize, config.maxSize),
 });
 
-export const createScriptBackfillRuntime = ({
-  db,
-  slot: injectedSlot,
-  ...options
-}: RuntimeOptions & {
+/**
+ * Which transaction slot script work takes. A backfill yields to every other
+ * kind at its next batch boundary. A refresh is periodic work whose readers
+ * hold its output to a freshness bound: backfills yield to it when they next
+ * ask for the slot, and it waits at most `waitMs` for the work lock. Work
+ * that does not ask again within that wait holds that one run; the next run
+ * registers again.
+ */
+type ScriptSlotPriority =
+  { kind: "backfill" } | { kind: "refresh"; waitMs: number };
+
+/** How often a refresh tries the work lock while a backfill batch ends. */
+const REFRESH_SLOT_POLL_MS = 50;
+
+const transactionSlotSession = (tx: Transaction): HeavyWorkSession => ({
+  query: async (statement, parameters) =>
+    (await drizzleQuery(tx)(statement, parameters)).map((row) => {
+      if (!isRecord(row) || typeof row["acquired"] !== "boolean") {
+        return panic("Invalid advisory lock response");
+      }
+      return { acquired: row["acquired"] };
+    }),
+});
+
+const tryAcquireScriptTransactionSlot = async (
+  tx: Transaction,
+  priority: ScriptSlotPriority,
+  clock: () => number,
+) => {
+  switch (priority.kind) {
+    case "backfill":
+      return await tryAcquireBackfillTransactionSlot(
+        transactionSlotSession(tx),
+      );
+    case "refresh":
+      return await tryAcquireRefreshTransactionSlot(
+        transactionSlotSession(tx),
+        {
+          waitMs: priority.waitMs,
+          pollMs: REFRESH_SLOT_POLL_MS,
+          sleep: Bun.sleep,
+          clock,
+        },
+      );
+    default: {
+      priority satisfies never;
+      return panic("Unknown script slot priority");
+    }
+  }
+};
+
+type InjectedSlot = DatabaseRuntimeOptions<Transaction>["slot"];
+
+const sharedScriptSlot = (
+  priority: ScriptSlotPriority,
+  clock: () => number,
+): InjectedSlot => ({
+  tryAcquire: async (tx: Transaction) =>
+    await tryAcquireScriptTransactionSlot(tx, priority, clock),
+  release: () => undefined,
+});
+
+/**
+ * A script runtime takes the shared transaction slot at a declared priority,
+ * or a slot its caller supplies instead; never both, so a supplied slot cannot
+ * silently stand in for a declared priority. The priority is required, so
+ * work whose output readers hold to a freshness bound never defaults to a
+ * backfill's.
+ */
+type ScriptRuntimeSlot =
+  | { slotPriority: ScriptSlotPriority; slot?: undefined }
+  | { slot: InjectedSlot; slotPriority?: undefined };
+
+type ScriptRuntimeOptions = RuntimeOptions & {
   db: {
     transaction: IngestionTransactionRunner<Transaction>;
     execute: (statement: SQL) => PromiseLike<unknown>;
   };
-  slot?: DatabaseRuntimeOptions<Transaction>["slot"];
-}) => {
-  const slot = injectedSlot ?? {
-    tryAcquire: async (tx: Transaction) =>
-      await tryAcquireBackfillTransactionSlot({
-        query: async (statement, parameters) =>
-          (await drizzleQuery(tx)(statement, parameters)).map((row) => {
-            if (!isRecord(row) || typeof row["acquired"] !== "boolean") {
-              return panic("Invalid advisory lock response");
-            }
-            return { acquired: row["acquired"] };
-          }),
-      }),
-    release: () => undefined,
-  };
+} & ScriptRuntimeSlot;
+
+/**
+ * Options for a script runtime on a supplied slot: the declared priority is
+ * dropped where the slot replaces it, visibly at the call.
+ */
+export const onSuppliedSlot = <Options extends { slotPriority?: unknown }>(
+  options: Options,
+  slot: InjectedSlot,
+): Omit<Options, "slotPriority"> & { slot: InjectedSlot } => {
+  const { slotPriority: _replaced, ...rest } = options;
+  return { ...rest, slot };
+};
+
+export const createScriptBackfillRuntime = (options: ScriptRuntimeOptions) => {
+  const clock =
+    options.clock ?? (() => Temporal.Now.instant().epochMilliseconds);
+  const slot: InjectedSlot =
+    options.slotPriority === undefined
+      ? options.slot
+      : sharedScriptSlot(options.slotPriority, clock);
   return createRuntime({
     ...options,
     transactionQuery: (tx: Transaction) => drizzleQuery(tx),
     config: sizedRuntimeConfig(options),
-    runInTransaction: db.transaction.bind(db),
+    runInTransaction: options.db.transaction.bind(options.db),
     slot,
     close: async () => await Promise.resolve(),
   });
@@ -986,6 +1131,11 @@ export const createScriptBackfillRuntime = ({
 export const createBackfillRuntime = (
   options: RuntimeOptions & {
     connection: Pick<OnlineMigrationConnection, "execute" | "query">;
+    /**
+     * A session runtime batches as a backfill only; work with a freshness
+     * bound runs on the script runtime at refresh priority.
+     */
+    slotPriority: { kind: "backfill" };
   },
 ) => {
   const { connection } = options;

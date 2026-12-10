@@ -28,6 +28,7 @@ import {
   type CorpusProjectionCleanupSettlementLease,
   CorpusProjectionCleanupSettlementProof,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
   deleteCorpusProjectionRevisions,
@@ -163,6 +164,7 @@ const caseLawDecisions = ({
         redistributionEligible: true,
         redacted: false,
         listingOnly: false,
+        retired: false,
         provisionKeys: [],
         rankingSignals: {
           citationAuthorityBucket: serial % 4,
@@ -1160,8 +1162,10 @@ describe.skipIf(!runEngineTests)(
           const task = (
             await deleteCorpusProjectionRevisions({
               client,
-              indexId: config.index_id,
-              revisions: target.map(({ revision }) => revision),
+              request: coalescedCorpusProjectionDeleteBatch(
+                config.index_id,
+                target.map(({ revision }) => revision),
+              ),
             })
           ).unwrap();
           const settlement = await settle(
@@ -1469,8 +1473,10 @@ describe.skipIf(!runEngineTests)(
           const task = (
             await deleteCorpusProjectionRevisions({
               client,
-              indexId: config.index_id,
-              revisions: deleted,
+              request: coalescedCorpusProjectionDeleteBatch(
+                config.index_id,
+                deleted,
+              ),
             })
           ).unwrap();
           const lease = leaseFor({
@@ -1574,8 +1580,10 @@ describe.skipIf(!runEngineTests)(
             const task = (
               await deleteCorpusProjectionRevisions({
                 client,
-                indexId: config.index_id,
-                revisions: deleted,
+                request: coalescedCorpusProjectionDeleteBatch(
+                  config.index_id,
+                  deleted,
+                ),
               })
             ).unwrap();
             const settlement = await settle(

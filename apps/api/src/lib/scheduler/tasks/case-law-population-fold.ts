@@ -58,6 +58,7 @@ export const createCaseLawPopulationFoldTask =
     const healthConfig = loadGateHealthConfig();
     const maxBatchesPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.populationCounts,
       tableName: "case_law_population_deltas",

@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} šiuo metu nepasiekiamas su jūsų organizacijos raktu.} other {DI teikėjas šiuo metu nepasiekiamas.}}",
         "retryAfter": "Bandyti dar kartą galėsite po {time}.",
         "sourceRestricted": "Šaltinis neleidžia atlikti DI analizės. Skaitykite sprendimo tekstą arba pirminį šaltinį.",
+        "textWithdrawn": "Sprendimo tekstas atšauktas, todėl analizės nėra.",
         "timedOut": "{source, select, organization {{provider} neatsakė laiku naudojant jūsų organizacijos raktą.} other {DI modelis neatsakė laiku.}}"
       },
       "generate": "Parengti DI santraukas",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Atsakoma į # langelį…} few {Atsakoma į # langelius…} many {Atsakoma į # langelio…} other {Atsakoma į # langelių…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Sprendimo tekstas nuo to laiko pasikeitė. Paleiskite klausimą iš naujo.",
           "decisionUnavailable": "Sprendimas nepasiekiamas",
           "missingAnswer": "Modelis neatsakė",
           "modelError": "Modelio klaida",
@@ -311,6 +313,8 @@
       "savedQuestions": "Išsaugoti klausimai",
       "title": "Tyrimo lentelės"
     },
+    "restFailed": "Nepavyko įkelti likusios sprendimo dalies.",
+    "restLoading": "Įkeliama likusi sprendimo dalis…",
     "results": {
       "excerpt": {
         "label": "Ištrauka",
@@ -876,7 +880,10 @@
       "newLabel": "Kurti elementą",
       "searchPlaceholder": "Ieškoti bibliotekoje",
       "usage": "Per pastarąsias 90 dienų {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, {people, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
+      "usageAllTime": "iš viso {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}",
+      "usageAllTimeLast": "iš viso {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, paskutinį kartą {date}",
       "usageNone": "Per pastarąsias 90 dienų nenaudota",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Rodyti visus ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Anuliuoti paryškinimo ar komentaro pakeitimą",
         "visibilityRestored": "Bendrinimas atkurtas"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Šio dokumento tekstas buvo atnaujintas po jų sukūrimo: pažymėtų ištraukų jame nepavyko vėl rasti arba jos dabar pasikartoja keliose vietose. Jos tekste nerodomos.",
         "summary": "{count, plural, one {# žymėjimas ar komentaras nebeatitinka teksto} few {# žymėjimai ar komentarai nebeatitinka teksto} many {# žymėjimo ar komentaro nebeatitinka teksto} other {# žymėjimų ir komentarų nebeatitinka teksto}}"

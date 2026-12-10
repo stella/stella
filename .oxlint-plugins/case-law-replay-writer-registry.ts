@@ -105,18 +105,13 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    owner: "resolveDecisionIdentityTx",
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
     owner: "describeRowUpdateTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    owner: "writeDecisionRow",
+    owner: "refreshDecisionRowTx",
     sites: 2,
     kind: "pending",
   },
@@ -151,11 +146,6 @@ export const REPLAY_WRITER_REGISTRY = [
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
     owner: "reopenCitations",
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    owner: "reopenCitationsForDecisionKey",
     kind: "pending",
   },
   {
@@ -315,6 +305,15 @@ export const REPLAY_WRITER_REGISTRY = [
     invariant: {
       file: "apps/api/src/handlers/case-law/ingestion/removal-retry-lane.postgres.test.ts",
       test: "a claimed retry classifies a restored decision without a publisher probe",
+    },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/withdrawal-hold-store.ts",
+    owner: "deferWithdrawalHoldTx",
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/case-law/ingestion/supplement-ingestion.db.test.ts",
+      test: "a pending absorption hold whose supplement is placed in no judgment waits for its next placement",
     },
   },
 ] as const satisfies readonly ReplayWriterOwner[];

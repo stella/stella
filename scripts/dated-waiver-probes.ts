@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { formattedAtRepositoryPath } from "../packages/scripts/src/generated-artifact-format";
 import {
   type CallExpression,
   type Node,
@@ -173,7 +174,7 @@ const removeGuardRollout = (source: string, entry: DatedWaiver): string => {
   return `${JSON.stringify({ ...fields, type: "full" }, null, 2)}\n`;
 };
 
-export const removeWaiver = (
+const removalEdits = (
   entry: DatedWaiver,
   read: (file: string) => string,
 ): RemovalChange[] => {
@@ -373,6 +374,26 @@ export const removeWaiver = (
   }
   return [{ source: entry.source, before, after }];
 };
+
+const repositoryRoot = path.resolve(import.meta.dir, "..");
+
+/**
+ * The edits that remove a waiver, each laid out as the repository formatter
+ * expects its file, so a published removal passes the format check. Probing
+ * and evidence verification both recompute it and compare byte for byte.
+ */
+export const removeWaiver = (
+  entry: DatedWaiver,
+  read: (file: string) => string,
+): RemovalChange[] =>
+  removalEdits(entry, read).map((change) => ({
+    ...change,
+    after: formattedAtRepositoryPath(
+      change.source,
+      change.after,
+      repositoryRoot,
+    ),
+  }));
 
 export type ProbeResult = { passed: boolean; output: string };
 /**

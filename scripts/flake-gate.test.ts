@@ -68,11 +68,13 @@ test("CI repeats changed tests only on pull requests in one existing test shard"
     `CHANGED_FILES_PATH="$RUNNER_TEMP/changed-files.json" bun scripts/flake-gate.ts --blocking`,
   );
   expect(source).not.toContain("CHANGED_FILES_JSON: $");
-  // Repeated tests read the API runtime their own jobs generate.
+  // Repeated tests read the API runtime and web sources their own jobs
+  // generate.
   expect(source).toContain(
     [
       "          bun --cwd=packages/cli run codegen:runtime\n",
       "          bun --cwd=apps/api run generate:capability-runtime\n",
+      "          bun --cwd=apps/web run generate:web-sources\n",
       `          cat > "$RUNNER_TEMP/changed-files.json"`,
     ].join(""),
   );
@@ -300,6 +302,24 @@ test("the real API manifest selects unit and Postgres files through their exact 
   ]);
 });
 
+test("a lint fixture named like a test is skipped, never run", async () => {
+  await withFixture((root) => {
+    const fixture = ".oxlint-plugins/__fixtures__/a-rule.fixture.test.ts";
+    const pluginTest = ".oxlint-plugins/__tests__/a-rule.test.ts";
+    write(root, fixture, "export const fixture = 1;\n");
+    write(root, pluginTest, "");
+    const selected = selectTargets({
+      root,
+      changed: [fixture, pluginTest],
+      hasDb: false,
+    });
+    expect(selected.skipped).toEqual([
+      { file: fixture, reason: "lint fixture: linted, never run" },
+    ]);
+    expect(selected.targets.map(({ file }) => file)).toEqual([pluginTest]);
+  });
+});
+
 test("the web entry retains file scoping and its DOM isolation with seeded trial flags", async () => {
   await withFixture((root) => {
     expect(webManifest.scripts.test).toContain("&& bun scripts/run-tests.ts");
@@ -339,6 +359,7 @@ test("the web entry retains file scoping and its DOM isolation with seeded trial
             "--randomize",
             "--seed=43",
           ],
+          scope: { kind: "files", files: ["src/selected.dom.test.tsx"] },
         },
       ],
       missingPaths: [],

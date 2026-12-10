@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { caseLawFulltextBytesSql } from "@/api/db/case-law-content-changed-at";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -66,6 +67,8 @@ type SettleCaseLawCorpusMirrorTxOptions = {
   mode: CorpusStorageMode;
   /** Null when the payload carried no document and nothing was stored. */
   written: WriteCorpusResult | null;
+  /** The UTF-8 size of the full text `written` stores (`fulltextBytesOf`). */
+  fulltextBytes: number | null;
   tx: Transaction;
 };
 
@@ -85,6 +88,7 @@ export const settleCaseLawCorpusMirrorTx = async ({
   mode,
   tx,
   written,
+  fulltextBytes,
 }: SettleCaseLawCorpusMirrorTxOptions): Promise<boolean> => {
   // audit: skip — background corpus storage; derived state, not user actions
   const settled = await tx
@@ -99,6 +103,7 @@ export const settleCaseLawCorpusMirrorTx = async ({
       ...corpusMirrorColumns({
         status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
         written,
+        fulltextBytes,
       }),
     })
     .where(
@@ -112,6 +117,9 @@ export const settleCaseLawCorpusMirrorTx = async ({
           CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
         ),
         isNull(caseLawDecisions.redactedAt),
+        // A withdrawn row is settled by its withdrawal's emptying, holding
+        // no payload (`withdraw-document.ts`), never by this one.
+        isNull(caseLawDecisions.textWithdrawnAt),
         mirrorCarriesDocument
           ? undefined
           : sql`NOT ${pgPayloadCarriesDocumentFor(caseLawDecisions)}`,
@@ -169,6 +177,7 @@ const REFRESH_COMPARED_COLUMN_TYPES = {
   normalizedS3Key: "text",
   astS3Key: "text",
   contentHash: "text",
+  fulltextBytes: "integer",
   nssReporterNumber: "text",
   nssReporterYear: "text",
   nssReporterIssue: "text",
@@ -207,6 +216,16 @@ const boundRefreshValue = (
 };
 
 /**
+ * The stored side of a refresh comparison. The full-text size is read the
+ * way every reader reads it, so a row written before the size column holds
+ * its inline text's size and a refresh does not rewrite it to say the same.
+ */
+const storedRefreshValue = (column: RefreshComparedColumn): SQL =>
+  column === "fulltextBytes"
+    ? sql.raw(caseLawFulltextBytesSql(`"${getTableName(caseLawDecisions)}"`))
+    : sql`${caseLawDecisions[column]}`;
+
+/**
  * SQL for "writing these values would change the stored row". A key whose
  * value is `undefined` is skipped, as the update itself skips it.
  */
@@ -234,7 +253,7 @@ export const storedColumnsDiffer = (
       return [
         [
           key,
-          sql<boolean>`${caseLawDecisions[key]} IS DISTINCT FROM ${boundRefreshValue(key, value)}`,
+          sql<boolean>`${storedRefreshValue(key)} IS DISTINCT FROM ${boundRefreshValue(key, value)}`,
         ],
       ];
     }),

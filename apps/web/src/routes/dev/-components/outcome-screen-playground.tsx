@@ -22,6 +22,7 @@ const CLAUDE = {
   client: { type: "verified", brand: "claude" },
   redirectTargets: ["claude.ai"],
   clientIdHost: "claude.ai",
+  aiClientAccess: "allowed",
 } as const satisfies OAuthConsentInfo;
 
 /** Every web flow's outcome screen, as its route renders it. */

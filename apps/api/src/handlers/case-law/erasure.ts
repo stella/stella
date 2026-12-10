@@ -15,6 +15,7 @@ import {
   caseLawDecisionSupplements,
   caseLawIndexJobs,
 } from "@/api/db/schema";
+import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -23,6 +24,7 @@ import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attac
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockCaseLawDecisionRows,
+  lockCaseLawRemovalSources,
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -181,6 +183,11 @@ export type CaseLawRedactionClaim = {
 };
 
 type RedactInput = {
+  /**
+   * Why the decision is erased, recorded on each of its `redact` rows. No
+   * default: only an import rollback leaves a row that may be removed.
+   */
+  reason: CaseLawErasureReason;
   retryItem?: RemovalRetryItem | undefined;
   prepareSupplementHolders?: (
     claim: CaseLawRedactionClaim,
@@ -296,12 +303,14 @@ export const eraseCorpusObjects = async ({
 type FailedRedactionAuditOptions = {
   decisionId: SafeId<"caseLawDecision">;
   error: unknown;
+  reason: CaseLawErasureReason;
   scopedDb: ScopedDb;
 };
 
 const recordFailedRedactionAudit = async ({
   decisionId,
   error,
+  reason,
   scopedDb,
 }: FailedRedactionAuditOptions): Promise<void> => {
   const errorMessage =
@@ -312,6 +321,7 @@ const recordFailedRedactionAudit = async ({
       decisionId,
       operation: "redact",
       status: "failed",
+      erasureReason: reason,
       contentHash: null,
       errorMessage: errorMessage.slice(0, 2048),
     }),
@@ -532,6 +542,18 @@ const fenceRedactionTx = async (
 ): Promise<RedactionFence> => {
   const { canonicalId, decisionIds, detachedCanonicalId } =
     await resolveRedactionGroupTx(tx, decisionId, evidence);
+  // A redaction that retains its recovery writes the removal ledger under
+  // its sources held exclusively: taken first, before the projection fences
+  // share them, so no lock is upgraded while decision rows are held.
+  const removalSourceIds = retainRecovery
+    ? (
+        await tx
+          .selectDistinct({ sourceId: caseLawDecisions.sourceId })
+          .from(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, decisionIds))
+      ).map(({ sourceId }) => sourceId)
+    : [];
+  await lockCaseLawRemovalSources({ tx, sourceIds: removalSourceIds });
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
   // returned from this callback commits and must find nothing mutated.
@@ -600,15 +622,22 @@ const fenceRedactionTx = async (
   const claimDecisionId = decisions.some(({ id }) => id === decisionId)
     ? decisionId
     : canonicalId;
+  const requested =
+    decisions.find(({ id }) => id === claimDecisionId) ??
+    panic("Claim omitted its canonical decision");
+  if (retainRecovery && !removalSourceIds.includes(requested.sourceId)) {
+    // Its source changed after the removal lock was taken; nothing is
+    // mutated yet, and the caller's retry fences the new source.
+    return {
+      type: "lock-failed",
+      cause: new ConcurrentModificationError({
+        message: `Case-law decision ${requested.id} changed source during its redaction fence`,
+      }),
+    };
+  }
   const recovery: ClaimedErasureRecovery = !retainRecovery
     ? { type: "external" }
-    : await retainRedactionClaimTx(tx, {
-        requested:
-          decisions.find(({ id }) => id === claimDecisionId) ??
-          panic("Claim omitted its canonical decision"),
-        evidence,
-        retryItem,
-      });
+    : await retainRedactionClaimTx(tx, { requested, evidence, retryItem });
 
   const pendingFenceResults = [];
   for (const decision of decisions) {
@@ -701,7 +730,7 @@ const fenceRedactionTx = async (
           settleAfter: rawSweepSettleAfter(),
         });
         const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
-          decisionId: decision.id,
+          decisionIds: [decision.id],
           tx,
         });
         if (sourceLock !== null) {
@@ -726,6 +755,7 @@ const fenceRedactionTx = async (
 
 export const redactCaseLawDecision = async ({
   decisionId,
+  reason,
   scopedDb,
   deleteCorpus = deleteCorpusDocument,
   sweepRaw = sweepCaseLawRawDecision,
@@ -767,6 +797,7 @@ export const redactCaseLawDecision = async ({
   }
   return await finishFencedErasure({
     fenced,
+    reason,
     scopedDb,
     deleteCorpus,
     sweepRaw,
@@ -776,12 +807,14 @@ export const redactCaseLawDecision = async ({
 
 const finishFencedErasure = async ({
   fenced,
+  reason,
   scopedDb,
   deleteCorpus,
   sweepRaw,
   prepareSupplementHolders,
 }: {
   fenced: Extract<RedactionFence, { type: "fenced" }>;
+  reason: CaseLawErasureReason;
   scopedDb: ScopedDb;
   deleteCorpus: typeof deleteCorpusDocument;
   sweepRaw: typeof sweepCaseLawRawDecision;
@@ -803,6 +836,7 @@ const finishFencedErasure = async ({
     pendingAliasOutcomes.push(
       eraseFencedDecision({
         fenced: alias,
+        reason,
         scopedDb,
         deleteCorpus,
         sweepRaw,
@@ -815,6 +849,7 @@ const finishFencedErasure = async ({
   );
   const primaryOutcome = await eraseFencedDecision({
     fenced: primary,
+    reason,
     scopedDb,
     deleteCorpus,
     sweepRaw,
@@ -842,6 +877,7 @@ const finishFencedErasure = async ({
           ...audit,
           operation: "redact",
           status: "succeeded",
+          erasureReason: reason,
           contentHash: null,
         })),
       ),
@@ -870,6 +906,7 @@ type FencedDecisionErasureOutcome =
 
 type EraseFencedDecisionOptions = {
   fenced: FencedDecision;
+  reason: CaseLawErasureReason;
   scopedDb: ScopedDb;
   deleteCorpus: typeof deleteCorpusDocument;
   sweepRaw: typeof sweepCaseLawRawDecision;
@@ -877,6 +914,7 @@ type EraseFencedDecisionOptions = {
 
 const eraseFencedDecision = async ({
   fenced: { cancelledIntents, decision, supplementRawKeys },
+  reason,
   scopedDb,
   deleteCorpus,
   sweepRaw,
@@ -926,6 +964,7 @@ const eraseFencedDecision = async ({
       await recordFailedRedactionAudit({
         decisionId,
         error: corpusErasure.error,
+        reason,
         scopedDb,
       });
     }
@@ -1021,6 +1060,7 @@ const eraseFencedDecision = async ({
     await recordFailedRedactionAudit({
       decisionId,
       error: rawErasure.error,
+      reason,
       scopedDb,
     });
   }

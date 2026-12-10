@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -24,7 +24,6 @@ import {
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -65,6 +64,7 @@ import {
   sourceBinaryRef,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The walk's boundary is the thing under test. Postgres stores `timestamptz`
@@ -88,10 +88,10 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
 const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the walk expects; the walk
-  // only issues reads under this test.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+  await transactionScopedDb(db)(callback);
+
+/** A preflight for a run over the whole scope from its start. */
+const WHOLE_RUN = { after: null, bound: { type: "all" } } as const;
 
 /** Same millisecond for every row; only the last three digits differ. */
 const SHARED_MILLISECOND = "2026-03-01 12:00:00.000";
@@ -920,9 +920,16 @@ describe("replay of a source", () => {
       limit: 10,
     });
     expect(selected.map(({ id }) => id)).toEqual([matchingId]);
-    expect(await countReplayability({ scopedDb, sourceId, scope })).toEqual({
+    expect(
+      await countReplayability({ ...WHOLE_RUN, scopedDb, sourceId, scope }),
+    ).toEqual({
+      type: "split",
       storedLocally: 1,
-      needsRefetch: 1,
+      // The court's payload-less row comes after its last stored row, so no
+      // walk of this scope steps over it.
+      needsRefetch: 0,
+      storedAtLeast: false,
+      refetchAtLeast: false,
     });
 
     const reads: string[] = [];
@@ -1013,10 +1020,81 @@ describe("replay of a source", () => {
       limit: 10,
     });
     expect(selected.map(({ id }) => id)).toEqual([writtenId]);
-    expect(await countReplayability({ scopedDb, sourceId, scope })).toEqual({
+    expect(
+      await countReplayability({ ...WHOLE_RUN, scopedDb, sourceId, scope }),
+    ).toEqual({
+      type: "split",
       storedLocally: 1,
       needsRefetch: 0,
+      storedAtLeast: false,
+      refetchAtLeast: false,
     });
+  });
+
+  test("a preflight counts only the stretch its run walks", async () => {
+    const sourceId = await createSource();
+    // Stored, missing, stored, missing, stored, missing: in walk order.
+    const ids = Array.from({ length: 6 }, () =>
+      createSafeId<"caseLawDecision">(),
+    );
+    for (const [index, id] of ids.entries()) {
+      await insertDecision({
+        sourceId,
+        id,
+        sub: index + 1,
+        caseNumber: `C-${index + 1}/26`,
+        storedRaw: index % 2 === 0,
+        sourceHash: `stretch-${index}`,
+      });
+    }
+    const scope = CASE_LAW_REPLAY_SCOPE.SOURCE;
+    const preflight = async (
+      after: SafeId<"caseLawDecision"> | null,
+      bound: ReplayVisitBound,
+    ) => await countReplayability({ scopedDb, sourceId, scope, after, bound });
+
+    const exact = (storedLocally: number, needsRefetch: number) =>
+      ({
+        type: "split",
+        storedLocally,
+        needsRefetch,
+        storedAtLeast: false,
+        refetchAtLeast: false,
+      }) as const;
+
+    // Two rows walked end on the third row: one missing row lies before it.
+    expect(await preflight(null, { type: "at-most", limit: 2 })).toEqual(
+      exact(2, 1),
+    );
+    // A walk that runs out of rows ends on its last stored row: the missing
+    // row after it is never read.
+    expect(await preflight(null, { type: "at-most", limit: 5 })).toEqual(
+      exact(3, 2),
+    );
+    // A resumed run counts from where it resumes.
+    const [, second] = ids;
+    expect(
+      await preflight(second ?? null, { type: "at-most", limit: 1 }),
+    ).toEqual(exact(1, 0));
+    // A boundary of no row in the scope is refused, as the run refuses it.
+    const stranger = createSafeId<"caseLawDecision">();
+    expect(await preflight(stranger, { type: "all" })).toEqual({
+      type: "unknown-boundary" as const,
+      after: stranger,
+    });
+    // And the walk visits exactly the rows the preflight counted.
+    const until = await selectScopeEnd({ scopedDb, sourceId, scope });
+    const walked = await selectReplayPage({
+      scopedDb,
+      sourceId,
+      scope,
+      after: null,
+      until: until ?? panic("Expected a replayable row"),
+      limit: 2,
+    });
+    expect(walked.map(({ id }) => id)).toEqual(
+      ids.filter((_, index) => index % 2 === 0).slice(0, 2),
+    );
   });
 
   test("a dry run classifies each row by its re-parsed hash and writes nothing", async () => {
@@ -2198,12 +2276,14 @@ describe("replay of a source", () => {
 
   test("the replayable split counts stored payloads against re-fetches", async () => {
     const sourceId = await createSource();
+    // Every payload-less row lies before the last stored one, so a whole
+    // run's walk steps over all three.
     for (const [index, storedRaw] of [
+      false,
       true,
+      false,
+      false,
       true,
-      false,
-      false,
-      false,
     ].entries()) {
       await insertDecision({
         sourceId,
@@ -2217,13 +2297,17 @@ describe("replay of a source", () => {
 
     expect(
       await countReplayability({
+        ...WHOLE_RUN,
         scopedDb,
         sourceId,
         scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
       }),
     ).toEqual({
+      type: "split",
       storedLocally: 2,
       needsRefetch: 3,
+      storedAtLeast: false,
+      refetchAtLeast: false,
     });
   });
 });

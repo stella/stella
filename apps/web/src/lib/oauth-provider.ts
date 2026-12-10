@@ -205,6 +205,11 @@ export const oauthConsentInfoSchema = v.object({
   client: oauthConsentClientSchema,
   redirectTargets: v.array(v.string()),
   clientIdHost: v.nullable(v.string()),
+  /**
+   * Whether the active organization lets this member connect the app; one
+   * that lets only selected members refuses the others at consent.
+   */
+  aiClientAccess: v.picklist(["allowed", "not_allowed"]),
 });
 
 export type OAuthConsentInfo = v.InferOutput<typeof oauthConsentInfoSchema>;

@@ -909,11 +909,9 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("keeps call-site temperature out of Anthropic thinking requests", () => {
-    // Anthropic extended thinking rejects temperature modifications
-    // even on models that accept temperature otherwise
-    // (claude-sonnet-4-6). The builder deliberately omits temperature
-    // for the reasoning task, and the merge must not re-add the
-    // caller's value on top of `thinking`.
+    // Anthropic's endpoint takes no sampling field, so the builder omits
+    // temperature, and the merge must not re-add the caller's value on
+    // top of `thinking`.
     // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
     // The adapter is irrelevant for this pure option-merge test.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
@@ -1108,7 +1106,7 @@ describe("TanStack AI structured output generation", () => {
     const model = {
       adapter: {},
       keySource: "instance",
-      modelId: "google/gemini-3.5-flash",
+      modelId: "google/gemini-3.8-flash",
       modelOptions: { temperature: 0 },
       provider: "openrouter",
     } as ResolvedTanStackTextModel;
@@ -2365,9 +2363,9 @@ describe("prompt caching at the layer boundaries", () => {
   const stringModels = [
     modelOf("openai", "gpt-5.5"),
     modelOf("openrouter", "openai/gpt-5.5"),
-    modelOf("google", "gemini-3.5-flash"),
+    modelOf("google", "gemini-3.8-flash"),
     modelOf("bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0"),
-    modelOf("mistral", "mistral-medium-latest"),
+    modelOf("mistral", "mistral-large-4"),
   ];
 
   test("organization instructions preserve enabled and disabled caching decisions", () => {

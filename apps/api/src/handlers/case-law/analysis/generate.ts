@@ -92,6 +92,7 @@ import { isRecord } from "@/api/lib/type-guards";
 
 import {
   type AnalysisInputResolution,
+  analysisTextShownNow,
   resolveAnalysisInput,
 } from "./analysis-input";
 import {
@@ -165,6 +166,7 @@ export const ANALYSIS_FAILURE_CODE_BY_KIND = {
   local_runner_folder_not_approved: "provider_unavailable",
   local_runner_tools_unavailable: "provider_unavailable",
   local_runner_actions_unchecked: "provider_unavailable",
+  local_runner_network_policy_unavailable: "provider_unavailable",
   unknown: "failed",
 } as const satisfies Record<AIErrorKind, AnalysisFailureCode>;
 
@@ -201,6 +203,7 @@ const ANALYSIS_INCOMPLETE_REASON_BY_KIND = {
   local_runner_folder_not_approved: null,
   local_runner_tools_unavailable: null,
   local_runner_actions_unchecked: null,
+  local_runner_network_policy_unavailable: null,
   unknown: null,
 } as const satisfies Record<
   AIErrorKind,
@@ -784,6 +787,8 @@ const unavailableAnalysisInputResponse = (
         "document_unparseable",
         "Decision has no parseable AST",
       );
+    case "text-withdrawn":
+      return unavailable("text_withdrawn", "The decision's text was withdrawn");
     case "unsupported-language":
       return unavailable(
         "language_unsupported",
@@ -981,6 +986,10 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
+      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+        await store.clear({ decisionId, sentinel });
+        return;
+      }
       await runGeneration({
         admission,
         anchorIds,

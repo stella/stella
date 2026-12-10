@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
-import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
+import { SEARCH_QUERY_PARAM_MAX_BYTES } from "@stll/api-contract/limits";
 
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
@@ -53,7 +53,7 @@ const request = async (path: string, q: string) =>
 
 test("both contact query boundaries accept the shared search limit without changing text", async () => {
   for (const path of ["/contacts", "/contacts/search"]) {
-    for (const q of ["x".repeat(SEARCH_QUERY_MAX_LENGTH), "  أحمد %_  "]) {
+    for (const q of ["x".repeat(SEARCH_QUERY_PARAM_MAX_BYTES), "  أحمد %_  "]) {
       const response = await request(path, q);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ q });
@@ -66,7 +66,7 @@ test("queries past the shared limit never reach the endpoint", async () => {
   for (const path of ["/contacts", "/contacts/search"]) {
     const response = await request(
       path,
-      "x".repeat(SEARCH_QUERY_MAX_LENGTH + 1),
+      "x".repeat(SEARCH_QUERY_PARAM_MAX_BYTES + 1),
     );
     expect(response.status).toBe(422);
   }

@@ -28,10 +28,6 @@ type TestScoredHit = {
   score: number;
 };
 
-/** A cursor as the release that prefixed keyset payloads issued it. */
-const prefixedCursor = (seen: number, keysetPayload: string): string =>
-  `${encodeCursor(seen, "global").replace(/[=]+$/u, "")}==${keysetPayload}`;
-
 const candidatesAfterCursor = ({
   sorted,
   prefixes,
@@ -130,17 +126,16 @@ describe("global search keyset pagination", () => {
     ).toBe(encodeCursor(0.8, "25:2:entity:2"));
   });
 
-  // These payloads end unpadded, in `=` and in `==`: no padding is a prefix
-  // separator, and an offset is not a position in the keyset order.
+  // An offset is not a position in the keyset order.
   test.each([25, 5, 100])("refuses the offset cursor at %i", (seen) => {
     expect(parseGlobalSearchCursor(encodeCursor(seen, "global"))).toEqual({
       type: "invalid",
     });
   });
 
-  test("cursors round-trip every supported position, prefixed or not", () => {
+  test("cursors round-trip every supported position", () => {
     assertProperty(
-      "cursors round-trip every supported position, prefixed or not",
+      "cursors round-trip every supported position",
       fc.property(
         fc.integer({ min: 1, max: GLOBAL_SEARCH_RESULT_LIMIT - 1 }),
         fc.integer({ min: -8, max: 8 }),
@@ -159,9 +154,6 @@ describe("global search keyset pagination", () => {
             type: "keyset",
             cursor: keysetCursor,
           });
-          expect(
-            parseGlobalSearchCursor(prefixedCursor(seen, encoded)),
-          ).toEqual({ type: "keyset", cursor: keysetCursor });
           expect(parseGlobalSearchCursor(encodeCursor(seen, "global"))).toEqual(
             { type: "invalid" },
           );

@@ -35,6 +35,7 @@ import {
   ROLLOUT_CASE_LAW_SOURCE_COLUMNS,
   ROLLOUT_CASE_LAW_SOURCE_RELATION,
   ROLLOUT_CASE_LAW_WHOLE_RELATIONS,
+  SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
 } from "@/api/lib/public-law-relations";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -51,10 +52,12 @@ import {
   installPgliteCaseLawContentChangedAt,
   installPgliteCaseLawCountryShape,
   installPgliteCaseLawCoverageSummary,
+  installPgliteCaseLawMatterLinkExists,
   installPgliteCaseLawObservationFence,
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
@@ -68,6 +71,7 @@ import {
   installPgliteCitationDoctrineRls,
   installPgliteCitationIdentifierMatchKey,
   installPgliteConflictCheckRoutines,
+  installPgliteCorpusChangeLog,
   installPgliteCorpusIndexGenerationRetire,
   installPgliteCorpusIndexSeedingLifecycle,
   installPgliteCorpusProjectionDeleteTasks,
@@ -393,6 +397,7 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
+      SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
     ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
@@ -468,15 +473,8 @@ export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
 
-const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
   getTableName(schema.caseLawDecisionAliases),
-  getTableName(schema.caseLawCalendarCounts),
-  getTableName(schema.caseLawCalendarDeltas),
-  getViewConfig(schema.caseLawCalendarCountsLive).name,
-  getTableName(schema.caseLawIngestionFailureEvidence),
-  getTableName(schema.caseLawIngestionFailures),
-  getTableName(schema.caseLawReconciliationItems),
-  getTableName(schema.euCompletionReceipts),
 ]);
 
 /**
@@ -487,6 +485,7 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
  */
 export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT, INSERT ON TABLE "case_law_isir_struck_off_proceedings" TO stella_ingestion`,
+  `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
@@ -631,7 +630,8 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_citation_authority_sweep",
       "case_law_decision_citation_stats",
       "case_law_decision_citation_stats_state",
-      "case_law_decision_anchor_redirects"
+      "case_law_decision_anchor_redirects",
+      "case_law_withdrawal_holds"
     TO stella_ingestion
   `,
   `
@@ -661,6 +661,10 @@ export const ROLE_GRANT_STATEMENTS = [
     ON TABLE "corpus_index_projection_delete_tasks"
     TO stella_ingestion
   `,
+  // The change log: an owner-run trigger appends; the ingestion role reads
+  // and prunes it, and writes the routes' proved positions.
+  `GRANT SELECT, DELETE ON TABLE "corpus_change_log" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "corpus_generation_routes" TO stella_ingestion`,
   `
     GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_sitemap_country_generations"
     TO stella_ingestion
@@ -791,6 +795,12 @@ export const ROLE_GRANT_STATEMENTS = [
     GRANT UPDATE (generation, from_generation, flipped_at)
       ON TABLE "corpus_index_jurisdiction_serving" TO stella_ingestion
   `,
+  // Route modes: the operator command writes one once (erase-only is
+  // final); a row is deleted only with its generation.
+  `
+    GRANT SELECT, INSERT ON TABLE "corpus_index_generation_route_modes"
+    TO stella_ingestion
+  `,
   // The withdrawal trail is append-only: ingestion records, the app reads.
   `
     GRANT SELECT, INSERT ON TABLE "corpus_index_group_withdrawals"
@@ -851,8 +861,8 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT USAGE ON SCHEMA public TO stella_public_law_reader
   `,
-  // Alias and calendar reader grants land only after the release declaring
-  // them optional; a suite that reads them as the reader grants them itself.
+  // Alias reader grants land only after the release declaring them optional;
+  // a suite that reads them as the reader grants them itself.
   ...Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
     .filter(
       ([relation, columns]) =>
@@ -1069,6 +1079,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusProjectionRevisionFence(db);
   await installPgliteCorpusProjectionWorkGuard(db);
   await installPgliteCorpusIndexGenerationRetire(db);
+  await installPgliteCorpusChangeLog(db);
   await installPgliteServiceClientCredentialCascade(db);
   await installPgliteStatuteCitationCounts(db);
   await installPgliteDecisionCitationStats(db);
@@ -1085,6 +1096,8 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawRankingSignalChanges(db);
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
+  await installPgliteCaseLawRetiredDecisions(db);
+  await installPgliteCaseLawMatterLinkExists(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);

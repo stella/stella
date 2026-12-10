@@ -83,7 +83,7 @@ export const fileOverlaySkillDocument = ({
   };
 };
 
-/** The availability endpoint's query for one composer's chat. */
+/** The availability request for one composer's chat. */
 export type ChatSkillAvailabilityQuery = {
   anonymized: boolean;
   browserExtension: boolean;

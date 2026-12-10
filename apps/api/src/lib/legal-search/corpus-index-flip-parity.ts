@@ -40,13 +40,10 @@
  *   epochs of its own. So a converged candidate holds current content, and
  *   comparing two generations' applied epochs compares two readings of one
  *   counter (`corpus-index-projection-desired-state.db.test.ts` pins it).
- *   No database trigger enforces this in production, on purpose: it would
- *   read the canonical row of another table on every desired-state write,
- *   the projection's hottest path, and under concurrent writers it would
- *   fail a correct write whenever a canonical update commits between the
- *   writer's read and the trigger's snapshot. Every writer suite installs
- *   the test guard instead (`tests/helpers/corpus-projection-canonical-epoch-guard.ts`);
- *   a new desired-state writer must run under it;
+ *   The state guard (`guard_corpus_index_projection_state`) enforces it: a
+ *   written desired tuple carries the canonical epoch exactly, and an
+ *   unchanged one may trail it. Every PGlite writer suite installs the same
+ *   rule (`tests/helpers/corpus-projection-canonical-epoch-guard.ts`);
  * - whether a decision is erased does not depend on the generation, except
  *   through a jurisdiction-serving pointer (`vacatedFrom`) or a partial
  *   generation's scope. The read refuses both.

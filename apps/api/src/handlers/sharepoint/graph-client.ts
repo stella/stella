@@ -8,7 +8,8 @@
  * children, each mapped from Graph's `@odata.nextLink` pagination into a
  * cursor page.
  *
- * There is no write path and no background sync here.
+ * There is no write path here. A conditional item read serves the
+ * background check of synced links.
  */
 import { Result } from "better-result";
 import * as v from "valibot";
@@ -28,6 +29,7 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { SHAREPOINT_CURSOR_MAX_CHARS } from "@/api/handlers/sharepoint/browse-input";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { graphResponseFailureReason } from "@/api/lib/auth/microsoft365/graph-response-failure";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -160,7 +162,14 @@ export const fetchAccountLabel = async ({
 /** Largest JSON page body accepted from Graph (a 200-item page is ~200 KB). */
 const GRAPH_JSON_MAX_BYTES = 4 * 1024 * 1024;
 const RETRY_AFTER_DEFAULT_MS = 5000;
-const RETRY_AFTER_MAX_MS = 120_000;
+/** The longest wait a request answers with: a person is waiting on it. */
+export const REQUEST_RETRY_AFTER_MAX_MS = 120_000;
+/**
+ * The longest wait a background check honours. It reschedules rather than
+ * sleeps, so it can follow a long `Retry-After`; the cap keeps one answer
+ * from pausing a member's checks for longer than an hour.
+ */
+export const BACKGROUND_RETRY_AFTER_MAX_MS = 60 * 60 * 1000;
 
 export type SharepointGraphError = HandlerError<
   400 | 403 | 404 | 409 | 413 | 429 | 502
@@ -169,16 +178,20 @@ export type SharepointGraphError = HandlerError<
 /**
  * Milliseconds a `Retry-After` header asks for. Graph sends delta-seconds; a
  * missing, zero or other value (an HTTP date included) yields the default, and
- * the result is clamped so a broken value cannot park a client for hours.
+ * the result is clamped to `maxMs`, which the caller sets by how long it can
+ * wait.
  */
-export const parseRetryAfterMs = (header: string | null): number => {
+export const parseRetryAfterMs = (
+  header: string | null,
+  maxMs: number,
+): number => {
   const seconds = parseIntegerToken(header?.trim(), {
     sign: "unsigned",
     min: 1,
   }).unwrapOr(null);
   return seconds === null
     ? RETRY_AFTER_DEFAULT_MS
-    : Math.min(seconds * 1000, RETRY_AFTER_MAX_MS);
+    : Math.min(seconds * 1000, maxMs);
 };
 
 const upstreamError = (message: string, cause?: unknown): HandlerError<502> =>
@@ -189,24 +202,30 @@ const upstreamError = (message: string, cause?: unknown): HandlerError<502> =>
  * the stored grant no longer works (revoked consent, disabled account), so it
  * asks for a reconnect rather than a retry.
  */
+const invalidCursorError = () =>
+  new HandlerError({
+    status: 400,
+    code: SHAREPOINT_REFUSAL_CODE.invalidCursor,
+    message: "Microsoft Graph rejected the pagination cursor",
+    hint: "Restart the listing without a cursor.",
+  });
+
 export const graphRefusal = ({
   status,
   retryAfter,
+  retryAfterMaxMs,
   cursorSent,
 }: {
   status: number;
   retryAfter: string | null;
+  /** The longest `Retry-After` the caller follows. */
+  retryAfterMaxMs: number;
   cursorSent: boolean;
 }): SharepointGraphError => {
   switch (status) {
     case 400:
       return cursorSent
-        ? new HandlerError({
-            status: 400,
-            code: SHAREPOINT_REFUSAL_CODE.invalidCursor,
-            message: "Microsoft Graph rejected the pagination cursor",
-            hint: "Restart the listing without a cursor.",
-          })
+        ? invalidCursorError()
         : upstreamError("Microsoft Graph rejected the request (HTTP 400)");
     case 401:
       return reconnectRequiredError();
@@ -230,7 +249,7 @@ export const graphRefusal = ({
         code: SHAREPOINT_REFUSAL_CODE.throttled,
         message: "Microsoft Graph is throttling requests",
         retryable: true,
-        retryAfterMs: parseRetryAfterMs(retryAfter),
+        retryAfterMs: parseRetryAfterMs(retryAfter, retryAfterMaxMs),
       });
     default:
       return upstreamError(`Microsoft Graph returned HTTP ${status}`);
@@ -238,43 +257,76 @@ export const graphRefusal = ({
 };
 
 /**
- * The cursor for the page after this one: the query string of Graph's
- * `@odata.nextLink`. Only the query string travels, never the URL, so a
- * client-supplied cursor is replayed against a path and host this API chose
- * and cannot steer the request elsewhere. A next link without a query string
- * would drop the remaining pages silently, so it is an upstream error.
+ * The cursor for the page after this one: Graph's `@odata.nextLink` query
+ * string without the parameters `replayQuery` sets again from the route's own
+ * first-page query, as unpadded base64url. Only the query string travels,
+ * never the URL, so a client-supplied cursor is replayed against a path and
+ * host this API chose and cannot steer the request elsewhere; base64url keeps
+ * it to its unreserved characters in the client's URL. A next link with no
+ * continuation left would drop the remaining pages silently, and one longer
+ * than the listing's cursor admits could not be sent back, so both are
+ * upstream errors.
  */
 export const cursorFromNextLink = (
   nextLink: string | undefined,
+  replayed: Readonly<Record<string, string>>,
+  maxChars: number,
 ): Result<string | null, HandlerError<502>> => {
   if (nextLink === undefined) {
     return Result.ok(null);
   }
   const url = URL.parse(nextLink);
-  if (url === null || url.search.length <= 1) {
+  const continuation = new URLSearchParams(url?.search ?? "");
+  for (const key of Object.keys(replayed)) {
+    continuation.delete(key);
+  }
+  if (url === null || continuation.size === 0) {
     return Result.err(
       upstreamError("Microsoft Graph returned an unusable next-page link"),
     );
   }
-  return Result.ok(url.search.slice(1));
+  const cursor = Buffer.from(continuation.toString()).toBase64({
+    alphabet: "base64url",
+    omitPadding: true,
+  });
+  return cursor.length > maxChars
+    ? Result.err(
+        upstreamError(
+          "Microsoft Graph returned a next-page token longer than a page link carries",
+        ),
+      )
+    : Result.ok(cursor);
 };
 
 /**
  * The query for one page. A cursor carries Graph's continuation token, but
  * the parameters this API chose for the first page (`$top`, `$select`, the
  * search) are set again over it, so a client cursor cannot raise the page
- * size past the validated limit or change what is selected.
+ * size past the validated limit or change what is selected. A cursor whose
+ * bytes are not UTF-8 was not issued here and is refused like one Graph
+ * rejects.
  */
 export const replayQuery = (
   cursor: string | null,
-  query: Record<string, string>,
-): URLSearchParams => {
-  const params = new URLSearchParams(cursor ?? "");
+  query: Readonly<Record<string, string>>,
+): Result<URLSearchParams, HandlerError<400>> => {
+  const continuation =
+    cursor === null
+      ? Result.ok("")
+      : Result.try(() =>
+          CURSOR_DECODER.decode(Buffer.from(cursor, "base64url")),
+        );
+  if (Result.isError(continuation)) {
+    return Result.err(invalidCursorError());
+  }
+  const params = new URLSearchParams(continuation.value);
   for (const [key, value] of Object.entries(query)) {
     params.set(key, value);
   }
-  return params;
+  return Result.ok(params);
 };
+
+const CURSOR_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type GraphJsonRequest = {
   accessToken: AccessToken;
@@ -285,19 +337,39 @@ type GraphJsonRequest = {
   cursorSent: boolean;
 };
 
-/** One delegated Graph GET whose JSON body the caller validates. */
-const getGraphJson = async ({
+const readGraphJson = async (
+  response: Response,
+): Promise<Result<unknown, HandlerError<502>>> =>
+  await Result.tryPromise({
+    try: async (): Promise<unknown> =>
+      await readBodyJsonWithIdleDeadline(response, {
+        idleMs: GRAPH_FETCH_TIMEOUT_MS,
+        maxBytes: GRAPH_JSON_MAX_BYTES,
+      }),
+    catch: (cause) =>
+      upstreamError("Microsoft Graph returned an unreadable body", cause),
+  });
+
+type GraphGet = {
+  accessToken: AccessToken;
+  path: string;
+  query: URLSearchParams;
+  headers?: Record<string, string>;
+};
+
+const sendGraphGet = async ({
   accessToken,
   path,
   query,
-  cursorSent,
-}: GraphJsonRequest): Promise<Result<unknown, SharepointGraphError>> => {
+  headers,
+}: GraphGet): Promise<Result<Response, HandlerError<502>>> => {
   const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
   url.search = query.toString();
-  const response = await Result.tryPromise({
+  return await Result.tryPromise({
     try: async () =>
       await fetchWithTimeout(url, {
         headers: {
+          ...headers,
           Authorization: `Bearer ${accessToken}`,
           Accept: "application/json",
         },
@@ -306,6 +378,16 @@ const getGraphJson = async ({
       }),
     catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
   });
+};
+
+/** One delegated Graph GET whose JSON body the caller validates. */
+const getGraphJson = async ({
+  accessToken,
+  path,
+  query,
+  cursorSent,
+}: GraphJsonRequest): Promise<Result<unknown, SharepointGraphError>> => {
+  const response = await sendGraphGet({ accessToken, path, query });
   if (Result.isError(response)) {
     return response;
   }
@@ -316,20 +398,13 @@ const getGraphJson = async ({
       graphRefusal({
         status: response.value.status,
         retryAfter: response.value.headers.get("retry-after"),
+        retryAfterMaxMs: REQUEST_RETRY_AFTER_MAX_MS,
         cursorSent,
       }),
     );
   }
 
-  return await Result.tryPromise({
-    try: async (): Promise<unknown> =>
-      await readBodyJsonWithIdleDeadline(response.value, {
-        idleMs: GRAPH_FETCH_TIMEOUT_MS,
-        maxBytes: GRAPH_JSON_MAX_BYTES,
-      }),
-    catch: (cause) =>
-      upstreamError("Microsoft Graph returned an unreadable body", cause),
-  });
+  return await readGraphJson(response.value);
 };
 
 type GraphListRequest<TSchema extends v.GenericSchema> = {
@@ -339,6 +414,8 @@ type GraphListRequest<TSchema extends v.GenericSchema> = {
   /** First-page query; a cursor replaces it whole. */
   query: Record<string, string>;
   cursor: string | null;
+  /** Which listing, for the longest cursor its route admits. */
+  listing: keyof typeof SHAREPOINT_CURSOR_MAX_CHARS;
   itemSchema: TSchema;
 };
 
@@ -349,14 +426,19 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
   path,
   query,
   cursor,
+  listing,
   itemSchema,
 }: GraphListRequest<TSchema>): Promise<
   Result<GraphListPage<v.InferOutput<TSchema>>, SharepointGraphError>
 > => {
+  const pageQuery = replayQuery(cursor, query);
+  if (Result.isError(pageQuery)) {
+    return pageQuery;
+  }
   const body = await getGraphJson({
     accessToken,
     path,
-    query: replayQuery(cursor, query),
+    query: pageQuery.value,
     cursorSent: cursor !== null,
   });
   if (Result.isError(body)) {
@@ -376,7 +458,11 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
     );
   }
 
-  const nextCursor = cursorFromNextLink(parsed.output["@odata.nextLink"]);
+  const nextCursor = cursorFromNextLink(
+    parsed.output["@odata.nextLink"],
+    query,
+    SHAREPOINT_CURSOR_MAX_CHARS[listing],
+  );
   if (Result.isError(nextCursor)) {
     return nextCursor;
   }
@@ -426,6 +512,7 @@ export const listSharepointSites = async ({
   Result<GraphListPage<SharepointSite>, SharepointGraphError>
 > => {
   const page = await listGraphPage({
+    listing: "sites",
     accessToken,
     path: search === null ? "/me/followedSites" : "/sites",
     query: search === null ? {} : { search },
@@ -479,6 +566,7 @@ export const listSharepointDrives = async ({
   Result<Page<SharepointDrive>, SharepointGraphError>
 > => {
   const page = await listGraphPage({
+    listing: "drives",
     accessToken,
     path:
       siteId === null
@@ -500,6 +588,7 @@ const graphDriveItemSchema = v.looseObject({
   name: v.optional(v.string()),
   webUrl: v.optional(v.string()),
   eTag: v.optional(v.string()),
+  cTag: v.optional(v.string()),
   size: v.optional(v.number()),
   lastModifiedDateTime: v.optional(v.string()),
   folder: v.optional(v.looseObject({})),
@@ -553,6 +642,8 @@ const drivePathOf = (driveId: string): string =>
 
 const DRIVE_ITEM_SELECT =
   "id,name,size,webUrl,eTag,lastModifiedDateTime,file,folder,package,parentReference";
+/** One item's read adds the content tag, which a listing does not return. */
+const DRIVE_FILE_SELECT = `${DRIVE_ITEM_SELECT},cTag`;
 
 type ChildrenRequest = {
   accessToken: AccessToken;
@@ -574,6 +665,7 @@ export const listSharepointChildren = async ({
 > => {
   const drivePath = drivePathOf(driveId);
   const page = await listGraphPage({
+    listing: "children",
     accessToken,
     path:
       itemId === SHAREPOINT_ROOT_ITEM_ID
@@ -596,30 +688,98 @@ type DriveItemRequest = {
   itemId: string;
 };
 
-/** One drive item's current metadata, as the caller may see it. */
-export const getSharepointDriveItem = async ({
-  accessToken,
-  driveId,
-  itemId,
-}: DriveItemRequest): Promise<
-  Result<SharepointDriveItem, SharepointGraphError>
-> => {
-  const body = await getGraphJson({
-    accessToken,
-    path: `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`,
-    query: new URLSearchParams({ $select: DRIVE_ITEM_SELECT }),
-    cursorSent: false,
-  });
-  if (Result.isError(body)) {
-    return body;
-  }
-  const parsed = v.safeParse(graphDriveItemSchema, body.value);
+/** One drive item, with the tag that changes only with its content. */
+export type SharepointDriveFile = SharepointDriveItem & {
+  cTag: string | null;
+};
+
+const parseDriveFile = (
+  body: unknown,
+  driveId: string,
+): Result<SharepointDriveFile, HandlerError<502>> => {
+  const parsed = v.safeParse(graphDriveItemSchema, body);
   if (!parsed.success) {
     return Result.err(
       upstreamError("Microsoft Graph returned an unexpected drive item"),
     );
   }
-  return Result.ok(toSharepointDriveItem(parsed.output, driveId));
+  return Result.ok({
+    ...toSharepointDriveItem(parsed.output, driveId),
+    cTag: parsed.output.cTag ?? null,
+  });
+};
+
+const driveItemPathOf = ({ driveId, itemId }: DriveItemRequest): string =>
+  `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`;
+
+/** One drive item's current metadata, as the caller may see it. */
+export const getSharepointDriveItem = async (
+  request: DriveItemRequest,
+): Promise<Result<SharepointDriveFile, SharepointGraphError>> => {
+  const body = await getGraphJson({
+    accessToken: request.accessToken,
+    path: driveItemPathOf(request),
+    query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
+    cursorSent: false,
+  });
+  return body.andThen((value) => parseDriveFile(value, request.driveId));
+};
+
+export const DRIVE_ITEM_READ = {
+  notModified: "not_modified",
+  current: "current",
+} as const;
+
+/** What a conditional read of one drive item found. */
+export type ConditionalDriveItemRead =
+  | { type: typeof DRIVE_ITEM_READ.notModified }
+  | { type: typeof DRIVE_ITEM_READ.current; item: SharepointDriveFile };
+
+type ConditionalDriveItemRequest = DriveItemRequest & {
+  /** The ETag last seen; Graph answers 304 while the item still carries it. */
+  ifNoneMatch: string;
+};
+
+/**
+ * One drive item, read only if it changed since `ifNoneMatch`. For the
+ * background check, which reschedules on throttling instead of waiting, so
+ * a refusal carries Graph's `Retry-After` up to
+ * {@link BACKGROUND_RETRY_AFTER_MAX_MS}.
+ */
+export const getSharepointDriveItemIfChanged = async ({
+  ifNoneMatch,
+  ...request
+}: ConditionalDriveItemRequest): Promise<
+  Result<ConditionalDriveItemRead, SharepointGraphError>
+> => {
+  const response = await sendGraphGet({
+    accessToken: request.accessToken,
+    path: driveItemPathOf(request),
+    query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
+    headers: { "If-None-Match": ifNoneMatch },
+  });
+  if (Result.isError(response)) {
+    return response;
+  }
+  if (response.value.status === 304) {
+    await Promise.allSettled([response.value.body?.cancel()]);
+    return Result.ok({ type: DRIVE_ITEM_READ.notModified });
+  }
+  if (!response.value.ok) {
+    await Promise.allSettled([response.value.body?.cancel()]);
+    return Result.err(
+      graphRefusal({
+        status: response.value.status,
+        retryAfter: response.value.headers.get("retry-after"),
+        retryAfterMaxMs: BACKGROUND_RETRY_AFTER_MAX_MS,
+        cursorSent: false,
+      }),
+    );
+  }
+  const body = await readGraphJson(response.value);
+  return body
+    .andThen((value) => parseDriveFile(value, request.driveId))
+    .map((item) => ({ type: DRIVE_ITEM_READ.current, item }));
 };
 
 const GRAPH_DOWNLOAD_TIMEOUT_MS = 30_000;
@@ -712,6 +872,7 @@ export const downloadSharepointFile = async ({
       graphRefusal({
         status: response.status,
         retryAfter: response.headers.get("retry-after"),
+        retryAfterMaxMs: REQUEST_RETRY_AFTER_MAX_MS,
         cursorSent: false,
       }),
     );

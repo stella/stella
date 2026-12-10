@@ -291,14 +291,14 @@ pub async fn resolve_matters(
   {
     return Err(FAILURE.to_string());
   }
-  let query: Vec<(&str, &str)> = ids.iter().map(|id| ("id", id.as_str())).collect();
+  // Up to a review's worth of ids, more than a URL carries: a POST body.
   let body = response_body(crate::http_client::device_proof_request(
     client()?
-      .get(format!(
+      .post(format!(
         "{}/v1/desktop/matter-candidates/resolve",
         account.api_base_url
       ))
-      .query(&query),
+      .json(&serde_json::json!({ "ids": ids })),
     &account.device_key,
     Some(&account.credential.key),
     None,
@@ -535,7 +535,7 @@ mod tests {
 
   #[tokio::test]
   async fn matter_lookups_sign_the_final_request_with_the_account_device() {
-    use axum::{extract::OriginalUri, routing::get};
+    use axum::{body::Bytes, extract::OriginalUri, http::Method, routing::any};
     use std::sync::{
       Arc,
       atomic::{AtomicUsize, Ordering},
@@ -549,9 +549,9 @@ mod tests {
     let received = Arc::clone(&requests);
     let router = Router::new().route(
       "/v1/desktop/{*path}",
-      get(move |OriginalUri(uri): OriginalUri, headers: HeaderMap| {
+      any(move |method: Method, OriginalUri(uri): OriginalUri, headers: HeaderMap, sent: Bytes| {
         let mut request = reqwest::Request::new(
-          reqwest::Method::GET,
+          reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap(),
           format!("{base}{uri}").parse().unwrap(),
         );
         *request.headers_mut() = headers;
@@ -571,7 +571,12 @@ mod tests {
             serde_json::json!({"matters": [], "timeMinimumUnitMinutes": 6})
           }
           "/v1/desktop/matter-candidates/resolve" => {
-            assert_eq!(uri.query(), Some(&*format!("id={RESOLVED_ID}")));
+            assert_eq!(method, Method::POST);
+            assert_eq!(uri.query(), None);
+            assert_eq!(
+              serde_json::from_slice::<serde_json::Value>(&sent).unwrap(),
+              serde_json::json!({ "ids": [RESOLVED_ID] })
+            );
             serde_json::json!({"matters": [{"type": "inaccessible", "id": RESOLVED_ID}]})
           }
           "/v1/desktop/day-entries" => {

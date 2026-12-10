@@ -8,15 +8,15 @@ export const US_COURT_DIRECTORY_SOURCES = {
   courtListenerExport: "bulk-data/courts-2026-06-30.csv.bz2",
   courtListenerSha256:
     "d5a7a5aa902cb4cdb1b99eb3e6a160867a77ce4b2401682291081499537ea8be",
-  courtsDbCommit: "97b60845aa2558b71f3b8dcc7bd67f30188d0a03",
+  courtsDbCommit: "152dd09f55a920c8a176d2c092765521698a228a",
   courtsDbSha256:
-    "61a26db4e4c17d9b97613739da20f3cb27cf64a447df0449d9c12d49974a84bf",
+    "d4162eb506b460bda8ba20e11912bf22f23120b1352ff3f042a15289c0095bf9",
   courtListenerProjectionSha256:
     "18872bbec91d99d699c9270eeaf4d82179ee2081d1b477a7f0b04140b843919a",
   courtsDbProjectionSha256:
-    "9395e6ac7b14952f900e90f05639a0ee6c52aba98a7b9c1b1c0558678e782f76",
+    "f7f36905f920b40c7d41530b7de39c2e4fb82af9991e4c5a04e88541a178ae1d",
   overridesSha256:
-    "ba353de0e81c4bf20cadd4fd073f6e0615a036b5aa6f36d6ee96c9dce0685a22",
+    "4e511159f10963eb184c663831949a871d18d331e3930324590ea3a5db3c2fb9",
 } as const;
 
 /**
@@ -256,7 +256,7 @@ accepted|cand|District Court, N.D. California|District Court, N.D. California|N.
 accepted|casb|United States Bankruptcy Court, S.D. California|United States Bankruptcy Court, S.D. California|S.D. California|FB|court|federal|CA|trial|||true||p01
 accepted|casd|District Court, S.D. California|District Court, S.D. California|S.D. California|FD|court|federal|CA|trial|||true|usdistct|p09
 accepted|cavc|United States Court of Appeals for Veterans Claims|United States Court of Appeals for Veterans Claims|Veterans Claims|FS|court|federal|national|appellate|||true||p06
-accepted|cc|United States Court of Claims|United States Court of Claims|Court of Claims|FS|court|federal|national|special|1855-02-24|1992-10-29|true||p11
+accepted|cc|United States Court of Claims|United States Court of Claims|Court of Claims|FS|court|federal|national|appellate|1855-02-24|1992-10-29|true||p11
 accepted|ccpa|Court of Customs and Patent Appeals|Court of Customs and Patent Appeals|Customs and Patent Appeals|FS|court|federal|national|appellate|1909-08-05|1982-04-02|true||p03
 accepted|cgcomilrev|U S Coast Guard Court of Military Review|U S Coast Guard Court of Military Review|U S Coast Guard Court of Military Review|MA|court|military|national|appellate|||true||p15
 accepted|cherokee|Cherokee Nation Supreme Court|Cherokee Nation Supreme Court|Cherokee Nation Supreme Court|TRS|court|tribal|OK|supreme|||true||p00
@@ -1168,7 +1168,7 @@ accepted|nyclintonctyct|New York County Court, Clinton County|New York County Co
 accepted|nycohoescityct|Cohoes City Court|Cohoes City Court|Cohoes City Court|ST|court|state|NY|trial|||false|nycityct|p06
 accepted|nycoloniejustct|Colonie Justice Court|Colonie Justice Court|Colonie Justice Court|ST|court|state|NY|trial|||false|nyjustct|p00
 accepted|nycolumctyct|New York County Court, Columbia County|New York County Court, Columbia County|New York County Court, Columbia County|ST|court|state|NY|trial|||false|nycountyct|p09
-accepted|nycommnapp|Commission of Appeals|Commission of Appeals|Commission of Appeals|SS|court|state|NY|special|||false||p00
+accepted|nycommnapp|Commission of Appeals|Commission of Appeals|Commission of Appeals|SS|court|state|NY|appellate|||false||p00
 accepted|nyconct|Constitutional Court of New York|Constitutional Court of New York|Constitutional Court of New York|SS|court|state|NY|special|||false||p13
 accepted|nycortlandctyct|New York County Court, Cortland County|New York County Court, Cortland County|Cortland County Court|ST|court|state|NY|trial|||false|nycountyct|p10
 accepted|nycortlcityct|Cortland City Court|Cortland City Court|Cortland City Court|ST|court|state|NY|trial|||false|nycityct|p09
@@ -2484,7 +2484,7 @@ accepted|tex|Texas Supreme Court|Texas Supreme Court|Texas Supreme Court|S|court
 accepted|texag|Texas Attorney General Reports|Texas Attorney General Reports|Texas Attorney General Reports|SAG|attorney-general|state|TX|special|||true||p15
 accepted|texapp|Court of Appeals of Texas|Court of Appeals of Texas|Court of Appeals of Texas|SA|court|state|TX|appellate|1891-01-01||true||p14
 accepted|texbizct|Texas Business Court|Texas Business Court|Texas Business Court|ST|court|state|TX|trial|2023-06-09||true||p01
-accepted|texcommnapp|Texas Commission of Appeals|Texas Commission of Appeals|Texas Commission of Appeals|SS|court|state|TX|special|1918-01-01|1945-12-31|false||p15
+accepted|texcommnapp|Texas Commission of Appeals|Texas Commission of Appeals|Texas Commission of Appeals|SS|court|state|TX|appellate|1918-01-01|1945-12-31|false||p15
 accepted|texcrimapp|Court of Criminal Appeals of Texas|Court of Criminal Appeals of Texas|Court of Criminal Appeals of Texas|S|court|state|TX|supreme|||true||p13
 accepted|texcrimdistct1|Texas Criminal District Court, No. 1, Dallas City|Texas Criminal District Court, No. 1, Dallas City|Tex. Crim. Dist. Ct., No. 1, Dallas Cty.|ST|court|state|TX|trial|||false||p07
 accepted|texcrimdistct2|Texas Criminal District Court, No. 2, Dallas City|Texas Criminal District Court, No. 2, Dallas City|Tex. Crim. Dist. Ct., No. 2, Dallas Cty.|ST|court|state|TX|trial|||false||p04

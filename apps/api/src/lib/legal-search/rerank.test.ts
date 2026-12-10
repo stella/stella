@@ -4,12 +4,9 @@ import {
   AUTHORITY_PIVOT,
   blendCitationAuthority,
   blendStableCitationAuthority,
-  courtTierSignal,
-  courtTierValue,
+  courtStandingSignal,
   DEFAULT_AUTHORITY_WEIGHT,
-  DEFAULT_COURT_TIER_WEIGHT,
-  HIGHEST_COURT_TIER,
-  LOWEST_COURT_TIER,
+  DEFAULT_COURT_STANDING_WEIGHT,
   rrfMerge,
   saturateAuthority,
   type ScoredCandidate,
@@ -19,8 +16,12 @@ import {
 const authority = (entries: Record<string, number>): Map<string, number> =>
   new Map(Object.entries(entries));
 
-const tiers = (entries: Record<string, number>): Map<string, number> =>
+/** Court standings (`courtStanding`): 1 for the highest court, 0 unranked. */
+const standings = (entries: Record<string, number>): Map<string, number> =>
   new Map(Object.entries(entries));
+
+const HIGHEST_STANDING = 1;
+const UNRANKED_STANDING = 0;
 
 test("equal lexical score → higher citation authority ranks first", () => {
   const candidates: ScoredCandidate[] = [
@@ -221,14 +222,14 @@ test("the pagination bound is the next lexical score plus the whole weight", () 
 });
 
 test("the pagination bound covers every signal the blend was given", () => {
-  const bothWeights = DEFAULT_AUTHORITY_WEIGHT + DEFAULT_COURT_TIER_WEIGHT;
+  const bothWeights = DEFAULT_AUTHORITY_WEIGHT + DEFAULT_COURT_STANDING_WEIGHT;
 
   // The most a candidate can be worth: an apex court, cited without end. It
   // still lands under the summed weight, which is what lets a scan stop early.
   const blended = blendStableCitationAuthority({
     candidates: [{ id: "apex", score: 1.5 }],
     authorityById: authority({ apex: 1e9 }),
-    signals: [courtTierSignal(tiers({ apex: HIGHEST_COURT_TIER }))],
+    signals: [courtStandingSignal(standings({ apex: HIGHEST_STANDING }))],
   });
   expect(blended.at(0)?.score).toBeLessThan(
     stableBlendUpperBound(1.5, bothWeights),
@@ -259,15 +260,11 @@ test("a signal weight the bound cannot account for is a panic, not a score", () 
   expect(blendWith(0).at(0)?.score).toBe(1);
 });
 
-test("court tier spans [0, 1] from the default tier to an apex court", () => {
-  expect(courtTierValue(LOWEST_COURT_TIER)).toBe(0);
-  expect(courtTierValue(HIGHEST_COURT_TIER)).toBe(1);
-  // Evenly spaced, and clamped outside the registry's range so no row can
-  // push a signal value past the bound.
-  expect(courtTierValue(2)).toBeCloseTo(1 / 3, 12);
-  expect(courtTierValue(3)).toBeCloseTo(2 / 3, 12);
-  expect(courtTierValue(0)).toBe(0);
-  expect(courtTierValue(99)).toBe(1);
+test("a candidate the standings do not name stands as an unranked court", () => {
+  const signal = courtStandingSignal(standings({ apex: HIGHEST_STANDING }));
+  expect(signal.valueFor("apex")).toBe(1);
+  expect(signal.valueFor("unknown")).toBe(0);
+  expect(signal.weight).toBe(DEFAULT_COURT_STANDING_WEIGHT);
 });
 
 test("an uncited apex decision outranks a cited district one at equal lexical score", () => {
@@ -279,10 +276,10 @@ test("an uncited apex decision outranks a cited district one at equal lexical sc
     candidates,
     authorityById: authority({ "apex-fresh": 0, "district-cited": 1 }),
     signals: [
-      courtTierSignal(
-        tiers({
-          "apex-fresh": HIGHEST_COURT_TIER,
-          "district-cited": LOWEST_COURT_TIER,
+      courtStandingSignal(
+        standings({
+          "apex-fresh": HIGHEST_STANDING,
+          "district-cited": UNRANKED_STANDING,
         }),
       ),
     ],
@@ -297,9 +294,9 @@ test("a stronger lexical match still outranks the apex court", () => {
       { id: "on-point", score: 0.9 },
     ],
     authorityById: authority({}),
-    signals: [courtTierSignal(tiers({ apex: HIGHEST_COURT_TIER }))],
+    signals: [courtStandingSignal(standings({ apex: HIGHEST_STANDING }))],
   });
-  // 0.9 beats 0.5 + 0.2: a lexical gap wider than the tier weight holds.
+  // 0.9 beats 0.5 + 0.2: a lexical gap wider than the standing weight holds.
   expect(ranked.at(0)?.id).toBe("on-point");
 });
 
@@ -311,12 +308,12 @@ test("the same inputs rank in the same order however the candidates arrive", () 
     { id: "d", score: 0.4 },
   ];
   const authorityById = authority({ a: 0, b: 0, c: 2, d: 2 });
-  const courtTierById = tiers({ a: 3, b: 3, c: 1, d: 4 });
+  const standingById = standings({ a: 4 / 9, b: 4 / 9, c: 0, d: 1 });
   const rank = (input: readonly ScoredCandidate[]): string[] =>
     blendStableCitationAuthority({
       candidates: input,
       authorityById,
-      signals: [courtTierSignal(courtTierById)],
+      signals: [courtStandingSignal(standingById)],
     }).map((hit) => hit.id);
 
   const order = rank(candidates);

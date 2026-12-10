@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} pole teie organisatsiooni võtmega praegu saadaval.} other {AI-teenusepakkuja pole praegu saadaval.}}",
         "retryAfter": "Uuesti saate proovida alates {time}.",
         "sourceRestricted": "Allikas ei luba tehisintellekti analüüsi. Lugege kohtulahendi teksti või algallikat.",
+        "textWithdrawn": "Lahendi tekst on tagasi võetud, seega analüüsi pole.",
         "timedOut": "{source, select, organization {{provider} ei vastanud teie organisatsiooni võtmega õigel ajal.} other {AI-mudel ei vastanud õigel ajal.}}"
       },
       "generate": "Koosta AI lühikokkuvõtted",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Vastan # lahtrile…} other {Vastan # lahtrile…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Lahendi tekst on vahepeal muutunud. Käivitage küsimus uuesti.",
           "decisionUnavailable": "Lahend pole saadaval",
           "missingAnswer": "Mudel ei vastanud",
           "modelError": "Mudeli viga",
@@ -311,6 +313,8 @@
       "savedQuestions": "Salvestatud küsimused",
       "title": "Uurimistabelid"
     },
+    "restFailed": "Lahendi ülejäänud osa ei õnnestunud laadida.",
+    "restLoading": "Lahendi ülejäänud osa laaditakse…",
     "results": {
       "excerpt": {
         "label": "Väljavõte",
@@ -876,7 +880,10 @@
       "newLabel": "Uus üksus",
       "searchPlaceholder": "Otsi teegist",
       "usage": "Viimase 90 päeva jooksul {uses, plural, one {# kasutus} other {# kasutust}}, {people, plural, one {# kasutaja} other {# kasutajat}}",
+      "usageAllTime": "kokku {uses, plural, one {# kasutus} other {# kasutust}}",
+      "usageAllTimeLast": "kokku {uses, plural, one {# kasutus} other {# kasutust}}, viimati {date}",
       "usageNone": "Viimase 90 päeva jooksul kasutamata",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Kuva kõik ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Võta esiletõstu või kommentaari muudatus tagasi",
         "visibilityRestored": "Jagamine taastatud"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Selle dokumendi teksti on pärast nende loomist uuendatud: märgitud lõike ei õnnestunud selles uuesti leida või esinevad need nüüd mitmes kohas. Neid tekstis ei kuvata.",
         "summary": "{count, plural, one {# esiletõst või kommentaar ei vasta enam tekstile} other {# esiletõstu ja kommentaari ei vasta enam tekstile}}"

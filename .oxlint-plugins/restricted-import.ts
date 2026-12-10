@@ -301,6 +301,8 @@ const RESTRICTED_IMPORT_RULES = {
         "apps/api/src/lib/agent-auth-idjag.ts",
         "apps/api/src/lib/business-registries/desktop/proof.ts",
         "apps/api/src/scripts/better-auth-microsoft-identity-map.logic.ts",
+        // Tests verify the in-process server's tokens against its own keys.
+        "apps/api/src/tests/helpers/local-jwks.ts",
       ],
     },
   ],
@@ -748,6 +750,27 @@ const RESTRICTED_IMPORT_RULES = {
         dynamicImports: DYNAMIC_IMPORTS.restricted,
       },
       owners: ["apps/web/src/components/copy-control.tsx"],
+    },
+  ],
+  // The routes each resource mutation writes are read by types, tests and
+  // the mutation-query census, never at runtime; a runtime import would put
+  // every contract's routes back in the startup bundle. The scope (production
+  // web modules) is set by the rule's override in oxlint.config.ts.
+  "mutation-writes-type-only": [
+    {
+      messageId: "mutationWritesTypeOnly",
+      message:
+        "Import '{{name}}' only as a type outside tests: the startup bundle " +
+        "carries a resource mutation's resources, never the routes it " +
+        "writes. Read what the mutation changes from " +
+        "RESOURCE_MUTATION_CONTRACTS in @/lib/workspace-realtime.",
+      modules: ["apps/web/src/lib/workspaces/realtime-mutation-writes"],
+      restriction: {
+        type: "module",
+        typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
+        dynamicImports: DYNAMIC_IMPORTS.restricted,
+      },
+      owners: [],
     },
   ],
 } as const satisfies Record<string, readonly RestrictedImportEntry[]>;

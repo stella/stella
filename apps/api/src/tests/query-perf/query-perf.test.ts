@@ -4,17 +4,19 @@ import { asc, getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 
 import type { Verdict } from "@stll/db-load-gate/health";
+import { createTestState } from "@stll/test-state";
 
 import {
   CASE_LAW_REPLAY_PENDING_INDEX,
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
 } from "@/api/db/case-law-parsed-input-state";
 import * as schema from "@/api/db/schema";
+import { env } from "@/api/env";
 import { BACKGROUND_REPLAY_ARMS } from "@/api/handlers/case-law/ingestion/replay";
 import { QUEUE_REQUEUE_OUTCOME } from "@/api/lib/bullmq-requeue";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { READ_BUDGETS, readBudgetPages } from "@/api/lib/db/read-budgets";
-import { READ_COMMITTED_BEGIN } from "@/api/lib/db/read-committed-unit";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusProjectionOutstandingIntentProbe,
@@ -44,7 +46,12 @@ import {
   serveCaseLaw,
 } from "./corpus-seed";
 import measureLegislationCandidates from "./corpus-statement-entries/statement.legislation.candidateRows";
-import { dropSeededCorpus, withSeededCorpus } from "./corpus-template";
+import {
+  CORPUS_SEED_HANG_GUARD_MS,
+  dropSeededCorpus,
+  seedCorpus,
+  withSeededCorpus,
+} from "./corpus-template";
 import { seedDataExportScenario } from "./data-export-seed";
 import { withQueryPerfFixture } from "./fixture";
 import {
@@ -65,6 +72,7 @@ import {
   scheduledJobBudgetProblems,
   shapeViolations,
   sharedBlockSampleProblem,
+  statementScaleViolations,
   writeScaleViolations,
 } from "./measurement";
 import { QUERY_PERF_PROFILES } from "./profiles";
@@ -91,12 +99,18 @@ import { applyPlannerSettings } from "./settings";
 import { QUERY_PERF_TABLE_SIZES } from "./table-sizes";
 import { UNBOUNDED_FRESHNESS_STATEMENTS } from "./unbounded-freshness-fixture";
 
+const testState = createTestState({ file: import.meta.path, config: env });
 const enabled = process.env["STELLA_RUN_QUERY_PERF_TESTS"] === "true";
 const queryPerfShard = process.env["QUERY_PERF_SHARD"]?.trim();
 const runsOnShard = (shard: "1" | "2"): boolean =>
   queryPerfShard === undefined ||
   queryPerfShard === "" ||
   queryPerfShard === shard;
+/**
+ * Hang guards for a corpus test's clone and measurements, not budgets: pages,
+ * written rows and statements per run are what these tests judge. Neither
+ * pays for the shared seed, which runs before the tests under its own guard.
+ */
 const CORPUS_PROFILE_TIMEOUT_MS = 300_000;
 const SCHEDULED_JOB_PROFILE_TIMEOUT_MS = 400_000;
 const describeScheduledScenario = (scenario: ScheduledJobScenario) => {
@@ -290,6 +304,15 @@ test("corpus statement and scheduled-job measurements own every corpus budget", 
 });
 
 describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
+  // The shared corpus is seeded before any test starts, so no test's deadline
+  // or timeout pays for it, whichever test runs first.
+  testState.beforeAll(async () => {
+    await seedCorpus(
+      process.env["DATABASE_URL"] ??
+        panic("DATABASE_URL required for query perf"),
+    );
+  }, CORPUS_SEED_HANG_GUARD_MS + 45_000); // timeout: the seed's own hang guard, then its 5-second diagnostics, the failed seed's 35-second drop and that drop's 5-second diagnostics.
+
   afterAll(async () => {
     await dropSeededCorpus();
   }, 35_000); // timeout: dropping the seeded corpus removes its files, as the fixture teardown's own 35-second limit allows.
@@ -327,7 +350,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
           expect(measuredPages(second)).toBe(measuredPages(first));
         },
       });
-    }, 420_000); // timeout: the first corpus test seeds about a million rows before the integration assertion.
+    }, 420_000); // timeout: the clone and the integration assertion run inside the corpus profile's 300-second deadline; the seed runs before the test.
 
     test("document search stays within its budget at both sizes and a correlated policy exceeds it", async () => {
       const databaseUrl =
@@ -692,7 +715,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
       expect([...measured].toSorted()).toEqual(
         [...CORPUS_STATEMENT_BUDGET_IDS].toSorted(),
       );
-    }, 420_000); // timeout: the first corpus test seeds about a million rows inside the test's own 300-second deadline.
+    }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
 
     // The generation is a constant of the eligibility lookup, so the planner
     // may drive the semi-join from the states table. Whichever side it drives
@@ -747,7 +770,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
         outcomes.find(({ statistics }) => statistics === "production")
           ?.estimate,
       ).toBeLessThan(LEGISLATION_CANDIDATE_COUNT);
-    }, 420_000); // timeout: the first corpus test seeds about a million rows inside the test's own 300-second deadline.
+    }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
   }
 
   if (runsOnShard("1")) {
@@ -935,12 +958,21 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
             }
             measured.add(budgetId);
             if (measurement.measure !== undefined) {
-              const { measure } = measurement;
-              // db-await-in-loop: every writing job measures its fixed batch at both independently seeded history sizes.
-              const runs = await deadline.run(
-                `measure ${jobId}`,
-                async () => await measure(openClient),
+              const { measure, flags = [] } = measurement;
+              const flagsBefore = flags.map(
+                (flag) => [flag, env[flag]] as const,
               );
+              for (const flag of flags) {
+                testState.setConfig(flag, true);
+              }
+              // db-await-in-loop: every writing job measures its fixed batch at both independently seeded history sizes.
+              const runs = await deadline
+                .run(`measure ${jobId}`, async () => await measure(openClient))
+                .finally(() => {
+                  for (const [flag, value] of flagsBefore) {
+                    testState.setConfig(flag, value);
+                  }
+                });
               for (const run of runs) {
                 log({ event: "read_budget_job_run", jobId, ...run });
                 for (const problem of scheduledJobBudgetProblems(
@@ -960,6 +992,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                   double: large.readMetrics.sharedBlocks,
                 }),
                 ...writeScaleViolations({ size: small, double: large }),
+                ...statementScaleViolations({
+                  size: small.statements,
+                  double: large.statements,
+                }),
               ]) {
                 note(`${jobId}: ${violation}`);
               }
@@ -1023,6 +1059,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                   double: double.readMetrics.sharedBlocks,
                 }),
                 ...writeScaleViolations({ size, double }),
+                ...statementScaleViolations({
+                  size: size.statements.length,
+                  double: double.statements.length,
+                }),
               ]) {
                 note(`${jobId} on backfill source rows: ${violation}`);
               }
@@ -1063,6 +1103,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                   double: double.readMetrics.sharedBlocks,
                 }),
                 ...writeScaleViolations({ size, double }),
+                ...statementScaleViolations({
+                  size: size.statements.length,
+                  double: double.statements.length,
+                }),
               ]) {
                 note(`${jobId} on ${label}: ${violation}`);
               }
@@ -1072,7 +1116,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
       });
       expect(problems).toEqual([]);
       expect([...measured].toSorted()).toEqual(scheduledJobBudgets());
-    }, 420_000); // timeout: the first corpus test seeds about a million rows inside the test's own 300-second deadline.
+    }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
   }
 
   if (runsOnShard("2")) {
@@ -1146,6 +1190,6 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
           });
         },
       });
-    }, 420_000); // timeout: the first corpus test seeds about a million rows inside the test's own 300-second deadline.
+    }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
   }
 });

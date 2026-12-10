@@ -64,7 +64,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -87,7 +87,7 @@ jobs:
       # The development stack's Postgres (non-superuser owner, production
       # parity settings) and Valkey, from the CI image mirror when available.
       - name: Start Postgres and Valkey
-        timeout-minutes: 5
+        timeout-minutes: 6
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |

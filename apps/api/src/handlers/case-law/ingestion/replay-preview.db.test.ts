@@ -464,6 +464,8 @@ const NOT_DESCRIBED_COLUMNS = {
   parsedSourceHashVersion: true,
   parsedSourceRawS3Key: true,
   parsedInputState: true,
+  // Derived from the metadata by its trigger, covered by the metadata flag.
+  listingOnly: true,
   sharedTextRuleEpoch: true,
   sharedTextRuleVersions: true,
   sharedTextRuleEvidence: true,
@@ -473,6 +475,11 @@ const NOT_DESCRIBED_COLUMNS = {
   sourceObservationOrder: true,
   sourceObservationHash: true,
   redactedAt: false,
+  textWithdrawnAt: false,
+  retiredAt: false,
+  // Derived by its trigger; a replay moves it only through the listing-only
+  // marker in the metadata, which the metadata flag covers.
+  published: true,
   sourceRedistribution: false,
   corpusMirrorStatus: true,
   citationAuthority: false,
@@ -482,6 +489,8 @@ const NOT_DESCRIBED_COLUMNS = {
   normalizedS3Key: true,
   astS3Key: true,
   contentHash: true,
+  // The full text's size, covered by the text flag.
+  fulltextBytes: true,
   indexedHash: false,
   indexedGeneration: false,
   indexedAt: false,

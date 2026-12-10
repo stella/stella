@@ -137,6 +137,7 @@
       "errorLimitReached": "Agent programistyczny na Twoim komputerze osiągnął limit użycia. Spróbuj ponownie po odnowieniu limitu.",
       "errorLost": "Twój komputer przejął tę odpowiedź, a potem przestał odpowiadać. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "errorNeedsLogin": "Agent programistyczny na Twoim komputerze wymaga ponownego zalogowania. Zaloguj się w stella desktop i spróbuj ponownie.",
+      "errorNetworkPolicyUnavailable": "Twoja organizacja ogranicza, do czego agent programistyczny może sięgać w internecie, a agent na Twoim komputerze nie potrafi przestrzegać tego ograniczenia, więc się nie uruchomił. Zaktualizuj Claude Code na Macu i wybierz go dla tego czatu albo zapytaj administratora o to ograniczenie, a potem wyślij to ponownie.",
       "errorNotReached": "Twój komputer nie przejął tej odpowiedzi. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
       "errorRelinked": "stella desktop został ponownie połączony na Twoim komputerze, więc ta odpowiedź została zatrzymana. Wyślij ją ponownie.",
       "errorRestoring": "Twój komputer wciąż cofa zmiany w plikach. Wyślij to ponownie za chwilę.",
@@ -754,7 +755,9 @@
     "outdated": "Serwer odpowiedział w formacie, którego ta wersja aplikacji nie rozumie. Zaktualizuj aplikację lub serwer, jeśli nim zarządzasz.",
     "refused": "Serwer odrzucił żądanie (błąd {status}).",
     "server": "Na serwerze wystąpił problem (błąd {status}). Spróbuj ponownie za chwilę.",
-    "session": "Twoja sesja wygasła. Zaloguj się ponownie."
+    "session": "Twoja sesja wygasła. Zaloguj się ponownie.",
+    "twoFactor": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Skonfiguruj aplikację uwierzytelniającą w zabezpieczeniach konta i spróbuj ponownie.",
+    "twoFactorSetUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe"
   },
   "mailbox": {
     "back": "Wróć do wiadomości",

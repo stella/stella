@@ -13,8 +13,12 @@ set -euo pipefail
 #
 # Each attempt runs under `timeout` (ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS, default
 # 60) into a fresh directory; DIR changes only after an attempt completes. A
-# timed-out attempt is retried once after
-# ARTIFACT_DOWNLOAD_RETRY_PAUSE_SECONDS (default 5).
+# timed-out attempt is retried after each pause of
+# ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS (default "5 15": three attempts), so a
+# hung transfer or a short outage of the artifact service does not fail the
+# job. Any other failure is the answer and is not retried. Steps that run this
+# script declare a timeout of at least the worst case, which
+# scripts/check-ci-network-steps.ts reads from these defaults.
 #
 # Needs GH_TOKEN, GITHUB_RUN_ID and GITHUB_REPOSITORY. bash 3.2 compatible.
 
@@ -48,15 +52,20 @@ fi
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must name the repository}"
 
 attempt_seconds=${ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-60}
-pause_seconds=${ARTIFACT_DOWNLOAD_RETRY_PAUSE_SECONDS:-5}
+pauses_setting=${ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS-5 15}
 if [[ ! "$attempt_seconds" =~ ^[1-9][0-9]*$ ]]; then
   echo "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS must be a positive whole number of seconds, got '$attempt_seconds'" >&2
   exit 2
 fi
-if [[ ! "$pause_seconds" =~ ^[0-9]+$ ]]; then
-  echo "ARTIFACT_DOWNLOAD_RETRY_PAUSE_SECONDS must be a whole number of seconds, got '$pause_seconds'" >&2
-  exit 2
-fi
+pauses=()
+read -ra pauses <<< "$pauses_setting"
+for pause in ${pauses[@]+"${pauses[@]}"}; do
+  if [[ ! "$pause" =~ ^[0-9]+$ ]]; then
+    echo "ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS must be space-separated whole numbers of seconds, got '$pauses_setting'" >&2
+    exit 2
+  fi
+done
+max_attempts=$((${#pauses[@]} + 1))
 
 gh_retry_script="${GH_RETRY_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/gh-retry.sh}"
 if [[ -n "$name" ]]; then
@@ -236,29 +245,28 @@ if [[ -n "$pattern" ]]; then
 fi
 
 started=$SECONDS
-first_outcome=''
+outcomes=''
 completed=''
 attempt=0
 if [[ "$pattern_empty" == true ]]; then
   completed="$staging/empty"
   mkdir "$completed"
 else
-  for attempt in 1 2; do
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
     if run_attempt "$attempt"; then
       completed="$staging/attempt-$attempt"
       break
     fi
-    if ((attempt == 1)) && [[ "$attempt_timed_out" == true ]]; then
-      first_outcome=$attempt_outcome
-      echo "Artifact download attempt 1 for $label $attempt_outcome; retrying in ${pause_seconds}s" >&2
-      sleep "$pause_seconds"
+    outcomes="${outcomes:+$outcomes; }attempt $attempt $attempt_outcome"
+    if ((attempt < max_attempts)) && [[ "$attempt_timed_out" == true ]]; then
+      pause=${pauses[attempt - 1]}
+      echo "Artifact download attempt $attempt for $label $attempt_outcome; retrying in ${pause}s" >&2
+      sleep "$pause"
     else
       break
     fi
   done
   if [[ -z "$completed" ]]; then
-    outcomes="attempt $attempt $attempt_outcome"
-    [[ -z "$first_outcome" ]] || outcomes="attempt 1 $first_outcome; $outcomes"
     annotate_error "Artifact download failed for $label in $run_label: $outcomes"
     exit 1
   fi

@@ -21,7 +21,6 @@ import {
 } from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCoverageSlices,
@@ -54,6 +53,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { CASE_LAW_COVERAGE_HEALTH } from "@/api/lib/case-law/coverage-verdict-contract";
 import { isRecord } from "@/api/lib/type-guards";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -67,12 +67,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
 const scopedDb: ScopedDb = async (callback) =>
-  await db.transaction(
-    async (tx) =>
-      // SAFETY: PGlite has the same transaction query contract as the handler.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite transaction stands in for Bun SQL
-      await callback(tx as unknown as Transaction),
-  );
+  await transactionScopedDb(db)(callback);
 
 const busyId = createSafeId<"caseLawSource">();
 const quietId = createSafeId<"caseLawSource">();
@@ -594,6 +589,8 @@ test("latest-event and reconciliation reads use their per-source indexes", async
   expect(reconciliationPlan).toContain(
     "Index Only Scan using case_law_removal_items_due_idx",
   );
+  // An erasure's held judgments are found by key, not by scanning decisions.
+  expect(reconciliationPlan).not.toContain("Seq Scan on case_law_decisions");
 });
 
 test("a paused cycle exposes its typed reason without becoming a failure", async () => {

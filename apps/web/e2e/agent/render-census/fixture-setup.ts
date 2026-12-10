@@ -13,13 +13,13 @@ export const createLegalMatter = async (
 ) =>
   await createTestWorkspaceWithOperations(
     {
-      create: async ({ id }) => {
-        await apiPut(request, "/workspaces", {
-          id,
-          name,
-          filePropertyName: "Podklady",
-        });
-      },
+      create: async () =>
+        (
+          await apiPut<{ id: string }>(request, "/workspaces", {
+            name,
+            filePropertyName: "Podklady",
+          })
+        ).id,
       delete: async (id) => {
         await deleteTestWorkspace(request, id);
       },

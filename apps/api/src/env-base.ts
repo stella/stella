@@ -3,9 +3,10 @@
  * (API server, ingestion scripts, CLI tools).
  *
  * API-specific variables (auth, email, gotenberg, etc.) live in env.ts;
- * document-processing settings live in env-document-processing-worker.ts.
- * Scripts that only need DB + S3 + observability should import from here to
- * avoid requiring the full API env.
+ * document-processing settings live in env-document-processing-worker.ts;
+ * log export and analytics settings live in env-telemetry.ts. Scripts that
+ * only need DB + S3 should import from here to avoid requiring the full API
+ * env.
  */
 import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";

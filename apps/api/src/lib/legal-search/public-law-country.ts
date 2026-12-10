@@ -20,6 +20,7 @@ import * as v from "valibot";
 import type { CountryAlpha3 } from "@stll/agent-input";
 import {
   askSentence,
+  COUNTRY_INPUT_MAX_BYTES,
   COUNTRY_INPUT_MAX_CHARS,
   normalizeCountry,
 } from "@stll/agent-input";
@@ -132,11 +133,14 @@ export const withPublicCountryUnavailable = <
  * can answer, and a length the framework refuses first is an answer that names
  * neither the accepted forms nor the admitted codes. The property stays
  * required, so an omitted one is still the framework's missing-parameter
- * error rather than a country read from nothing.
+ * error rather than a country read from nothing. The UTF-8 byte bound holds
+ * the longest name the reader reads, and keeps the parameter inside a query
+ * string's limit.
  */
 export const tPublicLawCountry = v.pipe(
   v.string(),
   v.maxLength(COUNTRY_INPUT_MAX_CHARS),
+  v.maxBytes(COUNTRY_INPUT_MAX_BYTES),
 );
 
 export type PublicLawCountryRead =

@@ -1,11 +1,16 @@
 import { Result } from "better-result";
 
+import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
+
 import { rootDb } from "@/api/db/root";
 import {
   featureAccessSnapshotFromAuthorization,
-  resolveCredentialMemberAuthorization,
+  resolveCredentialMemberAdmission,
 } from "@/api/lib/auth";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
+import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -35,20 +40,56 @@ const refused = () =>
  * open to them there. The key is the request's only credential, so it is
  * looked up on the owner connection; nothing else is read on it.
  */
-export const authorizeTimerActivityKey = async ({
-  deviceId,
-  key,
-}: {
-  deviceId: string;
-  key: string;
-}): Promise<Result<TimerActivityActor, HandlerError>> => {
-  const actor = await verifyTimerActivityActionKey(rootDb, { deviceId, key });
+type TimerActivityKeyDependencies = {
+  verifyKey?: (key: {
+    deviceId: string;
+    key: string;
+  }) => Promise<TimerActivityActor | null>;
+  resolveMember?: typeof resolveCredentialMemberAdmission;
+  recordRefusal?: typeof recordTwoFactorRefusal;
+};
+
+export const authorizeTimerActivityKey = async (
+  {
+    deviceId,
+    key,
+  }: {
+    deviceId: string;
+    key: string;
+  },
+  {
+    verifyKey = async (presented) =>
+      await verifyTimerActivityActionKey(rootDb, presented),
+    resolveMember = resolveCredentialMemberAdmission,
+    recordRefusal = recordTwoFactorRefusal,
+  }: TimerActivityKeyDependencies = {},
+): Promise<Result<TimerActivityActor, HandlerError>> => {
+  const actor = await verifyKey({ deviceId, key });
   if (actor === null) {
     return Result.err(refused());
   }
-  const member = await resolveCredentialMemberAuthorization(actor);
+  // The stella phone app's own notification key, never an AI assistant.
+  const member = await resolveMember({ ...actor, aiClient: "not_ai_client" });
   if (member === null || !isMemberRole(member.role)) {
     return Result.err(refused());
+  }
+  // The key is fine; the organization asks for two-factor first. Registering
+  // the phone again would not help, so the answer says what will.
+  if (twoFactorRefuses(member.twoFactorAccess)) {
+    await recordRefusal({
+      ...actor,
+      surface: "credential_lookup",
+      credential: "credential",
+      request: null,
+      server: null,
+    });
+    return Result.err(
+      new HandlerError({
+        status: 403,
+        code: TWO_FACTOR_SETUP_REQUIRED_CODE,
+        message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+      }),
+    );
   }
   const billing = isFeatureEnabled(
     featureAccessSnapshotFromAuthorization({ ...actor, authorization: member }),

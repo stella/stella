@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
@@ -14,19 +14,22 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitationArrivals,
+  caseLawCitationHostReopens,
   caseLawCitations,
+  caseLawDecisionCitationStats,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
-  citationArrivalsOf,
   drainCitationArrivals,
-  enqueueCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
-import { CASE_LAW_REMOVAL_STORES } from "@/api/handlers/case-law/removal-stores";
+import {
+  CASE_LAW_REMOVAL_STORES,
+  removeCaseLawDerivedRowsTx,
+} from "@/api/handlers/case-law/removal-stores";
+import type { CaseLawRemovalTransaction } from "@/api/handlers/case-law/removal-stores";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -34,8 +37,13 @@ import {
   caseNumberMatchKey,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import {
+  citationArrivalsOf,
+  enqueueCitationArrivals,
+} from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
   CITATION_IDENTIFIER_MATCH_KEY_TRIGGER,
@@ -43,24 +51,37 @@ import {
 import { citationResolutionPolicyRows } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   reopenCitationsForArrivals,
+  resolveCitationBatch,
+  resolveCitationsForDecision,
   tryResolveCitationBatch,
   UNKEYED_CITATIONS_REMAIN_SQL,
 } from "@/api/lib/case-law/citation-resolution";
 import type { CitationArrival } from "@/api/lib/case-law/citation-resolution";
 import {
+  CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
   effectiveCitationIdentifierValueSql,
+  unsettledCitationSql,
 } from "@/api/lib/case-law/citation-resolution-status";
 import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
+import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-import { citationMatchKeyBatchSql } from "../../db/citation-identifier-match-key-backfill";
+import { CITATION_MATCH_KEY_WALK } from "../../db/citation-identifier-match-key-backfill";
+import { runPendingRowWalk } from "../../db/pending-row-backfill";
 
 /**
  * The arrival reopen reads citations by their stored match key, in one
@@ -442,34 +463,16 @@ const unkeyedRemain = async (): Promise<boolean> => {
   return isRecord(row) && row["remain"] === true;
 };
 
-type BackfillBatchRow = {
-  last_id: string | null;
-  picked: number;
-  keyed: number;
-};
-
-/** Run the online repair's batch statement until it picks nothing. */
-const runBackfill = async (batchSize: number): Promise<number> => {
-  let cursor: string | null = null;
-  let keyed = 0;
-  for (;;) {
-    // db-await-in-loop: the repair is a keyset walk, one batch after another
-    const { rows }: { rows: BackfillBatchRow[] } =
-      await client.query<BackfillBatchRow>(
-        citationMatchKeyBatchSql('public."case_law_citations"', {
-          after: cursor !== null,
-        }),
-        cursor === null ? [batchSize] : [batchSize, cursor],
-      );
-    const batch: BackfillBatchRow =
-      rows.at(0) ?? fail("the backfill batch returned no row");
-    if (batch.picked === 0 || batch.last_id === null) {
-      return keyed;
-    }
-    keyed += batch.keyed;
-    cursor = batch.last_id;
-  }
-};
+/** Run the online repair's walk to its end; the rows it keyed. */
+const runBackfill = async (batchSize: number): Promise<number> =>
+  await runPendingRowWalk({
+    tx: {
+      query: async (text, params = []) =>
+        (await client.query(text, [...params])).rows,
+    },
+    target: CITATION_MATCH_KEY_WALK,
+    size: batchSize,
+  });
 
 /** Every stored key, against `caseNumberMatchKey` of the row's own columns. */
 const expectEveryKeyFolded = async () => {
@@ -987,11 +990,27 @@ const enqueue = async (decision: StoredDecision) =>
   await runCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      await enqueueCitationArrivals(tx, {
-        decisionId: decision.id,
-        jurisdiction: decision.jurisdiction,
-        decisionDate: decision.decisionDate,
-        identifiers: decision.identifiers,
+      await enqueueCitationArrivals(tx, [
+        {
+          decisionId: decision.id,
+          jurisdiction: decision.jurisdiction,
+          decisionDate: decision.decisionDate,
+          identifiers: decision.identifiers,
+        },
+      ]),
+  );
+
+/** A decision's removal, inside its resolution write as the erasure owner runs it. */
+const removalWrite = async (
+  decisionId: SafeId<"caseLawDecision">,
+  remove: (tx: CaseLawRemovalTransaction) => Promise<void>,
+) =>
+  await runCitationGraphTransaction(
+    transactionScopedDb(db),
+    async (tx) =>
+      await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
+        await remove(rowTx);
+        return { value: null, written: writtenDecisions([{ id: decisionId }]) };
       }),
   );
 
@@ -1102,24 +1121,435 @@ test("an arrival whose reopen keeps failing does not hold the arrivals behind it
   await db.execute(sql`DELETE FROM case_law_citation_arrivals`);
 });
 
-test("an erased decision's arrivals are withdrawn with it and reopen nothing", async () => {
+/**
+ * The erasure fence's tombstone, as `redactCaseLawDecision` writes it: the
+ * row keeps its key, ECLI, court and date, and loses its text.
+ */
+const fence = async (decisionId: SafeId<"caseLawDecision">) =>
+  await db
+    .update(caseLawDecisions)
+    .set({
+      redactedAt: new Date("2026-11-02T10:00:00.000Z"),
+      fulltext: null,
+      sections: null,
+      documentAst: null,
+      contentHash: null,
+      sourceRaw: null,
+    })
+    .where(eq(caseLawDecisions.id, decisionId));
+
+/**
+ * The publisher removal after the fence, as `removePublisherDecision` runs
+ * it: the scrub and every removal store, inside the row's resolution write.
+ */
+const publisherRemoval = async (decisionId: SafeId<"caseLawDecision">) =>
+  await removalWrite(decisionId, async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({
+        analysis: null,
+        metadata: {},
+        parsedSourceHash: null,
+        parsedSourceHashVersion: null,
+        parsedSourceRawS3Key: null,
+      })
+      .where(eq(caseLawDecisions.id, decisionId));
+    await removeCaseLawDerivedRowsTx(tx, decisionId);
+  });
+
+/** Citations whose target is a decision its publisher removed. */
+const citationsToRemoved = async () =>
+  (
+    await db
+      .select({ id: caseLawCitations.id })
+      .from(caseLawCitations)
+      .innerJoin(
+        caseLawDecisions,
+        eq(caseLawDecisions.id, caseLawCitations.citedDecisionId),
+      )
+      .where(isNotNull(caseLawDecisions.redactedAt))
+  ).length;
+
+const outcomeOf = async (id: SafeId<"caseLawCitation">) =>
+  (
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        cited: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, id))
+  ).at(0);
+
+/** Settle one decision's citations, as ingestion does right after writing them. */
+const resolveOwnCitations = async (decisionId: SafeId<"caseLawDecision">) =>
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, decisionId),
+  );
+
+/** One pass of the standing walk from the start. */
+const walk = async () =>
+  await resolveCitationBatch(transactionScopedDb(db), {
+    limit: 50,
+    after: null,
+  });
+
+/** A decision ingested later, citing "23 Cdo 7/2019" in a pending row. */
+const citeLater = async (): Promise<{
+  citing: SafeId<"caseLawDecision">;
+  citation: SafeId<"caseLawCitation">;
+}> => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const citing = createSafeId<"caseLawDecision">();
+  const citation = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "arrivals-later",
+    name: "arrivals later",
+  });
+  await db.insert(caseLawDecisions).values({
+    id: citing,
+    sourceId,
+    court: "Court",
+    country: "CZE",
+    language: "cs",
+    fulltext: "text",
+    caseNumber: "23 Cdo 9/2022",
+    citationKey: "23cdo/9/2022",
+    decisionDate: "2022-01-01",
+    slug: `arrivals-${citing}`,
+    languageGroupKey: `arrivals-${citing}`,
+  });
+  await db.insert(caseLawCitations).values({
+    id: citation,
+    citingDecisionId: citing,
+    citationText: "23 Cdo 7/2019",
+    citationKey: citationFixtureKeyOf("23cdo/7/2019"),
+    identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    normalizedIdentifierValue: "23cdo/7/2019",
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+  return { citing, citation };
+};
+
+/** A citing decision and two holders of "23 Cdo 7/2019", each by its identifier. */
+const twoHolderCorpus = async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...["2019-01-01", "2019-02-01"].map((decisionDate) => ({
+        jurisdiction: "CZE" as const,
+        caseNumber: "23 Cdo 7/2019",
+        citationKey: "23cdo/7/2019",
+        decisionDate,
+        identifiers: [
+          { type: "case-number" as const, normalizedValue: "23cdo/7/2019" },
+        ],
+      })),
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: "23cdo/7/2019",
+        identifier: { type: "case-number", normalizedValue: "23cdo/7/2019" },
+        status: CITATION_RESOLUTION_STATUS.PENDING,
+        cited: 0,
+      },
+    ],
+  );
+  const [citing, removed, remaining] = decisions;
+  const [citation] = citationIds;
+  return {
+    citing: (citing ?? fail("no citing decision")).id,
+    removed: (removed ?? fail("no removed holder")).id,
+    remaining: (remaining ?? fail("no remaining holder")).id,
+    citation: citation ?? fail("no citation"),
+  };
+};
+
+test("removed identifiers withdraw a decision's queued arrivals, and what the resolution write queues finds no holder in the tombstone", async () => {
   const { arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
-  await db.transaction(async (tx) => {
+  await fence(arriving.id);
+  // The stores run inside the resolution write, as the erasure owner runs them.
+  let afterStores: number | undefined;
+  await removalWrite(arriving.id, async (tx) => {
     await CASE_LAW_REMOVAL_STORES.case_law_decision_identifiers.erase(
-      asTestRaw<Transaction>(tx),
+      tx,
       arriving.id,
     );
     await CASE_LAW_REMOVAL_STORES.case_law_citation_arrivals.erase(
-      asTestRaw<Transaction>(tx),
+      tx,
       arriving.id,
     );
+    afterStores = (
+      await tx
+        .select({ id: caseLawCitationArrivals.id })
+        .from(caseLawCitationArrivals)
+    ).length;
+  });
+  // The stores withdrew the queued arrival; the write then queued the
+  // identifiers the decision held, which revive what they left unmatched.
+  expect(afterStores).toBe(0);
+  expect(await queued()).toBe(1);
+  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
+    drained: 1,
   });
   expect(await queued()).toBe(0);
-  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
-    drained: 0,
+  // The tombstone keeps its citation key, which no identifier covers any
+  // more; it still answers nothing.
+  expect(await outcomeOf(waiting)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    cited: null,
   });
+  await walk();
   expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.UNMATCHED);
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+test("a removed holder leaves the citation it made ambiguous to the holder that remains", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  await resolveOwnCitations(citing);
+  expect(await outcomeOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+    cited: null,
+  });
+  await fence(removed);
+  await publisherRemoval(removed);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await outcomeOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  });
+  // A decision ingested afterwards, and the walk, find the same one holder.
+  const later = await citeLater();
+  await resolveOwnCitations(later.citing);
+  expect(await outcomeOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  });
+  await walk();
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+test("with no other holder, a citation made after the removal stays unmatched", async () => {
+  const { arriving } = await queueCorpus();
+  await fence(arriving.id);
+  await publisherRemoval(arriving.id);
+  await drainCitationArrivals(db.transaction.bind(db));
+  const later = await citeLater();
+  await resolveOwnCitations(later.citing);
+  expect(await outcomeOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    cited: null,
+  });
+  await walk();
+  expect(await statusOf(later.citation)).toBe(
+    CITATION_RESOLUTION_STATUS.UNMATCHED,
+  );
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+test("a fenced holder answers nothing while its identifiers remain", async () => {
+  // Between the fence and the removal stores the identifier rows still name
+  // the decision; the identifier join must not take it either.
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  await fence(removed);
+  await resolveOwnCitations(citing);
+  expect(await outcomeOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  });
+  await walk();
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+/** The rule and target a citation's row now holds, or undefined once it is gone. */
+const linkOf = async (id: SafeId<"caseLawCitation">) =>
+  (
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        rule: caseLawCitations.resolutionRuleId,
+        cited: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, id))
+  ).at(0);
+
+test("another decision's citation drawn to a removed holder is kept and answered by the one that remains", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  // The text dates the removed holder, which the date rule links.
+  await db
+    .update(caseLawCitations)
+    .set({ citedDecisionDate: "2019-01-01" })
+    .where(eq(caseLawCitations.id, citation));
+  await resolveOwnCitations(citing);
+  expect(await linkOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.DECISION_DATE,
+    cited: removed,
+  });
+  await fence(removed);
+  await publisherRemoval(removed);
+  // The removal write answers it itself: the row stays, unlinked from the
+  // tombstone, and the one remaining holder takes it before any drain.
+  const answered = {
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+    cited: remaining,
+  };
+  expect(await citationsToRemoved()).toBe(0);
+  expect(await linkOf(citation)).toEqual(answered);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await linkOf(citation)).toEqual(answered);
+});
+
+test("a removal answers its cited holder's citations up to the settle cap and leaves the rest keyed for the walk", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  const past = 5;
+  const extra = Array.from(
+    { length: CITATION_ARRIVAL_SETTLE_CAP + past - 1 },
+    () => createSafeId<"caseLawCitation">(),
+  );
+  await db.insert(caseLawCitations).values(
+    extra.map((id) => ({
+      id,
+      citingDecisionId: citing,
+      citationText: "23 Cdo 7/2019",
+      citationKey: citationFixtureKeyOf("23cdo/7/2019"),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: "23cdo/7/2019",
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    })),
+  );
+  const all = [citation, ...extra];
+  // The texts date the removed holder, which the date rule links.
+  await db
+    .update(caseLawCitations)
+    .set({ citedDecisionDate: "2019-01-01" })
+    .where(inArray(caseLawCitations.id, all));
+  await resolveOwnCitations(citing);
+  const holderNames = new Map<string | null, string>([
+    [removed, "removed"],
+    [remaining, "remaining"],
+  ]);
+  const linkCounts = async () =>
+    Object.fromEntries(
+      (
+        await db
+          .select({
+            status: caseLawCitations.resolutionStatus,
+            cited: caseLawCitations.citedDecisionId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(caseLawCitations)
+          .where(inArray(caseLawCitations.id, all))
+          .groupBy(
+            caseLawCitations.resolutionStatus,
+            caseLawCitations.citedDecisionId,
+          )
+      ).map(({ status, cited, count }) => [
+        `${status}:${holderNames.get(cited) ?? String(cited)}`,
+        count,
+      ]),
+    );
+  expect(await linkCounts()).toEqual({
+    "resolved:removed": CITATION_ARRIVAL_SETTLE_CAP + past,
+  });
+  await fence(removed);
+  await publisherRemoval(removed);
+  // The write answers the cap; the rows past it are pending, unlinked and
+  // keyed, which is what the walk reads.
+  expect(await linkCounts()).toEqual({
+    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP,
+    "pending:null": past,
+  });
+  const unsettled = await db
+    .select({ id: caseLawCitations.id })
+    .from(caseLawCitations)
+    .where(
+      sql`${inArray(caseLawCitations.id, all)} AND ${unsettledCitationSql({
+        resolutionStatus: caseLawCitations.resolutionStatus,
+        citedDecisionId: caseLawCitations.citedDecisionId,
+        citationKey: caseLawCitations.citationKey,
+      })}`,
+    );
+  expect(unsettled).toHaveLength(past);
+  await walk();
+  expect(await linkCounts()).toEqual({
+    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP + past,
+  });
+});
+
+test("another decision's citation drawn to a removed sole holder is kept and left unmatched", async () => {
+  const { arriving } = await queueCorpus();
+  const later = await citeLater();
+  await resolveOwnCitations(later.citing);
+  expect(await outcomeOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: arriving.id,
+  });
+  // A pending row an earlier reopen left linked, with no key the resolver
+  // could answer it by.
+  const unkeyed = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawCitations).values({
+    id: unkeyed,
+    citingDecisionId: later.citing,
+    citationText: "unkeyed",
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    citedDecisionId: arriving.id,
+  });
+  await db.execute(
+    sql`SELECT refresh_decision_citation_stats(${later.citing}::uuid)`,
+  );
+  await fence(arriving.id);
+  await publisherRemoval(arriving.id);
+  // The citing decision's totals count both citations as unresolved and
+  // credit nothing to the removed decision, as a recount does.
+  const unresolvedOnly = [
+    {
+      direction: "outgoing" as const,
+      relatedCountry: null,
+      relatedSourceId: null,
+      count: 2,
+    },
+  ];
+  const statsOf = async () =>
+    await db
+      .select({
+        direction: caseLawDecisionCitationStats.direction,
+        relatedCountry: caseLawDecisionCitationStats.relatedCountry,
+        relatedSourceId: caseLawDecisionCitationStats.relatedSourceId,
+        count: caseLawDecisionCitationStats.count,
+      })
+      .from(caseLawDecisionCitationStats)
+      .where(eq(caseLawDecisionCitationStats.decisionId, later.citing));
+  expect(await statsOf()).toEqual(unresolvedOnly);
+  await db.execute(
+    sql`SELECT refresh_decision_citation_stats(${later.citing}::uuid)`,
+  );
+  expect(await statsOf()).toEqual(unresolvedOnly);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await linkOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    rule: null,
+    cited: null,
+  });
+  expect(await linkOf(unkeyed)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.PENDING,
+    rule: null,
+    cited: null,
+  });
+  await walk();
+  expect(await citationsToRemoved()).toBe(0);
 });
 
 test("a deleted decision takes its queued arrivals with it", async () => {
@@ -1133,11 +1563,8 @@ test("a withdrawn citation is neither revived nor counted", async () => {
   const { citing, arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
   // The citing decision's erasure removes the citations it makes.
-  await db.transaction(async (tx) => {
-    await CASE_LAW_REMOVAL_STORES.case_law_citations.erase(
-      asTestRaw<Transaction>(tx),
-      citing.id,
-    );
+  await removalWrite(citing.id, async (tx) => {
+    await CASE_LAW_REMOVAL_STORES.case_law_citations.erase(tx, citing.id);
   });
   expect(await statusOf(waiting)).toBeUndefined();
   expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
@@ -1206,4 +1633,506 @@ test("a decision arriving across the border settles only the citations that name
   expect(await statusOf(bare ?? fail("no bare citation"))).toBe(
     CITATION_RESOLUTION_STATUS.UNMATCHED,
   );
+});
+
+// ---------------------------------------------------------------------------
+// The resolution write: whatever a decision write changes that resolution
+// reads is queued or reopened in the same transaction, by whichever writer.
+
+const resolutionWrite = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  write: (
+    tx: DecisionResolutionWriteTransaction<
+      CitationGraphTransaction<DrainTransaction>
+    >,
+  ) => Promise<unknown>,
+  holderReopen: "settle" | "keep-links" = "settle",
+) =>
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) =>
+      await writeDecisionResolution(
+        tx,
+        decisionIds,
+        async (rowTx) => {
+          await write(rowTx);
+          return {
+            value: null,
+            written: writtenDecisions(decisionIds.map((id) => ({ id }))),
+          };
+        },
+        { recordReopened: () => undefined, holderReopen },
+      ),
+  );
+
+/** Each citation's status and target, in the order given. */
+const linksOf = async (ids: readonly SafeId<"caseLawCitation">[]) => {
+  const rows = new Map(
+    (
+      await db
+        .select({
+          id: caseLawCitations.id,
+          status: caseLawCitations.resolutionStatus,
+          cited: caseLawCitations.citedDecisionId,
+        })
+        .from(caseLawCitations)
+        .where(inArray(caseLawCitations.id, [...ids]))
+    ).map(({ id, status, cited }) => [id, { status, cited }]),
+  );
+  return ids.map((id) => rows.get(id));
+};
+
+const SHARED_KEY = {
+  caseNumber: "23 Cdo 7/2019",
+  citationKey: "23cdo/7/2019",
+  identifiers: [
+    { type: "case-number" as const, normalizedValue: "23cdo/7/2019" },
+  ],
+};
+
+test("a holder write keeps the links its settle cap leaves to the host queue", async () => {
+  const past = 3;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    Array.from({ length: CITATION_ARRIVAL_SETTLE_CAP + past }, () => ({
+      citing: 0,
+      citationKey: SHARED_KEY.citationKey,
+      identifier: SHARED_KEY.identifiers[0] ?? null,
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: 1,
+    })),
+  );
+  const holder = decisions[1] ?? fail("no holder");
+  await resolutionWrite([holder.id], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ court: "Renamed Court" })
+      .where(eq(caseLawDecisions.id, holder.id));
+  });
+  // The first page was answered again in the write; the rest wait behind
+  // the host queue, still linked, for its drain.
+  const links = await linksOf(citationIds);
+  expect(links.filter((link) => link?.cited === holder.id)).toHaveLength(
+    citationIds.length,
+  );
+  expect(
+    links.filter(
+      (link) => link?.status === CITATION_RESOLUTION_STATUS.RESOLVED,
+    ),
+  ).toHaveLength(citationIds.length);
+  expect(
+    await db
+      .select({ host: caseLawCitationHostReopens.hostDecisionId })
+      .from(caseLawCitationHostReopens),
+  ).toEqual([{ host: holder.id }]);
+});
+
+/** `count` resolved citations of one citing decision, each to `cited`. */
+const resolvedSeeds = (count: number, citing: number, cited: number) =>
+  Array.from({ length: count }, () => ({
+    citing,
+    citationKey: SHARED_KEY.citationKey,
+    identifier: SHARED_KEY.identifiers[0] ?? null,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited,
+  }));
+
+test("a key write leaves the links of a holder it cannot answer", async () => {
+  // A Slovak and a Czech decision under one key: an unmarked Czech citation
+  // reaches only the Czech one, so a repair of the Slovak one's date answers
+  // none of them differently. More of them than one write settles, so a
+  // link taken from them would stay taken.
+  const czechCount = CITATION_ARRIVAL_SETTLE_CAP + 3;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "SVK",
+        caseNumber: "2 Cdo 1/2021",
+        citationKey: "2cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+      { jurisdiction: "SVK", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [...resolvedSeeds(czechCount, 0, 2), ...resolvedSeeds(1, 1, 3)],
+  );
+  const czech = decisions[2] ?? fail("no Czech holder");
+  const slovak = decisions[3] ?? fail("no Slovak holder");
+  const written = await resolutionWrite(
+    [slovak.id],
+    async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ decisionDate: "2019-02-01" })
+        .where(eq(caseLawDecisions.id, slovak.id));
+    },
+    "keep-links",
+  );
+  // Only the Slovak decision's own citation is asked again, keeping its link.
+  expect(written.reopened.reopened).toBe(1);
+  const links = await linksOf(citationIds);
+  expect(links.slice(0, czechCount)).toEqual(
+    Array.from({ length: czechCount }, () => ({
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: czech.id,
+    })),
+  );
+  expect(links.slice(czechCount)).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.PENDING, cited: slovak.id },
+  ]);
+});
+
+test("a decision stored under a held key contests only the citations not older than it", async () => {
+  const olderCount = CITATION_ARRIVAL_SETTLE_CAP + 3;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2020",
+        citationKey: "23cdo/1/2020",
+        decisionDate: "2020-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2023",
+        citationKey: "23cdo/1/2023",
+        decisionDate: "2023-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [...resolvedSeeds(olderCount, 0, 2), ...resolvedSeeds(1, 1, 2)],
+  );
+  const held = decisions[2] ?? fail("no holder");
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "arrivals-second-holder",
+    name: "arrivals second holder",
+  });
+  const second = createSafeId<"caseLawDecision">();
+  const written = await resolutionWrite([second], async (tx) => {
+    await tx.insert(caseLawDecisions).values({
+      id: second,
+      sourceId,
+      court: "Court",
+      country: "CZE",
+      language: "cs",
+      fulltext: "text",
+      caseNumber: SHARED_KEY.caseNumber,
+      citationKey: SHARED_KEY.citationKey,
+      decisionDate: "2022-01-01",
+      slug: `arrivals-${second}`,
+      languageGroupKey: `arrivals-${second}`,
+    });
+  });
+  // The 2020 citations were never about a 2022 decision and keep their
+  // links; the 2023 one now has two candidates and is answered again.
+  expect(written.reopened.reopened).toBe(1);
+  const links = await linksOf(citationIds);
+  expect(links.slice(0, olderCount)).toEqual(
+    Array.from({ length: olderCount }, () => ({
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: held.id,
+    })),
+  );
+  expect(links.slice(olderCount)).not.toContainEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: held.id,
+  });
+});
+
+test("an identifier a write adds is queued with it, whoever writes it", async () => {
+  // An attachment declaring an identifier on its host writes the row alone.
+  const { arriving, waiting } = await queueCorpus();
+  await db
+    .delete(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, arriving.id));
+  await resolutionWrite([arriving.id], async (tx) => {
+    await tx.insert(caseLawDecisionIdentifiers).values({
+      decisionId: arriving.id,
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: "23 Cdo 7/2019",
+      normalizedValue: "23cdo/7/2019",
+    });
+  });
+  expect(await queued()).toBe(1);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.RESOLVED);
+});
+
+test("an identifier a write removes revives the citations its holder made ambiguous", async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...["2019-01-01", "2019-02-01"].map((decisionDate) => ({
+        jurisdiction: "CZE" as const,
+        caseNumber: "23 Cdo 7/2019",
+        citationKey: "23cdo/7/2019",
+        decisionDate,
+        identifiers: [
+          { type: "case-number" as const, normalizedValue: "23cdo/7/2019" },
+        ],
+      })),
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: "23cdo/7/2019",
+        identifier: { type: "case-number", normalizedValue: "23cdo/7/2019" },
+        status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+        cited: 0,
+      },
+    ],
+  );
+  const [, leaving, staying] = decisions;
+  const [ambiguous] = citationIds;
+  const leavingId = (leaving ?? fail("no leaving holder")).id;
+  // The leaving holder gives up the docket, as an absorption or a withdrawn
+  // attachment does: the remaining holder now answers it alone.
+  await resolutionWrite([leavingId], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, leavingId));
+    await tx
+      .update(caseLawDecisions)
+      .set({ citationKey: null })
+      .where(eq(caseLawDecisions.id, leavingId));
+  });
+  await drainCitationArrivals(db.transaction.bind(db));
+  const settled = (
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        cited: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, ambiguous ?? fail("no citation")))
+  ).at(0);
+  expect(settled).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: (staying ?? fail("no staying holder")).id,
+  });
+});
+
+/**
+ * Two holders of one docket, the leaving one under another citation key, so
+ * only the docket's arrival can answer the citation it left ambiguous.
+ */
+const departingDocketCorpus = async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 9/2019",
+        citationKey: "23cdo/9/2019",
+        decisionDate: "2019-01-01",
+        identifiers: SHARED_KEY.identifiers,
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-02-01", ...SHARED_KEY },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: SHARED_KEY.citationKey,
+        identifier: SHARED_KEY.identifiers[0] ?? null,
+        status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+        cited: 0,
+      },
+    ],
+  );
+  const leaving = decisions[1] ?? fail("no leaving holder");
+  // The leaving holder gives up the docket; the drain has not run yet.
+  await resolutionWrite([leaving.id], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, leaving.id));
+  });
+  return {
+    leaving: leaving.id,
+    staying: (decisions[2] ?? fail("no staying holder")).id,
+    ambiguous: citationIds[0] ?? fail("no citation"),
+  };
+};
+
+test("a docket a decision gave up is answered after the decision's erasure", async () => {
+  const { leaving, staying, ambiguous } = await departingDocketCorpus();
+  await removalWrite(leaving, async (tx) => {
+    await CASE_LAW_REMOVAL_STORES.case_law_citation_arrivals.erase(tx, leaving);
+  });
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect((await linksOf([ambiguous]))[0]).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: staying,
+  });
+});
+
+test("a docket a decision gave up is answered after the decision's row is deleted", async () => {
+  const { leaving, staying, ambiguous } = await departingDocketCorpus();
+  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, leaving));
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect((await linksOf([ambiguous]))[0]).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: staying,
+  });
+});
+
+test("a holder input that moves reopens what resolved to it; other columns reopen nothing", async () => {
+  const { decisions } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 7/2019",
+        citationKey: "23cdo/7/2019",
+        decisionDate: "2019-01-01",
+        identifiers: [{ type: "case-number", normalizedValue: "23cdo/7/2019" }],
+      },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: "23cdo/7/2019",
+        identifier: { type: "case-number", normalizedValue: "23cdo/7/2019" },
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: 1,
+      },
+    ],
+  );
+  const holderId = (decisions[1] ?? fail("no holder")).id;
+  const text = await resolutionWrite([holderId], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ fulltext: "a new text" })
+      .where(eq(caseLawDecisions.id, holderId));
+  });
+  expect(text.reopened.reopened).toBe(0);
+  expect(await queued()).toBe(0);
+  // The court is a holder input the identity check used to leave out.
+  const court = await resolutionWrite([holderId], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ court: "Another court" })
+      .where(eq(caseLawDecisions.id, holderId));
+  });
+  expect(court.reopened.reopened).toBe(1);
+});
+
+test("a retyped holder losing the docket its key repeats reopens the reference numbers resolved to it", async () => {
+  // pl-uokik stored decision numbers as dockets below parser version 41, so
+  // such a row's case-number identifier also answers an authority reference
+  // number. Its citation key answers no such citation: dropping the row
+  // moves who holds the reference number although the key is unchanged.
+  const retype =
+    IDENTIFIER_RETYPES.find(
+      ({ from }) => from === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    ) ?? fail("no retype reads case-number rows as another type");
+  const number = "rwa-12/2019";
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "POL",
+        caseNumber: "RWA-12/2019",
+        citationKey: number,
+        decisionDate: "2020-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "POL",
+        caseNumber: "RWA-12/2019",
+        citationKey: number,
+        decisionDate: "2019-01-01",
+        identifiers: [
+          {
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            normalizedValue: number,
+          },
+        ],
+      },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: number,
+        identifier: { type: retype.to, normalizedValue: number },
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: 1,
+      },
+    ],
+  );
+  const holderId = (decisions[1] ?? fail("no holder")).id;
+  const [citation] = citationIds;
+  const [holder] = await db
+    .select({ sourceId: caseLawDecisions.sourceId })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, holderId));
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: retype.adapterKey })
+    .where(eq(caseLawSources.id, holder?.sourceId ?? fail("no holder row")));
+  await db
+    .update(caseLawDecisions)
+    .set({ parserVersion: retype.sinceParserVersion - 1 })
+    .where(eq(caseLawDecisions.id, holderId));
+
+  const dropped = await resolutionWrite([holderId], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, holderId));
+  });
+  expect(dropped.reopened.citationIds).toContain(
+    citation ?? fail("no citation"),
+  );
+});
+
+test("a write that touches an undeclared decision is refused", async () => {
+  const { citing, arriving } = await queueCorpus();
+  const refused = await rejectionOf(
+    runCitationGraphTransaction(
+      db.transaction.bind(db),
+      async (tx) =>
+        await writeDecisionResolution(tx, [citing.id], async () => ({
+          value: null,
+          written: writtenDecisions([citing, arriving]),
+        })),
+    ),
+  );
+  expect(String(refused)).toContain("undeclared decisions");
 });

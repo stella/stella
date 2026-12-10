@@ -290,6 +290,15 @@ type ButtonProps = Omit<ButtonContract, "children" | "disabled"> & {
    * on every disabled Button.
    */
   disabledReason?: ReactNode;
+  /**
+   * While `disabled` and still focusable (it has a `disabledReason` or a
+   * tooltip), the button keeps its presses: it reads as unavailable
+   * (`aria-disabled`, dimmed, the reason as its tooltip and description) but
+   * its pointer and key handlers still run. For a control whose
+   * press is itself the way out of the disabled state (a press that unlocks
+   * editing, or reports the attempt). A loading button never takes presses.
+   */
+  pressableWhenDisabled?: boolean | undefined;
   focusRing?: ButtonFocusRing | undefined;
   /** `variant="plain"` only: the outline its focus ring follows. */
   shape?: ButtonPlainShape | undefined;
@@ -363,6 +372,7 @@ const Button = (buttonProps: ButtonProps) => {
     children,
     disabled,
     disabledReason,
+    pressableWhenDisabled,
     tooltip,
     selected,
     focusRing = "outside",
@@ -396,6 +406,9 @@ const Button = (buttonProps: ButtonProps) => {
   const isAccessibleDisabled =
     disposition === BUTTON_DISPOSITION.accessibleDisabled;
   const isActivationPreservingDisabled = accessibleDisabled !== undefined;
+  const blocksActivation =
+    isAccessibleDisabled &&
+    (pressableWhenDisabled !== true || loading === true);
 
   const buttonPropsWithDescription = {
     ...props,
@@ -441,7 +454,7 @@ const Button = (buttonProps: ButtonProps) => {
   const button = useRender({
     defaultTagName: "button",
     ref: description.ref,
-    props: isAccessibleDisabled
+    props: blocksActivation
       ? mergeProps<"button">(defaultProps, buttonPropsWithDescription, {
           onClick: blockDisabledActivation,
           onKeyDown: blockDisabledKeyActivation,
@@ -579,6 +592,66 @@ type ButtonTextRunProps = Omit<
     | { disabledReason: NonNullable<ReactNode> }
   );
 
+/** The selection as a press on a run began, by label. */
+const selectionAtPress = new WeakMap<HTMLLabelElement, string>();
+
+const selectionText = (label: HTMLLabelElement): string => {
+  const selection = label.ownerDocument.getSelection();
+  return selection === null || selection.isCollapsed
+    ? ""
+    : selection.toString();
+};
+
+const notePressStart = (event: Event) => {
+  if (event.currentTarget instanceof HTMLLabelElement) {
+    selectionAtPress.set(
+      event.currentTarget,
+      selectionText(event.currentTarget),
+    );
+  }
+};
+
+/**
+ * Words dragged over to select them are a selection, not a press: the click
+ * that ends the drag lands on the label, which would forward it to its
+ * button, so it is cancelled when the press itself changed the selection
+ * into the run. A click on words already selected still presses; a key
+ * press reaches the button itself and always acts, as does the click the
+ * label forwards.
+ */
+const keepSelectionFromPressing = (event: Event) => {
+  const label = event.currentTarget;
+  if (
+    !(label instanceof HTMLLabelElement) ||
+    event.target === label.firstElementChild
+  ) {
+    return;
+  }
+  const selected = selectionText(label);
+  const selection = label.ownerDocument.getSelection();
+  if (
+    selected !== "" &&
+    selected !== selectionAtPress.get(label) &&
+    selection?.containsNode(label, true) === true
+  ) {
+    event.preventDefault();
+  }
+};
+
+/** Listens on the run's label, which stays no control of its own: it only
+ *  withholds a forward its button would otherwise receive. */
+const guardRunLabel = (label: HTMLLabelElement | null) => {
+  if (label === null) {
+    return undefined;
+  }
+  label.addEventListener("pointerdown", notePressStart);
+  label.addEventListener("click", keepSelectionFromPressing);
+  return () => {
+    label.removeEventListener("pointerdown", notePressStart);
+    label.removeEventListener("click", keepSelectionFromPressing);
+  };
+};
+
 /**
  * A long run of prose that acts as one button: a citation or a
  * cross-reference in reader text. A <button> is an atomic box even at
@@ -601,6 +674,7 @@ const ButtonTextRun = ({
       className,
     )}
     data-slot="button-text-run"
+    ref={guardRunLabel}
   >
     {/* Pinned after the spread: a value typed wider than the props could
         still carry a box, a tooltip or an icon the run cannot show. */}

@@ -296,21 +296,55 @@ const RUNNER_PATH = "scripts/run-unlisted-script-tests.ts";
 export const SCAN_PRELOAD_PATH = "scripts/script-test-scan-preload.ts";
 export const SCRIPT_TEST_INPUTS_PATH = "scripts/script-test-inputs.json";
 
+const MODULE_INPUT = /\.(?:[cm]?[jt]sx?)$/u;
+const GLOB_SYNTAX = /[*?[\]{}()!]/u;
+
+/**
+ * Declared inputs that name one module. A test that runs such a module in a
+ * child process (a lint plugin, a spawned script) loads everything it
+ * imports, so the declaration stands for the module's import closure.
+ */
+export const declaredModules = (declared: readonly string[]): string[] =>
+  declared.filter(
+    (pattern) => MODULE_INPUT.test(pattern) && !GLOB_SYNTAX.test(pattern),
+  );
+
 /**
  * Files a traced test may open without declaring them: its own import
- * closure and the runner's instrumentation (the scan preload Bun loads into
- * every test, with everything it imports).
+ * closure, the import closures of the modules it declares, and the runner's
+ * instrumentation (the scan preload Bun loads into every test, with
+ * everything it imports).
  */
 export const tracedAllowance = (
   closure: (file: string) => ReadonlySet<string>,
   testFile: string,
+  declared: readonly string[] = [],
 ): ReadonlySet<string> =>
-  new Set([...closure(testFile), ...closure(SCAN_PRELOAD_PATH)]);
+  new Set([
+    ...closure(testFile),
+    ...declaredModules(declared).flatMap((module) => [...closure(module)]),
+    ...closure(SCAN_PRELOAD_PATH),
+  ]);
+
+/**
+ * Paths outside the checkout, in installed packages or in Git's own store are
+ * never repository inputs; Bun's resolver probes and lists some of them.
+ */
+const outsideRepositoryInputs = (relative: string): boolean => {
+  const segments = relative.split("/");
+  return (
+    segments[0] === ".." ||
+    segments[0] === ".git" ||
+    segments.includes("node_modules")
+  );
+};
 
 const SCRIPT_TEST_ALL_RULES = {
   manifest: /(?:^|\/)package\.json$/u,
   lockfile: /(?:^|\/)bun\.lockb?$/u,
   typescript: /(?:^|\/)tsconfig[^/]*\.json$/u,
+  typescriptConfig:
+    /(?:^|\/)(?:packages\/typescript-config|@stll\/typescript-config)\/[^/]+\.json$/u,
   bun: /(?:^|\/)bunfig\.toml$/u,
 } as const;
 
@@ -523,6 +557,7 @@ export const selectAffectedScriptTests = ({
   const realRoot = realpathSync(root);
   const graph = buildImportGraph(realRoot, [
     ...tests.filter((test) => test.endsWith(".ts")),
+    ...tests.flatMap((test) => declaredModules(inputs[test] ?? [])),
     RUNNER_PATH,
     SHARED_PROCESS_PRELOAD_PATH,
   ]);
@@ -596,7 +631,10 @@ export const selectAffectedScriptTests = ({
     ) {
       return true;
     }
-    if ([...graph.closure(test)].some((file) => changedSet.has(file))) {
+    const reached = [test, ...declaredModules(inputs[test] ?? [])].flatMap(
+      (module) => [...graph.closure(module)],
+    );
+    if (reached.some((file) => changedSet.has(file))) {
       return true;
     }
     return (inputs[test] ?? []).some((pattern) => {
@@ -853,9 +891,7 @@ export const undeclaredTracedFiles = ({
     });
     const relative = repoRelativePath(root, absolute);
     if (
-      relative.startsWith("../") ||
-      relative.startsWith("node_modules/") ||
-      relative.startsWith(".git/") ||
+      outsideRepositoryInputs(relative) ||
       closure.has(relative) ||
       (!tracked.has(relative) && !traceCallFailed(line)) ||
       // Bun reads these for every test, and a change to any of them already
@@ -885,17 +921,60 @@ const repositoryScan = (
 ): { readonly absolute: string; readonly relative: string } | undefined => {
   const absolute = path.resolve(root, directory);
   const relative = repoRelativePath(root, absolute).replace(/\/$/u, "");
-  // Outside the checkout (its parent included), installed packages and Git's
-  // own store are never repository inputs; Bun's resolver lists some of them.
-  const segments = relative.split("/");
-  if (
-    segments[0] === ".." ||
-    segments.includes("node_modules") ||
-    segments[0] === ".git"
-  ) {
+  if (outsideRepositoryInputs(relative)) {
     return undefined;
   }
   return { absolute, relative: relative === "." ? "" : relative };
+};
+
+const patternStaticPrefix = (pattern: string | undefined): string => {
+  if (pattern === undefined) {
+    return "";
+  }
+  const prefix: string[] = [];
+  for (const segment of pattern.split("/")) {
+    if (segment === "" || GLOB_SYNTAX.test(segment)) {
+      break;
+    }
+    prefix.push(segment);
+  }
+  return prefix.join("/");
+};
+
+/** The directories a scan walks from its start to its pattern's prefix. */
+const walkedDirectoriesOf = (record: ScanRecord): string[] => {
+  const walked = [path.resolve(record.directory)];
+  for (const segment of patternStaticPrefix(record.pattern)
+    .split("/")
+    .filter(Boolean)) {
+    walked.push(path.join(walked.at(-1) ?? record.directory, segment));
+  }
+  return walked;
+};
+
+const closureDirectories = (
+  closure: ReadonlySet<string> | undefined,
+  root: string,
+): ReadonlySet<string> => {
+  const directories = new Set<string>();
+  if (closure === undefined || closure.size === 0) {
+    return directories;
+  }
+  const resolvedRoot = path.resolve(root);
+  const rootPrefix = resolvedRoot + path.sep;
+  directories.add(resolvedRoot);
+  for (const file of closure) {
+    let current = path.dirname(path.resolve(resolvedRoot, file));
+    while (current === resolvedRoot || current.startsWith(rootPrefix)) {
+      directories.add(current);
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+      current = parent;
+    }
+  }
+  return directories;
 };
 
 const scanCovered = ({
@@ -907,7 +986,11 @@ const scanCovered = ({
   readonly declared: readonly string[];
   readonly root: string;
 }): boolean => {
-  const repository = repositoryScan(record.directory, root);
+  const effectiveDirectory = path.resolve(
+    record.directory,
+    patternStaticPrefix(record.pattern),
+  );
+  const repository = repositoryScan(effectiveDirectory, root);
   if (repository === undefined) {
     return true;
   }
@@ -1272,6 +1355,7 @@ const commandScans = ({
 export const uncoveredScans = ({
   scanLog,
   trace = "",
+  closure,
   declared,
   tracked,
   root = REPO_ROOT,
@@ -1279,6 +1363,7 @@ export const uncoveredScans = ({
 }: {
   readonly scanLog: string;
   readonly trace?: string;
+  readonly closure?: ReadonlySet<string>;
   readonly declared: readonly string[];
   readonly tracked: ReadonlySet<string>;
   readonly root?: string;
@@ -1316,11 +1401,22 @@ export const uncoveredScans = ({
   };
   const records = scanLog.split("\n").filter(Boolean).map(parseRecord);
   const commandRecords = commandScans({ trace, root, testFile });
-  // A syscall trace cannot attribute a listing to the module resolver or
-  // test code, so either requires structural coverage of the directory.
-  return [...records, ...commandRecords].filter(
-    (record) => !scanCovered({ record, declared, root }),
-  );
+  const resolverDirectories = closureDirectories(closure, root);
+  // A glob lists each directory from where it starts down to its static
+  // prefix; the glob's own record carries the coverage check.
+  const walkedDirectories = new Set(records.flatMap(walkedDirectoriesOf));
+  // Bun module resolution issues getdents64 on directories along the static
+  // import closure; JS-level scans (scanLog) and child-process scans (execve)
+  // never set listing: true and still require structural coverage everywhere.
+  return [...records, ...commandRecords].filter((record) => {
+    const listed = path.resolve(root, record.directory);
+    return (
+      !(
+        record.listing === true &&
+        (resolverDirectories.has(listed) || walkedDirectories.has(listed))
+      ) && !scanCovered({ record, declared, root })
+    );
+  });
 };
 
 type Verification = {
@@ -1399,9 +1495,14 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     }
     const { testFile, graph, tracked } = verification;
     const traceText = readFileSync(tracePath, "utf-8");
+    const closure = tracedAllowance(
+      (file) => graph.closure(file),
+      testFile,
+      declaredInputs.get(testFile) ?? [],
+    );
     const undeclared = undeclaredTracedFiles({
       trace: traceText,
-      closure: tracedAllowance((file) => graph.closure(file), testFile),
+      closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
     });
@@ -1414,6 +1515,7 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     const scans = uncoveredScans({
       scanLog: readFileSync(scanLogPath, "utf-8"),
       trace: traceText,
+      closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
       testFile,
@@ -1509,6 +1611,9 @@ if (import.meta.main) {
     );
     const graph = buildImportGraph(REPO_ROOT, [
       ...selection.files.filter((file) => file.endsWith(".ts")),
+      ...selection.files.flatMap((file) =>
+        traced.has(file) ? declaredModules(declaredInputs.get(file) ?? []) : [],
+      ),
       RUNNER_PATH,
       SCAN_PRELOAD_PATH,
     ]);

@@ -17,6 +17,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawRankingSignalChanges,
@@ -41,10 +42,10 @@ import {
   reconcileCorpusProjectionDesiredStatesTx,
   reconcileCorpusProjectionDesiredStateTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
-  synchronizeRetiredCaseLawProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
+import { PG_ERROR } from "@/api/lib/pg-error";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -465,19 +466,73 @@ test("a decision past the cap that owes an erasure is erased on every path, quar
   });
   await expectErased();
 
-  // Retiring the decision, its content kept.
+  // Retiring the decision into its mate, its content kept: the alias sets
+  // retired_at, and the ordinary derivation erases it.
   await quarantinedThenEmptied();
   await setContentHash("a".repeat(64));
   await runInTransaction(async (tx) => {
+    await tx
+      .insert(caseLawDecisionAliases)
+      .values({ canonicalDecisionId: MATE_ID, retiredDecisionId: DECISION_ID });
     const lock =
       (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
       panic("No active case-law projection");
-    await synchronizeRetiredCaseLawProjectionDesiredStateTx(tx, {
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
       lock,
       subject,
     });
   });
   await expectErased();
+  const retiredAt = async () =>
+    (
+      await db
+        .select({ retiredAt: caseLawDecisions.retiredAt })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, DECISION_ID))
+    ).map((row) => row.retiredAt !== null);
+  expect(await retiredAt()).toEqual([true]);
+
+  // The alias is the only writer: clearing, setting, moving or inserting the
+  // mark directly is refused.
+  for (const [write, id] of [
+    [
+      "UPDATE case_law_decisions SET retired_at = NULL WHERE id = $1",
+      DECISION_ID,
+    ],
+    ["UPDATE case_law_decisions SET retired_at = now() WHERE id = $1", MATE_ID],
+    [
+      "UPDATE case_law_decisions SET retired_at = retired_at - interval '1 day' WHERE id = $1",
+      DECISION_ID,
+    ],
+    [
+      "INSERT INTO case_law_decisions (id, source_id, retired_at) VALUES (gen_random_uuid(), $1, now())",
+      SOURCE_ID,
+    ],
+  ] as const) {
+    expect(await rejectionOf(client.query(write, [id]))).toMatchObject({
+      code: PG_ERROR.CHECK_VIOLATION,
+    });
+  }
+
+  // Removing the alias reinstates the decision: the derivation owes it what
+  // it owed before retirement, the quarantine of its over-cap identifiers.
+  await runInTransaction(async (tx) => {
+    await tx
+      .delete(caseLawDecisionAliases)
+      .where(eq(caseLawDecisionAliases.retiredDecisionId, DECISION_ID));
+    const lock =
+      (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
+      panic("No active case-law projection");
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+      lock,
+      subject,
+    });
+  });
+  expect(await retiredAt()).toEqual([false]);
+  expect(await workOf(DECISION_ID)).toEqual({
+    workStatus: "blocked",
+    kind: "canonical_invalid",
+  });
 });
 
 test("a single-subject writer erases what one generation is owed although another cannot derive the decision", async () => {

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   apiScalingSurface,
   mcpScalingSurface,
+  methodMovedBaseEntries,
   parseScalingLedger,
   parseTypedScalingLedger,
   rehomedBaseEntries,
@@ -164,5 +165,45 @@ describe("scaling coverage census", () => {
       writes: ["POST /v1/rows", "GET /v1/rows/apply"],
     });
     expect(allowed).toEqual(base);
+  });
+});
+
+describe("ledger entries of a route whose method moved", () => {
+  test("follow a GET path to its one POST, and nothing else", () => {
+    expect(
+      methodMovedBaseEntries({
+        base: [
+          "unmeasuredReads:GET /v1/preview",
+          "GET /v1/case/:country/resolve",
+          "GET /v1/kept",
+          "GET /v1/gone",
+          "GET /v1/both",
+          "GET /v1/patched",
+          "pendingWriteHarness:POST /v1/write",
+          "DELETE /v1/removed",
+          "mcp:search",
+        ],
+        mounted: [
+          "POST /v1/preview",
+          "POST /v1/case/:country/resolve",
+          "GET /v1/kept",
+          "POST /v1/both",
+          "PUT /v1/both",
+          "PATCH /v1/patched",
+          "GET /v1/write",
+          "POST /v1/removed",
+        ],
+      }),
+    ).toEqual([
+      "unmeasuredReads:POST /v1/preview",
+      "POST /v1/case/:country/resolve",
+      "GET /v1/kept",
+      "GET /v1/gone",
+      "GET /v1/both",
+      "GET /v1/patched",
+      "pendingWriteHarness:POST /v1/write",
+      "DELETE /v1/removed",
+      "mcp:search",
+    ]);
   });
 });
