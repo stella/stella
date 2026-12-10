@@ -151,7 +151,6 @@ import {
 } from "@/api/lib/ocr-local/recognize-local";
 import { createOcrSearchablePdf } from "@/api/lib/ocr-searchable-pdf";
 import { isTransientPgConnectionError } from "@/api/lib/pg-error";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   createBullMqConnection,
   createLazyRedisClient,
@@ -1847,8 +1846,14 @@ const reconciliationRedis = createLazyRedisClient(() =>
 );
 
 export const readRepairScanCursor = async (
-  readCursor: () => Promise<string | null> = async () =>
-    await (await reconciliationRedis.ready()).get(REPAIR_SCAN_CURSOR_KEY),
+  readCursor: () => Promise<string | null> = async () => {
+    const reply: unknown = await (
+      await reconciliationRedis.ready()
+    ).send("GET", [REPAIR_SCAN_CURSOR_KEY]);
+    return reply === null || typeof reply === "string"
+      ? reply
+      : panic("The repair scan cursor is not a string");
+  },
   timeoutMs = REPAIR_SCAN_CURSOR_COMMAND_TIMEOUT_MS,
 ): Promise<SafeId<"field"> | null> => {
   const cursor = await withTimeout(readCursor, {
@@ -3904,6 +3909,7 @@ export const initDocumentProcessingWorker = ({ db }: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "document_processing.worker_error" },
       connection: createDocumentProcessingWorkerConnection(),
       concurrency: WORKER_CONCURRENCY,
       lockDuration: 35 * 60 * 1000,
@@ -3928,11 +3934,6 @@ export const initDocumentProcessingWorker = ({ db }: BullMqWorkerContext) => {
         return undefined;
       }),
     "document-processing.publish-readiness",
-  );
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("document_processing.worker_error"),
   );
 
   let reconciling = false;

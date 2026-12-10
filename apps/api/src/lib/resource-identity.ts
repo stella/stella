@@ -90,6 +90,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "non_resource",
     reason: "workflow",
   },
+  // Which owner holds a withdrawn decision's text back; never addressed by a client.
+  caseLawWithdrawalHold: { type: "non_resource", reason: "workflow" },
   // Which run owns a pending answer cell; a lease, never addressed by a client.
   caseLawResearchAnswerClaim: { type: "non_resource", reason: "workflow" },
   // A question the organization asks of every decision it looks at;
@@ -153,6 +155,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   correspondenceFiler: { type: "non_resource", reason: "association" },
   correspondenceAttachment: { type: "non_resource", reason: "association" },
   matterInboundAddress: { type: "non_resource", reason: "credential" },
+  // A deadline lives on its matter; it has no portable ResourceRef kind.
+  matterDeadline: { type: "non_resource", reason: "subresource" },
   correspondenceAllowedSender: { type: "non_resource", reason: "policy" },
   correspondenceAllowedSenderMatter: {
     type: "non_resource",
@@ -160,6 +164,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   },
   correspondenceDropLog: { type: "non_resource", reason: "event" },
   contactExtractionUpload: { type: "non_resource", reason: "workflow" },
+  sellerLogoUpload: { type: "non_resource", reason: "workflow" },
   contactImportRequest: { type: "non_resource", reason: "workflow" },
   contactRelationship: { type: "non_resource", reason: "association" },
   corpusIndexProjectionIntent: { type: "non_resource", reason: "workflow" },
@@ -345,6 +350,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   softLawIngestionLease: { type: "non_resource", reason: "job" },
   softLawIngestionAttempt: { type: "non_resource", reason: "job" },
   sharepointConnection: { type: "non_resource", reason: "credential" },
+  sharepointFileLink: { type: "non_resource", reason: "association" },
   sharepointOAuthState: { type: "non_resource", reason: "credential" },
   styleSet: { type: "resource", resourceType: RESOURCE_TYPE.STYLE_SET },
   taskAssignee: { type: "non_resource", reason: "association" },

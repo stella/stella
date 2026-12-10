@@ -1,107 +1,12 @@
-// How a diverged server registry is reported (spec 051 S5.3, reporting half).
-// `registry-refresh.ts` decides WHAT diverged; this module decides who hears
-// about it and in how much detail.
-//
-// The drift is a persistent state, not an event: it holds until the next
-// refresh reconciles the cache. Printing the full tool lists on every
-// invocation (including `--help`) buried the command's own output in noise, so
-// the default is one counted line on stderr and the names arrive only under
-// `--verbose`.
+// The one registry divergence a command reports: the curated command being
+// invoked exists in this CLI build, but the server no longer lists its tool.
 
 import { panic } from "better-result";
 
-import { commandNeedsRegistry } from "./command-locality.js";
 import { MCP_CAPABILITY_EXECUTORS } from "./generated/mcp-contract.js";
 import type { RegistryDelta } from "./registry-cache.js";
-import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type { RouteNode } from "./route-types.js";
 import { commandUnavailableMessage } from "./unavailable-command.js";
-
-const VERBOSE_FLAG = `--${RESERVED_FLAG_KEYS.verbose}`;
-
-/**
- * Whether this invocation hears about registry drift at all. A command that
- * reads no server-derived command tree (`--help`, `auth`, `compatibility`,
- * `tools`, `upload`) also skips the cache refresh, so the drift says nothing
- * about what it is doing; the same predicate decides both, and they cannot
- * drift apart. A `--help` anywhere in argv is that case too: the caller is
- * reading the command surface, not running it.
- */
-export const shouldReportRegistryDrift = (argv: readonly string[]): boolean => {
-  if (!commandNeedsRegistry(argv)) {
-    return false;
-  }
-  for (const arg of argv) {
-    if (arg === "--") {
-      return true;
-    }
-    if (arg === "--help" || arg === "-h") {
-      return false;
-    }
-  }
-  return true;
-};
-
-/** Whether `--verbose` was passed, read before stricli parses (see `cli.ts`). */
-export const preparseVerboseFlag = (argv: readonly string[]): boolean => {
-  for (const arg of argv) {
-    if (arg === "--") {
-      return false;
-    }
-    if (arg === VERBOSE_FLAG) {
-      return true;
-    }
-  }
-  return false;
-};
-
-/** `1 added, 2 removed` — only the non-empty categories, in a stable order. */
-const countsPhrase = (delta: RegistryDelta): string => {
-  const counts: string[] = [];
-  for (const [label, names] of [
-    ["added", delta.added],
-    ["removed", delta.removed],
-    ["changed", delta.changed],
-  ] as const) {
-    if (names.length > 0) {
-      counts.push(`${names.length} ${label}`);
-    }
-  }
-  return counts.join(", ");
-};
-
-/**
- * The stderr report for a diverged registry: one counted line by default, and
- * the complete lists (never truncated) under `--verbose`. The lists are the
- * reason `--verbose` exists, so summarising them there would defeat it.
- */
-export const formatRegistryDrift = ({
-  delta,
-  verbose,
-}: {
-  delta: RegistryDelta;
-  verbose: boolean;
-}): string => {
-  const counts = countsPhrase(delta);
-  if (counts === "") {
-    return panic("formatRegistryDrift called with an empty delta");
-  }
-  const headline = `server registry differs from this CLI build: ${counts}`;
-  if (!verbose) {
-    return `${headline}; re-run with ${VERBOSE_FLAG} to list the tools\n`;
-  }
-  const lines = [headline];
-  for (const [label, names] of [
-    ["added", delta.added],
-    ["removed", delta.removed],
-    ["changed", delta.changed],
-  ] as const) {
-    if (names.length > 0) {
-      lines.push(`  ${label}: ${names.join(", ")}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
-};
 
 /** The leading positional tokens of `argv`: the command path stricli routes on. */
 const commandPathFromArgv = (argv: readonly string[]): readonly string[] => {

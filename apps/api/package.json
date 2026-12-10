@@ -5,6 +5,7 @@
   "module": "src/server.ts",
   "imports": {
     "#quickjs-release-asyncify.wasm": "@jitl/quickjs-wasmfile-release-asyncify/wasm",
+    "#resvg.wasm": "@resvg/resvg-wasm/index_bg.wasm",
     "#text-shaper.wasm": "@stll/folio-core/text-shaping/wasm",
     "#typst-ts-web-compiler.wasm": {
       "types": "./src/lib/billing/invoice-pdf/typst/compiler-wasm-file.d.ts",
@@ -28,6 +29,7 @@
     "test:e2e:browser": "bun --bun playwright test --config e2e/playwright.config.ts",
     "test:postgres": "bun scripts/run-postgres-tests.ts",
     "test:valkey": "bun scripts/run-valkey-tests.ts",
+    "test:smoke": "bun scripts/run-smoke-tests.ts",
     "test:corpus": "bun scripts/run-corpus-engine-suites.ts",
     "test:property": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts --property --preload @stll/property-testing/preload",
     "dev": "bun run generate:capability-runtime && bun run docker:dev && NODE_ENV=development STELLA_LOCAL_DEV=1 bun --port 3001 --preload ./src/dev/register-mock-ai.ts --watch src/server.ts",
@@ -69,6 +71,7 @@
     "eval:judge-cases": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/judge-cases.ts",
     "eval:graph-tools": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/graph-tools.ts",
     "eval:statute-coverage": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/statute-coverage.ts",
+    "eval:suite": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/suite.ts",
     "eval:agent-orientation": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/agent-orientation.ts",
     "db:migrate": "bun run src/db/migrate.ts",
     "db:backfill-chat-content-v3": "bun run --env-file=.env src/scripts/backfill-chat-content-v3.ts",
@@ -135,6 +138,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@openrouter/sdk": "1.5.162",
+    "@resvg/resvg-wasm": "2.6.2",
     "@silurus/ooxml": "catalog:",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@stll/agent-engine": "workspace:*",
@@ -162,6 +166,7 @@
     "@stll/conditions": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/db-load-gate": "workspace:*",
+    "@stll/deadlines": "workspace:*",
     "@stll/decision-reader": "workspace:*",
     "@stll/docx-authoring": "workspace:*",
     "@stll/docx-core": "catalog:",
@@ -223,7 +228,7 @@
     "asn1js": "4.1.0",
     "better-auth": "catalog:",
     "better-result": "catalog:",
-    "bullmq": "^6.7.10",
+    "bullmq": "6.7.10",
     "d3-scale": "catalog:",
     "diff": "catalog:",
     "disposable-email-domains-js": "catalog:",
@@ -315,6 +320,13 @@
         "REDIS_URL"
       ],
       "testFileGlob": "src/**/*.test.{ts,tsx}"
+    },
+    "test:smoke": {
+      "gate": "SMOKE_TEST",
+      "gateValue": "1",
+      "runner": "scripts/run-smoke-tests.ts",
+      "requiredEnv": [],
+      "testFileGlob": "src/**/*.smoke.test.ts"
     },
     "test:perf": {
       "gate": "STELLA_RUN_QUERY_PERF_TESTS",

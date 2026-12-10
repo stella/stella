@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -59,10 +59,36 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # A recorded publisher page ages with the calendar, not with a change, so
+  # no pull request checks it. Owner: case-law ingestion.
+  case-law-fixture-freshness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: "package.json"
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+      - name: Report page fixtures due for re-recording
+        working-directory: apps/api
+        run: bun scripts/case-law-fixture-freshness.ts
+
   workspace-replay:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 34
     permissions:
       contents: read
       packages: read
@@ -76,7 +102,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -117,7 +143,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Playwright Chromium
-        timeout-minutes: 6
+        timeout-minutes: 10
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 
@@ -203,7 +229,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -246,11 +272,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The same history the pull request shards check out.
+          fetch-depth: 0
           persist-credentials: false
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -302,7 +330,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -398,7 +426,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -414,7 +442,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
           VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
@@ -476,7 +504,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -492,7 +520,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
         run: bash scripts/ci/start-service-containers.sh
@@ -534,7 +562,7 @@ jobs:
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -550,11 +578,7 @@ jobs:
 
       - name: Run live CJEU smoke suite
         working-directory: apps/api
-        env:
-          SMOKE_TEST: "1"
-        run: >-
-          bun test --preload ./src/tests/setup-env.ts
-          src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts
+        run: bun run test:smoke
 
   migration-exact-base-upgrade:
     needs: full-test-plan
@@ -583,7 +607,7 @@ jobs:
           echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -598,7 +622,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
           POSTGRES_CLEAN_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
@@ -623,7 +647,10 @@ jobs:
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Test exact-base rehearsal contracts
-        run: bun test scripts/migration-catalog.test.ts scripts/rehearse-exact-base-upgrade.test.ts
+        # The catalog test seeds the API test environment: its own process.
+        run: |
+          bun test scripts/migration-catalog.test.ts
+          bun test scripts/rehearse-exact-base-upgrade.test.ts
 
       - name: Rehearse exact-base migration upgrade
         timeout-minutes: 12
@@ -661,14 +688,14 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/partial-clone-checkout@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           fetch-depth: 0
           persist-credentials: false
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"

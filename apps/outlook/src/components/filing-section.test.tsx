@@ -7,7 +7,7 @@ import { toSafeId } from "@stll/api-contract/safe-id";
 import { FilingSection } from "@/components/filing-section";
 import type { FileEmailState } from "@/hooks/use-file-email";
 import { translator } from "@/i18n";
-import type { WorkspaceSummary } from "@/types";
+import type { MessageFileSupport, WorkspaceSummary } from "@/types";
 
 const matter = (id: string, name: string): WorkspaceSummary => ({
   clientName: null,
@@ -21,9 +21,15 @@ const matter = (id: string, name: string): WorkspaceSummary => ({
 const FILED_TO = matter("workspace-a", "Acme acquisition");
 const SUGGESTED = matter("workspace-b", "Beta dispute");
 
-const render = (saveState: FileEmailState) =>
+const FILEABLE: MessageFileSupport = { source: "mailbox", status: "available" };
+
+const render = (
+  saveState: FileEmailState,
+  fileSupport: MessageFileSupport = FILEABLE,
+) =>
   renderToStaticMarkup(
     <FilingSection
+      fileSupport={fileSupport}
       matches={[FILED_TO, SUGGESTED]}
       onChoose={() => undefined}
       onFile={() => undefined}
@@ -101,5 +107,34 @@ describe("FilingSection", () => {
     const html = render({ type: "idle" });
     expect(html).toContain(SUGGESTED.name);
     expect(html).toContain("File email");
+    expect(html).not.toContain("Cannot save this email here");
+  });
+
+  test("says why an older Outlook cannot file the email and disables filing", () => {
+    const html = render(
+      { type: "idle" },
+      { reason: "requirement-unsupported", status: "unavailable" },
+    );
+    expect(html).toContain("Cannot save this email here");
+    expect(html).toContain("Upload the email to the matter in stella instead");
+    expect(html).toMatch(
+      /<button[^>]*aria-disabled="true"[^>]*>(?:<span[^>]*>)?File email</u,
+    );
+  });
+
+  test("asks to retry when Outlook failed to provide the attachments", () => {
+    for (const reason of ["api-unavailable", "read-failed"] as const) {
+      const html = render({ type: "idle" }, { reason, status: "unavailable" });
+      expect(html).toContain("Reopen the add-in and try again");
+    }
+  });
+
+  test("still finishes a stored upload on a host that cannot read attachments", () => {
+    const html = render(
+      { type: "finalizing", workspace: FILED_TO },
+      { reason: "requirement-unsupported", status: "unavailable" },
+    );
+    expect(html).toContain("Finish saving");
+    expect(html).not.toContain("Cannot save this email here");
   });
 });

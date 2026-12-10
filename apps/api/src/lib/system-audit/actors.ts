@@ -42,9 +42,15 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas", "calendarDeltas"],
   "system:corpus-projection-revision-sweep": ["deletedRevisions"],
+  "system:corpus-change-log-prune": ["deletedChanges"],
+  "system:corpus-projection-requeue": ["requeuedCleanups"],
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:case-law-source-redistribution-mirror": [
     "rewrittenDecisions",
+    "withdrawnDeclarations",
+    "withdrawnIdentifiers",
+    "reopenedCitations",
+    "queuedHosts",
     "mirroredSources",
   ],
   "system:case-law-calendar-seed": ["projectedDecisions"],
@@ -68,6 +74,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
+  "system:usage-policy-seeds": ["inserted", "updated", "hidden", "deactivated"],
   "system:library-usage-recount": ["recountedItems", "purgedUses"],
   "system:hosted-customer-erasure": [
     "claimed",
@@ -78,6 +85,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:file-comparison-sweep": ["sweptUploads"],
   "system:corpus-index-job-detail-backfill": ["movedJobs"],
   "system:case-law-parsed-input-state-backfill": ["updatedDecisions"],
+  "system:case-law-listing-only-backfill": ["updatedDecisions"],
   "system:legislation-expression-id-backfill": ["claimedDocuments"],
   "system:search-history-country-repair": ["classified", "unclassifiable"],
   "system:audit-retention": ["deletedRuns"],
@@ -98,6 +106,12 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-parked-retry-deferral": ["deferredItems"],
   "system:case-law-canary-presence": ["stampedDecisions"],
   "system:case-law-citation-reopen": ["reopenedCitations"],
+  "system:case-law-citation-host-reopen-drain": [
+    "reopenedCitations",
+    "settledCitations",
+    "drainedHosts",
+    "failedHosts",
+  ],
   "system:case-law-citation-rule-clear": ["clearedRules"],
   "system:case-law-isir-strike-off": [
     "fencedProceedings",
@@ -151,7 +165,10 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "deletedIndexes",
     "deletedStates",
     "deletedIntents",
+    "deletedDeleteTasks",
+    "deletedRevisions",
   ],
+  "system:corpus-index-route-mode": ["eraseOnly"],
   "system:partner-client-operator": ["created", "rotated", "disabled"],
 } as const satisfies Record<`system:${string}`, readonly string[]>;
 

@@ -29,6 +29,8 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+import { caseLawLanguageVersionsFirst } from "@stll/api-contract/case-law-reading-languages";
 import type { DecisionDocketReach } from "@stll/api-contract/decision-docket-grammar";
 import {
   decisionDocketFamilySpellings,
@@ -77,10 +79,9 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
-import {
-  authenticLanguageTag,
-  preferredLanguageVersionsFirst,
-} from "@/api/lib/case-law/decision-language";
+import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
+import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
 import { derivedAiCaseLawSourceFor } from "@/api/lib/case-law/derived-ai-source";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import type { PublicDecisionLanguageAlternate } from "@/api/lib/case-law/language-alternates";
@@ -259,6 +260,11 @@ export type DecisionIdentityRow = {
    * can hold several, which a list of candidates has to tell apart.
    */
   decisionType: string | null;
+  /**
+   * The kind `decisionType` states, which tells a court's own decision from
+   * one cited only by name (an Advocate General's opinion).
+   */
+  decisionTypeKind: DecisionTypeKind | null;
   /** The publisher's designation of the deciding senate or chamber. */
   senate?: string | null;
   /** Bounded publisher headnote or classification, where recorded. */
@@ -288,6 +294,11 @@ type LookupDecisionsByIdentityOptions = {
    * same statement (`lookupDecisionsByIdentities`).
    */
   otherReads?: readonly JurisdictionIdentityRead[];
+  /**
+   * The caller's reading languages (`caseLawReadingLanguages`): which
+   * language version stands for each decision answered.
+   */
+  readingLanguages: readonly string[];
 };
 
 /**
@@ -860,6 +871,7 @@ type LookupDecisionsByIdentitiesOptions = {
   /** Non-empty: every jurisdiction the reference is read in. */
   reads: readonly [JurisdictionIdentityRead, ...JurisdictionIdentityRead[]];
   countries?: readonly string[];
+  readingLanguages: readonly string[];
 };
 
 /** One condition, or the disjunction of several, without a lone `OR` wrapper. */
@@ -879,6 +891,7 @@ export const lookupDecisionsByIdentities = async ({
   caseLawDb,
   countries,
   reads: [first, ...otherReads],
+  readingLanguages,
 }: LookupDecisionsByIdentitiesOptions): Promise<DecisionIdentityRow[]> =>
   await lookupDecisionsByIdentity({
     caseLawDb,
@@ -886,12 +899,14 @@ export const lookupDecisionsByIdentities = async ({
     locator: first.locator,
     ...(countries === undefined ? {} : { countries }),
     otherReads,
+    readingLanguages,
   });
 
 export const lookupDecisionsByIdentity = async ({
   caseLawDb,
   countries = CASE_LAW_SURFACE_COUNTRIES.pages,
   otherReads = [],
+  readingLanguages,
   ...first
 }: LookupDecisionsByIdentityOptions): Promise<DecisionIdentityRow[]> => {
   const reads: readonly [
@@ -964,12 +979,15 @@ export const lookupDecisionsByIdentity = async ({
           string | null
         >`${publishedCaseLawDecisions.metadata} ->> 'senate'`,
         // The publisher's classification text goes to the model, so a
-        // source that allows showing its text but not AI use returns none.
-        subjectSummary: sql<
-          string | null
-        >`CASE WHEN ${derivedAiCaseLawSourceFor(
-          caseLawSources.descriptor,
-        )} THEN left(split_part(${publisherSummaryMetadataSql(publishedCaseLawDecisions.metadata)}, E'\\n', 1), ${LIMITS.caseLawLookupSubjectMaxChars}) END`,
+        // source that allows showing its text but not AI use returns none,
+        // and neither does a decision whose text is not shown: the summary
+        // is read from the text.
+        subjectSummary: whileDecisionTextShownSql(
+          publishedCaseLawDecisions,
+          sql<string | null>`CASE WHEN ${derivedAiCaseLawSourceFor(
+            caseLawSources.descriptor,
+          )} THEN left(split_part(${publisherSummaryMetadataSql(publishedCaseLawDecisions.metadata)}, E'\\n', 1), ${LIMITS.caseLawLookupSubjectMaxChars}) END`,
+        ),
         ecli: publishedCaseLawDecisions.ecli,
         id: publishedCaseLawDecisions.id,
         language: publishedCaseLawDecisions.language,
@@ -1036,14 +1054,15 @@ export const lookupDecisionsByIdentity = async ({
     );
     // Translations share one decision identity; distinct language groups still
     // require the caller to choose between decisions. The version that stands
-    // for a group is the one a reader should get: the decision's own language,
-    // else English, never merely the translation that sorted first.
+    // for a group is the one the caller's reading order picks, never merely
+    // the translation that sorted first.
     const { representatives } = collapseByLanguageGroup(
-      preferredLanguageVersionsFirst(
+      caseLawLanguageVersionsFirst(
         decisions.map(({ authenticLanguageCode, ...decision }) => ({
           ...decision,
-          authenticLanguage: authenticLanguageTag(authenticLanguageCode),
+          caseLanguage: authenticLanguageTag(authenticLanguageCode),
         })),
+        { readingLanguages },
       ),
       (id) => {
         const group = groupById.get(id);
@@ -1056,7 +1075,7 @@ export const lookupDecisionsByIdentity = async ({
       ({
         languageGroupKey,
         courtId,
-        authenticLanguage: _authenticLanguage,
+        caseLanguage: _caseLanguage,
         exactDocketIdentity: _exactDocketIdentity,
         ...decision
       }): DecisionIdentityRow =>
@@ -1066,6 +1085,10 @@ export const lookupDecisionsByIdentity = async ({
             ...decision,
             courtId,
           }).courtAbbreviation,
+          decisionTypeKind: classifiedDecisionTypeKind(
+            decision.decisionType,
+            decision.country,
+          ),
           identifiers:
             identifiersByDecision.get(String(decision.id)) ??
             panic("Lost a decision's identifier list"),

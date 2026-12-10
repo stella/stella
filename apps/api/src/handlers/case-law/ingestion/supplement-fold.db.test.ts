@@ -25,13 +25,13 @@ import type {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
   caseLawDecisions,
   caseLawDecisionSupplements,
   caseLawSources,
+  caseLawWithdrawalHolds,
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -46,9 +46,11 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The fold over reasons rows stored as decisions before supplements existed,
@@ -75,9 +77,7 @@ const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
   });
 
 const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the pipeline expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+  await transactionScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -270,6 +270,7 @@ const rows = async (sourceId: SafeId<"caseLawSource">) =>
       fulltext: caseLawDecisions.fulltext,
       citationKey: caseLawDecisions.citationKey,
       metadata: caseLawDecisions.metadata,
+      withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, sourceId))
@@ -372,6 +373,20 @@ test("the fold merges every reasons row into the ruling it explains and keeps th
       kind: "reasons",
       sourceDocumentId: String(reasons),
     });
+    // The absorption's hold names its own withdrawal, which its revert ends.
+    const instant = absorbed.withdrawn ?? panic("expected a withdrawal");
+    expect(
+      await db
+        .select({
+          ownerDecisionId: caseLawWithdrawalHolds.ownerDecisionId,
+          since: timestampCasToken(caseLawWithdrawalHolds.since),
+          state: caseLawWithdrawalHolds.state,
+        })
+        .from(caseLawWithdrawalHolds)
+        .where(eq(caseLawWithdrawalHolds.decisionId, absorbed.id)),
+    ).toEqual([
+      { ownerDecisionId: judgment.id, since: instant, state: "absorbed" },
+    ]);
     expect(await citationsOf(absorbed.id)).toEqual([]);
   }
   // The citations moved with the text.

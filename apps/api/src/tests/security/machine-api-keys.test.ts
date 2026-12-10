@@ -334,6 +334,7 @@ describe("resolveMachineApiKeySession", () => {
     expect(resolveMemberAuthorization).toHaveBeenCalledWith({
       organizationId: ORG_ID,
       userId: OWNER_USER_ID,
+      aiClient: "ai_client",
     });
   });
 
@@ -350,6 +351,7 @@ describe("resolveMachineApiKeySession", () => {
     expect(resolveMemberAuthorization).toHaveBeenCalledWith({
       organizationId: FOREIGN_ORG_ID,
       userId: OWNER_USER_ID,
+      aiClient: "ai_client",
     });
   });
 

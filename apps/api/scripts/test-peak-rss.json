@@ -5384,14 +5384,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/ingestion/pipeline-stored-total.test.ts": {
-      "peakMb": 963,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/case-law/ingestion/pipeline-unread-items.db.test.ts": {
       "peakMb": 847,
       "baselineMb": 212,
@@ -7128,14 +7120,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/chat/live-reload-parity.integration.test.ts": {
-      "peakMb": 1091,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/chat/local-run-apps.db.test.ts": {
       "peakMb": 849,
       "baselineMb": 204,
@@ -7510,14 +7494,6 @@
       "source": {
         "runId": "46216022301",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/chat/saved-state-compat.integration.test.ts": {
-      "peakMb": 1520,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-3"
       }
     },
     "src/handlers/chat/secret-permissions.test.ts": {
@@ -8790,14 +8766,6 @@
       "source": {
         "runId": "46216022301",
         "job": "measure-1"
-      }
-    },
-    "src/handlers/contacts/list-query.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
       }
     },
     "src/handlers/contacts/person-details.test.ts": {

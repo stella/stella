@@ -91,6 +91,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "case_law_reconciliation_items",
   // Removal retries are corpus coordination state; ingestion owns mutations.
   "case_law_removal_reconciliation_items",
+  // Who holds a withdrawn decision's text back: the ingestion health report
+  // reads it, only the withdrawal's owner writes it.
+  "case_law_withdrawal_holds",
   // Where the citation-resolution walk had got to. Operational progress the
   // status rollup reads; only the resolution loop advances it.
   "case_law_citation_resolution_progress",
@@ -149,6 +152,9 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // Per-jurisdiction serving pointers: request code resolves which generation
   // serves a jurisdiction; only the gated flip and promotion write them.
   "corpus_index_jurisdiction_serving",
+  // Route modes: request code may read what a generation is told; only the
+  // operator command sets a mode.
+  "corpus_index_generation_route_modes",
   // Withdrawal history is read by requests and appended only by ingestion.
   "corpus_index_group_withdrawals",
   // Seeding facts: request code may read whether a route is seeded; only the
@@ -175,6 +181,10 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "sanctions_editions",
   "sanctions_entry_payloads",
   "sanctions_edition_entries",
+  // Official interest-rate histories: calculations read them; only the
+  // scheduled refresh adds a change.
+  "reference_rate_series",
+  "reference_rate_changes",
 ]);
 
 // Request transactions append history and read it on later requests.
@@ -309,10 +319,22 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // drain consumes them, both on the ingestion role; request code never
   // reads them.
   "case_law_citation_arrivals",
+  // Hosts whose reopened citations the drain still decides: written by the
+  // ingestion role; readers ask the owner's definer whether one host is
+  // queued, and request code never reads it.
+  "case_law_citation_host_reopens",
+  // Removed decision ids: the removal writes them on the ingestion role and
+  // the withdrawal status view reads them as owner; request code never does.
+  "case_law_removed_decisions",
   // The settlement queue: owner-run triggers enqueue delete tasks, the
   // ingestion role's settlement leases and drops them; request code never
   // reads them.
   "corpus_index_projection_delete_tasks",
+  // The change log: an owner-run trigger appends, the ingestion role's
+  // routes read and prune it; request code never reads the log or the
+  // routes' proved positions.
+  "corpus_change_log",
+  "corpus_generation_routes",
   "case_law_sitemap_refresh_cursor",
   "case_law_sitemap_shard_counts",
   "case_law_sitemap_touches",
@@ -394,6 +416,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "organization_sso_policy",
   "organization_sso_domain",
   "organization_sso_pending_member",
+  "organization_two_factor_policy",
+  "organization_trusted_issuer",
+  "organization_ai_client_policy",
   "scim_connection_binding",
   "scim_group",
   "scim_group_member",

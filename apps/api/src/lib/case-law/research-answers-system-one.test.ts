@@ -21,7 +21,11 @@ import {
 } from "@/api/lib/workflow/decisions/answer-questions";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 
-const outcome = { completedAt: "2026-09-17T10:00:00.000Z", model: "jev-1.13" };
+const outcome = {
+  completedAt: "2026-09-17T10:00:00.000Z",
+  model: "jev-1.13",
+  revision: "synthetic-revision",
+};
 
 const run = { ...outcome, retrieved: false };
 
@@ -141,7 +145,8 @@ describe("resolveSystemOneOutcomes", () => {
       value: "Purchase agreement",
     });
     expect(settled.outcome.run).toMatchObject({
-      version: 1,
+      version: 2,
+      revision: "synthetic-revision",
       model: "jev-1.13",
       retrieved: false,
       rationale: "Jev chose it.",
@@ -319,7 +324,7 @@ describe("resolveSystemOneOutcomes", () => {
       asked.map(() => ({
         state: "not_stated",
         run: {
-          version: 1,
+          version: 2,
           ...run,
           rationale: notStated.rationale,
           justification: { version: 1, blocks: [] },

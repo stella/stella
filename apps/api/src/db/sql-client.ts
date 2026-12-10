@@ -15,13 +15,18 @@ import { bunSqlPgCodecs, drizzle } from "drizzle-orm/bun-sql/postgres";
 import type { DrizzlePgConfig, PgCodecs } from "drizzle-orm/pg-core";
 
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
+import { scopeTransactions } from "@/api/lib/db/transaction-scopes";
 
 /** Options of a Postgres client; `bigint` is always on and cannot be turned off. */
 export type SqlClientOptions = Omit<SQL.PostgresOrMySQLOptions, "bigint">;
 
-/** A Bun SQL client whose int8 values decode as BigInt. */
+/**
+ * A Bun SQL client whose int8 values decode as BigInt, and whose every
+ * transaction and savepoint, on the client or a session it reserves, opens
+ * its commit-effect scope (`scopeTransactions`).
+ */
 export const createSqlClient = (options: SqlClientOptions): SQL =>
-  new SQL({ ...options, bigint: true });
+  scopeTransactions(new SQL({ ...options, bigint: true }));
 
 /** An int8 value in `mode: "number"`: a Number only when it is a safe integer. */
 export const int8ToSafeNumber = (value: unknown): number => {

@@ -97,6 +97,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/chat/link-icons/exact": {
+    type: "non-replay",
+    reason: "read",
+  },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/chat/skill-availability": {
+    type: "non-replay",
+    reason: "read",
+  },
   // A queued message's id is its client-minted idempotency key: a repeated
   // enqueue answers the stored row or "already sent". A replacement names the
   // revision it read, and the queue's other changes answer its current state.
@@ -190,6 +200,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/organization-settings/auto-connect/issuers/:issuerId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/organization-settings/business-registry-credentials": {
     type: "non-replay",
     reason: "current-state",
@@ -256,6 +270,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "DELETE /v1/search-history/:entryId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/seller-profiles/:sellerProfileId/logo": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -640,6 +658,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/clauses/export": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/clauses/import": {
     type: "non-replay",
     reason: "external-effect",
@@ -758,6 +781,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/external-preview": {
+    type: "non-replay",
+    reason: "read",
+  },
+  // Reads whose input outgrew a URL; a repeat reads again.
+  "POST /v1/external-preview/file": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/feedback": {
     type: "non-replay",
     reason: "external-effect",
@@ -871,6 +904,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/local-runs/network": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/practice-jurisdictions": {
     type: "non-replay",
     reason: "current-state",
@@ -916,6 +953,26 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/sso/providers/test": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/organization-settings/two-factor/policy": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/organization-settings/ai-clients/policy": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/organization-settings/ai-clients/members/:memberId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/two-factor/members/:memberId/reset": {
+    type: "non-replay",
+    reason: "credential",
+  },
+  "POST /v1/organization-settings/auto-connect/issuers": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1035,6 +1092,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/seller-profiles/:sellerProfileId/default": {
     type: "non-replay",
     reason: "current-state",
+  },
+  "POST /v1/seller-profiles/:sellerProfileId/logo/uploads": {
+    type: "non-replay",
+    reason: "credential",
   },
   "POST /v1/sharepoint/connect": {
     type: "non-replay",
@@ -1366,6 +1427,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "PUT /v1/rate-cards/:rateTableId/entries": {
     type: "replay",
   },
+  "PUT /v1/seller-profiles/:sellerProfileId/logo": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/sharepoint/capabilities": {
     type: "non-replay",
     reason: "credential",
@@ -1418,8 +1483,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "PUT /v1/workspaces": {
-    type: "non-replay",
-    reason: "lifecycle",
+    type: "replay",
   },
 } as const satisfies Record<string, RootMutationDisposition>;
 
@@ -1466,8 +1530,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Property creation participates in upload task chains whose completion is outside this create operation.",
   "src/handlers/views/create.ts":
     "View selection and template workflows generate fresh caller IDs, so a create receipt cannot represent the complete selection intent.",
-  "src/handlers/workspaces/create.ts":
-    "Matter creation uses a browser-generated identity derived from its workflow key, outside this request receipt.",
 
   "src/handlers/account-exports/create.ts":
     "Retains native account-scoped request serialization and durable queue handoff.",

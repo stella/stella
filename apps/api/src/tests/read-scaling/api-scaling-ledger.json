@@ -127,12 +127,6 @@
       }
     },
     {
-      "id": "GET /v1/case/provisions/citing-decisions",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/case/research/columns",
       "reason": {
         "type": "awaits-read-scenario"
@@ -181,7 +175,7 @@
       }
     },
     {
-      "id": "GET /v1/chat/skill-availability",
+      "id": "POST /v1/chat/skill-availability",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -475,13 +469,13 @@
       }
     },
     {
-      "id": "GET /v1/external-preview",
+      "id": "POST /v1/external-preview",
       "reason": {
         "type": "awaits-read-scenario"
       }
     },
     {
-      "id": "GET /v1/external-preview/file",
+      "id": "POST /v1/external-preview/file",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -596,12 +590,6 @@
     },
     {
       "id": "GET /v1/law/statutes/facets",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/law/statutes/search",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1513,6 +1501,12 @@
       }
     },
     {
+      "id": "POST /v1/case/provisions/citing-decisions",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "POST /v1/case/research/answers/lookup",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1586,6 +1580,12 @@
     },
     {
       "id": "POST /v1/law/statutes/resolve",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/law/statutes/search",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1925,6 +1925,13 @@
       }
     },
     {
+      "id": "DELETE /v1/organization-settings/auto-connect/issuers/:issuerId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New auto-connect issuer removal route; deletes one issuer row by key with one audit event, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "DELETE /v1/organization-settings/business-registry-credentials",
       "reason": {
         "type": "awaits-write-harness"
@@ -2049,6 +2056,12 @@
     },
     {
       "id": "DELETE /v1/search-history/:entryId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "DELETE /v1/seller-profiles/:sellerProfileId/logo",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -2223,7 +2236,7 @@
       }
     },
     {
-      "id": "GET /v1/clauses/export",
+      "id": "POST /v1/clauses/export",
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
@@ -3755,6 +3768,13 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/auto-connect/issuers",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New auto-connect issuer route; under the organization lock, counts at most 10 issuer rows and inserts one with one audit event, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/billing-drafts",
       "reason": {
         "type": "awaits-write-harness",
@@ -3793,6 +3813,12 @@
     },
     {
       "id": "POST /v1/organization-settings/local-runs",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/local-runs/network",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3863,6 +3889,13 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "New SCIM bearer credential issuance route; pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/two-factor/members/:memberId/reset",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New member two-factor reset route; one member's rows by key, pending write scaling harness coverage."
       }
     },
     {
@@ -4035,6 +4068,12 @@
     },
     {
       "id": "POST /v1/seller-profiles/:sellerProfileId/default",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/seller-profiles/:sellerProfileId/logo/uploads",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4878,6 +4917,27 @@
       }
     },
     {
+      "id": "PUT /v1/organization-settings/ai-clients/members/:memberId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New member AI assistant access route; one member's rows by key, pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/ai-clients/policy",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/two-factor/policy",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New two-factor policy update route; one policy row by key, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "PUT /v1/playbooks/:playbookId",
       "reason": {
         "type": "awaits-write-harness"
@@ -4921,6 +4981,12 @@
     },
     {
       "id": "PUT /v1/rates/:workspaceId/arrangement",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/seller-profiles/:sellerProfileId/logo",
       "reason": {
         "type": "awaits-write-harness"
       }

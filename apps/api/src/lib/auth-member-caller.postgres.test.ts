@@ -136,6 +136,8 @@ if (!databaseUrl || !enabled) {
               enrolledFeatureIds: authorization.enrolledFeatureIds,
               professionalUse: authorization.professionalUse,
               ssoAccess: authorization.ssoAccess,
+              twoFactorAccess: authorization.twoFactorAccess,
+              aiClientAccess: authorization.aiClientAccess,
             },
           },
           initialWorkspaceId: null,

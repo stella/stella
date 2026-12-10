@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Töltse be újra az oldalt. Ha ismét előfordul, nyissa meg a stella alkalmazást egy másik naprakész böngészőben, vagy lépjen kapcsolatba velünk.",
+    "title": "Hiba történt a stella betöltése közben"
+  },
+  "browserUpdate": {
+    "afterUpdate": "A frissítés után töltse be újra ezt az oldalt.",
+    "details": "Részletek az ügyfélszolgálatnak",
+    "minimums": "Támogatott: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Hiányzik: {features}",
+    "otherBrowser": "Vagy nyissa meg a stella alkalmazást egy másik naprakész böngészőben.",
+    "pdfReason": "Hiányoznak belőle a PDF-ek megjelenítéséhez szükséges funkciók.",
+    "pdfTitle": "A böngészője túl régi a PDF-ek megjelenítéséhez a stella alkalmazásban",
+    "pdfTitleNamed": "A böngészője ({browser}) túl régi a PDF-ek megjelenítéséhez a stella alkalmazásban",
+    "reason": "Hiányoznak belőle a stella által igényelt funkciók.",
+    "reload": "Oldal újratöltése",
+    "title": "A böngészője túl régi a stella alkalmazáshoz",
+    "titleNamed": "A böngészője ({browser}) túl régi a stella alkalmazáshoz",
+    "updateBrowser": "A(z) {browser} frissítése",
+    "updateIos": "Az iOS vagy iPadOS frissítése (a Safari vele együtt frissül)",
+    "updateMacos": "A macOS frissítése (a Safari vele együtt frissül)"
+  },
   "common": {
     "accept": "Elfogadás",
     "accepting": "Elfogadás folyamatban…",
@@ -104,6 +125,7 @@
     "connecting": "Csatlakozás folyamatban…",
     "connectionLost": "Kapcsolat megszakadt",
     "connectionLostDescription": "Megszakadt a kapcsolat a szerverrel. Automatikus újrapróbálkozás.",
+    "contactUs": "Lépjen kapcsolatba velünk",
     "convertTo": "Konvertálás",
     "copied": "Másolva",
     "copy": "Másolás",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Más műveletek folyamatban vannak. Kérjük, próbálja újra hamarosan.",
       "configurationIncomplete": "Ez a művelet nincs teljesen beállítva. Forduljon a rendszergazdához.",
-      "contact": "Lépjen kapcsolatba velünk",
       "featureDisabled": "Ez a funkció átmenetileg ki van kapcsolva.",
       "leaseLost": "A művelet foglalása lejárt. Kérjük, próbálja újra.",
       "notEnabled": "Ez a művelet nincs engedélyezve az Ön szervezete számára.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a szervezeti beállítások Számsorozatok részében, majd állítsa ki a számlát.",
       "invoiceOriginalMissing": "A jóváírásnak hivatkoznia kell a kiállított számlára, amelyet helyesbít.",
       "invoiceSellerAddressMissing": "Az eladói profilhoz teljes cím kell: utca, város és ország.",
+      "invoiceSellerLogoUnreadable": "Az eladói profil logója nem olvasható. Töltse fel újra, vagy távolítsa el az eladói profilban.",
       "invoiceSellerNameMissing": "Az eladói profilból hiányzik a hivatalos név.",
       "invoiceSellerProfileMissing": "Hozzon létre eladói profilt a szervezeti beállítások Számlázási profilok részében, majd állítsa ki a számlát.",
       "invoiceSellerRegisterEntryMissing": "Az eladói profilból hiányzik a cégjegyzékbejegyzés vagy az ügyvédi kamarai nyilvántartás.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "A szervezet elérte a feladatok napi korlátját. Próbálja újra éjfél után (Europe/Prague).",
       "scimOperationFailed": "A SCIM-módosítást nem sikerült befejezni. Próbálja újra kicsit később.",
       "scimTokenLimitReached": "Elérte a tokenkorlátot. Előbb vonjon vissza egy már nem használt tokent.",
+      "sellerLogoEmptyDrawing": "Az SVG-logó nem rajzol ki semmit. Töltsön fel a logót tartalmazó SVG-fájlt, vagy PNG- vagy JPEG-fájlt.",
+      "sellerLogoExternalReference": "Az SVG-logó a fájlon kívüli képekre hivatkozik. Ágyazza be a hivatkozott képeket az SVG-be, vagy töltsön fel PNG- vagy JPEG-fájlt.",
+      "sellerLogoOversizedImage": "A logó képe túl nagy. Kicsinyítse le, és töltse fel újra.",
+      "sellerLogoUnreadableImage": "A logó képe nem olvasható. Töltsön fel érvényes PNG- vagy JPEG-fájlt.",
+      "sellerLogoUnreadableSvg": "Az SVG-logó nem olvasható. Exportálja újra a grafikai programból, vagy töltsön fel PNG- vagy JPEG-fájlt.",
+      "sellerLogoUnsupportedType": "A logónak SVG-, PNG- vagy JPEG-képnek kell lennie. Töltsön fel egy ilyen formátumú fájlt.",
+      "sellerLogoUploadUnavailable": "A logó feltöltése lejárt, vagy nem érkezett meg hiánytalanul. Töltse fel újra a logót.",
       "sharepointAccessDenied": "A Microsoft megtagadta a hozzáférést ehhez a webhelyhez, dokumentumtárhoz vagy fájlhoz.",
       "sharepointFileTooLarge": "Ez a fájl túl nagy az importáláshoz.",
       "sharepointInvalidCursor": "A lista megváltozott a böngészés közben. Nyissa meg újra a mappát.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Folytatás SSO-val",
       "signInRequiredDescription": "Ez a szervezet megköveteli a saját identitásszolgáltatóján keresztüli bejelentkezést. Más szervezetekben lévő munkamenetei aktívak maradnak.",
       "signInRequiredTitle": "SSO bejelentkezés szükséges"
+    },
+    "twoFactor": {
+      "setUp": "Kétlépcsős hitelesítés beállítása",
+      "setupRequiredDescription": "Ez a szervezet kétlépcsős hitelesítést ír elő. A folytatáshoz állítson be egy hitelesítő alkalmazást. A többi szervezetét ez nem érinti.",
+      "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges"
     }
   },
   "success": {

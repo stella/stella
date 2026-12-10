@@ -360,12 +360,9 @@ test.describe("the matters never scroll sideways on a phone", () => {
         matterNumberingEnabled: true,
       });
     }
-    const id = randomUUID();
-    reference = `SYNTH-2024-${id.slice(0, 8).toUpperCase()}`;
-    await apiPut(apiRequest, "/workspaces", {
-      id,
+    reference = `SYNTH-2024-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const { id } = await apiPut<{ id: string }>(apiRequest, "/workspaces", {
       name: LONG_MATTER_NAME,
-      filePropertyName: "Documents",
       reference,
     });
     await registerDeferredE2eCleanup(testInfo.project.outputDir, {
@@ -389,14 +386,12 @@ test.describe("the matters never scroll sideways on a phone", () => {
       type: E2E_CLEANUP_TARGET_TYPE.CONTACT,
       id: contactId,
     });
-    const matterId = randomUUID();
-    const matterName = `Feldbrook licence review ${matterId.slice(0, 8)}`;
-    await apiPut(apiRequest, "/workspaces", {
-      id: matterId,
-      name: matterName,
-      filePropertyName: "Documents",
-      clientId: contactId,
-    });
+    const matterName = `Feldbrook licence review ${randomUUID().slice(0, 8)}`;
+    const { id: matterId } = await apiPut<{ id: string }>(
+      apiRequest,
+      "/workspaces",
+      { name: matterName, clientId: contactId },
+    );
     await registerDeferredE2eCleanup(testInfo.project.outputDir, {
       type: E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
       id: matterId,

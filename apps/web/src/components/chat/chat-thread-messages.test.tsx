@@ -22,7 +22,7 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import { createChatPastedTextPart } from "@stll/api-contract/chat";
+import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
   PROVIDER_SETUP_ERROR_CODE,
@@ -549,6 +549,42 @@ describe("chat thread messages", () => {
     expect(inZone("UTC", new Error("local_runner_limit_reached"))).toContain(
       messages.chat.localRun.errorLimitReached,
     );
+  });
+
+  test("a local run whose harness names why it stopped says what to do next, live and after a reload", () => {
+    for (const [kind, text] of [
+      [
+        "local_runner_actions_unchecked",
+        messages.chat.localRun.errorActionsUnchecked,
+      ],
+      [
+        "local_runner_tools_unavailable",
+        messages.chat.localRun.errorToolsUnavailable,
+      ],
+      [
+        "local_runner_network_policy_unavailable",
+        messages.chat.localRun.errorNetworkPolicyUnavailable,
+      ],
+    ] as const) {
+      const stored = {
+        id: `assistant-${kind}`,
+        role: "assistant",
+        parts: [],
+        metadata: { turnOutcome: { type: "failed", error: kind } },
+      } satisfies PersistedChatMessage;
+      const reloaded =
+        getChatAssistantTurnError(structuredClone(stored)) ??
+        new Error("no turn error");
+      for (const error of [reloaded, new Error(kind)]) {
+        const shown = renderedText(
+          renderWithProviders(
+            <ChatErrorMessage error={error} isGenerating={false} />,
+          ),
+        );
+        expect(shown).toContain(text);
+        expect(shown).not.toContain(messages.chat.sendError);
+      }
+    }
   });
 
   test("an unknown AI failure keeps the chat's own copy", () => {

@@ -7,13 +7,18 @@ import {
   CASE_LAW_BROWSER_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
+import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DOCUMENT_WINDOW_KIND,
+  WHOLE_DOCUMENT_WINDOW,
+} from "@stll/legal-ast/document-window";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
-  decisionBySlugOptions,
   decisionOptions,
+  decisionPageOptions,
 } from "@/features/case-law/queries/decisions";
 import { createPublicLawHead } from "@/lib/public-law-seo";
 import { toSafeId } from "@/lib/safe-id";
@@ -31,8 +36,12 @@ const PUBLIC_COUNTRY =
   publicCaseLawCountry("CZE") ?? panic("Expected a public test country.");
 
 type DecisionBySlug = Awaited<
-  ReturnType<NonNullable<ReturnType<typeof decisionBySlugOptions>["queryFn"]>>
+  ReturnType<NonNullable<ReturnType<typeof decisionPageOptions>["queryFn"]>>
 >;
+
+/** The cache entry a decision page's read by slug fills. */
+const slugPageKey = (country: PublicCaseLawCountry, slug: string) =>
+  decisionPageOptions({ kind: "slug", key: { country, slug } }).queryKey;
 
 const UNPUBLISHED_DECISION = {
   appealReviews: noDecisionReviewFound(),
@@ -53,6 +62,7 @@ const UNPUBLISHED_DECISION = {
   decisionType: null,
   documentAst: null,
   documentAstSource: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   projectionDigest: null,
   hasDocument: false,
   documentPending: false,
@@ -127,11 +137,7 @@ test("textless decision heads stay noindex until the text arrives", async () => 
     );
     expect(emptyHead.links).toEqual([]);
     const textHead = await createPublicCaseLawDecisionHead({
-      decision: {
-        ...decision,
-        fulltext: "Published judgment",
-        hasDocument: true,
-      },
+      decision: { ...decision, hasDocument: true },
       params,
     });
     const existingHead = createPublicLawHead({
@@ -204,13 +210,34 @@ describe("public case-law decision route readiness", () => {
     ).toMatchObject({ isNotFound: true });
   });
 
+  test("sends a segment no slug could take to the entry screen without a read", async () => {
+    const queryClient = new QueryClient();
+
+    expect(
+      await rejectionOf(
+        loadPublicCaseLawDecisionRoute({
+          hash: "",
+          params: {
+            country: "cze",
+            court: "synthetic-court",
+            slug: "III. ÚS 223/21",
+          },
+          queryClient,
+          search: {},
+        }),
+      ),
+    ).toMatchObject({
+      options: { to: "/law", search: { notFound: true }, replace: true },
+    });
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
   test("rejects a fetched decision outside the generated country list", async () => {
     const queryClient = new QueryClient();
-    const options = decisionBySlugOptions({
-      country: PUBLIC_COUNTRY,
-      slug: "synthetic-decision",
-    });
-    queryClient.setQueryData(options.queryKey, UNPUBLISHED_DECISION);
+    queryClient.setQueryData(
+      slugPageKey(PUBLIC_COUNTRY, "synthetic-decision"),
+      UNPUBLISHED_DECISION,
+    );
 
     expect(
       await rejectionOf(
@@ -232,11 +259,10 @@ describe("public case-law decision route readiness", () => {
 describe("canonical decision redirect", () => {
   const seedStaleSlug = () => {
     const queryClient = new QueryClient();
-    const options = decisionBySlugOptions({
-      country: PUBLIC_COUNTRY,
-      slug: "stale-slug",
-    });
-    queryClient.setQueryData(options.queryKey, PUBLISHED_DECISION);
+    queryClient.setQueryData(
+      slugPageKey(PUBLIC_COUNTRY, "stale-slug"),
+      PUBLISHED_DECISION,
+    );
     return queryClient;
   };
 
@@ -313,10 +339,7 @@ describe("pre-transliteration path redirect", () => {
   const bySlugClient = () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(
-      decisionBySlugOptions({
-        country: POLISH_COUNTRY,
-        slug: LODZ_DECISION.slug,
-      }).queryKey,
+      slugPageKey(POLISH_COUNTRY, LODZ_DECISION.slug),
       LODZ_DECISION,
     );
     return queryClient;
@@ -324,10 +347,10 @@ describe("pre-transliteration path redirect", () => {
 
   const byIdClient = () => {
     const queryClient = new QueryClient();
-    queryClient.setQueryData(decisionOptions(DECISION_ID).queryKey, {
-      ...LODZ_DECISION,
-      slug: null,
-    });
+    queryClient.setQueryData(
+      decisionPageOptions({ kind: "id", decisionId: DECISION_ID }).queryKey,
+      { ...LODZ_DECISION, slug: null },
+    );
     return queryClient;
   };
 
@@ -399,7 +422,7 @@ describe("pre-transliteration path redirect", () => {
       queryClient,
       search: {},
     });
-    expect(decision.id).toBe(DECISION_ID);
+    expect(decision.decision.id).toBe(DECISION_ID);
     await queryClient.cancelQueries();
     queryClient.clear();
   });
@@ -455,11 +478,10 @@ describe("absorbed supplement redirect", () => {
   // The reasons' own slug answers with the judgment they went into.
   const redirectFromReasons = async (hash: string): Promise<unknown> => {
     const queryClient = new QueryClient();
-    const options = decisionBySlugOptions({
-      country: PUBLIC_COUNTRY,
-      slug: "synthetic-reasons",
-    });
-    queryClient.setQueryData(options.queryKey, JUDGMENT);
+    queryClient.setQueryData(
+      slugPageKey(PUBLIC_COUNTRY, "synthetic-reasons"),
+      JUDGMENT,
+    );
     return await loadPublicCaseLawDecisionRoute({
       hash,
       params: {
@@ -499,6 +521,82 @@ describe("absorbed supplement redirect", () => {
 
     expect(redirected).toHaveProperty("options.hash", `${ANCHOR_PREFIX}p-4`);
   });
+
+  test("finds the reasons past the head of a long judgment", async () => {
+    // The page read carries the judgment's opening and the headings after
+    // it; the reasons' paragraph sits past the cut, so the redirect reads the
+    // whole judgment to land on it rather than on the reasons' heading.
+    const queryClient = new QueryClient();
+    const [opening, heading] = JUDGMENT.documentAst.blocks;
+    queryClient.setQueryData(slugPageKey(PUBLIC_COUNTRY, "synthetic-reasons"), {
+      ...JUDGMENT,
+      documentAst: { ...JUDGMENT.documentAst, blocks: [opening, heading] },
+      documentWindow: {
+        kind: DOCUMENT_WINDOW_KIND.head,
+        headBlockCount: 1,
+        blockCount: JUDGMENT.documentAst.blocks.length,
+        fulltextLength: null,
+        outlineComplete: true,
+      },
+    });
+    queryClient.setQueryData(decisionOptions(JUDGMENT.id).queryKey, {
+      ...JUDGMENT,
+      documentWindow: WHOLE_DOCUMENT_WINDOW,
+    });
+    const redirected = await loadPublicCaseLawDecisionRoute({
+      hash: "p-4",
+      params: {
+        country: "cze",
+        court: "synthetic-court",
+        slug: "synthetic-reasons",
+      },
+      queryClient,
+      search: {},
+    }).then(
+      () => panic("Expected the absorbed reasons to redirect."),
+      (error: unknown) => error,
+    );
+
+    expect(redirected).toHaveProperty("options.hash", `${ANCHOR_PREFIX}p-4`);
+  });
+});
+
+describe("decision page loader data", () => {
+  test("carries the decision without its document, and where the document is", async () => {
+    const queryClient = new QueryClient();
+    const document = {
+      kind: "slug",
+      key: { country: PUBLIC_COUNTRY, slug: PUBLISHED_DECISION.slug },
+    } as const;
+    const read = {
+      ...PUBLISHED_DECISION,
+      hasDocument: true,
+      fulltext: "Published judgment",
+    };
+    queryClient.setQueryData(decisionPageOptions(document).queryKey, read);
+
+    const loaded = await loadPublicCaseLawDecisionRoute({
+      hash: "",
+      params: {
+        country: "cze",
+        court: "synthetic-court",
+        slug: PUBLISHED_DECISION.slug,
+      },
+      queryClient,
+      search: {},
+      warmSecondaryReads: false,
+    });
+
+    // Loader data is serialized beside the query cache: the document reaches
+    // the page once, from the entry the loader filled.
+    expect(Object.keys(loaded.decision)).not.toContain("documentAst");
+    expect(Object.keys(loaded.decision)).not.toContain("fulltext");
+    expect(Object.keys(loaded.decision)).not.toContain("documentWindow");
+    expect(
+      queryClient.getQueryData(decisionPageOptions(loaded.document).queryKey),
+    ).toBe(read);
+    queryClient.clear();
+  });
 });
 
 describe("secondary decision reads", () => {
@@ -511,10 +609,7 @@ describe("secondary decision reads", () => {
   const seededClient = () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(
-      decisionBySlugOptions({
-        country: PUBLIC_COUNTRY,
-        slug: PUBLISHED_DECISION.slug,
-      }).queryKey,
+      slugPageKey(PUBLIC_COUNTRY, PUBLISHED_DECISION.slug),
       PUBLISHED_DECISION,
     );
     return queryClient;
@@ -548,7 +643,7 @@ describe("secondary decision reads", () => {
         warmSecondaryReads: false,
       });
 
-      expect(decision.id).toBe(PUBLISHED_DECISION.id);
+      expect(decision.decision.id).toBe(PUBLISHED_DECISION.id);
       // Every read a server render starts leaves from the same server, so a
       // crawled page costs one API read, not the decision plus its panels.
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -571,7 +666,7 @@ describe("secondary decision reads", () => {
         warmSecondaryReads: true,
       });
 
-      expect(decision.id).toBe(PUBLISHED_DECISION.id);
+      expect(decision.decision.id).toBe(PUBLISHED_DECISION.id);
       const secondary = queryClient
         .getQueryCache()
         .getAll()

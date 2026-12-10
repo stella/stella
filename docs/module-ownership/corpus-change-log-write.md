@@ -1,0 +1,7 @@
+# Appending to the corpus change log
+
+Generated from `scripts/ownership/corpus-change-log-write.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                     | Owner | Enforcement                                                                                                                                                                                    | Summary                                                                                                                                                                                   |
+| -------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `corpus-change-log-write` — Appending to the corpus change log |       | write `corpusChangeLog.seq`, `corpusChangeLog.xid`, `corpusChangeLog.decisionId`, `corpusChangeLog.family`, `corpusChangeLog.epoch`, `corpusChangeLog.op` in an insert, update or conflict set | Only the owner-run trigger on `case_law_decisions` appends change-log rows, in the writing transaction; no application role holds INSERT on the log, and no application module writes it. |

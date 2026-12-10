@@ -5,6 +5,9 @@ import { logger } from "@/api/lib/observability/logger";
 import {
   isRecoverableRedisPollError,
   isTransientRedisConnectionError,
+  isTransientRedisReplyReason,
+  REDIS_REPLY_BACKOFF_MAX_MS,
+  redisReplyReasonOf,
 } from "@/api/lib/redis-error-classification";
 
 /**
@@ -15,9 +18,9 @@ import {
  * needs to read it, and make the error-rate metric report the retry rate
  * rather than the number of faults.
  *
- * Every code suppressed here is one this codebase already classifies as an
- * expected operational transient rather than a defect (`redis-client.ts`), so
- * the tally, not the occurrence, is the signal. Severity grades the episode by
+ * Every error suppressed as a transient here is one the failure grader
+ * already grades transient rather than a defect (`failure.ts`), so the tally,
+ * not the occurrence, is the signal. Severity grades the episode by
  * how long it has lasted: reports inside the grace window below are WARN,
  * because a Redis instance being replaced fails every poll on every worker
  * until it comes back and then heals itself; an episode still reporting past
@@ -35,19 +38,43 @@ const TRANSIENT_LOG_INTERVAL_MS = 60 * 1000;
  */
 const TRANSIENT_GRACE_MS = 180 * 1000;
 
-const isSuppressibleRedisError = (error: unknown): boolean =>
-  isTransientRedisConnectionError(error) || isRecoverableRedisPollError(error);
+/**
+ * The longest quiet spell that still belongs to the same episode of connection
+ * failures or poll blips: those fail every poll while they last, so a worker
+ * that stopped reporting for a whole interval was polling successfully again.
+ */
+const CONNECTION_EPISODE_GAP_MS = TRANSIENT_LOG_INTERVAL_MS;
 
 /**
- * Build the `worker.on("error")` handler for one queue worker.
- *
- * Each worker gets its own counters: they describe that worker's connection,
- * and sharing them across queues would let a busy worker's interval silence a
- * quiet one's first report.
+ * The same for error replies. A worker whose fetches keep meeting one retries
+ * once per backoff window, so at the cap consecutive replies are a full window
+ * apart plus the command's latency. Twice the cap keeps such a run one
+ * episode, so it crosses the grace.
  */
-export const createQueueWorkerErrorLogger = (
+const REPLY_EPISODE_GAP_MS = 2 * REDIS_REPLY_BACKOFF_MAX_MS;
+
+const isTransientRedisConnectionFailure = (error: unknown): boolean =>
+  isTransientRedisConnectionError(error) || isRecoverableRedisPollError(error);
+
+type TallySeverity = (episodeAgeMs: number) => "warn" | "error";
+
+const transientSeverity: TallySeverity = (episodeAgeMs) =>
+  episodeAgeMs < TRANSIENT_GRACE_MS ? "warn" : "error";
+
+// A refused ACL user does not heal on its own, so it is an error from the
+// first line. It is still tallied: the worker retries it after every backoff
+// window (`BullMqWorker`), and each retry is the same fault, not a new one.
+const accessDeniedSeverity: TallySeverity = () => "error";
+
+/**
+ * One kind of repeated worker error, reported once per interval with the
+ * count of occurrences since the previous line.
+ */
+const createEpisodeTally = (
   event: string,
-  fields: Record<string, string> = {},
+  fields: Record<string, string>,
+  severityFor: TallySeverity,
+  episodeGapMs: number,
 ): ((error: unknown) => void) => {
   let suppressedSinceLastLog = 0;
   let lastLoggedAtMs = 0;
@@ -75,7 +102,7 @@ export const createQueueWorkerErrorLogger = (
       // line that follows it in the same episode are readable as one run.
       episodeAgeMs: String(episodeAgeMs),
     };
-    if (episodeAgeMs < TRANSIENT_GRACE_MS) {
+    if (severityFor(episodeAgeMs) === "warn") {
       logger.warn(event, attributes);
       return;
     }
@@ -83,19 +110,15 @@ export const createQueueWorkerErrorLogger = (
   };
 
   return (error: unknown): void => {
-    if (!isSuppressibleRedisError(error)) {
-      logger.error(event, { ...connectionErrorFields(error), ...fields });
-      return;
-    }
     suppressedSinceLastLog += 1;
     lastSuppressedError = error;
     const nowMs = Temporal.Now.instant().epochMilliseconds;
     // There is no "recovered" event, so an episode is a run of transients with
-    // no gap longer than the log interval: a worker that stopped reporting for
+    // no gap longer than `episodeGapMs`: a worker that stopped reporting for
     // that long was polling successfully again, and the next failure is a new
     // disruption entitled to its own grace. The first ever call starts an
     // episode for free, because `lastSuppressedAtMs` starts at 0.
-    if (nowMs - lastSuppressedAtMs > TRANSIENT_LOG_INTERVAL_MS) {
+    if (nowMs - lastSuppressedAtMs > episodeGapMs) {
       episodeStartedAtMs = nowMs;
     }
     lastSuppressedAtMs = nowMs;
@@ -127,5 +150,55 @@ export const createQueueWorkerErrorLogger = (
       report(lastSuppressedError, Temporal.Now.instant().epochMilliseconds);
     }, TRANSIENT_LOG_INTERVAL_MS - sinceLastLog);
     pendingFlush.unref();
+  };
+};
+
+/**
+ * Build the `worker.on("error")` handler for one queue worker.
+ *
+ * Each worker gets its own counters: they describe that worker's connection,
+ * and sharing them across queues would let a busy worker's interval silence a
+ * quiet one's first report. Connection transients, transient replies and
+ * access refusals keep separate tallies, so one kind's interval never
+ * swallows another's first line.
+ */
+export const createQueueWorkerErrorLogger = (
+  event: string,
+  fields: Record<string, string> = {},
+): ((error: unknown) => void) => {
+  const connectionTransients = createEpisodeTally(
+    event,
+    fields,
+    transientSeverity,
+    CONNECTION_EPISODE_GAP_MS,
+  );
+  const replyTransients = createEpisodeTally(
+    event,
+    fields,
+    transientSeverity,
+    REPLY_EPISODE_GAP_MS,
+  );
+  const accessDenials = createEpisodeTally(
+    event,
+    fields,
+    accessDeniedSeverity,
+    REPLY_EPISODE_GAP_MS,
+  );
+  return (error: unknown): void => {
+    if (isTransientRedisConnectionFailure(error)) {
+      connectionTransients(error);
+      return;
+    }
+    // Resolved once per error: a worker can see one per fetch.
+    const replyReason = redisReplyReasonOf(error);
+    if (isTransientRedisReplyReason(replyReason)) {
+      replyTransients(error);
+      return;
+    }
+    if (replyReason === "redis_access_denied") {
+      accessDenials(error);
+      return;
+    }
+    logger.error(event, { ...connectionErrorFields(error), ...fields });
   };
 };

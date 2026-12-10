@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Laadi leht uuesti. Kui see kordub, ava stella mõnes teises ajakohases brauseris või võta meiega ühendust.",
+    "title": "Rakenduse stella laadimisel läks midagi valesti"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Pärast uuendamist laadi see leht uuesti.",
+    "details": "Üksikasjad toe jaoks",
+    "minimums": "Toetatud: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Puudu: {features}",
+    "otherBrowser": "Või ava stella mõnes teises ajakohases brauseris.",
+    "pdfReason": "Sellest puuduvad funktsioonid, mida stella vajab PDF-ide näitamiseks.",
+    "pdfTitle": "Teie brauser on PDF-ide vaatamiseks rakenduses stella liiga vana",
+    "pdfTitleNamed": "Teie brauser ({browser}) on PDF-ide vaatamiseks rakenduses stella liiga vana",
+    "reason": "Sellest puuduvad funktsioonid, mida stella vajab.",
+    "reload": "Laadi leht uuesti",
+    "title": "Teie brauser on rakenduse stella jaoks liiga vana",
+    "titleNamed": "Teie brauser ({browser}) on rakenduse stella jaoks liiga vana",
+    "updateBrowser": "Kuidas uuendada brauserit {browser}",
+    "updateIos": "Kuidas uuendada iOS-i või iPadOS-i (Safari uueneb koos sellega)",
+    "updateMacos": "Kuidas uuendada macOS-i (Safari uueneb koos sellega)"
+  },
   "common": {
     "accept": "Nõustu",
     "accepting": "Nõustumine…",
@@ -104,6 +125,7 @@
     "connecting": "Ühendamine…",
     "connectionLost": "Ühendus katkes",
     "connectionLostDescription": "Kaotasime ühenduse serveriga. Proovime automaatselt uuesti.",
+    "contactUs": "Võtke meiega ühendust",
     "convertTo": "Teisenda",
     "copied": "Kopeeritud",
     "copy": "Kopeeri",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Muud toimingud on pooleli. Palun proovige varsti uuesti.",
       "configurationIncomplete": "See toiming pole täielikult seadistatud. Võtke ühendust administraatoriga.",
-      "contact": "Võtke meiega ühendust",
       "featureDisabled": "See funktsioon on ajutiselt välja lülitatud.",
       "leaseLost": "Toimingu broneering aegus. Palun proovige uuesti.",
       "notEnabled": "See toiming ei ole teie organisatsiooni jaoks lubatud.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Seadistage organisatsiooni seadete jaotises Numbriseeriad arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
       "invoiceOriginalMissing": "Kreeditarve peab viitama väljastatud arvele, mida see parandab.",
       "invoiceSellerAddressMissing": "Müüja profiil vajab täielikku aadressi: tänav, linn ja riik.",
+      "invoiceSellerLogoUnreadable": "Müüja profiili logo ei saa lugeda. Laadige see uuesti üles või eemaldage see müüja profiilis.",
       "invoiceSellerNameMissing": "Müüja profiilis puudub ametlik nimi.",
       "invoiceSellerProfileMissing": "Lisage müüja profiil organisatsiooni seadete jaotises Arveldusprofiilid ja väljastage seejärel arve.",
       "invoiceSellerRegisterEntryMissing": "Müüja profiilis puudub registrikanne või advokatuuri registreering.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Teie organisatsioon on jõudnud tööde päevase piirmäärani. Proovige uuesti pärast keskööd (Europe/Prague).",
       "scimOperationFailed": "SCIM-muudatust ei õnnestunud lõpule viia. Proovige varsti uuesti.",
       "scimTokenLimitReached": "Lubade piirang on täis. Tühistage esmalt luba, mida te enam ei kasuta.",
+      "sellerLogoEmptyDrawing": "SVG-logo ei joonista midagi. Laadige üles SVG, mis sisaldab logo, või PNG- või JPEG-fail.",
+      "sellerLogoExternalReference": "SVG-logo viitab failist väljaspool asuvatele piltidele. Manustage lingitud pildid SVG-faili või laadige üles PNG- või JPEG-fail.",
+      "sellerLogoOversizedImage": "Logo pilt on liiga suur. Vähendage seda ja laadige see uuesti üles.",
+      "sellerLogoUnreadableImage": "Logo pilti ei saa lugeda. Laadige üles korrektne PNG- või JPEG-fail.",
+      "sellerLogoUnreadableSvg": "SVG-logo ei saa lugeda. Eksportige see oma kujundusprogrammist uuesti või laadige üles PNG- või JPEG-fail.",
+      "sellerLogoUnsupportedType": "Logo peab olema SVG-, PNG- või JPEG-pilt. Laadige üles fail ühes neist vormingutest.",
+      "sellerLogoUploadUnavailable": "Logo üleslaadimine aegus või fail ei jõudnud tervikuna kohale. Laadige logo uuesti üles.",
       "sharepointAccessDenied": "Microsoft keelas juurdepääsu sellele saidile, teegile või failile.",
       "sharepointFileTooLarge": "See fail on importimiseks liiga suur.",
       "sharepointInvalidCursor": "Loend muutus sirvimise ajal. Avage kaust uuesti.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Jätka SSO-ga",
       "signInRequiredDescription": "See organisatsioon nõuab sisselogimist oma identiteedipakkuja kaudu. Teie seansid teistes organisatsioonides jäävad aktiivseks.",
       "signInRequiredTitle": "Nõutav on SSO sisselogimine"
+    },
+    "twoFactor": {
+      "setUp": "Seadista kaheastmeline autentimine",
+      "setupRequiredDescription": "See organisatsioon nõuab kaheastmelist autentimist. Jätkamiseks seadistage autentimisrakendus. Teie teisi organisatsioone see ei mõjuta.",
+      "setupRequiredTitle": "Nõutav on kaheastmeline autentimine"
     }
   },
   "success": {

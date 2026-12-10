@@ -1,5 +1,5 @@
 import { useDeferredValue, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -7,7 +7,6 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { compareByLocale } from "@stll/collation";
-import { Button } from "@stll/ui/button";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -16,6 +15,7 @@ import {
   MenuCheckboxItem,
   MenuGroup,
   MenuPopup,
+  MenuShortcut,
   MenuTrigger,
 } from "@stll/ui/menu";
 import { SearchField } from "@stll/ui/search-field";
@@ -28,10 +28,13 @@ import {
   MatterPickerTriggerPendingContent,
 } from "@/components/chat/chat-matter-picker.pending";
 import { COMPOSER_LIST_VIEWPORT_CLASS_NAME } from "@/components/chat/composer-submenu-search";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { coversAllMatters } from "@/lib/workspaces/all-matters.logic";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -166,16 +169,20 @@ const MatterPickerSearch = ({
         clearLabel={t("common.clearSearch")}
         dir={contentDir(search)}
         onKeyDown={(e) => {
-          // base-ui's Menu listens for keystrokes (typeahead
-          // jumps to items, arrows move focus, etc.) which
-          // hijacks the user's typing in this search input.
-          // Stop every non-closing key so typed characters
-          // actually land here. Escape closes the picker from
-          // inside the field: SearchField would otherwise spend
-          // it on clearing a typed query and keep it from the
-          // menu.
+          // base-ui's Menu listens for keystrokes (typeahead jumps to
+          // items, arrows move focus), which would hijack typing in this
+          // field. A plain arrow goes on to the menu, so it moves from the
+          // field into its rows (and a miss's Clear search); every other
+          // key stays here: typed characters land in the field, a modified
+          // arrow edits the selection, and an arrow during composition
+          // picks an input-method candidate. Escape closes the picker from
+          // inside the field: SearchField would otherwise spend it on
+          // clearing a typed query and keep it from the menu.
           if (e.key === "Escape") {
             onDismiss();
+            return;
+          }
+          if (isMenuArrow(e)) {
             return;
           }
           e.stopPropagation();
@@ -190,8 +197,23 @@ const MatterPickerSearch = ({
   );
 };
 
-/** One matter in the picker: its toggle, and a link that opens it in a new
- *  tab without toggling it. */
+/** The keys that open a matter in a new tab from its row instead of toggling
+ *  it, as on a link: the platform's command key with Enter or a click. */
+const OPEN_IN_NEW_TAB_KEYS = "Control+Enter Meta+Enter";
+const MIDDLE_BUTTON = 1;
+
+/** A plain arrow, meant for the menu's rows rather than the field's text. */
+const isMenuArrow = (event: KeyboardEvent<HTMLInputElement>) =>
+  (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+  !event.nativeEvent.isComposing &&
+  !event.altKey &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.shiftKey;
+
+/** One matter in the picker: one menu item, so a matter is one arrow-key
+ *  stop. A press toggles it; a press with the command key, or a middle
+ *  click, opens it in a new tab and leaves it as it was. */
 const MatterCheckboxItem = ({
   checked,
   matter,
@@ -200,50 +222,70 @@ const MatterCheckboxItem = ({
   checked: boolean;
   matter: Matter;
   onToggle: () => void;
-}) => {
-  const t = useTranslations();
-  return (
+}) => (
+  <div className="group/matter-row relative">
     <MenuCheckboxItem
+      aria-keyshortcuts={OPEN_IN_NEW_TAB_KEYS}
       checked={checked}
-      className={cn(TRUNCATING_ITEM_CLASS, "group/matter-row")}
+      className={TRUNCATING_ITEM_CLASS}
       closeOnClick={false}
-      onClick={onToggle}
+      onAuxClick={(event) => {
+        if (event.button === MIDDLE_BUTTON) {
+          openIsolatedWindow(`/workspaces/${matter.id}`);
+        }
+      }}
+      // A keyboard press reaches here as the key's event, so the command
+      // key counts on Enter as on a click.
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey) {
+          openIsolatedWindow(`/workspaces/${matter.id}`);
+          return;
+        }
+        onToggle();
+      }}
     >
       <span className="flex min-w-0 items-center gap-2">
         <MatterIcon className="size-3.5 shrink-0" matter={matter} />
         <TruncatedText className="flex-1 text-sm" dir="auto">
           {matter.name}
         </TruncatedText>
-        {/* No tooltip: a tooltip's popup would portal its pointer events
-            through this menu item and toggle the matter. The label names
-            the link. Shown only on the row under the pointer or keyboard
-            highlight (and its own focus), so a long list reads as names
-            rather than a column of buttons; it keeps its space so names
-            never reflow, and stays visible where there is no hover. */}
-        <Button
-          aria-label={t("common.openInNewTab")}
-          className="ms-auto opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-data-highlighted/matter-row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-          render={
-            <Link
-              params={{ workspaceId: matter.id }}
-              rel="noreferrer"
-              target="_blank"
-              to="/workspaces/$workspaceId"
-            />
-          }
-          size="icon-xs"
-          tooltip={false}
-          variant="outline"
-        >
-          <ExternalLinkIcon className="size-3.5" />
-        </Button>
+        {/* The row's own shortcut, drawn on the highlighted row only, so the
+            keyboard way to the new tab is in sight without taking width from
+            every name; the item announces it as its key shortcut. The space
+            after it is the link's. */}
+        <MenuShortcut
+          aria-hidden
+          className="hidden group-has-data-highlighted/matter-row:inline-flex"
+          keys={["mod", "enter"]}
+        />
+        <span aria-hidden className="size-6 shrink-0" />
       </span>
     </MenuCheckboxItem>
-  );
-};
+    {/* The matter's own link, beside the item rather than in it: a pointer
+        opens it, middle-clicks it or copies it from its context menu as any
+        link. It is no arrow-key stop and is hidden from assistive tech,
+        where the item's shortcut opens the same tab. Shown on the row under
+        the pointer or keyboard highlight (and on touch), so a long list
+        reads as names. No tooltip: its popup would portal pointer events
+        through the menu. */}
+    <Link
+      aria-hidden
+      // A press opens the link without focusing it: it is hidden from
+      // assistive tech, so focus never lands on it.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+      className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
+      params={{ workspaceId: matter.id }}
+      rel="noreferrer"
+      tabIndex={-1}
+      target="_blank"
+      to="/workspaces/$workspaceId"
+    >
+      <ExternalLinkIcon aria-hidden className="size-3.5" />
+    </Link>
+  </div>
+);
 
 export const ChatMatterPicker = ({
   matterIds,
@@ -303,7 +345,7 @@ export const ChatMatterPicker = ({
   const filtered = filterMatterPickerItems({
     getClientLabel: (matter) => matter.clientLabel,
     items: matters,
-    query: deferredSearch,
+    query: toSearchQuery(deferredSearch),
   });
 
   const mattersByClient = (() => {
@@ -517,13 +559,17 @@ export const ChatMatterPicker = ({
                 return null;
               }
               return (
-                <div className="text-muted-foreground p-3 text-center text-xs">
-                  {search.length > 0
-                    ? t("inspector.matterPicker.noResults", {
-                        query: search,
-                      })
-                    : t("inspector.matterPicker.empty")}
-                </div>
+                <CollectionEmpty
+                  filters={null}
+                  layout="menu"
+                  noRecords={t("inspector.matterPicker.empty")}
+                  search={{
+                    // The search the groups answer.
+                    query: toSearchQuery(deferredSearch),
+                    onClear: () => setSearch(""),
+                    field: searchRef,
+                  }}
+                />
               );
             }
             return groups.map((group) => (

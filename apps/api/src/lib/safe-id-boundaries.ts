@@ -1,5 +1,6 @@
 // parser-output-unchanged: shared SHA-256 ownership preserves derived ID bytes and UUID layout (sha256-storage-parity.test.ts compares each migrated boundary with the Node digest); search-history ID branding serves cursor pagination only; reader answer ID branding serves stored answers only.
 // parser-output-unchanged: conflict check ID branding serves cursor pagination only.
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { isUuid } from "@stll/uuid-codec";
 
@@ -272,6 +273,10 @@ export const brandPersistedCaseLawSourceId = (
   caseLawSourceId: string,
 ): SafeId<"caseLawSource"> => toSafeId<"caseLawSource">(caseLawSourceId);
 
+export const brandPersistedCaseLawWithdrawalHoldId = (
+  holdId: string,
+): SafeId<"caseLawWithdrawalHold"> => toSafeId<"caseLawWithdrawalHold">(holdId);
+
 export const brandPersistedLegislationDocumentId = (
   legislationDocumentId: string,
 ): SafeId<"legislationDocument"> =>
@@ -377,14 +382,6 @@ export const brandNullablePersistedUserId = (
 export const brandPersistedOrganizationId = (
   organizationId: string,
 ): SafeId<"organization"> => toSafeId<"organization">(organizationId);
-
-/**
- * Widest shape any supported auth id generator emits (`AUTH_DATABASE_ID_OPTIONS`
- * declares none, so the default base62 applies; a configured generator may
- * produce UUIDs). Pinned against the real generator in
- * `safe-id-boundaries.test.ts`.
- */
-export const AUTH_PROVIDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
 
 /**
  * Validate an auth-provider id received from outside the database (webhook

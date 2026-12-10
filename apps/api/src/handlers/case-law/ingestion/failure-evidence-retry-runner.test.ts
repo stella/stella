@@ -16,16 +16,20 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   EVIDENCE_RETRY_CLASS,
   EVIDENCE_RETRY_HOLD_REASON,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { courtListenerRecord } from "./adapters/courtlistener/test-records";
 import {
+  guardRetainedFailureEvidenceCorpusDb,
   guardRetainedFailureEvidenceDb,
   runRetainedFailureEvidence,
 } from "./failure-evidence-retry-runner";
@@ -68,7 +72,7 @@ const processed = Result.ok({
   status: PROCESS_DECISION_STATUS.COMPLETE,
   inserted: true,
   searchVectorFailed: false,
-});
+} as const);
 
 type RunnerDependencies = Parameters<typeof runRetainedFailureEvidence>[1];
 const dependencies = () =>
@@ -296,7 +300,48 @@ test("retained writes admit the graph before the source and reuse the same trans
     expect(Object.is(admitted, tx)).toBe(true);
     order.push("write");
   });
-  expect(order).toEqual(["graph", "source", "graph", "write", "commit"]);
+  // The replay holds the graph exclusive, so the inner admission takes no
+  // second lock.
+  expect(order).toEqual(["graph", "source", "write", "commit"]);
+});
+
+test("retained corpus pack writes hold the source without the graph, so they may lock pack addresses", async () => {
+  const statements: string[] = [];
+  const stubTx = () => ({
+    execute: async (query: SQL) => {
+      statements.push(new PgDialect().sqlToQuery(query).sql);
+      return await Promise.resolve([]);
+    },
+  });
+  const transact: ScopedDb = async (work) =>
+    await work(asTestRaw<Transaction>(stubTx()));
+  const guard = {
+    assertSlot: async () => await Promise.resolve(),
+    lockSourceLease: async () => {
+      statements.push("source");
+      await Promise.resolve();
+    },
+  };
+  const lockAddress = async (tx: Transaction) => {
+    await lockCaseLawKeys({
+      tx,
+      namespace: "corpusAddress",
+      keys: ["case-law/packs/retained"],
+    });
+  };
+
+  await guardRetainedFailureEvidenceCorpusDb(transact, guard)(lockAddress);
+  expect(statements.at(0)).toBe("source");
+  expect(statements.slice(1).join("\n")).toContain("hashtextextended");
+
+  // Admitted to the graph first, the same lock breaks the declared order.
+  expect(
+    String(
+      await rejectionOf(
+        guardRetainedFailureEvidenceDb(transact, guard)(lockAddress),
+      ),
+    ),
+  ).toContain("Take the corpusAddress lock before the citationGraph lock");
 });
 
 test("losing the source fence after parsing leaves the claim for recovery", async () => {

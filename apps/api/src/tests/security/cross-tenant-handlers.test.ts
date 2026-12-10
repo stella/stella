@@ -820,7 +820,7 @@ const chatOrgAIConfig = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
   overrideModels: {
     chat: { provider: "openai", modelId: "gpt-5.4-mini" },
-    fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
   },
@@ -4193,11 +4193,11 @@ const isolationCases: IsolationCase[] = [
     name: "chat skill availability for an open file",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(listUnavailableChatSkills, workspaceA, {
-        query: chatSkillFileQuery(testIds),
+        body: chatSkillFileQuery(testIds),
       }),
     runBPositive: async ({ ids: testIds, workspaceB }) =>
       await runHandler(listUnavailableChatSkills, workspaceB, {
-        query: chatSkillFileQuery(testIds),
+        body: chatSkillFileQuery(testIds),
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) =>

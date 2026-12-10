@@ -1,4 +1,5 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -7,7 +8,6 @@ import { ChevronRightIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
-import { detached } from "@/lib/detached";
 import type { WorkspaceGroup } from "@/lib/workspaces/types";
 import {
   CLIENT_GROUP_BAND_CLASS,
@@ -20,6 +20,9 @@ type ClientGroupHeaderProps = {
   personalLabel: string;
   collapsed: boolean;
   onToggle: () => void;
+  /** The id of the element holding the group's matters, which the toggle
+   *  shows and hides. */
+  contentId: string;
 };
 
 export const ClientGroupHeader = ({
@@ -27,62 +30,57 @@ export const ClientGroupHeader = ({
   personalLabel,
   collapsed,
   onToggle,
+  contentId,
 }: ClientGroupHeaderProps) => {
-  const navigate = useNavigate();
+  const t = useTranslations();
   const format = useFormatter();
+  const groupName =
+    group.type === "personal" ? personalLabel : group.clientName;
+  // The toggle says what it does, so it never shares the client link's name.
+  const toggleLabel = t(
+    collapsed ? "common.outlineExpand" : "common.outlineCollapse",
+    { entry: groupName },
+  );
   const matterCount = group.workspaces.length;
 
   return (
-    <Button
+    <div
       className="sticky top-0 z-10 col-span-full flex"
       data-group-id={group.groupId}
-      onClick={onToggle}
-      variant="plain"
     >
-      {/* The sticky band the matters scroll under. */}
-      <span className={CLIENT_GROUP_BAND_CLASS}>
-        <DirectionalIcon
-          className={cn(
-            "text-muted-foreground size-3.5 shrink-0 transition-transform",
-            !collapsed && "rotate-90",
-          )}
-          flip={collapsed}
-          icon={ChevronRightIcon}
-        />
+      {/* The sticky band the matters scroll under. The toggle and the client
+          link are siblings: the toggle's hit area stretches over the band
+          (its ::after), and the link sits above it. */}
+      <div className={cn(CLIENT_GROUP_BAND_CLASS, "relative")}>
+        <Button
+          aria-controls={contentId}
+          aria-expanded={!collapsed}
+          aria-label={toggleLabel}
+          className="static flex shrink-0 after:absolute after:inset-0"
+          onClick={onToggle}
+          tooltip={toggleLabel}
+          variant="plain"
+        >
+          <DirectionalIcon
+            className={cn(
+              "text-muted-foreground size-3.5 shrink-0 transition-transform",
+              !collapsed && "rotate-90",
+            )}
+            flip={collapsed}
+            icon={ChevronRightIcon}
+          />
+        </Button>
         <h3 className={CLIENT_GROUP_TITLE_CLASS}>
           {group.type === "personal" ? (
             <span>{personalLabel}</span>
           ) : (
-            <span
-              aria-label={group.clientName}
-              className="hover:underline"
-              onClick={(e) => {
-                e.stopPropagation();
-                detached(
-                  navigate({
-                    to: "/contacts/$contactId",
-                    params: { contactId: group.clientId },
-                  }),
-                  "client-group-header.navigate",
-                );
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.stopPropagation();
-                  detached(
-                    navigate({
-                      to: "/contacts/$contactId",
-                      params: { contactId: group.clientId },
-                    }),
-                    "client-group-header.navigate",
-                  );
-                }
-              }}
-              role="link"
-              tabIndex={0}
+            <Link
+              className="relative z-10 hover:underline"
+              params={{ contactId: group.clientId }}
+              to="/contacts/$contactId"
             >
               <BidiText>{group.clientName}</BidiText>
-            </span>
+            </Link>
           )}
         </h3>
         <span className={CLIENT_GROUP_COUNT_CLASS}>
@@ -90,13 +88,13 @@ export const ClientGroupHeader = ({
         </span>
         {group.type === "client" && group.responsibleAttorneyName && (
           <>
-            <span className="text-foreground-subtle">·</span>
+            <span className="text-muted-foreground">·</span>
             <BidiText as="span" className="text-muted-foreground text-xs">
               {group.responsibleAttorneyName}
             </BidiText>
           </>
         )}
-      </span>
-    </Button>
+      </div>
+    </div>
   );
 };

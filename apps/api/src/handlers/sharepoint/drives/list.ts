@@ -15,7 +15,7 @@ import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limit
 
 const requestQuery = v.strictObject({
   siteId: v.optional(sharepointSiteIdSchema),
-  cursor: v.optional(sharepointCursorSchema),
+  cursor: v.optional(sharepointCursorSchema("drives")),
   limit: v.optional(sharepointLimitSchema),
 });
 

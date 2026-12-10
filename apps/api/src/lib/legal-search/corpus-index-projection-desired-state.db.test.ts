@@ -25,11 +25,10 @@ import {
   ensureCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceByIdTx,
   reconcileCorpusProjectionDesiredStateTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
-  synchronizeRetiredCaseLawProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { installCorpusProjectionCanonicalEpochGuard } from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -876,14 +875,6 @@ const SET_WRITERS = {
     await changeCourt(tx);
     await appear();
     await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-      lock,
-      subject: SUBJECT,
-    });
-  },
-  "retire a decision": async (tx: Transaction, appear: () => Promise<void>) => {
-    const lock = await caseLawLock(tx);
-    await appear();
-    await synchronizeRetiredCaseLawProjectionDesiredStateTx(tx, {
       lock,
       subject: SUBJECT,
     });

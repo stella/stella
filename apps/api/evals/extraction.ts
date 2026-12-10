@@ -59,6 +59,12 @@ import type { PreparedExtractedTextFile } from "@/api/lib/workflow/generate-batc
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type { AIJustificationOutput } from "@/api/lib/workflow/parse-justifications";
 
+import {
+  countGenerationUsage,
+  generationUsageNow,
+  generationUsageSince,
+  runUsage,
+} from "./lib/generation-usage";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalColumn, EvalRunResult } from "./lib/harness";
 import { resolveModelTargets } from "./lib/org-model-targets";
@@ -692,6 +698,7 @@ const runTask = async ({
   };
 
   const start = performance.now();
+  const usageBefore = generationUsageNow();
   const result = await generateWorkflowData({
     files: [file],
     properties,
@@ -715,13 +722,14 @@ const runTask = async ({
     serviceTier: "standard",
   });
   const latencyMs = Math.round(performance.now() - start);
+  const usage = runUsage(generationUsageSince(usageBefore));
 
   if (Result.isError(result)) {
     return {
       outcome: EVAL_OUTCOME.error,
       issues: [result.error.message],
       latencyMs,
-      usage: null,
+      ...usage,
       detail: { ...summarizeFields([]), rawOutput: null },
     };
   }
@@ -735,7 +743,7 @@ const runTask = async ({
     outcome: issues.length === 0 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
     issues,
     latencyMs,
-    usage: null,
+    ...usage,
     detail: { ...summarizeFields(fields), rawOutput: output },
   };
 };
@@ -748,6 +756,8 @@ const count = (
   align: "right",
   cell: (detail) => String(value(detail)),
 });
+
+countGenerationUsage();
 
 await runEvalCli({
   id: "extraction",

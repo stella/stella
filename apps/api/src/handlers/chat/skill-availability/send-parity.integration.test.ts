@@ -120,7 +120,7 @@ const orgAIConfig = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
   overrideModels: {
     chat: { provider: "openai", modelId: "gpt-5.4-mini" },
-    fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
   },
@@ -216,7 +216,7 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
     >({
       audit: NO_AUDIT,
       ...callerContext(),
-      query: {
+      body: {
         anonymized: chat.anonymized,
         browserExtension: chat.browserExtension,
         webSearch: chat.webSearch,

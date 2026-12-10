@@ -1,3 +1,10 @@
+import { sql } from "drizzle-orm";
+
+import {
+  entityFeatureGateChecks,
+  entityFeatureGateColumns,
+  entityFeatureWorkspaceGateColumns,
+} from "../entity-feature-gate-columns";
 import { stateFieldsCheck } from "../state-fields";
 import {
   bytea,
@@ -5,11 +12,16 @@ import {
   p,
   pUuid,
   safeOrganizationId,
+  safeUuid,
+  safeWorkspaceId,
   sharepointConnectionPolicies,
   sharepointOAuthStatePolicies,
   timestamptz,
   user,
+  wsOrganizationPolicies,
 } from "./common";
+import { workspaces } from "./contacts";
+import { entities, entityVersions } from "./entities";
 
 /**
  * Lifecycle of a delegated Microsoft Graph connection. Two states, no
@@ -56,6 +68,11 @@ export const sharepointConnections = p.pgTable(
       .notNull()
       .$type<SharepointConnectionStatus>(),
     lastUsedAt: timestamptz("last_used_at"),
+    /**
+     * Until when the background check leaves this member's synced links
+     * alone: Graph answered their last check with `Retry-After`.
+     */
+    linkChecksResumeAt: timestamptz("link_checks_resume_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -110,5 +127,245 @@ export const sharepointOAuthState = p.pgTable(
       .index("sharepoint_oauth_state_org_user_idx")
       .on(table.organizationId, table.userId),
     ...sharepointOAuthStatePolicies(),
+  ],
+);
+
+/**
+ * Whether a linked document follows its SharePoint file. A `snapshot` link
+ * only records where an import came from; a `synced` link is checked in the
+ * background as the member who chose to keep it up to date.
+ */
+export const SHAREPOINT_FILE_LINK_MODE = {
+  snapshot: "snapshot",
+  synced: "synced",
+} as const;
+export type SharepointFileLinkMode =
+  (typeof SHAREPOINT_FILE_LINK_MODE)[keyof typeof SHAREPOINT_FILE_LINK_MODE];
+const SHAREPOINT_FILE_LINK_MODES = [
+  SHAREPOINT_FILE_LINK_MODE.snapshot,
+  SHAREPOINT_FILE_LINK_MODE.synced,
+] as const;
+
+/**
+ * What the last check of a linked file found, against the bytes the document
+ * last took from it. A snapshot link is never checked and stays `in_sync`.
+ */
+export const SHAREPOINT_FILE_LINK_STATUS = {
+  inSync: "in_sync",
+  /** SharePoint holds a newer file than the document. */
+  remoteAhead: "remote_ahead",
+  /**
+   * Graph answers that the checking member has no such file: it was deleted,
+   * moved out of their reach, or no longer shared with them. One answer cannot
+   * tell which, so nothing may treat it as a deletion.
+   */
+  remoteUnavailable: "remote_unavailable",
+  /** The checking member can no longer read the file. */
+  accessLost: "access_lost",
+} as const;
+export type SharepointFileLinkStatus =
+  (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
+const SHAREPOINT_FILE_LINK_STATUSES = [
+  SHAREPOINT_FILE_LINK_STATUS.inSync,
+  SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+  SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
+  SHAREPOINT_FILE_LINK_STATUS.accessLost,
+] as const;
+
+// The scheduled check claims due links of every organization as the table
+// owner, before it opens each member's scoped transaction.
+const sharepointFileLinksOwner = sql.raw(
+  `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.sharepoint_file_links'::regclass)`,
+);
+
+// One matter document imported from one SharePoint drive item: which item it
+// is, and the remote version the document last took from it. The import
+// writes the row in the transaction that writes the document or version, so
+// a link never names a version that did not commit. The content hash decides
+// whether a re-import changes anything; the ETag is provenance, because it
+// also changes on a rename or a metadata edit.
+export const sharepointFileLinks = p.pgTable(
+  "sharepoint_file_links",
+  {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
+    id: pUuid<"sharepointFileLink">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** Microsoft Graph id of the drive (document library or OneDrive). */
+    driveId: p.text("drive_id").notNull(),
+    /** Microsoft Graph id of the file within its drive. */
+    itemId: p.text("item_id").notNull(),
+    /** Address of the file in SharePoint when it was last copied. */
+    webUrl: p.text("web_url").notNull(),
+    /** Graph ETag of the file when its bytes were last copied. */
+    remoteEtag: p.text("remote_etag").notNull(),
+    /** SHA-256 (lowercase hex) of the bytes last copied from SharePoint. */
+    remoteContentHash: p
+      .varchar("remote_content_hash", { length: 64 })
+      .notNull(),
+    /**
+     * The document version that holds those bytes. Null once that version is
+     * gone; a tombstoned version stays named here.
+     */
+    syncedVersionId: safeUuid<"entityVersion">("synced_version_id").references(
+      () => entityVersions.id,
+      { onDelete: "set null" },
+    ),
+    /** Member whose import created the link. */
+    createdBy: p
+      .text("created_by")
+      .references(() => user.id, { onDelete: "set null" }),
+    /** Graph cTag of the file when its bytes were last copied; it changes
+     *  only with the content. Null when Graph did not report one. */
+    remoteCtag: p.text("remote_ctag"),
+    mode: p
+      .text("mode", { enum: SHAREPOINT_FILE_LINK_MODES })
+      .notNull()
+      .default(SHAREPOINT_FILE_LINK_MODE.snapshot)
+      .$type<SharepointFileLinkMode>(),
+    /**
+     * Member whose connection checks a synced link. Null on a snapshot link,
+     * and on a synced link whose member's account was deleted: nobody checks
+     * it until another member takes it over.
+     */
+    syncUserId: p
+      .text("sync_user_id")
+      .references(() => user.id, { onDelete: "set null" }),
+    /** When a synced link is next due for a check. */
+    nextCheckAt: timestamptz("next_check_at"),
+    status: p
+      .text("status", { enum: SHAREPOINT_FILE_LINK_STATUSES })
+      .notNull()
+      .default(SHAREPOINT_FILE_LINK_STATUS.inSync)
+      .$type<SharepointFileLinkStatus>(),
+    /** `remote_ahead`: the ETag of the newer file, and when it was seen. */
+    seenEtag: p.text("seen_etag"),
+    seenAt: timestamptz("seen_at"),
+    /** `remote_unavailable` and `access_lost`: when the check found it. */
+    observedAt: timestamptz("observed_at"),
+    /**
+     * Advances with every write of the link's remote record, so a check
+     * that read an older record cannot overwrite a newer one.
+     */
+    generation: p.integer("generation").notNull().default(0),
+    /**
+     * Checks in a row that could not read or record the link, or found its
+     * member unable to check it; each one waits longer for the next. Reset
+     * by a check that reads it.
+     */
+    checkFailures: p.integer("check_failures").notNull().default(0),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    ...entityFeatureGateChecks(table),
+    // One link per document, and one document per item in a matter.
+    p.uniqueIndex("sharepoint_file_links_entity_uidx").on(table.entityId),
+    p
+      .uniqueIndex("sharepoint_file_links_item_uidx")
+      .on(table.workspaceId, table.driveId, table.itemId),
+    p
+      .index("sharepoint_file_links_workspace_organization_idx")
+      .on(table.workspaceId, table.organizationId),
+    p
+      .index("sharepoint_file_links_synced_version_idx")
+      .on(table.syncedVersionId),
+    // The background check walks the members who check synced links and
+    // claims each one's oldest due links, so no backlog delays another's.
+    p
+      .index("sharepoint_file_links_sync_member_due_idx")
+      .on(table.organizationId, table.syncUserId, table.nextCheckAt, table.id)
+      .where(sql`${table.mode} = 'synced' AND ${table.syncUserId} IS NOT NULL`),
+    p.index("sharepoint_file_links_sync_user_idx").on(table.syncUserId),
+    p
+      .foreignKey({
+        columns: [table.entityId, table.workspaceId],
+        foreignColumns: [entities.id, entities.workspaceId],
+        name: "sharepoint_file_links_entity_workspace_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+        name: "sharepoint_file_links_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "sharepoint_file_links_remote_content_hash_check",
+      sql`${table.remoteContentHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    p.check(
+      "sharepoint_file_links_mode_check",
+      sql`${table.mode} IN (${sql.join(
+        SHAREPOINT_FILE_LINK_MODES.map((mode) => sql`${mode}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_file_links_status_check",
+      sql`${table.status} IN (${sql.join(
+        SHAREPOINT_FILE_LINK_STATUSES.map((status) => sql`${status}`),
+        sql`, `,
+      )})`,
+    ),
+    // Nothing checks a snapshot link, so it carries no schedule and stays in
+    // sync with the bytes it copied.
+    stateFieldsCheck({
+      name: "sharepoint_file_links_mode_fields_check",
+      state: table.mode,
+      rules: {
+        snapshot: { absent: [table.syncUserId, table.nextCheckAt] },
+        synced: { required: [table.nextCheckAt] },
+      },
+    }),
+    p.check(
+      "sharepoint_file_links_snapshot_status_check",
+      sql`${table.mode} = 'synced' OR ${table.status} = 'in_sync'`,
+    ),
+    stateFieldsCheck({
+      name: "sharepoint_file_links_status_fields_check",
+      state: table.status,
+      rules: {
+        in_sync: {
+          absent: [table.seenEtag, table.seenAt, table.observedAt],
+        },
+        remote_ahead: {
+          required: [table.seenEtag, table.seenAt],
+          absent: [table.observedAt],
+        },
+        remote_unavailable: {
+          required: [table.observedAt],
+          absent: [table.seenEtag, table.seenAt],
+        },
+        access_lost: {
+          required: [table.observedAt],
+          absent: [table.seenEtag, table.seenAt],
+        },
+      },
+    }),
+    p.pgPolicy("sharepoint_file_links_owner", {
+      for: "all",
+      to: "public",
+      using: sharepointFileLinksOwner,
+      withCheck: sharepointFileLinksOwner,
+    }),
+    ...wsOrganizationPolicies("sharepoint_file_links", {
+      columns: table,
+      references: new Map([
+        [table.entityId, { target: "entities", kind: "owned-content" }],
+        [
+          table.syncedVersionId,
+          { target: "entity_versions", kind: "owned-content" },
+        ],
+      ]),
+    }),
   ],
 );

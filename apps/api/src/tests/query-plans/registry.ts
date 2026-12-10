@@ -11,6 +11,7 @@ import {
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { CITATION_DIGEST_TOP_CITING } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
   decisionCitationPageQuery,
@@ -72,6 +73,11 @@ import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
 import {
+  corpusProjectionQueryOnlyReplacementClaimQuery,
+  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
+} from "@/api/lib/db/aggregate-lock";
+import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
+import {
   corpusIndexFlipBehindCursorQuery,
   corpusIndexFlipCoveragePageQuery,
   corpusIndexFlipRegressionQuery,
@@ -83,6 +89,12 @@ import {
   corpusProjectionUnservedPageQuery,
 } from "@/api/lib/legal-search/corpus-index-projection-unserved";
 import { rehydrateCorpusIndexProviderCandidatesStatement } from "@/api/lib/legal-search/corpus-index-provider";
+import {
+  retiredDeleteTasksWindowQuery,
+  retiredIntentsWindowQuery,
+  retiredRevisionLogWindowQuery,
+  retiredStatesWindowQuery,
+} from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import { legislationFacetRefreshQuery } from "@/api/lib/legal-search/legislation-facet-refresh";
 import {
   pendingDocumentPresenceQuery,
@@ -124,6 +136,19 @@ type QueryPlanEntry = {
 
 /** A generation a flip could move the seeded one's readers to. */
 const FLIP_CANDIDATE_GENERATION = "case_law_v10";
+
+/** The seeded generation, as the retired-history pages would walk it. */
+const RETIRED_HISTORY_PLAN_TARGET = {
+  family: "case_law",
+  generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+} as const;
+/**
+ * A page well inside the seed: the command's page size
+ * (`CORPUS_INDEX_RETIRED_HISTORY_PAGE_SIZE`) would cover every seeded
+ * row, which costs as much as sorting them; a retired generation's history
+ * is far larger than any page, which this bound stands for.
+ */
+const RETIRED_HISTORY_PLAN_PAGE = QUERY_PLAN_ROW_COUNT / 30;
 
 /**
  * A read that resolves a decision's language versions probes that one group,
@@ -450,6 +475,9 @@ export const QUERY_PLAN_REGISTRY = [
       unresolvedCandidateDecisionRowsStatement(tx, {
         admission: "indexed",
         body: { country: sampleCountry },
+        // The seeded registry, so the plan reads the instance its scoped
+        // rows name, as production does.
+        courtWeights: courtWeightMapFromSeed(),
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
         ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
       }),
@@ -466,6 +494,9 @@ export const QUERY_PLAN_REGISTRY = [
     build: (tx) =>
       servableCandidateRevisionsStatement(tx, {
         body: { country: sampleCountry },
+        // The seeded registry, so the plan carries the instance projection
+        // for the scoped courts it names, as production does.
+        courtWeights: courtWeightMapFromSeed(),
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
         ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
       }),
@@ -834,6 +865,44 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["corpus-index.projection-erasure-claim"],
   },
   {
+    // The erasure turn's walk of the named copies query_only replacements
+    // wait behind, one desired index at a time: the partial replacement
+    // index in its own order, once for each index's head to rank it and once
+    // stopping at its share, never the generation.
+    id: "corpus-index.projection-query-only-replacement-claim",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      corpusProjectionQueryOnlyReplacementClaimQuery(tx, {
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+        desiredIndexIds: [
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_svk`,
+        ],
+        limit: 64,
+        scopedEntityIds: null,
+      }),
+    seed: "case-law",
+    contract:
+      planContracts["corpus-index.projection-query-only-replacement-claim"],
+  },
+  {
+    // The desired indexes that walk runs over: a loose scan of the same
+    // index, one entry per distinct index id.
+    id: "corpus-index.projection-query-only-replacement-index-ids",
+    class: "page",
+    role: "root",
+    build: () =>
+      corpusProjectionQueryOnlyReplacementIndexIdsQuery({
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+      }),
+    seed: "case-law",
+    contract:
+      planContracts["corpus-index.projection-query-only-replacement-index-ids"],
+  },
+  {
     // Scheduler gauge: a bounded walk of one served generation's queue
     // index, never a count over the table.
     id: "case-law.freshness-pending-states",
@@ -978,6 +1047,22 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["corpus-index.flip-applied-census"],
   },
   {
+    // A change-log prune page: from the stored position up, below the
+    // horizon, in key order, stopping at the page's row bound, never walking
+    // the entries earlier pages deleted.
+    id: "corpus-change-log.prune-window",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      corpusChangeLogPruneWindowQuery(tx, {
+        after: "1200",
+        horizon: "1800",
+        limit: QUERY_PLAN_ROW_COUNT / 30,
+      }),
+    seed: "case-law",
+    contract: planContracts["corpus-change-log.prune-window"],
+  },
+  {
     // Under the flip's fence: the serving states inserted since the walk's
     // insert watermark, through the insert-order index, and the listed ones,
     // each probed by primary key in both generations.
@@ -1007,6 +1092,63 @@ export const QUERY_PLAN_REGISTRY = [
         "Operator-only, under the flip's fence: one serving and one candidate primary-key probe per state inserted since the walk began or listed by it, at most the read's cap, and heap visits are only for pages not yet all-visible.",
     },
     contract: planContracts["corpus-index.flip-behind-cursor"],
+  },
+  {
+    // A retired generation's history pages: each read starts at its keyset
+    // through the kind's own index and stops at the page's row bound, never
+    // re-reading the range earlier pages deleted.
+    id: "corpus-index.retired-states-window",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      retiredStatesWindowQuery(tx, RETIRED_HISTORY_PLAN_TARGET, {
+        after: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+        limit: RETIRED_HISTORY_PLAN_PAGE,
+      }),
+    seed: "case-law",
+    contract: planContracts["corpus-index.retired-states-window"],
+  },
+  {
+    id: "corpus-index.retired-intents-window",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      retiredIntentsWindowQuery(tx, RETIRED_HISTORY_PLAN_TARGET, {
+        after: {
+          entityId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+          createdAt: "2024-01-01T00:00:00.000000Z",
+        },
+        limit: RETIRED_HISTORY_PLAN_PAGE,
+      }),
+    seed: "case-law",
+    contract: planContracts["corpus-index.retired-intents-window"],
+  },
+  {
+    id: "corpus-index.retired-delete-tasks-window",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      retiredDeleteTasksWindowQuery(tx, RETIRED_HISTORY_PLAN_TARGET, {
+        after: {
+          indexId: `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+          deleteOpstamp: String(QUERY_PLAN_ROW_COUNT / 2),
+        },
+        limit: RETIRED_HISTORY_PLAN_PAGE,
+      }),
+    seed: "case-law",
+    contract: planContracts["corpus-index.retired-delete-tasks-window"],
+  },
+  {
+    id: "corpus-index.retired-revision-log-window",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      retiredRevisionLogWindowQuery(tx, RETIRED_HISTORY_PLAN_TARGET, {
+        after: String(QUERY_PLAN_ROW_COUNT / 2),
+        limit: RETIRED_HISTORY_PLAN_PAGE,
+      }),
+    seed: "case-law",
+    contract: planContracts["corpus-index.retired-revision-log-window"],
   },
 ] as const satisfies readonly QueryPlanEntry[];
 

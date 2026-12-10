@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import {
   copyFileSync,
   mkdirSync,
@@ -13,10 +14,13 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
+import { withoutCiEventContext } from "../packages/scripts/src/without-ci-event-context";
 import {
   canonicalSnapshotUpgrades,
+  findFutureMigrationStamps,
   findMigrationIdentityViolation,
   findMigrationImmutabilityViolation,
   findMigrationTimestampViolations,
@@ -194,6 +198,100 @@ describe("migration identity", () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
+  });
+});
+
+describe("new migration stamped ahead of the clock", () => {
+  const now = new Date("2026-08-01T12:00:00Z");
+  const pastBase = [migrationDirectory("20260801110000_base")];
+  const stampAt = (offsetSeconds: number) =>
+    new Date(now.getTime() + offsetSeconds * 1000)
+      .toISOString()
+      .replace(/[-:T]/gu, "")
+      .slice(0, 14);
+
+  test("accepts a stamp up to the tolerance ahead, and any past stamp", () => {
+    expect(
+      findFutureMigrationStamps({
+        addedDirectories: [
+          migrationDirectory("20260801121500_at_tolerance"),
+          migrationDirectory("20260801120000_now"),
+          migrationDirectory("20250101000000_long_ago"),
+        ],
+        baseDirectories: pastBase,
+        now,
+      }),
+    ).toEqual([]);
+  });
+
+  test("rejects a stamp past the tolerance, naming each one", () => {
+    const directory = migrationDirectory("20260801121501_one_second_late");
+    expect(
+      findFutureMigrationStamps({
+        addedDirectories: [
+          directory,
+          migrationDirectory("20260801120500_in_time"),
+        ],
+        baseDirectories: pastBase,
+        now,
+      }),
+    ).toEqual([{ directory, stamp: "20260801121501" }]);
+  });
+
+  // A base already ahead of the clock forces every added migration after it,
+  // so the tolerance runs from the base: the branch is never failed for it.
+  test("measures the tolerance from a base that is ahead of the clock", () => {
+    const baseDirectories = [migrationDirectory("20260801121000_base_ahead")];
+    const late = migrationDirectory("20260801122501_late");
+    expect(
+      findFutureMigrationStamps({
+        addedDirectories: [migrationDirectory("20260801121001_next"), late],
+        baseDirectories,
+        now,
+      }),
+    ).toEqual([{ directory: late, stamp: "20260801122501" }]);
+  });
+
+  // Only the branch's own stamps are judged, and the bound grows with the
+  // clock and the base, so a branch that passes once passes at every later
+  // run, whatever lands on the base meanwhile.
+  test("a stamp that passes keeps passing as the clock and the base move on", () => {
+    assertProperty(
+      "a stamp that passes keeps passing as the clock and the base move on",
+      fc.property(
+        fc.integer({ min: -48 * 3600, max: 48 * 3600 }),
+        fc.integer({ min: -48 * 3600, max: 15 * 60 }),
+        fc.integer({ min: 0, max: 30 * 24 * 3600 }),
+        fc.integer({ min: 0, max: 30 * 24 * 3600 }),
+        (addedOffset, baseOffset, laterSeconds, newerBaseSeconds) => {
+          const addedDirectories = [
+            migrationDirectory(`${stampAt(addedOffset)}_generated`),
+          ];
+          const baseDirectories = [
+            migrationDirectory(`${stampAt(baseOffset)}_base`),
+          ];
+          const passes = (at: Date, base: readonly string[]) =>
+            findFutureMigrationStamps({
+              addedDirectories,
+              baseDirectories: base,
+              now: at,
+            }).length === 0;
+          expect(passes(now, baseDirectories)).toBe(
+            addedOffset <= Math.max(0, baseOffset) + 15 * 60,
+          );
+          if (passes(now, baseDirectories)) {
+            expect(
+              passes(new Date(now.getTime() + laterSeconds * 1000), [
+                ...baseDirectories,
+                migrationDirectory(
+                  `${stampAt(baseOffset + newerBaseSeconds)}_newer_base`,
+                ),
+              ]),
+            ).toBe(true);
+          }
+        },
+      ),
+    );
   });
 });
 
@@ -803,9 +901,15 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     });
     expect(result.exitCode).toBe(0);
   };
+  // The fixture is a local repository: the CI event of the run that hosts
+  // this test names commits the fixture does not have, and the fixture's
+  // rows do not belong in the host job's summary.
+  const { GITHUB_STEP_SUMMARY: _hostSummary, ...localEnv } =
+    withoutCiEventContext();
   const runGate = () =>
     Bun.spawnSync([process.execPath, scriptPath, "main"], {
       cwd,
+      env: localEnv,
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -820,6 +924,10 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       scriptPath,
     );
     copyFileSync(path.join(import.meta.dir, "migration-stamps.ts"), stampsPath);
+    copyFileSync(
+      path.join(import.meta.dir, "migration-order-refs.ts"),
+      path.join(cwd, "scripts/migration-order-refs.ts"),
+    );
     copyFileSync(
       path.resolve(
         import.meta.dir,
@@ -856,6 +964,12 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       path.resolve(import.meta.dir, "../node_modules"),
       path.join(cwd, "node_modules"),
       "dir",
+    );
+    // The order rule loads when a migration sorts before a base one; its
+    // imports resolve from the linked file's own place in this repository.
+    symlinkSync(
+      path.join(import.meta.dir, "migration-commute.ts"),
+      path.join(cwd, "scripts/migration-commute.ts"),
     );
 
     const staleDirectory = migrationDirectory("20260801110000_stale");

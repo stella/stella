@@ -18,6 +18,8 @@ import {
   DESKTOP_RUNNER_RUN_SANDBOX,
   DESKTOP_RUNNER_SESSION_LOSS_REASONS,
   desktopRunnerAttachmentSchema,
+  desktopRunnerChatNetworkCheck,
+  desktopRunnerChatNetworkEntries,
   desktopRunnerQuestionAnswersSchema,
   harnessBoundarySchema,
   MAX_RUN_ATTACHMENTS,
@@ -66,11 +68,15 @@ import {
  *   for its next turn: on every change, 0 once they end or the next turn
  *   takes the process, and again to each new connection. Not numbered; the
  *   latest count per run is what holds.
+ * - `run.session_lost` says that the harness process a finished run's
+ *   completed turn kept could not save that run's session, which it said
+ *   only as it exited, after the run's `run.finished`. Not numbered; the
+ *   desktop keeps it for the runner, which holds the run's session lost.
  *
  * `protocol.fixtures.json` holds valid and rejected examples of every message;
  * the desktop's serde types round-trip the same file.
  */
-export const SIDECAR_PROTOCOL = 10;
+export const SIDECAR_PROTOCOL = 11;
 
 /** How a run's turn continues the chat's native session (`run.start`). */
 export const SIDECAR_RUN_SESSION = {
@@ -126,6 +132,7 @@ export const SIDECAR_MESSAGE = {
   runFinished: "run.finished",
   folderRestored: "folder.restored",
   backgroundTasks: "background.tasks",
+  runSessionLost: "run.session_lost",
   rejected: "rejected",
 } as const;
 
@@ -420,13 +427,17 @@ export const sidecarHostMessageSchema = v.variant("type", [
         reason: sessionLossReasonSchema,
       }),
     ]),
-    policy: v.object({
-      network: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.network),
-      fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),
-      approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
-      /** The websites the member always allows browser steps on; none when absent. */
-      browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
-    }),
+    policy: v.pipe(
+      v.object({
+        /** The organization's network limit, as the API sent it. */
+        ...desktopRunnerChatNetworkEntries,
+        fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),
+        approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+        /** The websites the member always allows browser steps on; none when absent. */
+        browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+      }),
+      desktopRunnerChatNetworkCheck(),
+    ),
     mcp: v.object({
       serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
       url: v.pipe(v.string(), v.maxLength(2048), v.url()),
@@ -708,6 +719,16 @@ export const sidecarMessageSchema = v.variant("type", [
       v.minValue(0),
       v.maxValue(SIDECAR_MAX_BACKGROUND_TASKS),
     ),
+  }),
+  /**
+   * The harness process `runId`'s completed turn kept could not save the
+   * run's session, as it said only when it exited after the run finished: a
+   * later turn must not resume that session.
+   */
+  v.object({
+    type: v.literal(SIDECAR_MESSAGE.runSessionLost),
+    runId: runIdSchema,
+    reason: sessionLossReasonSchema,
   }),
   v.object({
     type: v.literal(SIDECAR_MESSAGE.rejected),

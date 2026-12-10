@@ -34,6 +34,20 @@ const RESOURCE_MUTATION_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceMutation",
 } as const;
+/** The routes each resource mutation writes, keyed by its contract. */
+export const RESOURCE_MUTATION_WRITES = {
+  file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
+  name: "RESOURCE_MUTATION_WRITES",
+} as const;
+/**
+ * Where revisions before that registry held each contract's writes: a
+ * `writes` member of its entry here. The baseline check builds the census of
+ * its base revision, which may predate the registry.
+ */
+const EMBEDDED_MUTATION_WRITES = {
+  file: "apps/web/src/lib/workspace-realtime.ts",
+  name: "RESOURCE_MUTATION_CONTRACTS",
+} as const;
 const RESOURCE_QUERY_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceQuery",
@@ -75,6 +89,11 @@ const CACHE_EFFECTS = new Set([
   "removeQueries",
 ]);
 const METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
+/** Auth client routes that change no cached resource, so a mutation reaching
+ *  them owes no contract write. Any other auth client call stays unresolved
+ *  until a contract declares it. `/get-session` may extend the session's
+ *  expiry, which no query reads. */
+const AUTH_CLIENT_READ_ROUTES: ReadonlySet<string> = new Set(["/get-session"]);
 const EXCLUDED_DIRECTORIES = new Set([
   "__tests__",
   "__fixtures__",
@@ -111,6 +130,63 @@ type SourceInput = { file: string; text: string };
 type Environment = Map<ts.Node, Value>;
 type Value = { node: ts.Node; env: Environment };
 type ImportBinding = { module: string; imported: string };
+/** The module a destructuring initializer exposes as a namespace: a
+ *  namespace import (`const { a } = ns`) or a dynamic import
+ *  (`const { a } = await import("m")`). */
+const destructuredNamespaceModule = (
+  initializer: ts.Expression,
+  imports: ReadonlyMap<string, ImportBinding>,
+): string | undefined => {
+  if (ts.isIdentifier(initializer)) {
+    const imported = imports.get(initializer.text);
+    return imported?.imported === "*" ? imported.module : undefined;
+  }
+  if (
+    !ts.isAwaitExpression(initializer) ||
+    !ts.isCallExpression(initializer.expression) ||
+    initializer.expression.expression.kind !== ts.SyntaxKind.ImportKeyword ||
+    initializer.expression.arguments.length !== 1
+  ) {
+    return undefined;
+  }
+  const specifier = initializer.expression.arguments.at(0);
+  return specifier && ts.isStringLiteral(specifier)
+    ? specifier.text
+    : undefined;
+};
+/** A name a destructuring pattern declares, scoped like any binding. It reads
+ *  `imported` only when the element takes one export unchanged: a rest,
+ *  default, nested pattern or computed key reads no single export. */
+type DestructuredBinding = {
+  name: string;
+  scope: ts.Node;
+  imported: ImportBinding | undefined;
+};
+const destructuredImport = (
+  element: ts.BindingElement,
+  module: string,
+): ImportBinding | undefined => {
+  if (
+    element.dotDotDotToken ||
+    element.initializer ||
+    !ts.isIdentifier(element.name)
+  ) {
+    return undefined;
+  }
+  if (!element.propertyName) {
+    return { module, imported: element.name.text };
+  }
+  const imported = ts.isComputedPropertyName(element.propertyName)
+    ? undefined
+    : propertyName(element.propertyName);
+  return imported === undefined ? undefined : { module, imported };
+};
+const boundNames = (name: ts.BindingName): string[] =>
+  ts.isIdentifier(name)
+    ? [name.text]
+    : name.elements.flatMap((element) =>
+        ts.isOmittedExpression(element) ? [] : boundNames(element.name),
+      );
 type Binding = {
   name: string;
   node: ts.Node;
@@ -146,6 +222,7 @@ type Module = {
   source: ts.SourceFile;
   file: string;
   bindings: Binding[];
+  destructured: DestructuredBinding[];
   imports: Map<string, ImportBinding>;
   exports: Map<string, ts.Node>;
   reexports: Map<string, ImportBinding>;
@@ -300,6 +377,7 @@ const indexModule = ({ file, text }: SourceInput): Module => {
     /\.[jt]sx$/u.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const bindings: Binding[] = [];
+  const destructured: DestructuredBinding[] = [];
   const imports = new Map<string, ImportBinding>();
   const exports = new Map<string, ts.Node>();
   const reexports = new Map<string, ImportBinding>();
@@ -328,6 +406,39 @@ const indexModule = ({ file, text }: SourceInput): Module => {
       }
     }
   };
+  const visitDestructuring = (
+    node: ts.VariableDeclaration | ts.ParameterDeclaration,
+    pattern: ts.BindingPattern,
+  ) => {
+    const initializer = ts.isVariableDeclaration(node)
+      ? node.initializer
+      : undefined;
+    const namespaceModule =
+      initializer && ts.isObjectBindingPattern(pattern)
+        ? destructuredNamespaceModule(initializer, imports)
+        : undefined;
+    const scope = ts.isParameter(node) ? node.parent : nearestScope(node);
+    for (const element of pattern.elements) {
+      if (ts.isOmittedExpression(element)) {
+        continue;
+      }
+      const imported =
+        namespaceModule === undefined
+          ? undefined
+          : destructuredImport(element, namespaceModule);
+      for (const name of boundNames(element.name)) {
+        destructured.push({ name, scope, imported });
+      }
+      if (
+        imported &&
+        initializer &&
+        ts.isIdentifier(initializer) &&
+        ts.isIdentifier(element.name)
+      ) {
+        imports.set(element.name.text, imported);
+      }
+    }
+  };
   const visit = (node: ts.Node) => {
     visitImport(node);
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
@@ -342,24 +453,10 @@ const indexModule = ({ file, text }: SourceInput): Module => {
       }
     }
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isObjectBindingPattern(node.name) &&
-      node.initializer &&
-      ts.isIdentifier(node.initializer)
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
+      !ts.isIdentifier(node.name)
     ) {
-      const imported = imports.get(node.initializer.text);
-      if (imported?.imported === "*") {
-        for (const element of node.name.elements) {
-          if (ts.isIdentifier(element.name)) {
-            imports.set(element.name.text, {
-              module: imported.module,
-              imported: element.propertyName
-                ? (propertyName(element.propertyName) ?? element.name.text)
-                : element.name.text,
-            });
-          }
-        }
-      }
+      visitDestructuring(node, node.name);
     }
     if (ts.isFunctionExpression(node) && node.name) {
       bindings.push({
@@ -427,7 +524,16 @@ const indexModule = ({ file, text }: SourceInput): Module => {
       }
     }
   }
-  return { source, file, bindings, imports, exports, reexports, exportStars };
+  return {
+    source,
+    file,
+    bindings,
+    destructured,
+    imports,
+    exports,
+    reexports,
+    exportStars,
+  };
 };
 
 const mutationKind = (
@@ -569,7 +675,11 @@ class CallScanner {
       return;
     }
     const route = this.analyzer.routeOf(node);
-    if (!route && this.analyzer.authClientOperation(node)) {
+    const auth = route ? undefined : this.analyzer.authClientOperation(node);
+    if (
+      auth &&
+      !(auth.type === "proven" && AUTH_CLIENT_READ_ROUTES.has(auth.route))
+    ) {
       this.unknown("unresolved-auth-plugin-endpoint", node);
     }
     if (this.analyzer.isExecutingReader(node)) {
@@ -1004,25 +1114,8 @@ class CensusAnalyzer {
     this.modules = new Map(
       inputs.map((input) => [input.file, indexModule(input)]),
     );
-    const contracts = this.modules
-      .get("apps/web/src/lib/workspace-realtime.ts")
-      ?.exports.get("RESOURCE_MUTATION_CONTRACTS");
     const routes = new Map<string, string | undefined>();
-    const value = contracts ? unwrap(contracts) : undefined;
-    const properties =
-      value && ts.isObjectLiteralExpression(value) ? value.properties : [];
-    for (const contract of properties) {
-      if (!ts.isPropertyAssignment(contract)) {
-        continue;
-      }
-      const writes = this.property(
-        { node: contract.initializer, env: new Map() },
-        "writes",
-      );
-      const entries = writes ? unwrap(writes.node) : undefined;
-      if (!entries || !ts.isArrayLiteralExpression(entries)) {
-        continue;
-      }
+    for (const entries of this.contractWriteLists()) {
       for (const entry of entries.elements) {
         const node = unwrap(entry);
         if (!ts.isObjectLiteralExpression(node)) {
@@ -1061,6 +1154,39 @@ class CensusAnalyzer {
     }
     this.authPluginRoutes = routes;
   }
+  /**
+   * Each contract's list of writes, from the registry module, or from the
+   * contracts themselves in a revision that predates it.
+   */
+  contractWriteLists = (): ts.ArrayLiteralExpression[] => {
+    const objectProperties = (source: { file: string; name: string }) => {
+      const declared = this.modules.get(source.file)?.exports.get(source.name);
+      if (declared === undefined) {
+        return undefined;
+      }
+      const value = unwrap(declared);
+      return ts.isObjectLiteralExpression(value)
+        ? value.properties.filter(ts.isPropertyAssignment)
+        : [];
+    };
+    const registry = objectProperties(RESOURCE_MUTATION_WRITES);
+    const lists =
+      registry === undefined
+        ? (objectProperties(EMBEDDED_MUTATION_WRITES) ?? []).map(
+            (contract) =>
+              this.property(
+                { node: contract.initializer, env: new Map() },
+                "writes",
+              )?.node,
+          )
+        : registry.map((contract) => contract.initializer);
+    return lists
+      .map((list) => (list === undefined ? undefined : unwrap(list)))
+      .filter(
+        (list): list is ts.ArrayLiteralExpression =>
+          list !== undefined && ts.isArrayLiteralExpression(list),
+      );
+  };
   authClientOperation = (call: ts.CallExpression) => {
     const parts: string[] = [];
     let node = unwrap(call.expression);
@@ -1087,7 +1213,9 @@ class CensusAnalyzer {
       return undefined;
     }
     const module = this.moduleFor(node);
-    const imported = module?.imports.get(node.text);
+    const local = this.localDeclarationFor(node);
+    const imported =
+      local === undefined ? module?.imports.get(node.text) : local.imported;
     const from =
       module && imported
         ? this.moduleBase(module.file, imported.module)
@@ -1102,7 +1230,7 @@ class CensusAnalyzer {
     if (
       !canonical ||
       (!named && !namespace) ||
-      this.bindingFor(node) ||
+      local?.type === "plain" ||
       shape === "dynamic"
     ) {
       return { type: "unproven" } as const;
@@ -1114,6 +1242,35 @@ class CensusAnalyzer {
   };
   moduleFor = (node: ts.Node) =>
     this.modules.get(node.getSourceFile().fileName);
+  /** The nearest declaration of `identifier` inside its module: a plain
+   *  binding, or a destructured one with the export it reads, if any. */
+  localDeclarationFor = (identifier: ts.Identifier) => {
+    const module = this.moduleFor(identifier);
+    if (!module) {
+      return undefined;
+    }
+    for (const scope of ancestors(identifier)) {
+      if (
+        module.bindings.some(
+          (candidate) =>
+            candidate.name === identifier.text && candidate.scope === scope,
+        )
+      ) {
+        return { type: "plain", imported: undefined } as const;
+      }
+      const destructured = module.destructured.findLast(
+        (candidate) =>
+          candidate.name === identifier.text && candidate.scope === scope,
+      );
+      if (destructured) {
+        return {
+          type: "destructured",
+          imported: destructured.imported,
+        } as const;
+      }
+    }
+    return undefined;
+  };
   isResourceMutationFactory = (call: ts.CallExpression) => {
     const module = this.moduleFor(call);
     if (!module) {

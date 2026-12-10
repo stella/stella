@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { EventType } from "@tanstack/ai";
+import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { plugin } from "bun";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
@@ -30,6 +31,8 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 const requests: Request[] = [];
 const sends: unknown[] = [];
 const unexpected: string[] = [];
+
+const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 
 const testing = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, notifyManager } =
@@ -188,7 +191,12 @@ const installedSkill = {
   body: "Summarise the key terms of this lease.",
   userId: user.id,
   createdAt: "2026-01-01T00:00:00.000Z",
-  usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
+  usage: {
+    uses: 0,
+    people: 0,
+    weekly: Array.from({ length: 13 }, () => 0),
+    allTime: { uses: 0, lastUsedAt: null },
+  },
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies SkillsResponse["installed"][number];
 
@@ -1580,8 +1588,11 @@ const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
                 toolCallId,
                 originalArgs: {},
                 inputSchemaHash: "server-owned",
-                approvalSchemaHash: "server-owned",
-                responseSchemaHash: "server-owned",
+                // The payloadless approval the API describes every approval
+                // its tools ask for with, which the page binds as a server
+                // tool approval.
+                approvalSchemaHash: PAYLOADLESS_APPROVAL.approvalSchemaHash,
+                responseSchemaHash: PAYLOADLESS_APPROVAL.responseSchemaHash,
               },
             },
           },

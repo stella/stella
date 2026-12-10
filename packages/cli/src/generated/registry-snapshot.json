@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26936,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -519,7 +519,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8,
-          "description": "A language code such as cs or en. A result whose decision has a version in this language is returned as that version, its snippet still in the language that matched; otherwise it stays as matched. Ignored together with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -2331,6 +2331,7 @@
             "caseNumberType": {
               "examples": [
                 "case-number",
+                "authority-reference-number",
                 "neutral-citation",
                 "reporter-citation"
               ],
@@ -2515,6 +2516,7 @@
             "caseNumberType": {
               "examples": [
                 "case-number",
+                "authority-reference-number",
                 "neutral-citation",
                 "reporter-citation"
               ],
@@ -3700,6 +3702,13 @@
               "message": {
                 "type": "string"
               },
+              "reason": {
+                "examples": [
+                  "no_version_in_force",
+                  "publisher_window_inconsistent"
+                ],
+                "type": "string"
+              },
               "index": {
                 "type": "number"
               },
@@ -4463,7 +4472,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -4524,9 +4533,79 @@
             "unknown_section",
             "no_exact_identity",
             "not_at_this_court",
-            "court_unrecognized"
+            "court_unrecognized",
+            "other_kind_held"
           ],
           "type": "string"
+        },
+        "heldDecisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "decisionId": {
+                "type": "string"
+              },
+              "identifier": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "readerUrl": {
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "examples": [
+                      "judgment",
+                      "order",
+                      "finding",
+                      "resolution",
+                      "opinion",
+                      "decision",
+                      "administrative_decision",
+                      "ministry_of_justice_decision",
+                      "penal_order",
+                      "payment_order",
+                      "uniformity_decision",
+                      "principle_decision",
+                      "merits_decision",
+                      "leave_refused",
+                      "court_direction",
+                      "statement_of_reasons",
+                      "minutes_extract",
+                      "signalling_decision",
+                      "individual_tax_ruling",
+                      "general_tax_ruling",
+                      "tax_explanations",
+                      "binding_rate_information",
+                      "binding_excise_information",
+                      "protective_opinion",
+                      "top_up_tax_opinion",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decisionDate": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": [
+              "decisionId",
+              "identifier",
+              "label",
+              "readerUrl",
+              "kind",
+              "decisionDate"
+            ]
+          }
         },
         "coverage": {
           "type": "object",
@@ -4835,7 +4914,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -4896,9 +4975,79 @@
             "unknown_section",
             "no_exact_identity",
             "not_at_this_court",
-            "court_unrecognized"
+            "court_unrecognized",
+            "other_kind_held"
           ],
           "type": "string"
+        },
+        "heldDecisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "decisionId": {
+                "type": "string"
+              },
+              "identifier": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "readerUrl": {
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "examples": [
+                      "judgment",
+                      "order",
+                      "finding",
+                      "resolution",
+                      "opinion",
+                      "decision",
+                      "administrative_decision",
+                      "ministry_of_justice_decision",
+                      "penal_order",
+                      "payment_order",
+                      "uniformity_decision",
+                      "principle_decision",
+                      "merits_decision",
+                      "leave_refused",
+                      "court_direction",
+                      "statement_of_reasons",
+                      "minutes_extract",
+                      "signalling_decision",
+                      "individual_tax_ruling",
+                      "general_tax_ruling",
+                      "tax_explanations",
+                      "binding_rate_information",
+                      "binding_excise_information",
+                      "protective_opinion",
+                      "top_up_tax_opinion",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decisionDate": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": [
+              "decisionId",
+              "identifier",
+              "label",
+              "readerUrl",
+              "kind",
+              "decisionDate"
+            ]
+          }
         },
         "coverage": {
           "type": "object",
@@ -9419,7 +9568,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4154,
+          "maxLength": 512,
           "description": "Opaque cursor from the previous page"
         },
         "limit": {

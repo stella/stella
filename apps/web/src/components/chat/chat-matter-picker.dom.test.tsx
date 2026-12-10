@@ -57,6 +57,17 @@ const workspaces = Array.from({ length: MATTER_COUNT }, (_, index) => ({
   reference: `MAT-${index}`,
   status: "active" as const,
 }));
+const firstMatter = workspaces.at(0);
+if (firstMatter === undefined) {
+  throw new Error("Expected the first matter fixture");
+}
+const firstMatterHref = `/workspaces/${firstMatter.id}`;
+
+/** Every selection the picker reported, in order. */
+const changes: unknown[] = [];
+afterEach(() => {
+  changes.length = 0;
+});
 
 // The rows link to their matter through the router, so the picker mounts
 // inside one.
@@ -75,7 +86,12 @@ const renderPicker = async () => {
         <IntlProvider locale="en" messages={en} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
             <AuthenticatedUserProvider user={USER}>
-              <ChatMatterPicker matterIds={[]} onChange={() => {}} />
+              <ChatMatterPicker
+                matterIds={[]}
+                onChange={(ids) => {
+                  changes.push(ids);
+                }}
+              />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -136,4 +152,164 @@ test("the title and search sit above the scrolling matters, never over them", as
   // while moving up with the keyboard can never end up hidden under it.
   expect(viewport.contains(header)).toBe(false);
   expect(header.nextElementSibling).toBe(viewport);
+});
+
+test("a matter is one menu item that toggles it, or opens it in a new tab with the command key, Enter with it, or a middle click", async () => {
+  const opened: (string | URL | undefined)[] = [];
+  const open = window.open;
+  window.open = (url?: string | URL) => {
+    opened.push(url);
+    return null;
+  };
+  try {
+    await openPicker();
+    // One item per matter, beside the list's own select-all rows.
+    expect(
+      screen.getAllByRole("menuitemcheckbox", { name: /^Matter \d+$/u }),
+    ).toHaveLength(MATTER_COUNT);
+    expect(screen.queryAllByRole("menuitem")).toEqual([]);
+    const item = screen.getByRole("menuitemcheckbox", { name: /Matter 0/u });
+    expect(
+      item.querySelector("a, button, [role=menuitem], [tabindex]"),
+    ).toBeNull();
+    expect(item.getAttribute("aria-keyshortcuts")).toBe(
+      "Control+Enter Meta+Enter",
+    );
+    // The shortcut is in sight on the highlighted row, not only announced,
+    // and takes no width from the other rows' names.
+    const shortcut = item.querySelector('[data-slot="menu-shortcut"]');
+    expect(shortcut?.classList.contains("hidden")).toBe(true);
+    expect(
+      shortcut?.classList.contains(
+        "group-has-data-highlighted/matter-row:inline-flex",
+      ),
+    ).toBe(true);
+
+    fireEvent.click(item, { ctrlKey: true });
+    fireEvent.click(item, { metaKey: true });
+    fireEvent.keyDown(item, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(item, { key: "Enter", ctrlKey: true });
+    fireEvent(item, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(opened).toEqual([
+      firstMatterHref,
+      firstMatterHref,
+      firstMatterHref,
+      firstMatterHref,
+      firstMatterHref,
+    ]);
+    expect(changes).toEqual([]);
+
+    fireEvent.click(item);
+    expect(changes).toEqual([[firstMatter.id]]);
+  } finally {
+    window.open = open;
+  }
+});
+
+test("a matter's link sits beside its item, a real link that is no arrow-key stop", async () => {
+  await openPicker();
+  const item = screen.getByRole("menuitemcheckbox", { name: /Matter 0/u });
+  const link = item.parentElement?.querySelector("a");
+  if (link === null || link === undefined) {
+    throw new Error("Expected the matter's link beside its item");
+  }
+  expect(item.contains(link)).toBe(false);
+  expect(link.getAttribute("href")).toBe(firstMatterHref);
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("tabindex")).toBe("-1");
+  expect(link.getAttribute("aria-hidden")).toBe("true");
+  // A press on it never moves focus onto an element hidden from assistive
+  // tech.
+  expect(fireEvent.mouseDown(link)).toBe(false);
+});
+
+test("a search that matches no matter offers Clear search as a menu item", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  fireEvent.change(search, { target: { value: "zzz-no-matter" } });
+  await waitFor(() =>
+    expect(
+      screen.queryByText(
+        en.search.noResults.replace("{query}", () => "zzz-no-matter"),
+      ) === null,
+    ).toBe(false),
+  );
+  // A menu item, so the menu's arrow keys reach it like any row.
+  const clear = screen.getByRole("menuitem", { name: en.common.clearSearch });
+  fireEvent.click(clear);
+  await waitFor(() => expect(screen.getByText("Matter 0")).toBeTruthy());
+  expect(search instanceof HTMLInputElement && search.value).toBe("");
+  expect(document.activeElement === search).toBe(true);
+});
+
+test("ArrowDown moves from the search into the rows, and typing stays in the field", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  search.focus();
+  // A letter is typing, not the menu's typeahead.
+  fireEvent.keyDown(search, { key: "M" });
+  expect(document.activeElement === search).toBe(true);
+
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  await waitFor(() =>
+    expect(
+      document.activeElement?.getAttribute("role")?.startsWith("menuitem"),
+    ).toBe(true),
+  );
+});
+
+test("ArrowDown from a missed search reaches Clear search, and Enter runs it", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  search.focus();
+  fireEvent.change(search, { target: { value: "zzz-no-matter" } });
+  const clear = await waitFor(() =>
+    screen.getByRole("menuitem", { name: en.common.clearSearch }),
+  );
+
+  // The field, then "All matters", then the miss's Clear search.
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toBe(
+      en.inspector.matterPicker.allMatters,
+    ),
+  );
+  fireEvent.keyDown(document.activeElement ?? search, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement === clear).toBe(true));
+  fireEvent.keyDown(clear, { key: "Enter" });
+
+  await waitFor(() => expect(screen.getByText("Matter 0")).toBeTruthy());
+  expect(search instanceof HTMLInputElement && search.value).toBe("");
+  // Back in the field once the menu has settled on the cleared list.
+  await waitFor(() => expect(document.activeElement === search).toBe(true));
+  expect(screen.queryByRole("menu") === null).toBe(false);
+});
+
+test("a modified arrow, or one picking a composition candidate, stays with the field", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  search.focus();
+  for (const init of [
+    { key: "ArrowDown", shiftKey: true },
+    { key: "ArrowUp", shiftKey: true },
+    { key: "ArrowDown", altKey: true },
+    { key: "ArrowDown", isComposing: true },
+  ]) {
+    fireEvent.keyDown(search, init);
+    // A row would take focus on the next frame.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve();
+      });
+    });
+    expect(document.activeElement === search).toBe(true);
+  }
 });

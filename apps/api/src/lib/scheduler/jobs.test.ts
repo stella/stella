@@ -3,6 +3,10 @@ import { describe, expect, test } from "bun:test";
 
 import { DAY_IN_MS } from "@stll/time";
 
+import {
+  SCHEDULER_BACKFILL_IDS,
+  SCHEDULER_REPAIR_BACKFILL_IDS,
+} from "@/api/lib/scheduler/backfill-config";
 import { FLOW_RUN_TASK } from "@/api/lib/scheduler/flow-schedule-identity";
 import {
   DECLARED_SCHEDULER_JOBS,
@@ -10,6 +14,7 @@ import {
 } from "@/api/lib/scheduler/jobs";
 import { REGISTERED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/registry";
 import { REPORT_CASE_LAW_FRESHNESS_TASK } from "@/api/lib/scheduler/tasks/case-law-freshness-report";
+import { BACKFILL_CASE_LAW_LISTING_ONLY_TASK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK } from "@/api/lib/scheduler/tasks/case-law-parsed-input-state-backfill";
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
 import { REFRESH_LEGISLATION_FACETS_TASK } from "@/api/lib/scheduler/tasks/legislation-facet-refresh";
@@ -45,6 +50,22 @@ describe("declared scheduler jobs", () => {
     // declared list, so the moment their task left the registry the sweep
     // would disable every scheduled flow on the next boot.
     expect(REGISTERED_SCHEDULER_TASK_NAMES.has(FLOW_RUN_TASK)).toBe(true);
+  });
+
+  test("every heartbeat backfill is a declared job, and none is also a repair", () => {
+    const declared = new Set<string>(
+      DECLARED_SCHEDULER_JOBS.map(({ id }) => id),
+    );
+    const repairs = new Set<string>(
+      Object.values(SCHEDULER_REPAIR_BACKFILL_IDS),
+    );
+    const backfills = Object.values(SCHEDULER_BACKFILL_IDS);
+
+    // The heartbeat reports each of these every minute: one without its job
+    // would read as a missing scheduler job forever. Load-governed jobs
+    // outside both lists fail the read budget declarations instead.
+    expect(backfills.filter((id) => !declared.has(id))).toEqual([]);
+    expect(backfills.filter((id) => repairs.has(id))).toEqual([]);
   });
 
   test("every declared job has a positive cadence", () => {
@@ -109,11 +130,12 @@ describe("declared scheduler jobs", () => {
   });
 });
 
-test("parsed input state backfill retires once and preserves completion on registration", () => {
+test.each([
+  BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
+  BACKFILL_CASE_LAW_LISTING_ONLY_TASK,
+])("%s retires once and preserves completion on registration", (backfill) => {
   expect(
-    DECLARED_SCHEDULER_JOBS.find(
-      ({ task }) => task === BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
-    ),
+    DECLARED_SCHEDULER_JOBS.find(({ task }) => task === backfill),
   ).toMatchObject({
     mode: "oneShot",
     payloadUpdate: "preserve",

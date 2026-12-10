@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} no está disponible ahora mismo para la clave de tu organización.} other {El proveedor de IA no está disponible ahora mismo.}}",
         "retryAfter": "Podrá intentarlo de nuevo a partir del {time}.",
         "sourceRestricted": "La fuente no permite el análisis con IA. Consulte el texto de la resolución o la fuente original.",
+        "textWithdrawn": "El texto de la resolución se ha retirado, por lo que no hay análisis.",
         "timedOut": "{source, select, organization {{provider} no respondió a tiempo con la clave de tu organización.} other {El modelo de IA no respondió a tiempo.}}"
       },
       "generate": "Generar sumarios con IA",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Respondiendo # celda…} other {Respondiendo # celdas…} many {Respondiendo # celdas…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "El texto de la resolución ha cambiado desde entonces. Vuelva a ejecutar la pregunta.",
           "decisionUnavailable": "Resolución no disponible",
           "missingAnswer": "El modelo no respondió",
           "modelError": "Error del modelo",
@@ -311,6 +313,8 @@
       "savedQuestions": "Preguntas guardadas",
       "title": "Tablas de investigación"
     },
+    "restFailed": "No se pudo cargar el resto de la resolución.",
+    "restLoading": "Cargando el resto de la resolución…",
     "results": {
       "excerpt": {
         "label": "Extracto",
@@ -425,6 +429,7 @@
       "textPending": "El texto de la resolución aún se está obteniendo",
       "textReadFailed": "No se ha podido cargar el texto de la resolución",
       "textUnavailable": "No hay texto disponible para esta resolución",
+      "unnumberedParagraphReference": "Párrafo sin número",
       "versionAtDecisionDateInferred": "Versión a la fecha de la resolución (inferida)",
       "versionBasisInferredCompact": "Fecha de la resolución · inferida",
       "versionBasisInferredExplanation": "La versión se infiere de la fecha de la resolución. La resolución no indica qué redacción se aplica."
@@ -873,10 +878,12 @@
       "mostUsed": "Más usados",
       "new": "Nuevo",
       "newLabel": "Nuevo elemento",
-      "noMatches": "Nada en la biblioteca coincide con «{query}»",
       "searchPlaceholder": "Buscar en la biblioteca",
       "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} de {people, plural, one {# persona} many {# personas} other {# personas}} en los últimos 90 días",
+      "usageAllTime": "{uses, plural, one {# uso} many {# usos} other {# usos}} en total",
+      "usageAllTimeLast": "{uses, plural, one {# uso} many {# usos} other {# usos}} en total, el último el {date}",
       "usageNone": "Sin usar en los últimos 90 días",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Ver todo ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Deshacer cambio de resaltado o comentario",
         "visibilityRestored": "Uso compartido restablecido"
       },
+      "openWithQuote": "{label}: «{quote}»",
       "orphaned": {
         "description": "El texto de este documento se actualizó después de que se crearan: no se han podido volver a encontrar los pasajes marcados o ahora aparecen en varios lugares. No se muestran en el texto.",
         "summary": "{count, plural, one {# resaltado o comentario ya no coincide con el texto} other {# resaltados y comentarios ya no coinciden con el texto} many {# resaltados y comentarios ya no coinciden con el texto}}"
@@ -1425,6 +1433,7 @@
     "documentLanguage": "Idioma del documento ({language})",
     "expand": "Expandir respuesta",
     "explain": "Explicar",
+    "explainTurn": "Explica el pasaje seleccionado.",
     "followUp": "Hacer una pregunta de seguimiento",
     "followUpRequired": "Escriba una pregunta de seguimiento para enviarla.",
     "invalidCitations": "{count, plural, one {No se pudo verificar # cita.} many {No se pudieron verificar # citas.} other {No se pudieron verificar # citas.}}",
@@ -1450,6 +1459,7 @@
     "citingDecisionShowSnippet": "Mostrar el pasaje completo",
     "citingDecisionsCourtPlaceholder": "Todos los tribunales",
     "citingDecisionsFilterPlaceholder": "Filtrar las resoluciones cargadas",
+    "citingDecisionsNone": "Ninguna resolución cita todavía esta disposición.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Se muestra # resolución} many {Se muestran # resoluciones} other {Se muestran # resoluciones}} (hasta las {limit} con más menciones de esta disposición).",
     "citingDecisionsSortCitations": "Menciones de esta disposición",
     "citingDecisionsSortDate": "Fecha de la resolución",
@@ -1528,6 +1538,8 @@
     "provisionWordingEarliest": "Versión más antigua disponible",
     "publisherWindowInconsistent": "No se puede determinar la versión vigente en esta fecha: los datos del editor son incoherentes.",
     "resolvedAlias": "Reconocido como {label}",
+    "restFailed": "No se pudo cargar el resto de la norma.",
+    "restLoading": "Cargando el resto de la norma…",
     "searchLabel": "Buscar en la legislación",
     "searchPlaceholder": "Número, nombre o título, p. ej. 89/2012 Sb.",
     "showCitedPartOnly": "Mostrar solo la parte citada",

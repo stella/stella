@@ -87,6 +87,10 @@
       "types": "./src/document-ast.ts",
       "import": "./src/document-ast.ts"
     },
+    "./document-window": {
+      "types": "./src/document-window.ts",
+      "import": "./src/document-window.ts"
+    },
     "./document-search-pieces": {
       "types": "./src/document-search-pieces.ts",
       "import": "./src/document-search-pieces.ts"
@@ -234,6 +238,10 @@
     "./text-spans": {
       "types": "./src/text-spans.ts",
       "import": "./src/text-spans.ts"
+    },
+    "./word-hyphens": {
+      "types": "./src/word-hyphens.ts",
+      "import": "./src/word-hyphens.ts"
     },
     "./separate-opinion-heading": {
       "types": "./src/separate-opinion-heading.ts",

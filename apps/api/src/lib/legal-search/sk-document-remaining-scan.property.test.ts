@@ -6,8 +6,6 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import type { SafeId } from "@/api/lib/branded-types";
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import {
@@ -22,6 +20,7 @@ import {
   DOCUMENT_SCAN_PAGE_LIMIT,
 } from "@/api/lib/legal-search/sk-document-remaining-scan";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const SOURCE_ID = asTestRaw<SafeId<"caseLawSource">>(
   "remaining-property-source",
@@ -36,6 +35,7 @@ const STATES = [
   "completed",
   "noUrl",
   "redacted",
+  "withdrawn",
   "corpusServed",
   "ast",
   "emptyHash",
@@ -58,6 +58,7 @@ const TABLE_SQL = `CREATE TABLE case_law_decisions (
   id text PRIMARY KEY, source_id text NOT NULL, case_number text NOT NULL,
   ecli text, court text NOT NULL, country text NOT NULL, decision_date date,
   decision_type text, document_url text, fulltext text, redacted_at timestamptz,
+  text_withdrawn_at timestamptz,
   content_hash varchar(64), document_ast jsonb,
   document_fetch_attempts integer NOT NULL, document_fetch_attempted_at timestamptz,
   document_fetch_requested_at timestamptz
@@ -65,7 +66,8 @@ const TABLE_SQL = `CREATE TABLE case_law_decisions (
 
 const INSERT_SQL = `INSERT INTO case_law_decisions
   (id, source_id, case_number, court, country, decision_date, document_url,
-   fulltext, redacted_at, content_hash, document_ast, document_fetch_attempts,
+   fulltext, redacted_at, text_withdrawn_at, content_hash, document_ast,
+   document_fetch_attempts,
    document_fetch_attempted_at, document_fetch_requested_at)
 SELECT
   id, CASE WHEN "otherSource" THEN 'other-source' ELSE $2 END,
@@ -73,6 +75,7 @@ SELECT
   CASE WHEN state = 'noUrl' THEN NULL ELSE 'https://example.test/decision.pdf' END,
   CASE WHEN state = 'completed' THEN 'completed text' ELSE NULL END,
   CASE WHEN state = 'redacted' THEN now() ELSE NULL END,
+  CASE WHEN state = 'withdrawn' THEN now() ELSE NULL END,
   CASE WHEN state IN ('corpusServed', 'ast') THEN repeat('a', 64)
        WHEN state = 'emptyHash' THEN $3 ELSE NULL END,
   CASE WHEN state = 'ast' THEN '{}'::jsonb ELSE NULL END,
@@ -92,8 +95,7 @@ test("sk-document.remaining-scan.database-equivalence-and-crash-replay", async (
   const db = drizzle({ client });
   // These production builders use only select/from/where/orderBy/limit;
   // PGlite implements that Drizzle surface without the service-backed pool.
-  const tx = asTestRaw<Transaction>(db);
-  const scopedDb: ScopedDb = async (callback) => await callback(tx);
+  const scopedDb = transactionScopedDb(db);
 
   await assertProperty(
     "sk-document.remaining-scan.database-equivalence-and-crash-replay",
@@ -130,6 +132,11 @@ test("sk-document.remaining-scan.database-equivalence-and-crash-replay", async (
           limit: rows.length + 1,
         });
         expect(expected.length).toBeGreaterThan(0);
+        // A withdrawn decision takes no document from the queue.
+        const withdrawn = new Set(
+          rows.flatMap(({ id, state }) => (state === "withdrawn" ? [id] : [])),
+        );
+        expect(expected.filter(({ id }) => withdrawn.has(id))).toEqual([]);
 
         let pageCalls = 0;
         let examined = 0;
@@ -137,11 +144,14 @@ test("sk-document.remaining-scan.database-equivalence-and-crash-replay", async (
           createRemainingDocumentScan({
             now: () => 0,
             loadPage: async (options) => {
-              const page = await remainingDocumentCandidateQuery({
-                tx,
-                sourceId: SOURCE_ID,
-                ...options,
-              });
+              const page = await scopedDb(
+                async (tx) =>
+                  await remainingDocumentCandidateQuery({
+                    tx,
+                    sourceId: SOURCE_ID,
+                    ...options,
+                  }),
+              );
               pageCalls += 1;
               examined += page.length;
               expect(page.length).toBeLessThanOrEqual(DOCUMENT_SCAN_PAGE_LIMIT);

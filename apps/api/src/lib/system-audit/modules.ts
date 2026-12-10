@@ -30,9 +30,13 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-population-fold",
   "apps/api/src/lib/scheduler/tasks/corpus-projection-revision-sweep.ts":
     "system:corpus-projection-revision-sweep",
+  "apps/api/src/lib/scheduler/tasks/corpus-change-log-prune.ts":
+    "system:corpus-change-log-prune",
   "apps/api/src/lib/scheduler/tasks/case-law-population-seed.ts":
     "system:case-law-population-seed",
   "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts":
+    "system:case-law-source-redistribution-mirror",
+  "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-declarations.ts":
     "system:case-law-source-redistribution-mirror",
   "apps/api/src/lib/scheduler/tasks/case-law-calendar-seed.ts":
     "system:case-law-calendar-seed",
@@ -52,6 +56,7 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:registration-retention",
   "apps/api/src/lib/hosted-usage-provider/webhook-retention.ts":
     "system:usage-webhook-retention",
+  "apps/api/src/lib/usage/policy-seeds.ts": "system:usage-policy-seeds",
   "apps/api/src/lib/templates/library-usage/recount.ts":
     "system:library-usage-recount",
   "apps/api/src/lib/scheduler/tasks/hosted-customer-erasure.ts":
@@ -62,12 +67,18 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:corpus-index-job-detail-backfill",
   "apps/api/src/lib/scheduler/tasks/case-law-parsed-input-state-backfill.ts":
     "system:case-law-parsed-input-state-backfill",
+  "apps/api/src/lib/scheduler/tasks/case-law-listing-only-backfill.ts":
+    "system:case-law-listing-only-backfill",
   "apps/api/src/lib/scheduler/tasks/legislation-expression-id-backfill.ts":
     "system:legislation-expression-id-backfill",
   "apps/api/src/db/search-history-country-repair.ts":
     "system:search-history-country-repair",
   "apps/api/src/lib/case-law/citation-resolution-transitions.ts":
     "system:case-law-citation-reopen",
+  "apps/api/src/lib/scheduler/tasks/case-law-citation-host-reopen-drain.ts":
+    "system:case-law-citation-host-reopen-drain",
+  "apps/api/src/lib/case-law/citation-host-reopen-drain.ts":
+    "system:case-law-citation-host-reopen-drain",
   "apps/api/src/db/citation-rule-state-repair.ts":
     "system:case-law-citation-rule-clear",
   "apps/api/src/lib/scheduler/tasks/system-audit-retention.ts":

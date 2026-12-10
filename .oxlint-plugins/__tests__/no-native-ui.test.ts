@@ -21,6 +21,7 @@ const lint = async (module: string, source: string): Promise<number[]> =>
 const webStatements = (patterns: NativePatterns): string[] => [
   ...(patterns.elements ?? []).map((element) => `<${element} />;`),
   ...(patterns.roles ?? []).map((role) => `<div role="${role}" />;`),
+  ...(patterns.webRoles ?? []).map((role) => `<span role="${role}" />;`),
   ...(patterns.inputTypes ?? []).flatMap((type) => [
     `<input type="${type}" />;`,
     `<Input type={flag ? "${type}" : "text"} />;`,
@@ -49,6 +50,7 @@ const CLEAN_SOURCE = [
   'export const o = <input type="date" />;',
   'export const p = <input type="file" />;',
   'export const q = <div aria-label="Toolbar" />;',
+  'export const r = <Text accessibilityRole="link" onPress={open} />;',
 ].join("\n");
 
 /** `TextInput[multiline]` rendered as the element it names. */

@@ -1,5 +1,56 @@
 # @stll/chat
 
+## 0.6.40
+
+### Patch Changes
+
+- Updated dependencies [[`3664031`](https://github.com/stella/stella/commit/366403173acb7d3baaaf06b2487f91d222b94ec2)]:
+  - @stll/ai-catalog@0.22.0
+
+## 0.6.39
+
+### Patch Changes
+
+- Updated dependencies [[`0a23e5d`](https://github.com/stella/stella/commit/0a23e5d792d3af6087042c7604b9eff6758906ce)]:
+  - @stll/ai-catalog@0.21.0
+
+## 0.6.38
+
+### Patch Changes
+
+- Updated dependencies [[`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761), [`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761)]:
+  - @stll/ui@0.110.0
+
+## 0.6.37
+
+### Patch Changes
+
+- [#10428](https://github.com/stella/stella/pull/10428) [`549812a`](https://github.com/stella/stella/commit/549812a8dfc0308807a28192d440ff8b5ece87cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `@tanstack/ai-client` to `1.4.0`.
+
+## 0.6.36
+
+### Patch Changes
+
+- Updated dependencies [[`5d60de5`](https://github.com/stella/stella/commit/5d60de5b4b52ee7f9d5fb09f2dc349688fa3adff), [`4e48d6f`](https://github.com/stella/stella/commit/4e48d6faec24f8bcfab799ccc68095fff0161a62), [`1610020`](https://github.com/stella/stella/commit/1610020f111023d09173ee8f5e06aa3c7c928ddd)]:
+  - @stll/ui@0.109.0
+
+## 0.6.35
+
+### Patch Changes
+
+- [#10388](https://github.com/stella/stella/pull/10388) [`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.86.0`.
+  Update `tailwind-merge` to `^3.7.3`.
+  Update `tldts` to `7.6.4`.
+- Updated dependencies [[`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7)]:
+  - @stll/ui@0.108.1
+
+## 0.6.34
+
+### Patch Changes
+
+- Updated dependencies [[`db769b3`](https://github.com/stella/stella/commit/db769b37ac9970ec543433bf0113d48b0427c396), [`91892f7`](https://github.com/stella/stella/commit/91892f7dd3bd31a794f4cfb877ec4d03d72ba2da)]:
+  - @stll/ui@0.108.0
+
 ## 0.6.33
 
 ### Patch Changes

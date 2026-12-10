@@ -43,6 +43,10 @@ import {
   NATIVE_SCAN_TRANSPORT,
   readCorpusIndexSearchPage,
 } from "@/api/lib/legal-search/corpus-index-pagination";
+import {
+  coalescedCorpusProjectionDeleteBatch,
+  erasureCorpusProjectionDelete,
+} from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { judgeCorpusProjectionCleanupSettlement } from "@/api/lib/legal-search/corpus-index-projection-settlement-judgement";
 import { corpusSearchGroupToken } from "@/api/lib/legal-search/corpus-search-cursor";
 import {
@@ -1071,12 +1075,23 @@ test("ingest HTTP failures classify whether the batch was rejected", async () =>
   }
 });
 
-test("delete-by-query posts one document-scoped delete task", async () => {
+const DELETED_REVISIONS = [
+  toSafeId<"corpusIndexProjectionIntent">(
+    "0198e331-e578-7000-8000-000000000001",
+  ),
+  toSafeId<"corpusIndexProjectionIntent">(
+    "0198e331-e578-7000-8000-000000000002",
+  ),
+];
+
+test("delete-by-query posts the request's revisions as one delete task", async () => {
   responseBody = { opstamp: 42, create_timestamp: DELETE_TASK_SECONDS };
 
   const result = await getCorpusIndexClient("q09").deleteByQuery(
-    "legal_corpus_v1_cze",
-    'document_id:"dec-1"',
+    coalescedCorpusProjectionDeleteBatch(
+      "legal_corpus_v1_cze",
+      DELETED_REVISIONS,
+    ),
     "unobserved",
   );
 
@@ -1087,23 +1102,26 @@ test("delete-by-query posts one document-scoped delete task", async () => {
       createdAt: DELETE_TASK_CREATED_AT,
     });
   }
-  // One task per document, whatever the index layout: a passage-split
-  // document is removed by the same single query as a whole one, so the
-  // indexer never has to know how many documents a row previously emitted.
+  // One task for the whole batch: every passage of every named revision goes
+  // with the same query, so the indexer never has to know how many documents
+  // a revision emitted.
   expect(requests).toHaveLength(1);
   const request = requests.at(0);
   expect(request?.host).toBe(hostOf(originalQ09Endpoint));
   expect(request?.path).toBe("/api/v1/legal_corpus_v1_cze/delete-tasks");
   const body: Record<string, unknown> = JSON.parse(request?.body ?? "{}");
-  expect(body["query"]).toBe('document_id:"dec-1"');
+  expect(body["query"]).toBe(
+    DELETED_REVISIONS.map(
+      (revision) => `projection_revision:"${revision}"`,
+    ).join(" OR "),
+  );
 });
 
 test("delete-by-query rejects a response without a usable opstamp", async () => {
   responseBody = { create_timestamp: DELETE_TASK_SECONDS };
 
   const result = await getCorpusIndexClient("q09").deleteByQuery(
-    "legal_corpus_v1_cze",
-    'document_id:"dec-1"',
+    erasureCorpusProjectionDelete("legal_corpus_v1_cze", DELETED_REVISIONS),
     "unobserved",
   );
 

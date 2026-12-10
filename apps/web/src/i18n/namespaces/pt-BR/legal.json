@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} está indisponível no momento para a chave da sua organização.} other {O provedor de IA está indisponível no momento.}}",
         "retryAfter": "Você poderá tentar novamente a partir de {time}.",
         "sourceRestricted": "A fonte não permite análise por IA. Leia o texto da decisão ou consulte a fonte original.",
+        "textWithdrawn": "O texto da decisão foi retirado, por isso não há análise.",
         "timedOut": "{source, select, organization {{provider} não respondeu a tempo com a chave da sua organização.} other {O modelo de IA não respondeu a tempo.}}"
       },
       "generate": "Gerar ementas com IA",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Respondendo # célula…} other {Respondendo # células…} many {Respondendo # células…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "O texto da decisão mudou desde então. Execute a pergunta novamente.",
           "decisionUnavailable": "Decisão indisponível",
           "missingAnswer": "O modelo não respondeu",
           "modelError": "Erro do modelo",
@@ -311,6 +313,8 @@
       "savedQuestions": "Perguntas salvas",
       "title": "Tabelas de pesquisa"
     },
+    "restFailed": "Não foi possível carregar o restante da decisão.",
+    "restLoading": "Carregando o restante da decisão…",
     "results": {
       "excerpt": {
         "label": "Trecho",
@@ -425,6 +429,7 @@
       "textPending": "O texto da decisão ainda está sendo obtido",
       "textReadFailed": "Não foi possível carregar o texto da decisão",
       "textUnavailable": "Não há texto disponível para esta decisão",
+      "unnumberedParagraphReference": "Parágrafo sem número",
       "versionAtDecisionDateInferred": "Versão na data da decisão (inferida)",
       "versionBasisInferredCompact": "Data da decisão · inferida",
       "versionBasisInferredExplanation": "A versão é inferida da data da decisão. A decisão não informa qual redação se aplica."
@@ -873,10 +878,12 @@
       "mostUsed": "Mais usados",
       "new": "Novo",
       "newLabel": "Novo item",
-      "noMatches": "Nada na biblioteca corresponde a “{query}”",
       "searchPlaceholder": "Pesquisar na biblioteca",
       "usage": "{uses, plural, one {# uso} many {# usos} other {# usos}} por {people, plural, one {# pessoa} many {# pessoas} other {# pessoas}} nos últimos 90 dias",
+      "usageAllTime": "{uses, plural, one {# uso} many {# usos} other {# usos}} no total",
+      "usageAllTimeLast": "{uses, plural, one {# uso} many {# usos} other {# usos}} no total, o último em {date}",
       "usageNone": "Sem uso nos últimos 90 dias",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Ver todos ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Desfazer alteração de destaque ou comentário",
         "visibilityRestored": "Compartilhamento restaurado"
       },
+      "openWithQuote": "{label}: “{quote}”",
       "orphaned": {
         "description": "O texto deste documento foi atualizado desde que foram criados: os trechos marcados não puderam ser encontrados nele novamente ou agora aparecem em mais de um lugar. Eles não são exibidos no texto.",
         "summary": "{count, plural, one {# destaque ou comentário não corresponde mais ao texto} other {# destaques e comentários não correspondem mais ao texto} many {# destaques e comentários não correspondem mais ao texto}}"
@@ -1425,6 +1433,7 @@
     "documentLanguage": "Idioma do documento ({language})",
     "expand": "Expandir resposta",
     "explain": "Explicar",
+    "explainTurn": "Explique o trecho selecionado.",
     "followUp": "Fazer uma pergunta de acompanhamento",
     "followUpRequired": "Digite uma pergunta de acompanhamento para enviá-la.",
     "invalidCitations": "{count, plural, one {Não foi possível verificar # citação.} many {Não foi possível verificar # citações.} other {Não foi possível verificar # citações.}}",
@@ -1450,6 +1459,7 @@
     "citingDecisionShowSnippet": "Mostrar trecho completo",
     "citingDecisionsCourtPlaceholder": "Todos os tribunais",
     "citingDecisionsFilterPlaceholder": "Filtrar as decisões carregadas",
+    "citingDecisionsNone": "Nenhuma decisão cita esta disposição ainda.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# decisão exibida} many {# decisões exibidas} other {# decisões exibidas}} (entre as {limit} com mais menções a este dispositivo).",
     "citingDecisionsSortCitations": "Menções a este dispositivo",
     "citingDecisionsSortDate": "Data da decisão",
@@ -1528,6 +1538,8 @@
     "provisionWordingEarliest": "Versão mais antiga disponível",
     "publisherWindowInconsistent": "Não é possível determinar a versão em vigor nesta data: os dados do editor são inconsistentes.",
     "resolvedAlias": "Reconhecido como {label}",
+    "restFailed": "Não foi possível carregar o restante do ato.",
+    "restLoading": "Carregando o restante do ato…",
     "searchLabel": "Buscar na legislação",
     "searchPlaceholder": "Número, nome ou título, ex.: 89/2012 Sb.",
     "showCitedPartOnly": "Mostrar apenas a parte citada",

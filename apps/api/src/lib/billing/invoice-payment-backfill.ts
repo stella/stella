@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { COUNTRY_CODES } from "@stll/country-codes";
@@ -8,6 +8,10 @@ import { setDedicatedStatementTimeout } from "@/api/db/dedicated-connection-time
 import type { OnlineRepair } from "@/api/db/online-migration-connection";
 import { INVOICE_PAYMENT_ORIGIN } from "@/api/db/schema";
 import { lockInvoiceRepairBatch } from "@/api/lib/db/aggregate-lock";
+import {
+  READ_COMMITTED_BEGIN,
+  runRawTransaction,
+} from "@/api/lib/db/raw-transaction";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { effectiveOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
@@ -71,9 +75,10 @@ const lockedBackfillBatch = async (
   connection: RepairConnection,
   { predicate, repair }: LockedBackfillBatchOptions,
 ) => {
-  await connection.execute("BEGIN ISOLATION LEVEL READ COMMITTED");
-  const outcome = await Result.tryPromise({
-    try: async () => {
+  const outcome = await runRawTransaction(
+    connection,
+    READ_COMMITTED_BEGIN,
+    async () => {
       await setDedicatedStatementTimeout(
         connection.execute,
         BATCH_STATEMENT_TIMEOUT_MS,
@@ -89,18 +94,12 @@ const lockedBackfillBatch = async (
       if (candidates.length > 0) {
         await repair(candidates.map(({ id }) => id).join(","));
       }
-      await connection.execute("COMMIT");
       // Candidates invalidated while waiting on their locks still require a
       // fresh pending read, even when this batch changed nothing.
-      return candidates;
+      return { end: "commit", value: candidates };
     },
-    catch: (cause: unknown) => cause,
-  });
-  if (outcome.isOk()) {
-    return outcome.value;
-  }
-  await connection.execute("ROLLBACK");
-  return abortTransaction(outcome.error);
+  );
+  return outcome.isOk() ? outcome.value : abortTransaction(outcome.error);
 };
 
 /** Repeats bounded, separately committed batches until no candidate remains. */

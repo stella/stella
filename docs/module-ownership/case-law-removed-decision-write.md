@@ -1,0 +1,7 @@
+# Recording a removed case-law decision
+
+Generated from `scripts/ownership/case-law-removed-decision-write.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                                | Owner                                                | Enforcement                                                                                                          | Summary                                                                                                                                                                                              |
+| ------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `case-law-removed-decision-write` — Recording a removed case-law decision | `apps/api/src/handlers/case-law/decision-removal.ts` | write `caseLawRemovedDecisions.decisionId`, `caseLawRemovedDecisions.removedAt` in an insert, update or conflict set | The removal records the id of each decision row it deletes, in the same transaction, so `case_law_withdrawal_status` keeps every copy of that decision withdrawn. No other module writes the record. |

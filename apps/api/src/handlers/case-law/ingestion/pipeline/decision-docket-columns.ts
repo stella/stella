@@ -1,4 +1,7 @@
+import * as v from "valibot";
+
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 
 import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -40,3 +43,25 @@ export const decisionDocketColumns = ({
     ? docketFamilyKeyOf(caseNumber, country)
     : null,
 });
+
+/** The docket columns as a schema, for rows that cross a file. */
+export const decisionDocketColumnsSchema = {
+  caseNumber: v.string(),
+  caseNumberType: v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
+  citationKey: v.nullable(v.string()),
+  docketFamilyKey: v.nullable(v.string()),
+} satisfies Record<keyof DecisionDocketColumns, v.GenericSchema>;
+
+/**
+ * Whether a row read back holds the docket columns this builder derives from
+ * its reference, so a row from a file cannot carry keys of another reference.
+ */
+export const holdsDerivedDocketColumns = (
+  row: DecisionDocketColumns & { readonly country: string },
+): boolean => {
+  const derived = decisionDocketColumns(row);
+  return (
+    derived.citationKey === row.citationKey &&
+    derived.docketFamilyKey === row.docketFamilyKey
+  );
+};

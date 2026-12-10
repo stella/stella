@@ -55,16 +55,22 @@ const fixture = (
   });
   const success = (current: BackgroundReplayBatch): ReplayRunReport => ({
     visited: 1,
+    keptObservation: 0,
     writeOutcomes: { unchanged: 0, rewritten: 1, failed: 0 },
+    unwritten: { "taken-down": 0, standing: 0 },
     outcomes: {
       applied: 1,
       unchanged: 0,
       "would-apply": 0,
+      rederived: 0,
+      "would-rederive": 0,
+      "not-written": 0,
       rejected: 0,
       "missing-payload": 0,
       retryable: 0,
       failed: 0,
       "held-lost-citations": 0,
+      "held-until-complete": 0,
       withdrawn: 0,
       "withdraw-incomplete": 0,
       "would-withdraw": 0,

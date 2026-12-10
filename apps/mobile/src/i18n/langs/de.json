@@ -131,14 +131,17 @@
       "aiOutputInvalid": "Die KI-Antwort hatte ein unerwartetes Format. Versuchen Sie es erneut.",
       "aiOutputModerated": "Der KI-Anbieter hat die Ausgabe moderiert. Formulieren Sie die Anfrage um oder wählen Sie ein anderes Modell.",
       "aiUnknown": "Die KI-Anfrage ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
       "errorLimitReached": "Der Coding-Agent auf Ihrem Computer hat sein Nutzungslimit erreicht. Versuchen Sie es erneut, sobald das Limit zurückgesetzt ist.",
       "errorLost": "Ihr Computer hat diese Antwort übernommen und danach nicht mehr reagiert. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
       "errorNeedsLogin": "Der Coding-Agent auf Ihrem Computer verlangt eine erneute Anmeldung. Melden Sie sich über stella desktop an und versuchen Sie es dann erneut.",
+      "errorNetworkPolicyUnavailable": "Ihre Organisation beschränkt, was der Coding-Agent im Internet erreichen darf, und der Agent auf Ihrem Computer kann diese Beschränkung nicht einhalten, daher wurde er nicht gestartet. Aktualisieren Sie Claude Code auf einem Mac und wählen Sie es für diesen Chat, oder fragen Sie in der Administration nach der Beschränkung, und senden Sie dies dann erneut.",
       "errorNotReached": "Ihr Computer hat diese Antwort nicht übernommen. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
       "errorRelinked": "stella desktop wurde auf Ihrem Computer neu verknüpft, daher wurde diese Antwort angehalten. Senden Sie sie erneut.",
       "errorRestoring": "Ihr Computer macht noch Dateiänderungen rückgängig. Senden Sie dies gleich noch einmal.",
+      "errorToolsUnavailable": "Der Coding-Agent auf Ihrem Computer konnte keine Verbindung zu den Werkzeugen von stella herstellen, daher wurde diese Antwort nicht ausgeführt. Prüfen Sie, ob Ihr Computer stella erreichen kann, und versuchen Sie es erneut.",
       "errorUnavailable": "Ihr Computer hat die Bearbeitung dieser Antwort beendet. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
       "refusalFolderNotApproved": "Erlauben Sie dem Coding-Agent zuerst, im mit diesem Chat verknüpften Ordner zu arbeiten.",
       "refusalHarnessUnavailable": "Der Coding-Agent auf Ihrem Computer kann diese Anfrage gerade nicht übernehmen. Prüfen Sie ihn in stella desktop.",
@@ -510,6 +513,9 @@
       "validate_skill_package": "Skill prüfen",
       "web_search": "Web wird durchsucht"
     },
+    "toolCall": {
+      "notStarted": "Dieser Schritt wurde nicht ausgeführt."
+    },
     "toolResearch": {
       "caseLaw": "Rechtsprechung durchsuchen",
       "legislation": "Rechtsvorschriften lesen",
@@ -749,7 +755,9 @@
     "outdated": "Ihr Server hat in einem Format geantwortet, das diese App-Version nicht versteht. Aktualisieren Sie die App oder, falls Sie ihn betreiben, den Server.",
     "refused": "Ihr Server hat die Anfrage abgelehnt (Fehler {status}).",
     "server": "Auf Ihrem Server ist ein Fehler aufgetreten (Fehler {status}). Versuchen Sie es gleich noch einmal.",
-    "session": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an."
+    "session": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an.",
+    "twoFactor": "Diese Organisation verlangt Zwei-Faktor-Authentifizierung. Richten Sie in der Kontosicherheit eine Authenticator-App ein und versuchen Sie es erneut.",
+    "twoFactorSetUp": "Zwei-Faktor-Authentifizierung einrichten"
   },
   "mailbox": {
     "back": "Zurück zu den Nachrichten",

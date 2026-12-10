@@ -43,7 +43,6 @@ import {
   timeCaseLawSearchPhrasing,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import {
   type CaseLawProvisionFilter,
   caseLawProvisionFilterOf,
@@ -80,6 +79,10 @@ import {
   brandPersistedCaseLawSourceId,
 } from "@/api/lib/safe-id-boundaries";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
+import {
+  hitInReadingLanguage,
+  mcpCaseLawReadingLanguages,
+} from "@/api/mcp/case-law-reading-languages";
 import {
   MANY_REQUIRED_TERMS_THRESHOLD,
   searchCaseLawTexts,
@@ -717,58 +720,16 @@ const partialMatchWarnings = ({
     : [partialMatchesWarning({ partial, countsStrictSet, order })];
 };
 
-const preferredLanguageOf = ({
-  language,
-  preferred_language: preferredLanguage,
-}: v.InferOutput<typeof searchCaseLawArgs>): string | null =>
-  language === undefined
-    ? normalizePublicDecisionLanguage(preferredLanguage)
-    : null;
-
-/**
- * The hit a caller asked to read in another language, as that version. The
- * decision is the same; the snippet stays the one that matched.
- */
-const preferredLanguageHit = <
-  THit extends ReturnType<typeof mergeCaseLawSearchHits>[number]["hit"],
->(
-  hit: THit,
-  preferredLanguage: string | null,
-) => {
-  const version =
-    preferredLanguage === null ||
-    normalizePublicDecisionLanguage(hit.language) === preferredLanguage
-      ? undefined
-      : hit.languageAlternates.find(
-          ({ language }) =>
-            normalizePublicDecisionLanguage(language) === preferredLanguage,
-        );
-  return version === undefined
-    ? hit
-    : {
-        ...hit,
-        decisionId: version.id,
-        caseNumber: version.caseNumber,
-        court: version.court,
-        decisionDate: version.decisionDate,
-        language: version.language,
-        slug: version.slug,
-        // The alternates read carries no publisher link; the reader URL and
-        // read_case_law_decision give this version's own.
-        sourceUrl: null,
-      };
-};
-
 const caseLawSearchResult = ({
   hit: matchedHit,
   match,
   matchedQueries,
   queryIndex,
-  preferredLanguage,
+  readingLanguages,
 }: ReturnType<typeof mergeCaseLawSearchHits>[number] & {
-  preferredLanguage: string | null;
+  readingLanguages: readonly string[] | null;
 }) => {
-  const hit = preferredLanguageHit(matchedHit, preferredLanguage);
+  const hit = hitInReadingLanguage(matchedHit, readingLanguages);
   const resource = resourceRef({
     type: RESOURCE_TYPE.CASE_LAW_DECISION,
     id: brandPersistedCaseLawDecisionId(hit.decisionId),
@@ -830,15 +791,29 @@ const caseLawSearchResult = ({
   };
 };
 
-/** The page's results, one per decision a preferred language serves alike. */
-export const caseLawSearchResults = (
+/**
+ * The page's results, one per decision the caller's reading languages serve
+ * alike (`mcpCaseLawReadingLanguages`). A language filter asked for the
+ * versions it names, so a filtered page stays as matched.
+ */
+export const caseLawSearchResults = async (
   merged: ReturnType<typeof mergeCaseLawSearchHits>,
   args: v.InferOutput<typeof searchCaseLawArgs>,
+  context: Parameters<typeof mcpCaseLawReadingLanguages>[0],
 ) => {
-  const preferredLanguage = preferredLanguageOf(args);
+  // Only a decision with another version has one to stand as, so a page
+  // without one reads no settings.
+  const shownIn =
+    args.language === undefined &&
+    merged.some(({ hit }) => hit.languageAlternates.length > 0)
+      ? await mcpCaseLawReadingLanguages(context, args.preferred_language)
+      : null;
   const served = new Map<string, ReturnType<typeof caseLawSearchResult>>();
   for (const entry of merged) {
-    const result = caseLawSearchResult({ ...entry, preferredLanguage });
+    const result = caseLawSearchResult({
+      ...entry,
+      readingLanguages: shownIn,
+    });
     const earlier = served.get(result.decisionId);
     served.set(
       result.decisionId,
@@ -1104,7 +1079,7 @@ const listCaseLawProvisionPage = async ({
     ),
     nextCursor: page.nextCursor,
     paginationOutcome: page.paginationOutcome,
-    results: caseLawSearchResults(merged, args),
+    results: await caseLawSearchResults(merged, args, context),
     total: page.total,
   });
   return toolDataResult(projectionPayload(SEARCH_CASE_LAW_PROJECTION, payload));

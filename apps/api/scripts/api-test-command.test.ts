@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { parseJunitTestCases } from "@stll/scripts/src/junit-test-cases";
+
 import { buildApiTestCommand } from "./api-test-command";
 import { readTimingArtifact } from "./test-timings";
 
@@ -61,7 +63,12 @@ test("strict fixture runtime", () => {
         testFiles: [file],
         timingsDirectory: directory,
       }),
-      { stdout: "pipe", stderr: "pipe" },
+      // From the package, as every runner spawns, so its bunfig preloads load.
+      {
+        cwd: path.join(import.meta.dirname, ".."),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
     );
     const [exitCode, stderr] = await Promise.all([
       child.exited,
@@ -74,6 +81,69 @@ test("strict fixture runtime", () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// The runner forwards a caller's `--` with the other bun arguments, and Bun
+// reads every argument after it as a path; a `--` that is a flag's value
+// ends nothing.
+test.each([
+  {
+    callerArguments: ["--reporter=dots", "--"],
+    expected: (junitPath: string) => [
+      "--reporter=dots",
+      "--reporter=junit",
+      `--reporter-outfile=${junitPath}`,
+      "--",
+    ],
+  },
+  {
+    callerArguments: ["-t", "--"],
+    expected: (junitPath: string) => [
+      "-t",
+      "--",
+      "--reporter=junit",
+      `--reporter-outfile=${junitPath}`,
+    ],
+  },
+])(
+  "a run given $callerArguments still writes its JUnit report",
+  async ({ callerArguments, expected }) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "api-junit-terminator-"));
+    try {
+      const file = path.join(directory, "reported.test.ts");
+      writeFileSync(
+        file,
+        'import { expect, test } from "bun:test"; test("reported -- once", () => expect(1).toBe(1));',
+      );
+      const junitPath = path.join(directory, "report.xml");
+      const command = buildApiTestCommand({
+        bunExecutable: process.execPath,
+        bunRuntimeArguments: [],
+        junitPath,
+        testArguments: callerArguments,
+        testFiles: [file],
+        timingsDirectory: directory,
+      });
+      expect(command.slice(command.indexOf(callerArguments[0]))).toEqual([
+        ...expected(junitPath),
+        file,
+      ]);
+      const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+      const [exitCode, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+        new Response(child.stdout).text(),
+      ]);
+      expect(exitCode, stderr).toBe(0);
+      expect(
+        parseJunitTestCases(readFileSync(junitPath, "utf-8")).map(
+          ({ fullName, skipped }) => ({ fullName, skipped }),
+        ),
+      ).toEqual([{ fullName: "reported -- once", skipped: false }]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
 
 test("commands record whole-file setup time in independent artifacts without altering test selection", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "api-timings-"));

@@ -677,6 +677,13 @@ pub fn run() {
         if app_lifecycle::should_prevent_exit(code) {
           tracing::info!("prevented background desktop process from exiting");
           api.prevent_exit();
+        } else if let Some(code) = code
+          && !transcribe_window::exit_may_proceed(app, code)
+        {
+          // The Transcribe window finishes writing its changes first, then
+          // exits the app itself.
+          tracing::info!("desktop exit waits for the transcribe window");
+          api.prevent_exit();
         } else {
           tracing::info!(?code, "desktop process received an explicit exit request");
         }

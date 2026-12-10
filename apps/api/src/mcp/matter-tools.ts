@@ -31,7 +31,6 @@ import {
   taskStatusFilterSchema,
   workflowReasonSchema,
 } from "@stll/api-contract/domain-schemas";
-import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 import {
   organizationMemberSelectorSchema,
   taskDescriptionSchema,
@@ -52,10 +51,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { LIST_ITEM_TYPES } from "@/api/db/schema";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { deleteContactHandler } from "@/api/handlers/contacts/delete";
-import {
-  CONTACT_CURSOR_MAX_LENGTH,
-  listContactsPage,
-} from "@/api/handlers/contacts/list-query";
+import { listContactsPage } from "@/api/handlers/contacts/list-query";
 import { validatePersonDetails } from "@/api/handlers/contacts/person-details";
 import { updateContactHandler } from "@/api/handlers/contacts/update";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
@@ -76,7 +72,6 @@ import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
-import { createSafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
   BUSINESS_REGISTRY_SLUGS,
@@ -122,7 +117,6 @@ import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
-import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -352,7 +346,6 @@ const handleSaveMatterTool: TypedMcpToolHandler<
         return notFoundResult("client_id contact not found");
       }
     }
-    const workspaceId = createSafeId<"workspace">();
     const created = await Result.gen(() =>
       createWorkspaceHandler({
         userEmail: context.userEmail,
@@ -361,9 +354,7 @@ const handleSaveMatterTool: TypedMcpToolHandler<
         userId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
         body: {
-          id: workspaceId,
           name,
-          filePropertyName: DEFAULT_FILE_PROPERTY_NAME,
           ...(input.client_id === undefined
             ? {}
             : { clientId: brandPersistedContactId(input.client_id) }),
@@ -582,7 +573,6 @@ const listContactsArgsSchema = nullAsAbsent(
       v.pipe(v.picklist(CONTACT_TYPES), v.description("Contact kind")),
     ),
     cursor: cursorInput({
-      maxLength: CONTACT_CURSOR_MAX_LENGTH,
       description: "Opaque cursor from the previous page",
     }),
     limit: v.optional(
@@ -2400,21 +2390,16 @@ const handleSaveTaskTool: TypedMcpToolHandler<
 
   const saved =
     hasTaskUpdate && assigneeUserId !== null
-      ? await withDeferredCommitEffects(
-          async () =>
-            await abortableTx(context.safeDb, async (tx) => {
-              const result = await Result.gen(() =>
-                saveTaskAndAssignee(
-                  safeDbFromScoped(async (run) => await run(tx)),
-                ),
-              );
-              if (result.isErr()) {
-                abortTransaction(result.error);
-              }
-              return result.value;
-            }),
-          (result) => result.isOk(),
-        )
+      ? // The combined write's effects wait for its one COMMIT.
+        await abortableTx(context.safeDb, async (tx) => {
+          const result = await Result.gen(() =>
+            saveTaskAndAssignee(safeDbFromScoped(async (run) => await run(tx))),
+          );
+          if (result.isErr()) {
+            abortTransaction(result.error);
+          }
+          return result.value;
+        })
       : await Result.gen(() => saveTaskAndAssignee(context.safeDb));
   if (saved.isErr()) {
     return internalFailureResult(

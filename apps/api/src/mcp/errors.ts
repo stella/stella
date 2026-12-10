@@ -7,10 +7,22 @@ export class McpAuthenticationError extends TaggedError(
   cause?: unknown;
 }> {}
 
+/** The organization refusals whose own message reaches the caller. */
+export type McpOrganizationRefusal =
+  "two_factor_setup_required" | "ai_client_access_not_allowed";
+
 export class McpOrganizationAccessError extends TaggedError(
   "McpOrganizationAccessError",
 )<{
   message: string;
+  /**
+   * Set when the member knows how to restore access: the organization
+   * requires two-factor and they have not set it up, or it lets only
+   * selected members connect AI assistants and they are not one, so an
+   * owner or admin can allow them. The client is told the message, which
+   * says what to do; every other refusal stays generic.
+   */
+  refusal?: McpOrganizationRefusal;
 }> {}
 
 /**

@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -82,7 +82,7 @@ jobs:
           password: ${{ github.token }}
 
       - name: Pull the pinned converter image
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
         run: bun scripts/ci-service-images.ts --pull-large-inventory gotenberg >> "$GITHUB_ENV"

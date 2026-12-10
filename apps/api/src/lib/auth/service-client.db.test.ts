@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
-import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
+import { decodeJwt } from "jose";
 import * as v from "valibot";
 
 import { sha256Base64Url } from "@stll/sha256/bun";
@@ -30,6 +30,7 @@ import { extractMcpSession } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { McpAuthenticationError } from "@/api/mcp/errors";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -53,37 +54,10 @@ const tokenSchema = v.looseObject({
   access_token: v.string(),
   scope: v.string(),
 });
-const jwksSchema = v.object({
-  keys: v.array(
-    v.looseObject({
-      kty: v.string(),
-      kid: v.exactOptional(v.string()),
-      alg: v.exactOptional(v.string()),
-      crv: v.exactOptional(v.string()),
-      x: v.exactOptional(v.string()),
-      y: v.exactOptional(v.string()),
-      n: v.exactOptional(v.string()),
-      e: v.exactOptional(v.string()),
-    }),
-  ),
-});
-
-const authenticateIssuedToken = async (token: string) => {
-  const response = await getAuth().handler(
-    new Request(getAuthEndpointUrl("jwks")),
-  );
-  const keys = createLocalJWKSet(v.parse(jwksSchema, await response.json()));
-  return await authenticateLegalResolveToken(token, {
-    verifyToken: async (value, { verifyOptions }) =>
-      (
-        await jwtVerify(
-          value ?? panic("Legal resolve verified a missing bearer token"),
-          keys,
-          verifyOptions,
-        )
-      ).payload,
+const authenticateIssuedToken = async (token: string) =>
+  await authenticateLegalResolveToken(token, {
+    verifyToken: await verifyWithLocalJwks(),
   });
-};
 let requests = 0;
 const issue = async (
   client: { clientId: string; clientSecret: string },

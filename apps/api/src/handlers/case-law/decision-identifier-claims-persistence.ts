@@ -1,18 +1,24 @@
-import type { SQLWrapper } from "drizzle-orm";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
-import {
-  caseLawDecisionIdentifiers,
-  caseLawHeldDecisionAttachments,
-} from "@/api/db/schema";
+import { caseLawDecisionIdentifiers } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  hasAttachmentClaim,
+  withdrawHostAttachmentIdentifiersTx,
+} from "@/api/lib/case-law/attachment-identifier-claims";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+
+/** Identifier rows change only inside the decision's resolution write. */
+type IdentifierWriteTransaction = DecisionResolutionWriteTransaction<
+  CitationGraphTransaction<Transaction>
+>;
 
 type ClaimedDecisionIdentifier = {
   type: DecisionIdentifierType;
@@ -28,36 +34,6 @@ const knownIndependentClaims = sql`CASE
   THEN ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}]::varchar[]
   ELSE ${caseLawDecisionIdentifiers.independentClaims} END`;
 
-/** The post claim uses the same exact typed identity as identifier persistence. */
-export const activeAttachmentIdentifierClaimSql = ({
-  decisionId,
-  type,
-  normalizedValue,
-}: {
-  decisionId: SQLWrapper;
-  type: SQLWrapper;
-  normalizedValue: SQLWrapper;
-}) => sql`EXISTS (
-  SELECT 1 FROM ${caseLawHeldDecisionAttachments} attachment
-  WHERE attachment.host_decision_id = ${decisionId}
-    AND attachment.host_withdrawn_at IS NULL
-    AND attachment.declared_identifiers @> jsonb_build_array(jsonb_build_object(
-      'type', ${type}, 'normalizedValue', ${normalizedValue})))`;
-
-const hasAttachmentClaim = activeAttachmentIdentifierClaimSql({
-  decisionId: caseLawDecisionIdentifiers.decisionId,
-  type: caseLawDecisionIdentifiers.type,
-  normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
-});
-
-const incomingIdentifier = (
-  identifiers: readonly ClaimedDecisionIdentifier[],
-) => sql`EXISTS (
-  SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(identifiers)}::text::jsonb)
-    AS incoming(type text, "normalizedValue" text)
-  WHERE incoming.type = ${caseLawDecisionIdentifiers.type}
-    AND ${sameStoredCaseNumberKeySql(sql`incoming."normalizedValue"`, caseLawDecisionIdentifiers.normalizedValue)})`;
-
 type RefreshHostIdentifierOptions = {
   decisionId: SafeId<"caseLawDecision">;
   identifiers: readonly ClaimedDecisionIdentifier[];
@@ -72,7 +48,7 @@ type ReconcileHostIdentifierClaimsOptions = {
 
 /** One bounded bulk claim update serves live refresh and stored-identifier projection. */
 export const reconcileHostIdentifierClaimsTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionIds, identifiers }: ReconcileHostIdentifierClaimsOptions,
 ): Promise<void> => {
   if (decisionIds.length === 0) {
@@ -107,7 +83,7 @@ export const reconcileHostIdentifierClaimsTx = async (
 
 /** Replace only the host's independent claim, preserving aliases and publisher posts. */
 export const refreshHostDecisionIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionId, identifiers }: RefreshHostIdentifierOptions,
 ): Promise<void> => {
   const hostClaim = DECISION_IDENTIFIER_CLAIM.HOST;
@@ -163,7 +139,7 @@ type DeclareDecisionIdentifierOptions = RefreshHostIdentifierOptions & {
 
 /** Declaration producers retain their claim without replacing any existing support. */
 export const declareDecisionIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionId, identifiers, claim }: DeclareDecisionIdentifierOptions,
 ): Promise<void> => {
   if (identifiers.length === 0) {
@@ -204,23 +180,16 @@ export const declareDecisionIdentifiersTx = async (
     });
 };
 
-/** Call after the attachment's declaration list has been updated under the host lock. */
+/**
+ * Call after the attachment's declaration list has been updated under the
+ * host lock, inside the host's resolution write.
+ */
 export const withdrawAttachmentIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionId, identifiers }: RefreshHostIdentifierOptions,
 ): Promise<void> => {
-  if (identifiers.length === 0) {
-    return;
-  }
-  // audit: skip — remove only an identifier whose last supporting claim was withdrawn
-  await tx
-    .delete(caseLawDecisionIdentifiers)
-    .where(
-      and(
-        eq(caseLawDecisionIdentifiers.decisionId, decisionId),
-        incomingIdentifier(identifiers),
-        sql`cardinality(${caseLawDecisionIdentifiers.independentClaims}) = 0`,
-        sql`NOT ${hasAttachmentClaim}`,
-      ),
-    );
+  await withdrawHostAttachmentIdentifiersTx(
+    tx,
+    identifiers.map((identifier) => ({ decisionId, ...identifier })),
+  );
 };

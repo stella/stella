@@ -31,6 +31,28 @@ export const AUDIT_ACTION_PROJECTIONS = {
     "settings.organization.auditLogsSentenceLegalHoldPlaced",
   [AUDIT_ACTION.LEGAL_HOLD_RELEASED]:
     "settings.organization.auditLogsSentenceLegalHoldReleased",
+  [AUDIT_ACTION.TWO_FACTOR_ACCESS_REFUSED]:
+    "settings.organization.auditLogsSentenceTwoFactorAccessRefused",
+  [AUDIT_ACTION.TWO_FACTOR_RESET]:
+    "settings.organization.auditLogsSentenceTwoFactorReset",
+  [AUDIT_ACTION.AUTO_CONNECT_ISSUER_TRUSTED]:
+    "settings.organization.auditLogsSentenceAutoConnectIssuerTrusted",
+  [AUDIT_ACTION.AUTO_CONNECT_ISSUER_REMOVED]:
+    "settings.organization.auditLogsSentenceAutoConnectIssuerRemoved",
+  [AUDIT_ACTION.AUTO_CONNECT_TOKEN_ISSUED]:
+    "settings.organization.auditLogsSentenceAutoConnectTokenIssued",
+  [AUDIT_ACTION.AUTO_CONNECT_ACCOUNT_CREATED]:
+    "settings.organization.auditLogsSentenceAutoConnectAccountCreated",
+  [AUDIT_ACTION.AUTO_CONNECT_MEMBER_ACTIVATED]:
+    "settings.organization.auditLogsSentenceAutoConnectMemberActivated",
+  [AUDIT_ACTION.AI_CLIENT_POLICY_CHANGED]:
+    "settings.organization.auditLogsSentenceAiClientPolicyChanged",
+  [AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED]:
+    "settings.organization.auditLogsSentenceAiClientMemberAccessChanged",
+  [AUDIT_ACTION.AI_CLIENT_ACCESS_REFUSED]:
+    "settings.organization.auditLogsSentenceAiClientAccessRefused",
+  [AUDIT_ACTION.LOCAL_RUN_NETWORK_POLICY_REFUSED]:
+    "settings.organization.auditLogsSentenceNetworkPolicyRefused",
 } as const satisfies Record<AuditAction, TranslationKey>;
 
 export const AUDIT_RESOURCE_PROJECTIONS = {

@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Vuelve a cargar la página. Si vuelve a pasar, abre stella en otro navegador actualizado o contáctanos.",
+    "title": "Algo salió mal al cargar stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Después de actualizar, vuelve a cargar esta página.",
+    "details": "Detalles para soporte",
+    "minimums": "Compatibles: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Falta: {features}",
+    "otherBrowser": "O abre stella en otro navegador actualizado.",
+    "pdfReason": "Le faltan funciones que stella necesita para mostrar PDF.",
+    "pdfTitle": "Tu navegador es demasiado antiguo para ver PDF en stella",
+    "pdfTitleNamed": "Tu navegador ({browser}) es demasiado antiguo para ver PDF en stella",
+    "reason": "Le faltan funciones que stella necesita.",
+    "reload": "Volver a cargar la página",
+    "title": "Tu navegador es demasiado antiguo para stella",
+    "titleNamed": "Tu navegador ({browser}) es demasiado antiguo para stella",
+    "updateBrowser": "Cómo actualizar {browser}",
+    "updateIos": "Cómo actualizar iOS o iPadOS (Safari se actualiza con él)",
+    "updateMacos": "Cómo actualizar macOS (Safari se actualiza con él)"
+  },
   "common": {
     "accept": "Aceptar",
     "accepting": "Aceptando…",
@@ -104,6 +125,7 @@
     "connecting": "Conectando…",
     "connectionLost": "Conexión perdida",
     "connectionLostDescription": "Se perdió la conexión con el servidor. Reintentando automáticamente.",
+    "contactUs": "Contáctenos",
     "convertTo": "Convertir a",
     "copied": "Copiado",
     "copy": "Copiar",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Hay otras tareas en curso. Inténtelo de nuevo en unos momentos.",
       "configurationIncomplete": "Esta acción no está completamente configurada. Contacte con su administrador.",
-      "contact": "Contáctenos",
       "featureDisabled": "Esta función está desactivada temporalmente.",
       "leaseLost": "La reserva de la acción ha caducado. Inténtelo de nuevo.",
       "notEnabled": "Esta acción no está habilitada para su organización.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en Series de numeración, en la configuración de la organización, y después emita la factura.",
       "invoiceOriginalMissing": "Una nota de crédito debe hacer referencia a la factura emitida que corrige.",
       "invoiceSellerAddressMissing": "El perfil del vendedor necesita una dirección completa: calle, ciudad y país.",
+      "invoiceSellerLogoUnreadable": "No se puede leer el logotipo del perfil de vendedor. Vuelve a subirlo o elimínalo en el perfil de vendedor.",
       "invoiceSellerNameMissing": "Al perfil del vendedor le falta el nombre legal.",
       "invoiceSellerProfileMissing": "Añada un perfil de vendedor en Perfiles de facturación, en la configuración de la organización, y después emita la factura.",
       "invoiceSellerRegisterEntryMissing": "Al perfil del vendedor le falta la inscripción registral o la inscripción en el colegio de abogados.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Su organización ha alcanzado el límite diario de procesos. Vuelva a intentarlo después de medianoche (Europe/Prague).",
       "scimOperationFailed": "No se pudo completar el cambio de SCIM. Inténtalo de nuevo en un momento.",
       "scimTokenLimitReached": "Se ha alcanzado el límite de tokens. Revoca primero un token que ya no uses.",
+      "sellerLogoEmptyDrawing": "El logotipo SVG no dibuja nada. Sube un SVG que contenga el logotipo, o un PNG o JPEG.",
+      "sellerLogoExternalReference": "El logotipo SVG enlaza imágenes que están fuera del archivo. Incrusta las imágenes enlazadas en el SVG o sube un PNG o JPEG.",
+      "sellerLogoOversizedImage": "La imagen del logotipo es demasiado grande. Redúcela y vuelve a subirla.",
+      "sellerLogoUnreadableImage": "No se puede leer la imagen del logotipo. Sube un archivo PNG o JPEG válido.",
+      "sellerLogoUnreadableSvg": "No se puede leer el logotipo SVG. Vuelve a exportarlo desde tu programa de diseño o sube un PNG o JPEG.",
+      "sellerLogoUnsupportedType": "El logotipo debe ser una imagen SVG, PNG o JPEG. Sube un archivo en uno de estos formatos.",
+      "sellerLogoUploadUnavailable": "La subida del logotipo caducó o no llegó completa. Vuelve a subir el logotipo.",
       "sharepointAccessDenied": "Microsoft denegó el acceso a este sitio, biblioteca o archivo.",
       "sharepointFileTooLarge": "Este archivo es demasiado grande para importarlo.",
       "sharepointInvalidCursor": "La lista cambió mientras la explorabas. Abre la carpeta de nuevo.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Continuar con SSO",
       "signInRequiredDescription": "Esta organización requiere iniciar sesión mediante el proveedor de identidad correspondiente. Tus sesiones en otras organizaciones siguen activas.",
       "signInRequiredTitle": "Se requiere inicio de sesión con SSO"
+    },
+    "twoFactor": {
+      "setUp": "Configurar la autenticación en dos pasos",
+      "setupRequiredDescription": "Esta organización requiere autenticación en dos pasos. Configura una aplicación de autenticación para continuar. Tus otras organizaciones no se ven afectadas.",
+      "setupRequiredTitle": "Se requiere autenticación en dos pasos"
     }
   },
   "success": {

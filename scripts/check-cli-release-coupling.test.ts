@@ -27,6 +27,8 @@ import {
   type PublishedCli,
   readHeadSurface,
   readPublishedPackageSurface,
+  readUnversionedChangesets,
+  REFRESH_COMMAND,
   verdictFromClassification,
 } from "./check-cli-release-coupling";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
@@ -34,6 +36,7 @@ import {
   assertNoOpenReleasePullRequests,
   MaintenanceReleaseError,
 } from "./prepare-maintenance-release";
+import { workflowJobSteps } from "./workflow-steps";
 
 // Dynamic reads consume temporary Git fixtures, never repository Markdown.
 export const CI_MARKDOWN_READER_INPUTS = [] as const;
@@ -224,7 +227,7 @@ describe("verdictFromClassification", () => {
     if (verdict.status !== "blocked") {
       throw new TypeError("expected a blocked verdict");
     }
-    expect(verdict.message).toContain("Version Packages");
+    expect(verdict.message).toContain(REFRESH_COMMAND);
     expect(verdict.message).toContain(".changeset/matters.md");
   });
 
@@ -239,6 +242,69 @@ describe("verdictFromClassification", () => {
         latest: "0.10.1",
       }),
     ).toEqual({ status: "coupled", cliVersion: "1.0.0", latest: "0.10.1" });
+  });
+});
+
+describe("readUnversionedChangesets", () => {
+  const EMPTY = "---\n---\n";
+  const withChangesets = (
+    files: Readonly<Record<string, string>>,
+    check: (root: string) => void,
+  ) => {
+    const root = mkdtempSync(path.join(tmpdir(), "unversioned-changesets-"));
+    try {
+      mkdirSync(path.join(root, ".changeset"));
+      for (const [file, text] of Object.entries(files)) {
+        writeFileSync(path.join(root, ".changeset", file), text);
+      }
+      check(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  test("a cut release, a release cut with nothing pending and a hand-prepared one pass", () => {
+    for (const files of [
+      { "release-v1.2.3.md": EMPTY, "README.md": "# Changesets\n" },
+      { "README.md": "# Changesets\n", "config.json": "{}\n" },
+      { "quiet-fox.md": `${EMPTY}\nHand-prepared release.\n` },
+      { "release-v1.2.2.md": EMPTY, "release-v1.2.3.md": EMPTY },
+    ]) {
+      withChangesets(files, (root) => {
+        expect(readUnversionedChangesets(root)).toEqual([]);
+      });
+    }
+  });
+
+  test("main merged in leaves its package bumps unversioned", () => {
+    withChangesets(
+      {
+        "release-v1.2.3.md": EMPTY,
+        "later.md": '---\n"@stll/cli": patch\n---\n\nLater.\n',
+        "earlier.md": "---\n'@stll/api': minor\n---\n\nEarlier.\n",
+        "none.md": '---\n"@stll/web": none\n---\n\nNothing to version.\n',
+      },
+      (root) => {
+        expect(readUnversionedChangesets(root)).toEqual([
+          ".changeset/earlier.md",
+          ".changeset/later.md",
+        ]);
+      },
+    );
+  });
+
+  test("the remedy names a command the repository defines", () => {
+    const scripts: unknown = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, "package.json"), "utf-8"),
+    ).scripts;
+    const [, script, flag] = REFRESH_COMMAND.split(" ").slice(1);
+    expect(script).toBe("release:maintenance");
+    expect(flag).toBe("--refresh");
+    expect(
+      typeof scripts === "object" && scripts !== null
+        ? Reflect.get(scripts, "release:maintenance")
+        : undefined,
+    ).toBe("bun scripts/prepare-maintenance-release.ts");
   });
 });
 
@@ -407,7 +473,31 @@ describe("release workflows run the gate", () => {
 
   test("a release pull request sees the same verdict before merging", () => {
     expect(readCiCheckCommandText()).toContain(
-      `bun ${SCRIPT} --base "origin/$BASE_REF"`,
+      `bun ${SCRIPT} --base "$BASE_SHA"`,
+    );
+  });
+
+  test("a queue entry is checked against the entry ahead of it", () => {
+    const guard = workflowJobSteps(
+      Bun.YAML.parse(read(".github/workflows/ci.yml")),
+      "ci-checks-rest",
+    ).find(
+      (step) => step["name"] === "Release CLI coupling guard per queue entry",
+    );
+    const env: unknown = guard?.["env"];
+    // The plan's entry base is the entry ahead in a merge group and empty
+    // elsewhere; the target base is main's tip, which misses entries queued
+    // ahead (a release among them).
+    expect(
+      typeof env === "object" && env !== null
+        ? Reflect.get(env, "BASE_SHA")
+        : undefined,
+    ).toBe(
+      [
+        "$",
+        "{{ needs.ci-plan.outputs.entry_base_sha",
+        " || needs.ci-plan.outputs.target_base_sha }}",
+      ].join(""),
     );
   });
 });
@@ -770,6 +860,51 @@ test("a squash merge group accepts the tagged PR history despite pending CLI cha
     const result = runBase(root, env);
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toContain("v0.9.48 is already tagged at");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a pull request queued behind a release is not read as a release", () => {
+  // The release's squash group lands first; the next entry is a pull request
+  // branched before the release, queued on top of it while main still holds
+  // the pending CLI changeset.
+  const { root, env, git } = mergeGroupFixture("release");
+  try {
+    const entryAhead = git("rev-parse", "HEAD");
+    git("checkout", "-b", "feature", "fixture-main");
+    writeFileSync(path.join(root, "feature.txt"), "feature\n");
+    git("add", "feature.txt");
+    git("commit", "-m", "fixture feature");
+    git("push", "origin", "HEAD:refs/pull/124/head");
+    git("checkout", "--detach", entryAhead);
+    git("merge", "--squash", "feature");
+    git("commit", "-m", "fixture squash merge group behind the release");
+    const queuedEnv = {
+      ...env,
+      GITHUB_REF: `refs/heads/gh-readonly-queue/main/pr-124-${entryAhead}`,
+    };
+    const runAgainst = (base: string) =>
+      Bun.spawnSync([process.execPath, SCRIPT, "--base", base], {
+        cwd: root,
+        env: { ...process.env, ...queuedEnv },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+
+    const fromEntryAhead = runAgainst(entryAhead);
+    expect(fromEntryAhead.exitCode, fromEntryAhead.stderr.toString()).toBe(0);
+    expect(fromEntryAhead.stdout.toString()).toContain(
+      `VERSION unchanged against ${entryAhead}`,
+    );
+
+    // Main's tip predates the release, so measured from it the queued entry
+    // looks like the release and meets main's pending CLI changeset.
+    const fromMain = runAgainst("fixture-main");
+    expect(fromMain.exitCode).not.toBe(0);
+    expect(
+      `${fromMain.stdout.toString()}${fromMain.stderr.toString()}`,
+    ).toContain("pending changesets name @stll/cli");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

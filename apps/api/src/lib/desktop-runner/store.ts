@@ -28,7 +28,6 @@ import {
   desktopRunnerRequestEventSchema,
 } from "@stll/api-contract/chat-local-run-request";
 import {
-  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_HARNESS_STATE,
   DESKTOP_RUNNER_MAX_BACKGROUND_TASKS,
@@ -41,9 +40,12 @@ import {
   type DesktopRunnerLimits,
   type DesktopRunnerLinkedFolder,
   desktopRunnerLinkedFolderSchema,
+  type DesktopRunnerNetworkPolicy,
   type DesktopRunnerReasoningEffort,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerSessionLossReason,
+  networkAllowsApprovals,
+  takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
 
 import {
@@ -934,6 +936,76 @@ export const recordBackgroundTasks = async (
     ))
       ? "applied"
       : "not_current";
+  });
+
+type LateSessionLossOptions = SessionOptions & {
+  runId: string;
+  reason: DesktopRunnerSessionLossReason;
+};
+
+/**
+ * A finished run's session is lost after all: the harness process its
+ * completed turn kept for background work said, as it exited after the
+ * run's finish, that it could not save the session. The run then names no
+ * session or boundary, as a finish that said so would leave it, so the
+ * chat's next turn on the computer starts from its messages. Applying it
+ * again changes nothing. `not_current` when the socket was replaced,
+ * `unknown_run` for a run that is not this computer's or ended without a
+ * finish (it names no session to lose), `not_finished` while the run's
+ * finish has not arrived: the desktop sends the report again after its next
+ * `welcome`.
+ */
+export const recordLateSessionLoss = async (
+  db: DesktopRunnerDb,
+  { binding, sessionId, runId, reason }: LateSessionLossOptions,
+): Promise<"applied" | "not_current" | "unknown_run" | "not_finished"> =>
+  await withAggregateTransaction(db, async (tx) => {
+    const [row] = await tx
+      .select({ sessionId: runner.sessionId })
+      .from(runner)
+      .where(and(runnerKey(binding), eq(runner.sessionId, sessionId)))
+      .limit(1);
+    if (row === undefined) {
+      return "not_current";
+    }
+    const [run] = await tx
+      .select({ state: runs.state })
+      .from(runs)
+      .where(and(boundTo(binding), eq(runs.runId, runId)))
+      .limit(1);
+    if (run === undefined) {
+      return "unknown_run";
+    }
+    switch (run.state) {
+      case "finished":
+        break;
+      case "assigned":
+      case "running":
+      case "waiting_for_computer":
+        return "not_finished";
+      case "rejected":
+      case "lost":
+        return "unknown_run";
+      default:
+        run.state satisfies never;
+        return panic("Unhandled desktop runner run state");
+    }
+    // audit: skip - runner socket bookkeeping; the run's caller audits the work
+    await tx
+      .update(runs)
+      .set({
+        harnessSessionId: null,
+        harnessBoundary: null,
+        harnessSessionLost: reason,
+      })
+      .where(
+        and(
+          boundTo(binding),
+          eq(runs.runId, runId),
+          isNull(runs.harnessSessionLost),
+        ),
+      );
+    return "applied";
   });
 
 type RunTransitionOptions = {
@@ -1928,11 +2000,16 @@ type InsertRunOptions = {
   reasoningEffort: DesktopRunnerReasoningEffort | null;
   /**
    * What the run is. A chat run asks for an approval mode the harness
-   * offers; a completion run asks for none, and goes only to a computer whose
-   * protocol and harness take completion runs.
+   * offers, and a limited network only of a computer whose protocol and
+   * harness keep one; a completion run asks for none, and goes only to a
+   * computer whose harness takes completion runs.
    */
   run:
-    | { kind: "chat"; approvals: DesktopRunnerApprovalMode }
+    | {
+        kind: "chat";
+        approvals: DesktopRunnerApprovalMode;
+        network: DesktopRunnerNetworkPolicy;
+      }
     /** With files, its harness must also take a completion's files. */
     | { kind: "completion"; attachments: boolean };
   workspaceIds: readonly SafeId<"workspace">[];
@@ -1967,6 +2044,11 @@ export type InsertedRun =
   | { type: "model_unavailable" }
   | { type: "reasoning_effort_unavailable" }
   | { type: "approvals_unavailable" }
+  /**
+   * The organization limits the run's network and the computer's protocol or
+   * harness cannot keep to the limit.
+   */
+  | { type: "network_policy_unavailable" }
   /** The chat's folder is being restored on its computer. */
   | { type: "folder_busy" }
   /**
@@ -1981,19 +2063,35 @@ const runKindRefusal = (
   report: Extract<DesktopRunnerHarnessReport, { state: "ready" }>,
 ): Extract<
   InsertedRun,
-  { type: "harness_unavailable" | "approvals_unavailable" }
+  {
+    type:
+      | "harness_unavailable"
+      | "approvals_unavailable"
+      | "network_policy_unavailable";
+  }
 > | null => {
   if (
     run.kind === "completion" &&
-    (protocol < DESKTOP_RUNNER_COMPLETION_PROTOCOL ||
-      !report.capabilities.includes("completion") ||
+    (!report.capabilities.includes("completion") ||
       (run.attachments &&
         !report.capabilities.includes("completion_attachments")))
   ) {
     return { type: "harness_unavailable", report };
   }
-  if (run.kind === "chat" && !report.approvalModes.includes(run.approvals)) {
+  if (
+    run.kind === "chat" &&
+    (!report.approvalModes.includes(run.approvals) ||
+      !networkAllowsApprovals(run.network, run.approvals))
+  ) {
     return { type: "approvals_unavailable" };
+  }
+  // An older computer would drop the limit it cannot read, so a limited run
+  // goes only where both the protocol and the harness keep it.
+  if (
+    run.kind === "chat" &&
+    !takesDesktopRunnerNetwork(run.network, protocol, report.capabilities)
+  ) {
+    return { type: "network_policy_unavailable" };
   }
   return null;
 };

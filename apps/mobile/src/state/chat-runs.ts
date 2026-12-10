@@ -1,12 +1,12 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { splitSharedWithMe } from "@stll/api-contract/chat-thread-seat";
 import {
   CHAT_ACTIVE_RUN_STATE,
   CHAT_THREAD_PIN_STATE,
-} from "@stll/api-contract/chat";
-import type { ChatActiveRunState } from "@stll/api-contract/chat";
-import { splitSharedWithMe } from "@stll/api-contract/chat-thread-seat";
+} from "@stll/api-contract/chat-thread-state";
+import type { ChatActiveRunState } from "@stll/api-contract/chat-thread-state";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";

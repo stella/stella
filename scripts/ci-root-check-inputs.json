@@ -79,8 +79,10 @@
       ".github/*.json",
       ".github/workflows/**",
       "apps/api/scripts/**",
+      "apps/api/src/tests/helpers/live-reload-parity-shards.ts",
       "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
+      "apps/api/src/tests/helpers/saved-state-compat-shards.ts",
       "apps/api/src/tests/module-mock-batching.ts",
       "apps/web/e2e/shard-count.ts",
       "apps/web/src/features/case-law/components/decision-table.tsx",
@@ -167,12 +169,18 @@
       "apps/web/vite.config.ts",
       "apps/api/Dockerfile",
       "apps/web/Dockerfile",
-      "scripts/check-railway-template-shape.ts"
+      "docker/postgres/Dockerfile",
+      "scripts/check-railway-template-shape.ts",
+      "scripts/railway-dockerfile-builds.ts",
+      "apps/web/src/env-schema.ts",
+      "apps/web/build-env-contract.json",
+      "packages/template-packs/content",
+      "packages/template-packs/content.ref"
     ],
     "Check i18n sync": ["@task/i18n:check", "TERMINOLOGY.md"],
     "Release changelog guard": ["**"],
-    "Release queue history guard": ["**"],
-    "Release CLI coupling guard": ["**"],
+    "Release queue history guard per queue entry": ["**"],
+    "Release CLI coupling guard per queue entry": ["**"],
     "CLI contract changeset guard": ["**"],
     "MCP released surface compatibility": ["**"],
     "SQL performance suppression summary": ["**"],
@@ -487,7 +495,8 @@
     "Check Docker source closure": ["**"],
     "Test published export artifact guard": [
       "scripts/published-export-guards*.ts",
-      "scripts/check-published-exports*.ts"
+      "scripts/check-published-exports*.ts",
+      "@stll/scan-engine"
     ],
     "Test publish manifest transformation": [
       "packages/*/package.json",

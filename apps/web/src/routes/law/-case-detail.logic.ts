@@ -10,6 +10,7 @@ import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
   extractCaseLawDecisionIdFromIdRouteParam,
+  isCaseLawDecisionSlug,
   matchCaseLawDecisionPath,
   normalizeCaseLawLanguageSegment,
 } from "@stll/api-contract/case-law-decision-route";
@@ -19,17 +20,18 @@ import {
   isPublicCaseLawPageCountry,
   publicCaseLawPageCountryFromParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import type {
+  PublicCaseLawDecision,
+  PublicCaseLawDecisionHeader,
+} from "@/features/case-law/public-decision";
 import { PUBLIC_DECISION_MATCH } from "@/features/case-law/public-decision-match";
 import {
   decisionCitationsInfiniteOptions,
   decisionCitationSummaryOptions,
   decisionInTextCitationsInfiniteOptions,
 } from "@/features/case-law/queries/citations";
-import {
-  decisionBySlugOptions,
-  decisionOptions,
-} from "@/features/case-law/queries/decisions";
+import { decisionPageOptions } from "@/features/case-law/queries/decisions";
+import type { DecisionPageSource } from "@/features/case-law/queries/decisions";
 import {
   decisionProvisionsForLinkingOptions,
   decisionProvisionsInfiniteOptions,
@@ -106,11 +108,31 @@ type PublicDecisionRouteLoaderOptions = {
 };
 
 type PublicDecisionHeadOptions = {
-  decision: PublicCaseLawDecision;
+  decision: PublicCaseLawDecisionHeader;
   params: PublicDecisionRouteParams;
 };
 
 export type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+
+/**
+ * What a decision page renders. The decision's document is not part of it:
+ * loader data is serialized into the page beside the query cache, and the
+ * document is the one part of a decision that grows with it. `document`
+ * names the cache entry the page reads it from (`usePublicDecisionPage`).
+ */
+export type PublicDecisionRouteData = {
+  decision: PublicCaseLawDecisionHeader;
+  document: DecisionPageSource;
+};
+
+// The document stays in the query cache the loader filled, which is the one
+// copy a server render dehydrates.
+const decisionHeader = ({
+  documentAst: _documentAst,
+  documentWindow: _documentWindow,
+  fulltext: _fulltext,
+  ...header
+}: PublicCaseLawDecision): PublicCaseLawDecisionHeader => header;
 
 type PublicLawAlternateLink = {
   href: string;
@@ -236,19 +258,23 @@ const buildDescription = (decision: {
     .filter(Boolean)
     .join(", ");
 
+// The entry screen, not the results screen: a dead decision link leaves the
+// reader with nothing to show results for, so they land where a new entry
+// starts and the miss is named there.
+const redirectToMissingDecision = (): never => {
+  throw redirect({
+    to: "/law",
+    search: { notFound: true },
+    replace: true,
+  });
+};
+
 const ensurePublicDecision = async <T>(load: () => Promise<T>): Promise<T> => {
   try {
     return await load();
   } catch (error) {
     if (isPublicLawMissError(error)) {
-      // The entry screen, not the results screen: a dead decision link leaves
-      // the reader with nothing to show results for, so they land where a new
-      // entry starts and the miss is named there.
-      throw redirect({
-        to: "/law",
-        search: { notFound: true },
-        replace: true,
-      });
+      return redirectToMissingDecision();
     }
     throw error;
   }
@@ -273,27 +299,38 @@ const ensureRouteCountryDecision = <T extends { country: string }>(
 };
 
 type CanonicalDecisionHashOptions = {
-  decision: Pick<PublicCaseLawDecision, "documentAst" | "resolution">;
+  decision: PublicCaseLawDecision;
   /** The fragment the requested URL carried, without its `#`. */
   hash: string;
+  queryClient: QueryClient;
+  caseFileCursor: string | undefined;
 };
 
 /** The fragment a canonical redirect carries; see `anchorAfterResolution`. */
 const canonicalDecisionHash = async ({
-  decision: { documentAst, resolution },
+  decision,
   hash,
+  queryClient,
+  caseFileCursor,
 }: CanonicalDecisionHashOptions): Promise<string> => {
   if (hash.startsWith("par=")) {
     return hash;
   }
-  // Loaded on redirect only: the document parser stays out of the chunks
-  // every page preloads.
-  const { anchorAfterResolution } =
-    await import("@/features/case-law/decision-resolution.logic");
+  // Loaded on redirect only: the document parser and the whole read stay
+  // out of the chunks every page preloads.
+  const [{ anchorAfterResolution }, { redirectDocumentAst }] =
+    await Promise.all([
+      import("@/features/case-law/decision-resolution.logic"),
+      import("@/features/case-law/decision-redirect-document"),
+    ]);
   return (
     anchorAfterResolution({
-      resolution,
-      documentAst,
+      resolution: decision.resolution,
+      documentAst: await redirectDocumentAst({
+        queryClient,
+        decision,
+        caseFileCursor,
+      }),
       anchorId: hash === "" ? undefined : hash,
     }) ?? ""
   );
@@ -347,6 +384,7 @@ type CanonicalizeDecisionPathOptions = {
   decision: PublicCaseLawDecision;
   hash: string;
   params: PublicDecisionRouteParams;
+  queryClient: QueryClient;
   search: PublicDecisionSearch;
 };
 
@@ -359,6 +397,7 @@ const canonicalizeDecisionPath = async ({
   decision,
   hash,
   params,
+  queryClient,
   search,
 }: CanonicalizeDecisionPathOptions) => {
   const match = matchCaseLawDecisionPath({
@@ -380,7 +419,12 @@ const canonicalizeDecisionPath = async ({
     case CASE_LAW_DECISION_PATH_MATCH.OTHER:
       redirectToCanonicalDecisionPath({
         canonicalParams: match.canonical,
-        hash: await canonicalDecisionHash({ decision, hash }),
+        hash: await canonicalDecisionHash({
+          decision,
+          hash,
+          queryClient,
+          caseFileCursor: search.caseFileCursor,
+        }),
         search,
         statusCode: CANONICAL_REDIRECT_STATUS[match.type],
       });
@@ -393,7 +437,7 @@ const canonicalizeDecisionPath = async ({
 };
 
 const createDecisionAlternateLinks = (
-  decision: PublicCaseLawDecision,
+  decision: PublicCaseLawDecisionHeader,
 ): PublicLawAlternateLink[] =>
   createCaseLawLanguageAlternateLinks({
     alternates: decision.languageAlternates.filter(
@@ -420,65 +464,87 @@ export const loadPublicCaseLawDecisionRoute = async ({
   queryClient,
   search,
   warmSecondaryReads = !import.meta.env.SSR,
-}: PublicDecisionRouteLoaderOptions): Promise<PublicCaseLawDecision> => {
+}: PublicDecisionRouteLoaderOptions): Promise<PublicDecisionRouteData> => {
   const routeCountry = publicCaseLawPageCountryFromParam(params.country);
   if (routeCountry === null) {
     return launchReadinessNotFound();
   }
   const routeDecisionId = extractCaseLawDecisionIdFromIdRouteParam(params.slug);
   if (routeDecisionId) {
+    const document: DecisionPageSource = {
+      kind: "id",
+      decisionId: extractId(routeDecisionId),
+      caseFileCursor: search.caseFileCursor,
+    };
     const decision = ensureRouteCountryDecision(
       await ensurePublicDecision(
         async () =>
           await ensureRouteQueryData(
             queryClient,
-            decisionOptions(extractId(routeDecisionId), search.caseFileCursor),
+            decisionPageOptions(document),
           ),
       ),
       routeCountry,
     );
-    await canonicalizeDecisionPath({ decision, hash, params, search });
+    await canonicalizeDecisionPath({
+      decision,
+      hash,
+      params,
+      queryClient,
+      search,
+    });
 
     if (warmSecondaryReads) {
       primeDecisionProvisions(queryClient, decision.id);
     }
 
-    return decision;
+    return { decision: decisionHeader(decision), document };
+  }
+
+  // A segment outside the minted slug shape names no decision.
+  if (!isCaseLawDecisionSlug(params.slug)) {
+    return redirectToMissingDecision();
   }
 
   const normalizedRouteLanguage = normalizeCaseLawLanguageSegment(
     params.language,
   );
+  const document: DecisionPageSource = {
+    kind: "slug",
+    key:
+      params.language === undefined || normalizedRouteLanguage === null
+        ? {
+            country: routeCountry,
+            slug: params.slug,
+            caseFileCursor: search.caseFileCursor,
+          }
+        : {
+            country: routeCountry,
+            caseFileCursor: search.caseFileCursor,
+            language: normalizedRouteLanguage,
+            slug: params.slug,
+          },
+  };
   const decision = ensureRouteCountryDecision(
     await ensurePublicDecision(
       async () =>
-        await ensureRouteQueryData(
-          queryClient,
-          decisionBySlugOptions(
-            params.language === undefined || normalizedRouteLanguage === null
-              ? {
-                  country: routeCountry,
-                  slug: params.slug,
-                  caseFileCursor: search.caseFileCursor,
-                }
-              : {
-                  country: routeCountry,
-                  caseFileCursor: search.caseFileCursor,
-                  language: normalizedRouteLanguage,
-                  slug: params.slug,
-                },
-          ),
-        ),
+        await ensureRouteQueryData(queryClient, decisionPageOptions(document)),
     ),
     routeCountry,
   );
-  await canonicalizeDecisionPath({ decision, hash, params, search });
+  await canonicalizeDecisionPath({
+    decision,
+    hash,
+    params,
+    queryClient,
+    search,
+  });
 
   if (warmSecondaryReads) {
     primeDecisionProvisions(queryClient, decision.id);
   }
 
-  return decision;
+  return { decision: decisionHeader(decision), document };
 };
 
 export const createPublicCaseLawDecisionHead = async ({

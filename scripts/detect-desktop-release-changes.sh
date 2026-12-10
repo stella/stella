@@ -158,6 +158,7 @@ rebuild_paths=(
   "packages/api-contract/src/document-version-upload.ts"
   "packages/api-contract/src/file-scan-warnings.ts"
   "packages/api-contract/src/limits.ts"
+  "packages/api-contract/src/local-run-network.ts"
   "packages/api-contract/src/mcp-chat-tool-policy.gen.ts"
   "packages/api-contract/src/mcp-tool-names.gen.ts"
   "packages/api-contract/src/user-file-url.ts"

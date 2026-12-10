@@ -15,7 +15,7 @@
         "position": "root/0",
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
-        "index": "case_law_decisions_document_outstanding_date_idx"
+        "index": "case_law_decisions_document_open_outstanding_date_idx"
       }
     ]
   },
@@ -25,7 +25,7 @@
         "position": "root/0",
         "relation": "case_law_decisions",
         "nodeType": "Index Only Scan",
-        "index": "case_law_decisions_document_outstanding_idx"
+        "index": "case_law_decisions_document_open_outstanding_idx"
       }
     ]
   },
@@ -378,6 +378,12 @@
       },
       {
         "position": "root/0/1/0/0/2",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_search_candidate_published_idx"
+      },
+      {
+        "position": "root/0/1/0/0/3",
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
@@ -455,7 +461,7 @@
   "case-law.citation-page-incoming": {
     "scans": [
       {
-        "position": "root/0/0/0/0/0/0/0/0/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_precedent_cited_idx"
@@ -489,7 +495,7 @@
   "case-law.citation-page-incoming-doctrine": {
     "scans": [
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/0",
         "relation": "case_law_citations",
         "nodeType": "Index Scan",
         "index": "case_law_citations_doctrine_cited_idx"
@@ -539,7 +545,7 @@
   "case-law.citation-summary": {
     "scans": [
       {
-        "position": "root/0/0/0/0/0/0/0/0/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0",
         "relation": "case_law_citations",
         "nodeType": "Index Scan",
         "index": "case_law_citations_cited_page_idx"
@@ -605,7 +611,7 @@
   "case-law.top-citing-decisions": {
     "scans": [
       {
-        "position": "root/0/0/0/1/0/0/0/0/0",
+        "position": "root/0/0/0/1/0/0/0/0/0/0",
         "relation": "case_law_citations",
         "nodeType": "Index Scan",
         "index": "case_law_citations_cited_page_idx"
@@ -655,19 +661,19 @@
   "case-law.citation-page-incoming-work": {
     "scans": [
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0/0/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/0/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_precedent_cited_idx"
       },
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0/1/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/1/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_precedent_cited_idx"
       },
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0/2/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/2/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_precedent_cited_idx"
@@ -747,19 +753,19 @@
   "case-law.citation-summary-work": {
     "scans": [
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0/0/0/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/0/0/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_cited_page_idx"
       },
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0/0/1/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/0/1/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_cited_page_idx"
       },
       {
-        "position": "root/0/0/0/0/0/0/0/0/0/0/0/2/0",
+        "position": "root/0/0/0/0/0/0/0/0/0/0/0/2/0/0",
         "relation": "case_law_citations",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_citations_cited_page_idx"
@@ -951,6 +957,44 @@
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_erase_pending_idx"
+      }
+    ]
+  },
+  "corpus-index.projection-query-only-replacement-claim": {
+    "scans": [
+      {
+        "position": "root/0/0/0/0/0/1/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_replacement_route_idx"
+      },
+      {
+        "position": "root/0/0/0/0/0/1/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/0/1/0/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_replacement_route_idx"
+      },
+      {
+        "position": "root/0/1/0/0/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      }
+    ]
+  },
+  "corpus-index.projection-query-only-replacement-index-ids": {
+    "scans": [
+      {
+        "position": "root/0/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_replacement_route_idx"
       }
     ]
   },
@@ -1148,6 +1192,16 @@
       }
     ]
   },
+  "corpus-change-log.prune-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_change_log",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_change_log_pkey"
+      }
+    ]
+  },
   "corpus-index.flip-behind-cursor": {
     "scans": [
       {
@@ -1167,6 +1221,46 @@
         "relation": "corpus_index_projection_states",
         "nodeType": "Index Only Scan",
         "index": "corpus_index_projection_states_pkey"
+      }
+    ]
+  },
+  "corpus-index.retired-states-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_pkey"
+      }
+    ]
+  },
+  "corpus-index.retired-intents-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_entity_idx"
+      }
+    ]
+  },
+  "corpus-index.retired-delete-tasks-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_delete_tasks",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_delete_tasks_pkey"
+      }
+    ]
+  },
+  "corpus-index.retired-revision-log-window": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_revisions",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_revisions_pkey"
       }
     ]
   }

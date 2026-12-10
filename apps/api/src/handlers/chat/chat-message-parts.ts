@@ -10,14 +10,14 @@ import {
   isBoundedBase64Content,
   MCP_APP_RESOURCE_MIME_TYPE,
 } from "@stll/api-contract";
-import {
-  CHAT_TOOL_DECLINED_ERROR,
-  chatToolExecutor,
-  isUnsupportedChatPart,
-  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
-} from "@stll/api-contract/chat";
+import { chatToolExecutor } from "@stll/api-contract/chat";
+import { CHAT_TOOL_DECLINED_ERROR } from "@stll/api-contract/chat-declined-call";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import type { SupersededToolResultsOptions } from "@stll/api-contract/chat-tool-result-retention";
+import {
+  isUnsupportedChatPart,
+  UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE,
+} from "@stll/api-contract/chat-unsupported-part";
 import type { UnscannedContentReason } from "@stll/api-contract/file-scan-warnings";
 import {
   GENERATED_VISUAL_MIME_TYPE,

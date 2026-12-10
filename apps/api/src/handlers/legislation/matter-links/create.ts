@@ -1,34 +1,19 @@
 import { panic, Result } from "better-result";
-import * as v from "valibot";
 
-import { agentInputNormalization } from "@stll/agent-input";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { apiDateSchema } from "@stll/api-contract/api-date";
 
 import { linkProvisionsToMatter } from "@/api/handlers/legislation/matter-links/link-writes";
 import { status } from "@/api/http/status";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
-import { tPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
+import {
+  legislationMatterLinkItemSchema,
+  resolveMatterLinkProvisions,
+} from "@/api/lib/legal-search/legislation-matter-link-provisions";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { workspaceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
-export const legislationMatterLinkItemSchema = v.strictObject({
-  statuteId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
-  provisionId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
-  version: apiDateSchema,
-  jurisdiction: v.pipe(
-    tPublicLawCountry,
-    v.metadata(
-      agentInputNormalization({
-        kind: "country",
-        country: { spelling: "alpha-3" },
-      }),
-    ),
-  ),
-});
 export const createLegislationMatterLinkBodySchema =
   legislationMatterLinkItemSchema;
 

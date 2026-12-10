@@ -1,3 +1,6 @@
+import { createContext, useContext } from "react";
+
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { TOOLBAR_ROW_HEIGHT, TOOLBAR_ROW_MIN_HEIGHT } from "@/lib/consts";
@@ -56,6 +59,52 @@ export const WorkspaceGridHead = ({
   />
 );
 
+const containedCellHandler = <
+  E extends { currentTarget: unknown; target: unknown },
+>(
+  handler: ((event: E) => void) | undefined,
+) => (handler === undefined ? undefined : containedEventHandler(handler));
+
+/**
+ * A cell hosts the row's menu and the dialogs it opens, which portal out of
+ * the cell's DOM but stay inside its React tree. React bubbles their events
+ * into the cell, so a cell handler would read a click on a menu item or in a
+ * dialog as a click on the cell. The cell owns that boundary: the click,
+ * pointer, mouse, touch, focus and key-down handlers it is given only see
+ * events from its own DOM subtree. Blur is left alone: its target is the
+ * element losing focus, so a handler compares `relatedTarget` itself. A
+ * right-click handler goes through the row's own contained handler instead.
+ */
+const containPortalEvents = ({
+  onClick,
+  onClickCapture,
+  onDoubleClick,
+  onFocus,
+  onKeyDown,
+  onMouseDown,
+  onMouseUp,
+  onPointerDown,
+  onPointerDownCapture,
+  onPointerUp,
+  onTouchEnd,
+  onTouchStart,
+  ...props
+}: React.ComponentProps<"div">): React.ComponentProps<"div"> => ({
+  ...props,
+  onClick: containedCellHandler(onClick),
+  onClickCapture: containedCellHandler(onClickCapture),
+  onDoubleClick: containedCellHandler(onDoubleClick),
+  onFocus: containedCellHandler(onFocus),
+  onKeyDown: containedCellHandler(onKeyDown),
+  onMouseDown: containedCellHandler(onMouseDown),
+  onMouseUp: containedCellHandler(onMouseUp),
+  onPointerDown: containedCellHandler(onPointerDown),
+  onPointerDownCapture: containedCellHandler(onPointerDownCapture),
+  onPointerUp: containedCellHandler(onPointerUp),
+  onTouchEnd: containedCellHandler(onTouchEnd),
+  onTouchStart: containedCellHandler(onTouchStart),
+});
+
 export const WorkspaceGridCell = ({
   className,
   ...props
@@ -68,9 +117,36 @@ export const WorkspaceGridCell = ({
     )}
     data-slot="workspace-grid-cell"
     role="gridcell"
-    {...props}
+    {...containPortalEvents(props)}
   />
 );
+
+/** The grid's column count (its `aria-colcount`), for a cell across them. */
+const WorkspaceGridColumnCountContext = createContext<number | undefined>(
+  undefined,
+);
+
+export const WorkspaceGridColumnCountProvider =
+  WorkspaceGridColumnCountContext.Provider;
+
+/**
+ * A cell across every column of its row: it spans the grid's tracks and says
+ * so to assistive tech, from the column count the grid itself announces.
+ */
+export const WorkspaceGridSpanCell = ({
+  style,
+  ...props
+}: Omit<React.ComponentProps<"div">, "aria-colindex" | "aria-colspan">) => {
+  const columnCount = useContext(WorkspaceGridColumnCountContext);
+  return (
+    <WorkspaceGridCell
+      {...props}
+      aria-colindex={1}
+      aria-colspan={columnCount}
+      style={{ gridColumn: "1 / -1", ...style }}
+    />
+  );
+};
 
 export const WorkspaceGridFillerCell = ({
   className,

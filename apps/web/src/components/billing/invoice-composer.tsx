@@ -171,7 +171,7 @@ const RowText = ({
   className?: string;
   children: ReactNode;
 }) => (
-  <span className={cn(excluded && "text-foreground-disabled", className)}>
+  <span className={cn(excluded && "text-muted-foreground", className)}>
     {children}
   </span>
 );
@@ -1640,12 +1640,16 @@ export const IssuedState = ({
           invoiceId={invoice.id}
           workspaceId={workspaceId}
         />
-        <Link
-          params={{ workspaceId, invoiceId: invoice.id }}
-          to="/workspaces/$workspaceId/invoices/$invoiceId"
+        <Button
+          render={
+            <Link
+              params={{ workspaceId, invoiceId: invoice.id }}
+              to="/workspaces/$workspaceId/invoices/$invoiceId"
+            />
+          }
         >
-          <Button>{t("billing.invoiceComposer.openInvoice")}</Button>
-        </Link>
+          {t("billing.invoiceComposer.openInvoice")}
+        </Button>
         {actions}
       </div>
     </div>

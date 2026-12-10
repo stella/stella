@@ -6,10 +6,11 @@
  * its epoch orders that generation's own revisions and may trail the
  * canonical row's epoch, never lead it. Every reader of this release decides
  * currency that way: reconciliation, the seeding of one generation, and the
- * builder's lease check. Every writer of this release still moves every
- * generation to the canonical epoch together, so each row it leaves is also
- * one the previous release's rule (desired epoch equal to the canonical
- * epoch) accepts.
+ * builder's lease check. A canonical re-derivation moves only the generations
+ * whose content changed; the others keep their tuple and trail, which the
+ * state guard admits for an update that leaves the desired tuple unchanged
+ * (migration `20261209181857_corpus_projection_trailing_state_guard`, live
+ * before this release's code).
  *
  * Writing the projection epoch is bookkeeping: it never moves the canonical
  * row's `updated_at`, the freshness sitemaps, change cursors and
@@ -49,13 +50,10 @@ import {
   ensureCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceByIdTx,
   reconcileCorpusProjectionDesiredStateTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
-import {
-  CORPUS_PROJECTION_CANONICAL_EPOCH_GUARD_OFF_SETTING,
-  installCorpusProjectionCanonicalEpochGuard,
-} from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
+import { installCorpusProjectionCanonicalEpochGuard } from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -446,8 +444,6 @@ test("a generation whose desired epoch trails the canonical one is current to ev
 type Step =
   | { kind: "date"; date: number }
   | { kind: "signal"; authority: number }
-  /** A bucket move as a writer that leaves the plain generation alone writes it. */
-  | { kind: "signal_trailing"; authority: number }
   | { kind: "erase" }
   | { kind: "undo" };
 
@@ -458,10 +454,6 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   }),
   fc.record({
     kind: fc.constant("signal" as const),
-    authority: fc.integer({ min: 0, max: AUTHORITIES.length - 1 }),
-  }),
-  fc.record({
-    kind: fc.constant("signal_trailing" as const),
     authority: fc.integer({ min: 0, max: AUTHORITIES.length - 1 }),
   }),
   fc.constant({ kind: "erase" as const }),
@@ -484,19 +476,13 @@ const contentKey = (generation: (typeof GENERATIONS)[number], model: Model) => {
   return `upsert ${date} bucket ${String(citationAuthorityBucket(authority))}`;
 };
 
-type PlainState = Awaited<ReturnType<typeof stateOf>>;
-
 /**
  * Apply one step as its writer would. Returns whether it stamped the
  * decision's freshness: only an edit of the decision row itself does.
  */
 const applyStep = async (
   step: Step,
-  {
-    model,
-    stamp,
-    plainBefore,
-  }: { model: Model; stamp: Date; plainBefore: PlainState },
+  { model, stamp }: { model: Model; stamp: Date },
 ): Promise<{ stamped: boolean }> => {
   switch (step.kind) {
     case "date": {
@@ -510,34 +496,12 @@ const applyStep = async (
       });
       return { stamped: true };
     }
-    case "signal":
-    case "signal_trailing": {
+    case "signal": {
       model.authority = step.authority;
       await setAuthority(
         AUTHORITIES[step.authority] ?? panic("No such authority"),
       );
       await drainCaseLawRankingSignalChanges({ runInTransaction });
-      if (step.kind === "signal_trailing") {
-        // The plain generation's content cannot have moved, so a writer that
-        // judges each generation alone leaves its state exactly as it was.
-        const {
-          generation,
-          entityId: _entityId,
-          family: _family,
-          ...columns
-        } = plainBefore;
-        await db.transaction(async (tx) => {
-          // Putting the untouched row back is the fixture's doing, not a
-          // writer's, so the write-time epoch guard stands aside for it.
-          await tx.execute(
-            sql`SELECT set_config(${CORPUS_PROJECTION_CANONICAL_EPOCH_GUARD_OFF_SETTING}, 'off', true)`,
-          );
-          await tx
-            .update(corpusIndexProjectionStates)
-            .set(columns)
-            .where(eq(corpusIndexProjectionStates.generation, generation));
-        });
-      }
       return { stamped: false };
     }
     case "erase":
@@ -571,15 +535,9 @@ test(
         async (steps) => {
           await reset();
           await seedBothGenerations();
-          const world: {
-            model: Model;
-            freshness: Date;
-            /** The plain state a writer left alone, until content moves. */
-            trailing: PlainState | null;
-          } = {
+          const world: { model: Model; freshness: Date } = {
             model: { date: 0, authority: 0, erased: false },
             freshness: FRESHNESS,
-            trailing: null,
           };
           // Each content key names exactly one desired content, per generation.
           const contentOfKey = new Map<string, string>();
@@ -596,19 +554,24 @@ test(
             }
           };
           await recordContent();
+          // The canonical epoch at which each generation's own content last
+          // changed: a writer moves only the generations whose content changed.
+          const start = await decisionRow();
+          const contentEpochs = new Map<string, bigint>(
+            GENERATIONS.map((generation) => [generation, start.epoch]),
+          );
 
           for (const [index, step] of steps.entries()) {
             const before = await decisionRow();
             const keysBefore = GENERATIONS.map((generation) =>
               contentKey(generation, world.model),
             );
-            const plainBefore = await stateOf(PLAIN);
+            const statesBefore = await statesOf();
             // A content edit stamps its own freshness; nothing after it may.
             const stamp = new Date(FRESHNESS.getTime() + (index + 1) * 1000);
             const { stamped } = await applyStep(step, {
               model: world.model,
               stamp,
-              plainBefore,
             });
             if (stamped) {
               world.freshness = stamp;
@@ -619,28 +582,38 @@ test(
             const changed = keysAfter.some(
               (key, position) => key !== keysBefore[position],
             );
-            if (step.kind === "signal_trailing") {
-              world.trailing = plainBefore;
-            } else if (changed) {
-              world.trailing = null;
-            }
 
             const after = await decisionRow();
             // The epoch moves once per change of any generation's content.
             expect(after.epoch).toBe(before.epoch + (changed ? 1n : 0n));
+            const contentChanged = new Set<string>(
+              GENERATIONS.filter(
+                (_generation, position) =>
+                  keysAfter[position] !== keysBefore[position],
+              ),
+            );
+            for (const generation of contentChanged) {
+              contentEpochs.set(generation, after.epoch);
+            }
             expect(after.updatedAt).toEqual(world.freshness);
             await recordContent();
 
             const states = await statesOf();
             for (const state of states) {
               expect(state.desiredEpoch <= after.epoch).toBe(true);
-              if (state.generation === PLAIN && world.trailing !== null) {
-                // Left alone until a writer of this release changes content.
-                expect(state).toEqual(world.trailing);
-              } else {
-                // What this release writes, the previous release's rule
-                // (desired epoch equal to the canonical one) accepts.
-                expect(state.desiredEpoch).toBe(after.epoch);
+              // Each generation sits at the epoch its own content last
+              // changed at, trailing the canonical one until it does.
+              expect(state.desiredEpoch).toBe(
+                contentEpochs.get(state.generation) ??
+                  panic("No such generation"),
+              );
+              if (!contentChanged.has(state.generation)) {
+                // A generation whose content did not change is left as it was.
+                expect(state).toEqual(
+                  statesBefore.find(
+                    ({ generation }) => generation === state.generation,
+                  ) ?? panic("No state before the step"),
+                );
               }
             }
 

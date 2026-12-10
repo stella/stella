@@ -33,6 +33,7 @@ import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { API_TEST_ENVIRONMENT_PATH } from "./api-test-environment";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { changedFilesSince, comparisonBase } from "./ci-comparison-base";
@@ -123,9 +124,28 @@ export const parseScriptTestArguments = (
   return { type: "valid", timeout, depth, mode };
 };
 
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+
+/**
+ * The preload of every Bun process that runs several script tests. It refuses
+ * the API test environment, which only a process of its own may load.
+ */
+const SHARED_PROCESS_PRELOAD_PATH = "scripts/shared-script-test-preload.ts";
+
+/** The shared-process preload, as the runner passes it to Bun. */
+export const SHARED_PROCESS_PRELOAD = path.join(
+  REPO_ROOT,
+  SHARED_PROCESS_PRELOAD_PATH,
+);
+
 type UnlistedTestCommandOptions = {
   readonly files: readonly string[];
   readonly timeout: number | undefined;
+  /**
+   * Whether the commands run several tests in one process, which then
+   * preloads `SHARED_PROCESS_PRELOAD`.
+   */
+  readonly shared: boolean;
   /** Bun processes the test files are spread over; they run at once. */
   readonly groups?: number;
   /** A file's expected cost (its size); the heaviest are placed first. */
@@ -177,6 +197,7 @@ export const balanceTestFiles = (
 export const unlistedTestCommands = ({
   files,
   timeout,
+  shared,
   groups = 1,
   weightOf = () => 1,
 }: UnlistedTestCommandOptions): string[][] => {
@@ -186,6 +207,7 @@ export const unlistedTestCommands = ({
     ...balanceTestFiles(bunTests, groups, weightOf).map((group) => [
       "bun",
       "test",
+      ...(shared ? ["--preload", SHARED_PROCESS_PRELOAD] : []),
       ...(timeout === undefined ? [] : ["--timeout", String(timeout)]),
       // A path without `./` is a name filter: Bun would walk the whole tree
       // for matching files instead of loading the one named.
@@ -197,7 +219,22 @@ export const unlistedTestCommands = ({
   ];
 };
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+export { API_TEST_ENVIRONMENT_PATH };
+
+/**
+ * The tests that install the API test environment, each of which must start
+ * its own Bun process so no other test's imports run before it.
+ */
+export const apiEnvironmentTests = (
+  files: readonly string[],
+  closure: (file: string) => ReadonlySet<string>,
+): Set<string> =>
+  new Set(
+    files.filter(
+      (file) =>
+        file.endsWith(".ts") && closure(file).has(API_TEST_ENVIRONMENT_PATH),
+    ),
+  );
 
 const APT_TIMEOUT_MS = 180_000;
 /** Install strace on a CI runner, through the repository's retry owner. */
@@ -259,21 +296,55 @@ const RUNNER_PATH = "scripts/run-unlisted-script-tests.ts";
 export const SCAN_PRELOAD_PATH = "scripts/script-test-scan-preload.ts";
 export const SCRIPT_TEST_INPUTS_PATH = "scripts/script-test-inputs.json";
 
+const MODULE_INPUT = /\.(?:[cm]?[jt]sx?)$/u;
+const GLOB_SYNTAX = /[*?[\]{}()!]/u;
+
+/**
+ * Declared inputs that name one module. A test that runs such a module in a
+ * child process (a lint plugin, a spawned script) loads everything it
+ * imports, so the declaration stands for the module's import closure.
+ */
+export const declaredModules = (declared: readonly string[]): string[] =>
+  declared.filter(
+    (pattern) => MODULE_INPUT.test(pattern) && !GLOB_SYNTAX.test(pattern),
+  );
+
 /**
  * Files a traced test may open without declaring them: its own import
- * closure and the runner's instrumentation (the scan preload Bun loads into
- * every test, with everything it imports).
+ * closure, the import closures of the modules it declares, and the runner's
+ * instrumentation (the scan preload Bun loads into every test, with
+ * everything it imports).
  */
 export const tracedAllowance = (
   closure: (file: string) => ReadonlySet<string>,
   testFile: string,
+  declared: readonly string[] = [],
 ): ReadonlySet<string> =>
-  new Set([...closure(testFile), ...closure(SCAN_PRELOAD_PATH)]);
+  new Set([
+    ...closure(testFile),
+    ...declaredModules(declared).flatMap((module) => [...closure(module)]),
+    ...closure(SCAN_PRELOAD_PATH),
+  ]);
+
+/**
+ * Paths outside the checkout, in installed packages or in Git's own store are
+ * never repository inputs; Bun's resolver probes and lists some of them.
+ */
+const outsideRepositoryInputs = (relative: string): boolean => {
+  const segments = relative.split("/");
+  return (
+    segments[0] === ".." ||
+    segments[0] === ".git" ||
+    segments.includes("node_modules")
+  );
+};
 
 const SCRIPT_TEST_ALL_RULES = {
   manifest: /(?:^|\/)package\.json$/u,
   lockfile: /(?:^|\/)bun\.lockb?$/u,
   typescript: /(?:^|\/)tsconfig[^/]*\.json$/u,
+  typescriptConfig:
+    /(?:^|\/)(?:packages\/typescript-config|@stll\/typescript-config)\/[^/]+\.json$/u,
   bun: /(?:^|\/)bunfig\.toml$/u,
 } as const;
 
@@ -486,11 +557,17 @@ export const selectAffectedScriptTests = ({
   const realRoot = realpathSync(root);
   const graph = buildImportGraph(realRoot, [
     ...tests.filter((test) => test.endsWith(".ts")),
+    ...tests.flatMap((test) => declaredModules(inputs[test] ?? [])),
     RUNNER_PATH,
+    SHARED_PROCESS_PRELOAD_PATH,
   ]);
   // Only traced runs load the scan preload, and a selection never traces, so
-  // a preload change affects only the tests that import it.
-  const runnerClosure = graph.closure(RUNNER_PATH);
+  // a preload change affects only the tests that import it. The shared-process
+  // preload runs with nearly every test, so it counts as the runner.
+  const runnerClosure = new Set([
+    ...graph.closure(RUNNER_PATH),
+    ...graph.closure(SHARED_PROCESS_PRELOAD_PATH),
+  ]);
   // The declarations file is in the runner's closure, but an edit to one
   // test's entry affects only that test when the changed entries are known.
   const declarationsKnown =
@@ -554,7 +631,10 @@ export const selectAffectedScriptTests = ({
     ) {
       return true;
     }
-    if ([...graph.closure(test)].some((file) => changedSet.has(file))) {
+    const reached = [test, ...declaredModules(inputs[test] ?? [])].flatMap(
+      (module) => [...graph.closure(module)],
+    );
+    if (reached.some((file) => changedSet.has(file))) {
       return true;
     }
     return (inputs[test] ?? []).some((pattern) => {
@@ -811,9 +891,7 @@ export const undeclaredTracedFiles = ({
     });
     const relative = repoRelativePath(root, absolute);
     if (
-      relative.startsWith("../") ||
-      relative.startsWith("node_modules/") ||
-      relative.startsWith(".git/") ||
+      outsideRepositoryInputs(relative) ||
       closure.has(relative) ||
       (!tracked.has(relative) && !traceCallFailed(line)) ||
       // Bun reads these for every test, and a change to any of them already
@@ -843,17 +921,60 @@ const repositoryScan = (
 ): { readonly absolute: string; readonly relative: string } | undefined => {
   const absolute = path.resolve(root, directory);
   const relative = repoRelativePath(root, absolute).replace(/\/$/u, "");
-  // Outside the checkout (its parent included), installed packages and Git's
-  // own store are never repository inputs; Bun's resolver lists some of them.
-  const segments = relative.split("/");
-  if (
-    segments[0] === ".." ||
-    segments.includes("node_modules") ||
-    segments[0] === ".git"
-  ) {
+  if (outsideRepositoryInputs(relative)) {
     return undefined;
   }
   return { absolute, relative: relative === "." ? "" : relative };
+};
+
+const patternStaticPrefix = (pattern: string | undefined): string => {
+  if (pattern === undefined) {
+    return "";
+  }
+  const prefix: string[] = [];
+  for (const segment of pattern.split("/")) {
+    if (segment === "" || GLOB_SYNTAX.test(segment)) {
+      break;
+    }
+    prefix.push(segment);
+  }
+  return prefix.join("/");
+};
+
+/** The directories a scan walks from its start to its pattern's prefix. */
+const walkedDirectoriesOf = (record: ScanRecord): string[] => {
+  const walked = [path.resolve(record.directory)];
+  for (const segment of patternStaticPrefix(record.pattern)
+    .split("/")
+    .filter(Boolean)) {
+    walked.push(path.join(walked.at(-1) ?? record.directory, segment));
+  }
+  return walked;
+};
+
+const closureDirectories = (
+  closure: ReadonlySet<string> | undefined,
+  root: string,
+): ReadonlySet<string> => {
+  const directories = new Set<string>();
+  if (closure === undefined || closure.size === 0) {
+    return directories;
+  }
+  const resolvedRoot = path.resolve(root);
+  const rootPrefix = resolvedRoot + path.sep;
+  directories.add(resolvedRoot);
+  for (const file of closure) {
+    let current = path.dirname(path.resolve(resolvedRoot, file));
+    while (current === resolvedRoot || current.startsWith(rootPrefix)) {
+      directories.add(current);
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+      current = parent;
+    }
+  }
+  return directories;
 };
 
 const scanCovered = ({
@@ -865,7 +986,11 @@ const scanCovered = ({
   readonly declared: readonly string[];
   readonly root: string;
 }): boolean => {
-  const repository = repositoryScan(record.directory, root);
+  const effectiveDirectory = path.resolve(
+    record.directory,
+    patternStaticPrefix(record.pattern),
+  );
+  const repository = repositoryScan(effectiveDirectory, root);
   if (repository === undefined) {
     return true;
   }
@@ -1230,6 +1355,7 @@ const commandScans = ({
 export const uncoveredScans = ({
   scanLog,
   trace = "",
+  closure,
   declared,
   tracked,
   root = REPO_ROOT,
@@ -1237,6 +1363,7 @@ export const uncoveredScans = ({
 }: {
   readonly scanLog: string;
   readonly trace?: string;
+  readonly closure?: ReadonlySet<string>;
   readonly declared: readonly string[];
   readonly tracked: ReadonlySet<string>;
   readonly root?: string;
@@ -1274,11 +1401,22 @@ export const uncoveredScans = ({
   };
   const records = scanLog.split("\n").filter(Boolean).map(parseRecord);
   const commandRecords = commandScans({ trace, root, testFile });
-  // A syscall trace cannot attribute a listing to the module resolver or
-  // test code, so either requires structural coverage of the directory.
-  return [...records, ...commandRecords].filter(
-    (record) => !scanCovered({ record, declared, root }),
-  );
+  const resolverDirectories = closureDirectories(closure, root);
+  // A glob lists each directory from where it starts down to its static
+  // prefix; the glob's own record carries the coverage check.
+  const walkedDirectories = new Set(records.flatMap(walkedDirectoriesOf));
+  // Bun module resolution issues getdents64 on directories along the static
+  // import closure; JS-level scans (scanLog) and child-process scans (execve)
+  // never set listing: true and still require structural coverage everywhere.
+  return [...records, ...commandRecords].filter((record) => {
+    const listed = path.resolve(root, record.directory);
+    return (
+      !(
+        record.listing === true &&
+        (resolverDirectories.has(listed) || walkedDirectories.has(listed))
+      ) && !scanCovered({ record, declared, root })
+    );
+  });
 };
 
 type Verification = {
@@ -1357,9 +1495,14 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     }
     const { testFile, graph, tracked } = verification;
     const traceText = readFileSync(tracePath, "utf-8");
+    const closure = tracedAllowance(
+      (file) => graph.closure(file),
+      testFile,
+      declaredInputs.get(testFile) ?? [],
+    );
     const undeclared = undeclaredTracedFiles({
       trace: traceText,
-      closure: tracedAllowance((file) => graph.closure(file), testFile),
+      closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
     });
@@ -1372,6 +1515,7 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
     const scans = uncoveredScans({
       scanLog: readFileSync(scanLogPath, "utf-8"),
       trace: traceText,
+      closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
       testFile,
@@ -1465,34 +1609,40 @@ if (import.meta.main) {
         ? "Running untraced; the nightly declaration run verifies declared inputs."
         : `Tracing ${traced.size} test file(s) against their declared inputs.`,
     );
-    const graph =
-      traced.size === 0
-        ? undefined
-        : buildImportGraph(REPO_ROOT, [
-            ...[...traced].filter((file) => file.endsWith(".ts")),
-            RUNNER_PATH,
-            SCAN_PRELOAD_PATH,
-          ]);
+    const graph = buildImportGraph(REPO_ROOT, [
+      ...selection.files.filter((file) => file.endsWith(".ts")),
+      ...selection.files.flatMap((file) =>
+        traced.has(file) ? declaredModules(declaredInputs.get(file) ?? []) : [],
+      ),
+      RUNNER_PATH,
+      SCAN_PRELOAD_PATH,
+    ]);
+    const apiEnvironment = apiEnvironmentTests(
+      selection.files.filter((file) => !traced.has(file)),
+      graph.closure,
+    );
     const tracked = traced.size === 0 ? new Set<string>() : trackedFiles();
     const weightOf = (entry: string) =>
       statSync(path.join(REPO_ROOT, entry)).size;
+    const aloneCommand = (file: string) =>
+      unlistedTestCommands({
+        files: [file],
+        timeout: options.timeout,
+        shared: false,
+      })[0] ?? panic(`No command for ${file}`);
     const commands: RunOptions[] = [
       // Each traced test runs alone, so its trace names only its accesses.
       ...[...traced].map((file) => ({
-        command:
-          unlistedTestCommands({
-            files: [file],
-            timeout: options.timeout,
-          })[0] ?? panic(`No command for ${file}`),
-        verification: {
-          testFile: file,
-          graph: graph ?? panic("Traced tests have an import graph"),
-          tracked,
-        },
+        command: aloneCommand(file),
+        verification: { testFile: file, graph, tracked },
       })),
+      ...[...apiEnvironment].map((file) => ({ command: aloneCommand(file) })),
       ...unlistedTestCommands({
-        files: selection.files.filter((file) => !traced.has(file)),
+        files: selection.files.filter(
+          (file) => !traced.has(file) && !apiEnvironment.has(file),
+        ),
         timeout: options.timeout,
+        shared: true,
         groups: UNLISTED_TEST_GROUPS,
         weightOf,
       }).map((command) => ({ command })),

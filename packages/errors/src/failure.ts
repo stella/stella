@@ -66,6 +66,11 @@ export const FAILURE_REASON_GRADE = {
   timeout_budgeted: "transient",
   redis_connection: "transient",
   redis_poll_blip: "transient",
+  // parser-output-unchanged: Valkey reply grades classify telemetry only; no parser reads them.
+  // Valkey answered LOADING: it is reading its dataset into memory after a
+  // restart or a host replacement and refuses commands until it is done. The
+  // same command succeeds once it has finished.
+  redis_loading: "transient",
   network_reset: "transient",
   network_timeout: "transient",
   dns_unavailable: "transient",
@@ -150,8 +155,12 @@ export const FAILURE_REASON_GRADE = {
   // parser-output-unchanged: new outbound-action failure codes that no parser emits
   outbound_action_storage_failed: "defect",
   outbound_action_preview_unreadable: "defect",
-  // parser-output-unchanged: invoice renderer failures grade telemetry only.
-  invoice_renderer_failed: "defect",
+  // parser-output-unchanged: invoice renderer rejection causes grade telemetry only.
+  // The Typst session rejected the render for a cause of its own: the render
+  // outlived its time limit, grew past its memory limit, or the worker exited.
+  invoice_renderer_timeout: "defect",
+  invoice_renderer_memory: "defect",
+  invoice_renderer_crashed: "defect",
   // parser-output-unchanged: invoice-link read and delivery grades classify telemetry only.
   invoice_link_read_failed: "defect",
   invoice_email_unconfigured: "anticipated",
@@ -165,6 +174,10 @@ export const FAILURE_REASON_GRADE = {
   pg_lock_unavailable: "defect",
   pg_query_canceled: "defect",
   pg_auth_failed: "defect",
+  // Valkey refused the command for the connection's ACL user (NOPERM) or
+  // refused the user itself (NOAUTH, WRONGPASS). No retry clears it: the
+  // grant or the credential has to change.
+  redis_access_denied: "defect",
   // 22007, 22008, 22P02: Postgres could not read a value as its column type.
   // A value that fails there passed input validation, so the gap is a defect.
   pg_invalid_input: "defect",

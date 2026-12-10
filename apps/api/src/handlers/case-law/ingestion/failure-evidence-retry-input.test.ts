@@ -276,6 +276,8 @@ test("the import-only parser re-derives a full CourtListener record without a pu
           sourceKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
           sourceDocumentId: null,
         });
+        // The record never mapped, so its row is dated by date_filed.
+        expect(decoded.input.decisionDate).toBe(record.cluster.date_filed);
         const result = await rederiveFailureEvidenceFromStoredRaw({
           decoded,
           registration,

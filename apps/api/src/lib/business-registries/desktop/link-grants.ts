@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
+
 import { env } from "@/api/env";
 import {
   claimDesktopAccountGrant,
@@ -19,7 +21,6 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
-import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 
 /** The one-time grant a desktop redeems to link an account. */
 export const desktopLinkCredentialsSchema = v.strictObject({
@@ -80,7 +81,12 @@ export const authorizeDesktopLinkGrant = async (
   }
   const identity = consumed.value;
   const member = await Result.tryPromise({
-    try: async () => await resolveCredentialMemberAuthorization(identity),
+    // The desktop app is stella's own.
+    try: async () =>
+      await resolveCredentialMemberAuthorization({
+        ...identity,
+        aiClient: "not_ai_client",
+      }),
     catch: (cause) =>
       new HandlerError({
         status: 503,

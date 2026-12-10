@@ -1,13 +1,23 @@
-import { panic } from "better-result";
-
+import { AUTO_CONNECT_MEMBER_REFUSAL } from "@stll/api-contract/auto-connect";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { ID_JAG_REFUSAL_REASONS } from "@/api/agent-auth/id-jag-policy";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** Shared with the pinned provider patch; the value stays on request context. */
 export const OAUTH_TOKEN_OBSERVATION = Symbol.for("stella.oauth.token-refusal");
 
-export const OAUTH_TOKEN_REFUSAL_REASONS = [
+/** An auto-connect (jwt-bearer) assertion refused, and why. */
+const ASSERTION_REFUSAL_REASONS = ID_JAG_REFUSAL_REASONS.map(
+  (reason) => `assertion_${reason}` as const,
+);
+
+/** A valid auto-connect assertion whose person was not let in, and why. */
+const AUTO_CONNECT_MEMBER_REFUSAL_REASONS = Object.values(
+  AUTO_CONNECT_MEMBER_REFUSAL,
+).map((reason) => `auto_connect_${reason}` as const);
+
+const GRANT_REFUSAL_REASONS = [
   "expired",
   "rotated_outside_replay",
   "revoked",
@@ -33,8 +43,16 @@ export const OAUTH_TOKEN_REFUSAL_REASONS = [
   "unclassified",
 ] as const;
 
+export const OAUTH_TOKEN_REFUSAL_REASONS = [
+  ...GRANT_REFUSAL_REASONS,
+  ...ASSERTION_REFUSAL_REASONS,
+  ...AUTO_CONNECT_MEMBER_REFUSAL_REASONS,
+];
+
 export type OAuthTokenRefusalReason =
-  (typeof OAUTH_TOKEN_REFUSAL_REASONS)[number];
+  | (typeof GRANT_REFUSAL_REASONS)[number]
+  | (typeof ASSERTION_REFUSAL_REASONS)[number]
+  | (typeof AUTO_CONNECT_MEMBER_REFUSAL_REASONS)[number];
 
 const isRefusalReason = (value: unknown): value is OAuthTokenRefusalReason =>
   OAUTH_TOKEN_REFUSAL_REASONS.some((reason) => reason === value);
@@ -120,34 +138,7 @@ export const describeOAuthTokenRefusal = ({
         ? sha256Hex(`stella:oauth:grant-family:v1:${familyId}`)
         : "none",
   };
-  switch (reason) {
-    case "expired":
-    case "rotated_outside_replay":
-    case "revoked":
-    case "unknown_token":
-    case "client_mismatch":
-    case "resource_mismatch":
-    case "scope_mismatch":
-    case "code_invalid":
-    case "code_malformed":
-    case "redirect_mismatch":
-    case "pkce_mismatch":
-    case "dpop_mismatch":
-    case "rotation_conflict":
-    case "rotation_replay_mismatch":
-    case "request_invalid":
-    case "client_authentication_failed":
-    case "client_not_allowed":
-    case "user_unavailable":
-    case "session_unavailable":
-    case "unsupported_grant":
-    case "rate_limited":
-    case "server_configuration":
-      return attributes;
-    case "unclassified":
-      return { ...attributes, "oauth.refusal_unclassified": true };
-    default:
-      reason satisfies never;
-      return panic("Unknown OAuth token refusal reason");
-  }
+  return reason === "unclassified"
+    ? { ...attributes, "oauth.refusal_unclassified": true }
+    : attributes;
 };

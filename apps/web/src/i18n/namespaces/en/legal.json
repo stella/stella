@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} is unavailable for your organization's key right now.} other {The AI provider is unavailable right now.}}",
         "retryAfter": "You can try again after {time}.",
         "sourceRestricted": "The source does not permit AI analysis. Read the decision text or original source.",
+        "textWithdrawn": "This decision's text was withdrawn, so there is no analysis of it.",
         "timedOut": "{source, select, organization {{provider} did not answer in time using your organization's key.} other {The AI model did not answer in time.}}"
       },
       "generate": "Generate AI headnotes",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Answering # cell…} other {Answering # cells…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "The decision's text has changed since. Run it again.",
           "decisionUnavailable": "Decision unavailable",
           "missingAnswer": "Model gave no answer",
           "modelError": "Model error",
@@ -311,6 +313,8 @@
       "savedQuestions": "Saved questions",
       "title": "Research tables"
     },
+    "restFailed": "The rest of the decision did not load.",
+    "restLoading": "Loading the rest of the decision…",
     "results": {
       "excerpt": {
         "label": "Excerpt",
@@ -425,6 +429,7 @@
       "textPending": "The decision text is still being retrieved",
       "textReadFailed": "The decision text could not be loaded",
       "textUnavailable": "No text is available for this decision",
+      "unnumberedParagraphReference": "Paragraph without a number",
       "versionAtDecisionDateInferred": "Version at decision date (inferred)",
       "versionBasisInferredCompact": "Decision date · inferred",
       "versionBasisInferredExplanation": "The version is inferred from the decision date. The decision does not state which wording applies."
@@ -873,10 +878,12 @@
       "mostUsed": "Most used",
       "new": "New",
       "newLabel": "New item",
-      "noMatches": "Nothing in the library matches “{query}”",
       "searchPlaceholder": "Search the library",
       "usage": "{uses, plural, one {# use} other {# uses}} by {people, plural, one {# person} other {# people}} in the last 90 days",
+      "usageAllTime": "{uses, plural, one {# use} other {# uses}} in all",
+      "usageAllTimeLast": "{uses, plural, one {# use} other {# uses}} in all, last on {date}",
       "usageNone": "Not used in the last 90 days",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "View all {count}"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Undo highlight or comment change",
         "visibilityRestored": "Sharing restored"
       },
+      "openWithQuote": "{label}: “{quote}”",
       "orphaned": {
         "description": "The text of this document was updated since these were made: their passages could no longer be found in it, or now appear in more than one place. They are not shown in the text.",
         "summary": "{count, plural, one {# highlight or comment no longer matches the text} other {# highlights and comments no longer match the text}}"
@@ -1425,6 +1433,7 @@
     "documentLanguage": "Document language ({language})",
     "expand": "Expand answer",
     "explain": "Explain",
+    "explainTurn": "Explain the selected passage.",
     "followUp": "Ask a follow-up",
     "followUpRequired": "Type a follow-up question to send it.",
     "invalidCitations": "{count, plural, one {# citation could not be verified.} other {# citations could not be verified.}}",
@@ -1450,6 +1459,7 @@
     "citingDecisionShowSnippet": "Show full passage",
     "citingDecisionsCourtPlaceholder": "All courts",
     "citingDecisionsFilterPlaceholder": "Filter loaded decisions",
+    "citingDecisionsNone": "No decision cites this provision yet.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# decision} other {# decisions}} shown (the top {limit} by mentions of this provision).",
     "citingDecisionsSortCitations": "Mentions of this provision",
     "citingDecisionsSortDate": "Decision date",
@@ -1528,6 +1538,8 @@
     "provisionWordingEarliest": "Earliest on record",
     "publisherWindowInconsistent": "No in-force reading for this date: the publisher's data is inconsistent.",
     "resolvedAlias": "Recognized as {label}",
+    "restFailed": "The rest of the act did not load.",
+    "restLoading": "Loading the rest of the act…",
     "searchLabel": "Search statutes",
     "searchPlaceholder": "Number, name or title, e.g. 89/2012 Sb.",
     "showCitedPartOnly": "Show cited part only",

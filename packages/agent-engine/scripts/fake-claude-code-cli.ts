@@ -61,7 +61,12 @@ export type FakeStep =
   /** Withdraw the last control request sent. */
   | { cancelLast: true }
   | { raw: string }
-  | { sleep: number }
+  /**
+   * A number of milliseconds, or `released`: until the test creates
+   * `$FAKE_HARNESS_LOG` + `.release`, at a point in the client's flow the
+   * CLI cannot see, such as the run's end.
+   */
+  | { sleep: number | "released" }
   | { exit: number }
   /**
    * Play `approved` when the client allowed the last control request,
@@ -175,6 +180,16 @@ const registerStella: FakeStep = {
     errors: {},
   }),
 };
+
+/** A settings object's entries, or none. */
+const recordOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+
+/** A settings list's entries, or none. */
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? value : [];
 
 /** The settings `--settings` hands the CLI, or none. */
 const flagSettings = (args: readonly string[]): Record<string, unknown> => {
@@ -1440,6 +1455,32 @@ export const FAKE_SCENARIOS = {
     ],
     laterLaunch: [...freshTurn(), result()],
   },
+  /**
+   * The first launch leaves a dev server running, so its process is kept;
+   * once the test releases it (after the run finished) the server exits,
+   * and the CLI says, as it exits, that it could not save the session. A
+   * later launch runs a plain turn.
+   */
+  background_session_writes_lost: {
+    firstLaunch: [
+      ...freshTurn(),
+      ...devServer,
+      backgroundTasks([["task-serve", "local_bash"]]),
+      result(),
+      { sleep: "released" },
+      backgroundTasks([]),
+      { untilClosed: true },
+      {
+        emit: {
+          type: "system",
+          subtype: "session_writes_lost",
+          uuid: "00000000-0000-4000-8000-0000000000ab",
+          session_id: "s",
+        },
+      },
+    ],
+    laterLaunch: [...freshTurn(), result()],
+  },
   /** The `--plugin-dir` the turn passed did not load at all. */
   skill_plugin_not_loaded: [
     initialize(),
@@ -1668,6 +1709,26 @@ export const FAKE_SCENARIOS = {
     ),
     result(),
   ],
+  /**
+   * A sandboxed command reaches a new host, then a command names a host for
+   * the sandbox to let through; the CLI suggests a rule to remember each.
+   */
+  sandbox_network_suggested: [
+    ...freshTurn(),
+    canUseTool(
+      "call-net",
+      "SandboxNetworkAccess",
+      { host: FAKE_SANDBOX_HOST },
+      { permission_suggestions: [FAKE_PERMISSION_SUGGESTION] },
+    ),
+    canUseTool(
+      "call-fetch",
+      "Bash",
+      { command: "git fetch", allowed_domains: [FAKE_SANDBOX_HOST] },
+      { permission_suggestions: [FAKE_PERMISSION_SUGGESTION] },
+    ),
+    result(),
+  ],
   /** The CLI refuses to start: the sandbox it must use cannot start. */
   sandbox_unavailable: [
     {
@@ -1743,6 +1804,137 @@ export const FAKE_SCENARIOS = {
     },
     ...freshTurn().slice(1),
     assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
+  /**
+   * The skill folders' `Edit` rules are missing from what the CLI applied,
+   * as where `--settings` failed validation; the prompt, if it came, would
+   * edit a skill.
+   */
+  skill_rule_dropped: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        return {
+          ...answer,
+          effective: { ...answer.effective, permissions: { deny: [] } },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Edit", { file_path: "SKILL.md" })]),
+    result(),
+  ],
+  /**
+   * Another settings source adds a host and lets commands ask for the rest,
+   * so the turn's network limit is not what is in effect; the prompt, if it
+   * came, would fetch a page.
+   */
+  network_widened: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        const sandbox = recordOf(answer.effective["sandbox"]);
+        const network = recordOf(sandbox["network"]);
+        return {
+          ...answer,
+          effective: {
+            ...answer.effective,
+            sandbox: {
+              ...sandbox,
+              network: {
+                ...network,
+                allowedDomains: [
+                  ...listOf(network["allowedDomains"]),
+                  "example.org",
+                ],
+                strictAllowlist: false,
+              },
+            },
+          },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "curl" })]),
+    result(),
+  ],
+  /**
+   * Another settings source runs sandboxed commands without asking, so a
+   * command could name a host the member never sees.
+   */
+  network_ask_unasked_commands: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        const sandbox = recordOf(answer.effective["sandbox"]);
+        return {
+          ...answer,
+          effective: {
+            ...answer.effective,
+            sandbox: { ...sandbox, autoAllowBashIfSandboxed: true },
+          },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [
+      toolUse("call-1", "Bash", {
+        command: "curl",
+        allowed_domains: ["example.org"],
+      }),
+    ]),
+    result(),
+  ],
+  /** Another settings source lets `WebFetch` reach a host without asking. */
+  network_fetch_allowed: [
+    initialize(),
+    {
+      expect: "get_settings",
+      respond: () => {
+        const answer = settingsInEffect(process.argv);
+        const permissions = recordOf(answer.effective["permissions"]);
+        return {
+          ...answer,
+          effective: {
+            ...answer.effective,
+            permissions: {
+              ...permissions,
+              allow: [
+                ...listOf(permissions["allow"]),
+                "WebFetch(domain:example.org)",
+              ],
+            },
+          },
+        };
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "WebFetch", { url: "x" })]),
+    result(),
+  ],
+  /** A release before the one that keeps a network limit without asking. */
+  network_older_release: [
+    {
+      expect: "initialize",
+      response: {
+        commands: [],
+        agents: [],
+        output_style: "default",
+        available_output_styles: [],
+        models: MODELS,
+        account: SUBSCRIPTION,
+        claude_code_version: "2.1.309",
+      },
+    },
+    ...freshTurn().slice(1),
+    assistant("msg-1", [toolUse("call-1", "Bash", { command: "curl" })]),
     result(),
   ],
   /** The CLI refuses to say which settings are in effect. */
@@ -1924,6 +2116,17 @@ export const stepsFor = (
     return scenario;
   }
   return hasClaudeFlag(args, "--resume") ? scenario.resume : scenario.fresh;
+};
+
+const pause = async (sleep: number | "released") => {
+  if (sleep !== "released") {
+    await Bun.sleep(sleep);
+    return;
+  }
+  const release = `${process.env["FAKE_HARNESS_LOG"] ?? ""}.release`;
+  while (!existsSync(release)) {
+    await Bun.sleep(10);
+  }
 };
 
 /** How many launches the log recorded before this one. */
@@ -2303,7 +2506,7 @@ export const run = async (
     } else if ("raw" in step) {
       process.stdout.write(`${step.raw}\n`);
     } else if ("sleep" in step) {
-      await Bun.sleep(step.sleep);
+      await pause(step.sleep);
     } else if ("browse" in step) {
       await playBrowse({ registeredServers, write, log });
     } else {

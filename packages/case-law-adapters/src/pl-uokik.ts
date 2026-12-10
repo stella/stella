@@ -7,7 +7,7 @@
 // parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
 import { panic, Result } from "better-result";
 
-import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import { isPlUokikDecisionNumber } from "@stll/api-contract/decision-docket-grammar";
 import {
   AdapterFetchError,
   relayAdapterFetchError,
@@ -1332,12 +1332,14 @@ const ORDINAL_AFTER_HYPHEN = /^(?<unit>.+)-(?<ordinal>\d{1,4}\/\d{4})$/u;
  * decisions and the courts reviewing them print it, with a space before the
  * ordinal ("DECYZJA nr RPZ 30/2005", "Nr RKR 51/2006"). Both spellings are
  * identifiers of the one decision, so a citation in either form meets it.
+ * The number is the decision's own reference number: it numbers that one
+ * decision, never a case file.
  */
 export const plUokikDecisionIdentifiers = (
   caseNumber: string,
 ): DecisionIdentifiers => {
   const printed = {
-    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
     value: caseNumber,
   } as const;
   const groups = ORDINAL_AFTER_HYPHEN.exec(caseNumber)?.groups;
@@ -1345,12 +1347,12 @@ export const plUokikDecisionIdentifiers = (
   const ordinal = groups?.["ordinal"];
   return unit === undefined ||
     ordinal === undefined ||
-    DECISION_DOCKET_GRAMMARS.POL.parse(caseNumber) === null
+    !isPlUokikDecisionNumber(caseNumber)
     ? [printed]
     : [
         printed,
         {
-          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          type: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
           value: `${unit} ${ordinal}`,
         },
       ];
@@ -1755,7 +1757,14 @@ export const assemblePlUokikDecision = async ({
   const assembled: IngestionResult = plainTextIngestionResult(
     {
       caseNumber,
-      ...(placeholder ? { caseNumberIsPlaceholder: true } : {}),
+      // The register's stand-in for a missing number names no decision, so
+      // it stays the placeholder docket every source falls back to.
+      ...(placeholder
+        ? { caseNumberIsPlaceholder: true }
+        : {
+            caseNumberType:
+              DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+          }),
       ...(identifiers === undefined ? {} : { identifiers }),
       sourceDocumentId: id,
       ...(quarantined ? {} : repairAliasesOf(row)),

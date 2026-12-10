@@ -11,11 +11,12 @@ import {
 import { matchesValkeyGlob } from "@stll/redis-config/valkey-glob.test-support";
 
 import {
+  assertChannelUse,
   renderValkeyAclManifest,
   VALKEY_ACL_MANIFEST_PATH,
 } from "./valkey-acl-manifest.ts";
 
-type ManifestEntry = { keys: string[]; channels: string[] };
+type ManifestEntry = { keys: string[]; channels: string[]; commands: string[] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,14 +40,26 @@ const committed = (): Record<string, ManifestEntry> => {
       if (
         !isRecord(entry) ||
         !isStringArray(entry["keys"]) ||
-        !isStringArray(entry["channels"])
+        !isStringArray(entry["channels"]) ||
+        !isStringArray(entry["commands"])
       ) {
         return panic(`manifest entry ${identity} is malformed`);
       }
-      return [identity, { keys: entry["keys"], channels: entry["channels"] }];
+      return [
+        identity,
+        {
+          keys: entry["keys"],
+          channels: entry["channels"],
+          commands: entry["commands"],
+        },
+      ];
     }),
   );
 };
+
+// Rendering reads every module the identities load, so it runs once, before
+// the tests.
+const rendered = renderValkeyAclManifest();
 
 test("the committed manifest is the rendered one", () => {
   expect(
@@ -54,7 +67,53 @@ test("the committed manifest is the rendered one", () => {
       path.join(import.meta.dirname, "..", VALKEY_ACL_MANIFEST_PATH),
       "utf-8",
     ),
-  ).toBe(renderValkeyAclManifest());
+  ).toBe(rendered);
+});
+
+test("each identity's commands are sorted, unique ACL command names", () => {
+  for (const [identity, { commands }] of Object.entries(committed())) {
+    expect(commands.length).toBeGreaterThan(0);
+    expect({ identity, commands }).toEqual({
+      identity,
+      commands: [...new Set(commands)].toSorted(compareCodeUnit),
+    });
+    for (const command of commands) {
+      expect(command).toMatch(/^[A-Z][A-Z-]*(?:\|[A-Z][A-Z-]*)?$/u);
+    }
+  }
+});
+
+test("only publishing and subscribing need a channel grant", () => {
+  // Introspection and unsubscribing name no channel Valkey checks.
+  for (const command of [
+    "PUBSUB|NUMSUB",
+    "PUBSUB|CHANNELS",
+    "PUBSUB|SHARDNUMSUB",
+    "UNSUBSCRIBE",
+    "PUNSUBSCRIBE",
+    "SUNSUBSCRIBE",
+  ]) {
+    expect(() => assertChannelUse("api", ["GET", command], [])).not.toThrow();
+    expect(() => assertChannelUse("api", ["GET", command], ["sse:*"])).toThrow(
+      'Valkey identity "api" sends no command that needs a channel grant but is granted 1 channels',
+    );
+  }
+  for (const command of [
+    "PUBLISH",
+    "SPUBLISH",
+    "SUBSCRIBE",
+    "PSUBSCRIBE",
+    "SSUBSCRIBE",
+  ]) {
+    expect(() =>
+      assertChannelUse("api", ["PUBSUB|NUMSUB", command], ["sse:*"]),
+    ).not.toThrow();
+    expect(() =>
+      assertChannelUse("api", ["PUBSUB|NUMSUB", command], []),
+    ).toThrow(
+      `Valkey identity "api" sends ${command} but is granted 0 channels`,
+    );
+  }
 });
 
 test("each identity's patterns are sorted, unique and plain globs", () => {
@@ -74,12 +133,24 @@ test("each identity's patterns are sorted, unique and plain globs", () => {
 
 test("the plane worker is granted the publisher gate's keys and nothing else", () => {
   const plane = committed()["plane-worker"] ?? panic("no plane-worker entry");
-  expect(plane).toEqual({
+  expect({ keys: plane.keys, channels: plane.channels }).toEqual({
     keys: FIXED_LAYOUT_KEY_FAMILIES[
       "case-law-publisher-pacing"
     ].patterns.toSorted(compareCodeUnit),
     channels: [],
   });
+  // The connection handshake, the store's memory policy check, and the
+  // gate's scripts, which read the server clock and pace with PSETEX.
+  expect(plane.commands).toEqual([
+    "AUTH",
+    "EVAL",
+    "GET",
+    "HELLO",
+    "INFO",
+    "PSETEX",
+    "SELECT",
+    "TIME",
+  ]);
   for (const slot of ["ris-bka", "cz-ns", "a:b", "*"]) {
     for (const key of Object.values(publisherGateKeys(slot))) {
       expect({

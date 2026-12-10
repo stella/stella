@@ -1,8 +1,11 @@
+import type { RedisClient } from "bun";
+
 import {
   memberChannel,
   type ValkeyChannel,
   valkeyChannel,
 } from "@stll/redis-config/channels";
+import type { ValkeyClientMethod } from "@stll/redis-config/commands";
 import {
   type CoordinationKey,
   coordinationKey,
@@ -60,23 +63,48 @@ export const keysComeFromTheRegistry = () => {
   return [raw, built];
 };
 
-// The client's typed key commands take only a built key; Bun's other key
-// commands are not on the client, so a key goes through `send`, which takes
-// the commands the registry lists with built keys and registry channels.
-export const clientKeyCommandsTakeBuiltKeys = async (client: Client) => {
+// Bun's key commands are not on the client, so a key goes through `send`,
+// which takes the commands the registry lists with built keys.
+export const clientKeyCommandsTakeBuiltKeys = async (
+  client: Client,
+  rawKey: string,
+) => {
   const key = coordinationKey({ scope: "security-canary", slot: "alert" });
+  const templated = `security-canary:{${key}}`;
   // @ts-expect-error A raw string is not a key.
-  await client.get("security-canary:{alert}");
+  await client.send("GET", [rawKey]);
   // @ts-expect-error A template-built key bypasses the builder.
-  await client.set(`security-canary:{${key}}`, "1");
+  await client.send("SET", [templated, "1"]);
   // @ts-expect-error Every key in a DEL list is built.
-  await client.del(key, "security-canary:{other}");
+  await client.send("DEL", [key, rawKey]);
 
-  await client.set(key, "1", "EX", "60");
-  await client.get(key);
-  await client.del(key);
+  await client.send("SET", [key, "1", "EX", "60"]);
+  await client.send("GET", [key]);
+  await client.send("DEL", [key]);
   await client.send("PING", []);
 };
+
+// The command methods left on the client are the direct ones
+// `@stll/redis-config/commands` lists, which the Valkey ACL manifest reads.
+type CommandMethodOnTheClient = Exclude<
+  Extract<keyof Client, keyof RedisClient>,
+  | "bufferedAmount"
+  | "close"
+  | "connect"
+  | "connected"
+  | "duplicate"
+  | "onclose"
+  | "onconnect"
+  | "send"
+>;
+type DirectMethod = Exclude<ValkeyClientMethod, "eval">;
+export const onlyDirectMethodsRemain: [CommandMethodOnTheClient] extends [
+  DirectMethod,
+]
+  ? [DirectMethod] extends [CommandMethodOnTheClient]
+    ? true
+    : never
+  : never = true;
 
 // A variable reaches a channel or key position of `send` only with the brand
 // its registry builder gives it, and the command itself is a listed literal.
@@ -111,10 +139,13 @@ export const sendTakesRegistryEntries = async (
 };
 
 // A duplicate is the same restricted client, not Bun's full one.
-export const duplicatesStayRestricted = async (client: Client) => {
+export const duplicatesStayRestricted = async (
+  client: Client,
+  rawKey: string,
+) => {
   const clone = await client.duplicate();
   // @ts-expect-error A clone takes only built keys.
-  await clone.get("security-canary:{alert}");
+  await clone.send("GET", [rawKey]);
   // @ts-expect-error A clone publishes only on registry channels.
   await clone.publish("sse:broadcast", "message");
   await clone.publish(valkeyChannel("sse-broadcast"), "message");
@@ -127,12 +158,22 @@ export const cloneIsTheClient: [Clone, Client] extends [Client, Clone]
 
 // Bun's other key commands, scripts among them, are not on the client: none
 // of these names survives an Extract against the client's members.
+// Server commands go through `send` too, so each one a holder sends is a
+// literal the Valkey ACL manifest reads.
 const REMOVED_KEY_COMMANDS = [
+  "get",
+  "set",
+  "del",
   "incr",
   "hset",
   "eval",
   "evalsha",
   "mget",
+  "info",
+  "ping",
+  "scan",
+  "script",
+  "time",
 ] as const;
 type OnTheClient<Names extends string> = Extract<Names, keyof Client>;
 
@@ -142,9 +183,6 @@ export const removedKeyCommands: [
   ? typeof REMOVED_KEY_COMMANDS
   : never = REMOVED_KEY_COMMANDS;
 
-// @ts-expect-error get stays on the client, taking a built key.
-export const getIsRemoved: [OnTheClient<"get">] extends [never] ? true : never =
-  true;
 // @ts-expect-error send stays on the client for every other command.
 export const sendIsRemoved: [OnTheClient<"send">] extends [never]
   ? true

@@ -1438,7 +1438,6 @@
       "ScissorsIcon",
       "ScrollTextIcon",
       "SearchIcon",
-      "SearchXIcon",
       "SecurityIcon",
       "SendIcon",
       "ServerIcon",
@@ -2367,7 +2366,13 @@
     "KanbanCardShell.appearance": ["proposal", "standard"],
     "KanbanVirtualCell.footerPlacement": ["end", "sticky-start"],
     "Kbd.variant": ["cap", "plain"],
-    "Label.variant": ["choice", "choice-card", "default", "muted"],
+    "Label.variant": [
+      "choice",
+      "choice-card",
+      "choice-row",
+      "default",
+      "muted"
+    ],
     "LandingBoxPending.box": ["composer", "search"],
     "LandingItemText.iconTone": ["matter", "muted"],
     "LandingRowIcon.tone": ["matter", "muted"],

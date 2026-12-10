@@ -3,6 +3,7 @@ import { Queue } from "bullmq";
 import { RedisClient } from "bun";
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { valkeyChannel } from "@stll/redis-config/channels";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
 
@@ -59,9 +60,15 @@ describe.skipIf(!enabled)("classified clients over Valkey", () => {
     const workerConnection = createBullMqConnection({
       storeClass: "durable-coordination",
     });
-    // Native get/set bypass send internally; the factory must guard them too.
-    await allowed.set(key, "allowed");
-    expect(await allowed.get(key)).toBe("allowed");
+    const channel = valkeyChannel("sse-broadcast");
+    await allowed.send("SET", [key, "allowed"]);
+    expect(await allowed.send("GET", [key])).toBe("allowed");
+    // Native pub/sub bypasses send internally; the factory must guard it too.
+    // Another process on the same server may subscribe to the channel, so
+    // the reply is any receiver count.
+    const receivers = await allowed.publish(channel, "allowed");
+    expect(Number.isInteger(receivers)).toBe(true);
+    expect(receivers).toBeGreaterThanOrEqual(0);
     reported = "allkeys-lru";
     const queue = new Queue(`store-policy-${Bun.randomUUIDv7()}`, {
       connection: queueConnection,
@@ -72,7 +79,11 @@ describe.skipIf(!enabled)("classified clients over Valkey", () => {
       async () => {
         executed += 1;
       },
-      { connection: workerConnection, autorun: false },
+      {
+        errorLog: { event: "test.worker_error" },
+        connection: workerConnection,
+        autorun: false,
+      },
     );
     const errors: unknown[] = [];
     queue.on("error", (error) => {
@@ -82,10 +93,11 @@ describe.skipIf(!enabled)("classified clients over Valkey", () => {
       errors.push(error);
     });
     try {
-      await cache.set(key, "cache");
-      await expectStoreRefusal(refused.set(key, "refused"));
-      await expectStoreRefusal(clone.get(key));
-      expect(await cache.get(key)).toBe("cache");
+      await cache.send("SET", [key, "cache"]);
+      await expectStoreRefusal(refused.send("SET", [key, "refused"]));
+      await expectStoreRefusal(refused.publish(channel, "refused"));
+      await expectStoreRefusal(clone.send("GET", [key]));
+      expect(await cache.send("GET", [key])).toBe("cache");
       await expectStoreRefusal(queue.add("policy", {}));
       await expectStoreRefusal(worker.waitUntilReady());
       expect(executed).toBe(0);
@@ -112,7 +124,7 @@ describe.skipIf(!enabled)("classified clients over Valkey", () => {
       refused.close();
       clone.close();
       inspect.mockRestore();
-      await cache.del(key);
+      await cache.send("DEL", [key]);
       cache.close();
     }
   });

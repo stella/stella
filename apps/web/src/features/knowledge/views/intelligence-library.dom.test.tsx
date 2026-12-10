@@ -54,7 +54,12 @@ const entry = (
   title: string,
   usage: LibraryUsage | null = kind === "clauses"
     ? null
-    : { uses: 0, people: 0, weekly: UNUSED_WEEKS },
+    : {
+        uses: 0,
+        people: 0,
+        weekly: UNUSED_WEEKS,
+        allTime: { uses: 0, lastUsedAt: null },
+      },
 ): LibraryEntry => ({
   kind,
   id: `${kind}-${String(index)}`,
@@ -81,6 +86,7 @@ const ENTRIES = {
         uses: 54,
         people: 8,
         weekly: BUSY_WEEKS,
+        allTime: { uses: 312, lastUsedAt: "2026-11-30T10:00:00.000Z" },
       }),
       updatedBy: EDITOR,
     },
@@ -481,11 +487,13 @@ describe("the library's reads", () => {
       },
     });
     const templates = root.querySelector('[data-kind="templates"]');
-    expect(templates?.querySelectorAll('[data-slot="list-item"]').length).toBe(
-      ENTRIES.templates.length,
-    );
+    // Every row it held, then one row with the error.
+    const templateRows = [
+      ...(templates?.querySelectorAll('[data-slot="list-item"]') ?? []),
+    ];
+    expect(templateRows.length).toBe(ENTRIES.templates.length + 1);
     expect(
-      templates?.querySelector('[data-testid="failed-templates"]'),
+      templateRows.at(-1)?.querySelector('[data-testid="failed-templates"]'),
     ).not.toBeNull();
     const clauses = root.querySelector('[data-kind="clauses"]');
     expect(
@@ -530,7 +538,7 @@ describe("a row's use over the last 90 days", () => {
     const root = await loadedPage("all");
     expect(usageMarks(root, "templates")).toEqual([
       {
-        name: "54 uses by 8 people in the last 90 days",
+        name: "54 uses by 8 people in the last 90 days; 312 uses in all, last on 30 Nov 2026",
         count: "54",
         flat: false,
       },
@@ -568,7 +576,9 @@ describe("a row's use over the last 90 days", () => {
     expect(openTooltips()).toEqual([]);
 
     await act(async () => row.focus());
-    expect(openTooltips()).toEqual(["54 uses by 8 people in the last 90 days"]);
+    expect(openTooltips()).toEqual([
+      "54 uses by 8 people in the last 90 days; 312 uses in all, last on 30 Nov 2026",
+    ]);
 
     // It closes as focus leaves, once its exit has run.
     await act(async () => row.blur());

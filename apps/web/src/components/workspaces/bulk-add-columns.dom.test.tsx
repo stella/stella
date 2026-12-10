@@ -72,7 +72,7 @@ test("member can change a manual bulk draft's content type and save while AI dra
         return Response.json({ builtIn: [], installed: [], nextCursor: null });
       }
       if (
-        request.method === "GET" &&
+        request.method === "POST" &&
         path.endsWith("/chat/skill-availability")
       ) {
         return Response.json({ unavailable: [] });

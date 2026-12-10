@@ -10,6 +10,16 @@ export type McpSession = {
         type: "oauth_client";
         clientId: string;
         grantId?: string;
+        /**
+         * The session that granted the token (`sid`). Absent when the token
+         * names none, which no organization's single sign-on covers.
+         */
+        grantSessionId?: string;
+        /**
+         * The trusted issuer a Claude auto-connect token came through
+         * (`AUTO_CONNECT_ISSUER_CLAIM`). Absent on every other token.
+         */
+        autoConnectIssuerId?: string;
         issuedAt: number;
       }
     /**

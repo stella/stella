@@ -42,6 +42,7 @@ import {
   recordCorpusProjectionDeleteTx,
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   censusCorpusProjectionRevisions,
@@ -438,8 +439,7 @@ const cleanUpToSettlement = async (
   const intentIds = leases.map(({ intentId }) => intentId);
   const task = await deleteCorpusProjectionRevisions({
     client: engine,
-    indexId,
-    revisions: intentIds,
+    request: coalescedCorpusProjectionDeleteBatch(indexId, intentIds),
   });
   if (task.isErr()) {
     throw task.error;

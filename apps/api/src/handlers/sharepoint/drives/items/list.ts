@@ -20,7 +20,7 @@ const requestParams = v.strictObject({
 });
 
 const requestQuery = v.strictObject({
-  cursor: v.optional(sharepointCursorSchema),
+  cursor: v.optional(sharepointCursorSchema("children")),
   limit: v.optional(sharepointLimitSchema),
 });
 

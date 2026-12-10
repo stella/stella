@@ -24,6 +24,7 @@ import {
   reapOwnerlessChatTurnOnTx,
   stopChatTurnOnTx,
 } from "@/api/handlers/chat/chat-turn-persistence";
+import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import { ChatSendLifecycle } from "@/api/handlers/chat/send-message";
 import { createLazyExternalMcpToolsLoader } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -229,7 +230,7 @@ describe("chat turn outcome metrics", () => {
           providers: [{ provider: "openai", apiKey: "test-api-key" }],
           overrideModels: {
             chat: { provider: "openai", modelId: HARNESS_CHAT_MODEL_ID },
-            fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+            fast: { provider: "openai", modelId: "gpt-5.4-mini" },
             pdf: { provider: "openai", modelId: HARNESS_CHAT_MODEL_ID },
             reasoning: { provider: "openai", modelId: HARNESS_CHAT_MODEL_ID },
           },
@@ -388,6 +389,7 @@ describe("a turn's settlement count", () => {
         return await safeDb(work, retry);
       };
       lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: ids.orgA,
         scopedDb,
         startAdmission: async () =>
@@ -409,7 +411,7 @@ describe("a turn's settlement count", () => {
         userId: ids.userA1,
         workspaceId: null,
       });
-      lifecycle.claimTurn(execution, checkpoint);
+      lifecycle.claimTurn(execution, checkpoint, undefined);
       unwrap(
         await lifecycle.admitExecution({
           organizationId: ids.orgA,
@@ -653,6 +655,7 @@ describe("a turn's settlement count", () => {
           return await work(tx);
         }, retry);
       const lifecycle = new ChatSendLifecycle({
+        resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: ids.orgA,
         scopedDb,
         externalMcpToolsLoader: createLazyExternalMcpToolsLoader(
@@ -668,7 +671,7 @@ describe("a turn's settlement count", () => {
         userId: ids.userA1,
         workspaceId: ids.wsA1,
       });
-      lifecycle.claimTurn(execution, undefined);
+      lifecycle.claimTurn(execution, undefined, undefined);
       const lines = collectMetricLines();
 
       await lifecycle.failCurrentTurn(code, retryable);

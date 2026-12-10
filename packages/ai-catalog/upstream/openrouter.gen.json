@@ -175,7 +175,7 @@
       }
     },
     {
-      "id": "baidu/ernie-5.5-flash-preview:free",
+      "id": "baidu/ernie-5.5-flash-preview",
       "reasoning": {
         "default_effort": "high"
       }
@@ -302,6 +302,12 @@
     },
     {
       "id": "google/gemini-3.1-flash-lite-image",
+      "reasoning": {
+        "default_effort": "minimal"
+      }
+    },
+    {
+      "id": "google/gemini-3.1-flash-lite-image:batch",
       "reasoning": {
         "default_effort": "minimal"
       }
@@ -451,6 +457,18 @@
       }
     },
     {
+      "id": "google/gemini-nano-banana-2.1:batch",
+      "reasoning": {
+        "default_effort": "minimal"
+      }
+    },
+    {
+      "id": "google/gemini-nano-banana-3",
+      "reasoning": {
+        "default_effort": "minimal"
+      }
+    },
+    {
       "id": "google/gemini-omni-1.1-flash",
       "reasoning": {
         "default_effort": "low"
@@ -470,6 +488,12 @@
     },
     {
       "id": "meta/muse-ember",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
+      "id": "meta/muse-ember-1.1:free",
       "reasoning": {
         "default_effort": "max"
       }
@@ -1081,12 +1105,6 @@
       }
     },
     {
-      "id": "particle-ai/particle-1:free",
-      "reasoning": {
-        "default_effort": "high"
-      }
-    },
-    {
       "id": "perceptron/perceptron-mk1.5",
       "reasoning": {
         "default_effort": "high"
@@ -1117,6 +1135,12 @@
       }
     },
     {
+      "id": "qwen/qwen3.8-27b:tee",
+      "reasoning": {
+        "default_effort": "xhigh"
+      }
+    },
+    {
       "id": "qwen/qwen3.8-max-0902",
       "reasoning": {
         "default_effort": "xhigh"
@@ -1136,6 +1160,12 @@
     },
     {
       "id": "qwen/qwen4-35b-a3b",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b:tee",
       "reasoning": {
         "default_effort": "high"
       }
@@ -1183,12 +1213,6 @@
       }
     },
     {
-      "id": "stealth/tinsel-alpha",
-      "reasoning": {
-        "default_effort": "max"
-      }
-    },
-    {
       "id": "stepfun/step-3.7-flash",
       "reasoning": {
         "default_effort": "medium"
@@ -1213,12 +1237,6 @@
       }
     },
     {
-      "id": "tencent/hy4-preview",
-      "reasoning": {
-        "default_effort": "high"
-      }
-    },
-    {
       "id": "thinkingmachines/inkling",
       "reasoning": {
         "default_effort": "high"
@@ -1226,6 +1244,12 @@
     },
     {
       "id": "thinkingmachines/inkling-2-mini",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "thinkingmachines/inkling-2-mini:tee",
       "reasoning": {
         "default_effort": "high"
       }

@@ -79,8 +79,8 @@ import {
   corpusProjectionOfflineIndexerEndedAt,
   corpusProjectionOfflineIndexerKillDeadline,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { requeueQuarantinedCorpusProjectionStates } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import {
-  cancelCorpusProjectionReservations,
   classifyCorpusProjectionReservationFailures,
   type CorpusProjectionMismatchRederivation,
   type CorpusProjectionPayloadReader,
@@ -88,6 +88,7 @@ import {
   corpusProjectionRevisionBuildFailure,
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
+  settleCorpusProjectionReservations,
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
@@ -96,6 +97,7 @@ import {
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,
   CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
+  type CorpusProjectionHandBackReason,
   type CorpusProjectionIntentLease,
   type CorpusProjectionOfflineRequest,
   type CorpusProjectionOfflineStart,
@@ -427,6 +429,11 @@ export type CorpusProjectionOfflineBuildProgress = {
     /** Payload over a ceiling, or retry limit reached. */
     blocked: number;
     /**
+     * Canonical row that cannot become projection input, blocked as
+     * `canonical_invalid`; also counted in `blocked`.
+     */
+    quarantined: number;
+    /**
      * Handed back unstarted: a page's blocks over one shard's bytes, a
      * request's start window closed, or a lease that would end before the
      * request's run and record. A later pass of the same run takes them.
@@ -706,6 +713,7 @@ const emptyProgress = (
     leaseLost: 0,
     retryScheduled: 0,
     blocked: 0,
+    quarantined: 0,
     handedBack: 0,
   },
   started: 0,
@@ -1076,6 +1084,15 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     }
     await this.#outlivePreviousIndexers();
     await this.#recover();
+    // As the append cycle does: quarantined rows a newer derivation might
+    // accept return to the route's queue, a bounded batch per run.
+    await requeueQuarantinedCorpusProjectionStates({
+      runInTransaction: this.#options.runInTransaction,
+      family: this.#options.family,
+      generation: this.#options.generation,
+      scope: { type: "route", indexId: this.#options.indexId },
+      testNow: await this.#testNow(),
+    });
     const stopReservingAtMs = corpusProjectionOfflineStopReservingAtMs(
       this.#plan,
       this.#options.deadline.getTime(),
@@ -1762,6 +1779,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     this.#progress.notStarted.leaseLost += rejected.leaseLost;
     this.#progress.notStarted.retryScheduled += rejected.retryScheduled;
     this.#progress.notStarted.blocked += rejected.blocked;
+    this.#progress.notStarted.quarantined += rejected.quarantined;
     const mismatches = materials.rejected.filter(
       ({ status }) => status === "canonical_input_mismatch",
     ).length;
@@ -1881,6 +1899,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     this.#progress.notStarted.leaseLost += classified.leaseLost;
     await this.#handBack(overflow, {
       counter: "handedBack",
+      reason: "overflow",
       message: "offline projection page held more than one shard of bytes",
     });
     await this.#reportPage();
@@ -1990,6 +2009,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       attempt.expired.map(({ lease }) => lease),
       {
         counter: "handedBack",
+        reason: "lease_expired",
         message:
           "projection reservation no longer covers an offline run before its start",
       },
@@ -1998,6 +2018,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       attempt.handBack.map(({ lease }) => lease),
       {
         counter: "handedBack",
+        reason: "start_window",
         message:
           "offline request did not start this revision in its start window",
       },
@@ -2012,23 +2033,29 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
 
   /**
    * Cancel reservations the run will not start, one statement per store
-   * batch. Their entities keep their place in the queue, so a later pass
-   * reserves them again.
+   * batch. Their entities keep their place in the queue behind a short
+   * backoff that doubles while their passes make no progress, so a later
+   * pass reserves them again (`settleCorpusProjectionReservationsTx`).
    */
   async #handBack(
     leases: readonly CorpusProjectionIntentLease[],
     {
       counter,
+      reason,
       message,
-    }: { counter: "cancelled" | "handedBack"; message: string },
+    }: {
+      counter: "cancelled" | "handedBack";
+      reason: CorpusProjectionHandBackReason;
+      message: string;
+    },
   ): Promise<void> {
     if (leases.length === 0) {
       return;
     }
-    const cancelled = await cancelCorpusProjectionReservations({
+    const cancelled = await settleCorpusProjectionReservations({
       runInTransaction: this.#options.runInTransaction,
       leases,
-      errorMessage: message,
+      disposition: { type: "handed_back", reason, message },
       testNow: await this.#testNow(),
     });
     this.#progress.notStarted[counter] += cancelled.cancelled;
@@ -2428,6 +2455,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       carried.map(({ lease }) => lease),
       {
         counter: "cancelled",
+        reason: "run_stopped",
         message: "offline projection build stopped before this revision",
       },
     );

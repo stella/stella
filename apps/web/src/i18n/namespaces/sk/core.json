@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Načítajte stránku znova. Ak sa to stane znova, otvorte aplikáciu stella v inom aktuálnom prehliadači alebo nám napíšte.",
+    "title": "Pri načítaní aplikácie stella sa niečo pokazilo"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Po aktualizácii túto stránku načítajte znova.",
+    "details": "Podrobnosti pre podporu",
+    "minimums": "Podporované: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Chýba: {features}",
+    "otherBrowser": "Alebo otvorte aplikáciu stella v inom aktuálnom prehliadači.",
+    "pdfReason": "Chýbajú mu funkcie, ktoré stella potrebuje na zobrazenie PDF.",
+    "pdfTitle": "Váš prehliadač je na zobrazenie PDF v aplikácii stella príliš starý",
+    "pdfTitleNamed": "Váš prehliadač ({browser}) je na zobrazenie PDF v aplikácii stella príliš starý",
+    "reason": "Chýbajú mu funkcie, ktoré stella potrebuje.",
+    "reload": "Načítať stránku znova",
+    "title": "Váš prehliadač je pre aplikáciu stella príliš starý",
+    "titleNamed": "Váš prehliadač ({browser}) je pre aplikáciu stella príliš starý",
+    "updateBrowser": "Ako aktualizovať {browser}",
+    "updateIos": "Ako aktualizovať iOS alebo iPadOS (Safari sa aktualizuje s ním)",
+    "updateMacos": "Ako aktualizovať macOS (Safari sa aktualizuje s ním)"
+  },
   "common": {
     "accept": "Prijať",
     "accepting": "Prijíma sa…",
@@ -104,6 +125,7 @@
     "connecting": "Pripája sa…",
     "connectionLost": "Spojenie stratené",
     "connectionLostDescription": "Stratili sme spojenie so serverom. Automaticky opakujeme.",
+    "contactUs": "Kontaktujte nás",
     "convertTo": "Previesť na",
     "copied": "Skopírované",
     "copy": "Kopírovať",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Prebieha iná práca. Skúste to prosím o chvíľu.",
       "configurationIncomplete": "Táto akcia nie je úplne nastavená. Obráťte sa na správcu.",
-      "contact": "Kontaktujte nás",
       "featureDisabled": "Táto funkcia je dočasne vypnutá.",
       "leaseLost": "Platnosť rezervácie akcie vypršala. Skúste to prosím znova.",
       "notEnabled": "Táto akcia nie je pre vašu organizáciu povolená.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Nastavte predvolený číselný rad pre faktúry v nastaveniach organizácie v časti Číselné rady a potom faktúru vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovať na vystavenú faktúru, ktorú opravuje.",
       "invoiceSellerAddressMissing": "Profil dodávateľa potrebuje úplnú adresu: ulicu, mesto a krajinu.",
+      "invoiceSellerLogoUnreadable": "Logo profilu dodávateľa nemožno načítať. Nahrajte ho znova alebo ho v profile dodávateľa odstráňte.",
       "invoiceSellerNameMissing": "Profil dodávateľa nemá uvedený oficiálny názov.",
       "invoiceSellerProfileMissing": "Pridajte profil dodávateľa v nastaveniach organizácie v časti Fakturačné profily a potom faktúru vystavte.",
       "invoiceSellerRegisterEntryMissing": "Profil dodávateľa nemá uvedený zápis v registri ani registráciu v advokátskej komore.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Vaša organizácia dosiahla denný limit úloh. Skúste to znova po polnoci (Europe/Prague).",
       "scimOperationFailed": "Zmenu SCIM sa nepodarilo dokončiť. Skúste to znova o chvíľu.",
       "scimTokenLimitReached": "Limit tokenov je vyčerpaný. Najprv zrušte token, ktorý už nepoužívate.",
+      "sellerLogoEmptyDrawing": "Logo vo formáte SVG nič nevykresľuje. Nahrajte SVG, ktoré logo obsahuje, alebo PNG či JPEG.",
+      "sellerLogoExternalReference": "Logo vo formáte SVG odkazuje na obrázky mimo súbor. Vložte prepojené obrázky priamo do SVG alebo nahrajte PNG či JPEG.",
+      "sellerLogoOversizedImage": "Obrázok loga je príliš veľký. Zmenšite ho a nahrajte znova.",
+      "sellerLogoUnreadableImage": "Obrázok loga nemožno načítať. Nahrajte platný súbor PNG alebo JPEG.",
+      "sellerLogoUnreadableSvg": "Logo vo formáte SVG nemožno načítať. Exportujte ho znova z grafického programu alebo nahrajte PNG či JPEG.",
+      "sellerLogoUnsupportedType": "Logo musí byť obrázok SVG, PNG alebo JPEG. Nahrajte súbor v jednom z týchto formátov.",
+      "sellerLogoUploadUnavailable": "Nahrávanie loga vypršalo alebo súbor nedorazil celý. Nahrajte logo znova.",
       "sharepointAccessDenied": "Microsoft odmietol prístup k tejto lokalite, knižnici alebo súboru.",
       "sharepointFileTooLarge": "Tento súbor je príliš veľký na import.",
       "sharepointInvalidCursor": "Zoznam sa počas prehliadania zmenil. Otvorte priečinok znova.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Pokračovať cez SSO",
       "signInRequiredDescription": "Táto organizácia vyžaduje prihlásenie cez svojho poskytovateľa identity. Vaše relácie v iných organizáciách zostávajú aktívne.",
       "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO"
+    },
+    "twoFactor": {
+      "setUp": "Nastaviť dvojfaktorové overovanie",
+      "setupRequiredDescription": "Táto organizácia vyžaduje dvojfaktorové overovanie. Ak chcete pokračovať, nastavte si overovaciu aplikáciu. Vašich ostatných organizácií sa to netýka.",
+      "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie"
     }
   },
   "success": {

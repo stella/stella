@@ -2,10 +2,11 @@ import { panic } from "better-result";
 
 import { normalizeCountry } from "@stll/agent-input";
 import {
+  DECISION_IDENTITY_READ,
+  decisionIdentityAnswer,
   exactDecisionMatches,
   resolveDecisionIdentity,
 } from "@stll/api-contract/decision-query-intent";
-import type { DecisionIdentityResolution } from "@stll/api-contract/decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 import {
@@ -13,6 +14,7 @@ import {
   PUBLIC_COUNTRY_CAPABILITIES,
   PUBLIC_COUNTRY_SURFACE_OPEN,
 } from "@stll/api-contract/public-country-capability";
+import type { PublicCountry } from "@stll/api-contract/public-country-capability";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { compareByLocale, compareCodeUnit } from "@stll/collation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -247,35 +249,6 @@ const decisionDocument = async ({
   };
 };
 
-/**
- * The one candidate of an ambiguous answer that is the decision asked for,
- * or null. A printed sheet no stored decision is known to carry: one
- * decision in the file is the one the reader asked for (a part selector
- * leaves the whole file open, so a lone candidate may be a sibling under
- * another part). A number that leaves its court open, read with the court
- * the reader named: the court is no longer open, so one decision there is
- * it. Several are left open.
- */
-const admittedLoneCandidate = <TRow>(
-  resolution: Extract<
-    DecisionIdentityResolution<TRow>,
-    { status: "ambiguous" }
-  >,
-  {
-    constrained,
-    printedSheet,
-  }: { constrained: boolean; printedSheet: boolean },
-): TRow | null => {
-  const [only, ...rest] = resolution.candidates;
-  if (only === undefined || rest.length > 0) {
-    return null;
-  }
-  const admitted =
-    (resolution.reason === "selector_unmatched" && printedSheet) ||
-    (resolution.reason === "court_unnamed" && constrained);
-  return admitted ? only : null;
-};
-
 const ambiguousDecisionCandidates = (
   rows: readonly DecisionIdentityRow[],
   completeness: "complete" | "truncated",
@@ -289,6 +262,58 @@ const ambiguousDecisionCandidates = (
     candidates: rows.slice(0, LIMITS.caseLawLookupCandidatesMax).map(candidate),
   }) as const satisfies DecisionResolveResponse;
 
+/**
+ * A cut read offers what it read at the court named, of the kind named,
+ * through the same owner as a complete one; with nothing of it read there,
+ * no decision answers.
+ */
+const answerCutRead = ({
+  intent,
+  family,
+  constraints,
+  reporters,
+  statedKind,
+  toOtherCourtCandidates,
+}: {
+  intent: Parameters<typeof resolveDecisionIdentity>[0];
+  family: readonly DecisionIdentityRow[];
+  constraints: Parameters<typeof namesCourt>[0];
+  reporters: ReturnType<typeof decisionReporterGrammarForJurisdiction>;
+  statedKind: ReturnType<typeof readDecisionCitation>["statedKind"];
+  toOtherCourtCandidates: (
+    rows: readonly DecisionIdentityRow[],
+  ) => ReturnType<typeof otherCourtCandidate>[];
+}): DecisionResolveResponse => {
+  const constrained = namesCourt(constraints);
+  const cut = resolveDecisionIdentity(
+    intent,
+    family.filter((row) => !constrained || atNamedCourt(constraints, row)),
+    {
+      reporters,
+      exactIdentityRead: DECISION_IDENTITY_READ.TRUNCATED,
+      statedKind,
+    },
+  );
+  const offered = cut.status === "ambiguous" ? cut.candidates : [];
+  const elsewhere = constrained
+    ? toOtherCourtCandidates(
+        family.filter((row) => !atNamedCourt(constraints, row)),
+      )
+    : [];
+  const withElsewhere =
+    elsewhere.length === 0 ? {} : { otherCourtCandidates: elsewhere };
+  return offered.length > 0
+    ? { ...ambiguousDecisionCandidates(offered, "truncated"), ...withElsewhere }
+    : { status: "not_found", reason: "no_exact_identity", ...withElsewhere };
+};
+
+/** A decision the number holds as another kind than the one named. */
+const heldDecision = (row: DecisionIdentityRow) => ({
+  ...candidate(row),
+  kind: row.decisionTypeKind,
+  decisionDate: row.decisionDate,
+});
+
 const otherCourtCandidate = (row: DecisionIdentityRow) => ({
   ...candidate(row),
   court: row.court,
@@ -301,7 +326,35 @@ type ResolveDecisionOptions = {
   admission: LawReadAdmission;
   country: string;
   identifier: string;
+  /**
+   * The caller's reading languages (`caseLawReadingLanguages`): which
+   * language version the resolved decision is read as.
+   */
+  readingLanguages: readonly string[];
   dependencies?: DecisionResolverDependencies;
+};
+
+const COUNTRY_UNAVAILABLE = { status: "country_unavailable" } as const;
+
+/**
+ * The country a decision is resolved in, as its alpha-3 code, or the
+ * `country_unavailable` answer when the input names no country or one whose
+ * identity surface is not open.
+ */
+const identityCountry = (
+  countryInput: string,
+): PublicCountry | typeof COUNTRY_UNAVAILABLE => {
+  const normalized = normalizeCountry(countryInput);
+  if (!normalized.ok) {
+    return COUNTRY_UNAVAILABLE;
+  }
+  const country = normalized.value.alpha3;
+  return isPublicCountry(country) &&
+    PUBLIC_COUNTRY_SURFACE_OPEN.identity[
+      PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw
+    ]
+    ? country
+    : COUNTRY_UNAVAILABLE;
 };
 
 /**
@@ -313,6 +366,7 @@ const resolveConstrainedDecision = async ({
   admission: _admission,
   country: countryInput,
   identifier,
+  readingLanguages,
   dependencies: {
     lookup = lookupDecisionsByIdentity,
     read = readDecisionReaderSource,
@@ -323,24 +377,13 @@ const resolveConstrainedDecision = async ({
   if (identifier.trim().length === 0) {
     return { status: "incomplete_identifier", missing: ["identifier"] };
   }
-  const normalized = normalizeCountry(countryInput);
-  if (!normalized.ok) {
-    return { status: "country_unavailable" };
-  }
-  const country = normalized.value.alpha3;
-  if (!isPublicCountry(country)) {
-    return { status: "country_unavailable" };
-  }
-  if (
-    !PUBLIC_COUNTRY_SURFACE_OPEN.identity[
-      PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw
-    ]
-  ) {
-    return { status: "country_unavailable" };
+  const country = identityCountry(countryInput);
+  if (typeof country !== "string") {
+    return country;
   }
   const grammar = decisionDocketGrammarForCountry(country);
   const reporters = decisionReporterGrammarForJurisdiction(country);
-  const { intent, courtText } = readDecisionCitation({
+  const { intent, courtText, statedKind } = readDecisionCitation({
     country,
     identifier,
     intent: decisionResolveIntent(identifier, { grammar, reporters }),
@@ -352,6 +395,7 @@ const resolveConstrainedDecision = async ({
     country,
     countries: CASE_LAW_SURFACE_COUNTRIES.identity,
     locator: decisionIdentityLocatorOf(intent),
+    readingLanguages,
   });
   const named = namesCourt(
     decisionConstraints({
@@ -377,6 +421,7 @@ const resolveConstrainedDecision = async ({
             family: intent.family,
             selector: { kind: "none" },
           },
+          readingLanguages,
         })
       : [];
   const holders = [
@@ -399,13 +444,19 @@ const resolveConstrainedDecision = async ({
       .toSorted(byCourtThenDate(family[0]?.language ?? "en"))
       .slice(0, LIMITS.caseLawLookupCandidatesMax)
       .map(otherCourtCandidate);
-  if (rows.some((row) => row.exactIdentityRead === "truncated")) {
-    return ambiguousDecisionCandidates(
-      family.filter(
-        (row) => !namesCourt(constraints) || atNamedCourt(constraints, row),
-      ),
-      "truncated",
-    );
+  if (
+    rows.some(
+      (row) => row.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED,
+    )
+  ) {
+    return answerCutRead({
+      intent,
+      family,
+      constraints,
+      reporters,
+      statedKind,
+      toOtherCourtCandidates,
+    });
   }
   if (namesUnrecognizedCourt(constraints) && family.length > 0) {
     return {
@@ -448,45 +499,37 @@ const resolveConstrainedDecision = async ({
   const resolution = resolveDecisionIdentity(intent, scopedRows, {
     reporters,
     exactIdentityRead: rows.at(0)?.exactIdentityRead,
+    statedKind,
   });
   const answer = async (): Promise<DecisionResolveResponse> => {
-    switch (resolution.status) {
+    const answered = decisionIdentityAnswer(resolution, {
+      constrained,
+      printedSheet:
+        intent.kind === "docket" && intent.selector.kind === "sheet",
+    });
+    switch (answered.type) {
       case "none":
         return withOtherCourts({
           status: "not_found",
           reason: "no_exact_identity",
         });
-      case "ambiguous": {
-        const lone = admittedLoneCandidate(resolution, {
-          constrained,
-          printedSheet:
-            intent.kind === "docket" && intent.selector.kind === "sheet",
-        });
-        if (lone !== null) {
-          return await admit(lone);
-        }
-        // A printed sheet or part no stored decision is known to carry, with
-        // no lone candidate the reader asked for: nothing answers to it.
-        if (resolution.reason === "selector_unmatched") {
-          return withOtherCourts({
-            status: "not_found",
-            reason: "no_exact_identity",
-          });
-        }
+      case "candidates":
         return withOtherCourts(
-          ambiguousDecisionCandidates(resolution.candidates, "complete"),
+          ambiguousDecisionCandidates(answered.candidates, "complete"),
         );
-      }
-      case "unique":
-        return await admit(resolution.decision);
-      case "incomplete_identifier":
-        // A bare docket of a file that can hold several decisions, of which the
-        // lookup found exactly one: that is the decision. Asking for a sheet the
-        // reader does not have only hides it; several are `ambiguous`.
-        return await admit(resolution.decision);
+      case "other_kind":
+        return withOtherCourts({
+          status: "not_found",
+          reason: "other_kind_held",
+          heldDecisions: answered.held
+            .slice(0, LIMITS.caseLawLookupCandidatesMax)
+            .map(heldDecision),
+        });
+      case "decision":
+        return await admit(answered.decision);
       default:
-        resolution satisfies never;
-        return panic("Unhandled decision identity resolution");
+        answered satisfies never;
+        return panic("Unhandled decision identity answer");
     }
   };
   // Every absence says what the reconciled listings know about it, so a

@@ -141,13 +141,9 @@ type ShapeExclusion = {
 const SHAPE_EXCLUSIONS: readonly ShapeExclusion[] = [
   {
     capability: "matters.create",
-    field: "id",
-    reason: "Allocated by the tool.",
-  },
-  {
-    capability: "matters.create",
     field: "filePropertyName",
-    reason: "The tool applies the standard document-column name.",
+    reason:
+      "The server names the documents column by default; the matter capability or properties.update renames it.",
   },
   {
     capability: "matters.create",

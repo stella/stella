@@ -21,6 +21,7 @@
         "providerUnavailable": "{source, select, organization {{provider} šiuo metu nepasiekiamas su jūsų organizacijos raktu.} other {DI teikėjas šiuo metu nepasiekiamas.}}",
         "retryAfter": "Bandyti dar kartą galėsite po {time}.",
         "sourceRestricted": "Šaltinis neleidžia atlikti DI analizės. Skaitykite sprendimo tekstą arba pirminį šaltinį.",
+        "textWithdrawn": "Sprendimo tekstas atšauktas, todėl analizės nėra.",
         "timedOut": "{source, select, organization {{provider} neatsakė laiku naudojant jūsų organizacijos raktą.} other {DI modelis neatsakė laiku.}}"
       },
       "generate": "Parengti DI santraukas",
@@ -279,6 +280,7 @@
       "answering": "{count, plural, one {Atsakoma į # langelį…} few {Atsakoma į # langelius…} many {Atsakoma į # langelio…} other {Atsakoma į # langelių…}}",
       "answers": {
         "failureReasons": {
+          "decisionChanged": "Sprendimo tekstas nuo to laiko pasikeitė. Paleiskite klausimą iš naujo.",
           "decisionUnavailable": "Sprendimas nepasiekiamas",
           "missingAnswer": "Modelis neatsakė",
           "modelError": "Modelio klaida",
@@ -311,6 +313,8 @@
       "savedQuestions": "Išsaugoti klausimai",
       "title": "Tyrimo lentelės"
     },
+    "restFailed": "Nepavyko įkelti likusios sprendimo dalies.",
+    "restLoading": "Įkeliama likusi sprendimo dalis…",
     "results": {
       "excerpt": {
         "label": "Ištrauka",
@@ -425,6 +429,7 @@
       "textPending": "Sprendimo tekstas dar gaunamas",
       "textReadFailed": "Nepavyko įkelti sprendimo teksto",
       "textUnavailable": "Šiam sprendimui teksto nėra",
+      "unnumberedParagraphReference": "Nenumeruota pastraipa",
       "versionAtDecisionDateInferred": "Sprendimo dieną galiojusi redakcija (numanoma)",
       "versionBasisInferredCompact": "Sprendimo data · numanoma",
       "versionBasisInferredExplanation": "Redakcija nustatyta pagal sprendimo datą. Sprendime nenurodyta, kuri redakcija taikoma."
@@ -873,10 +878,12 @@
       "mostUsed": "Dažniausiai naudojami",
       "new": "Kurti",
       "newLabel": "Kurti elementą",
-      "noMatches": "Bibliotekoje niekas neatitinka „{query}“",
       "searchPlaceholder": "Ieškoti bibliotekoje",
       "usage": "Per pastarąsias 90 dienų {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, {people, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
+      "usageAllTime": "iš viso {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}",
+      "usageAllTimeLast": "iš viso {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, paskutinį kartą {date}",
       "usageNone": "Per pastarąsias 90 dienų nenaudota",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Rodyti visus ({count})"
     },
     "mcp": {
@@ -1251,6 +1258,7 @@
         "undoShortcut": "Anuliuoti paryškinimo ar komentaro pakeitimą",
         "visibilityRestored": "Bendrinimas atkurtas"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Šio dokumento tekstas buvo atnaujintas po jų sukūrimo: pažymėtų ištraukų jame nepavyko vėl rasti arba jos dabar pasikartoja keliose vietose. Jos tekste nerodomos.",
         "summary": "{count, plural, one {# žymėjimas ar komentaras nebeatitinka teksto} few {# žymėjimai ar komentarai nebeatitinka teksto} many {# žymėjimo ar komentaro nebeatitinka teksto} other {# žymėjimų ir komentarų nebeatitinka teksto}}"
@@ -1425,6 +1433,7 @@
     "documentLanguage": "Dokumento kalba ({language})",
     "expand": "Išskleisti atsakymą",
     "explain": "Paaiškinti",
+    "explainTurn": "Paaiškink pažymėtą ištrauką.",
     "followUp": "Užduoti papildomą klausimą",
     "followUpRequired": "Įrašykite papildomą klausimą, kurį norite išsiųsti.",
     "invalidCitations": "{count, plural, one {Nepavyko patikrinti # nuorodos.} few {Nepavyko patikrinti # nuorodų.} many {Nepavyko patikrinti # nuorodos.} other {Nepavyko patikrinti # nuorodų.}}",
@@ -1450,6 +1459,7 @@
     "citingDecisionShowSnippet": "Rodyti visą ištrauką",
     "citingDecisionsCourtPlaceholder": "Visi teismai",
     "citingDecisionsFilterPlaceholder": "Filtruoti įkeltus sprendimus",
+    "citingDecisionsNone": "Šios nuostatos dar necituoja nė vienas sprendimas.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Rodomas # sprendimas} few {Rodomi # sprendimai} many {Rodoma # sprendimo} other {Rodoma # sprendimų}} (iki {limit} sprendimų, kuriuose ši nuostata minima dažniausiai).",
     "citingDecisionsSortCitations": "Šios nuostatos paminėjimai",
     "citingDecisionsSortDate": "Sprendimo data",
@@ -1528,6 +1538,8 @@
     "provisionWordingEarliest": "Seniausia turima redakcija",
     "publisherWindowInconsistent": "Šiai dienai galiojančios redakcijos nustatyti negalima: leidėjo duomenys prieštaringi.",
     "resolvedAlias": "Atpažinta kaip {label}",
+    "restFailed": "Nepavyko įkelti likusios akto dalies.",
+    "restLoading": "Įkeliama likusi akto dalis…",
     "searchLabel": "Ieškoti teisės aktų",
     "searchPlaceholder": "Numeris, pavadinimas arba antraštė, pvz. 89/2012 Sb.",
     "showCitedPartOnly": "Rodyti tik cituojamą dalį",

@@ -3,7 +3,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
@@ -13,7 +13,7 @@ import { chatMessages, chatThreads, fileChatThreads } from "@/api/db/schema";
 import { FLOW_TRANSITION_SPECS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import { transitionTriggerSql } from "@/api/lib/db/transition-sql";
 
-import { parseMigrationStatements } from "../../../../scripts/check-migration-safety";
+import { parseMigrationStatements } from "../../../../scripts/migration-statements";
 import { readDecisionDocketFilingYearMigration } from "./decision-docket-filing-year-migration";
 import {
   findingDecisionHistoryMigrationPath,
@@ -442,6 +442,15 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     );
   }
+  // The public citation reads ask this definer whether a host is queued; its
+  // body reads the queue the push creates afterwards.
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION public.case_law_citation_host_queued(",
+      ),
+    ),
+  );
   await db.execute(sql.raw("RESET check_function_bodies"));
   // Drizzle emits policies that reference this view before its backing tables
   // exist. Install a harmless shape-compatible stub for schema creation; the
@@ -557,6 +566,7 @@ const restoreSchemaPolicies = async (
       await db.execute(
         sql.raw(
           [
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the schema's own policies, which role-policy-schema.test.ts holds equal to the migrated census
             `CREATE POLICY "${policy.name}" ON "${tableName}"`,
             `AS ${(policy.as ?? "permissive").toUpperCase()}`,
             `FOR ${(policy.for ?? "all").toUpperCase()}`,
@@ -1254,19 +1264,37 @@ export const installPgliteInvoiceLinks = async (
   }
 };
 
-// The migration that last recreated the invoice link's seller projection.
-const INVOICE_LINK_SELLER_MIGRATION_PATH = nodePath.join(
-  DRIZZLE_DIR,
-  "20261207130000_seller_profile_invoice_layout",
-  "migration.sql",
-);
-
 const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
   'DROP FUNCTION "invoice_link_seller"',
   'CREATE FUNCTION "invoice_link_seller"',
   'REVOKE ALL ON FUNCTION "invoice_link_seller"',
   'GRANT EXECUTE ON FUNCTION "invoice_link_seller"',
 ] as const;
+
+/**
+ * The newest migration that recreates the invoice link's seller projection.
+ * Found, not named, so a migration adding a column to it cannot leave tests
+ * on an older definition. Migrations sort by their timestamp prefix.
+ */
+const latestInvoiceLinkSellerMigration = (): string => {
+  const recreated = INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1];
+  for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
+    const migrationPath = nodePath.join(
+      DRIZZLE_DIR,
+      directory,
+      "migration.sql",
+    );
+    if (
+      existsSync(migrationPath) &&
+      readMigrationStatements(migrationPath).some((statement) =>
+        executableSql(statement).startsWith(recreated),
+      )
+    ) {
+      return migrationPath;
+    }
+  }
+  return panic("No migration creates the invoice link's seller projection");
+};
 
 /**
  * Replace the invoice link's seller projection with its latest definition.
@@ -1276,7 +1304,7 @@ export const installPgliteInvoiceLinkSeller = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
-    INVOICE_LINK_SELLER_MIGRATION_PATH,
+    latestInvoiceLinkSellerMigration(),
   ).filter((statement) =>
     INVOICE_LINK_SELLER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),
@@ -1488,6 +1516,40 @@ export const installPgliteCorpusProjectionRevisionFence = async (
   }
 };
 
+const CORPUS_PROJECTION_WORK_SCHEDULE_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20260826003700_corpus_projection_work_schedule",
+  "migration.sql",
+);
+
+/**
+ * Install the guard that refuses a projection state whose desired state
+ * changes while its work is not reset, omitted by declarative schema push.
+ */
+export const installPgliteCorpusProjectionWorkGuard = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CORPUS_PROJECTION_WORK_SCHEDULE_MIGRATION_PATH,
+  ).filter((statement) => {
+    const executable = executableSql(statement);
+    return (
+      executable.startsWith(
+        'CREATE FUNCTION "guard_corpus_index_projection_work_state"',
+      ) ||
+      executable.startsWith(
+        'CREATE TRIGGER "corpus_index_projection_states_work_guard"',
+      )
+    );
+  });
+  if (statements.length !== 2) {
+    panic("The projection work schedule migration no longer holds its guard");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const SERVICE_OAUTH_CLIENTS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261009190500_service_oauth_clients",
@@ -1679,11 +1741,18 @@ export const installPgliteCaseLawParsedSourceInvalidation = async (
   if (replacements.length !== 1) {
     panic("Expected the latest parsed-source invalidation function");
   }
+  const storageMove = payloadStorageMoveStatements(
+    "CREATE OR REPLACE FUNCTION invalidate_case_law_parsed_source",
+  );
   for (const statement of [
     ...statements,
     ...replacements,
+    ...storageMove,
     // The parsed-input state is derived from the row the invalidation leaves.
     ...caseLawParsedInputStateStatements(),
+    ...caseLawListingOnlyStatements(),
+    // Published reads the listing-only value derived just before it.
+    ...caseLawPublishedStatements(),
   ]) {
     await db.execute(sql.raw(statement));
   }
@@ -1721,6 +1790,67 @@ export const caseLawParsedInputStateStatements = (): string[] => {
 };
 
 /**
+ * The listing-only column's derivation function, trigger function and
+ * trigger, read from the production migration; the column itself comes from
+ * the schema push.
+ */
+const caseLawListingOnlyStatements = (): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209090911_case_law_listing_only",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION case_law_listing_only") ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION derive_case_law_listing_only",
+      ) ||
+      source.startsWith("CREATE TRIGGER case_law_decisions_zz_listing_only")
+    );
+  });
+  if (statements.length !== 3) {
+    panic("Expected the listing-only functions and trigger");
+  }
+  return statements;
+};
+
+/**
+ * The published column's derivation function, trigger function and trigger,
+ * plus the listing-only trigger function it re-creates, read from the
+ * production migration; the column comes from the schema push.
+ */
+const caseLawPublishedStatements = (): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209133915_case_law_published",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE OR REPLACE FUNCTION case_law_published") ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION derive_case_law_published",
+      ) ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION derive_case_law_listing_only",
+      ) ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zz_listing_only_published",
+      )
+    );
+  });
+  if (statements.length !== 4) {
+    panic("Expected the published functions and trigger");
+  }
+  return statements;
+};
+
+/**
  * Install the content-change stamp's function and trigger from the production
  * migration after schema push, which already holds the column.
  */
@@ -1745,9 +1875,73 @@ export const installPgliteCaseLawContentChangedAt = async (
   if (statements.length !== 2) {
     panic("Expected the content-change stamp function and trigger");
   }
-  for (const statement of statements) {
+  // The size column comes from the schema push; its trigger and the stamp
+  // that compares it come from their migration.
+  const fulltextBytes = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055808_case_law_fulltext_bytes",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION derive_case_law_fulltext_bytes") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zx_fulltext_bytes",
+      ) ||
+      source.startsWith(
+        "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+      ) ||
+      source.startsWith("CREATE FUNCTION stamp_case_law_structure_change") ||
+      source.startsWith(
+        "CREATE TRIGGER case_law_decisions_zy_content_changed_at_structure",
+      )
+    );
+  });
+  if (fulltextBytes.length !== 5) {
+    panic(
+      "Expected the full-text size function and trigger, the stamp, and the structure stamp's function and trigger",
+    );
+  }
+  for (const statement of [
+    ...statements,
+    ...payloadStorageMoveStatements(
+      "CREATE OR REPLACE FUNCTION stamp_case_law_content_change",
+    ),
+    ...fulltextBytes,
+  ]) {
     await db.execute(sql.raw(statement));
   }
+};
+
+/**
+ * The payload storage-move predicate and one trigger function's replacement
+ * that calls it, read from the production migration. Either installer may run
+ * first or alone, so each takes the predicate, which replaces itself.
+ */
+const payloadStorageMoveStatements = (replacement: string): string[] => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209050402_case_law_payload_storage_move",
+      "migration.sql",
+    ),
+  );
+  const predicate = statements.filter((statement) =>
+    executableSql(statement).startsWith(
+      "CREATE OR REPLACE FUNCTION case_law_payload_storage_move",
+    ),
+  );
+  const replaced = statements.filter((statement) =>
+    executableSql(statement).startsWith(replacement),
+  );
+  if (predicate.length !== 1 || replaced.length !== 1) {
+    panic("Expected the storage-move predicate and its caller", {
+      replacement,
+    });
+  }
+  return [...predicate, ...replaced];
 };
 
 /** Install the trigger that stores every citation's identifier match key. */
@@ -2213,6 +2407,7 @@ export const installPgliteDecisionAliases = async (
   const statements = [
     "20261003123000_case_law_decision_aliases",
     "20261020130000_cross_source_decision_aliases",
+    "20261209080142_case_law_decision_uuid_guard_shared",
   ]
     .flatMap((migration) =>
       readMigrationStatements(
@@ -2515,6 +2710,55 @@ export const installPgliteCaseLawPopulationCounts = async (
   await installPgliteCaseLawCalendarCounts(db);
 };
 
+/**
+ * The alias retirement triggers and the guard that keeps them the only
+ * writer of `retired_at`. Schema push already made the column.
+ */
+export const installPgliteCaseLawRetiredDecisions = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209110213_case_law_decision_retired_at",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("CREATE TRIGGER")
+    );
+  });
+  if (statements.length !== 7) {
+    panic("Expected the three retirement functions and their four triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
+/** The owner-side read that lets a decision's removal refuse while a matter links it. */
+export const installPgliteCaseLawMatterLinkExists = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261210161031_case_law_matter_link_decision_restrict",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE|GRANT) /u.test(executableSql(statement)),
+  );
+  if (statements.length !== 3) {
+    panic("Expected the matter link existence function and its two grants");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** The calendar counts' triggers, functions and view, beside the population's. */
 const installPgliteCaseLawCalendarCounts = async (
   db: PgliteSchemaDb,
@@ -2536,7 +2780,21 @@ const installPgliteCaseLawCalendarCounts = async (
       source.startsWith("CREATE VIEW public.case_law_calendar_counts_live")
     );
   });
-  for (const statement of statements) {
+  // The reader's EXECUTE grants; its policies come from the schema and its
+  // column grants from the public-law map.
+  const readerGrants = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261209055549_case_law_calendar_reader_grant",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    executableSql(statement).startsWith("GRANT EXECUTE ON FUNCTION"),
+  );
+  if (readerGrants.length !== 2) {
+    panic("Expected the calendar reader's two EXECUTE grants");
+  }
+  for (const statement of [...statements, ...readerGrants]) {
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);
@@ -2600,28 +2858,89 @@ const CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_RETIRE_KEYSET_PAGES_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209113512_corpus_index_retire_keyset_pages",
+  "migration.sql",
+);
+
+/** The functions the retired-history pages call (each created, revoked, granted). */
+const RETIRED_HISTORY_PAGE_FUNCTIONS = [
+  "purge_retired_corpus_index_generation_entities",
+  "finish_retired_corpus_index_generation_entities",
+  "purge_retired_corpus_index_generation_bookkeeping",
+  "finish_retired_corpus_index_generation_history",
+] as const;
+
 /**
- * Apply what schema push omits from the retire migration: the guard that
- * refuses every projection write to a retired generation and the page
- * function that deletes its history. The history delete guard and the
- * registry's terminal guard it also replaces are not installed in tests
- * (their triggers are allowlisted), so their new bodies are left out.
+ * Apply what schema push omits from the retire migrations: the guard that
+ * refuses every projection write to a retired generation, and the functions
+ * the retired-history pages delete and finish through. The history delete
+ * guard and the registry's terminal guard the retire migration also replaces
+ * are not installed in tests (their triggers are allowlisted), so their new
+ * bodies are left out.
  */
 export const installPgliteCorpusIndexGenerationRetire = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
     CORPUS_INDEX_GENERATION_RETIRE_MIGRATION_PATH,
+  ).filter((statement) =>
+    executableSql(statement).includes(
+      "refuse_retired_corpus_index_projection_write",
+    ),
+  );
+  if (statements.length !== 4) {
+    panic(
+      `Corpus index generation retire migration statements changed: ${statements.length}`,
+    );
+  }
+  const pages = readMigrationStatements(
+    CORPUS_INDEX_RETIRE_KEYSET_PAGES_MIGRATION_PATH,
   ).filter((statement) => {
     const source = executableSql(statement);
     return (
-      source.includes("refuse_retired_corpus_index_projection_write") ||
-      source.includes("purge_retired_corpus_index_generation_page")
+      !source.trimStart().startsWith("DROP") &&
+      RETIRED_HISTORY_PAGE_FUNCTIONS.some((name) => source.includes(name))
     );
   });
-  if (statements.length !== 7) {
+  if (pages.length !== RETIRED_HISTORY_PAGE_FUNCTIONS.length * 3) {
     panic(
-      `Corpus index generation retire migration statements changed: ${statements.length}`,
+      `Corpus index retire keyset pages migration statements changed: ${pages.length}`,
+    );
+  }
+  for (const statement of [...statements, ...pages]) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
+const CORPUS_CHANGE_LOG_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261209122338_corpus_change_log",
+  "migration.sql",
+);
+
+/**
+ * Apply what schema push omits from the change-log migration: the route
+ * guards (a route starts unproved and proves only forward), each a function
+ * and a trigger, and the creator-open test the forward guard calls.
+ */
+export const installPgliteCorpusChangeLog = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CORPUS_CHANGE_LOG_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.includes("corpus_generation_routes_start_unproved") ||
+      source.includes("corpus_generation_routes_prove_forward") ||
+      source.includes("corpus_generation_routes_creator_open")
+    );
+  });
+  if (statements.length !== 5) {
+    panic(
+      `Corpus change log migration statements changed: ${statements.length}`,
     );
   }
   for (const statement of statements) {

@@ -13,8 +13,10 @@ import {
   publisherSummaryOf,
 } from "@/api/lib/case-law/publisher-summary";
 import type { CaseLawRankingSignals } from "@/api/lib/legal-search/case-law-ranking-signals";
+import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import { UNDATED_DECISION_TIMESTAMP } from "@/api/lib/legal-search/corpus-index-config";
 import {
+  type CorpusIndexGroupContract,
   corpusIndexGroupContractForJurisdiction,
   requireCourtPartitionIdentity,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -28,7 +30,6 @@ import {
   corpusIndexRankingSignals,
   corpusIndexStemFields,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
 import {
   type LegislationExpressionClassification,
   typedLegislationClassification,
@@ -54,6 +55,12 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
    * observation gives it a body while the marker still stands.
    */
   listingOnly: boolean;
+  /**
+   * The decision was retired into a canonical copy through a decision alias
+   * (`retired_at`). Its UUID stays resolvable to the survivor, and no
+   * generation holds a copy of it, so a search can never return both.
+   */
+  retired: boolean;
   caseNumber: string;
   /**
    * The identifiers a projection shows: at most
@@ -118,6 +125,45 @@ export type CorpusIndexProjectionDescriptor =
   | { action: "erase" }
   | { action: "upsert"; fingerprint: string; indexId: string };
 
+/**
+ * The fields that decide whether a generation erases a document. None of
+ * them depends on the rest of the row's shape, so an erasure is decided
+ * before any check of that shape, and a row that cannot become projection
+ * input can still leave every index.
+ */
+export type CorpusIndexProjectionErasureGate =
+  | Pick<
+      CaseLawProjectionInput,
+      | "family"
+      | "contentHash"
+      | "redistributionEligible"
+      | "redacted"
+      | "listingOnly"
+      | "retired"
+      | "vacatedFrom"
+    >
+  | Pick<
+      LegislationV2ProjectionInput,
+      "family" | "contentHash" | "redistributionEligible" | "windowDisposition"
+    >;
+
+/** Whether `manifest`'s generation holds no copy of the document. */
+export const corpusIndexProjectionErases = (
+  manifest: CorpusIndexManifest,
+  gate: CorpusIndexProjectionErasureGate,
+): boolean =>
+  gate.contentHash === null ||
+  EMPTY_CORPUS_CONTENT_HASHES.includes(gate.contentHash) ||
+  !gate.redistributionEligible ||
+  (gate.family === "case_law" &&
+    (gate.redacted ||
+      gate.listingOnly ||
+      gate.retired ||
+      gate.vacatedFrom === manifest.generation)) ||
+  // A withdrawn version is a tombstone the publisher no longer lists: it
+  // stays openable by id, and no search may find it.
+  (gate.family === "legislation" && gate.windowDisposition === "withdrawn");
+
 export const caseLawProjectionTitle = ({
   identifiers,
   caseNumber,
@@ -175,13 +221,9 @@ const publisherFingerprintFields = (
  * re-projects the decision.
  */
 const groupContractFingerprintFields = (
-  manifest: CorpusIndexManifest,
+  contract: CorpusIndexGroupContract,
   input: CaseLawProjectionInput,
 ): { groupContract?: Record<string, string | readonly string[]> } => {
-  const contract = corpusIndexGroupContractForJurisdiction(
-    manifest,
-    input.jurisdiction,
-  );
   switch (contract.type) {
     case "base":
       return {};
@@ -218,19 +260,19 @@ const groupContractFingerprintFields = (
  * the content hash it is derived from.
  */
 const rankingSignalFingerprintFields = (
-  manifest: CorpusIndexManifest,
+  writesRankingSignals: boolean,
   input: CaseLawProjectionInput,
 ): { rankingSignals?: Record<string, string | number | boolean | null> } =>
-  corpusIndexRankingSignals(manifest) === null
-    ? {}
-    : {
+  writesRankingSignals
+    ? {
         rankingSignals: {
           citationAuthorityBucket: input.rankingSignals.citationAuthorityBucket,
           courtId: input.courtId,
           languageGroupKey: input.rankingSignals.languageGroupKey,
           languageGroupShared: input.rankingSignals.languageGroupShared,
         },
-      };
+      }
+    : {};
 
 /**
  * A decision in a language its jurisdiction does not declare is blocked, not
@@ -246,30 +288,66 @@ export const undeclaredLanguageFingerprintFields = (
     ? { documentLanguage: "undeclared" }
     : {};
 
+/**
+ * What a generation's manifest answers for a document in one jurisdiction,
+ * apart from the document's own fields: its index, its group's contract, and
+ * what the generation fingerprints. A manifest that cannot answer (a
+ * jurisdiction it declares no index for, among others) is a configuration
+ * failure, never the document's, so `deriveCorpusProjectionRow` resolves this
+ * outside a row's own derivation and the failure fails its caller.
+ */
+export type CorpusIndexProjectionTarget = {
+  manifestDigest: string;
+  indexId: string;
+  stemsDocuments: boolean;
+  publisher: CorpusIndexPublisherFields;
+  writesRankingSignals: boolean;
+  /** The jurisdiction's group contract; case law only. */
+  groupContract: CorpusIndexGroupContract | null;
+};
+
+export const corpusIndexProjectionTarget = (
+  manifest: CorpusIndexManifest,
+  jurisdiction: string,
+): CorpusIndexProjectionTarget => ({
+  manifestDigest: corpusIndexManifestDigest(manifest),
+  indexId: corpusIndexIdFromManifest(manifest, jurisdiction),
+  stemsDocuments: corpusIndexStemFields(manifest) !== null,
+  publisher: corpusIndexPublisherFields(manifest),
+  writesRankingSignals: corpusIndexRankingSignals(manifest) !== null,
+  groupContract:
+    manifest.family === "case_law"
+      ? corpusIndexGroupContractForJurisdiction(manifest, jurisdiction)
+      : null,
+});
+
+/**
+ * `input`'s descriptor under `manifest`'s generation. With `target` given, it
+ * was resolved for the input's jurisdiction already, and nothing here asks
+ * the manifest anything but whether the document is erased.
+ */
 export const deriveCorpusIndexProjectionDescriptor = (
   manifest: CorpusIndexManifest,
   input: CorpusIndexProjectionInput,
+  target?: CorpusIndexProjectionTarget,
 ): CorpusIndexProjectionDescriptor => {
   if (manifest.family !== input.family) {
     return panic(
       `Corpus projection family mismatch: ${manifest.family}/${input.family}`,
     );
   }
-  if (
-    input.contentHash === null ||
-    EMPTY_CORPUS_CONTENT_HASHES.includes(input.contentHash) ||
-    !input.redistributionEligible ||
-    (input.family === "case_law" && (input.redacted || input.listingOnly)) ||
-    (input.family === "case_law" &&
-      input.vacatedFrom === manifest.generation) ||
-    // A withdrawn version is a tombstone the publisher no longer lists: it
-    // stays openable by id, and no search may find it.
-    (input.family === "legislation" && input.windowDisposition === "withdrawn")
-  ) {
+  if (corpusIndexProjectionErases(manifest, input)) {
     return { action: "erase" };
   }
 
-  const indexId = corpusIndexIdFromManifest(manifest, input.jurisdiction);
+  const {
+    manifestDigest,
+    indexId,
+    stemsDocuments,
+    publisher,
+    writesRankingSignals,
+    groupContract,
+  } = target ?? corpusIndexProjectionTarget(manifest, input.jurisdiction);
   // The manifest digest pins the stem *fields*; the algorithms filling them
   // live outside it, so a stemmer change would otherwise leave
   // already-projected documents holding stems the read path no longer asks
@@ -277,15 +355,12 @@ export const deriveCorpusIndexProjectionDescriptor = (
   // document's own language, the one the builder stems it under, so a change
   // to one language re-projects that language's documents alone; one that
   // writes none keeps the fingerprints it already has.
-  const morphology =
-    corpusIndexStemFields(manifest) === null
-      ? {}
-      : {
-          morphology: morphologyKey(documentMorphologyLanguage(input.language)),
-        };
+  const morphology = stemsDocuments
+    ? { morphology: morphologyKey(documentMorphologyLanguage(input.language)) }
+    : {};
   const common = {
     contract: "corpus-index-projection-v1",
-    manifestDigest: corpusIndexManifestDigest(manifest),
+    manifestDigest,
     documentId: input.documentId,
     contentHash: input.contentHash,
     indexId,
@@ -305,8 +380,8 @@ export const deriveCorpusIndexProjectionDescriptor = (
       // so a generation carrying a publisher field folds its metadata reading
       // in and re-projects when a publisher edits it. A generation without the
       // fields keeps the fingerprints it already has.
-      const publisher = publisherFingerprintFields(
-        corpusIndexPublisherFields(manifest),
+      const publisherFields = publisherFingerprintFields(
+        publisher,
         input.metadata,
       );
       return {
@@ -321,9 +396,13 @@ export const deriveCorpusIndexProjectionDescriptor = (
           decisionDateTimestamp:
             input.decisionDate ?? UNDATED_DECISION_TIMESTAMP,
           ecli: input.ecli,
-          ...publisher,
-          ...groupContractFingerprintFields(manifest, input),
-          ...rankingSignalFingerprintFields(manifest, input),
+          ...publisherFields,
+          ...groupContractFingerprintFields(
+            groupContract ??
+              panic("A case-law target carries its group contract"),
+            input,
+          ),
+          ...rankingSignalFingerprintFields(writesRankingSignals, input),
           ...undeclaredLanguageFingerprintFields(input),
           // Only where identifiers are hidden, so every fingerprint projected
           // before the count existed keeps its bytes.

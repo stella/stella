@@ -13,9 +13,11 @@ import {
 
 import type { FIRST_PARTY_OAUTH_CLIENTS } from "@/api/lib/auth/oauth-consent-info";
 import {
+  aiClientPolicyExemptClientIds,
   findFirstPartyOAuthClient,
   getOAuthConsentInfo,
   getVerifiedOAuthOrigins,
+  isAiClientPolicyClient,
   isFirstPartyRedirectAllowed,
 } from "@/api/lib/auth/oauth-consent-info";
 
@@ -496,5 +498,50 @@ describe("OAuth consent app details", () => {
       type: "unverified",
       name: "Example connector",
     });
+  });
+});
+
+describe("which OAuth clients the AI assistant policy decides", () => {
+  // The CLI hands its tokens to coding agents and any script can present
+  // its public id, so only stella's own app surfaces are exempt.
+  const EXEMPT = {
+    cli: false,
+    mobile: true,
+    outlook: true,
+    mcp_connector: true,
+  } as const satisfies Record<keyof typeof FIRST_PARTY_DOCUMENTS, boolean>;
+  const exemptOf = (client: string): boolean =>
+    Object.entries(EXEMPT).find(([name]) => name === client)?.[1] ??
+    panic(`No exemption for ${client}`);
+
+  test("decides the stella CLI and every registered client, never stella's own app surfaces", () => {
+    for (const [client, { clientId }] of Object.entries(
+      FIRST_PARTY_DOCUMENTS,
+    )) {
+      expect(isAiClientPolicyClient(clientId, origins), client).toBe(
+        !exemptOf(client),
+      );
+    }
+    expect(isAiClientPolicyClient("example-client", origins)).toBe(true);
+  });
+
+  test("an exempt client's id on an origin that is not stella's is decided", () => {
+    const foreign = new URL(
+      new URL(MOBILE_DOCUMENT).pathname,
+      "https://assistant.harbrook.example",
+    ).href;
+    expect(isAiClientPolicyClient(foreign, origins)).toBe(true);
+  });
+
+  test("revoking assistants spares exactly the exempt clients", () => {
+    const spared = aiClientPolicyExemptClientIds(origins);
+    expect(new Set(spared)).toEqual(
+      new Set(
+        Object.entries(FIRST_PARTY_DOCUMENTS)
+          .filter(([client]) => exemptOf(client))
+          .map(([, { clientId }]) => clientId),
+      ),
+    );
+    expect(spared).not.toContain(CLI_DOCUMENT);
   });
 });

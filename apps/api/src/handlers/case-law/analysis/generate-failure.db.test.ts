@@ -633,6 +633,26 @@ describe("a failed analysis run", () => {
     expect(await storedValue(decisionId)).toBeNull();
   });
 
+  test("a withdrawal committed between the read and the claim sends no text to the model", async () => {
+    const decisionId = await insertDecision();
+    const model = fakeGoogle([]);
+    const answered = await read({
+      decisionId,
+      model: model.model,
+      beforeClaim: async () => {
+        await db
+          .update(caseLawDecisions)
+          .set({ textWithdrawnAt: new Date("2026-01-01T00:00:00Z") })
+          .where(eq(caseLawDecisions.id, decisionId));
+      },
+    });
+
+    expect(answered.starts).toBe(1);
+    expect(model.requests).toHaveLength(0);
+    // The claim is released, so the next read answers the withdrawal.
+    expect(await storedValue(decisionId)).toBeNull();
+  });
+
   test("a plain claim reads failures only after it holds the row lock", async () => {
     const decisionId = await insertDecision();
     const now = new Date();

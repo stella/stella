@@ -1,4 +1,4 @@
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type {
   OnlineConstraintValidation,
   OnlineIndexDeclaration,
@@ -18,11 +18,26 @@ export type OnlineIndexCutover = {
   legacy: RequiredMigrationIndex;
   staged: OnlineIndex;
 };
-export type OnlineIndexReplacement = {
-  introducedBy: OnlineStepIntroduction;
-  legacyName: string;
-  replacementNames: readonly string[];
-};
+/**
+ * An index the online phase drops: once its replacements are ready, or, with
+ * no replacement, because nothing reads it any more. A retirement without a
+ * replacement names its table and states the evidence that no reader needs
+ * the index (callers searched, and no query-plan contract scans it).
+ */
+export type OnlineIndexReplacement =
+  | {
+      introducedBy: OnlineStepIntroduction;
+      legacyName: string;
+      replacementNames: readonly string[];
+      tableName?: never;
+    }
+  | {
+      introducedBy: OnlineStepIntroduction;
+      legacyName: string;
+      replacementNames: readonly [];
+      tableName: string;
+      unread: string;
+    };
 
 /**
  * Whether a release still owes this entry's online work. `finalized` work
@@ -38,16 +53,29 @@ export const ONLINE_LIFECYCLE = {
 export type OnlineLifecycle =
   (typeof ONLINE_LIFECYCLE)[keyof typeof ONLINE_LIFECYCLE];
 
-/** Revisions sequence entry groups within each phase; ids and revisions remain stable. */
+/**
+ * Where an entry runs within its phase. Entries that shipped with a
+ * hand-picked integer keep it (`revision`, frozen in
+ * `scripts/online-migration-legacy-revisions.json`); every later entry names
+ * the drizzle migration that introduced it (`introducedBy`, its folder name)
+ * and runs after all of them, in migration folder order, ties broken by id.
+ * The restamp tool stamps a new migration after main's and moves this
+ * reference with it, so no number is picked by hand.
+ */
+type OnlineEntryOrder =
+  | { revision: number; introducedBy?: never }
+  | { introducedBy: string; revision?: never };
+
+/** Ids and order remain stable once an entry ships. */
 export type OnlineMigrationEntry = {
   id: string;
-  revision: number;
   lifecycle: OnlineLifecycle;
-} & (
-  | { type: "indexes"; values: readonly OnlineIndex[] }
-  | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
-  | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
-  | { type: "repairs"; values: readonly OnlineRepair[] }
-  | { type: "maintenance"; values: readonly OnlineMaintenanceUnit[] }
-  | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
-);
+} & OnlineEntryOrder &
+  (
+    | { type: "indexes"; values: readonly OnlineIndex[] }
+    | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
+    | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
+    | { type: "repairs"; values: readonly OnlineRepair[] }
+    | { type: "maintenance"; values: readonly OnlineMaintenanceUnit[] }
+    | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
+  );

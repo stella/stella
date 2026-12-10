@@ -19,11 +19,27 @@ import {
 } from "@stll/legal-atlas/eu-provision-citations";
 import { escapeRegExp } from "@stll/text-normalize";
 
+import {
+  compareDigits,
+  isDigits,
+  LETTER_LABEL_SOURCE,
+  listContinuationItems,
+  type ListItem,
+  type ListReference,
+  listReference,
+  SUBSECTION_LABEL_SOURCE,
+} from "./provision-list-items";
+
 type ProvisionOccurrenceContext = {
-  ordinal: number;
-  count: number;
-  /** Patterns from all stored rows, including rows without available targets. */
-  competingPatterns: readonly string[];
+  /** Which printing of a repeated sentence the row was read from, over all stored rows. */
+  printing: { index: number; count: number };
+  /** Whether another stored row of the sentence has the same offset (a list stored at its head). */
+  sharedOffset: boolean;
+  /**
+   * Where in the stored sentence the row's citation starts, or null when
+   * the stored offsets do not pin it (see `sentenceStarts`).
+   */
+  position: number | null;
 };
 
 /**
@@ -41,6 +57,11 @@ export type ProvisionAnchorSource<T = unknown> = {
   sentenceText: string;
   /** Global source offset; distinguishes repeated references in one sentence. */
   spanStart: number;
+  /**
+   * Global source offset where the stored citation ends. A list is read
+   * only up to it; without it the list is read to its last item.
+   */
+  spanEnd?: number | undefined;
   /** Computed from every stored row, including unresolved targets. */
   occurrence?: ProvisionOccurrenceContext | undefined;
   target: T;
@@ -58,21 +79,116 @@ export type ProvisionAnchorSpan<T = unknown> = {
  * reference; an eight-word prefix cannot distinguish repeated openings.
  */
 const sentencePattern = (sentenceText: string): RegExp | null => {
-  const tokens = sentenceText.trim().split(/\s+/u).filter(Boolean);
-  if (tokens.length === 0) {
-    return null;
-  }
   // A period may or may not be followed by a space in either text
   // ("1.Žalobce" against "1. Žalobce"), so it tolerates one.
-  const source = tokens
-    .map((token) => escapeRegExp(token).replaceAll("\\.", "\\.\\s*"))
+  const tokenSource = (token: string): string =>
+    escapeRegExp(token).replaceAll("\\.", "\\.\\s*");
+  const lines = sentenceText
+    .trim()
+    .split(/\n/u)
+    .map((line) => line.trim().split(/\s+/u).filter(Boolean))
+    .filter((tokens) => tokens.length > 0);
+  if (lines.length === 0) {
+    return null;
+  }
+  // The extracted text prints a court's paragraph number at the start of
+  // its line ("14. Úřad považuje"); a document that keeps the number as
+  // structure (`Paragraph.number`) renders the line without it. Either form
+  // places, so a line-leading ordinal is optional. Each ordinal line adds
+  // two groups, in line order: the number when the text printed it, and an
+  // empty group where the line's own text begins (see `sentenceOrdinals`).
+  const source = lines
+    .map(([first = "", ...rest]) => {
+      const ordinal = PARAGRAPH_ORDINAL.exec(first);
+      if (ordinal === null) {
+        return [first, ...rest].map(tokenSource).join("\\s*");
+      }
+      // "14. Úřad" and "14.Úřad" both put the line's text after the number.
+      const words = [ordinal[2] ?? "", ...rest].filter(Boolean);
+      // The printed number is whole: "14." must not end "214.".
+      return `(?:(?<!\\p{N})(${ordinal[1] ?? ""})\\.)?\\s*()${words.map(tokenSource).join("\\s*")}`;
+    })
     .join("\\s*");
   return new RegExp(source, "u");
 };
 
+/** A paragraph ordinal opening a line, with or without a space after it. */
+const PARAGRAPH_ORDINAL = /^(\d{1,4})\.(.*)$/su;
+
+/**
+ * The paragraph ordinals that open lines of the stored sentence, as their
+ * digits without leading zeros (compared with `String(Paragraph.number)`).
+ */
+const sentenceOrdinals = (sentenceText: string): string[] =>
+  sentenceText.split(/\n/u).flatMap((line) => {
+    const first = line.trim().split(/\s+/u).at(0) ?? "";
+    const ordinal = PARAGRAPH_ORDINAL.exec(first)?.[1];
+    return ordinal === undefined ? [] : [ordinal.replace(/^0+(?=\d)/u, "")];
+  });
+
+/**
+ * Where the stored sentence's character at `position` is in its rendered
+ * printing. Both print the same characters but for whitespace and the
+ * line-leading paragraph numbers a rendering may omit, so it is found by
+ * counting the other characters before it. Null when that character is
+ * whitespace or an omitted number.
+ */
+const renderedIndex = (
+  sentenceText: string,
+  sentence: RegExpExecArray,
+  position: number,
+): number | null => {
+  const omitted: { start: number; end: number }[] = [];
+  let lineStart = 0;
+  let ordinalLine = 0;
+  for (const line of sentenceText.split("\n")) {
+    const first = line.trim().split(/\s+/u).at(0) ?? "";
+    const ordinal = PARAGRAPH_ORDINAL.exec(first);
+    if (ordinal !== null) {
+      // Each ordinal line's number is the pattern's group 2i + 1.
+      if (sentence[2 * ordinalLine + 1] === undefined) {
+        const start = lineStart + line.indexOf(first);
+        omitted.push({ start, end: start + (ordinal[1] ?? "").length + 1 });
+      }
+      ordinalLine += 1;
+    }
+    lineStart += line.length + 1;
+  }
+  const isOmitted = (index: number) =>
+    omitted.some(({ start, end }) => start <= index && index < end);
+  if (
+    position >= sentenceText.length ||
+    /\s/u.test(sentenceText.charAt(position)) ||
+    isOmitted(position)
+  ) {
+    return null;
+  }
+  let before = 0;
+  for (let index = 0; index < position; index += 1) {
+    if (!/\s/u.test(sentenceText.charAt(index)) && !isOmitted(index)) {
+      before += 1;
+    }
+  }
+  const rendered = sentence[0];
+  for (let index = 0; index < rendered.length; index += 1) {
+    if (/\s/u.test(rendered.charAt(index))) {
+      continue;
+    }
+    if (before === 0) {
+      return index;
+    }
+    before -= 1;
+  }
+  return null;
+};
+
 const REFERENCE_PATTERN_FLAGS = "giu";
+// A label must not run into a longer word ("odstavec"), but a label closed
+// by its period may touch what follows ("§120 odst.1 písm.a)").
 const labelSource = (labels: readonly { pattern: string }[]): string =>
-  labels.map(({ pattern }) => String.raw`(?:${pattern})(?!\p{L})`).join("|");
+  labels
+    .map(({ pattern }) => String.raw`(?:${pattern})(?:(?<=\.)|(?!\p{L}))`)
+    .join("|");
 
 const EU_ARTICLE_LABEL_SOURCE = labelSource(EU_PROVISION_ARTICLE_LABELS);
 const EU_PARAGRAPH_LABEL_SOURCE = labelSource(EU_PROVISION_PARAGRAPH_LABELS);
@@ -100,7 +216,7 @@ const referencePattern = ({
   const head =
     unit === "article"
       ? String.raw`(?:(?<!\p{L})(?:(?:${EU_ARTICLE_LABEL_SOURCE})|člán(?:ek|ok|ku|kem|kom|ky|ků|kov|kům|cích|koch))\s*${number}(?![\p{N}\p{L}])|${number}\.\s*cikk)`
-      : String.raw`§\s*${number}(?![\p{N}\p{L}])`;
+      : String.raw`§+\s*${number}(?![\p{N}\p{L}])`;
   const parts = [head];
   if (subsection !== null) {
     const paragraph = escapeRegExp(subsection);
@@ -111,64 +227,853 @@ const referencePattern = ({
   if (letter !== null) {
     const point = escapeRegExp(letter);
     parts.push(
-      String.raw`(?:\s*(?:(?:(?:${EU_POINT_LABEL_SOURCE})|písmeno)\s*${point}\)?|\(${point}\)|${point}\)\s*pont))`,
+      String.raw`(?:\s*(?:(?:(?:${EU_POINT_LABEL_SOURCE})|písmeno)\s*${point}(?:\)|(?![\p{L}\p{N}]))|\(${point}\)|${point}\)\s*pont))`,
     );
   }
   return new RegExp(parts.join(""), REFERENCE_PATTERN_FLAGS);
 };
+
+// A comma may stand before a deeper label ("§ 56 odst. 1, písm. e)").
+const ANY_SUBSECTION = new RegExp(
+  String.raw`\s*,?\s*(?:(?:(?:${EU_PARAGRAPH_LABEL_SOURCE})|${SUBSECTION_LABEL_SOURCE}|odstav\p{Ll}*|odsek\p{Ll}*)\s*\d|\(\d+[a-z]?\))`,
+  "iuy",
+);
+const ANY_LETTER = new RegExp(
+  String.raw`\s*,?\s*(?:(?:(?:${EU_POINT_LABEL_SOURCE})|${LETTER_LABEL_SOURCE}|písmen\p{Ll}*)\s*\p{L}|\(\p{L}{1,2}\))`,
+  "iuy",
+);
+
+/**
+ * Whether the printing of a reference ending at `end` reads on to a deeper
+ * subdivision than the reference names ("§ 56" of "§ 56 odst. 1", "odst. 1"
+ * of "odst. 1 písm. e)"): those words are another provision's.
+ */
+const readsDeeper = (
+  text: string,
+  end: number,
+  { subsection, letter }: ProvisionAnchorSource["reference"],
+): boolean => {
+  const reads = (pattern: RegExp) => {
+    pattern.lastIndex = end;
+    return pattern.test(text);
+  };
+  if (subsection === null && letter === null) {
+    return reads(ANY_SUBSECTION) || reads(ANY_LETTER);
+  }
+  return letter === null && reads(ANY_LETTER);
+};
+
+// Where a stored row may start. The extractor starts a citation only at a
+// section or article term (the profiles' section terms: "§", "§§", "čl.",
+// "článek" and its forms), never at a bare subdivision label; each such
+// term owns the text up to the next one.
+const SIGN = new RegExp(
+  String.raw`§+|(?<!\p{L})(?:(?:${EU_ARTICLE_LABEL_SOURCE})|člán\p{Ll}*)|(?<![\p{N}\p{L}])\d+\.\s*cikk`,
+  "giu",
+);
+
+type Designation = Pick<
+  ProvisionAnchorSource["reference"],
+  "section" | "sectionSuffix"
+>;
+
+/**
+ * A section's full designation as printed: its number and its letter suffix,
+ * attached or apart ("§ 50a", "§ 50 a"). A number without a suffix is never
+ * followed by a lone letter ("50a" is § 50a, not § 50); a conjunction after
+ * it ("§ 50 a 51") is not attached, so it still reads as § 50.
+ */
+const designationSource = ({ section, sectionSuffix }: Designation) =>
+  sectionSuffix === null
+    ? String.raw`0*${String(section)}(?!\p{N})(?!\p{L}(?!\p{L}))`
+    : String.raw`0*${String(section)}\s*${escapeRegExp(sectionSuffix)}(?!\p{L})`;
+
+// A Roman numeral ("čl. II", "čl. ii") may be stored in any form, so it is
+// kept.
+const ROMAN_VALUE = /\s*[ivxlcdm]+(?!\p{L})/iuy;
+const CIKK_NUMBER = /^\d+/u;
+
+/** Whether the section or article term `sign` prints a Roman numeral. */
+const printsRoman = (text: string, sign: RegExpExecArray): boolean => {
+  ROMAN_VALUE.lastIndex = sign.index + sign[0].length;
+  return ROMAN_VALUE.test(text);
+};
+
+/**
+ * Every place in `text` where a group of rows stored at one offset may have
+ * been read: a section or article term whose first printed value is the full
+ * designation of one of the rows' sections, or a Roman numeral. The
+ * extractor reads a citation's first section right after its term, and every
+ * row of the citation is stored at that term, so the citation's first row
+ * always names it. Nothing else (subsections, letters, later list items,
+ * ranges) is used to rule a start out.
+ */
+const possibleStarts = (
+  text: string,
+  designations: readonly Designation[],
+): number[] => {
+  const first = designations.map(
+    (designation) =>
+      new RegExp(String.raw`\s*${designationSource(designation)}`, "iuy"),
+  );
+  return [...text.matchAll(SIGN)]
+    .filter((match) => {
+      const cikk = CIKK_NUMBER.exec(match[0]);
+      if (cikk !== null) {
+        const printed = cikk[0].replace(/^0+(?=\d)/u, "");
+        return designations.some(({ section }) => printed === String(section));
+      }
+      const end = match.index + match[0].length;
+      return (
+        printsRoman(text, match) ||
+        first.some((pattern) => {
+          pattern.lastIndex = end;
+          return pattern.test(text);
+        })
+      );
+    })
+    .map((match) => match.index);
+};
+
+/**
+ * Whether a citation stored as ending at `end` of `text` could have been read
+ * there: the extractor ends a citation on a printed character with no word
+ * running on after it. An end past the stored sentence (a sentence cut
+ * before the act's name ends) rules nothing out.
+ */
+const endsOnToken = (text: string, end: number): boolean =>
+  end > text.length ||
+  (end > 0 &&
+    !/\s/u.test(text[end - 1] ?? "") &&
+    !/[\p{L}\p{N}]/u.test(text[end] ?? ""));
 
 type OccurrenceSource = Pick<
   ProvisionAnchorSource,
   "id" | "reference" | "sentenceText" | "spanStart"
 >;
 
-/** Count every stored occurrence before unavailable targets are filtered. */
-export const provisionOccurrenceContexts = (
-  provisions: readonly OccurrenceSource[],
-) => {
-  const groups = new Map<string, OccurrenceSource[]>();
-  const patternsBySentence = new Map<string, Set<string>>();
-  for (const source of [...provisions].toSorted(
-    (left, right) => left.spanStart - right.spanStart,
-  )) {
-    const pattern = referencePattern(source.reference).source;
-    const patterns = patternsBySentence.get(source.sentenceText);
-    if (patterns === undefined) {
-      patternsBySentence.set(source.sentenceText, new Set([pattern]));
+/**
+ * The same sentence printed more than once (a provision quoted twice) is
+ * stored once per printing, each reference at its own document offset.
+ * References of one printing lie within one sentence length of each other;
+ * a larger gap starts the next printing. When the stored printings and the
+ * rendered ones agree in number, they pair in document order.
+ */
+const sentencePrintings = (
+  provisions: readonly Pick<
+    OccurrenceSource,
+    "id" | "sentenceText" | "spanStart"
+  >[],
+): Map<string, { index: number; count: number }> => {
+  const startsBySentence = new Map<string, number[]>();
+  for (const { sentenceText, spanStart } of provisions) {
+    const starts = startsBySentence.get(sentenceText);
+    if (starts === undefined) {
+      startsBySentence.set(sentenceText, [spanStart]);
     } else {
-      patterns.add(pattern);
-    }
-    const key = JSON.stringify([source.sentenceText, pattern]);
-    const group = groups.get(key);
-    if (group === undefined) {
-      groups.set(key, [source]);
-    } else {
-      group.push(source);
+      starts.push(spanStart);
     }
   }
-  const contexts = new Map<string, ProvisionOccurrenceContext>();
-  for (const group of groups.values()) {
-    const offsets = [...new Set(group.map(({ spanStart }) => spanStart))];
-    for (const source of group) {
-      contexts.set(source.id, {
-        ordinal: offsets.indexOf(source.spanStart),
-        count: offsets.length,
-        competingPatterns: [
-          ...(patternsBySentence.get(source.sentenceText) ??
-            panic("Missing stored provision sentence patterns")),
-        ],
+  const printingByStart = new Map<string, { index: number; count: number }>();
+  for (const [sentenceText, starts] of startsBySentence) {
+    const sorted = [...new Set(starts)].toSorted((left, right) => left - right);
+    const indices: number[] = [];
+    let count = 0;
+    for (const [position, start] of sorted.entries()) {
+      const previous = sorted[position - 1];
+      if (previous === undefined || start - previous > sentenceText.length) {
+        count += 1;
+      }
+      indices.push(count - 1);
+    }
+    for (const [position, start] of sorted.entries()) {
+      printingByStart.set(JSON.stringify([sentenceText, start]), {
+        index: indices[position] ?? 0,
+        count,
       });
     }
   }
-  return contexts;
+  return new Map(
+    provisions.map((source) => [
+      source.id,
+      printingByStart.get(
+        JSON.stringify([source.sentenceText, source.spanStart]),
+      ) ?? panic("Missing stored sentence printing"),
+    ]),
+  );
+};
+
+/**
+ * Where each stored sentence printing starts in the source text. The stored
+ * sentence is that source text, and every row's offset is in the same
+ * coordinates, so a row's citation starts at its offset minus the sentence
+ * start. Each stored offset admits the starts at which one of its rows'
+ * section or article printing would begin there; the sentence start is the
+ * one value every offset of the printing admits. None, or more than one, and
+ * the printing has no start: its rows are never placed by guessing.
+ */
+const sentenceStarts = (
+  provisions: readonly OccurrenceSource[],
+  printings: ReadonlyMap<string, { index: number; count: number }>,
+): Map<string, number> => {
+  const byPrinting = Map.groupBy(provisions, (source) =>
+    JSON.stringify([source.sentenceText, printings.get(source.id)?.index]),
+  );
+  const starts = new Map<string, number>();
+  for (const [key, rows] of byPrinting) {
+    const sentenceText = rows[0]?.sentenceText ?? "";
+    const admittedByOffset = [
+      ...Map.groupBy(rows, ({ spanStart }) => spanStart),
+    ].map(
+      ([offset, atOffset]) =>
+        new Set(
+          possibleStarts(
+            sentenceText,
+            atOffset.map(({ reference }) => reference),
+          ).map((index) => offset - index),
+        ),
+    );
+    const [first = new Set<number>(), ...rest] = admittedByOffset;
+    const common = [...first].filter((start) =>
+      rest.every((admitted) => admitted.has(start)),
+    );
+    const [start, ...others] = common;
+    if (start !== undefined && others.length === 0) {
+      starts.set(key, start);
+    }
+  }
+  return starts;
+};
+
+/** Contexts from every stored row, before unavailable targets are filtered. */
+export const provisionOccurrenceContexts = (
+  provisions: readonly OccurrenceSource[],
+) => {
+  const printings = sentencePrintings(provisions);
+  const starts = sentenceStarts(provisions, printings);
+  const rowsAtOffset = Map.groupBy(provisions, ({ sentenceText, spanStart }) =>
+    JSON.stringify([sentenceText, spanStart]),
+  );
+  return new Map<string, ProvisionOccurrenceContext>(
+    provisions.map((source) => {
+      const printing =
+        printings.get(source.id) ?? panic("Missing stored sentence printing");
+      const start = starts.get(
+        JSON.stringify([source.sentenceText, printing.index]),
+      );
+      return [
+        source.id,
+        {
+          printing,
+          sharedOffset:
+            (rowsAtOffset.get(
+              JSON.stringify([source.sentenceText, source.spanStart]),
+            )?.length ?? 0) > 1,
+          position: start === undefined ? null : source.spanStart - start,
+        },
+      ];
+    }),
+  );
 };
 
 type ProvisionAnchorPlacements<T> = {
   anchorsByPieceId: Record<string, ProvisionAnchorSpan<T>[]>;
   failures: ProvisionPlacementFailure[];
+  /**
+   * Rows inside a printed range ("§ 219 odst. 1 písm. a) až e)" stores
+   * b), c) and d) at the span of a)), listed with the row placed at the
+   * range's opening item. They get no anchor of their own and are never
+   * silently dropped (see `placeRemainingRows`).
+   */
+  merged: { id: string; into: string }[];
+};
+
+const printedOccurrenceKey = ({
+  sentenceText,
+  spanStart,
+}: Pick<ProvisionAnchorSource, "sentenceText" | "spanStart">): string =>
+  JSON.stringify([sentenceText, spanStart]);
+
+/** Finds the one rendered printing of a stored sentence, or says why not. */
+const sentenceLocator = ({
+  blocks,
+  joined,
+  texts,
+}: {
+  blocks: readonly Block[];
+  joined: string;
+  texts: readonly { pieceId: string; text: string; start: number }[];
+}) => {
+  const numberByPiece = new Map(
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number !== undefined
+        ? [[block.id, String(block.number)] as const]
+        : [],
+    ),
+  );
+  // A stored sentence's paragraph ordinals are optional in the pattern but
+  // never ignored: a match places only when it carries every one, printed
+  // in its text or as its paragraphs' numbers. "14. Dle § 60 …" therefore
+  // cannot land on "87. Dle § 60 …", nor "1. ledna …" on "2. ledna …".
+  const byOrdinals = (
+    matches: readonly RegExpExecArray[],
+    ordinals: readonly string[],
+  ): RegExpExecArray[] =>
+    matches.filter((match) =>
+      ordinals.every((ordinal, index) => {
+        if (match[2 * index + 1] !== undefined) {
+          return true;
+        }
+        // Not printed: the line must open the paragraph numbered so.
+        const lineStart = match.indices?.[2 * index + 2]?.[0];
+        return (
+          lineStart !== undefined &&
+          texts.some(
+            ({ pieceId, start, text }) =>
+              numberByPiece.get(pieceId) === ordinal &&
+              start <= lineStart &&
+              lineStart < start + text.length &&
+              text.slice(0, lineStart - start).trim() === "",
+          )
+        );
+      }),
+    );
+  return (
+    sentenceText: string,
+    printing: ProvisionOccurrenceContext["printing"],
+  ):
+    | { type: "located"; sentence: RegExpExecArray }
+    | {
+        type: "failed";
+        reason: "sentence-unlocatable" | "ambiguous-placement";
+      } => {
+    const pattern = sentencePattern(sentenceText);
+    if (pattern === null) {
+      return { type: "failed", reason: "sentence-unlocatable" };
+    }
+    const sentences = byOrdinals(
+      [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
+      sentenceOrdinals(sentenceText),
+    );
+    // Printings pair only when the stored and rendered counts agree; one
+    // rendered printing of a sentence stored twice could be either.
+    if (
+      sentences.length > 0 &&
+      (sentences.length > 1 || printing.count > 1) &&
+      printing.count !== sentences.length
+    ) {
+      return { type: "failed", reason: "ambiguous-placement" };
+    }
+    const sentence = sentences.at(sentences.length > 1 ? printing.index : 0);
+    return sentence === undefined
+      ? {
+          type: "failed",
+          reason:
+            sentences.length === 0
+              ? "sentence-unlocatable"
+              : "ambiguous-placement",
+        }
+      : { type: "located", sentence };
+  };
+};
+
+type PieceText = { pieceId: string; text: string; start: number; end: number };
+type UnlocatedRow<T> = {
+  source: ProvisionAnchorSource<T>;
+  reason: "reference-unlocatable" | "ambiguous-placement";
+};
+type PlacedAnchor<T> = { pieceId: string; span: ProvisionAnchorSpan<T> };
+
+const addHit = <T>(
+  hitsByPiece: Map<string, ProvisionAnchorSpan<T>[]>,
+  pieceId: string,
+  span: ProvisionAnchorSpan<T>,
+) => {
+  const hits = hitsByPiece.get(pieceId);
+  if (hits === undefined) {
+    hitsByPiece.set(pieceId, [span]);
+  } else {
+    hits.push(span);
+  }
+};
+
+/**
+ * Whether `row` lies strictly inside the printed range from `opening` to
+ * `closing`, at the level both ends name: letters of one subsection
+ * ("písm. a) až e)"), subsections of one section ("ods. 1 až 4"), or
+ * sections ("§ 26 až 29").
+ */
+const SINGLE_LETTER = /^[a-z]$/u;
+
+const insideRange = (
+  opening: ListReference,
+  closing: ListReference,
+  row: ListReference,
+): boolean => {
+  const sameSection =
+    opening.section === closing.section &&
+    opening.sectionSuffix === closing.sectionSuffix &&
+    row.section === opening.section &&
+    row.sectionSuffix === opening.sectionSuffix;
+  if (opening.letter !== null && closing.letter !== null) {
+    // Only single letters order by the alphabet; "ch" follows "h" in Czech
+    // statutes, so a letter of any other form is never inside a range.
+    return (
+      sameSection &&
+      opening.subsection === closing.subsection &&
+      row.subsection === opening.subsection &&
+      [opening.letter, closing.letter, row.letter].every(
+        (letter) => letter !== null && SINGLE_LETTER.test(letter),
+      ) &&
+      row.letter !== null &&
+      opening.letter < row.letter &&
+      row.letter < closing.letter
+    );
+  }
+  // A range ends at the level it opens at.
+  if (
+    opening.letter !== null ||
+    closing.letter !== null ||
+    row.letter !== null
+  ) {
+    return false;
+  }
+  if (opening.subsection !== null && closing.subsection !== null) {
+    return (
+      sameSection &&
+      isDigits(opening.subsection) &&
+      isDigits(closing.subsection) &&
+      isDigits(row.subsection) &&
+      compareDigits(opening.subsection, row.subsection) < 0 &&
+      compareDigits(row.subsection, closing.subsection) < 0
+    );
+  }
+  return (
+    opening.subsection === null &&
+    closing.subsection === null &&
+    row.subsection === null &&
+    row.sectionSuffix === null &&
+    compareDigits(opening.section, row.section) < 0 &&
+    compareDigits(row.section, closing.section) < 0
+  );
+};
+
+/**
+ * Whether a printed range may hold `row`: `insideRange`, or a range whose
+ * values do not order ("a) až ch)", "odst. 1 až 3a", § 56a between § 55 and
+ * § 57) at the row's level under the same parent. Used only to keep a row
+ * off later items; a merge still needs `insideRange`.
+ */
+const mayBeInsideRange = (
+  opening: ListReference,
+  closing: ListReference,
+  row: ListReference,
+): boolean => {
+  if (insideRange(opening, closing, row)) {
+    return true;
+  }
+  const section =
+    opening.section === closing.section &&
+    opening.sectionSuffix === closing.sectionSuffix &&
+    row.section === opening.section &&
+    row.sectionSuffix === opening.sectionSuffix;
+  if (opening.letter !== null && closing.letter !== null) {
+    return (
+      section &&
+      opening.subsection === closing.subsection &&
+      row.subsection === opening.subsection &&
+      row.letter !== null &&
+      ![opening.letter, closing.letter, row.letter].every((letter) =>
+        SINGLE_LETTER.test(letter),
+      )
+    );
+  }
+  if (opening.subsection !== null && closing.subsection !== null) {
+    return (
+      section &&
+      row.letter === null &&
+      row.subsection !== null &&
+      ![opening.subsection, closing.subsection, row.subsection].every(isDigits)
+    );
+  }
+  return (
+    opening.subsection === null &&
+    closing.subsection === null &&
+    row.subsection === null &&
+    row.letter === null &&
+    compareDigits(opening.section, row.section) <= 0 &&
+    compareDigits(row.section, closing.section) <= 0 &&
+    (row.sectionSuffix !== null ||
+      opening.sectionSuffix !== null ||
+      closing.sectionSuffix !== null)
+  );
+};
+
+const sameListReference = (
+  row: ProvisionAnchorSource["reference"],
+  item: ListReference,
+): boolean =>
+  String(row.section) === item.section &&
+  row.sectionSuffix === item.sectionSuffix &&
+  row.subsection === item.subsection &&
+  row.letter === item.letter;
+
+/** The items of the list a printing of `reference` heads, from `end`. */
+const listItemsAfter = (
+  text: string,
+  end: number,
+  reference: ProvisionAnchorSource["reference"],
+): ListItem[] => {
+  const parsed = listContinuationItems(text, end, listReference(reference));
+  // A list of articles ends where an item prints a section sign
+  // ("čl. 6 a § 7"): the sign names another unit.
+  const signedAt = parsed.findIndex(({ signed }) => signed);
+  return reference.unit === "section" || signedAt === -1
+    ? parsed
+    : parsed.slice(0, signedAt);
+};
+
+/**
+ * Rows the passes before could not place, stored at the span of a placed
+ * list head:
+ * - an item the list prints without its sign ("§ 45 a 46", "§ 49 odst. 4
+ *   a 5", "písm. g) a k)") anchors on that item's own words;
+ * - a row strictly inside a printed range ("§ 26 až 29" stores 27 and 28,
+ *   "písm. a) až e)" stores b) to d)) merges into the row placed at the
+ *   range's opening item (see `merged`).
+ * Anything else is a reported failure, never merged into a neighbour.
+ */
+const placeRemainingRows = <T>({
+  anchorByOccurrence,
+  anchorsByPieceId,
+  failures,
+  listEnds,
+  texts,
+  unlocated,
+}: {
+  anchorByOccurrence: ReadonlyMap<string, PlacedAnchor<T>>;
+  anchorsByPieceId: Map<string, ProvisionAnchorSpan<T>[]>;
+  failures: ProvisionPlacementFailure[];
+  listEnds: ReadonlyMap<ProvisionAnchorSource<T>, number | null | undefined>;
+  texts: readonly PieceText[];
+  unlocated: readonly UnlocatedRow<T>[];
+}): { id: string; into: string }[] => {
+  const merged: { id: string; into: string }[] = [];
+  const byOccurrence = Map.groupBy(unlocated, ({ source }) =>
+    printedOccurrenceKey(source),
+  );
+  for (const [key, rows] of byOccurrence) {
+    const owner = anchorByOccurrence.get(key);
+    if (owner === undefined) {
+      for (const { source, reason } of rows) {
+        failures.push({ id: source.id, reason });
+      }
+      continue;
+    }
+    const pieceText =
+      texts.find(({ pieceId }) => pieceId === owner.pieceId)?.text ?? "";
+    const head = listReference(owner.span.source.reference);
+    const kept = anchorsByPieceId.get(owner.pieceId) ?? [];
+    // The list ends at an item another stored citation is anchored at: the
+    // words from there on are that citation's.
+    const read = listItemsAfter(
+      pieceText,
+      owner.span.end,
+      owner.span.source.reference,
+    );
+    // It also ends where its stored citation ends: words after it belong to
+    // another citation, stored or not ("§ 207 odst. 1 a 3 písm. b) a § 207
+    // odst. 1 písm. b) zákona B").
+    const listEnd = listEnds.get(owner.span.source);
+    const foreign = read.findIndex(
+      (item) =>
+        listEnd === null ||
+        (listEnd !== undefined && item.end > listEnd) ||
+        kept.some(
+          ({ source, start, end }) =>
+            start < item.end &&
+            item.start < end &&
+            printedOccurrenceKey(source) !== key,
+        ),
+    );
+    const items = foreign === -1 ? read : read.slice(0, foreign);
+    // The source placed at each item, or at the head, for range merges.
+    const itemOwners: (ProvisionAnchorSource<T> | undefined)[] = [];
+    const pending = [...rows];
+    // A row a range printed before an item may hold is never the later
+    // item's ("§ 45" of "§ 44 až 46 a § 45 zákona B").
+    const inEarlierRange = (
+      itemIndex: number,
+      reference: ProvisionAnchorSource["reference"],
+    ) =>
+      items
+        .slice(0, itemIndex)
+        .some(
+          (earlier, index) =>
+            earlier.range &&
+            mayBeInsideRange(
+              index === 0 ? head : (items[index - 1] ?? head),
+              earlier,
+              listReference(reference),
+            ),
+        );
+    for (const [itemIndex, item] of items.entries()) {
+      const placedHere = kept.find(
+        ({ start, end }) => start <= item.start && item.end <= end,
+      );
+      const index = pending.findIndex(
+        ({ source }) =>
+          source.reference.unit === owner.span.source.reference.unit &&
+          sameListReference(source.reference, item) &&
+          !inEarlierRange(itemIndex, source.reference),
+      );
+      const row = pending[index];
+      if (placedHere !== undefined || row === undefined) {
+        itemOwners.push(placedHere?.source);
+        continue;
+      }
+      if (kept.some(({ start, end }) => start < item.end && item.start < end)) {
+        itemOwners.push(undefined);
+        continue;
+      }
+      pending.splice(index, 1);
+      const span = { source: row.source, start: item.start, end: item.end };
+      kept.push(span);
+      itemOwners.push(row.source);
+    }
+    kept.sort((left, right) => left.start - right.start);
+    for (const { source, reason } of pending) {
+      const into = items.flatMap((item, index) => {
+        const opening = index === 0 ? head : items[index - 1];
+        const opener = index === 0 ? owner.span.source : itemOwners[index - 1];
+        return item.range &&
+          opening !== undefined &&
+          opener !== undefined &&
+          source.reference.unit === owner.span.source.reference.unit &&
+          insideRange(opening, item, listReference(source.reference))
+          ? [opener]
+          : [];
+      })[0];
+      if (into === undefined) {
+        failures.push({ id: source.id, reason });
+      } else {
+        merged.push({ id: source.id, into: into.id });
+      }
+    }
+  }
+  return merged;
 };
 
 /** Exact sentence context may cross pieces; competing occurrences remain explicit. */
+type OpenRow<T> = {
+  source: ProvisionAnchorSource<T>;
+  sentence: RegExpExecArray;
+  sharedOffset: boolean;
+};
+
+/**
+ * Places `source` where its citation starts, at `position` of its stored
+ * sentence, when its reference is printed exactly there.
+ */
+const placeAtPosition = <T>({
+  position,
+  sentence,
+  sharedOffset,
+  source,
+  texts,
+}: {
+  position: number;
+  sentence: RegExpExecArray;
+  sharedOffset: boolean;
+  source: ProvisionAnchorSource<T>;
+  texts: readonly PieceText[];
+}):
+  | {
+      type: "placed";
+      pieceId: string;
+      start: number;
+      end: number;
+      listEnd: number | null | undefined;
+    }
+  | { type: "unlocated" }
+  | { type: "out-of-bounds" } => {
+  const at = renderedIndex(source.sentenceText, sentence, position);
+  const reference = new RegExp(
+    referencePattern(source.reference).source,
+    "iuy",
+  );
+  reference.lastIndex = at ?? 0;
+  const match = at === null ? null : reference.exec(sentence[0]);
+  // The row's own words are not printed at its position: it is a list
+  // item stored at the list's head ("46" in "§ 45 a 46", "§ 56" in
+  // "§ 56 odst. 1 a § 56"), which the list pass reads from the head's
+  // anchor. A row alone at its offset was read from that printing, so a
+  // deeper one there is still its own ("§ 12 odst. 3 písm a)").
+  if (
+    match === null ||
+    (sharedOffset &&
+      readsDeeper(sentence[0], match.index + match[0].length, source.reference))
+  ) {
+    return { type: "unlocated" };
+  }
+  const globalStart = sentence.index + match.index;
+  const globalEnd = globalStart + match[0].length;
+  const piece = texts.find(
+    (candidate) => candidate.start <= globalStart && globalEnd <= candidate.end,
+  );
+  if (piece === undefined) {
+    return { type: "out-of-bounds" };
+  }
+  // Where the stored citation ends in the piece: its last character that
+  // maps like its start, never past the sentence ("… zákona č. 500/2004 Sb."
+  // stored in a sentence cut at "500/2004"). Null when none maps (no list
+  // is read then).
+  const spanLength =
+    source.spanEnd === undefined
+      ? undefined
+      : source.spanEnd - source.spanStart;
+  let last: number | null = null;
+  if (spanLength !== undefined) {
+    for (
+      let index =
+        Math.min(position + spanLength, source.sentenceText.length) - 1;
+      index > position && last === null;
+      index -= 1
+    ) {
+      last = renderedIndex(source.sentenceText, sentence, index);
+    }
+  }
+  let listEnd: number | null | undefined;
+  if (spanLength !== undefined) {
+    listEnd = last === null ? null : sentence.index + last + 1 - piece.start;
+  }
+  return {
+    type: "placed",
+    pieceId: piece.pieceId,
+    start: globalStart - piece.start,
+    end: globalEnd - piece.start,
+    listEnd,
+  };
+};
+
+/**
+ * A row whose sentence leaves its start open (one stored offset, its section
+ * printed at two terms) may still be pinned by its paragraph: stored offsets
+ * and rendered text share their spacing within a paragraph, so a row of
+ * another sentence of the same piece, placed by its own sentence's unique
+ * start, puts this row's citation at its own position plus the stored gap.
+ * Every such row of the piece must give the same position, to the character,
+ * and one of the row's possible starts must sit exactly there; otherwise the
+ * row stays reported. A possible start whose stored end would fall inside a
+ * word of the sentence is not one. A piece with no such row leaves the start
+ * to the stored end: the one possible start left, or none. Rows placed here
+ * never pin others.
+ */
+const placeByParagraph = <T>({
+  failures,
+  hitsByPiece,
+  listEnds,
+  open,
+  pinned,
+  provisions,
+  texts,
+  unlocated,
+}: {
+  failures: ProvisionPlacementFailure[];
+  hitsByPiece: Map<string, ProvisionAnchorSpan<T>[]>;
+  listEnds: Map<ProvisionAnchorSource<T>, number | null | undefined>;
+  open: readonly OpenRow<T>[];
+  pinned: ReadonlySet<ProvisionAnchorSource<T>>;
+  provisions: readonly ProvisionAnchorSource<T>[];
+  texts: readonly PieceText[];
+  unlocated: UnlocatedRow<T>[];
+}) => {
+  const neighbours = new Map(
+    [...hitsByPiece].map(([pieceId, spans]) => [
+      pieceId,
+      dropOverlappingSpans(spans)
+        .filter(({ source }) => pinned.has(source))
+        .map(({ source, start }) => start - source.spanStart),
+    ]),
+  );
+  const rowsAtOffset = Map.groupBy(provisions, printedOccurrenceKey);
+  const placements: { pieceId: string; span: ProvisionAnchorSpan<T> }[] = [];
+  for (const { source, sentence, sharedOffset } of open) {
+    const report = () =>
+      unlocated.push({
+        source,
+        reason: referencePattern(source.reference).test(sentence[0])
+          ? "ambiguous-placement"
+          : "reference-unlocatable",
+      });
+    const stored =
+      source.spanEnd === undefined
+        ? undefined
+        : source.spanEnd - source.spanStart;
+    const admitted = possibleStarts(
+      source.sentenceText,
+      (rowsAtOffset.get(printedOccurrenceKey(source)) ?? [source]).map(
+        ({ reference }) => reference,
+      ),
+    ).filter(
+      (candidate) =>
+        stored === undefined ||
+        endsOnToken(source.sentenceText, candidate + stored),
+    );
+    const starts = admitted.flatMap((candidate) => {
+      const at = renderedIndex(source.sentenceText, sentence, candidate);
+      if (at === null) {
+        return [];
+      }
+      const global = sentence.index + at;
+      const piece = texts.find(
+        ({ start, end }) => start <= global && global < end,
+      );
+      if (piece === undefined) {
+        return [];
+      }
+      // Each pinned row of the piece gives the gap between rendered and
+      // stored positions; all of them must agree. With none, the stored end
+      // alone admits the start, if no other start survives it.
+      const gaps = new Set(neighbours.get(piece.pieceId));
+      const [gap, ...others] = gaps;
+      if (gap === undefined) {
+        return stored !== undefined && admitted.length === 1 ? [candidate] : [];
+      }
+      return others.length === 0 &&
+        global - piece.start === source.spanStart + gap
+        ? [candidate]
+        : [];
+    });
+    const [position, ...more] = starts;
+    if (position === undefined || more.length > 0) {
+      report();
+      continue;
+    }
+    const placed = placeAtPosition({
+      position,
+      sentence,
+      sharedOffset,
+      source,
+      texts,
+    });
+    if (placed.type === "placed") {
+      listEnds.set(source, placed.listEnd);
+      placements.push({
+        pieceId: placed.pieceId,
+        span: { end: placed.end, source, start: placed.start },
+      });
+    } else if (placed.type === "unlocated") {
+      unlocated.push({ source, reason: "reference-unlocatable" });
+    } else {
+      failures.push({ id: source.id, reason: "span-out-of-bounds" });
+    }
+  }
+  for (const { pieceId, span } of placements) {
+    addHit(hitsByPiece, pieceId, span);
+  }
+};
+
 export const locateProvisionAnchors = <T>({
   blocks,
   provisions,
@@ -185,9 +1090,21 @@ export const locateProvisionAnchors = <T>({
     offset += text.length + 1;
   }
   const joined = texts.map(({ text }) => text).join("\n");
+  const locateSentence = sentenceLocator({ blocks, joined, texts });
   const failures: ProvisionPlacementFailure[] = [];
   const hitsByPiece = new Map<string, ProvisionAnchorSpan<T>[]>();
   const contexts = provisionOccurrenceContexts(provisions);
+  // Rows not placed by their own sentence and reference; the passes after
+  // the loop may still place or merge them (see `placeRemainingRows`).
+  const unlocated: UnlocatedRow<T>[] = [];
+  // Rows whose sentence has no unique start, and rows placed by one.
+  const open: OpenRow<T>[] = [];
+  const pinned = new Set<ProvisionAnchorSource<T>>();
+  // Where each placed row's stored citation ends (see `placeAtPosition`).
+  const listEnds = new Map<
+    ProvisionAnchorSource<T>,
+    number | null | undefined
+  >();
   for (const source of provisions) {
     let pieceId: string;
     let start: number;
@@ -209,86 +1126,55 @@ export const locateProvisionAnchors = <T>({
       start = source.exactSpan.start;
       end = source.exactSpan.end;
     } else {
-      const pattern = sentencePattern(source.sentenceText);
-      if (pattern === null) {
-        failures.push({ id: source.id, reason: "sentence-unlocatable" });
-        continue;
-      }
-      const sentences = [...joined.matchAll(new RegExp(pattern.source, "gu"))];
-      const sentence = sentences.at(0);
-      if (sentence === undefined) {
-        failures.push({ id: source.id, reason: "sentence-unlocatable" });
-        continue;
-      }
-      if (sentences.length > 1) {
-        failures.push({ id: source.id, reason: "ambiguous-placement" });
-        continue;
-      }
-      const reference = referencePattern(source.reference);
       const occurrence =
         source.occurrence ??
         contexts.get(source.id) ??
         panic("Missing provision occurrence context");
-      const competingMatches = occurrence.competingPatterns.flatMap(
-        (competingPattern) =>
-          competingPattern === reference.source
-            ? []
-            : [
-                ...sentence[0].matchAll(
-                  new RegExp(competingPattern, REFERENCE_PATTERN_FLAGS),
-                ),
-              ],
-      );
-      // A subsection or letter stored in the same sentence owns its longer
-      // span; a section-only pattern must not count that span a second time.
-      const occurrences = [
-        ...sentence[0].matchAll(
-          new RegExp(reference.source, REFERENCE_PATTERN_FLAGS),
-        ),
-      ].filter(
-        (match) =>
-          !competingMatches.some(
-            (competing) =>
-              competing.index === match.index &&
-              competing[0].length > match[0].length,
-          ),
-      );
-      if (occurrences.length === 0) {
-        failures.push({ id: source.id, reason: "reference-unlocatable" });
+      const located = locateSentence(source.sentenceText, occurrence.printing);
+      if (located.type === "failed") {
+        failures.push({ id: source.id, reason: located.reason });
         continue;
       }
-      if (occurrences.length !== occurrence.count) {
-        failures.push({ id: source.id, reason: "ambiguous-placement" });
+      const { sentence } = located;
+      // Without a start pinned by its own sentence, the row waits for the
+      // paragraph pass below.
+      if (occurrence.position === null) {
+        open.push({ source, sentence, sharedOffset: occurrence.sharedOffset });
         continue;
       }
-      const match = occurrences.at(occurrence.ordinal);
-      if (match === undefined) {
-        failures.push({ id: source.id, reason: "ambiguous-placement" });
+      const placed = placeAtPosition({
+        position: occurrence.position,
+        sentence,
+        sharedOffset: occurrence.sharedOffset,
+        source,
+        texts,
+      });
+      if (placed.type !== "placed") {
+        if (placed.type === "unlocated") {
+          unlocated.push({ source, reason: "reference-unlocatable" });
+        } else {
+          failures.push({ id: source.id, reason: "span-out-of-bounds" });
+        }
         continue;
       }
-      const globalStart = sentence.index + match.index;
-      const globalEnd = globalStart + match[0].length;
-      const piece = texts.find(
-        (candidate) =>
-          candidate.start <= globalStart && globalEnd <= candidate.end,
-      );
-      if (piece === undefined) {
-        failures.push({ id: source.id, reason: "span-out-of-bounds" });
-        continue;
-      }
-      pieceId = piece.pieceId;
-      start = globalStart - piece.start;
-      end = globalEnd - piece.start;
+      pinned.add(source);
+      listEnds.set(source, placed.listEnd);
+      ({ pieceId, start, end } = placed);
     }
-    const span = { end, source, start };
-    const hits = hitsByPiece.get(pieceId);
-    if (hits === undefined) {
-      hitsByPiece.set(pieceId, [span]);
-    } else {
-      hits.push(span);
-    }
+    addHit(hitsByPiece, pieceId, { end, source, start });
   }
+  placeByParagraph({
+    hitsByPiece,
+    listEnds,
+    open,
+    pinned,
+    provisions,
+    texts,
+    unlocated,
+    failures,
+  });
   const anchorsByPieceId = new Map<string, ProvisionAnchorSpan<T>[]>();
+  const anchorByOccurrence = new Map<string, PlacedAnchor<T>>();
   for (const [pieceId, spans] of hitsByPiece) {
     const kept = dropOverlappingSpans(spans);
     const keptSources = new Set(kept.map(({ source }) => source));
@@ -297,9 +1183,27 @@ export const locateProvisionAnchors = <T>({
         failures.push({ id: source.id, reason: "span-overlap" });
       }
     }
+    for (const span of kept) {
+      const key = printedOccurrenceKey(span.source);
+      if (!anchorByOccurrence.has(key)) {
+        anchorByOccurrence.set(key, { pieceId, span });
+      }
+    }
     anchorsByPieceId.set(pieceId, kept);
   }
-  return { anchorsByPieceId: Object.fromEntries(anchorsByPieceId), failures };
+  const merged = placeRemainingRows({
+    anchorByOccurrence,
+    anchorsByPieceId,
+    failures,
+    listEnds,
+    texts,
+    unlocated,
+  });
+  return {
+    anchorsByPieceId: Object.fromEntries(anchorsByPieceId),
+    failures,
+    merged,
+  };
 };
 
 export type InstrumentProvisionAnchorSource = {

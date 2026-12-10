@@ -44,6 +44,22 @@ test("cutover completion requires the entire root list-item gate", async () => {
     expect(await ENTITY_FEATURE_GATE_REPAIR.readCompletion(connection)).toEqual(
       { type: "complete" },
     );
+
+    // A relation the registry adds later carries its row-local policy from
+    // its migration, with its gate checks still NOT VALID.
+    await client.exec(`ALTER TABLE public.sharepoint_file_links
+        DROP CONSTRAINT entity_feature_gate_ready_check;
+      ALTER TABLE public.sharepoint_file_links
+        ADD CONSTRAINT entity_feature_gate_ready_check
+        CHECK (entity_feature_gate <> 'pending') NOT VALID;`);
+    expect(
+      (await ENTITY_FEATURE_GATE_REPAIR.readCompletion(connection)).type,
+    ).toBe("incomplete");
+    await client.exec(`ALTER TABLE public.sharepoint_file_links
+      VALIDATE CONSTRAINT entity_feature_gate_ready_check;`);
+    expect(await ENTITY_FEATURE_GATE_REPAIR.readCompletion(connection)).toEqual(
+      { type: "complete" },
+    );
   } finally {
     await client.close();
   }

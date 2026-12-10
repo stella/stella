@@ -16,6 +16,8 @@
 
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
 import { collapseHtmlWhitespace } from "@stll/case-law-parsers/html-whitespace";
+// parser-output-unchanged: publisher breaks go through the shared break owner, which yields the text or DOM the hand-written copy did.
+import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   inlinesToPlainText,
@@ -282,15 +284,10 @@ export const extractNsMetadata = ($: cheerio.CheerioAPI): MetadataResult => {
       return trimmed ? [trimmed] : [];
     });
 
-  const metadataCellText = (cell: cheerio.Cheerio<AnyNode>) => {
-    const copy = cell.clone();
-    // Cheerio's text() omits breaks; keep boundaries without changing the DOM
-    // used by the structured value splitter and complaint table walker.
-    copy.find("br").each((_, br) => {
-      $(br).replaceWith(createText("\n"));
-    });
-    return visibleHtmlText(copy).trim();
-  };
+  // Cheerio's text() omits breaks; keep boundaries without changing the DOM
+  // used by the structured value splitter and complaint table walker.
+  const metadataCellText = (cell: cheerio.Cheerio<AnyNode>) =>
+    publisherCellText(cell).trim();
 
   const metadataTable: SourceMetadataTable = {
     captions: metaTable

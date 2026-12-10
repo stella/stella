@@ -9,9 +9,10 @@ export const VALKEY_IDENTITIES = {
   collaboration: "The collaboration server (apps/collab).",
   "document-processing":
     "The document-processing worker, in its durable service and its OCR task.",
-  // Deployed from its own repository, so no entrypoint here runs under it.
+  // The plane worker deploys from its own repository; the SK ÚS raw
+  // completion task is the one entrypoint here that runs under it.
   "plane-worker":
-    "The case-law plane worker. It vendors apps/api/src/lib/rate-limit/publisher-request-gate.ts so its publisher fetches share pacing with the API's, and uses no other key or channel declared here.",
+    "The case-law plane worker and the SK ÚS raw completion task. The worker vendors apps/api/src/lib/rate-limit/publisher-request-gate.ts and the task loads it, so their publisher fetches share pacing with the API's; neither uses any other key or channel declared here.",
 } as const satisfies Record<string, string>;
 
 export type ValkeyIdentity = keyof typeof VALKEY_IDENTITIES;

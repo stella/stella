@@ -5,6 +5,7 @@ import nodePath from "node:path";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import migrationAliasInventory from "./migration-alias-inventory.json" with { type: "json" };
+import type { RequiredMigrationIndex } from "./required-migration-index";
 
 // Migrations intentionally rewritten after they shipped in a release. A
 // database that applied the earlier version recorded its hash, and the
@@ -14,13 +15,6 @@ type RewrittenMigrationHistory = {
   currentHash: string;
   priorHashes: readonly string[];
   requiredIndexes: readonly RequiredMigrationIndex[];
-};
-
-export type RequiredMigrationIndex = {
-  definitionBody: string;
-  isUnique: boolean;
-  name: string;
-  tableName: string;
 };
 
 export type IntroducedMigrationIndex = RequiredMigrationIndex & {

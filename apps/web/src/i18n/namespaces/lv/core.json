@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Vēlreiz ielādējiet lapu. Ja tas atkārtojas, atveriet lietotni stella citā atjauninātā pārlūkprogrammā vai sazinieties ar mums.",
+    "title": "Ielādējot lietotni stella, radās kļūda"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Pēc atjaunināšanas vēlreiz ielādējiet šo lapu.",
+    "details": "Informācija atbalsta dienestam",
+    "minimums": "Atbalstītas: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Trūkst: {features}",
+    "otherBrowser": "Vai atveriet lietotni stella citā atjauninātā pārlūkprogrammā.",
+    "pdfReason": "Tai trūkst funkciju, kas lietotnei stella nepieciešamas PDF rādīšanai.",
+    "pdfTitle": "Jūsu pārlūkprogramma ir pārāk veca PDF skatīšanai lietotnē stella",
+    "pdfTitleNamed": "Jūsu pārlūkprogramma ({browser}) ir pārāk veca PDF skatīšanai lietotnē stella",
+    "reason": "Tai trūkst funkciju, kas nepieciešamas lietotnei stella.",
+    "reload": "Vēlreiz ielādēt lapu",
+    "title": "Jūsu pārlūkprogramma ir pārāk veca lietotnei stella",
+    "titleNamed": "Jūsu pārlūkprogramma ({browser}) ir pārāk veca lietotnei stella",
+    "updateBrowser": "Kā atjaunināt {browser}",
+    "updateIos": "Kā atjaunināt iOS vai iPadOS (Safari tiek atjaunināta kopā ar to)",
+    "updateMacos": "Kā atjaunināt macOS (Safari tiek atjaunināta kopā ar to)"
+  },
   "common": {
     "accept": "Pieņemt",
     "accepting": "Notiek pieņemšana…",
@@ -104,6 +125,7 @@
     "connecting": "Notiek savienojuma izveide…",
     "connectionLost": "Savienojums zaudēts",
     "connectionLostDescription": "Zaudējām savienojumu ar serveri. Automātiska atkārtota mēģināšana.",
+    "contactUs": "Sazinieties ar mums",
     "convertTo": "Pārvērst par",
     "copied": "Nokopēts",
     "copy": "Kopēt",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Notiek citas darbības. Lūdzu, drīzumā mēģiniet vēlreiz.",
       "configurationIncomplete": "Šī darbība nav pilnībā konfigurēta. Sazinieties ar administratoru.",
-      "contact": "Sazinieties ar mums",
       "featureDisabled": "Šī funkcija ir īslaicīgi izslēgta.",
       "leaseLost": "Darbības rezervācija ir beigusies. Lūdzu, mēģiniet vēlreiz.",
       "notEnabled": "Šī darbība jūsu organizācijai nav iespējota.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Iestatiet rēķinu noklusējuma numuru sēriju organizācijas iestatījumu sadaļā Numuru sērijas un pēc tam izrakstiet rēķinu.",
       "invoiceOriginalMissing": "Kredītrēķinam jāatsaucas uz izrakstīto rēķinu, ko tas labo.",
       "invoiceSellerAddressMissing": "Pārdevēja profilā vajadzīga pilna adrese: iela, pilsēta un valsts.",
+      "invoiceSellerLogoUnreadable": "Pārdevēja profila logotipu nevar nolasīt. Augšupielādējiet to vēlreiz vai noņemiet to pārdevēja profilā.",
       "invoiceSellerNameMissing": "Pārdevēja profilā nav norādīts juridiskais nosaukums.",
       "invoiceSellerProfileMissing": "Pievienojiet pārdevēja profilu organizācijas iestatījumu sadaļā Norēķinu profili un pēc tam izrakstiet rēķinu.",
       "invoiceSellerRegisterEntryMissing": "Pārdevēja profilā nav norādīts ieraksts reģistrā vai reģistrācija advokatūrā.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Jūsu organizācija ir sasniegusi uzdevumu dienas limitu. Mēģiniet vēlreiz pēc pusnakts (Europe/Prague).",
       "scimOperationFailed": "SCIM izmaiņas neizdevās pabeigt. Mēģiniet vēlreiz pēc brīža.",
       "scimTokenLimitReached": "Pilnvaru ierobežojums ir sasniegts. Vispirms atsauciet pilnvaru, ko vairs neizmantojat.",
+      "sellerLogoEmptyDrawing": "SVG logotips neko neattēlo. Augšupielādējiet SVG failu, kurā ir logotips, vai PNG vai JPEG failu.",
+      "sellerLogoExternalReference": "SVG logotips atsaucas uz attēliem ārpus faila. Iegulstiet saistītos attēlus SVG failā vai augšupielādējiet PNG vai JPEG failu.",
+      "sellerLogoOversizedImage": "Logotipa attēls ir pārāk liels. Samaziniet to un augšupielādējiet vēlreiz.",
+      "sellerLogoUnreadableImage": "Logotipa attēlu nevar nolasīt. Augšupielādējiet derīgu PNG vai JPEG failu.",
+      "sellerLogoUnreadableSvg": "SVG logotipu nevar nolasīt. Eksportējiet to vēlreiz no grafikas programmas vai augšupielādējiet PNG vai JPEG failu.",
+      "sellerLogoUnsupportedType": "Logotipam jābūt SVG, PNG vai JPEG attēlam. Augšupielādējiet failu kādā no šiem formātiem.",
+      "sellerLogoUploadUnavailable": "Logotipa augšupielādes termiņš beidzās vai fails nenonāca pilnībā. Augšupielādējiet logotipu vēlreiz.",
       "sharepointAccessDenied": "Microsoft liedza piekļuvi šai vietnei, bibliotēkai vai failam.",
       "sharepointFileTooLarge": "Šis fails ir pārāk liels, lai to importētu.",
       "sharepointInvalidCursor": "Saraksts pārlūkošanas laikā mainījās. Atveriet mapi vēlreiz.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Turpināt ar SSO",
       "signInRequiredDescription": "Šī organizācija pieprasa pieteikšanos ar tās identitātes nodrošinātāju. Jūsu sesijas citās organizācijās paliek aktīvas.",
       "signInRequiredTitle": "Nepieciešama SSO pieteikšanās"
+    },
+    "twoFactor": {
+      "setUp": "Iestatīt divu faktoru autentifikāciju",
+      "setupRequiredDescription": "Šī organizācija pieprasa divu faktoru autentifikāciju. Lai turpinātu, iestatiet autentifikācijas lietotni. Jūsu citas organizācijas tas neietekmē.",
+      "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija"
     }
   },
   "success": {

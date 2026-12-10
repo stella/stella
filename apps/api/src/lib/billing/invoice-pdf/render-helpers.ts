@@ -6,6 +6,7 @@ import type {
   InvoiceLayout,
   InvoiceStatus,
 } from "@stll/api-contract";
+import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import {
   buildCzechQrPaymentPayload,
   buildEpcQrPaymentPayload,
@@ -41,8 +42,17 @@ import type {
  */
 export type InvoiceLineKind = "fee" | "expense" | "unclassified";
 
-/** An image the renderer embeds as given; validated where it is stored. */
-export type SellerLogo = { format: "svg" | "png" | "jpg"; bytes: Uint8Array };
+/**
+ * An image the renderer embeds as given, validated where it is stored, with
+ * the pixel size its stored header states: its proportions set its printed
+ * size.
+ */
+export type SellerLogo = {
+  format: SellerLogoFormat;
+  bytes: Uint8Array;
+  widthPx: number;
+  heightPx: number;
+};
 
 export type RenderInvoicePdfOptions = {
   /**
@@ -121,7 +131,8 @@ export type RenderInvoicePdfOptions = {
   totals: InvoiceTotals;
   originalNumber: string | null;
   /** Printed in place of the seller's name at the head of the document. */
-  sellerLogo: SellerLogo | null; /** The template that lays the document out. */
+  sellerLogo: SellerLogo | null;
+  /** The template that lays the document out. */
   layout: InvoiceLayout;
 };
 

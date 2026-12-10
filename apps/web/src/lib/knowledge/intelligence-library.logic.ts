@@ -123,11 +123,13 @@ export const librarySortFromSearch = (search: {
 };
 
 /** An item's use over the last 90 days: how often, by how many people, and
- *  per week, oldest week first. */
+ *  per week, oldest week first; and its use whatever the age: how often, and
+ *  when last. */
 export type LibraryUsage = {
   uses: number;
   people: number;
   weekly: readonly number[];
+  allTime: { uses: number; lastUsedAt: string | null };
 };
 
 /** The member who last changed an item, as the list endpoints summarize
@@ -199,8 +201,6 @@ export type LibraryView = {
    *  `null` where a kind's read failed or stopped short. */
   tabCounts: Record<LibraryTab, number | null>;
   searching: boolean;
-  /** Whether a query is active and nothing matches it anywhere. */
-  nothingMatches: boolean;
 };
 
 // The Knowledge section each kind's items live in. Skills live in Tools,

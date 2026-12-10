@@ -517,60 +517,9 @@ export const markCorpusIndexGenerationRetiredTx = async (
       deletedIndexes: 0,
       deletedStates: 0,
       deletedIntents: 0,
+      deletedDeleteTasks: 0,
+      deletedRevisions: 0,
     },
   });
   return { retiredAt };
-};
-
-/** Entities one retired-history page may delete: the database's ceiling. */
-const CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX = 10_000;
-
-export type CorpusIndexRetiredHistoryPage = {
-  deletedStates: number;
-  deletedIntents: number;
-  /** The last entity the page deleted; null when nothing was left after the cursor. */
-  last: string | null;
-};
-
-/**
- * Delete one page of a retired generation's projection history: every state
- * and revision of the first `limit` entities after `after` (null: from the
- * start). Walking the cursor to a null `last` empties the generation; a walk
- * that crashed starts again from null and finds only what is left, since the
- * database refuses every new write to a retired generation.
- */
-export const purgeRetiredCorpusIndexGenerationPageTx = async (
-  tx: Transaction,
-  target: { family: CorpusFamily; generation: string },
-  { after, limit }: { after: string | null; limit: number },
-): Promise<CorpusIndexRetiredHistoryPage> => {
-  if (
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX
-  ) {
-    return panic(
-      `Retired history page must be 1..${String(CORPUS_INDEX_RETIRED_HISTORY_PAGE_MAX)} entities`,
-    );
-  }
-  const purged = await tx.execute(sql`
-    SELECT deleted_state_count, deleted_intent_count, last_entity::text AS last_entity
-      FROM public.purge_retired_corpus_index_generation_page(
-        ${target.family}, ${target.generation}, ${after}::uuid, ${limit}
-      )
-  `);
-  const row = executedRows(purged).at(0);
-  if (
-    !isRecord(row) ||
-    typeof row["deleted_state_count"] !== "number" ||
-    typeof row["deleted_intent_count"] !== "number" ||
-    (row["last_entity"] !== null && typeof row["last_entity"] !== "string")
-  ) {
-    return panic("Retired history purge result is malformed");
-  }
-  return {
-    deletedStates: row["deleted_state_count"],
-    deletedIntents: row["deleted_intent_count"],
-    last: row["last_entity"],
-  };
 };

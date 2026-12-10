@@ -94,6 +94,8 @@ const createCredential = async () => {
           enrolledFeatureIds: [],
           professionalUse: { status: "required" as const },
           ssoAccess: { status: "not_evaluated" as const },
+          twoFactorAccess: { status: "not_required" as const },
+          aiClientAccess: { status: "not_evaluated" as const },
         };
   const admit = async () =>
     await resolveMachineApiKeySession(issued.key, {

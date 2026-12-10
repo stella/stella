@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Reload the page. If it happens again, open stella in another up-to-date browser or contact us.",
+    "title": "Something went wrong while loading stella"
+  },
+  "browserUpdate": {
+    "afterUpdate": "After updating, reload this page.",
+    "details": "Details for support",
+    "minimums": "Supported: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Missing: {features}",
+    "otherBrowser": "Or open stella in another up-to-date browser.",
+    "pdfReason": "It is missing features stella needs to show PDFs.",
+    "pdfTitle": "Your browser is too old for viewing PDFs in stella",
+    "pdfTitleNamed": "Your browser ({browser}) is too old for viewing PDFs in stella",
+    "reason": "It is missing features stella needs.",
+    "reload": "Reload page",
+    "title": "Your browser is too old for stella",
+    "titleNamed": "Your browser ({browser}) is too old for stella",
+    "updateBrowser": "How to update {browser}",
+    "updateIos": "How to update iOS or iPadOS (Safari updates with it)",
+    "updateMacos": "How to update macOS (Safari updates with it)"
+  },
   "common": {
     "accept": "Accept",
     "accepting": "Accepting…",
@@ -104,6 +125,7 @@
     "connecting": "Connecting…",
     "connectionLost": "Connection lost",
     "connectionLostDescription": "We lost the connection to the server. Retrying automatically.",
+    "contactUs": "Contact us",
     "convertTo": "Convert to",
     "copied": "Copied",
     "copy": "Copy",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Other work is in progress. Please try again shortly.",
       "configurationIncomplete": "This action is not fully configured. Contact your administrator.",
-      "contact": "Contact us",
       "featureDisabled": "This feature is temporarily turned off.",
       "leaseLost": "The action reservation expired. Please try again.",
       "notEnabled": "This action is not enabled for your organization.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Set up a default invoice number series under Number series in organization settings, then issue the invoice.",
       "invoiceOriginalMissing": "A credit note must reference the issued invoice it corrects.",
       "invoiceSellerAddressMissing": "The seller profile needs a full address: street, city and country.",
+      "invoiceSellerLogoUnreadable": "The seller profile's logo can't be read. Upload it again or remove it in the seller profile.",
       "invoiceSellerNameMissing": "The seller profile has no legal name.",
       "invoiceSellerProfileMissing": "Add a seller profile under Billing profiles in organization settings, then issue the invoice.",
       "invoiceSellerRegisterEntryMissing": "The seller profile has no register entry or bar registration.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Your organization has reached its daily run limit. Try again after midnight (Europe/Prague).",
       "scimOperationFailed": "The SCIM change could not be completed. Try again in a moment.",
       "scimTokenLimitReached": "The token limit is reached. Revoke a token you no longer use first.",
+      "sellerLogoEmptyDrawing": "The SVG logo draws nothing. Upload an SVG that contains the logo, or a PNG or JPEG.",
+      "sellerLogoExternalReference": "The SVG logo links to images outside the file. Embed the linked images in the SVG, or upload a PNG or JPEG.",
+      "sellerLogoOversizedImage": "The logo image is too large. Scale it down and upload it again.",
+      "sellerLogoUnreadableImage": "The logo image can't be read. Upload a valid PNG or JPEG file.",
+      "sellerLogoUnreadableSvg": "The SVG logo can't be read. Export it again from your design tool, or upload a PNG or JPEG.",
+      "sellerLogoUnsupportedType": "A logo must be an SVG, PNG or JPEG image. Upload a file in one of these formats.",
+      "sellerLogoUploadUnavailable": "The logo upload expired or did not arrive intact. Upload the logo again.",
       "sharepointAccessDenied": "Microsoft denied access to this site, library or file.",
       "sharepointFileTooLarge": "This file is too large to import.",
       "sharepointInvalidCursor": "The list changed while you were browsing. Open the folder again.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Continue with SSO",
       "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
       "signInRequiredTitle": "SSO sign-in required"
+    },
+    "twoFactor": {
+      "setUp": "Set up two-factor authentication",
+      "setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",
+      "setupRequiredTitle": "Two-factor authentication required"
     }
   },
   "success": {

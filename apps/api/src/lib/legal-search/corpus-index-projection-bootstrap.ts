@@ -2,39 +2,46 @@ import { panic } from "better-result";
 import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
 
 import {
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
-  type DecisionIdentifier,
-} from "@stll/legal-ast/decision-identifier";
-
-import {
-  caseLawDecisionIdentifiers,
   caseLawDecisions,
-  caseLawSources,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  caseLawWalkCountryCondition,
+  lockCaseLawBootstrapCandidateSources,
+  lockCaseLawProjectionRepairIdentifiers,
+} from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
-  corpusIndexManifestScopeJurisdictions,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { registeredCorpusIndexGenerationsQuery } from "@/api/lib/legal-search/corpus-index-projected-generations";
-import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import {
+  type CorpusIndexCaseLawWalkScope,
+  corpusIndexCaseLawWalkScope,
+  readCorpusIndexGenerationRouteModesTx,
+  registeredCorpusIndexGenerationsQuery,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
+import {
+  type CorpusProjectionCanonicalInvalid,
+  groupCaseLawIdentifiersByDecision,
+} from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import {
   buildCorpusIndexProjectionDesiredStateValues,
   CANONICAL_PROJECTION_EPOCH_KEEPS_FRESHNESS,
-  caseLawProjectionInputFromCanonical,
+  caseLawProjectionRow,
   type CorpusIndexProjectionSubject,
   LEGISLATION_PROJECTION_CANONICAL_COLUMNS,
-  legislationProjectionInputFromCanonical,
+  legislationProjectionRow,
   lockActiveCorpusProjectionManifestForMutation,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
+import { corpusProjectionSeedDescriptor } from "@/api/lib/legal-search/corpus-index-projection-row";
+import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import { CORPUS_ROW_PROJECTABLE } from "@/api/lib/legal-search/corpus-projectability";
 import type { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import {
@@ -314,8 +321,15 @@ const selectProjectedAnywhere = async (
 };
 
 /** One page's rows to insert; a family builds them with or without a query. */
-type CorpusBootstrapDesiredState =
-  (typeof corpusIndexProjectionStates.$inferInsert)[];
+/**
+ * A page's seeds, and the rows among them that cannot become projection
+ * input (`corpusProjectionSeedDescriptor`): the page quarantines those once
+ * it has written them.
+ */
+type CorpusBootstrapDesiredState = {
+  values: (typeof corpusIndexProjectionStates.$inferInsert)[];
+  invalid: ReadonlyMap<string, CorpusProjectionCanonicalInvalid>;
+};
 
 type CorpusBootstrapRow<TEntityId extends string> = {
   documentId: TEntityId;
@@ -348,6 +362,12 @@ type CorpusBootstrapPageOptions<
   /** The page: the next `limit` canonical ids after the cursor, seeded or not. */
   selectCandidates: () => Promise<CorpusBootstrapCandidate<TEntityId>[]>;
   lockUnseededRows: (unseededIds: TEntityId[]) => Promise<TRow[]>;
+  /**
+   * Whether the rows the page selected no longer match what the generation
+   * routes, read again under the projection fence; the page then seeds
+   * nothing and reports busy.
+   */
+  routingChanged?: () => Promise<boolean>;
   claimProjectionEpochs: (entityIds: TEntityId[]) => Promise<void>;
   buildDesiredStateValues: (input: {
     rows: TRow[];
@@ -376,6 +396,7 @@ const runCorpusBootstrapPage = async <
   afterEntityId,
   selectCandidates,
   lockUnseededRows,
+  routingChanged,
   claimProjectionEpochs,
   buildDesiredStateValues,
 }: CorpusBootstrapPageOptions<TEntityId, TRow>): Promise<
@@ -484,9 +505,14 @@ const runCorpusBootstrapPage = async <
     family,
     generation,
   );
+  // Route modes change only under the exclusive side of the same fence, so
+  // what this reads holds until the page commits.
+  if (routingChanged !== undefined && (await routingChanged())) {
+    return { status: "busy" };
+  }
   await claimProjectionEpochs(entityIds);
 
-  const values = await buildDesiredStateValues({
+  const { values, invalid } = await buildDesiredStateValues({
     rows,
     entityIds,
     manifest,
@@ -508,6 +534,16 @@ const runCorpusBootstrapPage = async <
       `Corpus projection bootstrap inserted ${inserted.length} of ${rows.length} ${family} states`,
     );
   }
+  // Seeded so the generation accounts for them; quarantined so nothing
+  // projects them until a writer can derive them.
+  await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
+    family,
+    refusals: Array.from(invalid, ([entityId, refused]) => ({
+      generation,
+      entityId,
+      invalid: refused,
+    })),
+  });
   return {
     status: "advanced",
     claimedCount: rows.length,
@@ -547,6 +583,21 @@ type FamilyBootstrapOptions<TEntityId extends string> = {
   afterEntityId: TEntityId | undefined;
 };
 
+/** The same list in the same (declared or sorted) order. */
+const sameList = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length &&
+  left.every((jurisdiction, index) => right[index] === jurisdiction);
+
+/** Both walks visit the same rows. */
+const sameWalkScope = (
+  left: CorpusIndexCaseLawWalkScope,
+  right: CorpusIndexCaseLawWalkScope,
+): boolean =>
+  (left.countries === null || right.countries === null
+    ? left.countries === right.countries
+    : sameList(left.countries, right.countries)) &&
+  sameList(left.excluded, right.excluded);
+
 const bootstrapCaseLaw = async ({
   tx,
   generation,
@@ -556,9 +607,18 @@ const bootstrapCaseLaw = async ({
 }: FamilyBootstrapOptions<SafeId<"caseLawDecision">>): Promise<
   CorpusBootstrapPage<SafeId<"caseLawDecision">>
 > => {
-  const scope = corpusIndexManifestScopeJurisdictions(
-    requireCorpusIndexManifest("case_law", generation),
-  );
+  // The rows the generation upserts: a partial generation holds some
+  // jurisdictions only, and an erase-only route takes no new rows.
+  const declared = requireCorpusIndexManifest("case_law", generation);
+  const readScope = async () =>
+    corpusIndexCaseLawWalkScope(
+      declared,
+      await readCorpusIndexGenerationRouteModesTx(tx, {
+        family: "case_law",
+        generation,
+      }),
+    );
+  const scope = await readScope();
   const projectionConditions = [
     eq(corpusIndexProjectionStates.family, "case_law"),
     eq(corpusIndexProjectionStates.generation, generation),
@@ -571,32 +631,18 @@ const bootstrapCaseLaw = async ({
     seedLimit,
     afterEntityId,
     selectCandidates: async () =>
-      await tx
-        .select({
-          documentId: caseLawDecisions.id,
-          sourceId: caseLawDecisions.sourceId,
-          sourceDescriptor: caseLawSources.descriptor,
-        })
-        .from(caseLawDecisions)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, caseLawDecisions.sourceId),
-        )
-        .where(
-          and(
-            afterEntityId === undefined
-              ? undefined
-              : gt(caseLawDecisions.id, afterEntityId),
-            // A partial generation holds some jurisdictions only; the walk
-            // never visits (or seeds) a decision it owes nothing for.
-            scope === null
-              ? undefined
-              : inArray(caseLawDecisions.country, [...scope]),
-          ),
-        )
-        .orderBy(asc(caseLawDecisions.id))
-        .limit(limit)
-        .for("key share", { of: caseLawSources }),
+      await lockCaseLawBootstrapCandidateSources(tx, {
+        decisions: caseLawDecisions,
+        afterId: afterEntityId,
+        // The walk never visits (or seeds) a decision the generation does
+        // not upsert.
+        countries: scope.countries === null ? null : [...scope.countries],
+        excludedCountries: [...scope.excluded],
+        limit,
+      }),
+    // A route mode set after the candidates were read and before the page
+    // joined the fence: seed nothing, the next page reads the new modes.
+    routingChanged: async () => !sameWalkScope(scope, await readScope()),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({
@@ -607,6 +653,7 @@ const bootstrapCaseLaw = async ({
           documentType: caseLawDecisions.decisionType,
           contentHash: caseLawDecisions.contentHash,
           redactedAt: caseLawDecisions.redactedAt,
+          retiredAt: caseLawDecisions.retiredAt,
           caseNumber: caseLawDecisions.caseNumber,
           caseNumberType: caseLawDecisions.caseNumberType,
           court: caseLawDecisions.court,
@@ -622,6 +669,12 @@ const bootstrapCaseLaw = async ({
           and(
             isNull(corpusIndexProjectionStates.entityId),
             inArray(caseLawDecisions.id, unseededIds),
+            // Re-checked on the locked row: a decision whose country left
+            // the walk after the candidates were read is not seeded.
+            caseLawWalkCountryCondition(caseLawDecisions.country, {
+              countries: scope.countries,
+              excludedCountries: scope.excluded,
+            }),
           ),
         )
         .orderBy(asc(caseLawDecisions.id))
@@ -635,46 +688,11 @@ const bootstrapCaseLaw = async ({
       manifest,
       descriptorOf,
     }) => {
-      const identifiers = await tx
-        .select({
-          decisionId: caseLawDecisionIdentifiers.decisionId,
-          type: caseLawDecisionIdentifiers.type,
-          value: caseLawDecisionIdentifiers.value,
-        })
-        .from(caseLawDecisionIdentifiers)
-        .where(inArray(caseLawDecisionIdentifiers.decisionId, entityIds))
-        .orderBy(
-          asc(caseLawDecisionIdentifiers.decisionId),
-          asc(caseLawDecisionIdentifiers.type),
-          asc(caseLawDecisionIdentifiers.value),
-        )
-        .limit(entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
-        .for("share");
-      if (
-        identifiers.length >
-        entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT
-      ) {
-        return panic(
-          `Corpus projection bootstrap identifier count exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} per decision`,
+      const { identifiersByDecision, invalid: anomalies } =
+        groupCaseLawIdentifiersByDecision(
+          entityIds,
+          await lockCaseLawProjectionRepairIdentifiers(tx, entityIds),
         );
-      }
-      const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
-        entityIds.map((entityId) => [entityId, []]),
-      );
-      for (const identifier of identifiers) {
-        const values = identifiersByDecision.get(identifier.decisionId);
-        if (values === undefined) {
-          return panic(
-            `Corpus projection bootstrap loaded an identifier for unclaimed decision ${identifier.decisionId}`,
-          );
-        }
-        if (values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
-          return panic(
-            `Corpus projection bootstrap decision exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${identifier.decisionId}`,
-          );
-        }
-        values.push({ type: identifier.type, value: identifier.value });
-      }
       const vacatedByJurisdiction = await readCaseLawJurisdictionVacatedTx(
         tx,
         rows.map(({ jurisdiction }) => jurisdiction),
@@ -690,18 +708,16 @@ const bootstrapCaseLaw = async ({
         tx,
         rows.map(({ documentId }) => documentId),
       );
-      return rows.map((row) =>
-        buildCorpusIndexProjectionDesiredStateValues({
-          subject: { family: "case_law", entityId: row.documentId },
-          generation,
-          epoch: row.projectionEpoch === 0n ? 1n : row.projectionEpoch,
-          // Through the canonical builder, not a second inline literal: the
-          // bootstrap walk and the per-row projection must derive the same
-          // input from the same row, and a hand-kept copy drifts field by
-          // field as the input grows.
-          descriptor: deriveCorpusIndexProjectionDescriptor(
-            manifest,
-            caseLawProjectionInputFromCanonical({
+      const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+      const values = rows.map((row) => {
+        // Through the canonical builder, not a second inline literal: the
+        // bootstrap walk and the per-row projection must derive the same
+        // input from the same row, and a hand-kept copy drifts field by
+        // field as the input grows.
+        const seed = corpusProjectionSeedDescriptor(
+          manifest,
+          caseLawProjectionRow(
+            {
               documentId: row.documentId,
               sourceId: row.sourceId,
               jurisdiction: row.jurisdiction,
@@ -709,6 +725,7 @@ const bootstrapCaseLaw = async ({
               documentType: row.documentType,
               contentHash: row.contentHash,
               redactedAt: row.redactedAt,
+              retiredAt: row.retiredAt,
               caseNumber: row.caseNumber,
               caseNumberType: row.caseNumberType,
               identifiers:
@@ -733,10 +750,21 @@ const bootstrapCaseLaw = async ({
                   `Corpus projection bootstrap lost ranking signals for decision ${row.documentId}`,
                 ),
               sourceDescriptor: descriptorOf(row.sourceId),
-            }),
+            },
+            anomalies.get(row.documentId),
           ),
-        }),
-      );
+        );
+        if (seed.invalid !== undefined) {
+          invalid.set(row.documentId, seed.invalid);
+        }
+        return buildCorpusIndexProjectionDesiredStateValues({
+          subject: { family: "case_law", entityId: row.documentId },
+          generation,
+          epoch: row.projectionEpoch === 0n ? 1n : row.projectionEpoch,
+          descriptor: seed.descriptor,
+        });
+      });
+      return { values, invalid };
     },
   });
 };
@@ -800,21 +828,28 @@ const bootstrapLegislation = async ({
         .for("update", { of: legislationDocuments, skipLocked: true }),
     claimProjectionEpochs: async (entityIds) =>
       await setZeroLegislationProjectionEpochs(tx, entityIds),
-    buildDesiredStateValues: ({ rows, manifest, descriptorOf }) =>
-      rows.map((row) =>
-        buildCorpusIndexProjectionDesiredStateValues({
+    buildDesiredStateValues: ({ rows, manifest, descriptorOf }) => {
+      const invalid = new Map<string, CorpusProjectionCanonicalInvalid>();
+      const values = rows.map((row) => {
+        const seed = corpusProjectionSeedDescriptor(
+          manifest,
+          legislationProjectionRow({
+            ...row,
+            sourceDescriptor: descriptorOf(row.sourceId),
+          }),
+        );
+        if (seed.invalid !== undefined) {
+          invalid.set(row.documentId, seed.invalid);
+        }
+        return buildCorpusIndexProjectionDesiredStateValues({
           subject: { family: "legislation", entityId: row.documentId },
           generation,
           epoch: row.projectionEpoch === 0n ? 1n : row.projectionEpoch,
-          descriptor: deriveCorpusIndexProjectionDescriptor(
-            manifest,
-            legislationProjectionInputFromCanonical({
-              ...row,
-              sourceDescriptor: descriptorOf(row.sourceId),
-            }),
-          ),
-        }),
-      ),
+          descriptor: seed.descriptor,
+        });
+      });
+      return { values, invalid };
+    },
   });
 };
 

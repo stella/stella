@@ -121,6 +121,8 @@ const MCP_ERROR_CODE_EXIT_MAP = {
   continuation_expired: EXIT_CODES.server,
   public_read_unfinished: EXIT_CODES.server,
   unknown_tool: EXIT_CODES.server,
+  capability_catalog_stale: EXIT_CODES.server,
+  client_too_old: EXIT_CODES.validation,
   internal_error: EXIT_CODES.server,
 } as const satisfies Record<McpErrorCode, ExitCode>;
 

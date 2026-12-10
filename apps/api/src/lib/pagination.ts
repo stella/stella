@@ -83,11 +83,10 @@ export const decodePaginationCursor = (cursor: string): unknown[] | null => {
 };
 
 /**
- * The characters every cursor encoder on this surface emits: the base64 and
- * base64url alphabets, plus padding. Both appear because the codecs differ
- * (`encodePaginationCursor` writes base64url, `lib/search/cursor.ts` writes
- * base64), and a reader admitting only one would call the other's output made
- * up.
+ * The characters a cursor decoder on this surface reads: the base64 and
+ * base64url alphabets, plus padding. Every encoder writes unpadded base64url
+ * (`PAGINATION_CURSOR_PATTERN`); the decoders read both alphabets, so this
+ * class does too.
  */
 const CURSOR_ALPHABET = /^[A-Za-z0-9+/_=-]+$/u;
 
@@ -117,9 +116,8 @@ const hasControlCharacter = (text: string): boolean => {
  * boundary that arrives damaged, which must still fail.
  *
  * The test is the one property every encoder here shares: base64 of readable
- * text. Deliberately no length rule; `WzIwXQ` (`[20]`) is a whole cursor, and
- * a global search cursor issued behind an offset prefix is two base64 payloads
- * around `==`, so no single length class covers the surface. What that costs
+ * text. Deliberately no length rule; `WzIwXQ` (`[20]`) is a whole cursor, so
+ * no single length class covers the surface. What that costs
  * is that a decimal offset cursor (`10`) falls outside the class: such a
  * surface passes its own predicate rather than being read by this one.
  */

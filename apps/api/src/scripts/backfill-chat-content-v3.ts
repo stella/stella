@@ -16,6 +16,7 @@ import {
   requireEbsConfiguration,
   resolveEbsConfiguration,
 } from "../lib/db/ebs-signal-reader";
+import { runRawTransaction } from "../lib/db/raw-transaction";
 import { withChatContentV3MigrationLock } from "./backfill-chat-content-v3-lock";
 
 const run = async (): Promise<void> => {
@@ -38,15 +39,20 @@ const run = async (): Promise<void> => {
   const connection = await openOnlineRepairConnection(url);
   try {
     if (!args.includes("--apply")) {
-      await connection.execute("BEGIN READ ONLY");
-      try {
-        const counts = await countChatContentVersions(connection);
-        process.stdout.write(
-          `${JSON.stringify({ mode: "dry-run", wouldConvertVersions: [1, 2], counts })}\n`,
-        );
-      } finally {
-        await connection.execute("ROLLBACK");
+      const counted = await runRawTransaction(
+        connection,
+        "BEGIN READ ONLY",
+        async () => ({
+          end: "rollback",
+          value: await countChatContentVersions(connection),
+        }),
+      );
+      if (counted.isErr()) {
+        throw counted.error;
       }
+      process.stdout.write(
+        `${JSON.stringify({ mode: "dry-run", wouldConvertVersions: [1, 2], counts: counted.value })}\n`,
+      );
     } else {
       // Serialize with deploy's online repair, including checkpoint reset.
       await withChatContentV3MigrationLock(connection, async () => {

@@ -140,7 +140,7 @@ const WITH_MATTER = (): AccessibleWorkspace[] => [
 
 type ChatQuery = Parameters<
   typeof listUnavailableChatSkills.handler
->[0]["query"];
+>[0]["body"];
 
 const call = async ({
   query = {},
@@ -158,7 +158,7 @@ const call = async ({
       getWorkspaceAccess: async (workspaceId) =>
         workspaces.find(({ id }) => id === workspaceId) ?? null,
       memberRole: sessionMemberRole("owner"),
-      query,
+      body: query,
       safeDb,
       scopedDb,
       session: { activeOrganizationId: ids.orgA },
@@ -399,7 +399,7 @@ describe("built-in skills are decided beside installed ones", () => {
           getAccessibleWorkspaces: async () => WITH_MATTER(),
           getWorkspaceAccess: async () => null,
           memberRole: sessionMemberRole("owner"),
-          query: {},
+          body: {},
           safeDb,
           scopedDb,
           session: { activeOrganizationId: ids.orgA },

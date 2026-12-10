@@ -136,6 +136,7 @@ const decisionAt = (
   courtAbbreviation: null,
   decisionDate: "2025-01-01",
   decisionType: "judgment",
+  decisionTypeKind: "judgment",
   ecli:
     court.ecliCode === undefined || ecliJurisdictionOf(country) === null
       ? null
@@ -173,6 +174,7 @@ const resolveWith = async (
   rows: readonly DecisionIdentityRow[],
 ): Promise<LegalResolveResponse> =>
   await resolveDecision({
+    readingLanguages: ["en"],
     admission,
     country,
     identifier,

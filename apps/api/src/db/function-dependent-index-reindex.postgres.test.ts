@@ -10,7 +10,7 @@ import {
   migrationStatementTokens,
   parseMigrationStatements,
   readMigrationRelation,
-} from "../../../../scripts/check-migration-safety";
+} from "../../../../scripts/migration-statements";
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { getPgErrorCode } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
@@ -19,9 +19,9 @@ import { withIsolatedPostgresCluster } from "../tests/isolated-postgres-cluster"
 import {
   createFunctionDependentIndexReindex,
   FUNCTION_DEPENDENT_INDEX_REINDEXES,
-  FUNCTION_REPLACEMENT_GUARD_FROM_REVISION,
   readFunctionDependentIndexes,
 } from "./function-dependent-index-reindex";
+import { FUNCTION_REPLACEMENT_GUARD_FROM_REVISION } from "./function-replacement-guard";
 import { createUngatedTableGateForTests } from "./online-ddl";
 import type { OnlineTableGate } from "./online-ddl";
 import type { OnlineMigrationConnection } from "./online-migration-connection";

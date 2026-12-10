@@ -1,5 +1,18 @@
 # @stll/agent-input
 
+## 0.6.2
+
+### Patch Changes
+
+- [#10486](https://github.com/stella/stella/pull/10486) [`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Query inputs declare the longest values the API accepts, and the filing id pattern is exported.
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`98d60b7`](https://github.com/stella/stella/commit/98d60b733ff1b652d338db0c4539eafa003f1fc4)]:
+  - @stll/text-normalize@0.9.0
+
 ## 0.6.0
 
 ### Minor Changes

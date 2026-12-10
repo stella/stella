@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/legal-search/corpus-location";
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { corpusMemberDigest } from "@/api/lib/legal-search/corpus-pack";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   classifyCorpusReadFailure,
   CORPUS_TRANSFER_MAX_BYTES,
@@ -89,6 +90,7 @@ describe("corpus mirror state columns", () => {
           astKey: "corpus/ast.zst",
           contentHash: "content-hash",
         },
+        fulltextBytes: fulltextBytesOf("Rozsudek č. 1"),
       }),
     ).toEqual({
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -96,6 +98,8 @@ describe("corpus mirror state columns", () => {
       normalizedS3Key: "corpus/sections.zst",
       astS3Key: "corpus/ast.zst",
       contentHash: "content-hash",
+      // "č" is two bytes in UTF-8: the size Postgres's octet_length reports.
+      fulltextBytes: 14,
     });
   });
 });

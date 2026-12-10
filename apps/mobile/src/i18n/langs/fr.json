@@ -131,14 +131,17 @@
       "aiOutputInvalid": "La réponse de l’IA avait un format inattendu. Réessayez.",
       "aiOutputModerated": "Le fournisseur d’IA a modéré la réponse. Reformulez la demande ou choisissez un autre modèle.",
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
+      "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
       "errorLimitReached": "L’agent de code de votre ordinateur a atteint sa limite d’utilisation. Réessayez une fois la limite réinitialisée.",
       "errorLost": "Votre ordinateur a pris en charge cette réponse, puis a cessé de répondre. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "errorNeedsLogin": "L’agent de code de votre ordinateur vous demande de vous reconnecter. Connectez-vous depuis stella desktop, puis réessayez.",
+      "errorNetworkPolicyUnavailable": "Votre organisation limite ce que l’agent de code peut atteindre sur internet, et l’agent de votre ordinateur ne peut pas respecter cette limite, il n’a donc pas démarré. Mettez à jour Claude Code sur un Mac et choisissez-le pour cette conversation, ou interrogez un administrateur sur cette limite, puis renvoyez votre message.",
       "errorNotReached": "Votre ordinateur n'a pas pris en charge cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "errorRelinked": "stella desktop a été associé à nouveau sur votre ordinateur, cette réponse s'est donc arrêtée. Renvoyez-la.",
       "errorRestoring": "Votre ordinateur annule encore des modifications de fichiers. Renvoyez ceci dans un instant.",
+      "errorToolsUnavailable": "L’agent de code de votre ordinateur n’a pas pu se connecter aux outils de stella, cette réponse n’a donc pas été exécutée. Vérifiez que votre ordinateur peut joindre stella, puis réessayez.",
       "errorUnavailable": "Votre ordinateur a cessé de traiter cette réponse. Vérifiez que stella desktop est ouvert et connecté, puis réessayez.",
       "refusalFolderNotApproved": "Autorisez d’abord l’agent de code à travailler dans le dossier lié à cette conversation.",
       "refusalHarnessUnavailable": "L’agent de code de votre ordinateur ne peut pas traiter cette demande pour le moment. Vérifiez-le dans stella desktop.",
@@ -510,6 +513,9 @@
       "validate_skill_package": "Vérifier la compétence",
       "web_search": "Recherche web"
     },
+    "toolCall": {
+      "notStarted": "Cette étape n’a pas été exécutée."
+    },
     "toolResearch": {
       "caseLaw": "Recherche dans la jurisprudence",
       "legislation": "Lecture de la législation",
@@ -749,7 +755,9 @@
     "outdated": "Votre serveur a répondu dans un format que cette version de l’app ne comprend pas. Mettez à jour l’app, ou le serveur si vous l’administrez.",
     "refused": "Votre serveur a refusé la requête (erreur {status}).",
     "server": "Votre serveur a rencontré un problème (erreur {status}). Réessayez dans un instant.",
-    "session": "Votre session a expiré. Reconnectez-vous."
+    "session": "Votre session a expiré. Reconnectez-vous.",
+    "twoFactor": "Cette organisation exige l'authentification à deux facteurs. Configurez une application d'authentification dans la sécurité de votre compte, puis réessayez.",
+    "twoFactorSetUp": "Configurer l'authentification à deux facteurs"
   },
   "mailbox": {
     "back": "Retour aux messages",

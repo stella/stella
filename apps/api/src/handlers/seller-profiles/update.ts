@@ -4,6 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { normalizeIban } from "@stll/invoicing";
 
 import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   SELLER_PROFILE_EDITABLE_FIELDS,
   sellerProfileParams,
@@ -28,6 +29,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  realtime: sellerProfileRealtimeUpdates,
   params: sellerProfileParams,
   body: updateSellerProfileBody,
 } satisfies HandlerConfig;

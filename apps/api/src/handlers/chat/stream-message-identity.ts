@@ -15,7 +15,7 @@ import { panic, Result } from "better-result";
 import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
-} from "@stll/api-contract/chat";
+} from "@stll/api-contract/chat-declined-call";
 import { Temporal } from "@stll/time";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";

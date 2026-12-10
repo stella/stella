@@ -7,8 +7,8 @@
  * edges drawn to the earlier holder. Neither is discoverable from the citing
  * side, so the standing walk never revisits them; the arrival does.
  *
- * The decision write enqueues its arrivals (`enqueueCitationArrivals`) in its
- * own transaction. A drain (`drainCitationArrivals`) takes a bounded batch of
+ * The decision write enqueues its arrivals (`enqueueCitationArrivals`, in
+ * `lib/case-law/citation-arrival-queue.ts`) in its own transaction. A drain (`drainCitationArrivals`) takes a bounded batch of
  * them, reopens every citation they can answer differently in one statement
  * and settles what it reopened, all in one graph transaction, and deletes the
  * arrivals it took in that same transaction. A drain that does not commit
@@ -28,14 +28,11 @@ import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
-import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawCitationArrivals } from "@/api/db/schema";
-import { captureError } from "@/api/lib/analytics/capture";
-import type { SafeId } from "@/api/lib/branded-types";
-import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
+import { citationArrivalsOf } from "@/api/lib/case-law/citation-arrival-queue";
+import type { DecisionIdentifiersArrival } from "@/api/lib/case-law/citation-arrival-queue";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -43,48 +40,13 @@ import {
   NOTHING_DRAINED,
   reopenCitationsForArrivals,
 } from "@/api/lib/case-law/citation-resolution";
-import type {
-  CitationArrival,
-  CitationArrivalDrain,
-} from "@/api/lib/case-law/citation-resolution";
+import type { CitationArrivalDrain } from "@/api/lib/case-law/citation-resolution";
 import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
-
-type DecisionIdentifiersArrival = {
-  decisionId: SafeId<"caseLawDecision">;
-  jurisdiction: CaseLawJurisdiction;
-  decisionDate: string | null;
-  identifiers: readonly {
-    type: DecisionIdentifierType;
-    normalizedValue: string;
-  }[];
-};
-
-/** A decision's identifiers as arrivals, one per identity. */
-export const citationArrivalsOf = ({
-  decisionId,
-  jurisdiction,
-  decisionDate,
-  identifiers,
-}: DecisionIdentifiersArrival): CitationArrival[] => {
-  const arrivals = new Map<string, CitationArrival>();
-  for (const { type, normalizedValue } of identifiers) {
-    const matchKey = caseNumberMatchKey(normalizedValue);
-    arrivals.set(JSON.stringify([type, matchKey]), {
-      decisionId,
-      type,
-      matchKey,
-      jurisdiction,
-      decisionDate,
-    });
-  }
-  return [...arrivals.values()];
-};
 
 /**
  * Reopen the citations one decision's identifiers can answer differently, in
@@ -96,47 +58,6 @@ export const reopenCitationsForDecisionIdentifiers = async (
   arrival: DecisionIdentifiersArrival,
 ): Promise<ReopenedCitations> =>
   await reopenCitationsForArrivals(tx, citationArrivalsOf(arrival));
-
-/**
- * Record a decision write's arrivals, in the write's own transaction, for the
- * next drain. Nothing is reopened here: the write commits without touching a
- * citation it does not own.
- */
-export const enqueueCitationArrivals = async (
-  tx: CitationGraphTransaction,
-  arrival: DecisionIdentifiersArrival,
-): Promise<number> => {
-  const arrivals = citationArrivalsOf(arrival);
-  if (arrivals.length === 0) {
-    return 0;
-  }
-  // audit: skip — derived public case-law citation queue, not a user action
-  await tx.execute(sql`
-    INSERT INTO ${caseLawCitationArrivals} (
-      decision_id, identifier_type, match_key, jurisdiction, decision_date
-    )
-    SELECT a.decision_id, a.identifier_type, a.match_key, a.jurisdiction,
-           a.decision_date
-      FROM jsonb_to_recordset(${JSON.stringify(
-        arrivals.map(
-          ({ decisionId, type, matchKey, jurisdiction, decisionDate }) => ({
-            decision_id: decisionId,
-            identifier_type: type,
-            match_key: matchKey,
-            jurisdiction,
-            decision_date: decisionDate,
-          }),
-        ),
-      )}::text::jsonb) AS a(
-        decision_id uuid,
-        identifier_type varchar,
-        match_key varchar,
-        jurisdiction varchar,
-        decision_date date
-      )
-  `);
-  return arrivals.length;
-};
 
 /**
  * Who drains a decision write's arrivals: the decision itself after its
@@ -212,6 +133,12 @@ export const drainCitationArrivalsAfterWrite = async <
   if (Result.isOk(drained)) {
     return;
   }
+  // Loaded only to report: both read the runtime environment, and migrations,
+  // which run without it, load this module through the resolution write owner.
+  const [{ logger }, { captureError }] = await Promise.all([
+    import("@/api/lib/observability/logger"),
+    import("@/api/lib/analytics/capture"),
+  ]);
   logger.error(
     "case_law.citation_arrivals.drain_failed",
     sanitizeErrorAttributesForOutput({

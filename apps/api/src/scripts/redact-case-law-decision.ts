@@ -3,6 +3,8 @@ import { panic, Result } from "better-result";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
+import { CASE_LAW_ERASURE_REASONS } from "@/api/db/schema";
+import type { CaseLawErasureReason } from "@/api/db/schema";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 // oxlint-disable-next-line no-restricted-imports -- CLI boundary: brands the decision id parsed from argv
 import { toSafeId } from "@/api/lib/branded-types";
@@ -12,10 +14,17 @@ import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 /**
  * GDPR redaction / takedown for a single case-law decision: strips
  * personal text from corpus index, the pg-fts index, object storage, and the
- * Postgres columns. The decision row (citation-graph node) is kept.
+ * Postgres columns. The decision row (citation-graph node) is kept. The
+ * reason is recorded with the erasure; only `import_rollback` leaves a row
+ * that may later be removed.
  *
- *   bun run src/scripts/redact-case-law-decision.ts <decisionId>
+ *   bun run src/scripts/redact-case-law-decision.ts <decisionId> <reason>
  */
+const USAGE = `Usage: bun run src/scripts/redact-case-law-decision.ts <decisionId> <${CASE_LAW_ERASURE_REASONS.join("|")}>`;
+
+const isErasureReason = (value: string): value is CaseLawErasureReason =>
+  CASE_LAW_ERASURE_REASONS.some((reason) => reason === value);
+
 const safeErrorMessage = (error: unknown): string => {
   const safeError = sanitizeErrorForOutput(error);
   return safeError instanceof Error ? safeError.message : String(safeError);
@@ -27,10 +36,13 @@ await runScriptWithErrorOutput(async () => {
   const { ingestionDb } = await enterCaseLawMaintenanceLane();
 
   const decisionIdArg = process.argv[2];
-  if (decisionIdArg === undefined || decisionIdArg.length === 0) {
-    console.error(
-      "Usage: bun run src/scripts/redact-case-law-decision.ts <decisionId>",
-    );
+  const reasonArg = process.argv[3] ?? "";
+  if (
+    decisionIdArg === undefined ||
+    decisionIdArg.length === 0 ||
+    !isErasureReason(reasonArg)
+  ) {
+    console.error(USAGE);
     process.exit(1);
   }
 
@@ -39,13 +51,15 @@ await runScriptWithErrorOutput(async () => {
 
   const redaction = await redactCaseLawDecisionWithSupplementHolders({
     decisionId: toSafeId<"caseLawDecision">(decisionIdArg),
+    reason: reasonArg,
     scopedDb: ingestionDb,
   });
 
   /**
    * The decisions that also held the erased text, as supplements composed
-   * into them: rebuilt without it, or withheld until the repair lane or a
-   * rerun rebuilds them.
+   * into them: rebuilt without it, withheld under the erasure's hold until
+   * its retry or a rerun rebuilds them, or withheld and counted as ones that
+   * cannot be rebuilt from what is stored.
    */
   const holderReport = (): { exitCode: 0 | 1; lines: string[] } => {
     if (Result.isError(redaction)) {
@@ -56,7 +70,9 @@ await runScriptWithErrorOutput(async () => {
         case "recomposed":
           return `Rebuilt decision ${holder.judgmentId} without the erased supplement.`;
         case "withheld":
-          return `Withheld decision ${holder.judgmentId} until it is rebuilt without the erased supplement (${holder.reason}); the repair lane or a rerun rebuilds it.`;
+          return `Withheld decision ${holder.judgmentId} until it is rebuilt without the erased supplement (${holder.reason}); the erasure's retry or a rerun rebuilds it.`;
+        case "cannot-rebuild":
+          return `Withheld decision ${holder.judgmentId}: it cannot be rebuilt from what is stored (${holder.reason}); it stays withdrawn and is counted in the source's ingestion health.`;
         default: {
           holder satisfies never;
           return panic(`Unhandled holder outcome: ${String(holder)}`);

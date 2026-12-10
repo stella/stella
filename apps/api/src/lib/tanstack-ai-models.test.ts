@@ -15,10 +15,11 @@ import {
   isBYOKProviderRoleSupported,
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_TASKS,
+  PROVIDER_SAMPLING_FIELDS,
   shouldEmitTemperature,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
-import type { ModelOverrideGroup } from "@stll/ai-catalog";
+import type { ModelOverrideGroup, SamplingField } from "@stll/ai-catalog";
 import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
 import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
@@ -137,10 +138,10 @@ describe("resolveTanStackAIProviderSupport", () => {
 describe("isAllowedBYOKModel", () => {
   test("accepts curated TanStack BYOK catalog models", () => {
     expect(isAllowedBYOKModel("anthropic", "claude-sonnet-5")).toBe(true);
-    expect(isAllowedBYOKModel("google", "gemini-3.7-flash")).toBe(true);
+    expect(isAllowedBYOKModel("google", "gemini-3.8-flash")).toBe(true);
     expect(isAllowedBYOKModel("google", "gemini-3.6-flash")).toBe(true);
     expect(isAllowedBYOKModel("openai", "gpt-5.6")).toBe(true);
-    expect(isAllowedBYOKModel("openrouter", "google/gemini-3.7-flash")).toBe(
+    expect(isAllowedBYOKModel("openrouter", "google/gemini-3.8-flash")).toBe(
       true,
     );
     expect(isAllowedBYOKModel("openrouter", "google/gemini-3.6-flash")).toBe(
@@ -252,7 +253,7 @@ describe("chat document-attachment capability", () => {
     expect(
       modelAcceptsPdfDocumentInput({
         provider: "mistral",
-        modelId: "mistral-medium-latest",
+        modelId: "mistral-large-4",
       }),
     ).toBe(true);
   });
@@ -483,7 +484,7 @@ describe("TanStack text model resolution", () => {
 
   test("routes provider-qualified explicit ids through configured OpenRouter credentials", () => {
     const model = getTanStackTextModelById(
-      "openrouter::google/gemini-3.5-flash",
+      "openrouter::google/gemini-3.8-flash",
       null,
       {
         task: "chat",
@@ -501,10 +502,10 @@ describe("TanStack text model resolution", () => {
     expect(model).toMatchObject({
       keySource: "instance",
       provider: "openrouter",
-      modelId: "google/gemini-3.5-flash",
+      modelId: "google/gemini-3.8-flash",
     });
     expect(model.adapter.name).toBe("openrouter");
-    expect(model.adapter.model).toBe("google/gemini-3.5-flash");
+    expect(model.adapter.model).toBe("google/gemini-3.8-flash");
     expect(model.adapter).toBeInstanceOf(StellaOpenRouterTextAdapter);
   });
 
@@ -1124,7 +1125,7 @@ describe("tanStackModelOptionsForTask", () => {
   });
 
   test("clamps the fast-task effort into the model's declared capability", () => {
-    // gemini-3.5-flash cannot disable reasoning ("Reasoning is
+    // gemini-3.1-pro-preview cannot disable reasoning ("Reasoning is
     // mandatory" 502 class): the fast task's "none" request must
     // degrade to the model's weakest declared tier.
     expect(
@@ -1132,12 +1133,12 @@ describe("tanStackModelOptionsForTask", () => {
         tanStackModelOptionsForTask({
           task: "short-text",
           provider: "openrouter",
-          modelId: "google/gemini-3.5-flash",
+          modelId: "google/gemini-3.1-pro-preview",
           organizationId: null,
         }),
       ),
     ).toMatchObject({
-      reasoning: { effort: "minimal" },
+      reasoning: { effort: "low" },
       temperature: 0,
     });
     // GPT slugs accept "none"; the request passes through unchanged.
@@ -1233,7 +1234,7 @@ describe("tanStackModelOptionsForTask", () => {
       tanStackModelOptionsForTask({
         provider: "mistral",
         task: "pdf",
-        modelId: "mistral-medium-latest",
+        modelId: "mistral-large-4",
         organizationId: null,
       }),
     ).toThrow("Unsupported Mistral task mode");
@@ -1399,6 +1400,47 @@ describe("tanStackModelOptionsForTask", () => {
     });
 
     expect(options).not.toHaveProperty("temperature");
+  });
+
+  test("sends each provider only the sampling fields its endpoint accepts", () => {
+    const samplingFieldByOptionKey = {
+      temperature: "temperature",
+      top_p: "top_p",
+      topP: "top_p",
+      top_k: "top_k",
+      topK: "top_k",
+    } as const satisfies Record<string, SamplingField>;
+    const sent: string[] = [];
+    for (const provider of TANSTACK_AI_PROVIDERS) {
+      const accepted: readonly SamplingField[] =
+        PROVIDER_SAMPLING_FIELDS[provider];
+      for (const modelId of BYOK_MODEL_OPTIONS[provider]) {
+        for (const task of MODEL_TASKS) {
+          if (MODEL_DEFAULTS_LEDGER[task][provider].kind === "unsupported") {
+            continue;
+          }
+          const options: object = tanStackModelOptionsForTask({
+            task,
+            provider,
+            modelId,
+            organizationId: null,
+          });
+          for (const [key, field] of Object.entries(samplingFieldByOptionKey)) {
+            if (key in options) {
+              sent.push(`${provider}/${modelId}/${task}:${key}`);
+              expect(
+                accepted,
+                `${provider}/${modelId}/${task} sends ${key}`,
+              ).toContain(field);
+            }
+          }
+        }
+      }
+    }
+    // The fixture must reach the rule: some provider does receive a field.
+    expect(sent.length).toBeGreaterThan(0);
+    // Anthropic's endpoint takes no sampling field, on any catalogued model.
+    expect(sent.filter((entry) => entry.startsWith("anthropic/"))).toEqual([]);
   });
 
   test("omits sampling for OpenAI reasoning models in non-reasoning roles", () => {

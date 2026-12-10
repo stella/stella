@@ -209,9 +209,9 @@
       "name": "list_contacts",
       "nameChars": 13,
       "descriptionChars": 233,
-      "inputSchemaChars": 577,
-      "totalChars": 823,
-      "estimatedTokens": 323
+      "inputSchemaChars": 576,
+      "totalChars": 822,
+      "estimatedTokens": 322
     },
     {
       "name": "list_documents",
@@ -633,9 +633,9 @@
       "name": "search_case_law",
       "nameChars": 15,
       "descriptionChars": 740,
-      "inputSchemaChars": 6249,
-      "totalChars": 7004,
-      "estimatedTokens": 2856
+      "inputSchemaChars": 6242,
+      "totalChars": 6997,
+      "estimatedTokens": 2853
     },
     {
       "name": "search_guidance",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157435,
-    "estimatedTokens": 62678
+    "characters": 157427,
+    "estimatedTokens": 62674
   }
 }

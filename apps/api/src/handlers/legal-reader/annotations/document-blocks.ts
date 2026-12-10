@@ -24,8 +24,13 @@ import { corpusStorageMode } from "@/api/env-base";
 import { decisionAnnotationTextPieces } from "@/api/handlers/legal-reader/annotations/decision-text-pieces";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
 import { readDecisionAnchorRedirects } from "@/api/lib/case-law/decision-anchor-redirects";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import {
   readCorpusText,
@@ -80,9 +85,10 @@ const NO_HELD_ANCHORS = async (): Promise<ReadonlyMap<string, string>> =>
 
 const resolveDecision = async (
   decisionId: string,
+  caseLawDb: CaseLawPublicReadDb,
 ): Promise<AnnotationTargetAccess> => {
   const row = await withRedistributableSubject(
-    caseLawPublicReadDb,
+    caseLawDb,
     "search",
     { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
     async ({ id, tx }) => {
@@ -96,6 +102,7 @@ const resolveDecision = async (
           fulltext: publishedCaseLawDecisions.fulltext,
           id: publishedCaseLawDecisions.id,
           metadata: publishedCaseLawDecisions.metadata,
+          ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
           source: {
             id: caseLawSources.id,
             descriptor: caseLawSources.descriptor,
@@ -116,7 +123,8 @@ const resolveDecision = async (
   }
   const source =
     row.source ?? panic("Case-law decision has no source relation");
-  if (!allowsDerivedAi(source.descriptor)) {
+  // A decision whose text is not shown keeps its wording away, as its terms do.
+  if (!allowsDerivedAi(source.descriptor) || !decisionTextShown(row)) {
     return { status: "withheld" };
   }
   // Outside the gate's transaction: the payloads live in object storage.
@@ -163,6 +171,7 @@ const resolveDecision = async (
     },
     resolveHeldAnchors: async (anchors, currentAnchors) =>
       await resolveMovedDecisionAnchors({
+        caseLawDb,
         decisionId: row.id,
         anchors,
         currentAnchors,
@@ -171,6 +180,7 @@ const resolveDecision = async (
 };
 
 type ResolveMovedDecisionAnchorsOptions = {
+  caseLawDb: CaseLawPublicReadDb;
   decisionId: SafeId<"caseLawDecision">;
   anchors: readonly string[];
   currentAnchors: ReadonlySet<string>;
@@ -178,6 +188,7 @@ type ResolveMovedDecisionAnchorsOptions = {
 
 /** Held anchors a reparse moved, to the anchor holding their text now. */
 const resolveMovedDecisionAnchors = async ({
+  caseLawDb,
   decisionId,
   anchors,
   currentAnchors,
@@ -191,7 +202,7 @@ const resolveMovedDecisionAnchors = async ({
     return new Map();
   }
   const items = await withRedistributableSubject(
-    caseLawPublicReadDb,
+    caseLawDb,
     "search",
     { kind: "id", id: decisionId },
     async ({ id, tx }) =>
@@ -269,13 +280,14 @@ const resolveStatute = async (
   };
 };
 
-export const resolveAnnotationTarget = async ({
-  targetId,
-  targetType,
-}: AnnotationTarget): Promise<AnnotationTargetAccess> => {
+export const resolveAnnotationTarget = async (
+  { targetId, targetType }: AnnotationTarget,
+  /** The public case-law reader; tests pass their own. */
+  { caseLawDb = caseLawPublicReadDb }: { caseLawDb?: CaseLawPublicReadDb } = {},
+): Promise<AnnotationTargetAccess> => {
   switch (targetType) {
     case "decision":
-      return await resolveDecision(targetId);
+      return await resolveDecision(targetId, caseLawDb);
     case "statute":
       return await resolveStatute(targetId);
     default:

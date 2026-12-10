@@ -16,19 +16,16 @@ import { sql } from "drizzle-orm";
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
-  reopenCitationsForDecisionKey,
-  reopenCitationsForKeys,
-  reopenCitationsFrom,
-} from "@/api/lib/case-law/citation-resolution";
-import {
-  recordCitationReopenRun,
-  reopenCitationsResolvedTo,
-} from "@/api/lib/case-law/citation-resolution-transitions";
+  type DecisionResolutionWriteTransaction,
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { decisionDateOutOfBoundsSql } from "@/api/lib/decision-date-bounds-sql";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
@@ -292,11 +289,12 @@ export const decideDecisionDateRepair = ({
  * a stale one. The returned ids are therefore the rows actually changed, which
  * is also what the citation graph has to be told about.
  */
-export const applyDecisionDateRepairsStatement = (
+const applyDecisionDateRepairsTx = async (
+  tx: DecisionResolutionWriteTransaction<CitationGraphTx>,
   repairs: readonly DecisionDateRepair[],
-): SQL => {
+): Promise<SafeId<"caseLawDecision">[]> => {
   if (repairs.length === 0) {
-    panic("applyDecisionDateRepairsStatement called with no repairs");
+    panic("applyDecisionDateRepairsTx called with no repairs");
   }
   // Cast every VALUES row rather than only the first: PostgreSQL infers the
   // column types from the first row, and a batch whose first date is NULL
@@ -304,17 +302,64 @@ export const applyDecisionDateRepairsStatement = (
   const rows = repairs.map(
     ({ decisionDate, id }) => sql`(${id}::uuid, ${decisionDate}::date)`,
   );
-  return sql`
+  // audit: skip — operator repair of public case-law decision dates
+  const written = await tx.execute(sql`
     UPDATE case_law_decisions AS d
        SET decision_date = v.decision_date
       FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(id, decision_date)
      WHERE d.id = v.id
        AND ${OUT_OF_BOUNDS}
     RETURNING d.id
-  `;
+  `);
+  return executedRows(written)
+    .filter(isRecord)
+    .map((row) => brandPersistedCaseLawDecisionId(String(row["id"])));
 };
 
-type CitationGraphTx = CitationGraphTransaction;
+/**
+ * Write the repairs under the decisions' resolution write, which tells the
+ * citation graph what each changed date invalidates: the citations resolved
+ * to the decision go back to pending keeping their links, its key is
+ * re-announced, its identifiers arrive again under the new date, and its own
+ * citations are decided again. The resolver reads NULL on either side as
+ * permissive, so clearing a date both revives citations that were time
+ * filtered away and contests edges drawn while the decision was excluded;
+ * neither is discoverable from the citing side.
+ *
+ * The repair connects as the owner, and the queue and the citation stats force
+ * row security for the ingestion role, so the write and its invalidation run
+ * as that role. Returns the ids actually written.
+ */
+export const writeDecisionDateRepairsTx = async (
+  tx: CitationGraphTx,
+  repairs: readonly DecisionDateRepair[],
+): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
+  const { value } = await asIngestionRole(
+    tx,
+    async () =>
+      await writeDecisionResolution(
+        tx,
+        repairs.map(({ id }) => id),
+        async (repairTx) => {
+          const ids = await applyDecisionDateRepairsTx(repairTx, repairs);
+          return {
+            value: ids,
+            written: writtenDecisions(ids.map((id) => ({ id }))),
+          };
+        },
+        {
+          holderReopen: "keep-links",
+          reopenReason: "date-repaired",
+          // The batch reports these rows itself (`unannounced`), to stderr in
+          // the migrate task, which has no app logger.
+          reportUndeclaredJurisdiction: () => undefined,
+        },
+      ),
+  );
+  return new Set(value);
+};
+
+type CitationGraphTx = ExclusiveCitationGraphTransaction;
 
 /**
  * Reconcile one repaired decision's projection desired state, in the batch's
@@ -330,43 +375,13 @@ export type DecisionDateRepairCollaborators = {
 };
 
 /**
- * Tell the citation graph that this decision's date is no longer what it was.
- *
- * The resolver filters candidates on `decision_date` and reads NULL on either
- * side as permissive, so clearing a date both revives citations that were time
- * filtered away from this decision and contests edges that were drawn while it
- * was excluded. Neither is discoverable from the citing side, and the standing
- * walk only revisits unsettled rows, so an edge left alone here stays wrong
- * forever. Same four steps, in the same order, as the ingestion pipeline's own
- * resolution-identity change.
- *
- * False when the row's stored country declares no resolution policy: the key
- * is then not re-announced, because guessing a reach would write cross-border
- * edges on an assumption, which is the pipeline's stance too. The caller
- * reports it rather than defaulting it.
+ * False when the row's stored country declares no resolution policy: its
+ * identifiers are then not announced, because guessing a reach would write
+ * cross-border edges on an assumption, which is the pipeline's stance too.
+ * The caller reports it rather than defaulting it.
  */
-const reopenAffectedCitations = async (
-  tx: CitationGraphTx,
-  row: CorruptDecisionDateRow,
-  repaired: DecisionDateRepair,
-): Promise<boolean> => {
-  await reopenCitationsResolvedTo(tx, [row.id], recordCitationReopenRun);
-  await reopenCitationsFrom(tx, row.id);
-  if (row.citationKey === null) {
-    return true;
-  }
-  await reopenCitationsForKeys(tx, [row.citationKey]);
-  if (!isCaseLawJurisdiction(row.country)) {
-    return false;
-  }
-  await reopenCitationsForDecisionKey(tx, {
-    citationKey: row.citationKey,
-    decisionId: row.id,
-    jurisdiction: row.country,
-    decisionDate: repaired.decisionDate,
-  });
-  return true;
-};
+const announcedToGraph = (row: CorruptDecisionDateRow): boolean =>
+  isCaseLawJurisdiction(row.country);
 
 export type DecisionDateRepairBatch = {
   cleared: number;
@@ -375,7 +390,8 @@ export type DecisionDateRepairBatch = {
   skipped: number;
   /**
    * Written rows whose stored country declares no resolution policy. Their
-   * date is repaired; their key was not re-announced to the graph.
+   * date is repaired and the graph invalidated; only their identifier
+   * arrivals were not queued.
    */
   unannounced: CorruptDecisionDateRow[];
   /**
@@ -385,7 +401,7 @@ export type DecisionDateRepairBatch = {
   unreconciled: number;
 };
 
-type ReopenWalk = {
+type WrittenWalk = {
   batch: DecisionDateRepairBatch;
   repairs: readonly DecisionDateRepair[];
   rows: readonly CorruptDecisionDateRow[];
@@ -393,15 +409,8 @@ type ReopenWalk = {
 };
 
 /**
- * Announce each written row to the citation graph, one after another.
- *
- * Recursive rather than a loop with an awaited body: the reopen statements are
- * graph mutations under one lock, so they must not fan out, and expressing that
- * as a walk keeps the sequencing structural instead of a suppressed lint.
- */
-/**
  * Reconcile each written id in turn. Recursive rather than a loop with an
- * awaited body, like the citation walk below: the desired state is reconciled
+ * awaited body, like the extension walk below: the desired state is reconciled
  * per decision, on one transaction, so the sequencing is structural.
  */
 const reconcileWrittenAt = async (
@@ -417,9 +426,13 @@ const reconcileWrittenAt = async (
   await reconcileWrittenAt(ids, reconcile, offset + 1);
 };
 
-const reopenWrittenAt = async (
+/**
+ * Count and extend each written row, one after another: the extension writes
+ * on one transaction, so the walk keeps the sequencing structural.
+ */
+const extendWrittenAt = async (
   tx: CitationGraphTx,
-  { batch, repairs, rows, written }: ReopenWalk,
+  { batch, repairs, rows, written }: WrittenWalk,
   offset = 0,
 ): Promise<void> => {
   const row = rows.at(offset);
@@ -436,13 +449,12 @@ const reopenWrittenAt = async (
     } else {
       batch.cleared += 1;
     }
-    const announced = await reopenAffectedCitations(tx, row, repaired);
     await runDecisionWriteExtension(tx, row.id);
-    if (!announced) {
+    if (!announcedToGraph(row)) {
       batch.unannounced.push(row);
     }
   }
-  await reopenWrittenAt(tx, { batch, repairs, rows, written }, offset + 1);
+  await extendWrittenAt(tx, { batch, repairs, rows, written }, offset + 1);
 };
 
 /**
@@ -481,12 +493,11 @@ export const repairDecisionDateBatch = async (
   }
 
   const repairs = rows.map(decideDecisionDateRepair);
-  const written = new Set(
-    executedRows(await tx.execute(applyDecisionDateRepairsStatement(repairs)))
-      .filter(isRecord)
-      .map((row) => String(row["id"])),
+  const written: ReadonlySet<string> = await writeDecisionDateRepairsTx(
+    tx,
+    repairs,
   );
-  await reopenWrittenAt(tx, { batch, repairs, rows, written });
+  await extendWrittenAt(tx, { batch, repairs, rows, written });
   batch.skipped = rows.length - written.size;
   if (reconcileProjection === null) {
     batch.unreconciled = written.size;

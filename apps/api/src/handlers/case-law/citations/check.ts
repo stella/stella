@@ -22,17 +22,19 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
-import { exactDecisionMatches } from "@stll/api-contract/decision-query-intent";
+import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
 import {
-  chooseCitedDecision,
+  answerCitedReads,
   citationCheckDecision,
   readCitedDecision,
+  statedKindOfCitation,
 } from "@/api/handlers/case-law/citations/check.logic";
 import type {
   CitationCheckDecision,
   CitationReading,
+  CitedDecisionAnswer,
   CitedDecisionRead,
 } from "@/api/handlers/case-law/citations/check.logic";
 import {
@@ -79,7 +81,25 @@ type CitationCheckUnavailableReason = "derived_ai_withheld" | "no_text";
  * client discriminates on `status`.
  */
 type CitationCheckResponse =
-  | { status: "not_found" }
+  | {
+      status: "not_found";
+      /**
+       * What the number holds when it holds only decisions of another kind
+       * than the one cited (an Advocate General's opinion under a bare
+       * number). None of them is checked; the reader can choose one by id.
+       */
+      heldDecisions?: CitationCheckDecision[];
+    }
+  | {
+      /**
+       * The reference names more than one decision, or a number that leaves
+       * its court open: the reader chooses, and nothing is checked.
+       */
+      status: "ambiguous";
+      candidates: CitationCheckDecision[];
+      /** Present when more decisions answer than are listed. */
+      candidateSet?: "truncated";
+    }
   | {
       status: "unavailable";
       decision: CitationCheckDecision;
@@ -88,12 +108,34 @@ type CitationCheckResponse =
   | ({
       status: "checked";
       decision: CitationCheckDecision;
-      /** The other decisions the same reference resolves to, most recent first. */
-      alternatives: CitationCheckDecision[];
     } & CitationReading);
 
 const notFound = (): Result<CitationCheckResponse, never> =>
   Result.ok({ status: "not_found" });
+
+const heldAsOtherKind = (
+  rows: readonly DecisionIdentityRow[],
+): Result<CitationCheckResponse, never> =>
+  Result.ok({
+    status: "not_found",
+    heldDecisions: rows
+      .slice(0, LIMITS.caseLawLookupCandidatesMax)
+      .map(citationCheckDecision),
+  });
+
+const ambiguous = (
+  rows: readonly DecisionIdentityRow[],
+  { truncated }: { truncated: boolean },
+): Result<CitationCheckResponse, never> =>
+  Result.ok({
+    status: "ambiguous",
+    candidates: rows
+      .slice(0, LIMITS.caseLawLookupCandidatesMax)
+      .map(citationCheckDecision),
+    ...(truncated || rows.length > LIMITS.caseLawLookupCandidatesMax
+      ? { candidateSet: "truncated" as const }
+      : {}),
+  });
 
 const unavailable = (
   decision: CitationCheckDecision,
@@ -136,18 +178,20 @@ export const citationCheckAdmission = ({
 };
 
 /**
- * The decisions that answer to the reference, across every jurisdiction whose
- * grammar claims it, in one read. A row counts only when the reference is one
- * of the names the decision answers to itself, under the reading of the
- * decision's own jurisdiction.
+ * What the reference answers to, across every jurisdiction whose grammar
+ * claims it, in one read (`answerCitedReads`).
  */
-const resolveCitedDecisions = async (
+const answerCitedDecision = async (
   caseLawDb: CaseLawPublicReadDb,
   [first, ...rest]: readonly [CitedDecisionRead, ...CitedDecisionRead[]],
-): Promise<DecisionIdentityRow[]> => {
+  options: Parameters<typeof answerCitedReads>[2],
+): Promise<CitedDecisionAnswer> => {
   const reads = [first, ...rest];
   const rows = await lookupDecisionsByIdentities({
     caseLawDb,
+    // The check reads the decision for its holding, not for a reader: no
+    // caller language applies.
+    readingLanguages: caseLawReadingLanguages({}),
     reads: [
       {
         country: first.country,
@@ -159,12 +203,7 @@ const resolveCitedDecisions = async (
       })),
     ],
   });
-  return reads.flatMap(({ country, intent }) =>
-    exactDecisionMatches(
-      intent,
-      rows.filter((row) => row.country === country),
-    ),
-  );
+  return answerCitedReads(reads, rows, options);
 };
 
 const config = {
@@ -174,8 +213,12 @@ const config = {
     "Check one sentence against the court decision it cites. Resolves the " +
     "reference against the public case-law corpus and asks the decision " +
     "model whether the decision supports, contradicts or does not address " +
-    "the sentence, with the passage the reading rests on. Answers not_found " +
-    "when no decision here answers to the reference, and unavailable when " +
+    "the sentence, with the passage the reading rests on. A bare number " +
+    "cites the court's own decision; an Advocate General's opinion only " +
+    "when the sentence names it. Answers not_found when no decision here " +
+    "answers to the reference (with heldDecisions when the number holds " +
+    "only another kind), ambiguous with the candidates when it names more " +
+    "than one, and unavailable when " +
     "the decision's source withholds derived AI use or it has no readable " +
     "text. Stores nothing.",
   // The grant an in-app AI affordance carries: a member who may read a matter
@@ -200,6 +243,12 @@ const config = {
       v.minLength(1),
       v.maxLength(LIMITS.caseLawCitationCheckClaimChars),
     ),
+    /**
+     * The decision the reader chose among those an earlier answer listed for
+     * this citation. Only a decision the citation's own read finds is
+     * checked; any other answers not_found.
+     */
+    decisionId: v.optional(v.pipe(v.string(), v.uuid())),
   }),
   requiresUsage: { actionType: "case_law", serviceTier: "standard" },
   aggregateMutation: {
@@ -225,7 +274,7 @@ export const createCheckCitation = ({
   createSafeRootHandler(
     config,
     async function* ({
-      body: { citation, claim },
+      body: { citation, claim, decisionId },
       orgAIConfig,
       orgAIConfigStatus,
       safeDb,
@@ -251,29 +300,58 @@ export const createCheckCitation = ({
       if (firstRead === undefined) {
         return notFound();
       }
-      const matches = yield* Result.await(
+      const statedKind = (country: CitedDecisionRead["country"]) =>
+        statedKindOfCitation(claim, citation, country);
+      const cited = yield* Result.await(
         Result.tryPromise(
           async () =>
-            await resolveCitedDecisions(caseLawDb, [firstRead, ...otherReads]),
+            await answerCitedDecision(caseLawDb, [firstRead, ...otherReads], {
+              statedKind,
+              chosenId: decisionId ?? null,
+            }),
         ),
       );
-      const cited = chooseCitedDecision(matches);
+      const linkedRead =
+        cited.type === "decision"
+          ? reads.find(({ country }) => country === cited.decision.country)
+          : undefined;
+      const linkedStated =
+        linkedRead === undefined ? null : statedKind(linkedRead.country);
       logger.info("case_law.citation_check.lookup", {
-        matchCount: matches.length,
-        found: cited !== null,
-        decisionId: cited?.chosen.id ?? "",
+        answer: cited.type,
+        chosen: decisionId !== undefined,
+        candidateCount:
+          cited.type === "candidates" ? cited.candidates.length : 0,
+        decisionId: cited.type === "decision" ? cited.decision.id : "",
+        // A stated kind the number does not hold still links to the court's
+        // own decision (the author's word for it, or another decision of the
+        // case); this line keeps how often.
+        statedKindUnheld:
+          cited.type === "decision" &&
+          linkedStated !== null &&
+          cited.decision.decisionTypeKind !== null &&
+          cited.decision.decisionTypeKind !== linkedStated,
       });
-      if (cited === null) {
-        return notFound();
+      switch (cited.type) {
+        case "none":
+          return notFound();
+        case "other_kind":
+          return heldAsOtherKind(cited.held);
+        case "candidates":
+          return ambiguous(cited.candidates, { truncated: cited.truncated });
+        case "decision":
+          break;
+        default:
+          cited satisfies never;
+          return panic("Unhandled cited decision answer");
       }
-      const decision = citationCheckDecision(cited.chosen);
-      const alternatives = cited.alternatives.map(citationCheckDecision);
+      const decision = citationCheckDecision(cited.decision);
 
       const row = yield* Result.await(
         Result.tryPromise(
           async () =>
             await caseLawDb(
-              async (tx) => await readResearchDecision(tx, cited.chosen.id),
+              async (tx) => await readResearchDecision(tx, cited.decision.id),
             ),
         ),
       );
@@ -349,7 +427,6 @@ export const createCheckCitation = ({
             ? checked.result.reading.relation
             : checked.result.reason,
         passageCount: sources.length,
-        alternativeCount: alternatives.length,
         totalMs: Math.round(performance.now() - startedAt),
       });
       switch (checked.result.type) {
@@ -357,7 +434,6 @@ export const createCheckCitation = ({
           return Result.ok({
             status: "checked",
             decision,
-            alternatives,
             relation: checked.result.reading.relation,
             probability: checked.result.reading.probability,
             confidence: checked.result.reading.confidence,

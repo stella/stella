@@ -1,11 +1,15 @@
 import { panic } from "better-result";
+import type { SQL } from "drizzle-orm";
 
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 
+import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import type { CorpusPackBatchOutcome } from "@/api/lib/legal-search/corpus-pack-batch";
+import type { RawSourceWriteFailure } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
@@ -48,17 +52,145 @@ export const SUPPLEMENT_RETRY_REASON = {
   JUDGMENT_READ: "supplement-judgment-read",
 } as const;
 
+/**
+ * What a complete decision write that applied no row left written. A
+ * caller that reads `inserted: false` as "unchanged" is right for both; one
+ * that reports what the write did (a replay) tells them apart.
+ */
+export const PROCESS_DECISION_KEPT = {
+  /** Only the row's source observation moved; what it describes stands. */
+  OBSERVATION: "observation",
+  /** Nothing: the row was taken down (redacted, struck off, or gone). */
+  TAKEN_DOWN: "taken-down",
+  /**
+   * Nothing, though the row stands: another writer or a later observation
+   * settled it, another source holds it (the record parked), or the record
+   * settled as a part held under another decision.
+   */
+  NOTHING: "nothing",
+} as const;
+
+type ProcessDecisionKept =
+  (typeof PROCESS_DECISION_KEPT)[keyof typeof PROCESS_DECISION_KEPT];
+
+/**
+ * The versions of the derivations a row holds beside its parse: its
+ * citations and its appeal reviews. Null records none.
+ */
+export type DerivedOutputVersions = {
+  citationExtractionVersion: number | null;
+  reviewExtractionVersion: number | null;
+};
+
+type StoredRederivationTransaction = CitationGraphTransaction<Transaction>;
+
+/**
+ * A row's citations and reviews derived again from its stored document,
+ * planned before the write that moves its observation. That write applies
+ * it, in its own transaction, only while the row still holds the document
+ * it was planned from and its derivations are still behind.
+ */
+export type StoredRederivation = {
+  /**
+   * Whether the row is still the version the plan read its document from,
+   * asked of the row the observation's update returns.
+   */
+  asPlanned: SQL<boolean>;
+  /** Whether the row's derivations are behind what a complete write derives. */
+  behind: (versions: DerivedOutputVersions) => boolean;
+  /**
+   * Write the planned derivations under the citation-graph lock the
+   * transaction holds, and answer the versions the row then holds.
+   */
+  write: (
+    tx: StoredRederivationTransaction,
+    options: { observedAt: Date },
+  ) => Promise<DerivedOutputVersions>;
+};
+
 export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
-      inserted: boolean;
+      inserted: true;
+      searchVectorFailed: boolean;
+    }
+  | {
+      status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+      inserted: false;
+      kept: typeof PROCESS_DECISION_KEPT.OBSERVATION;
+      /** Whether the observation write changed the row's metadata. */
+      changed: boolean;
+      /**
+       * The derivations the row holds once the write moved its observation,
+       * read from the write itself.
+       */
+      derived: DerivedOutputVersions;
+      /**
+       * Whether the write derived them again from the row's stored document
+       * (a replay's stored re-derivation). Otherwise it derived neither.
+       */
+      rederived: boolean;
+      searchVectorFailed: boolean;
+    }
+  | {
+      status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+      inserted: false;
+      kept: Exclude<
+        ProcessDecisionKept,
+        typeof PROCESS_DECISION_KEPT.OBSERVATION
+      >;
       searchVectorFailed: boolean;
     }
   | {
       status: typeof PROCESS_DECISION_STATUS.RETRYABLE;
       inserted: boolean;
       reason: (typeof PROCESS_DECISION_RETRY_REASON)[keyof typeof PROCESS_DECISION_RETRY_REASON];
+      /** Set when the retry is a raw-source write that did not land. */
+      rawWriteFailure?: RawWriteFailureKind;
     };
+
+/**
+ * Why a raw-source write did not land: the failure's own tag, or `thrown`
+ * for a read or check of its source that threw.
+ */
+export type RawWriteFailureKind = RawSourceWriteFailure["_tag"] | "thrown";
+
+/**
+ * Why a decision's share of a pack write did not settle: its outcome, no
+ * outcome at all (`missing`), or the whole pack's flush failing.
+ */
+type CorpusWriteFailureKind =
+  | Exclude<CorpusPackBatchOutcome["type"], "settled" | "redacted-or-missing">
+  | "missing"
+  | "pack-flush";
+
+/**
+ * Why a write a batch counts as failed did not land. `unattributed` is a
+ * retry whose path does not yet name its cause.
+ */
+export type WriteFailureKind =
+  RawWriteFailureKind | CorpusWriteFailureKind | "unattributed";
+
+/** The kind of a corpus outcome that holds its decision for a retry. */
+export const corpusWriteFailureKind = (
+  outcome: CorpusPackBatchOutcome | undefined,
+): CorpusWriteFailureKind | null => {
+  if (outcome === undefined) {
+    return "missing";
+  }
+  switch (outcome.type) {
+    case "busy":
+    case "retry":
+    case "failed":
+      return outcome.type;
+    case "settled":
+    case "redacted-or-missing":
+      return null;
+    default:
+      outcome satisfies never;
+      return panic(`Unhandled corpus batch outcome: ${String(outcome)}`);
+  }
+};
 
 type CorpusOutcomeContext = {
   decisionId: SafeId<"caseLawDecision">;
@@ -103,6 +235,7 @@ export const processResultForCorpusOutcome = (
       return {
         status: PROCESS_DECISION_STATUS.COMPLETE,
         inserted: false,
+        kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
         searchVectorFailed: false,
       };
     case "busy":

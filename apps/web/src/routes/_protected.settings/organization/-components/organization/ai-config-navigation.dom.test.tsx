@@ -1040,9 +1040,9 @@ test.each([false, true])(
       ...savedConfig,
       providers: withFallback ? [mistral, openai] : [mistral],
       defaultModels: {
-        chat: { provider: "mistral", modelId: "mistral-medium-latest" },
+        chat: { provider: "mistral", modelId: "mistral-large-4" },
         fast: { provider: "mistral", modelId: "mistral-small-latest" },
-        reasoning: { provider: "mistral", modelId: "mistral-medium-latest" },
+        reasoning: { provider: "mistral", modelId: "mistral-large-4" },
         pdf: withFallback
           ? { provider: "openai", modelId: "gpt-6.2-sol" }
           : null,
@@ -1052,11 +1052,11 @@ test.each([false, true])(
         {
           provider: "mistral",
           defaultModels: {
-            chat: { provider: "mistral", modelId: "mistral-medium-latest" },
+            chat: { provider: "mistral", modelId: "mistral-large-4" },
             fast: { provider: "mistral", modelId: "mistral-small-latest" },
             reasoning: {
               provider: "mistral",
-              modelId: "mistral-medium-latest",
+              modelId: "mistral-large-4",
             },
             pdf: null,
             browse: { provider: "mistral", modelId: "mistral-small-latest" },

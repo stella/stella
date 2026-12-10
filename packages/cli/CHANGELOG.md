@@ -1,5 +1,95 @@
 # @stll/cli
 
+## 9.2.0
+
+### Minor Changes
+
+- [#10636](https://github.com/stella/stella/pull/10636) [`1309c98`](https://github.com/stella/stella/commit/1309c985d748065d46374675c17b3efbb565bea3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The audit log capability accepts three more action filters: `ai_client.policy_changed`, `ai_client.member_access_changed` and `ai_client.access_refused`.
+
+## 9.1.0
+
+### Minor Changes
+
+- [#10629](https://github.com/stella/stella/pull/10629) [`cf79075`](https://github.com/stella/stella/commit/cf79075f9454e2446171bfb8bbef4b60c9fb6ce2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Organization settings can read Claude auto-connect, trust a Claude organization's issuer and remove one. The audit log filter accepts the auto-connect actions: an issuer trusted or removed, a token issued, an account created and a member activated.
+
+## 9.0.0
+
+### Major Changes
+
+- [#10600](https://github.com/stella/stella/pull/10600) [`6da529d`](https://github.com/stella/stella/commit/6da529d6fe7002083e52d6fc8a01ad37d4003be2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability <domain> <action>` commands are built from the capability catalog the server serves to the signed-in caller, read once and cached under its digest, and read again when the server advertises a new one. Every capability call carries that digest; a call built from an earlier catalog is refused before it runs, and the next command reads the current catalog. The CLI no longer ships capability schemas of its own, so capability commands need a server that serves the catalog.
+
+### Minor Changes
+
+- [#10592](https://github.com/stella/stella/pull/10592) [`5661779`](https://github.com/stella/stella/commit/5661779fe435d5b7552f49896008339cfd1ae6bc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `matters.create` no longer accepts a matter `id`; the server mints it and returns it. `filePropertyName` is optional and defaults to `Documents`.
+
+### Patch Changes
+
+- [#10599](https://github.com/stella/stella/pull/10599) [`5b20ff9`](https://github.com/stella/stella/commit/5b20ff901549b69bb64c45d3565c9007064a70cd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A decision's primary reference may be an authority reference number, as the Polish competition authority numbers its decisions.
+
+## 8.17.5
+
+### Patch Changes
+
+- [#10549](https://github.com/stella/stella/pull/10549) [`e102a19`](https://github.com/stella/stella/commit/e102a19dc537bd28917702af12ff9976e53dabf2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A case-law citation that names more than one decision answers ambiguous with its candidates, and a citation that states its kind (an order, an Advocate General's opinion) is read as that kind.
+
+## 8.17.4
+
+### Patch Changes
+
+- [#10135](https://github.com/stella/stella/pull/10135) [`b3c33cf`](https://github.com/stella/stella/commit/b3c33cf5c3b5be5aaa0310ae36a0d62a58834e3e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refine the case-law ingestion health tool description.
+
+## 8.17.3
+
+### Patch Changes
+
+- Organizations can require two-factor authentication of their members, and an administrator can reset a member's two-factor authentication.
+
+## 8.17.2
+
+### Patch Changes
+
+- [#10486](https://github.com/stella/stella/pull/10486) [`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Query inputs declare the longest values the API accepts, and the filing id pattern is exported.
+
+- [#10487](https://github.com/stella/stella/pull/10487) [`a04a712`](https://github.com/stella/stella/commit/a04a712187d17ad78f321267e6a3b7f1b9179bb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `organization-settings.get` describes `localRunNetwork`, what the coding agents on members' computers may reach on the internet.
+
+- [#10475](https://github.com/stella/stella/pull/10475) [`b09e35b`](https://github.com/stella/stella/commit/b09e35bac3eacb2edeb7e025954b56e2475fc7d8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Matter deadline capabilities (list, preview, create) are available to organizations with the matter deadlines feature.
+- Updated dependencies [[`3cafaa7`](https://github.com/stella/stella/commit/3cafaa7febcfe95d027507fe174e9ebd6c70ccb5)]:
+  - @stll/agent-input@0.6.2
+
+## 8.17.1
+
+### Patch Changes
+
+- [#10311](https://github.com/stella/stella/pull/10311) [`daa7fc9`](https://github.com/stella/stella/commit/daa7fc933bf003c654ce52ad1f6f6ed22c00b8d4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A resolved statute provision whose version opens after today reports `versionStatus: not_yet_in_force` instead of `outdated`.
+
+## 8.17.0
+
+### Minor Changes
+
+- [#10362](https://github.com/stella/stella/pull/10362) [`c2746ba`](https://github.com/stella/stella/commit/c2746ba98b1fc61a153f29fa4d3600b3f05f4f4c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella seller-profile set-logo` sets an issuer profile's invoice logo (SVG, PNG or JPEG), and the `seller-profiles.logo.*` capabilities upload, store and remove it.
+
+### Patch Changes
+
+- [#10467](https://github.com/stella/stella/pull/10467) [`d3edb37`](https://github.com/stella/stella/commit/d3edb376da483541cd8d5dd06cb2cc78b9437ed7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Path parameters and numeric inputs declare the longest values the API accepts.
+
+## 8.16.1
+
+### Patch Changes
+
+- [#10401](https://github.com/stella/stella/pull/10401) [`a1b4a22`](https://github.com/stella/stella/commit/a1b4a22706daf693bb4269d9e8510abfb9c0263f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Case-law search without a `language` filter returns each result as its decision's version in the first language of the caller's reading order that the decision has: `preferred_language`, then the organization's practice-jurisdiction languages, then English, at most eight languages with English always among them. A decision in none of them, and every result with `language`, stays in the version that matched. The snippet, matching passages, headnote and keywords stay those of the version that matched.
+- Updated dependencies []:
+  - @stll/agent-input@0.6.1
+
+## 8.16.0
+
+### Minor Changes
+
+- [#10406](https://github.com/stella/stella/pull/10406) [`edc1d3d`](https://github.com/stella/stella/commit/edc1d3d771fce27bd511eff3306fb03537d2aafa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `case_law_coverage` states each country's headline: its `health`, `latestSourceSyncAt` (the newest sync among the sources expected to update) and `sourcesBehind` (how many of them are not current).
+
+- [#10358](https://github.com/stella/stella/pull/10358) [`4f89384`](https://github.com/stella/stella/commit/4f893847df4051bf2d97db0e99fb0d95c26a8fdb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Seller profiles take an `invoiceLayout` (`clarity` or `chambers`) on create and update, and return it on get and list.
+
+- [#10332](https://github.com/stella/stella/pull/10332) [`315d0fb`](https://github.com/stella/stella/commit/315d0fb5255a0602fb979e1a7fa046823387af91) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document, version, matter and matter contact ids in tool results are also returned under the names the inputs take them by (`documentId`, `versionId`, `matterId`, `matterContactId`); the earlier keys stay for one release.
+
 ## 8.15.0
 
 ### Minor Changes

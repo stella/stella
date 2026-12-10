@@ -67,12 +67,6 @@
   },
   {
     "file": "apps/api/scripts/seed-case-law.ts",
-    "fingerprint": "4144ff311f6619bb3cb10410aa2dacffc7e9f3fba082c2bcd590ab4965a9f65b",
-    "count": 1,
-    "reason": "Existing seed insert transaction; extracting the row builder changes its fingerprint without changing the transaction boundary."
-  },
-  {
-    "file": "apps/api/scripts/seed-case-law.ts",
     "fingerprint": "8755477f4c724d507cca15dfb1ad2d285ca9378b148757897e378a6afc8ae420",
     "count": 1,
     "reason": "Existing seed insert transaction; extracting the row builder changes its fingerprint without changing the transaction boundary."
@@ -492,18 +486,6 @@
     "reason": "transaction-boundary in apps/api/scripts/seed-test-user.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/scripts/seed-usage-policies-runner.ts",
-    "fingerprint": "b968702d2dd6d8670a7af5e3d3af54c1596690560ed7aaad14621ae97636428a",
-    "count": 1,
-    "reason": "builder-for in apps/api/scripts/seed-usage-policies-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/scripts/seed-usage-policies-runner.ts",
-    "fingerprint": "e489d6822c95b1010baa451ee63165503f626c16b97678c18f7daf29986c928f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/scripts/seed-usage-policies-runner.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
     "file": "apps/api/src/agent-auth/credential-storage.ts",
     "fingerprint": "744f6760ce6f2d5b324ac88dfba6f9d20a682c566b1c618a2d4edc5ace582a4f",
     "count": 1,
@@ -617,12 +599,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "07022d20d5cca0acfb3575d8afa2cefebffc1d933be57d1ba457cd88cdd71c66",
-    "count": 1,
-    "reason": "The existing verification transaction now rechecks a paused checkpoint under its row lock before processing the page; the transaction boundary and lock order are unchanged."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
     "fingerprint": "7f025dd0ef0883e6cfa006b7289fff9525693c983757de60c281d51e8ed9f8d4",
     "count": 1,
     "reason": "The existing restart transaction passes its checkpoint version to the row lock and reset, preserving acquisition order."
@@ -655,11 +631,10 @@
     "holder": "owner"
   },
   {
-    "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
-    "fingerprint": "a89aafda741fb3e229e972007ea4b58246c269d8abee7a87ca703e4213c9ef29",
+    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
+    "fingerprint": "f11e017619969093d7f10004656a63675d51196a51f36fdf6bb374f429084fce",
     "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
+    "reason": "The verification transaction passes only the batch size to its citation page now that the decision window is gone; the transaction boundary, row lock and lock order are unchanged."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
@@ -795,20 +770,6 @@
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "bf6bd9be7833baeaa365fd6670f8bb29d60f4497ae7154d01cd7fcbe2d06827e",
-    "count": 1,
-    "reason": "The stored-count selection locks one most overdue due source row, or the given source when it is due, skipping locked rows; it no longer filters on the global spacing and reads whether the spacing is open and the row's slot, so the selection records on that row that the source waits on it and hands the refresh its due read.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
-    "fingerprint": "eb6178c21356e6fed2d289671b3ef4a17ed151798f29c93a3cc847691ca045cb",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts",
     "fingerprint": "7484821eee39cec20960e8dcc2ecca4035b03d0ecf7062b3757fb27d2047a87d",
     "count": 1,
@@ -858,13 +819,6 @@
     "fingerprint": "c184ceb7f789387ee380960818ec288c23649085d6a4b7c29f5dc19edfdacde1",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/research/columns-create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/withdraw-document.ts",
-    "fingerprint": "6bb6c1dc2af5478136d18243fbd26d97a253340ef5daf9e30ebff548805e1c18",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/withdraw-document.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/handlers/chat/file-thread-mapping.ts",
@@ -1196,54 +1150,6 @@
     "fingerprint": "0c0f7023142465eeb37325ac607e8ed77bb7c779e77008d3379ab3f1682f77ae",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "2d9c39235b429e363555b6de084c5e4ac571c153e693d51e4ba29f92774efadf",
-    "count": 1,
-    "reason": "savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "50677caef12d3f45a4fedcd8be18b72a4fe995532d58a8f8387e26dc76c46c8b",
-    "count": 1,
-    "reason": "release savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5808fd64a8d24f3db65c5e7095bd02b497407fda4983431eb951f70cf896962f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5aaaa347fc639a59ceaaad409c540736b78c74a827d3160f7f28e85c0d18d3ea",
-    "count": 1,
-    "reason": "release savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "9d35849ec78c8340596ce604f59e75e2610907488ae028313aeded3e22695e14",
-    "count": 1,
-    "reason": "savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "c828828606d68979324005b5e9099d9282a9901b45be6e317e26b67de15607ad",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "d016c22b353065ac45fb8b033032ce035befc0806624509542a4b0f371c341eb",
-    "count": 1,
-    "reason": "rollback to savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "e5e375483d4c9d49926376f105f5a953bead82b605744d2160325ac0cb15981a",
-    "count": 1,
-    "reason": "rollback to savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
   },
   {
     "file": "apps/api/src/handlers/invoices/lines/create.ts",
@@ -1798,9 +1704,9 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "7df306809a7a175c21518c91d74c93d9b682c9ae94811599316e7aee7be41e22",
+    "fingerprint": "93f02f053635a2b9da1d223e93a26f63e9dabe3b58b5a67743388ebe790df978",
     "count": 1,
-    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence; it takes no new lock and the single in-transaction create is unchanged."
+    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence, and fills the grant's session when it has none; it takes no new lock and the single in-transaction create is unchanged."
   },
   {
     "file": "apps/api/src/lib/auth.ts",
@@ -1904,24 +1810,6 @@
     "fingerprint": "faf7f8b1d56c5748a563e4838ceb38e3f1a7b6678bc5b25bcb9b7e5cd58b0f8c",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/buffer-intent-reconciliation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/citation-authority.ts",
-    "fingerprint": "ff41343053108913f8cab07837b4762f61632a1073e20457a60bf0bf0c9eff76",
-    "count": 1,
-    "reason": "Citation authority moved from handlers to lib/case-law unchanged; same advisory lock, same acquisition, no additional acquisition."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/citation-graph-transaction.ts",
-    "fingerprint": "86c495eef09f62db4521037d38a6c47d8a0970728e1c5f1e734dd6fbe995e932",
-    "count": 1,
-    "reason": "The citation graph owner moved from handlers to lib/case-law unchanged; same advisory lock, same acquisition, no additional acquisition."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/citation-graph-transaction.ts",
-    "fingerprint": "b7ac1d2969bbf06bab6cce23978ba815fe7f0df325e4064362fdbfb29989c70d",
-    "count": 1,
-    "reason": "The citation graph owner moved from handlers to lib/case-law unchanged; same conditional advisory lock, same acquisition, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
@@ -2056,15 +1944,15 @@
   },
   {
     "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
-    "fingerprint": "152d61c1ca27f476baec8fa419dfd9adea89eae21f223f93f93ea1a04580e7b1",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/db/better-auth-oauth-policy-census.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
     "fingerprint": "3a9f170d0e746e7270a177f33d0698c5ce37b3fe65be3db39d808ea49c150292",
     "count": 1,
     "reason": "lock table in apps/api/src/lib/db/better-auth-oauth-policy-census.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
+    "fingerprint": "bd5a090768bcad2c776ca3ba9a1566d4c123574a10d51c92879f880d735dad7b",
+    "count": 1,
+    "reason": "The same root transaction that seeds a pristine auth database under its table locks; it records whether it seeded, so a failure after the seed reports a seed that rolled back, not a census verdict."
   },
   {
     "file": "apps/api/src/lib/db/feedback-report-store.ts",
@@ -2465,13 +2353,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
-    "fingerprint": "b5b8292c2351e263ad8ac630a4060606c1959f0987391f87dae35605f0496305",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
     "fingerprint": "cf19e5033fd36d73bfe68fd44689e2267fe2de0a7dc8fa62958db303d64afafc",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -2583,23 +2464,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
+    "fingerprint": "b1bce5992838aaa315df7ec604da1e7db3cd7ab21c2114b816b87a2726e8452a",
     "count": 1,
-    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
-    "count": 1,
-    "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "e7063e7452fcafa11f8d75a08ac9463b97a9198583e4da12a9baa9ac0213f261",
-    "count": 1,
-    "reason": "The case-law bootstrap page reads the same rows in the same order; its source row lock is key share instead of share, so it no longer waits on plain updates of a source row.",
+    "reason": "The bootstrap canonical row read re-applies the walk's country condition on the locked rows, with the same lock, the other predicates, ordering and row bound unchanged.",
     "holder": "stella_ingestion"
   },
   {
@@ -2653,20 +2520,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
-    "count": 1,
-    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "44e7acf87d302d0d767b7d2716f27e84d3737d16fab3a695385ef1a0f6301ba8",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "68d3a6e858fcb3879f9cdd31978d230f10ef135ec503ff63340e194218c8ba8b",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -2674,21 +2527,7 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "761e4ecb8b45c0479d4099ad94157f0fd84dd5a63cf01a210c4a2cd147076cd9",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "b83037acf467f904c019812c841d388566d31bd9a17363d2c437c3e545668450",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "cc4aff75c645cb257d100ddc744fa76aab8639f214c0fa1fb628a77068c6a022",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
@@ -2783,33 +2622,6 @@
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/deferred-document-source-ownership.ts",
-    "fingerprint": "0ac48437e8627501e57e5b67cd637033ea24b80bb0329a3894cbde77f0e6fbb4",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/deferred-document-source-ownership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/deferred-document-source-ownership.ts",
-    "fingerprint": "849b022880b40387c05ad689337094f01dcd059434ff359b01dfdc3f4a6ee3ac",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/deferred-document-source-ownership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/reconciliation-store.ts",
-    "fingerprint": "8e451bf94e1f1c3e2a7c54b680ce4aed7e10856edc7031e316094492ba8e3f1e",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/reconciliation-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/sk-document-backfill.ts",
-    "fingerprint": "a47e70009627eccf3a1bcd84090d2615a5ec9f3ea31751bcb3caff788d6d47fd",
-    "count": 1,
-    "reason": "pg_try_advisory_xact_lock( in apps/api/src/lib/legal-search/sk-document-backfill.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/legal-search/soft-law-ingestion-store.ts",
@@ -3163,21 +2975,21 @@
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "36d3640344807ddfd1ecdfef59ddb9fb266ac74c3108930c5c6005912cd6b491",
+    "fingerprint": "0476e112c9c2f69df20318c469d03fbe51bb15b984ac475a10555fac2f619133",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/scheduler/runner.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+    "reason": "The due-job claim transaction also skips a job parked on this release and clears the park when another release claims it; same table, same row lock, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "942f29f7268da8a644f825633d4d9f2d840d0885fc74800e5053dedb3690740e",
+    "fingerprint": "09f007f568bbaeab8fe6bcf20f43c9965ce439a331ecdf6aad9d68bb6c8d5118",
     "count": 1,
-    "reason": "The due-job claim transaction gains an optional exclusion of jobs the sweep already ran; same table, same row lock, same count."
+    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select also skips a job parked on this release; same table, same row lock, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/runner.ts",
-    "fingerprint": "ff61d45e5f412ae87867734c370b6cca2376169183c4076f355fc3d547ecabdf",
+    "fingerprint": "4a8f9244fcd3c5ee42266429f218d8799dcfa9d033b0a5ed4380790da9295338",
     "count": 1,
-    "reason": "The due-job claim's FOR UPDATE SKIP LOCKED select gains an optional exclusion of jobs the sweep already ran; same table, same row lock, same count."
+    "reason": "The run completion transaction returns whether the job row took the values; same two updates, same lease guard, same count."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/buffer-intent-reconciliation.ts",
@@ -3464,6 +3276,18 @@
     "fingerprint": "73b226624cc4c24efb82687a4728327000ede9429b4480c3c177fd20c887fe6f",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/usage/configured-access-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/usage/policy-seeds.ts",
+    "fingerprint": "b968702d2dd6d8670a7af5e3d3af54c1596690560ed7aaad14621ae97636428a",
+    "count": 1,
+    "reason": "Usage policy seeding moved from the operator script to lib/usage unchanged, so the scheduler can reconcile configured seeds; same retirement row lock, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/usage/policy-seeds.ts",
+    "fingerprint": "bf34dd9d1c9627e1f0c948fac34d28a6901d838c53c190ee74e235d83a6fc8cb",
+    "count": 1,
+    "reason": "Usage policy seeding moved from the operator script to lib/usage; the same single root transaction, now also running the caller's audit insert before commit; no additional lock acquisition."
   },
   {
     "file": "apps/api/src/lib/usage/renewing-hosted-subscription.ts",
@@ -3768,12 +3592,6 @@
     "fingerprint": "e3654134703cf2a8c7a132b09fd64dcb62e3da735550edbce54fbe923e643125",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/scripts/repair-legacy-usa-court-ids.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/scripts/repair-publisher-absent-text.ts",
-    "fingerprint": "b6085a7def03c2bf9aa9129a647fd0ef36bfd1e791d1d766f7fbd84006722fd3",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/scripts/repair-publisher-absent-text.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/scripts/replay-tick-command.ts",

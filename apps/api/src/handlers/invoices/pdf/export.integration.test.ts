@@ -32,11 +32,11 @@ import { assertInvoicePaymentRequest } from "@/api/lib/billing/invoice-pdf/payme
 import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { redeemFileDeliveryLink } from "@/api/lib/file-delivery/grant";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
+import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -433,6 +433,8 @@ describe("invoice document export", () => {
       writes.push(object);
       return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
     });
+    // The link expiry is stated in whole seconds.
+    const requestedAt = Math.floor(Date.now() / 1000) * 1000;
     const response = await handler.handler(context("own", events));
     expect(response).toMatchObject({ fileName: "invoice-draft.pdf" });
     expect("downloadUrl" in response).toBe(true);
@@ -442,7 +444,7 @@ describe("invoice document export", () => {
     const deliveryUrl = new URL(response.downloadUrl);
     expect(deliveryUrl.pathname).toStartWith("/v1/file-content/delivery/");
     const grant = deliveryUrl.pathname.split("/").at(-1) ?? "";
-    const target = redeemFileDeliveryLink(grant);
+    const target = await redeemFileDeliveryLink(grant);
     if (target === null) {
       throw new TypeError("the file delivery link could not be redeemed");
     }
@@ -457,8 +459,8 @@ describe("invoice document export", () => {
     expect(url.searchParams.get("response-cache-control")).toContain(
       "no-store",
     );
-    expect(Date.parse(response.expiresAt) - Date.now()).toBeGreaterThan(
-      290_000,
+    expect(Date.parse(response.expiresAt)).toBeGreaterThanOrEqual(
+      requestedAt + 300_000,
     );
     expect(writes).toHaveLength(1);
     const written = writes.at(0);

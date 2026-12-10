@@ -10,6 +10,10 @@ import { failCheck } from "../packages/scripts/src/check-failure";
 import { checkWorkflowPrivileges } from "./check-workflow-pr-write-token";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
+import {
+  describeTestInputViolation,
+  testsWithoutInputs,
+} from "./workflow-test-inputs";
 
 const WORKFLOW_DIRECTORY = ".github/workflows";
 const ACTION_DIRECTORY = ".github/actions";
@@ -505,6 +509,31 @@ export const validateArtifactDownloadExceptions = (
   }
 };
 
+type TestInputsOptions = {
+  value: unknown;
+  root: string;
+  /** Repository-relative workflow or composite action file. */
+  file: string;
+};
+
+/**
+ * Browser tests never run after the step that brings their build or server
+ * failed; see scripts/workflow-test-inputs.ts.
+ */
+export const validateTestInputs = ({
+  value,
+  root,
+  file,
+}: TestInputsOptions): void => {
+  const [violation] = testsWithoutInputs({ value, file, root });
+  if (violation !== undefined) {
+    throw new WorkflowYamlError({
+      message: describeTestInputViolation(violation),
+      file,
+    });
+  }
+};
+
 /** Lint the archive spelling as an equivalent local path without editing workflows. */
 type ActionlintWorkflowSourceOptions = {
   source: string;
@@ -608,6 +637,7 @@ export const checkWorkflowYaml = async (
         exceptions: artifactDownloadExceptions,
       }),
     );
+    validateTestInputs({ value, root, file: `${WORKFLOW_DIRECTORY}/${name}` });
   }
 
   const actionDirectory = path.join(root, ACTION_DIRECTORY);
@@ -640,6 +670,11 @@ export const checkWorkflowYaml = async (
         exceptions: artifactDownloadExceptions,
       }),
     );
+    validateTestInputs({
+      value: action,
+      root,
+      file: `${ACTION_DIRECTORY}/${name}/${metadataName}`,
+    });
   }
   validateArtifactDownloadExceptions(
     artifactDownloadExceptions,

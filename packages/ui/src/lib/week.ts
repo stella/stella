@@ -3,13 +3,24 @@
  * Shared so the app shell and the date picker resolve week starts identically.
  */
 
-const isWeekInfo = (value: unknown): value is Intl.WeekInfo =>
+/**
+ * CLDR week data as `Intl.Locale#getWeekInfo()` reports it (1 = Monday …
+ * 7 = Sunday). Typed here: not every supported browser has the API, so the
+ * web program's built-in types leave it out and it is only read detected.
+ */
+export type LocaleWeekInfo = {
+  readonly firstDay: number;
+  readonly weekend: readonly number[];
+};
+
+const isWeekInfo = (value: unknown): value is LocaleWeekInfo =>
   typeof value === "object" &&
   value !== null &&
   "firstDay" in value &&
   typeof value.firstDay === "number" &&
   "weekend" in value &&
-  Array.isArray(value.weekend);
+  Array.isArray(value.weekend) &&
+  value.weekend.every((day: unknown) => typeof day === "number");
 
 /**
  * Read CLDR week info for a locale, tolerating the legacy `weekInfo` accessor
@@ -18,14 +29,15 @@ const isWeekInfo = (value: unknown): value is Intl.WeekInfo =>
  */
 export const getLocaleWeekInfo = (
   locale: string,
-): Intl.WeekInfo | undefined => {
+): LocaleWeekInfo | undefined => {
   try {
     const loc = new Intl.Locale(locale);
-    if (typeof loc.getWeekInfo === "function") {
-      return loc.getWeekInfo();
-    }
-    const legacy = "weekInfo" in loc ? loc.weekInfo : undefined;
-    return isWeekInfo(legacy) ? legacy : undefined;
+    const getWeekInfo: unknown = Reflect.get(loc, "getWeekInfo");
+    const info: unknown =
+      typeof getWeekInfo === "function"
+        ? Reflect.apply(getWeekInfo, loc, [])
+        : Reflect.get(loc, "weekInfo");
+    return isWeekInfo(info) ? info : undefined;
   } catch {
     return undefined;
   }

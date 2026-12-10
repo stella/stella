@@ -277,6 +277,25 @@ describe("ACP adapter over a stdio agent", () => {
     expect(readdirSync(configDir)).toEqual([]);
   });
 
+  test("a limited network is not offered and never starts the agent", async () => {
+    const harness = harnessFor("probe");
+    const probed = await harness.adapter.probe();
+    expect(Result.isOk(probed) && probed.value.capabilities).not.toContain(
+      "network_policy",
+    );
+    expect(Result.isOk(probed)).toBe(true);
+    const fresh = harnessFor("probe");
+    const started = await fresh.adapter.startTurn(
+      turnInput(fresh.workspaceDir, {
+        policy: { network: "closed", fs: "workspace", approvals: "ask" },
+      }),
+    );
+    expect(Result.isError(started) && started.error.reason).toBe(
+      "network_policy_unavailable",
+    );
+    expect(existsSync(fresh.logPath)).toBe(false);
+  });
+
   test("an installed version older than the agent's ACP server is reported, never started", async () => {
     const harness = harnessFor("probe", {
       minimumVersion: { version: "1.5.0", read: async () => "1.3.5" },
@@ -755,6 +774,24 @@ describe("ACP adapter over a stdio agent", () => {
       },
       undefined,
     ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a subagent that still works when the prompt answers keeps the turn open, and its report shows before the turn completes", async () => {
+    const { events } = await run("subagent_after_answer");
+    const step = `${FAKE_ACP_CHILD_SESSION}:subagent:1`;
+    const completed = ofType(events, "tool.completed");
+    expect(
+      completed.map(({ toolCall, result }) => [toolCall.id, result.status]),
+    ).toEqual([
+      ["task-1", "succeeded"],
+      [step, "succeeded"],
+    ]);
+    expect(completed.at(-1)?.result.localOutput).toEqual({
+      type: "conversation",
+      entries: [{ role: "report", text: "Both leases end in 2027." }],
+      droppedBytes: 0,
+    });
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 

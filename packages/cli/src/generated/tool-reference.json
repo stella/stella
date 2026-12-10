@@ -660,7 +660,7 @@
   {
     "access": "read",
     "command": ["capability", "case-law", "ingestion-get"],
-    "description": "Report case-law corpus ingestion health for operators. Per source: adapter key and whether an adapter is still registered for it, enabled flag, sync cursor, decisions held against the total the publisher reports, decisions inserted in the last hour and last day, failures and the top error types in the last day, the last ingestion event, and standing reconciliation counts (slices surveyed, short slices, parked and terminal items, pending removals and unprobeable identities), and whether the source is parked: failing the same way for so long that it asks its publisher once a day, since when, and its next attempt. The fleet event total is an estimate from database statistics and may lag recent writes. Requires organization audit-log access.",
+    "description": "Report case-law corpus ingestion health for operators. Per source: adapter key and whether an adapter is still registered for it, enabled flag, sync cursor, decisions held against the total the publisher reports, decisions inserted in the last hour and last day, failures and the top error types in the last day, the last ingestion event, and standing reconciliation counts (slices surveyed, short slices, parked and terminal items, pending removals and unprobeable identities, erasures holding judgments withdrawn until their retry rebuilds them and when the earliest is next retried), and whether the source is parked: failing the same way for so long that it asks its publisher once a day, since when, and its next attempt. The fleet event total is an estimate from database statistics and may lag recent writes. Requires organization audit-log access.",
     "name": "capability:case-law.ingestion.get",
     "title": "case-law.ingestion.get"
   },
@@ -2253,6 +2253,27 @@
     "title": "matters.create"
   },
   {
+    "access": "write",
+    "command": ["capability", "matters", "deadlines-create"],
+    "description": "Propose a statutory deadline on the matter: the period is counted from the trigger date under Czech or Slovak rules and recorded with where it came from, either a passage quoted word for word from a document of this matter (checked against its current text and pinned to that version) or a lawyer's instruction. Optionally cite the provision that sets the period, with the version applied. The deadline stays a proposal until a member confirms it in stella.",
+    "name": "capability:matters.deadlines.create",
+    "title": "matters.deadlines.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "matters", "deadlines-list"],
+    "description": "List the matter's statutory deadlines, soonest first: each with its status (proposed, confirmed or dismissed), the computation, the provision it applies and where it came from (a quoted document passage or a lawyer's instruction). A confirmed deadline names the deadline task it was filed as.",
+    "name": "capability:matters.deadlines.list",
+    "title": "matters.deadlines.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "matters", "deadlines-preview"],
+    "description": "Count a statutory period from a trigger date under Czech or Slovak rules without recording anything: the trigger day is excluded and an end on a weekend or public holiday moves to the next working day. Returns the nominal end, the computed date, each non-working day it moved past and the counting rule's statutory basis. Record it on the matter with matters.deadlines.create.",
+    "name": "capability:matters.deadlines.preview",
+    "title": "matters.deadlines.preview"
+  },
+  {
     "access": "destructive",
     "command": ["capability", "matters", "delete"],
     "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
@@ -2680,7 +2701,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },
@@ -3171,6 +3192,27 @@
     "description": "List active issuer profiles for the active organization, newest first, with cursor pagination. Bank details are included for billing setup.",
     "name": "capability:seller-profiles.list",
     "title": "seller-profiles.list"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "seller-profiles", "logo-delete"],
+    "description": "Remove an active issuer profile's logo; its documents then print the issuer's name in its place. Removing a logo the profile does not have succeeds without a change.",
+    "name": "capability:seller-profiles.logo.delete",
+    "title": "seller-profiles.logo.delete"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "logo-update"],
+    "description": "Store an uploaded file as an issuer profile's logo, replacing any logo it had. The upload is scanned and stored as a PNG at print resolution.",
+    "name": "capability:seller-profiles.logo.update",
+    "title": "seller-profiles.logo.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "logo-uploads-create"],
+    "description": "Open an upload for an issuer profile's logo: an SVG, PNG or JPEG the caller then PUTs to the returned URL before storing it as the logo.",
+    "name": "capability:seller-profiles.logo.uploads.create",
+    "title": "seller-profiles.logo.uploads.create"
   },
   {
     "access": "write",

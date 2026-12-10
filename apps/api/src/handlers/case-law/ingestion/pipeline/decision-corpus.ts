@@ -9,7 +9,10 @@ import {
 import { settleCaseLawCorpusMirrorTx } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { withSourceRawRetry } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { recordParsedGenerationTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
-import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import type {
+  DecisionRowWrite,
+  StagedCorpusClaim,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_STATUS,
@@ -18,14 +21,109 @@ import {
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { pgPayloadCarriesDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
-import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  enqueueCaseLawCorpusUploadIntentCleanups,
+  settleReservedCaseLawCorpusUpload,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+/**
+ * Stage a new decision's payloads before its row, where the batch offers a
+ * stage and the row would otherwise be written pending: a fresh observation
+ * with a document, mirrored to the corpus. Undefined otherwise, or when the
+ * stage could not make the payloads durable; the row is then written as
+ * before.
+ */
+export const stageCorpusBeforeRow = async ({
+  corpusBatch,
+  corpus,
+  decisionId,
+  existing,
+  inputProvenance,
+  plan: { corpusPlan, corpusPayload, mirrorCarriesDocument },
+}: Pick<
+  DecisionRowWrite,
+  "decisionId" | "existing" | "inputProvenance" | "plan"
+> & {
+  corpusBatch: CorpusPackBatch | undefined;
+  corpus: CaseLawCorpusDependencies;
+}): Promise<StagedCorpusClaim | undefined> => {
+  const stage = corpusBatch?.stageBeforeRow;
+  if (stage === undefined) {
+    return undefined;
+  }
+  const stages =
+    existing === undefined &&
+    inputProvenance.type === "observation" &&
+    mirrorCarriesDocument &&
+    (corpusPlan.type === "object-storage" ||
+      corpusPlan.type === "postgres-mirrored");
+  // A decision with nothing to stage still tells the stage it passed, so
+  // the pack its batch-mates are waiting in does not wait for it.
+  const staged = await stage(
+    stages
+      ? {
+          decisionId,
+          jurisdiction: corpusPayload.jurisdiction,
+          payload: corpusPayload,
+        }
+      : null,
+  );
+  return staged === null
+    ? undefined
+    : {
+        staged,
+        mode: corpus.mode,
+        settledAtInsert: false,
+        projectedAtInsert: false,
+      };
+};
+
+/**
+ * Hand a staged reservation the row did not claim to cleanup: its pack
+ * landed, and nothing will point at this decision's share of it. A failure
+ * here is left to the lease, whose expiry makes the cleanup worker take it.
+ */
+export const releaseUnclaimedCorpusStage = async (
+  scopedDb: ScopedDb,
+  claim: StagedCorpusClaim | undefined,
+): Promise<void> => {
+  if (claim === undefined || claim.settledAtInsert) {
+    return;
+  }
+  const released = await Result.tryPromise({
+    try: async () =>
+      await enqueueCaseLawCorpusUploadIntentCleanups({
+        intentIds: [claim.staged.intentId],
+        scopedDb,
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(released)) {
+    // Not lost: the lease expires and the cleanup worker takes it then.
+    observeFailure(released.error, {
+      sink: stagedReservationNotReleased,
+      ctx: { step: "releaseUnclaimedCorpusStage" },
+    });
+  }
+};
+
+/** An unclaimed staged reservation left to its lease instead of released. */
+const stagedReservationNotReleased = failureSink({
+  event: "case_law.ingestion.staged_reservation_not_released",
+  expected: [],
+});
 
 type EnqueueCorpusMirrorOptions = {
   scopedDb: ScopedDb;
+  /** Where a batch of this decision's own runs (`ProcessDecisionAttemptOptions`). */
+  corpusDb: ScopedDb;
   write: DecisionRowWrite;
   corpus: CaseLawCorpusDependencies;
   corpusBatch: CorpusPackBatch | undefined;
@@ -38,6 +136,7 @@ type EnqueueCorpusMirrorOptions = {
  */
 export const enqueueCorpusMirror = async ({
   scopedDb,
+  corpusDb,
   write,
   corpus,
   corpusBatch,
@@ -53,12 +152,14 @@ export const enqueueCorpusMirror = async ({
     observationOrder,
     shape: { preservesExistingDetail },
     plan: { corpusPayload, corpusPlan, mirrorCarriesDocument },
-    rawArtifact: { s3UploadFailed },
+    rawArtifact,
   } = write;
+  const { s3UploadFailed } = rawArtifact;
   signal?.throwIfAborted();
   if (
-    corpusPlan.type === "postgres-mirrored" ||
-    corpusPlan.type === "object-storage"
+    write.stagedCorpus?.settledAtInsert !== true &&
+    (corpusPlan.type === "postgres-mirrored" ||
+      corpusPlan.type === "object-storage")
   ) {
     // The sourceHash this call just persisted: corpus-key and retry
     // updates only apply while the row still carries it. The upload helper
@@ -77,6 +178,9 @@ export const enqueueCorpusMirror = async ({
           CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
         ),
         isNull(caseLawDecisions.redactedAt),
+        // A withdrawal marked since this write leaves the row holding no
+        // document: its emptying settles it, never this payload.
+        isNull(caseLawDecisions.textWithdrawnAt),
         mirrorCarriesDocument
           ? undefined
           : sql`NOT ${pgPayloadCarriesDocumentFor(caseLawDecisions)}`,
@@ -87,7 +191,7 @@ export const enqueueCorpusMirror = async ({
       const batch =
         corpusBatch ??
         openCorpusPackBatch({
-          scopedDb,
+          scopedDb: corpusDb,
           transfer: corpus.transfer,
           ...(signal === undefined ? {} : { signal }),
           ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -113,6 +217,7 @@ export const enqueueCorpusMirror = async ({
                 mode: corpus.mode,
                 tx,
                 written: settled,
+                fulltextBytes: fulltextBytesOf(corpusPayload.text),
               });
               if (!applied) {
                 return { type: "superseded" };
@@ -151,10 +256,20 @@ export const enqueueCorpusMirror = async ({
             const winner = await scopedDb((tx) =>
               tx.query.caseLawDecisions.findFirst({
                 where: { id: { eq: decisionId } },
-                columns: { corpusMirrorStatus: true, redactedAt: true },
+                columns: {
+                  corpusMirrorStatus: true,
+                  redactedAt: true,
+                  textWithdrawnAt: true,
+                },
               }),
             );
-            if (winner?.redactedAt || !winner) {
+            // A withdrawn row holds no payload until its owner's end
+            // (`OwnWithdrawalEnd`); that end's own write settles it then.
+            if (
+              !winner ||
+              winner.redactedAt !== null ||
+              winner.textWithdrawnAt !== null
+            ) {
               return { type: "redacted-or-missing" };
             }
             if (
@@ -176,7 +291,7 @@ export const enqueueCorpusMirror = async ({
         const flushed = await batch.flush();
         return Result.ok(
           withSourceRawRetry(
-            s3UploadFailed,
+            rawArtifact,
             processResultForCorpusOutcome(
               Result.isError(flushed)
                 ? { type: "failed", error: flushed.error }
@@ -193,7 +308,7 @@ export const enqueueCorpusMirror = async ({
     }
   }
   return Result.ok(
-    withSourceRawRetry(s3UploadFailed, {
+    withSourceRawRetry(rawArtifact, {
       status: PROCESS_DECISION_STATUS.COMPLETE,
       inserted: true,
       searchVectorFailed: false,

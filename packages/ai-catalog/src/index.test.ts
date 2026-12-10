@@ -31,9 +31,11 @@ import {
   MODEL_TEMPERATURE_POLICIES,
   normalizeModelCatalogId,
   REASONING_EFFORTS,
+  resolveCurrentBYOKModelId,
   resolveDefaultModel,
   resolveReasoningEffort,
   resolveWorkingBYOKModelForTask,
+  RETIRED_BYOK_MODEL_SUCCESSORS,
   shouldEmitTemperature,
   supportsStreamingToolUse,
   TANSTACK_AI_PROVIDERS,
@@ -262,7 +264,7 @@ describe("BYOK provider role support", () => {
     expect(
       isChatPdfAttachmentModelSupported({
         provider: "mistral",
-        modelId: "mistral-medium-latest",
+        modelId: "mistral-large-4",
       }),
     ).toBe(true);
     expect(
@@ -318,6 +320,148 @@ describe("anthropic adaptive thinking", () => {
         BYOK_MODEL_OPTIONS.anthropic.some((offered) => offered.includes(model)),
       ).toBe(true);
     }
+  });
+});
+
+describe("RETIRED_BYOK_MODEL_SUCCESSORS", () => {
+  const retirements = [
+    {
+      provider: "google",
+      retired: "gemini-4-argon",
+      successor: "gemini-4-hydrogen",
+    },
+    {
+      provider: "google",
+      retired: "gemini-3.7-flash",
+      successor: "gemini-3.8-flash",
+    },
+    {
+      provider: "google",
+      retired: "gemini-3.5-flash",
+      successor: "gemini-3.8-flash",
+    },
+    {
+      provider: "google",
+      retired: "gemini-3.1-flash-lite",
+      successor: "gemini-3.5-flash-lite",
+    },
+    {
+      provider: "openrouter",
+      retired: "google/gemini-4-argon",
+      successor: "google/gemini-4-hydrogen",
+    },
+    {
+      provider: "openrouter",
+      retired: "google/gemini-3.7-flash",
+      successor: "google/gemini-3.8-flash",
+    },
+    {
+      provider: "openrouter",
+      retired: "google/gemini-3.5-flash",
+      successor: "google/gemini-3.8-flash",
+    },
+    {
+      provider: "openrouter",
+      retired: "google/gemini-3.1-flash-lite",
+      successor: "google/gemini-3.5-flash-lite",
+    },
+    { provider: "openai", retired: "gpt-5.4-nano", successor: "gpt-5.4-mini" },
+    {
+      provider: "mistral",
+      retired: "mistral-medium-latest",
+      successor: "mistral-large-4",
+    },
+  ] as const;
+
+  test.each(retirements)(
+    "$provider $retired reads as $successor",
+    ({ provider, retired, successor }) => {
+      expect(resolveCurrentBYOKModelId({ provider, modelId: retired })).toBe(
+        successor,
+      );
+      expect(
+        resolveWorkingBYOKModelForTask({
+          provider,
+          modelId: retired,
+          task: "chat",
+        }),
+      ).toBe(successor);
+    },
+  );
+
+  test("lists exactly the reviewed retirements", () => {
+    const listed = TANSTACK_AI_PROVIDERS.flatMap((provider) =>
+      Object.entries(RETIRED_BYOK_MODEL_SUCCESSORS[provider]).map(
+        ([retired, successor]) => ({ provider, retired, successor }),
+      ),
+    );
+    expect(
+      listed.toSorted((a, b) => a.retired.localeCompare(b.retired)),
+    ).toEqual(
+      retirements.toSorted((a, b) => a.retired.localeCompare(b.retired)),
+    );
+  });
+
+  test("maps retired IDs that are not offered to successors that are", () => {
+    for (const provider of TANSTACK_AI_PROVIDERS) {
+      const offered: readonly string[] = BYOK_MODEL_OPTIONS[provider];
+      for (const [retired, successor] of Object.entries(
+        RETIRED_BYOK_MODEL_SUCCESSORS[provider],
+      )) {
+        expect(offered, `${provider}:${retired}`).not.toContain(retired);
+        expect(offered, `${provider}:${retired}`).toContain(successor);
+      }
+    }
+  });
+
+  test("leaves offered, unknown, and other providers' IDs unchanged", () => {
+    expect(
+      resolveCurrentBYOKModelId({
+        provider: "openai",
+        modelId: "gpt-5.4-mini",
+      }),
+    ).toBe("gpt-5.4-mini");
+    expect(
+      resolveCurrentBYOKModelId({
+        provider: "google",
+        modelId: "gemini-3-flash-preview",
+      }),
+    ).toBe("gemini-3-flash-preview");
+    // A retirement belongs to its provider: the same ID elsewhere is not it.
+    expect(
+      resolveCurrentBYOKModelId({
+        provider: "openrouter",
+        modelId: "gpt-5.4-nano",
+      }),
+    ).toBe("gpt-5.4-nano");
+    expect(
+      resolveCurrentBYOKModelId({
+        provider: "azure_foundry",
+        modelId: "gpt-5.4-nano",
+      }),
+    ).toBe("gpt-5.4-nano");
+    expect(
+      resolveCurrentBYOKModelId({ provider: "google", modelId: "constructor" }),
+    ).toBe("constructor");
+  });
+
+  test("a successor still meets the role's input constraint", () => {
+    // GPT-5.4 Mini reads PDFs, so a retired PDF pick keeps its successor.
+    expect(
+      resolveWorkingBYOKModelForTask({
+        provider: "openai",
+        modelId: "gpt-5.4-nano",
+        task: "pdf",
+      }),
+    ).toBe("gpt-5.4-mini");
+    // Mistral serves no PDF role, successor or not.
+    expect(
+      resolveWorkingBYOKModelForTask({
+        provider: "mistral",
+        modelId: "mistral-medium-latest",
+        task: "pdf",
+      }),
+    ).toBeNull();
   });
 });
 
@@ -491,8 +635,8 @@ describe("MODEL_RATES economic ordering", () => {
 
   test("canonical provider aliases share one rate schedule", () => {
     expect(getModelRate("gpt-5.6-sol")).toBe(getModelRate("gpt-5.6"));
-    expect(getModelRate("google/gemini-3.7-flash")).toBe(
-      getModelRate("gemini-3.7-flash"),
+    expect(getModelRate("google/gemini-3.6-flash")).toBe(
+      getModelRate("gemini-3.6-flash"),
     );
     expect(getModelRate("google/gemini-3.8-flash")).toBe(
       getModelRate("gemini-3.8-flash"),
@@ -570,7 +714,7 @@ describe("MODEL_REASONING_EFFORTS", () => {
 
 describe("MODEL_TEMPERATURE_POLICIES", () => {
   test("shouldEmitTemperature follows declared policy and denies unknown ids", () => {
-    expect(shouldEmitTemperature("gemini-3.5-flash")).toBe(true);
+    expect(shouldEmitTemperature("gemini-3.1-pro-preview")).toBe(true);
     expect(shouldEmitTemperature("gemini-3.6-flash")).toBe(false);
     expect(shouldEmitTemperature("google/gemini-3.6-flash")).toBe(false);
     expect(shouldEmitTemperature("gemini-3.5-flash-lite")).toBe(false);
@@ -596,13 +740,13 @@ describe("resolveReasoningEffort", () => {
 
   test("passes a supported effort through unchanged", () => {
     expect(resolve("openai/gpt-5.5", "none")).toBe("none");
-    expect(resolve("google/gemini-3.5-flash", "high")).toBe("high");
+    expect(resolve("google/gemini-3.5-flash-lite", "high")).toBe("high");
   });
 
   test("clamps a disabled-reasoning request on a reasoning-mandatory model to its weakest tier", () => {
-    // The provider-502 class this table exists for: gemini-3.5-flash
+    // The provider-502 class this table exists for: gemini-3.5-flash-lite
     // rejects effort "none" outright.
-    expect(resolve("google/gemini-3.5-flash", "none")).toBe("minimal");
+    expect(resolve("google/gemini-3.5-flash-lite", "none")).toBe("minimal");
     expect(resolve("gemini-3.1-pro-preview", "minimal")).toBe("low");
   });
 

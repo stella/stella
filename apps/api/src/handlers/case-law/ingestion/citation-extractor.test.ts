@@ -148,6 +148,9 @@ describe("extractCitations", () => {
     ]);
     const stored = plUokikDecisionIdentifiers("DOK-1/2020").at(0);
     expect(citation?.citationText).toBe("DOK-1/2020");
+    expect(citation?.identifierType).toBe(
+      DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    );
     expect(citation?.identifierType).toBe(stored?.type);
     expect(
       extractCitations([{ index: 0, text: "znak sprawy DKN.5131.6.2024" }]).at(
@@ -903,6 +906,60 @@ describe("extractCitations", () => {
         }
       },
     );
+  });
+
+  describe("a docket printed with the words saying where it was published", () => {
+    test.each([
+      "uveřejněný pod",
+      "uveřejněné pod",
+      "publikovaný pod",
+      "který byl uveřejněn pod",
+    ])("%s: one citation, keyed by the collection entry", (published) => {
+      const text =
+        "srov. rozsudek Nejvyššího soudu ze dne 26. 6. 2013, " +
+        `sp. zn. 31 Cdo 3511/2010, ${published} č. 4/2014 Sb. rozh. obč., ` +
+        "a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "sp. zn. 31 Cdo 3511/2010",
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: "č. 4/2014 Sb. rozh. obč.",
+      });
+    });
+
+    test("a sheet-numbered docket keeps its own identity", () => {
+      const text =
+        "rozsudek ze dne 6. 1. 2010, č. j. 3 Ads 110/2009-49, " +
+        "publikovaný pod č. 2018/2010 Sb. NSS, a dále";
+      const citations = extractCitations([{ index: 0, text }]);
+
+      expect(citations).toHaveLength(1);
+      expect(citations[0]).toMatchObject({
+        citationText: "č. j. 3 Ads 110/2009",
+        citedSheetNumber: "49",
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      });
+    });
+
+    test("a collection number elsewhere in the sentence stays its own citation", () => {
+      const text =
+        "sp. zn. 31 Cdo 3511/2010, na který navazuje rozhodnutí " +
+        "uveřejněné pod č. 4/2014 Sb. rozh. obč.";
+
+      expect(extractCitations([{ index: 0, text }])).toHaveLength(2);
+    });
+  });
+
+  test("keeps the civil part of a Supreme Court collection number whole", () => {
+    const citations = extractCitations([
+      { index: 0, text: "viz rozhodnutí č. 4/2014 Sb. rozh. obč. a dále" },
+    ]);
+
+    expect(citations.map((citation) => citation.identifierValue)).toEqual([
+      "č. 4/2014 Sb. rozh. obč.",
+    ]);
   });
 
   test("extracts a bare Cpjn plenary-opinion citation without sp. zn.", () => {
@@ -2684,6 +2741,68 @@ describe("extractCitations", () => {
         extractCitations([{ index: 0, text }]).map((c) => c.citationText),
         text,
       ).toEqual(expected);
+    }
+  });
+
+  test("a competition authority decision number after a docket label is cited once, as its number", () => {
+    for (const text of [
+      "decyzja Prezesa UOKiK, sygn. RKR 51/2006",
+      "decyzji Prezesa UOKiK sygn. akt DOK-1/2020",
+    ]) {
+      expect(
+        extractCitations([{ index: 0, text }]).map(
+          ({ identifierType }) => identifierType,
+        ),
+        text,
+      ).toEqual([DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]);
+    }
+  });
+
+  test("a docket reading apart from the authority's cue stays a citation of its own", () => {
+    const sections = [
+      {
+        index: 0,
+        text: "decyzja Prezesa UOKiK z dnia 12 kwietnia 2006 r., sygn. RKR 51/2006",
+      },
+      {
+        index: 1,
+        text: "wyrok Sądu Okręgowego z dnia 10 maja 2007 r., sygn. akt RKR 51/2006",
+      },
+    ];
+    const types = (input: typeof sections) =>
+      extractCitations(input)
+        .map(({ identifierType }) => identifierType)
+        .toSorted();
+    // The docket reading is one only where nothing cues it otherwise.
+    const docketAlone = types([sections[1]!]);
+    expect(types(sections)).toEqual(
+      [
+        DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+        ...docketAlone,
+      ].toSorted(),
+    );
+    // The docket keeps its own reading: the cued one, before or after it,
+    // lends it neither its place nor its hints.
+    const docketOnly = extractCitations([sections[1]!]).find(
+      ({ identifierType }) =>
+        identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    );
+    expect(docketOnly?.citedDecisionDate).toBeDefined();
+    for (const order of [sections, sections.toReversed()]) {
+      const reindexed = order.map((section, index) => ({ ...section, index }));
+      const docketIndex = reindexed.findIndex(({ text }) =>
+        text.startsWith("wyrok"),
+      );
+      expect(
+        extractCitations(reindexed).filter(
+          ({ identifierType }) =>
+            identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ),
+      ).toEqual(
+        docketOnly === undefined
+          ? []
+          : [{ ...docketOnly, sectionIndex: docketIndex }],
+      );
     }
   });
 

@@ -1,7 +1,14 @@
 import type { BatchState } from "@stll/db-load-gate/health";
 
 import { caseLawSources } from "./case-law";
-import { jsonb, p, safeUuid, sql, timestamptz } from "./common";
+import {
+  jsonb,
+  p,
+  publicLawReaderPolicies,
+  safeUuid,
+  sql,
+  timestamptz,
+} from "./common";
 
 export const EU_COMPLETION_STATUSES = [
   "pending",
@@ -182,6 +189,7 @@ export const euCompletionReceipts = p.pgTable.withRLS(
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.eu_completion_receipts'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.eu_completion_receipts'::regclass)`,
     }),
+    ...publicLawReaderPolicies(),
   ],
 );
 

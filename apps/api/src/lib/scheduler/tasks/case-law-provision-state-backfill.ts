@@ -145,6 +145,7 @@ export const createCaseLawProvisionStateBackfillTask =
                 readRows(await connection.unsafe(query, [...params])),
             };
             const runtime = createBackfillRuntime({
+              slotPriority: { kind: "backfill" },
               connection: raw,
               name: SCHEDULER_BACKFILL_IDS.provisionState,
               tableName: "case_law_decisions",

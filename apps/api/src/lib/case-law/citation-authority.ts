@@ -41,10 +41,25 @@
  * registry weighs every citing court at the default.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import {
+  afterStatementTimeout,
+  initialBatchState,
+  isHeldTooLong,
+  nextBatch,
+} from "@stll/db-load-gate/health";
+import type {
+  BatchState,
+  HealthConfig,
+  Verdict,
+} from "@stll/db-load-gate/health";
+import { Temporal } from "@stll/time";
+
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitationAuthoritySweep } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CITATION_AUTHORITY_SWEEP_SCOPE } from "@/api/lib/case-law/citation-authority-sweep-scope";
@@ -52,7 +67,11 @@ import {
   courtWeightSql,
   polarityWeightSql,
 } from "@/api/lib/case-law/citation-score";
-import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
+import {
+  DECISION_INSTANCE_COLUMN,
+  decisionInstanceProjectionSql,
+  flattenCourtWeightEntries,
+} from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
 import {
   canonicalWorkCitationSql,
@@ -61,8 +80,12 @@ import {
 } from "@/api/lib/case-law/decision-work";
 import { loadLocalCourtWeights } from "@/api/lib/case-law/local-case-law-config";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
+import { tryLockCaseLawKey } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { setCorpusBackfillStatementTimeout } from "@/api/lib/legal-search/backfill-statement-timeout";
+import { logger } from "@/api/lib/observability/logger";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
 
 type CitationAuthorityTx = {
@@ -96,7 +119,11 @@ export const loadCitationCourtWeightEntries = async (): Promise<
 type CitationContributionAliases = {
   /** The citation row. */
   citation: string;
-  /** The decision that made the citation. */
+  /**
+   * The decision that made the citation: a row carrying its `country`,
+   * `court`, `court_id`, `decision_date`, and its stated instance as
+   * `DECISION_INSTANCE_COLUMN` (`decisionInstanceProjectionSql`).
+   */
   citing: string;
 };
 
@@ -140,6 +167,7 @@ export const citationContributionWeight: CitationContributionWeight = ({
         countryColumn: `${aliases.citing}.country`,
         courtColumn: `${aliases.citing}.court`,
         courtIdColumn: `${aliases.citing}.court_id`,
+        instanceColumn: `${aliases.citing}.${DECISION_INSTANCE_COLUMN}`,
         entries: courtWeightEntries,
       })})
       * (1.0 / (1 + COALESCE(
@@ -197,6 +225,11 @@ export type CitationAuthorityBatchOptions = {
   courtWeightEntries: readonly CourtWeightEntry[];
   /** Defaults to `citationContributionWeight`. */
   contributionWeight?: CitationContributionWeight | undefined;
+  /**
+   * Recompute exactly these decisions instead of the keyset slice after
+   * `after`: a writer that just changed their incoming citations.
+   */
+  decisionIds?: readonly SafeId<"caseLawDecision">[] | undefined;
 };
 
 export type CitationAuthorityBatch = {
@@ -256,6 +289,7 @@ export const recomputeCitationAuthorityBatch = async (
     after,
     contributionWeight = citationContributionWeight,
     courtWeightEntries,
+    decisionIds,
     limit,
     now,
   }: CitationAuthorityBatchOptions,
@@ -269,7 +303,12 @@ export const recomputeCitationAuthorityBatch = async (
   // Omitted rather than bound as `$1 IS NULL OR ...`: an OR on a parameter is
   // not an index condition, and the first batch would filter from the start
   // of the primary key instead of ranging over it.
-  const afterClause = after === null ? sql`` : sql`WHERE d.id > ${after}::uuid`;
+  const keysetClause =
+    after === null ? sql`` : sql`WHERE d.id > ${after}::uuid`;
+  const afterClause =
+    decisionIds === undefined
+      ? keysetClause
+      : sql`WHERE d.id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])`;
 
   await setCorpusBackfillStatementTimeout(tx);
   // sql-perf-allow: bounded by batch CTE primary-key keyset page (ORDER BY d.id LIMIT limit) before GROUP BY bw.decision_id
@@ -299,6 +338,7 @@ export const recomputeCitationAuthorityBatch = async (
                  citing_d.country,
                  citing_d.court,
                  citing_d.court_id,
+                 ${sql.raw(decisionInstanceProjectionSql("citing_d", courtWeightEntries))},
                  citing_d.decision_date
             FROM ${workAnchoredCitationsSql({
               direction: "incoming",
@@ -359,7 +399,7 @@ export const recomputeCitationAuthorityBatch = async (
   };
 };
 
-export type CitationAuthoritySweepOptions = {
+type CitationAuthoritySweepBatchOptions = {
   /** Decisions per batch. */
   limit: number;
   /** How long after a pass began the next one is due. */
@@ -370,6 +410,8 @@ export type CitationAuthoritySweepOptions = {
 export type CitationAuthoritySweepStep =
   /** The last pass began less than an interval ago and has finished. */
   | { type: "current" }
+  /** No citation has resolved yet: a pass would walk the corpus writing zeroes. */
+  | { type: "idle" }
   | {
       type: "advanced";
       batch: CitationAuthorityBatch;
@@ -435,7 +477,7 @@ const writeSweepPosition = async (
 
 /**
  * Advance the continuous sweep by one batch, or report that another writer
- * holds it.
+ * holds it. Only the governed sweep below calls it.
  *
  * The lock, the position read, the batch and the position write are one
  * transaction, so two replicas cannot persist positions out of order, and a
@@ -445,23 +487,31 @@ const writeSweepPosition = async (
  *
  * A pass starts from the beginning of the corpus once the last one began an
  * interval ago, and ends on the batch that comes back short. Between passes
- * the step reports `current` and writes nothing.
+ * the step reports `current` and writes nothing; a pass that would start
+ * before any citation has resolved reports `idle` and writes nothing.
  */
-export const tryAdvanceCitationAuthoritySweep = async (
+const tryAdvanceCitationAuthoritySweep = async (
   tx: CitationAuthorityTx,
-  { courtWeightEntries, intervalMs, limit }: CitationAuthoritySweepOptions,
+  { courtWeightEntries, intervalMs, limit }: CitationAuthoritySweepBatchOptions,
 ): Promise<CitationAuthoritySweepStep | null> => {
-  const lockResult: unknown = await tx.execute(
-    sql`SELECT pg_try_advisory_xact_lock(hashtext('case_law'), hashtext('citation_authority_recompute')) AS locked`,
-  );
-  const lockRow = executedRows(lockResult).at(0);
-  if (!isRecord(lockRow) || lockRow["locked"] !== true) {
+  if (
+    !(await tryLockCaseLawKey({
+      tx,
+      namespace: "citationAuthority",
+      key: "sweep",
+    }))
+  ) {
     return null;
   }
   const position = await readSweepPosition(tx, intervalMs);
   const passStarted = position.cursor === null;
   if (passStarted && !position.due) {
     return { type: "current" };
+  }
+  // Probed inside the admitted batch, so a stopped database holds the sweep
+  // through the governor rather than failing here first.
+  if (passStarted && !(await hasResolvedCitations(tx))) {
+    return { type: "idle" };
   }
   const batch = await recomputeCitationAuthorityBatch(tx, {
     after: position.cursor,
@@ -475,6 +525,219 @@ export const tryAdvanceCitationAuthoritySweep = async (
     passStarted,
   });
   return { type: "advanced", batch, passComplete };
+};
+
+export type CitationAuthoritySweepTurn =
+  /** The load governor holds the sweep; nothing ran. Ask again at `holdUntil`. */
+  | {
+      type: "held";
+      verdict: Verdict;
+      holdUntil: number;
+      /** The hold has lasted past the governor's limit and needs a look. */
+      heldTooLong: boolean;
+    }
+  /** An admitted batch ran; `step` is null when another process holds the sweep. */
+  | {
+      type: "ran";
+      step: CitationAuthoritySweepStep | null;
+      size: number;
+      /** The governor's gap before the next batch. */
+      sleepMs: number;
+    }
+  /** An admitted batch failed and rolled back with its position. */
+  | { type: "failed"; cause: unknown }
+  /**
+   * The governor stopped the sweep: its smallest batch kept timing out past
+   * every hold. Nothing runs again in this process.
+   */
+  | {
+      type: "stopped";
+      reason: "statement_timeout_at_min_size";
+      timeouts: number;
+      /** The timeout that stopped it. */
+      cause: unknown;
+    };
+
+type CitationAuthoritySweepOptions = {
+  /**
+   * Runs one batch in a transaction of its own; null when another replica
+   * holds the sweep's lock.
+   */
+  runBatch: (
+    work: (
+      tx: CitationAuthorityTx,
+    ) => Promise<CitationAuthoritySweepStep | null>,
+  ) => Promise<CitationAuthoritySweepStep | null>;
+  /** The shared load governor's verdict, read before every batch. */
+  readVerdict: () => Promise<Verdict>;
+  config: HealthConfig;
+  /** Decisions in the first batch; the governor sizes the ones after it. */
+  initialSize: number;
+  /** How long after a pass began the next one is due. */
+  intervalMs: number;
+  clock: () => number;
+};
+
+/**
+ * The continuous sweep under the shared load governor: every batch is
+ * admitted by a fresh verdict, a stopped or unreadable database holds the
+ * sweep with a growing backoff, a degraded one halves the batch and doubles
+ * the gap, and the batch size follows the time each batch takes. A statement
+ * timeout shrinks the next batch; at the minimum size it holds the sweep, and
+ * past the governor's holds it stops it. The governor's state lives with the
+ * process: a new process starts from the initial size and the next verdict.
+ */
+export const createCitationAuthoritySweep = ({
+  runBatch,
+  readVerdict,
+  config: baseConfig,
+  initialSize,
+  intervalMs,
+  clock,
+}: CitationAuthoritySweepOptions) => {
+  const config: HealthConfig = {
+    ...baseConfig,
+    minSize: Math.min(initialSize, baseConfig.minSize),
+    maxSize: Math.max(initialSize, baseConfig.maxSize),
+  };
+  let state: BatchState = { ...initialBatchState(config), size: initialSize };
+  let lastDurationMs: number | null = null;
+  // Once the governor stops the sweep, every later turn reports that stop.
+  let stopped: Extract<CitationAuthoritySweepTurn, { type: "stopped" }> | null =
+    null;
+  return async (
+    loadCourtWeightEntries: () => Promise<readonly CourtWeightEntry[]>,
+  ): Promise<CitationAuthoritySweepTurn> => {
+    if (stopped !== null) {
+      return stopped;
+    }
+    const verdict = await readVerdict();
+    // A statement-timeout hold runs nothing until it ends, whatever the load;
+    // a load hold asks the verdict again on every turn.
+    if (
+      state.holdCause === "statement_timeout" &&
+      state.holdUntil !== null &&
+      clock() < state.holdUntil
+    ) {
+      return {
+        type: "held",
+        verdict,
+        holdUntil: state.holdUntil,
+        heldTooLong: isHeldTooLong(state, clock(), config),
+      };
+    }
+    const decision = nextBatch({
+      state,
+      verdict,
+      lastDurationMs,
+      config,
+      clock,
+    });
+    if (decision.action === "hold") {
+      state = decision.state;
+      // A hold sizes nothing, so the last batch's duration stays for the
+      // batch that runs once the hold ends.
+      return {
+        type: "held",
+        verdict: decision.verdict,
+        holdUntil: decision.holdUntil,
+        heldTooLong: isHeldTooLong(state, clock(), config),
+      };
+    }
+    lastDurationMs = null;
+    let startedAt = clock();
+    const ran = await Result.tryPromise(async () => {
+      const courtWeightEntries = await loadCourtWeightEntries();
+      // The batch's own time, without the weights' cache miss.
+      startedAt = clock();
+      return await runBatch(
+        async (tx) =>
+          await tryAdvanceCitationAuthoritySweep(tx, {
+            limit: decision.size,
+            intervalMs,
+            courtWeightEntries,
+          }),
+      );
+    });
+    // A run decision lasts only once its batch completes, as a backfill's
+    // does with its transaction: a failed batch leaves the state it was
+    // admitted from, so no failure clears the timeout count.
+    if (Result.isError(ran)) {
+      const cause = ran.error.cause;
+      if (isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
+        // A larger batch shrinks, the smallest one holds, then stops.
+        const judged = afterStatementTimeout({
+          admittedFrom: state,
+          ranSize: decision.size,
+          verdict,
+          config,
+          clock,
+        });
+        if (judged.action === "stop") {
+          stopped = {
+            type: "stopped",
+            reason: judged.reason,
+            timeouts: judged.timeouts,
+            cause,
+          };
+          return stopped;
+        }
+        state = judged.state;
+      }
+      return { type: "failed", cause };
+    }
+    // Only a batch that scanned clears the timeout count and measures the
+    // batch. A poll between passes or a lost lock ran no batch: the run
+    // decision's load judgement lasts, but a timeout episode in progress
+    // keeps its count, start and hold count.
+    if (ran.value?.type === "advanced") {
+      state = decision.state;
+      lastDurationMs = clock() - startedAt;
+    } else if (state.minSizeTimeouts > 0) {
+      const { minSizeTimeouts, heldSince, holdCount } = state;
+      state = { ...decision.state, minSizeTimeouts, heldSince, holdCount };
+    } else {
+      state = decision.state;
+    }
+    return {
+      type: "ran",
+      step: ran.value,
+      size: decision.size,
+      sleepMs: decision.sleepMs,
+    };
+  };
+};
+
+type CitationAuthoritySweepRuntimeOptions = Pick<
+  CitationAuthoritySweepOptions,
+  "initialSize" | "intervalMs"
+>;
+
+/**
+ * The sweep on the ingestion role, admitted batch by batch by the shared
+ * load governor with the deferrable floors the scheduler backfills use.
+ */
+export const createCitationAuthoritySweepRuntime = (
+  db: IngestionScopedDb,
+  { initialSize, intervalMs }: CitationAuthoritySweepRuntimeOptions,
+) => {
+  const config = schedulerBackfillConfig();
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const readVerdict = createDatabaseLoadVerdictReader({
+    db: { transaction: db },
+    tableName: "case_law_decisions",
+    config,
+    clock,
+    warn: logger.warn,
+  });
+  return createCitationAuthoritySweep({
+    runBatch: async (work) => await db(work),
+    readVerdict: async () => await readVerdict(),
+    config,
+    initialSize,
+    intervalMs,
+    clock,
+  });
 };
 
 /** Remove cached contributions before the graph drops a decision's edges. */

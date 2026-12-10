@@ -1,6 +1,7 @@
 {
   "inputs": {
     "scripts/api-dockerfile-entrypoints.test.ts": ["**"],
+    "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
     "scripts/api-test-preloads.test.ts": ["**"],
@@ -19,9 +20,13 @@
     "scripts/baseline-paths.test.ts": ["**"],
     "scripts/baseline-shrink.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
+    "scripts/bundle-startup-gates.test.ts": [
+      "packages/property-testing/property-seeds.json"
+    ],
     "scripts/bundle-worker-only-groups.test.ts": ["**"],
     "scripts/bundled-consumers.test.ts": ["**"],
     "scripts/canonical-base.test.sh": ["**"],
+    "scripts/capability-catalog-freshness.test.ts": ["**"],
     "scripts/capability-catalog-readers.test.ts": ["**"],
     "scripts/capability-shard-merge.test.ts": ["**"],
     "scripts/capability-shard-pack.test.ts": ["**"],
@@ -110,8 +115,14 @@
     "scripts/check-published-versions.test.ts": ["**"],
     "scripts/check-pushed-secrets.test.ts": ["**"],
     "scripts/check-pushed-signatures.test.ts": ["**"],
+    "scripts/check-railway-template-draft.test.ts": ["**"],
     "scripts/check-registrations.test.ts": ["**"],
-    "scripts/check-release-candidate.test.ts": ["**"],
+    "scripts/check-release-candidate.test.ts": [
+      ".github/workflows/deploy-staging.yml",
+      ".github/workflows/main-heavy.yml",
+      "scripts/check-release-candidate.sh",
+      "scripts/prepare-release-tag.sh"
+    ],
     "scripts/check-release-changelog.test.sh": ["**"],
     "scripts/check-release-dependency-audit.test.sh": [
       "scripts/check-release-dependency-audit.sh"
@@ -158,6 +169,10 @@
     "scripts/ci-browser-suites.test.ts": ["**"],
     "scripts/ci-cancellation-contract.test.ts": ["**"],
     "scripts/ci-check-budgets.test.ts": ["**"],
+    "scripts/ci-check-pool-registry.test.ts": [
+      ".github/ci-checks/**",
+      ".github/workflows/ci.yml"
+    ],
     "scripts/ci-check-pool.test.ts": ["**"],
     "scripts/ci-checks-partition.test.ts": ["**"],
     "scripts/ci-comparison-base.test.ts": ["**"],
@@ -217,7 +232,8 @@
       ".oxlint-plugins/module-id.ts",
       ".oxlint-plugins/utils.ts",
       "scripts/crypto-algorithm-owners.ts",
-      "scripts/crypto-inventory.ts"
+      "scripts/crypto-inventory.ts",
+      "scripts/guard-rollouts/**"
     ],
     "scripts/dated-waiver-healing-workflow.test.ts": ["**"],
     "scripts/dated-waiver-healing.test.ts": ["**"],
@@ -289,6 +305,7 @@
     "scripts/gdp-proof-lint.test.ts": ["**"],
     "scripts/generate-case-law-publication-migration.test.ts": ["**"],
     "scripts/generate-cloud-setup.test.ts": ["**"],
+    "scripts/generate-extension-popup-theme.test.ts": ["**"],
     "scripts/generate-mobile-folio-fonts.test.ts": ["**"],
     "scripts/generate-mobile-icons.test.ts": ["**"],
     "scripts/generate-mobile-ui-theme.test.ts": ["**"],
@@ -298,6 +315,7 @@
     "scripts/generated-artifacts.test.ts": ["**"],
     "scripts/generated-conflicts-workflows.test.ts": ["**"],
     "scripts/generated-conflicts.test.ts": ["**"],
+    "scripts/generated-files-depth.test.ts": ["**"],
     "scripts/generated-files-format.test.ts": ["**"],
     "scripts/generated-files-guard.test.ts": ["**"],
     "scripts/generated-files.test.ts": ["**"],
@@ -342,7 +360,8 @@
     "scripts/migration-rehearsal-startup-refusal.test.ts": ["**"],
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
     "scripts/migration-restamp.test.ts": ["**"],
-    "scripts/migration-stamp-early-warning.test.ts": ["**"],
+    "scripts/migration-commute.test.ts": ["**"],
+    "scripts/migration-order-refs.test.ts": ["**"],
     "scripts/model-catalog-check.test.ts": ["**"],
     "scripts/mutation-query-census.test.ts": ["**"],
     "scripts/network-baseline-comparison.test.ts": ["**"],
@@ -375,6 +394,7 @@
     "scripts/package-api-export-space.test.ts": ["**"],
     "scripts/package-api-report.test.ts": ["**"],
     "scripts/parse-memo.test.ts": ["**"],
+    "scripts/parser-output-derived.test.ts": ["**"],
     "scripts/parser-output-diff.test.ts": ["**"],
     "scripts/parser-registry.test.ts": ["**"],
     "scripts/plan-output-codec.test.ts": ["**"],
@@ -409,6 +429,7 @@
     "scripts/publisher-fetch.test.ts": ["**"],
     "scripts/pull-base-images.test.sh": ["**"],
     "scripts/query-perf-scope.test.ts": ["**"],
+    "scripts/railway-dockerfile-builds.test.ts": ["**"],
     "scripts/raised-timeout-census.test.ts": ["**"],
     "scripts/ratchet-allowances-prune-workflow.test.ts": ["**"],
     "scripts/ratchet-derived-totals.test.ts": ["**"],
@@ -443,7 +464,6 @@
     "scripts/release-heavy-verdict.test.ts": ["**"],
     "scripts/release-npm-catch-up.test.ts": ["**"],
     "scripts/release-pr-retry.test.ts": ["**"],
-    "scripts/release-pull-request-refresh.test.ts": ["**"],
     "scripts/release-pull-requests.test.sh": ["**"],
     "scripts/release-rc-number.test.ts": ["**"],
     "scripts/release-rc-selection.test.ts": ["**"],
@@ -479,7 +499,7 @@
     "scripts/schema-introspection.test.ts": ["**"],
     "scripts/search-score-ratchet.test.ts": ["**"],
     "scripts/seed-test-determinism-baselines.test.ts": ["**"],
-    "scripts/selfhost-contract.test.ts": ["**"],
+    "scripts/selfhost-contract.test.ts": ["docker-compose.selfhost.yml"],
     "scripts/sha256-migration-ledger.test.ts": ["**"],
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
@@ -492,7 +512,11 @@
     "scripts/staging-corpus-preflight.test.ts": ["**"],
     "scripts/staging-ecs-readiness.test.ts": ["**"],
     "scripts/staging-mcp-credentials.test.ts": ["**"],
-    "scripts/staging-named-waiver.test.ts": ["**"],
+    "scripts/staging-named-waiver.test.ts": [
+      ".github/workflows/deploy-staging.yml",
+      "scripts/gh-retry.sh",
+      "scripts/post-staging-verification.sh"
+    ],
     "scripts/staging-owner.test.ts": ["**"],
     "scripts/staging-proof-lease.test.ts": ["**"],
     "scripts/staging-proof-readiness-cli.test.ts": ["**"],
@@ -506,12 +530,15 @@
     "scripts/stylelint.test.ts": ["**"],
     "scripts/suppression-waivers.test.ts": ["**"],
     "scripts/tanstack-drift.test.ts": [
+      "apps/api/src/tests/helpers/live-reload-parity-shards.ts",
       "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
       "packages/fetch/src/body-reader.ts",
       "packages/fetch/src/connection-failure.ts",
       "packages/fetch/src/index.ts",
       "packages/fetch/src/race-abort.ts",
+      "packages/sha256/src/bun.ts",
+      "packages/sha256/src/types.ts",
       "scripts/tanstack-drift.ts"
     ],
     "scripts/task-result-cache.test.ts": ["**"],
@@ -519,9 +546,11 @@
     "scripts/test-shards.test.ts": ["**"],
     "scripts/test-subject-reachability.test.ts": ["**"],
     "scripts/theme-switch-contrast.test.ts": ["**"],
+    "scripts/theme-text-contrast.test.ts": ["**"],
     "scripts/thin-queue.test.ts": ["**"],
     "scripts/toast-error-census.test.ts": ["**"],
     "scripts/transfer-read-guard.test.ts": ["**"],
+    "scripts/trigger-advisory-locks.test.ts": ["**"],
     "scripts/tsdown-declaration-tools.test.ts": ["**"],
     "scripts/type-cost-measurement.test.ts": ["**"],
     "scripts/typecheck-baseline.test.ts": ["**"],
@@ -542,6 +571,7 @@
       "packages/redis-config/**"
     ],
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
@@ -552,6 +582,12 @@
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
+    "scripts/web-browser-api-check.test.ts": [
+      "apps/web/src/i18n/namespaces/**",
+      "apps/web/src/lib/browser-support/floor-probes.gen.json",
+      "apps/web/src/lib/browser-support/newer-builtins.gen.json",
+      "apps/web/src/lib/pdf/pdfjs-loader.ts"
+    ],
     "scripts/web-raw-json-api-census.test.ts": ["**"],
     "scripts/workflow-api-probes.test.ts": [
       "**",
@@ -565,22 +601,27 @@
     "scripts/workflow-event-conditions.test.ts": ["**"],
     "scripts/workflow-git-environment.test.ts": ["**"],
     "scripts/workflow-helper-checkout.test.ts": ["**"],
-    "scripts/workflow-install-baseline.test.ts": ["**"],
+    "scripts/workflow-install-baseline.test.ts": [".github/workflows/**"],
     "scripts/workflow-run-trust.test.ts": ["**"],
     "scripts/workflow-runner-labels.test.ts": ["**"],
     "scripts/workflow-skipped-needs.test.ts": ["**"],
     "scripts/workflow-step-references.test.ts": ["**"],
-    "scripts/workflow-steps.test.ts": ["**"]
+    "scripts/workflow-steps.test.ts": ["**"],
+    "scripts/workflow-test-inputs.test.ts": [
+      ".github/**",
+      ".workflow-tooling/**"
+    ],
+    "scripts/write-cli-version-tag.test.ts": [".github/workflows/release.yml"]
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",
     "scripts/bundle-startup-build.test.ts": "Builds its route files, chunks, sourcemaps and Start manifest in a temporary fixture; uses only its static import closure.",
-    "scripts/bundle-startup-gates.test.ts": "Evaluates in-memory startup graphs and ledgers; reads no files.",
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
     "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",
     "scripts/env-dependency-readers.test.ts": "Builds Cargo.lock files and crate sources in temporary fixtures; uses only its static import closure.",
     "scripts/env-source-readers.test.ts": "Checks reader and schema sources held in memory; uses only its static import closure.",
     "scripts/oxlint-rule-ids.test.ts": "Exercises plugin aliases and canonicalization with in-memory rule fixtures; does not invoke the filesystem-backed rule catalog.",
+    "scripts/parser-output-derived-proof.test.ts": "Compares in-memory derived stream outputs through the real verdict path; reads no files.",
     "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure."
   }
 }

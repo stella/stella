@@ -25,6 +25,9 @@ export type ReaderMessages = Record<ReaderMessageKey, string> & {
   dissentByline: (names: readonly string[]) => ReactNode;
   provisionPartTextUnavailable: (provisionLabel: string) => string;
   provisionEffectiveFrom: (date: string) => string;
+  /** An annotation's control named with the words it sits on, e.g.
+   *  `Open answer: “the appeal is admissible”`. */
+  openWithQuote: (label: string, quote: string) => string;
   formatValidityDate: (date: string | null) => string | null;
   /** The cited act by number and title, e.g. `89/2012 Sb., Občanský zákoník`. */
   provisionActText: (provision: ProvisionViewPayload) => string;

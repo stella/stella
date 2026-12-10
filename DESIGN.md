@@ -48,7 +48,7 @@ hex values in components; use the semantic tokens below.
 | `--primary-foreground` | neutral-50                    | neutral-800                   | Text on primary           |
 | `--secondary`          | black / 4%                    | white / 4%                    | Secondary surfaces        |
 | `--muted`              | black / 4%                    | white / 4%                    | Subdued backgrounds       |
-| `--muted-foreground`   | neutral-500 / 90% black blend | neutral-400                   | Secondary text            |
+| `--muted-foreground`   | neutral-500 / 90% black blend | neutral-400 / 90% white blend | Secondary text            |
 | `--accent`             | black / 4%                    | white / 4%                    | Hover/focus highlights    |
 | `--destructive`        | red-500                       | red-500 / 90% white blend     | Destructive actions       |
 | `--info`               | blue-500                      | blue-500                      | Informational status      |
@@ -314,6 +314,7 @@ When a screen needs a look the components lack, add it once here and in
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                            |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                               |
 | Choice row or card around a radio                                  | `Label variant="choice"` / `"choice-card"`                                                                                                                                                                    |
+| Checkbox row in a filter list among menu rows                      | `Label variant="choice-row"`                                                                                                                                                                                  |
 | Short label and value record                                       | `DetailsGrid variant="list"` (+ `orientation`), or `DetailsListFace` for fixed horizontal rows                                                                                                                |
 | Colour dot in a kanban column header                               | `KanbanColumnColorSwatch` (`color`)                                                                                                                                                                           |
 | Small muted caption in a filter bar or dense form                  | `Label variant="muted"`                                                                                                                                                                                       |
@@ -408,7 +409,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `KanbanCardShell` `appearance`: `proposal`, `standard`
 - `KanbanVirtualCell` `footerPlacement`: `end`, `sticky-start`
 - `Kbd` `variant`: `cap`, `plain`
-- `Label` `variant`: `choice`, `choice-card`, `default`, `muted`
+- `Label` `variant`: `choice`, `choice-card`, `choice-row`, `default`, `muted`
 - `LandingBoxPending` `box`: `composer`, `search`
 - `LandingItemText` `iconTone`: `matter`, `muted`
 - `LandingRowIcon` `tone`: `matter`, `muted`

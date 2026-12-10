@@ -1,9 +1,5 @@
 import { SignInError } from "@/lib/oauth/errors";
-import {
-  getOfficeDialogApi,
-  getOfficeRuntime,
-  supportsOfficeRequirement,
-} from "@/lib/office";
+import { getSignInDialogCapability } from "@/lib/office";
 import type { OpenSignInDialog } from "@/lib/outlook-auth";
 
 /** Office's code for a dialog the person closed. */
@@ -22,32 +18,22 @@ export const openOfficeSignInDialog: OpenSignInDialog = async ({
   startUrl,
 }) =>
   await new Promise((resolve, reject) => {
-    const office = getOfficeRuntime();
-    const ui = getOfficeDialogApi();
-    if (!office || !ui) {
+    const capability = getSignInDialogCapability();
+    if (capability.status === "unavailable") {
       reject(
-        new SignInError({
-          message: "Sign-in dialogs are available only inside Outlook",
-          failure: "unsupported",
-        }),
+        capability.reason === "outside-office"
+          ? new SignInError({
+              message: "Sign-in dialogs are available only inside Outlook",
+              failure: "outside-office",
+            })
+          : new SignInError({
+              message: "This Outlook host cannot open a secure sign-in dialog",
+              failure: "unsupported",
+            }),
       );
       return;
     }
-    if (
-      !supportsOfficeRequirement({
-        name: "DialogOrigin",
-        requirements: office.context.requirements,
-        version: "1.1",
-      })
-    ) {
-      reject(
-        new SignInError({
-          message: "This Outlook host cannot open a secure sign-in dialog",
-          failure: "unsupported",
-        }),
-      );
-      return;
-    }
+    const { office, ui } = capability;
 
     ui.displayDialogAsync(
       startUrl,

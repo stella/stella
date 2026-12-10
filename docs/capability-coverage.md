@@ -395,6 +395,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `matters.correspondence.list` | read | stella:read | — | generic invoke → `stella capability matters correspondence-list` |
 | `matters.correspondence.update` | write | stella:matters_write | — | generic invoke → `stella capability matters correspondence-update` |
 | `matters.create` | write | stella:matters_write | — | curated tool `save_matter` |
+| `matters.deadlines.create` | write | stella:matters_write | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-create` |
+| `matters.deadlines.list` | read | stella:read | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-list` |
+| `matters.deadlines.preview` | read | stella:read | FEATURE_MATTER_DEADLINES | generic invoke → `stella capability matters deadlines-preview` |
 | `matters.delete` | write, destructive | stella:matters_write | — | curated tool `delete_matter` |
 | `matters.duplicate` | write | stella:matters_write | — | generic invoke → `stella capability matters duplicate` |
 | `matters.get` | read | stella:read | — | covered by `list_matters` |
@@ -585,6 +588,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `seller-profiles.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles default-update` |
 | `seller-profiles.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles get` |
 | `seller-profiles.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles list` |
+| `seller-profiles.logo.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-delete` |
+| `seller-profiles.logo.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-update` |
+| `seller-profiles.logo.uploads.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles logo-uploads-create` |
 | `seller-profiles.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles update` |
 
 ## sharepoint
@@ -855,9 +861,9 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 7 |
-| agent_autonomy_ceiling | 2 |
+| agent_autonomy_ceiling | 3 |
 | assistant_chat | 28 |
-| auth_plumbing | 54 |
+| auth_plumbing | 64 |
 | billing_ui | 1 |
 | chat_thread_ui | 42 |
 | compound_consent | 1 |
@@ -865,7 +871,7 @@ mechanics, and similar), not gaps in coverage.
 | document_processing | 27 |
 | health_infra | 2 |
 | hosted_billing | 7 |
-| human_confirmation | 3 |
+| human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 5 |
 | native_tool_ui | 17 |

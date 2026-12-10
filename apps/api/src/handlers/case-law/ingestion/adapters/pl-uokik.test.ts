@@ -500,6 +500,8 @@ describe("a decision", () => {
     );
     expect(FILELESS).toBe(decision.caseNumber);
     expect(decision.caseNumberIsPlaceholder).toBe(true);
+    // A stand-in names no decision, so it is no reference number either.
+    expect(decision.caseNumberType).toBeUndefined();
     expect(decision.metadata["decisionNumberAsListed"] === registerLine).toBe(
       true,
     );
@@ -513,10 +515,13 @@ describe("a decision", () => {
     const decision = decisionOf(
       await buildFrom(entry, await pageOf(WITH_RULINGS)),
     );
+    // The number numbers this one decision: its primary reference and both
+    // spellings are reference numbers, never a docket.
+    expect(decision.caseNumberType).toBe("authority-reference-number");
     expect(
       Bun.deepEquals(decision.identifiers, [
-        { type: "case-number", value: "DOK-9/2011" },
-        { type: "case-number", value: "DOK 9/2011" },
+        { type: "authority-reference-number", value: "DOK-9/2011" },
+        { type: "authority-reference-number", value: "DOK 9/2011" },
       ]),
     ).toBe(true);
     const numberless = decisionOf(

@@ -101,7 +101,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 2
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -167,7 +167,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare pinned Playwright browser image
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
 
       - name: Configure flaky-test quarantine

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The one-shot backfills share one run (createOneShotBackfillTask), which retires the job under its lease in the transaction of the window that ends the walk. That window writes no decision, so the retirement is scheduler bookkeeping with no member action, as at the other one-shot retirements; each batch that changes decisions records its system audit run through its own task module."
+}

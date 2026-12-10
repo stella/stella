@@ -25,7 +25,7 @@ const ORG_AI_CONFIG: OrgAIConfig = {
   providers: [{ apiKey: "test-openai-org-key", provider: "openai" }],
   overrideModels: {
     chat: { provider: "openai", modelId: "gpt-5.4-mini" },
-    fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
   },

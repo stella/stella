@@ -10,9 +10,10 @@ import {
   MCP_LAW_HTTP_PATH,
   MCP_OAUTH_PROTOCOL_SCOPES,
   type McpOAuthScope,
-  REQUEST_ID_HEADER,
 } from "@stll/api-contract";
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_REGISTRY_VERSION_HEADER } from "@stll/api-contract/mcp-registry";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 
 import { env } from "@/api/env";
 import {
@@ -148,6 +149,7 @@ export const MCP_ALLOWED_HEADERS = [
   "Content-Type",
   ...MCP_PROTOCOL_REQUEST_HEADERS,
   LOCAL_CLIENT_IDENTITY_HEADER,
+  MCP_CAPABILITY_CATALOG.digestHeader,
 ] as const;
 
 export {

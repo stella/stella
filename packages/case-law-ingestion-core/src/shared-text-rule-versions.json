@@ -1,7 +1,7 @@
 {
   "rtf-residue": {
     "baseline": 1,
-    "version": 2,
+    "version": 3,
     "sources": [
       {
         "path": "packages/case-law-ingestion-core/src/plain-text.ts",
@@ -34,6 +34,10 @@
               "containsPlainTextControlCharacter",
               "PLAIN_TEXT_CONTROL_CHARACTER_REASON"
             ]
+          },
+          {
+            "specifier": "@stll/legal-ast/word-hyphens",
+            "names": ["normalizeWordHyphens"]
           }
         ]
       },
@@ -115,11 +119,18 @@
           {
             "specifier": "./plain-text",
             "names": ["validatePlainTextControls"]
+          },
+          {
+            "specifier": "@stll/legal-ast/word-hyphens",
+            "names": ["normalizeWordHyphensInDecision"]
           }
         ]
       },
       {
         "path": "packages/case-law-ingestion-core/src/plain-text-controls.ts"
+      },
+      {
+        "path": "packages/legal-ast/src/word-hyphens.ts"
       }
     ],
     "replay": [
@@ -209,6 +220,50 @@
           "us-courtlistener"
         ],
         "wave": "shared-plain-text-v2"
+      },
+      {
+        "type": "pending-enrolment-wave",
+        "version": 3,
+        "sources": [
+          "at-asylgh",
+          "at-bks",
+          "at-bvwg",
+          "at-courts",
+          "at-findok",
+          "at-lvwg",
+          "at-ubas",
+          "at-umse",
+          "at-uvs",
+          "at-verg",
+          "at-vfgh",
+          "at-vwgh",
+          "br-tjdft",
+          "br-tst",
+          "coe-echr",
+          "cz-isir",
+          "cz-ns",
+          "cz-ns-sbirka",
+          "cz-nss",
+          "cz-regional",
+          "cz-uohs",
+          "cz-us",
+          "eu-ecj",
+          "hu-bhgy",
+          "pl-courts",
+          "pl-kio",
+          "pl-kis",
+          "pl-ncourt",
+          "pl-nsa",
+          "pl-sn",
+          "pl-tk",
+          "pl-uodo",
+          "pl-uokik",
+          "sk-courts",
+          "sk-us",
+          "uk-fcl",
+          "us-courtlistener"
+        ],
+        "wave": "word-hyphen-codes"
       }
     ]
   }

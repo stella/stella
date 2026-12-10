@@ -10,19 +10,23 @@ import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceByIdTx,
   lockActiveCorpusProjectionSourceTx,
-  synchronizeLockedCaseLawProjectionBatchTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 
-type WriteDecisionCourtIdentityOptions = {
+type WriteDecisionCourtIdentityOptions<TTx extends Transaction> = {
   decisionId: SafeId<"caseLawDecision">;
-  write: (tx: Transaction) => Promise<boolean>;
+  write: (tx: TTx) => Promise<boolean>;
 };
 
-/** A decision removed since selection is unchanged, before any write is attempted. */
-export const writeDecisionCourtIdentityTx = async (
-  tx: Transaction,
-  { decisionId, write }: WriteDecisionCourtIdentityOptions,
+/**
+ * A decision removed since selection is unchanged, before any write is
+ * attempted. The write gets the caller's transaction as typed, so a graph
+ * admission taken before this projection lock reaches it.
+ */
+export const writeDecisionCourtIdentityTx = async <TTx extends Transaction>(
+  tx: TTx,
+  { decisionId, write }: WriteDecisionCourtIdentityOptions<TTx>,
 ): Promise<boolean> => {
   const subject = { family: "case_law", entityId: decisionId } as const;
   const locked = await Result.tryPromise({

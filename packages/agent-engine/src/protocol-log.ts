@@ -1185,6 +1185,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
     reasoningEffort: vocabulary(DESKTOP_RUNNER_REASONING_EFFORTS),
     policy: object({
       network: vocabulary(DESKTOP_RUNNER_NETWORK_POLICIES),
+      allowedDomains: SIZE,
       fs: vocabulary(DESKTOP_RUNNER_FS_POLICIES),
       approvals: vocabulary(DESKTOP_RUNNER_APPROVAL_MODES),
       browserSiteGrants: SIZE,
@@ -1332,6 +1333,10 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
     outcome: vocabulary(SIDECAR_RESTORE_OUTCOMES),
   },
   "background.tasks": { runId: IDENTIFIER, count: NUMBER },
+  "run.session_lost": {
+    runId: IDENTIFIER,
+    reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
+  },
   rejected: {
     reason: vocabulary(SIDECAR_REJECTIONS),
     messageType: vocabulary(Object.values(SIDECAR_HOST_MESSAGE)),

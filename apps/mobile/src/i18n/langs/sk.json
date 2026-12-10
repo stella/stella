@@ -131,14 +131,17 @@
       "aiOutputInvalid": "Odpoveď AI mala neočakávaný formát. Skúste to znova.",
       "aiOutputModerated": "Poskytovateľ AI výstup zablokoval. Preformulujte požiadavku alebo vyberte iný model.",
       "aiUnknown": "Požiadavka AI zlyhala. Skúste to znova.",
+      "errorActionsUnchecked": "Programovací agent vo vašom počítači nemohol niektoré svoje kroky skontrolovať, takže neprebehli. Vyberte inú možnosť v ponuke Oprávnenia, aby sa vás na ne opýtal, a pošlite to znova.",
       "errorFailed": "Agent vo vašom počítači túto odpoveď ukončil bez uvedenia dôvodu. Skúste to znova.",
       "errorFolderUnavailable": "Priečinok prepojený s týmto chatom nie je vo vašom počítači dostupný. Skontrolujte ho v stella desktop a potom to odošlite znova.",
       "errorLimitReached": "Programovací agent vo vašom počítači vyčerpal svoj limit využitia. Skúste to znova, keď sa limit obnoví.",
       "errorLost": "Váš počítač túto odpoveď prevzal a potom prestal reagovať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorNeedsLogin": "Programovací agent vo vašom počítači vyžaduje nové prihlásenie. Prihláste sa cez stella desktop a skúste to znova.",
+      "errorNetworkPolicyUnavailable": "Vaša organizácia obmedzuje, kam sa programovací agent smie na internete pripojiť, a agent vo vašom počítači toto obmedzenie dodržať nevie, takže sa nespustil. Aktualizujte Claude Code na Macu a zvoľte ho pre tento chat, alebo sa na obmedzenie opýtajte správcu, a pošlite to znova.",
       "errorNotReached": "Váš počítač túto odpoveď neprevzal. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",
       "errorRestoring": "Váš počítač ešte vracia zmeny súborov. Odošlite to znova o chvíľu.",
+      "errorToolsUnavailable": "Programovací agent vo vašom počítači sa nemohol pripojiť k nástrojom aplikácie stella, takže táto odpoveď neprebehla. Overte, že sa váš počítač môže pripojiť k aplikácii stella, a skúste to znova.",
       "errorUnavailable": "Váš počítač prestal túto odpoveď spracúvať. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "refusalFolderNotApproved": "Najprv povoľte programovaciemu agentovi pracovať v priečinku prepojenom s týmto chatom.",
       "refusalHarnessUnavailable": "Programovací agent vo vašom počítači teraz túto požiadavku nemôže prevziať. Skontrolujte ho v stella desktop.",
@@ -510,6 +513,9 @@
       "validate_skill_package": "Skontrolovať zručnosť",
       "web_search": "Vyhľadávanie na webe"
     },
+    "toolCall": {
+      "notStarted": "Tento krok neprebehol."
+    },
     "toolResearch": {
       "caseLaw": "Vyhľadávanie v judikatúre",
       "legislation": "Čítam predpisy",
@@ -749,7 +755,9 @@
     "outdated": "Server odpovedal vo formáte, ktorému táto verzia aplikácie nerozumie. Aktualizujte aplikáciu, prípadne server, ak ho spravujete.",
     "refused": "Server požiadavku odmietol (kód {status}).",
     "server": "Na serveri nastala chyba (kód {status}). Skúste to o chvíľu znova.",
-    "session": "Vaše prihlásenie vypršalo. Prihláste sa znova."
+    "session": "Vaše prihlásenie vypršalo. Prihláste sa znova.",
+    "twoFactor": "Táto organizácia vyžaduje dvojfaktorové overovanie. Nastavte si overovaciu aplikáciu v zabezpečení účtu a skúste to znova.",
+    "twoFactorSetUp": "Nastaviť dvojfaktorové overovanie"
   },
   "mailbox": {
     "back": "Späť na správy",

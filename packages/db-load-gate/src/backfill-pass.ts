@@ -3,10 +3,18 @@ import { panic, Result, TaggedError } from "better-result";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { Temporal } from "@stll/time";
 
+import type { Signal } from "./health";
+
 export class BackfillHeldError extends TaggedError("BackfillHeldError")<{
   message: string;
   holdUntil: number | null;
   heldSince: number | null;
+  /**
+   * The signals of the batch's load verdict that would not let it run (kind
+   * `stop` or `unknown`), so a caller can name them, and the worker that
+   * owns one, rather than only "held".
+   */
+  heldBy?: readonly Signal[];
 }> {}
 
 /** A batch failed; a persisted hold or retry adjustment does not undo its failure. */
@@ -15,6 +23,23 @@ export class BackfillFailedError extends TaggedError("BackfillFailedError")<{
   cause: unknown;
   holdUntil: number | null;
   heldSince: number | null;
+}> {}
+
+/**
+ * The governor stopped the backfill: a batch of the minimum size kept hitting
+ * its statement timeout past every hold, so no batch size or wait can finish
+ * the statement. A pass ends here instead of retrying, and the checkpoint is
+ * quarantined until `holdUntil`; the query or its index needs a fix, after
+ * which a run resumes from the saved checkpoint.
+ */
+export class BackfillStoppedError extends TaggedError("BackfillStoppedError")<{
+  message: string;
+  cause: unknown;
+  reason: "statement_timeout_at_min_size";
+  /** Timeouts in a row at the minimum size, the stopping one included. */
+  timeouts: number;
+  /** When the quarantine ends and one batch may try again. */
+  holdUntil: number;
 }> {}
 
 /**

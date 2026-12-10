@@ -36,6 +36,8 @@ import { Result, TaggedError } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
 import { collapseHtmlWhitespace } from "@stll/case-law-parsers/html-whitespace";
+// parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
+import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import {
   isExcludedHtmlTag,
   ownTableRows,
@@ -109,20 +111,16 @@ export type CzNsSbirkaPage = {
 const collapse = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
 /** Elements that end a printed line inside a field cell. */
-const LINE_ENDING_ELEMENTS = "p, div, li";
+const LINE_ENDING_TAGS = ["p", "div", "li"];
 
 /** A field cell's text, one entry per printed line. */
-const cellLines = (cell: cheerio.Cheerio<AnyNode>): string[] => {
-  const copy = cell.clone();
-  copy.find("br").replaceWith("\n");
-  copy.find(LINE_ENDING_ELEMENTS).after("\n");
-  return visibleHtmlText(copy)
+const cellLines = (cell: cheerio.Cheerio<AnyNode>): string[] =>
+  publisherCellText(cell, { lineEndingTags: LINE_ENDING_TAGS })
     .split("\n")
     .flatMap((line) => {
       const text = collapse(line);
       return text === "" ? [] : [text];
     });
-};
 
 /** Read one entry's detail page into its labelled parts. */
 export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {

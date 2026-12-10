@@ -1,0 +1,19 @@
+{
+  "id": "no-local-word-hyphens",
+  "rules": ["no-local-word-hyphens/no-local-word-hyphens"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-15T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-local-word-hyphens/no-local-word-hyphens",
+    "apps/api",
+    "packages"
+  ]
+}

@@ -306,6 +306,7 @@ const installFixtureNetwork = () => {
     managedAIResidency: "eu",
     memoryExtractionEnabled: false,
     localRunMaxApprovalMode: "full_auto",
+    localRunNetwork: { mode: "open" },
     desktopAIActions: "preferred",
     timeMinimumUnitMinutes: 1,
     timeEditWindowDays: 30,
@@ -371,6 +372,10 @@ const installFixtureNetwork = () => {
           termsVersion: "2026-10",
           acceptedAt: "2026-10-01T00:00:00.000Z",
         });
+      }
+      // The organization does not require two-factor of this member.
+      if (pathname === "/v1/me/two-factor-requirement") {
+        return Response.json({ status: "not_required" });
       }
       if (pathname === "/v1/organization-settings") {
         return Response.json(organizationSettings);
@@ -460,7 +465,7 @@ const installFixtureNetwork = () => {
         return Response.json({
           unavailable: [],
           unavailableHere: [],
-        } satisfies WebApiRoutes["chat"]["skill-availability"]["get"]["response"][200]);
+        } satisfies WebApiRoutes["chat"]["skill-availability"]["post"]["response"][200]);
       }
       if (pathname === "/v1/chat/runs/active") {
         return Response.json({

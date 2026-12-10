@@ -1,12 +1,14 @@
 /* oxlint-disable no-untranslated-jsx-literal/no-untranslated-jsx-literal -- Court text fixtures verify paragraph navigation, not product copy. */
-/* oxlint-disable jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- The fixture delegates clicks; nested answer marks own Enter/Space activation. */
 import { useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import type { ReaderAnswer } from "@stll/api-contract/reader-answers";
-import { annotationTextAnchors } from "@stll/decision-reader/annotation-anchors";
+import {
+  annotationTextAnchors,
+  AnswerActivationProvider,
+} from "@stll/decision-reader/annotation-anchors";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -28,6 +30,22 @@ afterEach(cleanup);
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
+const reply = {
+  id: toSafeId<"legalReaderAnswerMessage">(
+    "00000000-0000-4000-8000-000000000004",
+  ),
+  role: "assistant",
+  content: "Contextual answer",
+  citations: [],
+  status: "complete",
+  errorCode: null,
+  invalidCitationCount: 0,
+  model: "fixture",
+  usage: null,
+  createdAt: "2026-10-10",
+  updatedAt: "2026-10-10",
+} satisfies ReaderAnswer["messages"][number];
+
 const answer = {
   id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000001"),
   decisionId: toSafeId<"caseLawDecision">(
@@ -47,23 +65,7 @@ const answer = {
       },
     ],
   },
-  messages: [
-    {
-      id: toSafeId<"legalReaderAnswerMessage">(
-        "00000000-0000-4000-8000-000000000004",
-      ),
-      role: "assistant",
-      content: "Contextual answer",
-      citations: [],
-      status: "complete",
-      errorCode: null,
-      invalidCitationCount: 0,
-      model: "fixture",
-      usage: null,
-      createdAt: "2026-10-10",
-      updatedAt: "2026-10-10",
-    },
-  ],
+  messages: [reply],
   createdAt: "2026-10-10",
   updatedAt: "2026-10-10",
 } satisfies ReaderAnswer;
@@ -77,14 +79,10 @@ const ReopenHarness = () => {
   return (
     <IntlProvider locale="en" messages={messages}>
       <FormattingProvider locale="en" timeZone="UTC">
-        <div
-          onClick={(event) => {
-            const mark =
-              event.target instanceof Element
-                ? event.target.closest<HTMLElement>("[data-annotation-id]")
-                : null;
+        <AnswerActivationProvider
+          activate={(id) => {
             openReaderAnswerFromMark({
-              id: mark?.dataset["annotationId"] ?? null,
+              id,
               answers: [answer],
               onOpen: () => setRevision((value) => value + 1),
             });
@@ -93,7 +91,7 @@ const ReopenHarness = () => {
           {anchors.at(0)?.render(answer.anchor.spans[0].quote, {
             isRangeStart: true,
           })}
-        </div>
+        </AnswerActivationProvider>
         <ReaderAnswerCard
           answer={answer}
           generationMode="enabled"
@@ -102,6 +100,7 @@ const ReopenHarness = () => {
           busy={false}
           citationTarget={() => ({ type: "unresolved" })}
           language="en"
+          paragraphNumbers={new Map()}
           onOpen={() => undefined}
           onFollowUp={() => undefined}
           onRegenerate={() => undefined}
@@ -192,4 +191,40 @@ test("paragraph markers reopen answers when another mark overlaps, and detach cl
   expect(open).toHaveBeenCalledWith(answer.id);
   detach();
   expect(view.queryByRole("button", { name: "Open answer" })).toBeNull();
+});
+
+test("answers on the same words are named apart by their question, else their reply", () => {
+  const asked = {
+    ...answer,
+    id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000006"),
+    kind: "ask",
+    messages: [
+      { ...reply, role: "user", content: "  Is the appeal\nadmissible?  " },
+      reply,
+    ],
+  } satisfies ReaderAnswer;
+  // An explain answer stores its fixed prompt as the user message.
+  const explained = {
+    ...answer,
+    id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000008"),
+    messages: [
+      { ...reply, role: "user", content: "Explain the selected passage." },
+      { ...reply, content: "The court reads the clause narrowly." },
+    ],
+  } satisfies ReaderAnswer;
+  const empty = {
+    ...answer,
+    id: toSafeId<"legalReaderAnswer">("00000000-0000-4000-8000-000000000007"),
+    messages: [],
+  } satisfies ReaderAnswer;
+  expect(
+    readerAnswerAnchors([answer, asked, explained, empty], "Expand answer").map(
+      (anchor) => anchor.activationTitle,
+    ),
+  ).toEqual([
+    "Contextual answer",
+    "Is the appeal admissible?",
+    "The court reads the clause narrowly.",
+    undefined,
+  ]);
 });

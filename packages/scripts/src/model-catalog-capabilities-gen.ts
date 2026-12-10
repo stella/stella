@@ -36,6 +36,7 @@ import {
   CAPABILITY_OVERRIDES,
   DOCUMENT_INPUT_OVERRIDES,
   IMAGE_INPUT_OVERRIDES,
+  providerAcceptsSamplingField,
   REASONING_EFFORTS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -184,7 +185,11 @@ export const buildCapabilityRows = ({
           provider,
           efforts: override.reasoningEfforts,
           outputTokens: override.outputTokens,
-          temperaturePolicy: override.temperatureSupported ? "emit" : "omit",
+          temperaturePolicy:
+            override.temperatureSupported &&
+            providerAcceptsSamplingField(provider, "temperature")
+              ? "emit"
+              : "omit",
           overrideReason: override.reason,
         });
         continue;

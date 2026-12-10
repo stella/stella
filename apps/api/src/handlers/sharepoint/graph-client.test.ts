@@ -10,20 +10,26 @@ import { readFailureBrand } from "@stll/errors";
 import type { FailureReason } from "@stll/errors";
 
 import {
+  SHAREPOINT_CURSOR_MAX_CHARS,
+  sharepointCursorSchema,
   sharepointDriveIdSchema,
   sharepointFolderIdSchema,
   sharepointSiteIdSchema,
 } from "@/api/handlers/sharepoint/browse-input";
 import {
+  BACKGROUND_RETRY_AFTER_MAX_MS,
   cursorFromNextLink,
   downloadSharepointFile,
+  DRIVE_ITEM_READ,
   fetchAccountLabel,
+  getSharepointDriveItemIfChanged,
   type GraphDriveItem,
   graphRefusal,
   listSharepointChildren,
   listSharepointSites,
   parseRetryAfterMs,
   replayQuery,
+  REQUEST_RETRY_AFTER_MAX_MS as REQUEST_MAX_MS,
   toSharepointDriveItem,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -102,23 +108,93 @@ describe("drive item mapping", () => {
   });
 });
 
+const cursorText = (cursor: string | null) =>
+  cursor === null ? null : Buffer.from(cursor, "base64url").toString("utf-8");
+
 describe("next-page cursor", () => {
-  test("keeps only the query string of Graph's next link", () => {
+  test("keeps only the continuation of Graph's next link, as base64url", () => {
     const cursor = cursorFromNextLink(
-      "https://evil.example/v1.0/me/drive/root/children?$top=50&$skiptoken=OPAQUE123",
-    );
-    expect(cursor.unwrap()).toBe("$top=50&$skiptoken=OPAQUE123");
+      "https://evil.example/v1.0/me/drive/root/children?$top=50&$select=id,name&$skiptoken=OPAQUE%3d123",
+      { $top: "50", $select: "id,name" },
+      SHAREPOINT_CURSOR_MAX_CHARS.children,
+    ).unwrap();
+    expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/u);
+    expect(cursorText(cursor)).toBe("%24skiptoken=OPAQUE%3D123");
+    expect(
+      Object.fromEntries(
+        replayQuery(cursor, { $top: "50", $select: "id" }).unwrap(),
+      ),
+    ).toEqual({ $skiptoken: "OPAQUE=123", $top: "50", $select: "id" });
+  });
+
+  test("a cursor whose bytes are not UTF-8 is refused as an invalid cursor", () => {
+    const notUtf8 = Buffer.from([0x24, 0xff, 0xfe]).toBase64({
+      alphabet: "base64url",
+      omitPadding: true,
+    });
+    const replayed = replayQuery(notUtf8, { $top: "50" });
+    expect(Result.isError(replayed)).toBe(true);
+    expect(replayed.isErr() ? replayed.error.status : null).toBe(400);
   });
 
   test("no next link is the last page", () => {
-    expect(cursorFromNextLink(undefined).unwrap()).toBeNull();
+    expect(
+      cursorFromNextLink(
+        undefined,
+        {},
+        SHAREPOINT_CURSOR_MAX_CHARS.sites,
+      ).unwrap(),
+    ).toBeNull();
   });
 
-  test("a next link without a query cannot be followed and is an upstream error", () => {
-    const cursor = cursorFromNextLink(
+  test("a next link without a continuation cannot be followed and is an upstream error", () => {
+    for (const nextLink of [
       "https://graph.microsoft.com/v1.0/me/followedSites",
-    );
-    expect(Result.isError(cursor)).toBe(true);
+      "https://graph.microsoft.com/v1.0/me/drives?$top=25",
+    ]) {
+      expect(
+        Result.isError(
+          cursorFromNextLink(
+            nextLink,
+            { $top: "25" },
+            SHAREPOINT_CURSOR_MAX_CHARS.drives,
+          ),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  test("a cursor is emitted only while the listing's route can take it back", () => {
+    const nextLink = (tokenChars: number) =>
+      `https://graph.microsoft.com/v1.0/me/drives?$top=25&$skiptoken=${"t".repeat(tokenChars)}`;
+    const cursorChars = (tokenChars: number) =>
+      Math.ceil(((tokenChars + "%24skiptoken=".length) * 4) / 3);
+    for (const listing of ["children", "drives", "sites"] as const) {
+      const maxChars = SHAREPOINT_CURSOR_MAX_CHARS[listing];
+      let fitting = 0;
+      while (cursorChars(fitting + 1) <= maxChars) {
+        fitting += 1;
+      }
+      const fits = cursorFromNextLink(
+        nextLink(fitting),
+        { $top: "25" },
+        maxChars,
+      );
+      expect(Result.isOk(fits), listing).toBe(true);
+      expect(fits.unwrap()?.length ?? 0).toBeLessThanOrEqual(maxChars);
+      expect(
+        v.is(v.object({ cursor: sharepointCursorSchema(listing) }), {
+          cursor: fits.unwrap(),
+        }),
+        listing,
+      ).toBe(true);
+      const tooLong = cursorFromNextLink(
+        nextLink(fitting + 1),
+        { $top: "25" },
+        maxChars,
+      );
+      expect(Result.isError(tooLong), listing).toBe(true);
+    }
   });
 });
 
@@ -135,10 +211,13 @@ const pick = ({
 
 describe("replaying a cursor", () => {
   test("keeps the continuation token but not a page size or selection the cursor tries to set", () => {
-    const params = replayQuery("$skiptoken=NEXT&$top=999&$select=content", {
+    const cursor = Buffer.from(
+      "$skiptoken=NEXT&$top=999&$select=content",
+    ).toBase64({ alphabet: "base64url", omitPadding: true });
+    const params = replayQuery(cursor, {
       $top: "25",
       $select: "id,name",
-    });
+    }).unwrap();
     expect(Object.fromEntries(params)).toEqual({
       $skiptoken: "NEXT",
       $top: "25",
@@ -147,9 +226,9 @@ describe("replaying a cursor", () => {
   });
 
   test("without a cursor the first-page query is sent as is", () => {
-    expect(replayQuery(null, { search: "litigation" }).toString()).toBe(
-      "search=litigation",
-    );
+    expect(
+      replayQuery(null, { search: "litigation" }).unwrap().toString(),
+    ).toBe("search=litigation");
   });
 });
 
@@ -158,6 +237,7 @@ describe("Graph refusals", () => {
     graphRefusal({
       status,
       retryAfter: null,
+      retryAfterMaxMs: REQUEST_MAX_MS,
       cursorSent: overrides.cursorSent ?? false,
     });
 
@@ -192,17 +272,28 @@ describe("Graph refusals", () => {
     const throttled = graphRefusal({
       status: 429,
       retryAfter: "7",
+      retryAfterMaxMs: REQUEST_MAX_MS,
       cursorSent: false,
     });
     expect(throttled.retryable).toBe(true);
     expect(throttled.retryAfterMs).toBe(7000);
   });
+
+  test("a background caller follows a Retry-After past the request clamp", () => {
+    const throttled = graphRefusal({
+      status: 503,
+      retryAfter: "600",
+      retryAfterMaxMs: BACKGROUND_RETRY_AFTER_MAX_MS,
+      cursorSent: false,
+    });
+    expect(throttled.retryAfterMs).toBe(600_000);
+  });
 });
 
 describe("Retry-After", () => {
   test("reads Graph's delta-seconds", () => {
-    expect(parseRetryAfterMs("3")).toBe(3000);
-    expect(parseRetryAfterMs(" 12 ")).toBe(12_000);
+    expect(parseRetryAfterMs("3", REQUEST_MAX_MS)).toBe(3000);
+    expect(parseRetryAfterMs(" 12 ", REQUEST_MAX_MS)).toBe(12_000);
   });
 
   test("falls back for a missing, zero or unreadable value and clamps a long one", () => {
@@ -215,13 +306,18 @@ describe("Retry-After", () => {
       "1.5",
       "Wed, 11 Nov 2026 12:00:09 GMT",
     ]) {
-      expect(parseRetryAfterMs(header)).toBe(5000);
+      expect(parseRetryAfterMs(header, REQUEST_MAX_MS)).toBe(5000);
     }
-    expect(parseRetryAfterMs("86400")).toBe(120_000);
+    expect(parseRetryAfterMs("86400", REQUEST_MAX_MS)).toBe(REQUEST_MAX_MS);
+    expect(parseRetryAfterMs("86400", BACKGROUND_RETRY_AFTER_MAX_MS)).toBe(
+      BACKGROUND_RETRY_AFTER_MAX_MS,
+    );
   });
 });
 
 describe("Graph ids", () => {
+  const SITE_ID =
+    "contoso.sharepoint.com,2C712604-1370-44E7-A1F5-426573FDA80A,2D2244C3-251A-49EA-93A8-39E1C3A060FE";
   const schemas = [
     sharepointSiteIdSchema,
     sharepointDriveIdSchema,
@@ -229,15 +325,26 @@ describe("Graph ids", () => {
   ];
 
   test("accept the id shapes Graph issues", () => {
+    expect(v.is(sharepointSiteIdSchema, SITE_ID)).toBe(true);
     for (const id of [
-      "contoso.sharepoint.com,2C712604-1370-44E7-A1F5-426573FDA80A,2D2244C3-251A-49EA-93A8-39E1C3A060FE",
+      SITE_ID,
       "b!t18F8ybsHUq1z3LTz8xvZqP8zaSWjkFNhsME-Fepo75dTf9vQKfeRblBZjoSQrd7",
       "D4648F06C91D9D3D!54927",
       SHAREPOINT_ROOT_ITEM_ID,
     ]) {
-      for (const schema of schemas) {
-        expect(v.is(schema, id)).toBe(true);
-      }
+      expect(v.is(sharepointDriveIdSchema, id)).toBe(true);
+      expect(v.is(sharepointFolderIdSchema, id)).toBe(true);
+    }
+  });
+
+  test("a site id is a host name and two ids, nothing else", () => {
+    for (const id of [
+      "b!t18F8ybsHUq1z3LTz8xvZqP8zaSWjkFNhsME-Fepo75dTf9vQKfeRblBZjoSQrd7",
+      SHAREPOINT_ROOT_ITEM_ID,
+      `${SITE_ID},extra`,
+      `${"a".repeat(254)},2C712604-1370-44E7-A1F5-426573FDA80A,2D2244C3-251A-49EA-93A8-39E1C3A060FE`,
+    ]) {
+      expect(v.is(sharepointSiteIdSchema, id)).toBe(false);
     }
   });
 
@@ -280,7 +387,8 @@ describe("listing through Graph", () => {
     );
     expect(first?.url.searchParams.get("$top")).toBe("25");
     expect(first?.authorization).toBe("Bearer graph-access-token");
-    expect(page.unwrap().nextCursor).toBe("$skiptoken=NEXT");
+    const nextCursor = page.unwrap().nextCursor;
+    expect(cursorText(nextCursor)).toBe("%24skiptoken=NEXT");
     expect(page.unwrap().items.map(({ kind }) => kind)).toEqual([
       "folder",
       "file",
@@ -293,7 +401,7 @@ describe("listing through Graph", () => {
           accessToken,
           driveId: "b!drive",
           itemId: "01PARENT",
-          cursor: "$skiptoken=NEXT",
+          cursor: nextCursor,
           limit: 25,
         }),
     );
@@ -605,4 +713,62 @@ test("account label refusals distinguish availability, credentials and request e
       expect(readFailureBrand(result.error)?.reason).toBe(reason);
     }
   }
+});
+
+describe("reading a drive item only if it changed", () => {
+  const read = async (respond: () => Response) => {
+    const sent: Headers[] = [];
+    const urls: URL[] = [];
+    const result = await withTestFetch(
+      Object.assign(
+        async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          urls.push(new URL(input instanceof Request ? input.url : input));
+          sent.push(new Headers(init?.headers));
+          return await Promise.resolve(respond());
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+      async () =>
+        await getSharepointDriveItemIfChanged({
+          accessToken,
+          driveId: "b!drive",
+          itemId: "01FILE",
+          ifNoneMatch: '"{B},2"',
+        }),
+    );
+    return { result, sent, urls };
+  };
+
+  test("sends the known ETag and reads a 304 as unchanged", async () => {
+    const { result, sent, urls } = await read(
+      () => new Response(null, { status: 304 }),
+    );
+    expect(result.unwrap()).toEqual({ type: DRIVE_ITEM_READ.notModified });
+    expect(sent.at(0)?.get("if-none-match")).toBe('"{B},2"');
+    expect(sent.at(0)?.get("authorization")).toBe("Bearer graph-access-token");
+    expect(urls.at(0)?.pathname).toBe("/v1.0/drives/b!drive/items/01FILE");
+    expect(urls.at(0)?.searchParams.get("$select")).toContain("cTag");
+  });
+
+  test("a changed item comes back with both tags", async () => {
+    const { result } = await read(() =>
+      Response.json({ ...file, eTag: '"{B},3"', cTag: '"c:{B},3"' }),
+    );
+    expect(result.unwrap()).toMatchObject({
+      type: DRIVE_ITEM_READ.current,
+      item: { id: "01FILE", eTag: '"{B},3"', cTag: '"c:{B},3"' },
+    });
+  });
+
+  test("throttling keeps a Retry-After longer than a request would wait", async () => {
+    const { result } = await read(
+      () =>
+        new Response(null, { status: 429, headers: { "Retry-After": "900" } }),
+    );
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.throttled);
+      expect(result.error.retryAfterMs).toBe(900_000);
+    }
+  });
 });

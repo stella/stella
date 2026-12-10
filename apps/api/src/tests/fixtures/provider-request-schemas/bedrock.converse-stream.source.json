@@ -9,8 +9,8 @@
     "operation": "ConverseStream"
   },
   "source": {
-    "retrievedAt": "2026-09-30",
-    "sha256": "82950c1f37c57431bb26588b855b848d1384750df6b130f189ee769a1121a499",
+    "retrievedAt": "2026-12-10",
+    "sha256": "ef4d4540359b717f5f539112eec9d7b9881e6aee24597b713a138c3979997f86",
     "url": "https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/bedrock-runtime/2023-09-30/service-2.json"
   }
 }

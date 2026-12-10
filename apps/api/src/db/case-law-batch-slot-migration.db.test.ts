@@ -99,13 +99,24 @@ const PARSED_GENERATION_COLUMNS = {
   parsedSourceHashVersion: "proof",
   parsedSourceRawS3Key: "proof",
   parsedInputState: "proof",
+  // Derived from the metadata by its trigger; the metadata is the input.
+  listingOnly: "bookkeeping",
   sharedTextRuleEpoch: "proof",
   sharedTextRuleVersions: "proof",
   sharedTextRuleEvidence: "proof",
+  citationExtractionVersion: "proof",
   sourceObservedAt: "bookkeeping",
   sourceObservationOrder: "bookkeeping",
   sourceObservationHash: "bookkeeping",
   redactedAt: "parse-input-or-output",
+  // A reader fence: the payload columns the withdrawal empties, and the
+  // document that ends it, are the parse inputs and outputs.
+  textWithdrawnAt: "bookkeeping",
+  // Retirement hides the row from readers; its stored parse is unchanged.
+  retiredAt: "bookkeeping",
+  // Derived by its trigger from the redaction, listing-only and retirement
+  // columns.
+  published: "bookkeeping",
   corpusMirrorStatus: "bookkeeping",
   citationAuthority: "bookkeeping",
   citationCount: "bookkeeping",
@@ -114,6 +125,8 @@ const PARSED_GENERATION_COLUMNS = {
   normalizedS3Key: "parse-input-or-output",
   astS3Key: "parse-input-or-output",
   contentHash: "parse-input-or-output",
+  // Derived from the full text by its trigger; the text is the input.
+  fulltextBytes: "bookkeeping",
   indexedHash: "bookkeeping",
   indexedGeneration: "bookkeeping",
   indexedAt: "bookkeeping",

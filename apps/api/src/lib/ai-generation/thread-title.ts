@@ -1,4 +1,4 @@
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract";
+import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import { CHAT_TITLE_SOURCE } from "@/api/db/schema";
 import type { ChatTitleSource } from "@/api/db/schema";

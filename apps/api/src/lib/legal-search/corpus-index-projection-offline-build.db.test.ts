@@ -790,7 +790,13 @@ const KEEP_DESIRED: CorpusProjectionMismatchRederivation = async (
   leases,
 ) => {
   await Promise.resolve();
-  return { reconciled: 0, unchanged: leases.length, held: 0, missing: 0 };
+  return {
+    reconciled: 0,
+    unchanged: leases.length,
+    held: 0,
+    missing: 0,
+    invalid: new Map(),
+  };
 };
 
 type Command = RunCommand | { type: "advance"; ms: number };
@@ -1492,10 +1498,13 @@ describe("offline route build", () => {
     ).toEqual([]);
 
     // Each due retry reads it once more, under the payload retry limit, and
-    // the limit blocks it: no later turn reserves it again.
+    // the limit blocks it: no later turn reserves it again. Each wait doubles
+    // the last one.
     let retryAt = start;
     for (let attempt = 2; attempt <= POLICY.payloadRetryLimit; attempt += 1) {
-      retryAt = new Date(retryAt.getTime() + POLICY.retryDelayMs);
+      retryAt = new Date(
+        retryAt.getTime() + POLICY.retryDelayMs * 2 ** (attempt - 2),
+      );
       // db-await-in-loop: each retry is due only after the previous one settled
       const retried = await reserveAt(retryAt);
       expect(retried.map(({ entityId }) => entityId)).toEqual([gone]);

@@ -1054,13 +1054,6 @@
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },
   {
-    "id": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts::enqueueCaseLawCorpusUploadIntentCleanups",
-    "writes": {
-      "update:caseLawCorpusUploadIntents": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
     "id": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts::reconcileCaseLawCorpusUploadIntents",
     "writes": {
       "delete:caseLawCorpusUploadIntents": 1,
@@ -1153,13 +1146,6 @@
     "writes": {
       "insert:corpusIndexGroupWithdrawals": 1,
       "update:corpusIndexGroupEnrollments": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
-    "id": "apps/api/src/lib/legal-search/corpus-index-job-audit.ts::recordCorpusWithdrawalAuditEvent",
-    "writes": {
-      "insert:caseLawIndexJobs": 1
     },
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },
@@ -1304,13 +1290,6 @@
     "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::startCorpusProjectionMultipartAppendTx",
     "writes": {
       "update:corpusIndexProjectionIntents": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
-    "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::unparkCorpusProjectionAppendTx",
-    "writes": {
-      "update:corpusIndexProjectionStates": 1
     },
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },

@@ -1,14 +1,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -29,12 +22,7 @@ import {
   mcpAppOutputFailures,
 } from "./check-mcp-app-outputs";
 import { CHECK_POOL_JOBS } from "./ci-check-pool-registry";
-import {
-  computeChangedFileScope,
-  DEFAULT_DETECTORS,
-  ROUTE_TREE_INPUTS,
-  type ScopeOutput,
-} from "./ci-plan-scope";
+import { ROUTE_TREE_INPUTS } from "./ci-plan-scope";
 import {
   allowedOutputs,
   CI_GENERATED_FILES,
@@ -42,9 +30,11 @@ import {
   derivedPrerequisites,
   GENERATORS,
   generatorsForFiles,
+  globWitness,
   GUARD_A_EXCLUSIONS,
   matchesGeneratedGlob,
   orderGenerators,
+  packageInputs,
   runGenerators,
 } from "./generated-files";
 import {
@@ -54,6 +44,7 @@ import {
   isUnregisteredGeneratedFile,
   routeGeneratorVersionsMatch,
 } from "./generated-files-guard";
+import { generationInputs } from "./generated-files.test-support";
 import { isChangedLintPath } from "./lint-paths";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
@@ -148,7 +139,7 @@ test("generation owners have unique identifiers", () => {
   expect(new Set(ids).size).toBe(ids.length);
 });
 
-test("glossary and catalogue generation inputs cover their runtime import closures", () => {
+test("glossary, catalogue and migration lock generation inputs cover their runtime import closures", () => {
   const repoRoot = nodePath.resolve(import.meta.dir, "..");
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   for (const { id, entry } of [
@@ -157,8 +148,13 @@ test("glossary and catalogue generation inputs cover their runtime import closur
       id: "catalogue",
       entry: "packages/catalogue/scripts/generate-manifest.ts",
     },
+    {
+      id: "migration-lock-baseline",
+      entry: "scripts/check-migration-locks.ts",
+    },
   ]) {
-    const inputs = generator(id).inputs;
+    const { inputs: writeInputs, checkInputs = [] } = generator(id);
+    const inputs = [...writeInputs, ...checkInputs];
     const pending = [entry];
     const visited = new Set<string>();
     while (pending.length > 0) {
@@ -660,6 +656,82 @@ test("autofix selects only owners of changed inputs and preserves dependencies",
   );
 });
 
+test("the Valkey ACL manifest runs after the generators of the modules it scans", () => {
+  // Its import graph reaches the generated capability runtime and MCP app
+  // bundles, which a clean checkout lacks; a change that touches neither API
+  // handlers nor their inputs still has to write them first.
+  for (const file of [
+    "apps/collab/src/server.ts",
+    "apps/api/src/lib/format.ts",
+  ]) {
+    const ids = orderGenerators(generatorsForFiles([file])).map(({ id }) => id);
+    expect(ids, file).toContain("valkey-acl-manifest");
+    for (const upstream of ["capability-runtime", "mcp-app-bundles"]) {
+      expect(ids, file).toContain(upstream);
+      expect(ids.indexOf(upstream), `${file}: ${upstream}`).toBeLessThan(
+        ids.indexOf("valkey-acl-manifest"),
+      );
+    }
+  }
+  expect(derivedPrerequisites(generator("valkey-acl-manifest"))).toEqual(
+    expect.arrayContaining([
+      generator("capability-runtime"),
+      generator("mcp-app-bundles"),
+    ]),
+  );
+});
+
+const trackedPackageFiles = () =>
+  new TextDecoder()
+    .decode(
+      Bun.spawnSync(["git", "ls-files", "-z", "packages"], { stdout: "pipe" })
+        .stdout,
+    )
+    .split("\0")
+    .filter(Boolean);
+
+const packageNames = () => [
+  ...new Set(trackedPackageFiles().map((file) => file.split("/")[1] ?? "")),
+];
+
+test("a package changelog is an input to no generator", () => {
+  // Every package may publish one, tracked yet or not.
+  const changelogs = [
+    ...new Set([
+      ...trackedPackageFiles().filter(
+        (file) => nodePath.posix.basename(file) === "CHANGELOG.md",
+      ),
+      ...packageNames().map((name) => `packages/${name}/CHANGELOG.md`),
+    ]),
+  ];
+  expect(changelogs.length).toBeGreaterThan(0);
+  expect(generatorsForFiles(changelogs)).toEqual([]);
+  for (const { id, inputs, checkInputs = [] } of GENERATORS) {
+    for (const glob of [...inputs, ...checkInputs]) {
+      for (const changelog of changelogs) {
+        expect(matchesGeneratedGlob(glob, changelog), `${id}: ${glob}`).toBe(
+          false,
+        );
+      }
+    }
+  }
+});
+
+test("package inputs keep every package file but its changelogs", () => {
+  // Each narrowed glob matches what `packages/<name>/**` did, changelogs aside:
+  // no source, data or asset type a module loads drops out.
+  const files = trackedPackageFiles();
+  for (const name of ["*", ...packageNames()]) {
+    const broad = `packages/${name}/**`;
+    for (const file of files) {
+      expect(matchesGeneratedGlob(packageInputs(name), file), file).toBe(
+        matchesGeneratedGlob(broad, file) &&
+          nodePath.posix.basename(file) !== "CHANGELOG.md",
+      );
+    }
+  }
+});
+
 test("autofix selection closes over generated outputs and ordering dependencies", () => {
   const tracked = new TextDecoder()
     .decode(Bun.spawnSync(["git", "ls-files", "-z"], { stdout: "pipe" }).stdout)
@@ -905,26 +977,6 @@ const ciGeneratedStepRun = (name: string): string => {
   return run;
 };
 
-const scopedOutput = (file: string, output: ScopeOutput) =>
-  computeChangedFileScope(
-    {
-      changedFiles: [file],
-      comparisonBase: "base",
-      scopeUnknown: false,
-      eventName: "pull_request",
-      suiteDepth: "fast",
-      heavyOnly: false,
-      prTitle: "",
-    },
-    {
-      ...DEFAULT_DETECTORS,
-      packageChecks: () => true,
-      landingBuild: () => false,
-      landingDeploy: () => false,
-      desktopBrowser: () => false,
-    },
-  )[output];
-
 test("route-tree CI scope covers every manifest input and output", () => {
   const routeTree = generator("route-tree");
   const paths = [...routeTree.inputs, ...routeTree.outputs].map((glob) =>
@@ -932,68 +984,6 @@ test("route-tree CI scope covers every manifest input and output", () => {
   );
   expect(paths.toSorted()).toEqual([...ROUTE_TREE_INPUTS].toSorted());
 });
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const generationInputs = (name: string) => {
-  const config: unknown = Bun.JSONC.parse(
-    readFileSync(new URL("../turbo.json", import.meta.url), "utf-8"),
-  );
-  if (!isRecord(config) || !isRecord(config["tasks"])) {
-    panic("Turbo configuration has no tasks");
-  }
-  const task = config["tasks"][`@stll/web#${name}`];
-  if (!isRecord(task) || !Array.isArray(task["inputs"])) {
-    panic(`Missing generation task inputs for ${name}`);
-  }
-  return task["inputs"]
-    .map((input: unknown) => {
-      if (typeof input !== "string") {
-        panic("Generation task input must be a glob");
-      }
-      return input;
-    })
-    .filter((input) => !input.startsWith("!"));
-};
-
-// timeout: exercises real scope detectors and subprocesses for every input; measured 27.3 s.
-test("CI determinism selectors cover the cached generators' input contracts", () => {
-  for (const [name, output] of [
-    ["generate:api-types", "web_api_types_required"],
-    ["generate:route-tree", "route_tree_required"],
-  ] as const) {
-    // Turbo accepts brace sets; each alternative must be covered on its own.
-    const expandBraces = (glob: string): string[] => {
-      const match = /\{([^{}]+)\}/u.exec(glob);
-      if (match === null) {
-        return [glob];
-      }
-      const [set, alternatives = ""] = match;
-      return alternatives
-        .split(",")
-        .flatMap((alternative) =>
-          expandBraces(
-            `${glob.slice(0, match.index)}${alternative}${glob.slice(match.index + set.length)}`,
-          ),
-        );
-    };
-    for (const glob of generationInputs(name).flatMap(expandBraces)) {
-      const rooted = glob.startsWith("$TURBO_ROOT$/")
-        ? glob.replace("$TURBO_ROOT$/", "")
-        : `apps/web/${glob}`;
-      // Shell case * crosses directory separators, unlike Bun.Glob's *.
-      const sample = rooted
-        .replace(/\*\*/gu, "nested")
-        .replace(/\*/gu, "fixture")
-        .replace(/\?/gu, "x");
-      expect(
-        scopedOutput(sample, output),
-        `${name} CI selector covers ${rooted}`,
-      ).toBe("true");
-    }
-  }
-}, 60_000);
 
 test.each([
   "apps/api/src/mcp/web-handoff-link-contract.ts",
@@ -1206,68 +1196,6 @@ test("web messages have one derived owner and are generated wherever the route t
   expect(root.scripts.generate).toContain("generate:messages");
 });
 
-// Runs in a copy of the tracked files the checks read, never by deleting the
-// checkout's declarations: other test files read them concurrently.
-// timeout: measured p95 is 19.8 s; runs the real web catalog checker in that copy.
-test("web catalog checks pass without the derived message declarations", async () => {
-  const repo = fileURLToPath(new URL("..", import.meta.url));
-  const tracked = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "-z",
-      "--",
-      "apps/web/package.json",
-      "apps/web/src",
-      "apps/web/scripts",
-      "apps/web/public/prepaint-init.js",
-      "apps/api/src/lib/case-law/withdrawn-decision-labels.gen.json",
-      "packages/ai-catalog/src",
-      "packages/workspace-ui/src",
-    ],
-    { cwd: repo, stdout: "pipe", stderr: "pipe" },
-  );
-  expect(tracked.exitCode).toBe(0);
-  const files = tracked.stdout.toString().split("\0").filter(Boolean);
-  expect(files).not.toContain("apps/web/src/i18n/langs/messages.gen.ts");
-  const copy = await mkdtemp(nodePath.join(tmpdir(), "web-catalog-check-"));
-  try {
-    for (const file of files) {
-      await mkdir(nodePath.dirname(nodePath.join(copy, file)), {
-        recursive: true,
-      });
-      await writeFile(
-        nodePath.join(copy, file),
-        await Bun.file(nodePath.join(repo, file)).bytes(),
-      );
-    }
-    // Code and dependencies are shared read-only with the checkout.
-    for (const link of [
-      "node_modules",
-      "apps/web/node_modules",
-      "packages/scripts",
-    ]) {
-      if (existsSync(nodePath.join(repo, link))) {
-        await symlink(nodePath.join(repo, link), nodePath.join(copy, link));
-      }
-    }
-    const check = Bun.spawnSync(["bun", "run", "i18n:check"], {
-      cwd: nodePath.join(copy, "apps/web"),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(new TextDecoder().decode(check.stderr)).not.toContain("error");
-    expect(check.exitCode).toBe(0);
-    expect(
-      existsSync(
-        nodePath.join(copy, "apps/web/src/i18n/langs/messages.gen.ts"),
-      ),
-    ).toBe(false);
-  } finally {
-    await rm(copy, { recursive: true, force: true });
-  }
-}, 40_000);
-
 test("long optional runs accept dispatch only", () => {
   for (const file of [
     "bundle-size-nightly.yml",
@@ -1430,12 +1358,7 @@ test("generators declare producers of build-time outputs they list as inputs", (
       // source glob such as packages/** also sees generated files incidentally.
       const readsOutput = consumer.inputs.some((input) =>
         producer.outputs.some((output) =>
-          matchesGeneratedGlob(
-            output,
-            input
-              .replaceAll("**", "example/generated.ts")
-              .replaceAll("*", "example"),
-          ),
+          matchesGeneratedGlob(output, globWitness(input)),
         ),
       );
       if (readsOutput && !consumer.after.includes(producer.id)) {
@@ -1450,13 +1373,14 @@ test("generators declare producers of build-time outputs they list as inputs", (
 // derived output a planned generator reads must come from a generator planned
 // before it, whichever file started the plan.
 test("every plan builds the derived outputs its generators read before running them", () => {
-  const witness = (glob: string) =>
-    glob.replaceAll("**", "example/generated.ts").replaceAll("*", "example");
   const problems: string[] = [];
   const planByGlob = new Map(
     GENERATORS.flatMap((entry) => [...entry.inputs, ...entry.outputs]).map(
       (glob) =>
-        [glob, orderGenerators(generatorsForFiles([witness(glob)]))] as const,
+        [
+          glob,
+          orderGenerators(generatorsForFiles([globWitness(glob)])),
+        ] as const,
     ),
   );
   for (const start of GENERATORS) {

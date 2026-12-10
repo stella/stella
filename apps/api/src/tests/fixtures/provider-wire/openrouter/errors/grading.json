@@ -514,6 +514,42 @@
       }
     },
     {
+      "name": "local_runner_tools_unavailable",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_tools_unavailable"
+      },
+      "expected": {
+        "kind": "local_runner_tools_unavailable",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
+      "name": "local_runner_actions_unchecked",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_actions_unchecked"
+      },
+      "expected": {
+        "kind": "local_runner_actions_unchecked",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
+      "name": "local_runner_network_policy_unavailable",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_network_policy_unavailable"
+      },
+      "expected": {
+        "kind": "local_runner_network_policy_unavailable",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
       "name": "local_runner_turn_too_large",
       "origin": "local-runner",
       "evidence": {

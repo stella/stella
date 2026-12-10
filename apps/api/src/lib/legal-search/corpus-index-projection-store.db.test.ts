@@ -54,9 +54,13 @@ import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/cor
 import {
   abandonCorpusProjectionAppendTx,
   classifyCorpusProjectionReservationFailureTx,
+  CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+  CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS,
+  type CorpusProjectionCancelDisposition,
   proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
+  settleCorpusProjectionReservationsTx,
   startCorpusProjectionAppendBatchTx,
   startCorpusProjectionAppendTx,
   unparkCorpusProjectionAppendTx,
@@ -998,6 +1002,257 @@ test("retry classification defers poison work, then blocks the exhausted desired
   ).toEqual([
     { workStatus: "blocked", retryNotBefore: null, failureAttempts: 2 },
   ]);
+});
+
+/** Reserve the entity's next revision at `at` and fail it with `delayMs`. */
+const failNextRevision = async (at: Date, delayMs: number) => {
+  const leases = await db.transaction(
+    async (tx) =>
+      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        leaseMs: LEASE_MS,
+        testNow: at,
+      }),
+  );
+  const lease = leases.at(0) ?? panic("Expected the retried revision");
+  expect(
+    await db.transaction(
+      async (tx) =>
+        await classifyCorpusProjectionReservationFailureTx(
+          asTestRaw<Transaction>(tx),
+          {
+            intentId: lease.intentId,
+            leaseToken: lease.leaseToken,
+            failure: {
+              status: "retry_scheduled",
+              kind: "payload_unavailable",
+              retryDelayMs: delayMs,
+              maxAttempts: 10,
+              message: "canonical payload is temporarily unavailable",
+            },
+            testNow: at,
+          },
+        ),
+    ),
+  ).toBe("retry_scheduled");
+  const [state] = await db
+    .select({ retryNotBefore: corpusIndexProjectionStates.retryNotBefore })
+    .from(corpusIndexProjectionStates)
+    .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
+  return state?.retryNotBefore ?? panic("Expected a scheduled retry");
+};
+
+test("each retry of the same desired state waits twice as long as the last", async () => {
+  let at = new Date("2026-08-25T12:00:00.000Z");
+  const waits: number[] = [];
+  for (let failure = 0; failure < 4; failure += 1) {
+    // db-await-in-loop: each failure reserves the retry the previous one scheduled
+    const retryAt = await failNextRevision(at, 60_000);
+    waits.push(retryAt.getTime() - at.getTime());
+    at = retryAt;
+  }
+  expect(waits).toEqual([60_000, 120_000, 240_000, 480_000]);
+  // Each wait issued one revision, not one per pass over the queue.
+  expect(
+    await db
+      .select({ id: corpusIndexProjectionIntents.id })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.entityId, DECISION_ID)),
+  ).toHaveLength(4);
+});
+
+test("a doubling retry waits at most the backoff cap", async () => {
+  let at = new Date("2026-08-25T12:00:00.000Z");
+  const waits: number[] = [];
+  for (let failure = 0; failure < 5; failure += 1) {
+    // db-await-in-loop: each failure reserves the retry the previous one scheduled
+    const retryAt = await failNextRevision(at, 3_600_000);
+    waits.push(retryAt.getTime() - at.getTime());
+    at = retryAt;
+  }
+  const cap = CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS;
+  expect(waits).toEqual([3_600_000, 7_200_000, 14_400_000, cap, cap]);
+});
+
+test("a policy delay above the backoff cap is kept and not doubled", async () => {
+  const delay = CORPUS_PROJECTION_RETRY_BACKOFF_CAP_MS + 3_600_000;
+  let at = new Date("2026-08-25T12:00:00.000Z");
+  const waits: number[] = [];
+  for (let failure = 0; failure < 2; failure += 1) {
+    // db-await-in-loop: each failure reserves the retry the previous one scheduled
+    const retryAt = await failNextRevision(at, delay);
+    waits.push(retryAt.getTime() - at.getTime());
+    at = retryAt;
+  }
+  expect(waits).toEqual([delay, delay]);
+});
+
+/** One pass over the generation at `at`: what it reserved. */
+const reservePass = async (at: Date) =>
+  await db.transaction(
+    async (tx) =>
+      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        leaseMs: LEASE_MS,
+        testNow: at,
+      }),
+  );
+
+const settleAt = async (
+  leases: Awaited<ReturnType<typeof reservePass>>,
+  disposition: CorpusProjectionCancelDisposition,
+  at: Date,
+) =>
+  await db.transaction(
+    async (tx) =>
+      await settleCorpusProjectionReservationsTx(asTestRaw<Transaction>(tx), {
+        leases,
+        disposition,
+        testNow: at,
+      }),
+  );
+
+const decisionState = async () =>
+  (
+    await db
+      .select({
+        workStatus: corpusIndexProjectionStates.workStatus,
+        retryNotBefore: corpusIndexProjectionStates.retryNotBefore,
+        failureAttempts: corpusIndexProjectionStates.failureAttempts,
+        noProgressAttempts: corpusIndexProjectionStates.noProgressAttempts,
+        lastFailureKind: corpusIndexProjectionStates.lastFailureKind,
+      })
+      .from(corpusIndexProjectionStates)
+      .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID))
+  ).at(0) ?? panic("Expected the decision's state");
+
+const HANDED_BACK = {
+  type: "handed_back",
+  reason: "cycle_exit",
+  message: "the cycle left before it started the revision",
+} as const satisfies CorpusProjectionCancelDisposition;
+
+test("passes that hand an entity back issue one revision per doubling backoff, not one per pass", async () => {
+  const startedAt = new Date("2026-08-25T12:00:00.000Z").getTime();
+  const passes = 600;
+  let reserved = 0;
+  for (let pass = 0; pass < passes; pass += 1) {
+    // Every second for ten minutes, each pass handing back what it took.
+    const at = new Date(startedAt + pass * 1000);
+    // db-await-in-loop: each pass sees the backoff the one before it set
+    const leases = await reservePass(at);
+    reserved += leases.length;
+    // db-await-in-loop: the pass hands back what it reserved
+    await settleAt(leases, HANDED_BACK, at);
+  }
+  // 5 s, 10 s, 20 s ... doubling: due at 0, 5, 15, 35, 75, 155, 315 s.
+  expect(reserved).toBe(7);
+  expect(
+    await db
+      .select({ id: corpusIndexProjectionIntents.id })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.entityId, DECISION_ID)),
+  ).toHaveLength(7);
+  expect(await decisionState()).toEqual({
+    workStatus: "retry_scheduled",
+    // The seventh pass in a row without progress waits the seventh step.
+    retryNotBefore: new Date(
+      startedAt +
+        315_000 +
+        CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS * 2 ** 6,
+    ),
+    // A pass without progress is never charged toward a quarantine.
+    failureAttempts: 0,
+    noProgressAttempts: 7,
+    lastFailureKind: "handed_back",
+  });
+});
+
+test("a superseded cancel of a state that still wants the revision backs it off and counts it", async () => {
+  const at = new Date("2026-08-25T12:00:00.000Z");
+  const leases = await reservePass(at);
+  expect(
+    await settleAt(
+      leases,
+      {
+        type: "superseded",
+        message: "projection material is no longer current",
+      },
+      at,
+    ),
+  ).toEqual({ cancelled: 1, leaseLost: 0, backedOff: 1, notSuperseded: 1 });
+  expect(await decisionState()).toMatchObject({
+    workStatus: "retry_scheduled",
+    retryNotBefore: new Date(
+      at.getTime() + CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+    ),
+    noProgressAttempts: 1,
+  });
+  expect(await reservePass(at)).toEqual([]);
+});
+
+test("a hand-back of a state waiting out a failure keeps the failure and the later wait", async () => {
+  const at = new Date("2026-08-25T12:00:00.000Z");
+  // A charged failure an hour out, then a pass that reserves it once due.
+  const failedUntil = await failNextRevision(at, 3_600_000);
+  const leases = await reservePass(failedUntil);
+  await settleAt(leases, HANDED_BACK, failedUntil);
+  expect(await decisionState()).toEqual({
+    workStatus: "retry_scheduled",
+    retryNotBefore: new Date(
+      failedUntil.getTime() + CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+    ),
+    failureAttempts: 1,
+    noProgressAttempts: 1,
+    lastFailureKind: "payload_unavailable",
+  });
+  // A hand-back never shortens a longer wait the state already holds.
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({ retryNotBefore: new Date(failedUntil.getTime() + 600_000) })
+    .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
+  const due = new Date(failedUntil.getTime() + 600_000);
+  const again = await reservePass(due);
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({ retryNotBefore: new Date(due.getTime() + 3_600_000) })
+    .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
+  await settleAt(again, HANDED_BACK, due);
+  expect(await decisionState()).toMatchObject({
+    retryNotBefore: new Date(due.getTime() + 3_600_000),
+    noProgressAttempts: 2,
+    lastFailureKind: "payload_unavailable",
+  });
+});
+
+test("a cancel whose state moved past the revision leaves the moved state runnable", async () => {
+  const at = new Date("2026-08-25T12:00:00.000Z");
+  const leases = await reservePass(at);
+  // A canonical change moves the state to a new epoch past the reservation.
+  await db.transaction(async (tx) => {
+    await advanceCorpusProjectionDesiredStateTx(asTestRaw<Transaction>(tx), {
+      family: "case_law",
+      entityId: DECISION_ID,
+    });
+  });
+  expect(
+    await settleAt(
+      leases,
+      {
+        type: "superseded",
+        message: "projection material is no longer current",
+      },
+      at,
+    ),
+  ).toEqual({ cancelled: 1, leaseLost: 0, backedOff: 0, notSuperseded: 0 });
+  expect(await decisionState()).toMatchObject({
+    workStatus: "eligible",
+    noProgressAttempts: 0,
+  });
 });
 
 test("failure classification locks projection state before its intent", async () => {
@@ -2182,7 +2437,8 @@ test("a rejected append start reads one clock, so a later expiry cannot take the
 
 test("production transitions preserve PostgreSQL clock ordering under process skew", async () => {
   const databaseNow = new Date("2031-02-03T04:05:06.000Z");
-  expect(databaseNow.getTime()).toBeGreaterThan(Date.now());
+  const processNow = Date.now();
+  expect(databaseNow.getTime()).toBeGreaterThan(processNow);
   await setDatabaseClock(databaseNow);
   const reservation = await withDatabaseClock(
     async (tx) =>
@@ -2416,7 +2672,8 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
       appendCommittedAt: databaseNow,
       appliedAt: publishedAt,
       appendPublishBarrierAt: publishedAt,
-      cleanupNotBefore: cleanupNow,
+      // A recovered revision is due again from the recovery, by the same clock.
+      cleanupNotBefore: recoveryNow,
       cleanupStartedAt: null,
       settledAt: null,
       updatedAt: recoveryNow,

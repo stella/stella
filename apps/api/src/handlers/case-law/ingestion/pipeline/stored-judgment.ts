@@ -10,18 +10,31 @@ import type {
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { ProcessSupplementOptions } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
+import { withdrawalEndFor } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { SafeId } from "@/api/lib/branded-types";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { CANNOT_REBUILD_REASON } from "@/api/lib/legal-search/withdrawal-hold-state";
+import type { CannotRebuildReason } from "@/api/lib/legal-search/withdrawal-hold-state";
 
 type RebuildStoredJudgmentOptions = {
   judgmentId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
   reparseStoredRaw: ProcessSupplementOptions["reparseStoredRaw"];
   readStoredRaw: StoredRawResultReader;
+  /**
+   * The erasure's end of the withdrawal it wrote on this judgment: only
+   * with it is a withdrawn judgment rebuilt (`OwnWithdrawalEnd`).
+   */
+  endsWithdrawal?: ErasureWithdrawalEnd | undefined;
 };
 
 type RebuiltJudgment =
   | { type: "rebuilt"; result: IngestionResult; sourceRawS3Key: string }
+  /** Not now: the row changed, or is withdrawn under another instant. */
   | { type: "unreadable"; detail: string }
+  /** Never from what is stored: a retry would read the same answer. */
+  | { type: "cannot-rebuild"; reason: CannotRebuildReason; detail: string }
   /** Object storage did not answer; nothing is known about the payload. */
   | { type: "read-failed"; error: StoredRawReadError };
 
@@ -35,6 +48,7 @@ export const rebuildStoredJudgment = async ({
   scopedDb,
   reparseStoredRaw,
   readStoredRaw,
+  endsWithdrawal,
 }: RebuildStoredJudgmentOptions): Promise<RebuiltJudgment> => {
   const row = (
     await scopedDb((tx) =>
@@ -52,6 +66,7 @@ export const rebuildStoredJudgment = async ({
           metadata: caseLawDecisions.metadata,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
           sourceRawContentType: caseLawDecisions.sourceRawContentType,
+          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, judgmentId))
@@ -61,18 +76,39 @@ export const rebuildStoredJudgment = async ({
   if (row === undefined) {
     return { type: "unreadable", detail: "the judgment row is gone" };
   }
+  // A withdrawn judgment is rebuilt only by the owner of its withdrawal,
+  // for the withdrawal it wrote; the write's guard repeats this.
+  const end = withdrawalEndFor(endsWithdrawal, judgmentId);
+  if (
+    row.withdrawn !== null &&
+    (end.type === "none" || end.since !== row.withdrawn)
+  ) {
+    return { type: "unreadable", detail: "the judgment's text is withdrawn" };
+  }
   if (row.sourceRawS3Key === null) {
-    return { type: "unreadable", detail: "the judgment has no stored payload" };
+    return {
+      type: "cannot-rebuild",
+      reason: CANNOT_REBUILD_REASON.NO_STORED_PAYLOAD,
+      detail: "the judgment has no stored payload",
+    };
   }
   const read = await readStoredRaw(row.sourceRawS3Key);
   if (Result.isError(read)) {
     return read.error.permanent
-      ? { type: "unreadable", detail: read.error.message }
+      ? {
+          type: "cannot-rebuild",
+          reason: CANNOT_REBUILD_REASON.NO_STORED_PAYLOAD,
+          detail: read.error.message,
+        }
       : { type: "read-failed", error: read.error };
   }
   const raw = read.value;
   if (raw === null) {
-    return { type: "unreadable", detail: `no object at ${row.sourceRawS3Key}` };
+    return {
+      type: "cannot-rebuild",
+      reason: CANNOT_REBUILD_REASON.NO_STORED_PAYLOAD,
+      detail: `no object at ${row.sourceRawS3Key}`,
+    };
   }
   const reparsed = await reparseStoredRaw({
     raw,
@@ -91,12 +127,14 @@ export const rebuildStoredJudgment = async ({
   switch (reparsed.type) {
     case "rejected":
       return {
-        type: "unreadable",
+        type: "cannot-rebuild",
+        reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
         detail: `${reparsed.rejection}: ${reparsed.detail}`,
       };
     case "supplement":
       return {
-        type: "unreadable",
+        type: "cannot-rebuild",
+        reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
         detail: "the judgment's payload is itself a supplement",
       };
     case "parsed":
@@ -108,7 +146,8 @@ export const rebuildStoredJudgment = async ({
   }
   if ((reparsed.result.sourceDocumentId ?? null) !== row.sourceDocumentId) {
     return {
-      type: "unreadable",
+      type: "cannot-rebuild",
+      reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
       detail: `the payload names ${reparsed.result.sourceDocumentId ?? "no id"}`,
     };
   }

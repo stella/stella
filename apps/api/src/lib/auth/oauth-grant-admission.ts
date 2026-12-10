@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import type { JWTPayload } from "jose";
 
 import { readOAuthGrantAdmission } from "@/api/db/root";
-import { OAUTH_GRANT_ID_CLAIM } from "@/api/lib/auth/oauth-grant-identity";
+import {
+  AUTO_CONNECT_ISSUER_CLAIM,
+  OAUTH_GRANT_ID_CLAIM,
+} from "@/api/lib/auth/oauth-grant-identity";
 import { isTokenRejectionError } from "@/api/lib/auth/token-verification-errors";
 import {
   SERVICE_CLIENT_PRINCIPAL,
@@ -112,6 +115,13 @@ export const extractMcpSession = (
         clientId: rawClientId,
         ...(typeof payload[OAUTH_GRANT_ID_CLAIM] === "string"
           ? { grantId: payload[OAUTH_GRANT_ID_CLAIM] }
+          : {}),
+        ...(typeof payload["sid"] === "string" && payload["sid"].length > 0
+          ? { grantSessionId: payload["sid"] }
+          : {}),
+        ...(typeof payload[AUTO_CONNECT_ISSUER_CLAIM] === "string" &&
+        payload[AUTO_CONNECT_ISSUER_CLAIM].length > 0
+          ? { autoConnectIssuerId: payload[AUTO_CONNECT_ISSUER_CLAIM] }
           : {}),
         issuedAt: payload.iat,
       };

@@ -63,6 +63,7 @@ import { pgTimestampCursorBoundary } from "@/api/lib/db-pagination";
 import {
   lockCaseLawReconciliationItem,
   lockCaseLawReconciliationListings,
+  lockCaseLawSourceIngestionLease,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
@@ -90,23 +91,7 @@ type ReconciliationLease = {
 const hasReconciliationLease = async (
   tx: Transaction,
   { sourceId, leaseToken }: ReconciliationLease,
-) => {
-  const owned = (
-    await tx
-      .select({ id: caseLawSources.id })
-      .from(caseLawSources)
-      .where(
-        and(
-          eq(caseLawSources.id, sourceId),
-          eq(caseLawSources.ingestionLeaseToken, leaseToken),
-          sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
-        ),
-      )
-      .for("update")
-      .limit(1)
-  ).at(0);
-  return owned !== undefined;
-};
+) => await lockCaseLawSourceIngestionLease({ tx, sourceId, leaseToken });
 
 const HOUR_IN_MS = 60 * 60 * 1000;
 const ANNUAL_SLICE_RETIRED = "annual-slice-retired" as const;

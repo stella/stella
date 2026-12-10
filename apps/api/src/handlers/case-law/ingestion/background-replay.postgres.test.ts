@@ -14,10 +14,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { compareCodeUnit } from "@stll/collation";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
-import {
-  createHeavyWorkSlot,
-  type HeavyWorkKind,
-} from "@stll/db-load-gate/slot";
+import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
@@ -37,6 +34,7 @@ import {
   caseLawReplaySourceProgress,
   caseLawSources,
   databaseBackfillStates,
+  REPLAY_KEPT_OBSERVATION_REASON,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { envDbLoadGate } from "@/api/env-db-load-gate";
@@ -48,6 +46,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import { createBackgroundReplayRunner } from "@/api/handlers/case-law/ingestion/background-replay-runner";
 import { createBackgroundReplayStore } from "@/api/handlers/case-law/ingestion/background-replay-store";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import {
   REPLAY_NOT_COMPARED,
   REPLAY_ROW_OUTCOME,
@@ -58,6 +57,7 @@ import {
   emptyLawLinkTotals,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
 import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
+import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -109,16 +109,22 @@ const startReplayFixtureStorage = () => {
 
 const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
   visited: 1,
+  keptObservation: 0,
   writeOutcomes: { unchanged: 0, rewritten: 1, failed: 0 },
+  unwritten: { "taken-down": 0, standing: 0 },
   outcomes: {
     applied: 1,
     unchanged: 0,
     "would-apply": 0,
+    rederived: 0,
+    "would-rederive": 0,
+    "not-written": 0,
     rejected: 0,
     "missing-payload": 0,
     retryable: 0,
     failed: 0,
     "held-lost-citations": 0,
+    "held-until-complete": 0,
     withdrawn: 0,
     "withdraw-incomplete": 0,
     "would-withdraw": 0,
@@ -138,6 +144,23 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
   citations: emptyCitationTotals(),
   lawLinks: emptyLawLinkTotals(),
 });
+
+/**
+ * A row replay reads held until a complete observation: nothing written, no
+ * row failure, as `replay-citations.db.test.ts` reads it from the engine.
+ */
+const heldUntilComplete = (batch: BackgroundReplayBatch): ReplayRunReport => {
+  const report = applied(batch);
+  return {
+    ...report,
+    writeOutcomes: { unchanged: 0, rewritten: 0, failed: 1 },
+    outcomes: {
+      ...report.outcomes,
+      applied: 0,
+      [REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]: 1,
+    },
+  };
+};
 
 /** How long the deadline test waits for a server-side state to appear. */
 const BLOCKED_QUERY_DEADLINE_MS = 10_000;
@@ -286,6 +309,9 @@ if (!databaseUrl || !enabled) {
       gate?: () => Promise<Verdict>;
       maxRows?: number;
       signal?: AbortSignal;
+      /** Decisions the stub replay reads held until a complete observation. */
+      held?: ReadonlySet<string>;
+      onReplay?: (decisionId: string) => void;
       canonical?: {
         adapter: SourceAdapter;
         readStoredRaw?: StoredRawReader | "s3";
@@ -300,6 +326,8 @@ if (!databaseUrl || !enabled) {
       maxRows = 10,
       canonical,
       signal,
+      held,
+      onReplay,
     }: TickOptions) => {
       let lease: CaseLawSourceIngestionLease | null = null;
       const runner =
@@ -365,10 +393,14 @@ if (!databaseUrl || !enabled) {
           gate,
           replay: async (batch) => {
             await beforeReplay?.();
+            onReplay?.(batch.decisionId);
             if (lease === null) {
               panic("Fixture replay requires an ingestion lease");
             }
             await lease.beforeDatabaseMark();
+            if (held?.has(batch.decisionId) === true) {
+              return heldUntilComplete(batch);
+            }
             await persistParsedFixture(batch);
             return applied(batch);
           },
@@ -380,7 +412,10 @@ if (!databaseUrl || !enabled) {
                 ...replayedKeyOf(batch.sourceRawS3Key),
                 caseNumber: "fixture",
                 language: "cs",
-                outcome: REPLAY_ROW_OUTCOME.APPLIED,
+                outcome:
+                  held?.has(batch.decisionId) === true
+                    ? REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
+                    : REPLAY_ROW_OUTCOME.APPLIED,
               },
             }),
           metric: (report) => {
@@ -392,8 +427,10 @@ if (!databaseUrl || !enabled) {
         },
       });
     };
+    /** The kinds that hold a session slot; refresh reads never do. */
+    type SessionSlotKind = Parameters<typeof createHeavyWorkSlot>[0]["kind"];
     type SlotTestOptions = {
-      contenderKind?: HeavyWorkKind;
+      contenderKind?: SessionSlotKind;
       run: (
         slots: readonly [
           ReturnType<typeof createHeavyWorkSlot>,
@@ -408,7 +445,7 @@ if (!databaseUrl || !enabled) {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const first = await openClient().sql.reserve();
         const second = await openClient().sql.reserve();
-        const makeSlot = (session: typeof first, kind: HeavyWorkKind) =>
+        const makeSlot = (session: typeof first, kind: SessionSlotKind) =>
           createHeavyWorkSlot({
             kind,
             session: {
@@ -483,8 +520,88 @@ if (!databaseUrl || !enabled) {
       return { adapter };
     };
 
-    test("canonical watermark-only work stays retryable without a terminal row receipt", async () => {
+    test("canonical watermark-only work ends on a kept-observation receipt, its parser provenance untouched", async () => {
       const state = await fixture(10);
+      // Derivations current, so the kept observation holds nothing back:
+      // only the parser stamp the watermark write cannot move is behind.
+      await db
+        .update(caseLawDecisions)
+        .set({
+          citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+          reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+        })
+        .where(eq(caseLawDecisions.sourceId, state.source.id));
+      const fake = startReplayFixtureStorage();
+      try {
+        await withSlots({
+          run: async ([slot]) => {
+            expect(
+              await tick({
+                fixture: state,
+                slot,
+                canonical: canonicalReplay(true),
+                maxRows: 1,
+              }),
+            ).toMatchObject({ attempted: 1, blocked: 0, errors: 0 });
+            const receipts = await db
+              .select()
+              .from(caseLawReplayBatches)
+              .where(eq(caseLawReplayBatches.sourceId, state.source.id));
+            expect(receipts).toHaveLength(1);
+            // Completed on the first pass: no failure, no retry.
+            expect(receipts.at(0)).toMatchObject({
+              status: "completed",
+              blocked: 0,
+              failed: 0,
+              retryAt: null,
+              failureCode: null,
+            });
+            expect((await state.checkpoint())?.cursor).toBe(
+              receipts.at(0)?.firstDecisionId,
+            );
+            // The receipt ends the raw input for this parser and says what
+            // the write was, never that this raw input was parsed into it.
+            expect(
+              await db
+                .select({
+                  decisionId: caseLawReplayBlocked.decisionId,
+                  reason: caseLawReplayBlocked.reason,
+                  detail: caseLawReplayBlocked.detail,
+                })
+                .from(caseLawReplayBlocked)
+                .where(eq(caseLawReplayBlocked.sourceId, state.source.id)),
+            ).toEqual([
+              {
+                decisionId:
+                  receipts.at(0)?.firstDecisionId ??
+                  panic("Expected the completed receipt"),
+                reason: REPLAY_KEPT_OBSERVATION_REASON,
+                detail: "kept observation",
+              },
+            ]);
+            const decisions = await db
+              .select()
+              .from(caseLawDecisions)
+              .where(eq(caseLawDecisions.sourceId, state.source.id));
+            expect(
+              decisions.every(({ parserVersion }) => parserVersion === 1),
+            ).toBe(true);
+            expect(
+              fake.requests.filter(({ method }) => method === "PUT"),
+            ).toHaveLength(0);
+          },
+        });
+      } finally {
+        fake.stop();
+      }
+    });
+
+    test("canonical watermark-only work over derivations a complete write would redo ends held, not retried", async () => {
+      const state = await fixture(10);
+      const [heldId] = state.ids;
+      if (heldId === undefined) {
+        panic("Expected first fixture decision");
+      }
       const fake = startReplayFixtureStorage();
       try {
         await withSlots({
@@ -497,33 +614,27 @@ if (!databaseUrl || !enabled) {
                 maxRows: 1,
               }),
             ).toMatchObject({
-              status: "failed",
               attempted: 1,
               applied: 0,
-              blocked: 0,
-              errors: 1,
+              blocked: 1,
+              errors: 0,
             });
-            const receipts = await db
-              .select()
-              .from(caseLawReplayBatches)
-              .where(eq(caseLawReplayBatches.sourceId, state.source.id));
-            expect(receipts).toHaveLength(1);
-            expect(receipts.at(0)).toMatchObject({
-              status: "reserved",
-              applied: 0,
-              blocked: 0,
-            });
-            // The failed row stays queued as a reservation, so the sweep
-            // cursor moves past it instead of retrying it before later work.
-            expect((await state.checkpoint())?.cursor).toBe(
-              receipts.at(0)?.firstDecisionId,
-            );
             expect(
-              await db
-                .select()
-                .from(caseLawReplayBlocked)
-                .where(eq(caseLawReplayBlocked.sourceId, state.source.id)),
-            ).toHaveLength(0);
+              (
+                await db
+                  .select()
+                  .from(caseLawReplayBatches)
+                  .where(eq(caseLawReplayBatches.firstDecisionId, heldId))
+              ).at(0),
+            ).toMatchObject({
+              status: "blocked",
+              outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+              blocked: 1,
+              failed: 0,
+              retryAt: null,
+              failureCode: null,
+            });
+            expect((await state.checkpoint())?.cursor).toBe(heldId);
             const decisions = await db
               .select()
               .from(caseLawDecisions)
@@ -637,6 +748,13 @@ if (!databaseUrl || !enabled) {
         panic("Expected reserved replay receipt");
       }
       await persistParsedFixture(batch.batch);
+      await db
+        .update(caseLawDecisions)
+        .set({
+          citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+          reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+        })
+        .where(eq(caseLawDecisions.id, batch.batch.decisionId));
       await withSlots({
         run: async ([slot]) => {
           const canonical = {
@@ -657,6 +775,45 @@ if (!databaseUrl || !enabled) {
           ).toMatchObject({ status: "completed", applied: 1 });
         },
       });
+    });
+
+    test("a crash-recovered row whose citations no stamp proves is parsed again", async () => {
+      const state = await fixture(3);
+      const batch = await state.store.reserveBatch(
+        state.source,
+        "2026-10-01",
+        healthy(),
+      );
+      if (batch.type !== "reserved") {
+        panic("Expected reserved replay receipt");
+      }
+      const rawKey =
+        batch.batch.sourceRawS3Key ?? panic("Expected a reserved raw input");
+      // The parse stamps of a write that recorded no citation version.
+      await persistParsedFixture(batch.batch);
+      const reads: string[] = [];
+      const fake = startReplayFixtureStorage();
+      try {
+        await withSlots({
+          run: async ([slot]) => {
+            const canonical = {
+              ...canonicalReplay(),
+              readStoredRaw: async (key: string) => {
+                reads.push(key);
+                return new TextEncoder().encode(
+                  "<html>stored fixture judgment</html>",
+                );
+              },
+            };
+            expect(
+              await tick({ fixture: state, slot, maxRows: 1, canonical }),
+            ).toMatchObject({ attempted: 1 });
+            expect(reads).toContain(rawKey);
+          },
+        });
+      } finally {
+        fake.stop();
+      }
     });
 
     test("homing a legacy input requires a separately charged parse of its canonical key", async () => {
@@ -878,6 +1035,268 @@ if (!databaseUrl || !enabled) {
                 .where(eq(caseLawReplayDailyRows.sourceId, state.source.id)),
             ).toHaveLength(2);
             expect(fake.requests).toHaveLength(0);
+          },
+        });
+      } finally {
+        fake.stop();
+      }
+    });
+
+    test("a row held until a complete observation ends blocked and is not attempted again past the retry backoff", async () => {
+      const state = await fixture(3);
+      const [heldId, nextId] = state.ids;
+      if (heldId === undefined || nextId === undefined) {
+        panic("Expected fixture decisions");
+      }
+      await withSlots({
+        run: async ([slot]) => {
+          const replayed: string[] = [];
+          const options = {
+            fixture: state,
+            slot,
+            maxRows: 1,
+            held: new Set([heldId]),
+            onReplay: (decisionId: string) => {
+              replayed.push(decisionId);
+            },
+          } satisfies TickOptions;
+          expect(await tick(options)).toMatchObject({
+            attempted: 1,
+            applied: 0,
+            blocked: 1,
+            errors: 0,
+          });
+          const receipt = async () =>
+            (
+              await db
+                .select()
+                .from(caseLawReplayBatches)
+                .where(eq(caseLawReplayBatches.firstDecisionId, heldId))
+            ).at(0);
+          // A typed end, not a retry: no failure, no backoff, no reservation.
+          const ended = await receipt();
+          expect(ended).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            blocked: 1,
+            failed: 0,
+            retryAt: null,
+            failureCode: null,
+          });
+          expect((await state.checkpoint())?.cursor).toBe(heldId);
+          // Past the longest backoff a retried row waits for, the next tick
+          // moves on and leaves the held row as it ended.
+          state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs);
+          await tick(options);
+          expect(replayed).toEqual([heldId, nextId]);
+          expect(await receipt()).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            attempts: ended?.attempts,
+            readmissions: ended?.readmissions,
+            retryAt: null,
+          });
+        },
+      });
+    });
+
+    test("a held row is read once more in its parser generation, then stays held", async () => {
+      const state = await fixture(10);
+      const [heldId] = state.ids;
+      if (heldId === undefined) {
+        panic("Expected the fixture decision");
+      }
+      // Only the held row lags, so the sweep comes back to it.
+      for (const otherId of state.ids.slice(1)) {
+        await db
+          .update(caseLawDecisions)
+          .set({ parserVersion: 3 })
+          .where(eq(caseLawDecisions.id, otherId));
+      }
+      await withSlots({
+        run: async ([slot]) => {
+          const replayed: string[] = [];
+          const options = {
+            fixture: state,
+            slot,
+            maxRows: 1,
+            held: new Set([heldId]),
+            onReplay: (decisionId: string) => {
+              replayed.push(decisionId);
+            },
+          } satisfies TickOptions;
+          const receipt = async () =>
+            (
+              await db
+                .select()
+                .from(caseLawReplayBatches)
+                .where(eq(caseLawReplayBatches.firstDecisionId, heldId))
+            ).at(0);
+          await tick(options);
+          const first = await receipt();
+          expect(first).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            readmissions: 0,
+          });
+          // Readmitted once, so a row held before a replay could derive it
+          // again from its stored document is read with that replay.
+          state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs);
+          await tick(options);
+          expect(replayed).toEqual([heldId, heldId]);
+          const second = await receipt();
+          expect(second).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            readmissions: 1,
+          });
+          // Held again, it stays held: no third read.
+          state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs);
+          await tick(options);
+          expect(replayed).toEqual([heldId, heldId]);
+          expect(await receipt()).toMatchObject({
+            status: "blocked",
+            outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+            attempts: second?.attempts,
+            readmissions: 1,
+          });
+        },
+      });
+    });
+
+    test("at a budget of one row a day, a held row waits its turn: every row is reached before its one readmission", async () => {
+      const state = await fixture(1);
+      const [heldId, secondId, thirdId] = state.ids;
+      if (
+        heldId === undefined ||
+        secondId === undefined ||
+        thirdId === undefined
+      ) {
+        panic("Expected the fixture decisions");
+      }
+      await withSlots({
+        run: async ([slot]) => {
+          const replayed: string[] = [];
+          const options = {
+            fixture: state,
+            slot,
+            maxRows: 1,
+            held: new Set([heldId]),
+            onReplay: (decisionId: string) => {
+              replayed.push(decisionId);
+            },
+          } satisfies TickOptions;
+          // One tick a day: the sweep goes on past the held row, and comes
+          // back to it only once it has reached the others.
+          for (const _day of [1, 2, 3, 4, 5]) {
+            await tick(options);
+            state.advanceTime(24 * 60 * 60_000);
+          }
+          expect(replayed.slice(0, 4)).toEqual([
+            heldId,
+            secondId,
+            thirdId,
+            heldId,
+          ]);
+          expect(replayed.filter((id) => id === heldId)).toHaveLength(2);
+        },
+      });
+    });
+
+    test("a held row readmitted once its stored document can derive it completes in one pass, with no retry and no further raw read", async () => {
+      const state = await fixture(10);
+      const [heldId] = state.ids;
+      if (heldId === undefined) {
+        panic("Expected the fixture decision");
+      }
+      // Only the held row lags, so the sweep comes back to it.
+      for (const otherId of state.ids.slice(1)) {
+        await db
+          .update(caseLawDecisions)
+          .set({ parserVersion: 3 })
+          .where(eq(caseLawDecisions.id, otherId));
+      }
+      const reads: string[] = [];
+      const canonical = {
+        ...canonicalReplay(true),
+        readStoredRaw: async (key: string) => {
+          reads.push(key);
+          return new TextEncoder().encode(
+            "<html>stored fixture judgment</html>",
+          );
+        },
+      };
+      const [stored] = await db
+        .select({ key: caseLawDecisions.sourceRawS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, heldId));
+      const heldReads = () => reads.filter((key) => key === stored?.key).length;
+      const receipt = async () =>
+        (
+          await db
+            .select()
+            .from(caseLawReplayBatches)
+            .where(eq(caseLawReplayBatches.firstDecisionId, heldId))
+        ).at(0);
+      const fake = startReplayFixtureStorage();
+      try {
+        await withSlots({
+          run: async ([slot]) => {
+            // Its derivations behind and no stored document to derive them
+            // from: held.
+            await tick({ fixture: state, slot, canonical, maxRows: 1 });
+            expect(await receipt()).toMatchObject({
+              status: "blocked",
+              outcome: REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE,
+              readmissions: 0,
+            });
+            // One pass reads the raw once: its preview and the write the
+            // held preview admits share the read.
+            expect(heldReads()).toBe(1);
+
+            // The row now stores a document; its readmission derives the
+            // row again from it and ends there.
+            await db
+              .update(caseLawDecisions)
+              .set({ fulltext: "Rozsudek uložený u rozhodnutí." })
+              .where(eq(caseLawDecisions.id, heldId));
+            state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs);
+            await tick({ fixture: state, slot, canonical, maxRows: 1 });
+            const completed = await receipt();
+            expect(completed).toMatchObject({
+              status: "completed",
+              outcome: REPLAY_ROW_OUTCOME.APPLIED,
+              readmissions: 1,
+              failed: 0,
+              retryAt: null,
+              failureCode: null,
+            });
+            // The readmitted pass reads it once more, and completes.
+            expect(heldReads()).toBe(2);
+            const [row] = await db
+              .select({
+                parserVersion: caseLawDecisions.parserVersion,
+                citationExtractionVersion:
+                  caseLawDecisions.citationExtractionVersion,
+              })
+              .from(caseLawDecisions)
+              .where(eq(caseLawDecisions.id, heldId));
+            expect(row).toEqual({
+              parserVersion: 1,
+              citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
+            });
+
+            // Its receipt ends it: later ticks never read it again.
+            for (const _later of [1, 2]) {
+              state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs);
+              await tick({ fixture: state, slot, canonical, maxRows: 1 });
+            }
+            expect(heldReads()).toBe(2);
+            expect(await receipt()).toMatchObject({
+              status: "completed",
+              attempts: completed?.attempts,
+              retryAt: null,
+            });
           },
         });
       } finally {

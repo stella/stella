@@ -3,11 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
-import {
-  caseLawDecisions,
-  corpusIndexProjectionStates,
-  legislationDocuments,
-} from "@/api/db/schema";
+import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockCorpusProjectionStatesByEntity } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -69,7 +65,6 @@ const LEGACY_RETIRE_OUTCOMES = [
   "kept_after_cutover",
   "kept_not_applied",
   "kept_changed",
-  "skipped_canonical_epoch",
 ] as const;
 type LegacyRetireOutcome = (typeof LEGACY_RETIRE_OUTCOMES)[number];
 /** Every decision the pass takes per state: an outcome, or a counted keep. */
@@ -85,12 +80,12 @@ export type LegacyServedCopyRetirePage = {
    * desired content, because the copy was applied, or fell two changes
    * behind, at or after the cutover, because the named revision is no
    * longer `applied` (the cleanup claim's to decide), or because the state
-   * changed since the page read it; or skipped (`skipped_canonical_epoch`)
-   * because the state's desired epoch no longer matches its canonical row,
-   * so the state guard refuses every write of it (a generation that only
-   * takes erasures keeps such states). A skipped state is not retried by this
-   * walk. Together with `keptUnproven` and `keptBlocked`, every scanned
-   * state is counted once.
+   * changed since the page read it. A state that trails its canonical row,
+   * its desired tuple unchanged, is decided like any other: un-naming its
+   * copy leaves that tuple as it is, which the state guard admits. In a
+   * generation that takes erasures only, the un-named state is never
+   * claimed for an append, as for any other state there. Together with
+   * `keptUnproven` and `keptBlocked`, every scanned state is counted once.
    */
   outcomes: Record<LegacyRetireOutcome, number>;
   /**
@@ -106,8 +101,6 @@ export type LegacyServedCopyRetirePage = {
    * counted here for the runner's report.
    */
   keptBlocked: number;
-  /** The skipped states, for the runner's log. */
-  skipped: readonly { entityId: string; reason: "canonical_epoch" }[];
   /** Where the next call starts; `null` once the walk is complete. */
   next: LegacyServedCopyRetireCursor | null;
 };
@@ -135,7 +128,6 @@ const countOutcomes = (
     kept_after_cutover: count("kept_after_cutover"),
     kept_not_applied: count("kept_not_applied"),
     kept_changed: count("kept_changed") + vanished,
-    skipped_canonical_epoch: count("skipped_canonical_epoch"),
   } satisfies Record<LegacyRetireOutcome, number>;
 };
 
@@ -168,18 +160,6 @@ const erasureRecordedInWindow = (
     reservedAt: sql`named.created_at`,
     before: sql`${cutoverAt.toString()}::timestamptz`,
   });
-
-/** The canonical epoch the state guard compares each state with. */
-const canonicalProjectionEpoch = (family: CorpusFamily) => {
-  const states = corpusIndexProjectionStates;
-  const epochs = {
-    case_law: sql`(SELECT ${caseLawDecisions.projectionEpoch} FROM ${caseLawDecisions}
-      WHERE ${caseLawDecisions.id} = ${states.entityId})`,
-    legislation: sql`(SELECT ${legislationDocuments.projectionEpoch} FROM ${legislationDocuments}
-      WHERE ${legislationDocuments.id} = ${states.entityId})`,
-  } satisfies Record<CorpusFamily, SQL>;
-  return epochs[family];
-};
 
 /**
  * One page of the pass's walk over
@@ -321,7 +301,6 @@ export const retireLegacyUnprovenServedCopiesTx = async (
       outcomes: countOutcomes([], 0),
       keptUnproven: 0,
       keptBlocked: 0,
-      skipped: [],
       next: null,
     });
   }
@@ -366,8 +345,6 @@ export const retireLegacyUnprovenServedCopiesTx = async (
             THEN 'kept_unproven'
           WHEN ${states.workStatus} = 'blocked'
             THEN 'kept_blocked'
-          WHEN ${canonicalProjectionEpoch(family)} IS DISTINCT FROM ${states.desiredEpoch}
-            THEN 'skipped_canonical_epoch'
           ELSE 'retired'
         END AS outcome
       FROM ${states}
@@ -401,11 +378,6 @@ export const retireLegacyUnprovenServedCopiesTx = async (
       .length,
     keptBlocked: decided.filter(({ outcome }) => outcome === "kept_blocked")
       .length,
-    skipped: decided.flatMap(({ entityId, outcome }) =>
-      outcome === "skipped_canonical_epoch"
-        ? [{ entityId, reason: "canonical_epoch" as const }]
-        : [],
-    ),
     next:
       page.length < limit
         ? null

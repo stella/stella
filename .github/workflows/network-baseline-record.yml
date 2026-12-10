@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -73,7 +73,7 @@ jobs:
   record:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 31
     permissions:
       contents: read
       packages: read
@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@192a7cefe4b5106b81f52b40ba70750847c36b68
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -100,9 +100,10 @@ jobs:
           NPM_TOKEN: ""
 
       # Both comparison and recording use the same action, artifact, seed,
-      # browser and production server. The recorder receives no secrets.
+      # browser and production server. The recorder receives no secrets. Its
+      # nested browser check makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 9
+        timeout-minutes: 18
         id: stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -128,7 +129,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull the pinned browser image and clear registry credentials
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
 
       - name: Log out of GitHub Container Registry

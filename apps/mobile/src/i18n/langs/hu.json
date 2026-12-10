@@ -131,14 +131,17 @@
       "aiOutputInvalid": "Az AI válasza váratlan formátumú volt. Próbálja újra.",
       "aiOutputModerated": "Az AI-szolgáltató moderálta a kimenetet. Fogalmazza át a kérést, vagy válasszon másik modellt.",
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
+      "errorActionsUnchecked": "A számítógépén futó kódoló ügynök nem tudta ellenőrizni néhány műveletét, ezért azok nem futottak le. Válasszon másik lehetőséget az Engedélyek menüben, hogy rákérdezzen ezekre, majd küldje el újra.",
       "errorFailed": "A számítógépén futó ügynök indoklás nélkül befejezte ezt a választ. Próbálja újra.",
       "errorFolderUnavailable": "A csevegéshez csatolt mappa nem érhető el a számítógépén. Ellenőrizze a stella desktopban, majd küldje el újra.",
       "errorLimitReached": "A számítógépén futó kódoló ügynök elérte a használati korlátját. Próbálja újra, amint a korlát visszaáll.",
       "errorLost": "A számítógépe átvette ezt a választ, majd nem reagált tovább. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
       "errorNeedsLogin": "A számítógépén futó kódoló ügynök újbóli bejelentkezést kér. Jelentkezzen be a stella desktopban, majd próbálja újra.",
+      "errorNetworkPolicyUnavailable": "A szervezete korlátozza, mit érhet el a kódoló ügynök az interneten, és a számítógépén futó ügynök nem tudja betartani ezt a korlátot, ezért nem indult el. Frissítse a Claude Code-ot egy Macen, és válassza ki ehhez a csevegéshez, vagy kérdezzen meg egy rendszergazdát a korlátról, majd küldje el újra.",
       "errorNotReached": "A számítógépe nem vette át ezt a választ. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
       "errorRelinked": "A stella desktop újra lett kapcsolva a számítógépén, ezért ez a válasz leállt. Küldje el újra.",
       "errorRestoring": "A számítógépe még visszavonja a fájlmódosításokat. Néhány pillanat múlva küldje el újra.",
+      "errorToolsUnavailable": "A számítógépén futó kódoló ügynök nem tudott csatlakozni a stella alkalmazás eszközeihez, ezért ez a válasz nem futott le. Ellenőrizze, hogy a számítógépe eléri-e a stella alkalmazást, majd próbálja újra.",
       "errorUnavailable": "A számítógépe leállította ennek a válasznak a feldolgozását. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
       "refusalFolderNotApproved": "Előbb engedélyezze, hogy a kódoló ügynök a csevegéshez csatolt mappában dolgozzon.",
       "refusalHarnessUnavailable": "A számítógépén futó kódoló ügynök most nem tudja fogadni ezt a kérést. Ellenőrizze a stella desktopban.",
@@ -510,6 +513,9 @@
       "validate_skill_package": "Készség ellenőrzése",
       "web_search": "Keresés az interneten"
     },
+    "toolCall": {
+      "notStarted": "Ez a lépés nem futott le."
+    },
     "toolResearch": {
       "caseLaw": "Keresés az ítélkezési gyakorlatban",
       "legislation": "Jogszabályok olvasása",
@@ -749,7 +755,9 @@
     "outdated": "A szerver olyan formában válaszolt, amelyet az alkalmazás ezen verziója nem ért. Frissítse az alkalmazást, vagy a szervert, ha Ön üzemelteti.",
     "refused": "A szerver elutasította a kérést (hibakód: {status}).",
     "server": "Hiba történt a szerveren (hibakód: {status}). Próbálja újra egy kis idő múlva.",
-    "session": "A bejelentkezése lejárt. Jelentkezzen be újra."
+    "session": "A bejelentkezése lejárt. Jelentkezzen be újra.",
+    "twoFactor": "Ez a szervezet kétlépcsős hitelesítést ír elő. Állítson be egy hitelesítő alkalmazást a fiókbiztonságban, majd próbálja újra.",
+    "twoFactorSetUp": "Kétlépcsős hitelesítés beállítása"
   },
   "mailbox": {
     "back": "Vissza az üzenetekhez",

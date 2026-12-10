@@ -50,6 +50,11 @@ import { withPublisherPartProbe } from "@/api/handlers/case-law/ingestion/pipeli
 import { publisherPartRecoveryFor } from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   storedDecisionReadInFullFor,
@@ -149,11 +154,15 @@ export const selectDocumentCanary = (
       sourceHash: row.sourceHash,
       updatedAt: row.updatedAt,
       metadata: row.metadata,
+      ...decisionTextAvailabilitySelection(row),
     })
     .from(row)
     .where(
       and(
         eq(row.sourceId, sourceId),
+        // A withdrawn or redacted decision is never a canary: it is neither
+        // read nor asked of its publisher, and spends no skip.
+        decisionTextShownSql(row),
         requiredPart === undefined
           ? storedDecisionReadInFullFor(row)
           : and(
@@ -189,6 +198,7 @@ export const selectDocumentCanary = (
       contentHash: candidates.contentHash,
       sourceHash: candidates.sourceHash,
       updatedAt: candidates.updatedAt,
+      ...decisionTextAvailabilitySelection(candidates),
       eligible: unknown
         ? sql<boolean>`${candidates.inlineText} and ${completedDetail(candidates.metadata)}`
         : sql<boolean>`true`,
@@ -347,7 +357,7 @@ const stampHistoricalPartPresence = async ({
         and(
           plan.setWhere,
           eq(row.sourceId, sourceId),
-          isNull(row.redactedAt),
+          decisionTextShownSql(row),
           isNull(row.sourceRawPartPresence),
           or(
             ...evidence.map(({ candidate }) =>
@@ -446,6 +456,24 @@ const currentTextKey = async (
 };
 
 /**
+ * Whether the row's text is shown now: a withdrawal or redaction written
+ * after the selection leaves the candidate unread and its publisher unasked.
+ */
+const candidateTextShownNow = async (
+  scopedDb: IngestionScopedDb,
+  id: CanaryCandidate["id"],
+): Promise<boolean> => {
+  const [row] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select(decisionTextAvailabilitySelection(caseLawDecisions))
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id)),
+  );
+  return row !== undefined && decisionTextShown(row);
+};
+
+/**
  * A candidate without inline text keeps it in its corpus object, which the
  * selection cannot see into: read it back through the served-text reader
  * and step over a blank one, before asking the publisher for anything.
@@ -477,6 +505,7 @@ const readStoredText = async ({
       await Result.tryPromise({
         try: async () =>
           await readServedDecisionText({
+            availability: candidate,
             textS3Key,
             contentHash: candidate.contentHash,
             decisionId: candidate.id,
@@ -877,14 +906,20 @@ const readCanaryOutcome = async ({
         });
 
   // The first candidate that is not stepped over ends the publisher search.
-  for (let index = 0; index < cycleCanaryLimit(state); index += 1) {
-    const candidate = candidates.at(index);
+  // At most MAX_CANARY_SKIPS_PER_CYCLE rounds; a reconciliation hold takes one.
+  const limit = cycleCanaryLimit(state);
+  for (let index = 0; index < MAX_CANARY_SKIPS_PER_CYCLE; index += 1) {
+    const candidate = index < limit ? candidates.at(index) : undefined;
     if (candidate === undefined) {
       break;
     }
     const stop = cycleStopOf(readOptions.cycleSignal);
     if (stop !== undefined) {
       return { ...stop, retained, ...observations() };
+    }
+    // Marked since the selection: left out like an unselected row, no skip.
+    if (!(await candidateTextShownNow(scopedDb, candidate.id))) {
+      continue;
     }
     const storedText = candidate.eligible
       ? await readStoredText({

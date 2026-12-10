@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
+import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import {
   NODE_ENV,
@@ -43,7 +44,6 @@ import {
 } from "@/api/lib/observability/data-invariants/config-schema";
 import { rateLimitBudgetEnvSchema } from "@/api/lib/rate-limit/budget-config-schema";
 import { MCP_READ_MAX_ENTRIES } from "@/api/lib/rate-limit/mcp-read-fence-policy";
-import { AUTH_PROVIDER_ID_PATTERN } from "@/api/lib/safe-id-boundaries";
 import {
   isSecureGotenbergUrl,
   isTlsOrLoopbackUrl,
@@ -874,6 +874,12 @@ export const envApiServerSchema = {
   // opts in only after its Microsoft app registration is granted the
   // read-only delegated scopes (see lib/auth/microsoft365/graph-oauth.ts).
   FEATURE_SHAREPOINT: featureFlagSchema,
+  /**
+   * Dark-launch keeping linked SharePoint files up to date: a background
+   * task checks each synced link with its member's delegated grant.
+   * Requires FEATURE_SHAREPOINT.
+   */
+  FEATURE_SHAREPOINT_SYNC: featureFlagSchema,
   /** Dark-launch internal conflict-of-interest checks until intake review. */
   FEATURE_CONFLICT_CHECK: featureFlagSchema,
   /**
@@ -881,6 +887,8 @@ export const envApiServerSchema = {
    * checked sentence. Organizations also need the `citation-check` grant.
    */
   FEATURE_CITATION_CHECK: featureFlagSchema,
+  /** Dark-launch statutory deadlines on matters until their wording is reviewed. */
+  FEATURE_MATTER_DEADLINES: featureFlagSchema,
 
   /**
    * Dark-launch gate for the auth.md `identity_assertion` (ID-JAG)

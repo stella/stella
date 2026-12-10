@@ -11,6 +11,10 @@ import {
 } from "./.oxlint-plugins/no-native-ui-registry.ts";
 import { GLOBALLY_MOUNTED_UI } from "./.oxlint-plugins/no-route-context-in-panel-tabs.ts";
 import { PUBLIC_LAW_MIXED_MODULES } from "./.oxlint-plugins/public-law-decision-surface-modules.ts";
+import {
+  RAW_HASH_ADAPTER_EXCLUDES,
+  RAW_HASH_ADAPTER_FILES,
+} from "./.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
 import auditMutationLedger from "./.oxlint-plugins/require-audit-on-mutation-ledger.json" with { type: "json" };
 import { factoriesWhere } from "./apps/api/src/lib/safe-handler-factories.ts";
 import { SYSTEM_AUDIT_MODULES } from "./apps/api/src/lib/system-audit/modules.ts";
@@ -206,6 +210,16 @@ const nonAnonymousHandlerFactories = factoriesWhere(
   ({ context }) => context !== "anonymous",
 );
 
+// The web build adds no polyfill for ES2025 `RegExp.escape`. An override that
+// configures `no-restricted-properties` replaces the base list, so each one
+// spreads this too (scripts/oxlint-override-union.test.ts).
+const regExpEscapeRestriction = {
+  object: "RegExp",
+  property: "escape",
+  message:
+    "Use regExpEscape from '@stll/text-normalize': it gives the same output, and native RegExp.escape throws on browsers older than Chromium 136, Firefox 134 and Safari 18.2.",
+};
+
 const PUBLIC_SSR_AMBIENT_STATE_MESSAGE =
   "Public SSR modules must use a hydration-safe adapter with a deterministic server snapshot.";
 const IDLE_SCHEDULER_MESSAGE =
@@ -306,6 +320,7 @@ const publicSsrAmbientStateRules = {
     publicSsrDateNowRestriction,
     ...publicSsrAmbientProperties,
     ...idleCallbackProperties,
+    regExpEscapeRestriction,
   ],
 } satisfies NonNullable<OxlintOverride["rules"]>;
 
@@ -404,6 +419,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
     "no-eager-message-catalog/no-eager-message-catalog",
+  ]),
+  fixtureRuleOverride("mutation-writes-type-only.fixture.ts", [
+    "mutation-writes-type-only/mutation-writes-type-only",
   ]),
   fixtureRuleOverride("retention-source-independence.fixture.ts", [
     "retention-source-independence/retention-source-independence",
@@ -638,6 +656,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-adhoc-outcome-screen.fixture.tsx", [
     "no-adhoc-outcome-screen/no-adhoc-outcome-screen",
   ]),
+  fixtureRuleOverride("collection-empty-owner.fixture.tsx", [
+    "collection-empty-owner/collection-empty-owner",
+  ]),
   fixtureRuleOverride("no-dialog-trigger-menu-item.fixture.tsx", [
     "no-dialog-trigger-menu-item/no-dialog-trigger-menu-item",
   ]),
@@ -709,6 +730,9 @@ const fixtureRuleOverrides = [
     "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery",
   ]),
   fixtureRuleOverride("no-native-ui.fixture.tsx", NO_NATIVE_UI_RULE_IDS),
+  fixtureRuleOverride("no-nested-interactive.fixture.tsx", [
+    "no-nested-interactive/no-nested-interactive",
+  ]),
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
@@ -891,6 +915,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-source-relative-runtime-path.fixture.ts", [
     "no-source-relative-runtime-path/no-source-relative-runtime-path",
   ]),
+  fixtureRuleOverride("no-local-word-hyphens.fixture.ts", [
+    "no-local-word-hyphens/no-local-word-hyphens",
+  ]),
   fixtureRuleOverride("require-worker-database-login-posture.fixture.ts", [
     "require-worker-database-login-posture/require-worker-database-login-posture",
   ]),
@@ -988,6 +1015,10 @@ const fixtureRuleOverrides = [
     "require-query-options-key/require-query-options-key",
   ]),
   fixtureRuleOverride("stella-toast.fixture.ts", ["stella-toast/stella-toast"]),
+  fixtureRuleOverride("suppression-hygiene.fixture.tsx", [
+    "no-nested-interactive/no-nested-interactive",
+    "suppression-hygiene/no-unwaivable-suppression",
+  ]),
   fixtureRuleOverride("suppression-hygiene.fixture.ts", [
     "suppression-hygiene/no-foreign-directive",
     "suppression-hygiene/require-description",
@@ -1695,6 +1726,7 @@ const config = defineConfig({
     "no-raw-color-literals/no-raw-pdf-color-operators": "error",
     "no-inline-style-colors/no-inline-style-colors": "error",
     "no-useless-assignment": "error",
+    "no-restricted-properties": ["error", regExpEscapeRestriction],
     "promise/no-return-in-finally": "error",
     // A `.then` callback returns or throws; `no-useless-return` is off below
     // so the trailing `return;` this asks for can stay.
@@ -1929,6 +1961,7 @@ const config = defineConfig({
       "error",
     "no-direct-decision-identifier-column-write/no-direct-decision-identifier-column-write":
       "error",
+    "case-law-graph-write-owner/case-law-graph-write-owner": "error",
     "no-unvalidated-clause-write/no-unvalidated-clause-write": "error",
     "no-direct-template-version-write/no-direct-template-version-write":
       "error",
@@ -2207,6 +2240,7 @@ const config = defineConfig({
     "./scripts/oxlint-presets/no-raw-colors-plugin.mjs",
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
+    "./.oxlint-plugins/no-nested-interactive.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
@@ -2272,6 +2306,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
     "./.oxlint-plugins/no-eager-message-catalog.ts",
+    "./.oxlint-plugins/mutation-writes-type-only.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
     "./.oxlint-plugins/retention-oracle-owner.ts",
     "./.oxlint-plugins/settings-layout-primitives.ts",
@@ -2305,6 +2340,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-ref-mirror.ts",
     "./.oxlint-plugins/no-adhoc-loader.ts",
     "./.oxlint-plugins/no-adhoc-outcome-screen.ts",
+    "./.oxlint-plugins/collection-empty-owner.ts",
     "./.oxlint-plugins/no-shared-suspense-query.ts",
     "./.oxlint-plugins/no-raw-query-error-capture.ts",
     "./.oxlint-plugins/no-bare-chrome-query.ts",
@@ -2345,9 +2381,11 @@ const config = defineConfig({
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
+    "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
     "./.oxlint-plugins/no-unguarded-case-law-replay-write.ts",
     "./.oxlint-plugins/no-api-env-in-public-reader.ts",
+    "./.oxlint-plugins/public-law-document-window.ts",
     "./.oxlint-plugins/no-bare-case-law-source-ingestion-lease.ts",
     "./.oxlint-plugins/no-literal-decision-court.ts",
     "./.oxlint-plugins/no-literal-derived-attribute.ts",
@@ -2392,6 +2430,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-model-timeout-abort-signal.ts",
     "./.oxlint-plugins/no-module-url-pathname.ts",
     "./.oxlint-plugins/no-source-relative-runtime-path.ts",
+    "./.oxlint-plugins/no-local-word-hyphens.ts",
     "./.oxlint-plugins/require-audit-on-mutation.ts",
     "./.oxlint-plugins/require-library-last-editor.ts",
     "./.oxlint-plugins/require-running-entry-guard.ts",
@@ -2412,6 +2451,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-folio-snapshot-retirement.ts",
     "./.oxlint-plugins/no-direct-legislation-revision-write.ts",
     "./.oxlint-plugins/no-direct-decision-identifier-column-write.ts",
+    "./.oxlint-plugins/case-law-graph-write-owner.ts",
     "./.oxlint-plugins/no-unvalidated-clause-write.ts",
     "./.oxlint-plugins/no-direct-template-version-write.ts",
     "./.oxlint-plugins/no-direct-entity-insert.ts",
@@ -2458,12 +2498,14 @@ const config = defineConfig({
     "./.oxlint-plugins/require-query-options-key.ts",
     "./.oxlint-plugins/no-unsafe-inner-html.ts",
     "./.oxlint-plugins/no-vacuous-throw-assertion.ts",
+    "./.oxlint-plugins/no-asserted-transaction.ts",
     "./.oxlint-plugins/parser-fixture-reader-guard.ts",
     "./.oxlint-plugins/no-serial-lint-case.ts",
     "./.oxlint-plugins/no-direct-dom-unregister.ts",
     "./.oxlint-plugins/no-dropped-fake-timers.ts",
     "./.oxlint-plugins/no-internal-module-mock.ts",
     "./.oxlint-plugins/no-direct-test-state.ts",
+    "./.oxlint-plugins/no-unmigrated-test-grant.ts",
     "./.oxlint-plugins/no-ambient-time-in-tests.ts",
     "./.oxlint-plugins/no-real-timers-in-tests.ts",
     "./.oxlint-plugins/no-wallclock-assertions-in-tests.ts",
@@ -2689,6 +2731,20 @@ const config = defineConfig({
       },
     },
     {
+      // The citation library modules, where a decision is read as a
+      // candidate holder; tests are skipped inside the rule. The authority
+      // ranking reads every decision to rank its incoming edges and picks no
+      // holder.
+      files: [
+        "apps/api/src/lib/case-law/citation-*.ts",
+        ".oxlint-plugins/__fixtures__/citation-holder-read-owner.fixture.ts",
+      ],
+      excludeFiles: ["apps/api/src/lib/case-law/citation-authority.ts"],
+      rules: {
+        "citation-holder-read-owner/citation-holder-read-owner": "error",
+      },
+    },
+    {
       files: [
         "packages/scripts/src/dev-*.ts",
         "packages/scripts/src/agent-session.ts",
@@ -2777,6 +2833,9 @@ const config = defineConfig({
       ],
       rules: {
         "no-eager-message-catalog/no-eager-message-catalog": "error",
+        // The routes each resource mutation writes stay out of the startup
+        // bundle; see the rule's row in .oxlint-plugins/restricted-import.ts.
+        "mutation-writes-type-only/mutation-writes-type-only": "error",
       },
     },
     // Settings and admin pages compose from @stll/ui/settings; see the rule's
@@ -2940,7 +2999,11 @@ const config = defineConfig({
           "error",
           { globals: idleCallbackGlobals, checkGlobalObject: true },
         ],
-        "no-restricted-properties": ["error", ...idleCallbackProperties],
+        "no-restricted-properties": [
+          "error",
+          ...idleCallbackProperties,
+          regExpEscapeRestriction,
+        ],
       },
     },
     {
@@ -3473,6 +3536,13 @@ const config = defineConfig({
       ],
       rules: {
         "no-adhoc-outcome-screen/no-adhoc-outcome-screen": "error",
+      },
+    },
+    {
+      // Where a collection's empty state is drawn: the web app's pages.
+      files: ["apps/web/src/**/*.tsx"],
+      rules: {
+        "collection-empty-owner/collection-empty-owner": "error",
       },
     },
     {
@@ -5962,6 +6032,14 @@ const config = defineConfig({
     },
     {
       files: [
+        ".oxlint-plugins/__fixtures__/public-law-document-window.fixture.ts",
+      ],
+      rules: {
+        "public-law-document-window/public-law-document-window": "error",
+      },
+    },
+    {
+      files: [
         ".oxlint-plugins/__fixtures__/no-direct-ingestion-checkpoint-write.fixture.ts",
       ],
       rules: {
@@ -6021,6 +6099,35 @@ const config = defineConfig({
         "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
       ],
       rules: { "no-raw-parser-html/no-raw-parser-html": "error" },
+    },
+    {
+      // Word's hyphen codes and the non-breaking hyphen they read as are
+      // spelled once, in @stll/legal-ast/word-hyphens, for every reader.
+      files: [
+        "packages/legal-ast/src/**/*.ts",
+        "packages/case-law-parsers/src/**/*.ts",
+        "packages/case-law-adapters/src/**/*.ts",
+        "packages/case-law-ingestion-core/src/**/*.ts",
+        "apps/api/src/handlers/case-law/**/*.ts",
+        "apps/api/src/lib/legal-search/**/*.ts",
+      ],
+      excludeFiles: [
+        "**/*.test.ts",
+        "**/*.fixtures.ts",
+        "**/{__fixtures__,fixtures,__goldens__,__tests__}/**",
+        // The owner.
+        "packages/legal-ast/src/word-hyphens.ts",
+        // The C0 range these strip or refuse, and the cell and row
+        // separators of a table's anchor hash: the codes as controls, not
+        // as hyphens.
+        "packages/legal-ast/src/text-sanitize.ts",
+        "packages/legal-ast/src/stable-block-anchors.ts",
+        // Retention projections read the stored raw without any parser or
+        // AST module (retention-source-independence), so they spell what
+        // Word's forms print on their own.
+        "apps/api/src/handlers/case-law/ingestion/retention/sources/**",
+      ],
+      rules: { "no-local-word-hyphens/no-local-word-hyphens": "error" },
     },
     {
       files: [".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts"],
@@ -6601,6 +6708,9 @@ const config = defineConfig({
               "apps/api/src/env-db-load-gate.ts",
               "apps/api/src/env-online-index.ts",
               "apps/api/src/env-db-timeouts.ts",
+              // Log export and analytics settings only, so planners that
+              // log stay importable without database or storage settings.
+              "apps/api/src/env-telemetry.ts",
               "apps/api/src/env-public-corpus.ts",
               "apps/api/src/env-replay.ts",
               "apps/api/src/env-eu-completion.ts",
@@ -6922,6 +7032,15 @@ const config = defineConfig({
       rules: {
         "no-unguarded-case-law-replay-write/no-unguarded-case-law-replay-write":
           "error",
+      },
+    },
+    {
+      // A public law page renders on the server; its routes read documents
+      // through the windowed page reads, never a whole act.
+      files: ["apps/web/src/routes/law/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
+      rules: {
+        "public-law-document-window/public-law-document-window": "error",
       },
     },
     {
@@ -7730,15 +7849,10 @@ const config = defineConfig({
       // Files that predate the owner are listed, shrink-only, in
       // scripts/source-fingerprint-baseline.json.
       files: [
-        "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
-        "packages/case-law-adapters/src/**/*.ts",
+        ...RAW_HASH_ADAPTER_FILES,
         ".oxlint-plugins/__fixtures__/raw-hash-from-source-fingerprint.fixture.ts",
       ],
-      excludeFiles: [
-        "apps/api/src/**/*.test.ts",
-        "packages/case-law-adapters/src/**/*.test.ts",
-        "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
-      ],
+      excludeFiles: RAW_HASH_ADAPTER_EXCLUDES,
       rules: {
         "raw-hash-from-source-fingerprint/raw-hash-from-source-fingerprint": [
           "error",
@@ -7853,6 +7967,7 @@ const config = defineConfig({
             message:
               "Project the whole-act payload through versionAstColumns / versionTextColumns and read it with readVersionAst / readVersionText.",
           })),
+          regExpEscapeRestriction,
         ],
       },
     },
@@ -7944,6 +8059,21 @@ const config = defineConfig({
       },
     },
     {
+      // A test reaches a transaction through the shared helpers, never by
+      // asserting a database or a double into a transaction type.
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.property.test.{ts,tsx}",
+        "**/*.spec.{ts,tsx}",
+        "**/__tests__/**/*.{ts,tsx}",
+        "apps/api/src/tests/**/*.ts",
+        ".oxlint-plugins/__fixtures__/no-asserted-transaction.fixture.ts",
+      ],
+      rules: {
+        "no-asserted-transaction/no-asserted-transaction": "error",
+      },
+    },
+    {
       files: [
         "**/*.test.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
         "**/*.spec.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
@@ -7956,6 +8086,7 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {
@@ -7964,6 +8095,7 @@ const config = defineConfig({
       files: ["apps/api/src/tests/**/*.{ts,tsx}"],
       rules: {
         "no-direct-test-state/no-direct-test-state": "error",
+        "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
     {
@@ -8352,6 +8484,8 @@ const config = defineConfig({
       files: [
         "**/*.{test,spec}.{ts,tsx,js,jsx}",
         "**/__tests__/**/*.{ts,tsx,js,jsx}",
+        // A suite helper holds the tests its shard files register.
+        "apps/api/src/tests/helpers/*-suite.ts",
       ],
       plugins: ["jest", "vitest"],
       rules: {
@@ -8726,6 +8860,28 @@ const config = defineConfig({
       rules: Object.fromEntries(
         NO_NATIVE_UI_RULE_IDS.map((rule) => [rule, "error"] as const),
       ),
+    },
+    {
+      // A control never contains another control, and neither that rule nor
+      // no-native-button can be waived (UNWAIVABLE_RULES in
+      // .oxlint-plugins/suppression-hygiene.ts). The design system is in
+      // scope for nesting: it composes controls too.
+      files: [...DESIGN_SYSTEM_CONSUMER_FILES, "packages/ui/src/**/*.tsx"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/__tests__/**",
+        "**/__fixtures__/**",
+      ],
+      rules: {
+        "no-nested-interactive/no-nested-interactive": "error",
+      },
+    },
+    {
+      files: [...DESIGN_SYSTEM_CONSUMER_FILES, "packages/ui/src/**/*.tsx"],
+      excludeFiles: ["**/__fixtures__/**"],
+      rules: {
+        "suppression-hygiene/no-unwaivable-suppression": "error",
+      },
     },
     {
       // The React Native app renders through @stll/ui's native renderers

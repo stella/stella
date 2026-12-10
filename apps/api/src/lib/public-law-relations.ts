@@ -79,7 +79,8 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
 
 export type PublicLawRelation =
   | (typeof PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT)[keyof typeof PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT]
-  | keyof typeof COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION;
+  | keyof typeof COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION
+  | keyof typeof SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION;
 
 /** How this release relates to a column's grant. */
 export type PublicLawColumnGrant = "required" | "permitted";
@@ -105,6 +106,35 @@ export const COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION = {
   },
   case_law_published_decisions: {
     normalized_s3_key: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
+ * Expansion release for sitemap shard files rendered ahead of their read:
+ * permit the reader's columns of the files, and the month key of the change
+ * log whose pending rows keep a file from being served, before a later
+ * release grants and reads them. This release neither grants these columns
+ * nor reads them.
+ */
+export const SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION = {
+  case_law_sitemap_shard_files: {
+    country: "permitted",
+    year: "permitted",
+    month: "permitted",
+    bucket: "permitted",
+    total: "permitted",
+    last_modified_at: "permitted",
+    range_start_date: "permitted",
+    range_start_id: "permitted",
+    range_end_date: "permitted",
+    range_end_id: "permitted",
+    body_format: "permitted",
+    body: "permitted",
+  },
+  case_law_sitemap_changes: {
+    country: "permitted",
+    year: "permitted",
+    month: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -378,11 +408,17 @@ const CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS = {
   source_redistribution: "required",
 } as const;
 
+const CASE_LAW_DECISION_TEXT_AVAILABILITY_VIEW_COLUMN_GRANTS = {
+  // Whether a published decision's text may be shown at all.
+  text_withdrawn_at: "required",
+} as const;
+
 const CASE_LAW_DECISION_VIEW_COLUMN_GRANTS = {
   ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
+  ...CASE_LAW_DECISION_TEXT_AVAILABILITY_VIEW_COLUMN_GRANTS,
 } as const;
 
 export const CASE_LAW_DECISION_VIEWS = [
@@ -421,6 +457,18 @@ export const CASE_LAW_DECISION_VIEW_SELECT_GRANTS_BY_STAGE = {
         ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
         ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
         ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
+      },
+    },
+  },
+  textAvailability: {
+    ...CASE_LAW_DECISION_INITIAL_VIEW_SELECT_GRANTS_BY_ROLE,
+    stella_public_law_reader: {
+      kind: "columns",
+      columns: {
+        ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_TEXT_AVAILABILITY_VIEW_COLUMN_GRANTS,
       },
     },
   },
@@ -466,6 +514,7 @@ export const caseLawDecisionViewGrantStatements = (
   );
 
 export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
+  ...SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
   case_law_withdrawal_status: {
     decision_id: "required",
     status: "required",
@@ -520,6 +569,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   case_law_court_weights: {
     country: "required",
     court_pattern: "required",
+    instance: "required",
     tier: "required",
     tier_label: "required",
     weight: "required",

@@ -2,10 +2,16 @@ import { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { settledWithin } from "@stll/test-kit";
+
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { twoFactorRequirementKeys } from "@/lib/account/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { professionalUseOptions } from "@/lib/auth-queries";
 import {
   loadAuthContext,
   loadAuthContextForRootRedirect,
+  requireProfessionalUseForSignedInRoute,
 } from "@/routes/-auth-context";
 
 describe("auth context query outcomes", () => {
@@ -91,4 +97,110 @@ describe("auth context query outcomes", () => {
       }
     },
   );
+});
+
+describe("the signed-in frame's two-factor requirement read", () => {
+  const authContext = {
+    session: MEMBER_SESSION.session,
+    user: MEMBER_SESSION.user,
+  };
+  const requirementKey = JSON.stringify(
+    twoFactorRequirementKeys.of(
+      MEMBER_SESSION.session.userId,
+      MEMBER_SESSION.session.activeOrganizationId,
+    ),
+  );
+  const statementKey = JSON.stringify(
+    professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
+  );
+  const location = { hash: "", pathname: "/chat", searchStr: "" };
+
+  // The professional-use statement is held unanswered until the test says
+  // so; a requirement read chained after it could not start meanwhile. Both
+  // reads run through the real query client and answer from the API.
+  const guardWithHeldStatement = (entersSignedInFrame: boolean) => {
+    const queryClient = new QueryClient();
+    const started: string[] = [];
+    const statement = Promise.withResolvers<undefined>();
+    const requirementStarted = Promise.withResolvers<undefined>();
+    const preconnect = globalThis.fetch.preconnect;
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (pathname.endsWith("/me/two-factor-requirement")) {
+            return Response.json({ status: "not_required" });
+          }
+          expect(pathname).toEndWith("/me/professional-use");
+          return Response.json({
+            status: "accepted",
+            statementVersion: "1",
+            termsVersion: "1",
+            acceptedAt: "2026-01-01T00:00:00.000Z",
+          });
+        },
+        { preconnect },
+      ),
+    );
+    const read = queryClient.query.bind(queryClient);
+    // Every read, the detached requirement prefetch included, settles before
+    // the spies come off, so none can reach the real network.
+    const reads: Promise<unknown>[] = [];
+    const query = spyOn(queryClient, "query").mockImplementation(
+      async (options) => {
+        const key = JSON.stringify(options.queryKey);
+        started.push(key);
+        if (key === statementKey) {
+          await statement.promise;
+        }
+        if (key === requirementKey) {
+          requirementStarted.resolve(undefined);
+        }
+        const answer = read(options);
+        reads.push(answer);
+        return await answer;
+      },
+    );
+    const guard = requireProfessionalUseForSignedInRoute({
+      authContext,
+      queryClient,
+      location,
+      entersSignedInFrame,
+    });
+    const finish = async () => {
+      statement.resolve(undefined);
+      try {
+        await guard;
+      } finally {
+        await Promise.allSettled(reads);
+        query.mockRestore();
+        fetch.mockRestore();
+        queryClient.clear();
+      }
+    };
+    return { started, requirementStarted, finish };
+  };
+
+  test("starts beside the professional-use read for the signed-in frame", async () => {
+    const { started, requirementStarted, finish } =
+      guardWithHeldStatement(true);
+    try {
+      await settledWithin(requirementStarted.promise, {
+        description: "the requirement read while the statement is held",
+      });
+      expect(started).toContain(statementKey);
+      expect(started).toContain(requirementKey);
+    } finally {
+      await finish();
+    }
+  });
+
+  test("is not read for a page outside the signed-in frame", async () => {
+    const { started, finish } = guardWithHeldStatement(false);
+    await finish();
+    expect(started).toContain(statementKey);
+    expect(started).not.toContain(requirementKey);
+  });
 });

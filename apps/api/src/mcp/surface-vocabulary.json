@@ -37,10 +37,10 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 60248,
+      "modelVisibleTokens": 60244,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 157435
+      "totalConnectCharacters": 157427
     },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
@@ -341,7 +341,6 @@
       "matters.correspondence.get": 1,
       "matters.correspondence.list": 1,
       "matters.correspondence.update": 2,
-      "matters.create": 1,
       "matters.duplicate": 1,
       "matters.justifications.list": 1,
       "matters.legal-holds.place": 2,
@@ -428,12 +427,9 @@
       "search-history.delete": 2,
       "search-history.list": 1,
       "search.results.list": 1,
-      "seller-profiles.archive": 1,
       "seller-profiles.create": 1,
-      "seller-profiles.default.update": 1,
-      "seller-profiles.get": 1,
       "seller-profiles.list": 1,
-      "seller-profiles.update": 2,
+      "seller-profiles.update": 1,
       "signals.acceptances.create": 3,
       "signals.assignments.create": 2,
       "signals.dismissals.create": 2,

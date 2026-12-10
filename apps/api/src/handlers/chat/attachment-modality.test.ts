@@ -14,7 +14,7 @@ const { modelAcceptsDocumentAttachment } =
 // document support. This is the case that crashed the chat stream.
 const MISTRAL_VISION = {
   provider: "mistral",
-  modelId: "mistral-medium-latest",
+  modelId: "mistral-large-4",
 } as const;
 // A document-capable Anthropic model: accepts both PDF and textual documents.
 const ANTHROPIC_DOC = {

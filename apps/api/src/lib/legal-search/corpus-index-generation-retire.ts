@@ -18,10 +18,10 @@
  * 3. Delete its engine indexes (`deleteRetiredCorpusIndexGenerationIndexes`):
  *    every physical index the engine lists whose id carries this
  *    generation's name, and no other; then the list is read again.
- * 4. Delete its projection history page by page
- *    (`purgeRetiredCorpusIndexGenerationPageTx` in the registry store), which
- *    the operator command walks under the database-load brake. A crashed walk
- *    resumes by running the command again.
+ * 4. Delete its projection history page by page, each page bounded in rows
+ *    by a keyset (`corpus-index-retired-history-store`), which the operator
+ *    command walks under the database-load brake. A stopped walk resumes
+ *    from its stored keyset by running the command again.
  */
 
 import { panic, Result, TaggedError } from "better-result";
@@ -34,7 +34,6 @@ import {
   corpusIndexGenerations,
   corpusIndexJurisdictionServing,
   corpusIndexProjectionIntents,
-  corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
@@ -358,32 +357,6 @@ export const readCorpusIndexRetireTx = async (
   return Result.ok({ type: "retire", target });
 };
 
-/** How much projection history the generation still holds. */
-export const countCorpusIndexGenerationHistoryTx = async (
-  tx: ReadTransaction,
-  target: CorpusIndexRetireTarget,
-): Promise<{ states: number; intents: number }> => {
-  const [states] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(corpusIndexProjectionStates)
-    .where(
-      and(
-        eq(corpusIndexProjectionStates.family, target.family),
-        eq(corpusIndexProjectionStates.generation, target.generation),
-      ),
-    );
-  const [intents] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(corpusIndexProjectionIntents)
-    .where(
-      and(
-        eq(corpusIndexProjectionIntents.family, target.family),
-        eq(corpusIndexProjectionIntents.generation, target.generation),
-      ),
-    );
-  return { states: states?.count ?? 0, intents: intents?.count ?? 0 };
-};
-
 const busyMessage = ({ family, generation }: CorpusIndexRetireTarget) =>
   `The retire of ${family}/${generation} did not get its locks or its time; nothing changed, retry when the projection is quieter`;
 
@@ -594,12 +567,18 @@ export const deleteRetiredCorpusIndexGenerationIndexes = async ({
 };
 
 /**
- * Record what one cleanup run deleted (indexes, states, revisions) as a
- * system audit run; a run that deleted nothing records nothing.
+ * Record what one cleanup run deleted (indexes, states, intents, delete
+ * tasks, revision rows) as a system audit run.
  */
 export const recordCorpusIndexRetireCleanupTx = async (
   tx: Transaction,
-  deleted: { indexes: number; states: number; intents: number },
+  deleted: {
+    indexes: number;
+    states: number;
+    intents: number;
+    deleteTasks: number;
+    revisions: number;
+  },
 ): Promise<void> => {
   await recordSystemAudit(tx, "system:corpus-generation-retire", {
     subject: createSafeId<"systemScriptRun">(),
@@ -608,6 +587,8 @@ export const recordCorpusIndexRetireCleanupTx = async (
       deletedIndexes: deleted.indexes,
       deletedStates: deleted.states,
       deletedIntents: deleted.intents,
+      deletedDeleteTasks: deleted.deleteTasks,
+      deletedRevisions: deleted.revisions,
     },
   });
 };

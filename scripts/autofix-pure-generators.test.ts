@@ -85,6 +85,8 @@ const PURE_AUTOFIX = {
   // Resolves the committed web theme against the lockfile-pinned Tailwind
   // palette with lightningcss; no network, clock or environment.
   "mobile-ui-theme": "scripts/generate-mobile-ui-theme.ts",
+  // The same resolution for the extension popup's token sheet.
+  "extension-popup-theme": "scripts/generate-extension-popup-theme.ts",
   // Rewrites the web's icon module and wordmark for lucide's native build,
   // and copies lucide-static's outlines, pinned by the lockfile, into the
   // app's asset catalog folder; reads only committed and installed files.
@@ -101,6 +103,9 @@ const PURE_AUTOFIX = {
   // Validates the committed holiday snapshot against its recorded SHA-256 and
   // renders a typed table; the Python exporter is a separate manual refresh.
   holidays: "scripts/generate-holidays.ts",
+  // Keys the committed statute-title projections and lists the shared ones;
+  // `--refresh-inputs` re-projects a corpus export and is run by hand.
+  "shared-subject-titles": "scripts/generate-shared-subject-titles.ts",
   // Reads sorted in-tree manifests, icons and skill files; GitHub entries
   // remain references and never trigger network access.
   catalogue: "generate",
@@ -174,6 +179,10 @@ const EXCLUDED_AUTOFIX = {
     "API changes require explicit review and release intent",
   "ui-api-snapshot":
     "Public UI exports and closed prop unions require explicit review and DESIGN.md intent",
+  "web-browser-floor":
+    "The browser floor moves only through an explicit reviewed change",
+  "web-browser-api-probes":
+    "Derived from a production web build and checked by the supported browser API check",
 } as const;
 
 test("every committed generator has an explicit autofix purity decision", () => {

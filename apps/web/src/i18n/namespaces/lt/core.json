@@ -1,4 +1,25 @@
 {
+  "bootFailed": {
+    "description": "Iš naujo įkelkite puslapį. Jei tai pasikartos, atidarykite programą stella kitoje naujausioje naršyklėje arba susisiekite su mumis.",
+    "title": "Įkeliant programą stella kažkas nepavyko"
+  },
+  "browserUpdate": {
+    "afterUpdate": "Atnaujinę iš naujo įkelkite šį puslapį.",
+    "details": "Išsami informacija pagalbos tarnybai",
+    "minimums": "Palaikoma: Chrome {chrome}+, Edge {edge}+, Firefox {firefox}+, Safari {safari}+.",
+    "missingFeatures": "Trūksta: {features}",
+    "otherBrowser": "Arba atidarykite programą stella kitoje naujausioje naršyklėje.",
+    "pdfReason": "Jai trūksta funkcijų, kurių programai stella reikia PDF failams rodyti.",
+    "pdfTitle": "Jūsų naršyklė per sena PDF failams peržiūrėti programoje stella",
+    "pdfTitleNamed": "Jūsų naršyklė ({browser}) per sena PDF failams peržiūrėti programoje stella",
+    "reason": "Jai trūksta funkcijų, kurių reikia programai stella.",
+    "reload": "Iš naujo įkelti puslapį",
+    "title": "Jūsų naršyklė per sena programai stella",
+    "titleNamed": "Jūsų naršyklė ({browser}) per sena programai stella",
+    "updateBrowser": "Kaip atnaujinti {browser}",
+    "updateIos": "Kaip atnaujinti iOS arba iPadOS (Safari atnaujinama kartu)",
+    "updateMacos": "Kaip atnaujinti macOS (Safari atnaujinama kartu)"
+  },
   "common": {
     "accept": "Priimti",
     "accepting": "Priimama…",
@@ -104,6 +125,7 @@
     "connecting": "Jungiamasi…",
     "connectionLost": "Ryšys nutrūko",
     "connectionLostDescription": "Praradome ryšį su serveriu. Bandoma automatiškai iš naujo.",
+    "contactUs": "Susisiekite su mumis",
     "convertTo": "Konvertuoti į",
     "copied": "Nukopijuota",
     "copy": "Kopijuoti",
@@ -461,7 +483,6 @@
     "actionAdmission": {
       "concurrencyBusy": "Vyksta kiti darbai. Netrukus bandykite dar kartą.",
       "configurationIncomplete": "Šis veiksmas nėra visiškai sukonfigūruotas. Kreipkitės į administratorių.",
-      "contact": "Susisiekite su mumis",
       "featureDisabled": "Ši funkcija laikinai išjungta.",
       "leaseLost": "Veiksmo rezervacijos galiojimas baigėsi. Bandykite dar kartą.",
       "notEnabled": "Šis veiksmas jūsų organizacijai neįjungtas.",
@@ -557,6 +578,7 @@
       "invoiceNumberSeriesMissing": "Nustatykite numatytąją sąskaitų numerių seriją organizacijos nustatymų skiltyje Numerių serijos, tada išrašykite sąskaitą.",
       "invoiceOriginalMissing": "Kreditinė sąskaita turi nurodyti išrašytą sąskaitą, kurią ji koreguoja.",
       "invoiceSellerAddressMissing": "Pardavėjo profilyje reikia viso adreso: gatvės, miesto ir šalies.",
+      "invoiceSellerLogoUnreadable": "Nepavyksta nuskaityti pardavėjo profilio logotipo. Įkelkite jį dar kartą arba pašalinkite pardavėjo profilyje.",
       "invoiceSellerNameMissing": "Pardavėjo profilyje nenurodytas oficialus pavadinimas.",
       "invoiceSellerProfileMissing": "Pridėkite pardavėjo profilį organizacijos nustatymų skiltyje Atsiskaitymo profiliai, tada išrašykite sąskaitą.",
       "invoiceSellerRegisterEntryMissing": "Pardavėjo profilyje nenurodytas registro įrašas ar registracija advokatūroje.",
@@ -585,6 +607,13 @@
       "runDailyLimitReached": "Jūsų organizacija pasiekė dienos užduočių limitą. Bandykite dar kartą po vidurnakčio (Europe/Prague).",
       "scimOperationFailed": "Nepavyko užbaigti SCIM pakeitimo. Netrukus bandykite dar kartą.",
       "scimTokenLimitReached": "Pasiektas prieigos raktų limitas. Pirmiausia atšaukite nebenaudojamą raktą.",
+      "sellerLogoEmptyDrawing": "SVG logotipas nieko nevaizduoja. Įkelkite SVG failą su logotipu arba PNG ar JPEG failą.",
+      "sellerLogoExternalReference": "SVG logotipas nurodo už failo esančius paveikslėlius. Įterpkite susietus paveikslėlius į SVG arba įkelkite PNG ar JPEG failą.",
+      "sellerLogoOversizedImage": "Logotipo paveikslėlis per didelis. Sumažinkite jį ir įkelkite dar kartą.",
+      "sellerLogoUnreadableImage": "Nepavyksta nuskaityti logotipo paveikslėlio. Įkelkite tinkamą PNG arba JPEG failą.",
+      "sellerLogoUnreadableSvg": "Nepavyksta nuskaityti SVG logotipo. Eksportuokite jį iš naujo iš grafikos programos arba įkelkite PNG ar JPEG failą.",
+      "sellerLogoUnsupportedType": "Logotipas turi būti SVG, PNG arba JPEG paveikslėlis. Įkelkite vieno iš šių formatų failą.",
+      "sellerLogoUploadUnavailable": "Logotipo įkėlimo laikas baigėsi arba failas neatkeliavo visas. Įkelkite logotipą dar kartą.",
       "sharepointAccessDenied": "Microsoft atsisakė suteikti prieigą prie šios svetainės, bibliotekos ar failo.",
       "sharepointFileTooLarge": "Šis failas per didelis importuoti.",
       "sharepointInvalidCursor": "Sąrašas pasikeitė naršant. Atidarykite aplanką iš naujo.",
@@ -848,6 +877,11 @@
       "continueWithSso": "Tęsti per SSO",
       "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
       "signInRequiredTitle": "Reikalingas prisijungimas per SSO"
+    },
+    "twoFactor": {
+      "setUp": "Nustatyti dviejų veiksnių autentifikavimą",
+      "setupRequiredDescription": "Ši organizacija reikalauja dviejų veiksnių autentifikavimo. Norėdami tęsti, nustatykite autentifikavimo programėlę. Kitoms jūsų organizacijoms tai neturi įtakos.",
+      "setupRequiredTitle": "Reikalingas dviejų veiksnių autentifikavimas"
     }
   },
   "success": {

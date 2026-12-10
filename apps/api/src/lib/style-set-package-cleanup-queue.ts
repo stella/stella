@@ -29,7 +29,6 @@ import {
   scanPendingRows,
 } from "@/api/lib/queue-reconcile-scan";
 import type { ReconcileScanResult } from "@/api/lib/queue-reconcile-scan";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { getS3 } from "@/api/lib/s3";
 import { brandPersistedStyleSetId } from "@/api/lib/safe-id-boundaries";
@@ -554,7 +553,10 @@ export const initStyleSetPackageCleanupWorker = ({
     async (job) => {
       await deleteUnreferencedStyleSetPackage(job.data.s3Key, db);
     },
-    { connection: workerConnection },
+    {
+      errorLog: { event: "style_set_package_cleanup.worker_error" },
+      connection: workerConnection,
+    },
   );
 
   worker.on("failed", (job, error) => {
@@ -563,10 +565,6 @@ export const initStyleSetPackageCleanupWorker = ({
       "job.available": Boolean(job),
     });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("style_set_package_cleanup.worker_error"),
-  );
 
   return {
     queues: [QUEUE_NAME] as const,

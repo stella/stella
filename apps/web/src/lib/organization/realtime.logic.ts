@@ -7,6 +7,7 @@ import {
   allBillingCodesQueryRoot,
   allRatesQueryRoot,
   contactsQueryRoot,
+  sellerProfilesQueryRoot,
 } from "@/lib/resource-query-roots.logic";
 
 /**
@@ -36,6 +37,10 @@ export const organizationEventQueryKeys = (
   if (event.resourceType === RESOURCE_TYPE.BILLING_CODE) {
     // Every matter's code list also lists the team's codes.
     return [allBillingCodesQueryRoot()];
+  }
+  if (event.resourceType === RESOURCE_TYPE.SELLER_PROFILE) {
+    // The settings list, each profile and its logo.
+    return [sellerProfilesQueryRoot(organizationId)];
   }
   return [];
 };

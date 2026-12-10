@@ -81,6 +81,9 @@ test("the routing primitives are called by the declaration, the write side, the 
     "lib/legal-search/corpus-index-group-contract.ts",
     "lib/legal-search/corpus-index-manifest.ts",
     "lib/legal-search/corpus-index-projection-descriptor.ts",
+    // The write side's per-row rule: the manifest's target for a row,
+    // resolved before the row's own derivation.
+    "lib/legal-search/corpus-index-projection-row.ts",
     // The seeding walk: which routes a generation has, to record each seeded.
     "lib/legal-search/corpus-index-route-seeding.ts",
   ]);
@@ -144,7 +147,7 @@ test("the SQL acceptance of an indexed hit resolves its generation through the p
   ]);
 });
 
-test("the pointer is written only by the gated flip and cleared only by a promotion", () => {
+test("the pointer is written only by the gated flip and cleared only by a promotion or the unflip", () => {
   expect(
     modulesMatching(/\.insert\(corpusIndexJurisdictionServing\)/u),
   ).toEqual(["lib/legal-search/case-law-serving-flip.ts"]);
@@ -153,6 +156,9 @@ test("the pointer is written only by the gated flip and cleared only by a promot
   ).toEqual(["lib/legal-search/corpus-index-jurisdiction-serving-store.ts"]);
   expect(modulesMatching(/\bclearJurisdictionServingTx\(/u)).toEqual([
     "lib/legal-search/corpus-index-generation-store.ts",
+  ]);
+  expect(modulesMatching(/\bdeleteJurisdictionServingTx\(/u)).toEqual([
+    "lib/legal-search/case-law-serving-flip.ts",
   ]);
   expect(
     modulesMatching(/\.update\(corpusIndexJurisdictionServing\)/u),

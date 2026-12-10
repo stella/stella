@@ -1,155 +1,221 @@
-/* oxlint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- This test container delegates clicks from nested answer marks; those marks own the keyboard handlers exercised here. */
-
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 
-import { annotationTextAnchors } from "./annotation-anchors";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
 import type { AnnotationAnchorSource } from "./annotation-anchors";
 
-test("overlapping answered selections keep the original highlight and activate each answer by keyboard", async () => {
-  GlobalRegistrator.register();
-  const previousActEnvironment = Reflect.get(
-    globalThis,
-    "IS_REACT_ACT_ENVIRONMENT",
-  );
-  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// The DOM exists before React and the menu load, so their layout effects run.
+GlobalRegistrator.register();
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const {
+  AnswerActivationProvider,
+  annotationTextAnchors,
+  renderLinkAnnotations,
+  withLinkAnswers,
+} = await import("./annotation-anchors");
+
+afterAll(async () => {
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  await unregisterDomEnvironment();
+});
+
+const TEXT = "selected words";
+const NORMAL = {
+  blockAnchorId: "p-1",
+  color: "yellow",
+  endOffset: TEXT.length,
+  id: "original-highlight",
+  kind: "highlight",
+  quote: TEXT,
+  startOffset: 0,
+  style: "highlight",
+} as const satisfies AnnotationAnchorSource;
+const FIRST = {
+  ...NORMAL,
+  activationLabel: "Expand answer",
+  activationTitle: "Is the appeal admissible?",
+  color: "sky",
+  id: "answer-one",
+  style: "underline",
+} as const satisfies AnnotationAnchorSource;
+const SECOND = {
+  ...FIRST,
+  activationTitle: "Which court decides costs?",
+  id: "answer-two",
+} as const satisfies AnnotationAnchorSource;
+
+/** Renders `view` under a reader that opens answers into `activations`. */
+const mount = async (view: ReactNode) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const text = "selected words";
-  const normal = {
-    blockAnchorId: "p-1",
-    color: "yellow",
-    endOffset: text.length,
-    id: "original-highlight",
-    kind: "highlight",
-    quote: text,
-    startOffset: 0,
-    style: "highlight",
-  } as const satisfies AnnotationAnchorSource;
-  const answer = {
-    ...normal,
-    activationLabel: "Open first answer",
-    color: "sky",
-    id: "answer-one",
-    style: "underline",
-  } as const satisfies AnnotationAnchorSource;
-  const second = {
-    ...answer,
-    activationLabel: "Open second answer",
-    id: "answer-two",
-  };
   const activations: string[] = [];
-  const anchors = annotationTextAnchors([normal, answer, second], text);
+  await act(async () => {
+    root.render(
+      <AnswerActivationProvider
+        activate={(id) => {
+          activations.push(id);
+        }}
+      >
+        {view}
+      </AnswerActivationProvider>,
+    );
+  });
+  return {
+    activations,
+    container,
+    unmount: async () => {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+};
+
+const press = async (element: HTMLElement) => {
+  await act(async () => {
+    element.focus();
+    // A native button presses itself on Enter and Space.
+    element.click();
+  });
+};
+
+const renderRuns = (annotations: readonly AnnotationAnchorSource[]) =>
+  annotationTextAnchors(annotations, TEXT).map((anchor) => (
+    <span key={anchor.key}>
+      {anchor.render(TEXT.slice(anchor.start, anchor.end), {
+        isRangeStart: true,
+      })}
+    </span>
+  ));
+
+test("one answer on the words is one button that opens it", async () => {
+  const view = await mount(renderRuns([NORMAL, FIRST]));
+  try {
+    const buttons = view.container.querySelectorAll("button");
+    expect(buttons.length).toBe(1);
+    const [button] = buttons;
+    if (button === undefined) {
+      panic("Missing answer button");
+    }
+    expect(button.getAttribute("aria-label")).toBe("Expand answer");
+    expect(button.hasAttribute("aria-haspopup")).toBe(false);
+    // The marks stay marks: the run around them is the one control.
+    expect(
+      view.container.querySelectorAll("[role=button], [tabindex]").length,
+    ).toBe(0);
+    await press(button);
+    expect(view.activations).toEqual(["answer-one"]);
+    expect(view.container.textContent).toBe(TEXT);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("two answers on the same words are both reachable from one button, each named apart", async () => {
+  const view = await mount(renderRuns([NORMAL, FIRST, SECOND]));
+  try {
+    const buttons = view.container.querySelectorAll("button");
+    expect(buttons.length).toBe(1);
+    const [button] = buttons;
+    if (button === undefined) {
+      panic("Missing answer button");
+    }
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    // No control inside another.
+    expect(button.querySelector("button, a, [role=button]")).toBeNull();
+    for (const [title, id] of [
+      [SECOND.activationTitle, "answer-two"],
+      [FIRST.activationTitle, "answer-one"],
+    ] as const) {
+      await press(button);
+      const item =
+        [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+          (candidate) => candidate.textContent === title,
+        ) ?? panic(`Missing the menu item for ${title}`);
+      expect(document.querySelectorAll("[role=menuitem]").length).toBe(2);
+      await act(async () => {
+        item.click();
+      });
+      expect(view.activations.at(-1)).toBe(id);
+    }
+    expect(view.activations).toEqual(["answer-two", "answer-one"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("an answer on a link's words has its own button beside the link", async () => {
+  const view = await mount(
+    withLinkAnswers(
+      [FIRST],
+      <a href="/decisions/1">
+        {renderLinkAnnotations({ annotations: [FIRST], children: TEXT })}
+      </a>,
+    ),
+  );
+  try {
+    const link = view.container.querySelector("a") ?? panic("Missing link");
+    // The link holds only the marked words.
+    expect(link.querySelector("button, [role=button], [tabindex]")).toBeNull();
+    const button =
+      view.container.querySelector("button") ?? panic("Missing answer button");
+    expect(link.contains(button)).toBe(false);
+    expect(button.getAttribute("aria-label")).toBe("Expand answer");
+    await press(button);
+    expect(view.activations).toEqual(["answer-one"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a reader that opens no answers draws them as marks", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
   try {
     await act(async () => {
-      root.render(
-        <div
-          onClick={(event) => {
-            if (!(event.target instanceof Element)) {
-              return;
-            }
-            const id = event.target.closest<HTMLElement>("[data-annotation-id]")
-              ?.dataset["annotationId"];
-            if (id !== undefined) {
-              activations.push(id);
-            }
-          }}
-        >
-          {anchors.map((anchor) => (
-            <span key={anchor.key}>
-              {anchor.render(text.slice(anchor.start, anchor.end), {
-                isRangeStart: true,
-              })}
-            </span>
-          ))}
-        </div>,
-      );
+      root.render(<>{renderRuns([NORMAL, FIRST, SECOND])}</>);
     });
-    expect(container.textContent).toBe(text);
-    const highlight =
-      container.querySelector('[data-annotation-id="original-highlight"]') ??
-      panic("Missing original highlight");
-    // A reader's highlight takes the lighter reading wash, not a find's.
-    expect(highlight.classList.contains("bg-(--text-mark)/18")).toBe(true);
-    expect(highlight.classList.contains("bg-(--text-mark)/30")).toBe(false);
-    for (const [id, label, key] of [
-      ["answer-one", "Open first answer", "Enter"],
-      ["answer-two", "Open second answer", " "],
-    ] as const) {
-      const mark = container.querySelector(`[data-annotation-id="${id}"]`);
-      if (!(mark instanceof HTMLElement)) {
-        panic("Missing answer activation");
-      }
-      expect(mark.getAttribute("role")).toBe("button");
-      expect(mark.getAttribute("aria-label")).toBe(label);
-      expect(mark.tabIndex).toBe(0);
-      expect(mark.classList.contains("underline")).toBe(true);
-      mark.focus();
-      expect(document.activeElement).toBe(mark);
-      await act(async () => {
-        mark.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      });
-      expect(activations.at(-1)).toBe(id);
-    }
-    expect(activations).toEqual(["answer-one", "answer-two"]);
-    const commentAnchors = annotationTextAnchors(
+    expect(container.querySelectorAll("button").length).toBe(0);
+    const comment = annotationTextAnchors(
       [
         {
-          ...normal,
+          ...NORMAL,
           id: "original-comment",
           kind: "comment",
           color: null,
           style: null,
         },
-        answer,
-        second,
       ],
-      text,
+      TEXT,
     );
     await act(async () => {
       root.render(
         <>
-          {commentAnchors.map((anchor) => (
+          {comment.map((anchor) => (
             <span key={anchor.key}>
-              {anchor.render(text.slice(anchor.start, anchor.end), {
-                isRangeStart: true,
-              })}
+              {anchor.render(TEXT, { isRangeStart: true })}
             </span>
           ))}
         </>,
       );
     });
-    const comment =
+    const mark =
       container.querySelector('[data-annotation-id="original-comment"]') ??
       panic("Missing original comment");
-    expect(comment.classList.contains("decoration-dotted")).toBe(true);
-    expect(container.querySelectorAll('[role="button"]').length).toBe(2);
-    expect(container.textContent).toBe(text);
+    expect(mark.classList.contains("decoration-dotted")).toBe(true);
   } finally {
     await act(async () => {
       root.unmount();
     });
     container.remove();
-    if (previousActEnvironment === undefined) {
-      Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-    } else {
-      Reflect.set(
-        globalThis,
-        "IS_REACT_ACT_ENVIRONMENT",
-        previousActEnvironment,
-      );
-    }
-    await GlobalRegistrator.unregister();
   }
 });

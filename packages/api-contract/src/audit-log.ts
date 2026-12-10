@@ -14,6 +14,36 @@ export const AUDIT_ACTION = {
   SYNTHETIC_SESSION_MINTED: "synthetic.session_minted",
   LEGAL_HOLD_PLACED: "legal_hold.placed",
   LEGAL_HOLD_RELEASED: "legal_hold.released",
+  /** The organization's two-factor requirement refused a member. */
+  TWO_FACTOR_ACCESS_REFUSED: "two_factor.access_refused",
+  /** An administrator removed a member's two-factor so they can set it up again. */
+  TWO_FACTOR_RESET: "two_factor.reset",
+  /** An administrator trusted a Claude organization's issuer for auto-connect. */
+  AUTO_CONNECT_ISSUER_TRUSTED: "auto_connect.issuer_trusted",
+  /** An administrator stopped trusting an auto-connect issuer. */
+  AUTO_CONNECT_ISSUER_REMOVED: "auto_connect.issuer_removed",
+  /** Claude connected a member through a trusted issuer: a token was issued. */
+  AUTO_CONNECT_TOKEN_ISSUED: "auto_connect.token_issued",
+  /** A trusted issuer's assertion created the account of a new member. */
+  AUTO_CONNECT_ACCOUNT_CREATED: "auto_connect.account_created",
+  /** A trusted issuer's assertion made someone a member of the organization. */
+  AUTO_CONNECT_MEMBER_ACTIVATED: "auto_connect.member_activated",
+  /**
+   * An administrator changed who in the organization may connect AI
+   * assistants; connections it ended are counted in the entry.
+   */
+  AI_CLIENT_POLICY_CHANGED: "ai_client.policy_changed",
+  /**
+   * An administrator allowed one member to connect AI assistants, or took
+   * that away; connections it ended are counted in the entry.
+   */
+  AI_CLIENT_MEMBER_ACCESS_CHANGED: "ai_client.member_access_changed",
+  AI_CLIENT_ACCESS_REFUSED: "ai_client.access_refused",
+  /**
+   * A chat turn on a member's computer was refused because its harness could
+   * not keep to the organization's network policy.
+   */
+  LOCAL_RUN_NETWORK_POLICY_REFUSED: "local_run.network_policy_refused",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

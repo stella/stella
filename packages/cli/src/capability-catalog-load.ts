@@ -1,19 +1,16 @@
-// Loader/validator for the build-generated capability-catalog snapshot
-// (`../capabilities/`, written on demand by the api-side exporter).
-// Shared by build-time codegen (strict: a malformed snapshot panics) and the
-// runtime registry-refresh path (tolerant: `null` falls back to the baked-in
-// tree), so both consume the identical projection of the catalog entries.
+// Validator for capability catalog entries. The runtime builds capability
+// commands from the caller's catalog as the server serves it
+// (`live-capability-catalog.ts`); build-time documentation reads the exported
+// snapshot (`../capabilities/`). Both consume this one projection.
 
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import * as v from "valibot";
 
-import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import type {
   CapabilityCatalogEntry,
   CatalogTransport,
 } from "./generate-capability-tree.js";
 import { MAX_REQUEST_TIMEOUT_MS } from "./route-types.js";
-import { runtimeAssetUrl } from "./runtime-asset-url.js";
 
 const jsonSchemaSchema = v.record(v.string(), v.unknown());
 
@@ -177,27 +174,4 @@ export const parseCapabilityCatalog = (
     }
     return projected;
   });
-};
-
-/**
- * Load the baked-in catalog snapshot beside this module (works from `src` at
- * codegen time and from `dist` in the published package). Returns `null` on
- * missing/corrupt shards so runtime can fall back to the baked-in route tree.
- */
-export const loadBakedCapabilityCatalog = ():
-  CapabilityCatalogEntry[] | null => {
-  const parsed = Result.try({
-    try: () =>
-      readCapabilityCatalog(
-        runtimeAssetUrl(
-          new URL("../capabilities/", import.meta.url),
-          "capabilities/",
-        ),
-      ),
-    catch: (cause) => cause,
-  });
-  if (Result.isError(parsed)) {
-    return null;
-  }
-  return parseCapabilityCatalog(parsed.value);
 };

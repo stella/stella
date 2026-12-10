@@ -1,8 +1,10 @@
 /**
  * An unchanged-output marker stands in for a parser version bump only when
  * every source it speaks for parses its fixtures identically at the guard's
- * base and this head, and the same at two clock instants. Anything else takes
- * the bump.
+ * base and this head, and the same at two clock instants. A marker for a
+ * derived output (`derived-output-streams.ts`) stands in for that output's
+ * version bump only when every fixture document derives it identically.
+ * Anything else takes the bump.
  *
  * The parser-version guard runs before dependencies are installed and names
  * the claims; this proof parses fixtures, so it runs after installation.
@@ -13,6 +15,7 @@ import {
   readParserVersionComparison,
   REPOSITORY_ROOT,
 } from "./check-parser-versions";
+import { isDerivedOutputStream } from "./derived-output-streams";
 import { compareCheckouts } from "./parser-output-diff";
 
 type ProveUnchangedOutputOptions = {
@@ -35,31 +38,48 @@ const proveUnchangedOutput = async ({
       return [`cannot check out ${ref}: ${fetched.detail}`];
     }
   }
-  const results = await compareCheckouts({
-    root: REPOSITORY_ROOT,
-    base,
-    head,
-    adapters: claims,
-  });
-  return results.flatMap((result) => {
+  return proofFailures(
+    await compareCheckouts({
+      root: REPOSITORY_ROOT,
+      base,
+      head,
+      adapters: claims,
+    }),
+  );
+};
+
+/**
+ * Why each claim the comparison did not prove stands unproven. A derived
+ * output is named by its stream: the version to bump is its own, not a
+ * parser's, and its fixtures derive rather than parse.
+ */
+export const proofFailures = (
+  results: Awaited<ReturnType<typeof compareCheckouts>>,
+): string[] =>
+  results.flatMap((result) => {
+    const derived = isDerivedOutputStream(result.adapter);
+    const version = derived ? "its version" : "its parser version";
     if (result.status === "identical") {
       return [];
     }
     if (result.status === "uncovered") {
       return [
-        `${result.adapter}: no parser fixture exercises it, so its marker cannot be proven; bump its parser version instead`,
+        derived
+          ? `${result.adapter}: no fixture document derives this output, so its marker cannot be proven; bump ${version} instead`
+          : `${result.adapter}: no parser fixture exercises it, so its marker cannot be proven; bump ${version} instead`,
       ];
     }
     if (result.status === "different") {
       return [
-        `${result.adapter}: fixture ${result.fixture} differs at ${result.field}; bump its parser version instead of the marker`,
+        derived
+          ? `${result.adapter}: fixture ${result.fixture} derives different output at ${result.field}; bump ${version} instead of the marker`
+          : `${result.adapter}: fixture ${result.fixture} differs at ${result.field}; bump ${version} instead of the marker`,
       ];
     }
     return [
-      `${result.adapter}: fixture ${result.fixture} depends on the clock at ${result.field}; parsed output must not read the clock`,
+      `${result.adapter}: fixture ${result.fixture} depends on the clock at ${result.field}; ${derived ? "derived" : "parsed"} output must not read the clock`,
     ];
   });
-};
 
 const main = async (): Promise<number> => {
   const read = readParserVersionComparison();

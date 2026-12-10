@@ -34,17 +34,6 @@ const parseSearchRankingTier = (value: string): SearchRankingTier | null => {
   }
 };
 
-/**
- * A release that still served offset-paging replicas issued every keyset
- * payload behind an offset cursor and this separator. No replica reads the
- * offset any more, so the payload is issued alone; the prefixed form is still
- * read, because a page issued before the change can be continued after it.
- *
- * REMOVAL CONDITION: delete the prefixed read once every serving replica
- * issues the payload alone and the searches paged before that have ended.
- */
-const PREFIXED_CURSOR_SEPARATOR = "==";
-
 export const GLOBAL_SEARCH_HIT_ID_PREFIXES = [
   "entity:",
   "matter:",
@@ -120,16 +109,7 @@ export const parseGlobalSearchCursor = (
     return { type: "initial" };
   }
 
-  // Base64 padding ends a payload with the separator's own characters, so
-  // only a separator with a payload after it marks a prefix. The prefix
-  // restated the payload's `seen` and is not read.
-  const separatorIndex = cursor.indexOf(PREFIXED_CURSOR_SEPARATOR);
-  const payloadStart = separatorIndex + PREFIXED_CURSOR_SEPARATOR.length;
-  const keysetCursor = decodeGlobalSearchKeysetPayload(
-    separatorIndex !== -1 && payloadStart < cursor.length
-      ? cursor.slice(payloadStart)
-      : cursor,
-  );
+  const keysetCursor = decodeGlobalSearchKeysetPayload(cursor);
   return keysetCursor === null
     ? { type: "invalid" }
     : { type: "keyset", cursor: keysetCursor };

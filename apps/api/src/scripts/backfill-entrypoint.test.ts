@@ -153,7 +153,11 @@ describe("converted backfill entrypoints wire operator input to the gated runtim
       let calls = 0;
       const opened = plan.open((options) => {
         calls++;
-        expect(options).toEqual(expected);
+        // Every operator backfill takes the slot as bulk work.
+        expect(options).toEqual({
+          ...expected,
+          slotPriority: { kind: "backfill" },
+        });
         return runtime;
       });
       expect(opened).toBe(runtime);

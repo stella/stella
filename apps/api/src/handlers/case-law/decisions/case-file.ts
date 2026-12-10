@@ -313,6 +313,8 @@ const UNPROJECTED_CASE_FILE_COLUMNS = [
   "sourceObservationHash",
   // The published view excludes redacted rows rather than exposing a marker.
   "redactedAt",
+  // A compact link carries no text; the detail reader asks whether it is shown.
+  "textWithdrawnAt",
   // Corpus replication state is internal bookkeeping.
   "corpusMirrorStatus",
   // Ranking is unrelated to membership in a case file.
@@ -343,6 +345,8 @@ const UNPROJECTED_CASE_FILE_COLUMNS = [
   "updatedAt",
   // Content change time is a reader's cursor, not the decision's date.
   "contentChangedAt",
+  // The full text's size is a measure for the corpus census, not the reader.
+  "fulltextBytes",
 ] as const satisfies readonly (keyof typeof publishedCaseLawDecisions.$inferSelect)[];
 
 type CaseFilePage = Exclude<

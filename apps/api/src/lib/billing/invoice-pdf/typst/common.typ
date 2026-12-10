@@ -92,13 +92,9 @@
   pair-rows(items, columns: (width, 1fr), label-style: label-style, value-style: unbroken, row-gutter: row-gutter)
 }
 
-// The seller's logo at most `height` tall and `max-width` wide, whichever
-// binds first.
-#let logo(height: 7.5mm, max-width: 55mm) = if data.logo != none {
-  context {
-    let image-at-height = image(data.logo.path, format: data.logo.format, height: height)
-    if measure(image-at-height).width > max-width { image(data.logo.path, format: data.logo.format, width: max-width) } else { image-at-height }
-  }
+// The seller's logo at the size its proportions give (see print-size.ts).
+#let logo() = if data.logo != none {
+  image(data.logo.path, format: data.logo.format, width: data.logo.widthMm * 1mm, height: data.logo.heightMm * 1mm)
 }
 
 // The payment QR code, its printed mark `width` wide (its own size by

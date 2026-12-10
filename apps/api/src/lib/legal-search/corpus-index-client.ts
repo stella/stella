@@ -36,6 +36,7 @@ import {
   CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV,
   type CorpusIndexIngestTopology,
 } from "@/api/lib/legal-search/corpus-index-ingest-topology";
+import type { CorpusProjectionDeleteRequest } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { CORPUS_INDEX_INCARNATION_MAX_LENGTH } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   getPublicReadSignal,
@@ -711,9 +712,13 @@ export type CorpusIndexClient = {
   aggregate: (
     input: CorpusIndexAggregateInput,
   ) => Promise<Result<CorpusIndexAggregations, CorpusIndexError>>;
+  /**
+   * Create one engine delete task. Only a request the cleanup claim made
+   * reaches it (`CorpusProjectionDeleteRequest`): the engine's cost grows
+   * with its open tasks, so deletes are coalesced, not sent one by one.
+   */
   deleteByQuery: (
-    indexId: string,
-    query: string,
+    request: CorpusProjectionDeleteRequest,
     observer: RegistryRequestObservation,
   ) => Promise<Result<CorpusIndexDeleteTask, CorpusIndexError>>;
   /**
@@ -2437,7 +2442,7 @@ const buildClient = (
     );
   },
 
-  deleteByQuery: async (indexId, query, observer) =>
+  deleteByQuery: async ({ indexId, query }, observer) =>
     await Result.tryPromise({
       try: async () => {
         const response = await requestJson({
@@ -2585,6 +2590,23 @@ export const estimatedCorpusSearchWaitMs = (): number =>
     ...[...searchAdmissions.values()].map((admission) =>
       admission.estimatedWaitMs(),
     ),
+  );
+
+/**
+ * A client of its own whose ingest retry reads `ingestSchedule` instead of
+ * the process clock, so a test can answer a send at once on a virtual clock
+ * that a loaded machine cannot stretch.
+ */
+export const createCorpusIndexClientForTesting = (
+  cluster: QuickwitCluster,
+  ingestSchedule: CorpusIndexIngestSchedule,
+): CorpusIndexClient =>
+  buildClient(
+    cluster,
+    createCorpusSearchAdmission({
+      slots: LIMITS.corpusIndexSearchConcurrency,
+    }),
+    ingestSchedule,
   );
 
 export const getCorpusIndexClient = (

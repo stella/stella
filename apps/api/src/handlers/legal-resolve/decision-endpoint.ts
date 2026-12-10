@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 
 import type {
@@ -8,6 +9,8 @@ import type {
   TokenHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { createSafeTokenHandler } from "@/api/lib/api-handlers";
+import { legalReferenceParam } from "@/api/lib/legal-search/work-identifier-param";
+import { acceptLanguagePrimaryTag } from "@/api/lib/locale";
 
 import { resolveDecision } from "./decision";
 import type {
@@ -29,7 +32,7 @@ const decisionConfig = {
   ...legalResolveBaseConfig,
   contract: "patch",
   query: v.object({
-    identifier: v.pipe(v.string(), v.maxLength(512)),
+    identifier: legalReferenceParam,
   }),
 } satisfies TokenHandlerConfig;
 
@@ -53,6 +56,9 @@ const createDecisionEndpoint = ({
           admission: caller.admission,
           country: params.country,
           identifier: query.identifier,
+          readingLanguages: caseLawReadingLanguages({
+            callerLanguage: acceptLanguagePrimaryTag(request),
+          }),
         }),
       );
       onResolved?.(request, response);

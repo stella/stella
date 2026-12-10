@@ -17,10 +17,7 @@ import {
   CHAT_EDIT_APPLY_MODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   CHAT_RICH_PART_LIMITS,
-  CHAT_RUN_MODE,
-  CHAT_TURN_INTENT,
   type ChatEditApplyMode,
-  type ChatRunMode,
   DEFAULT_CHAT_EDIT_APPLY_MODE,
   DEFAULT_DOCX_EDIT_REPRESENTATION,
   DOCX_EDIT_REPRESENTATION,
@@ -33,7 +30,6 @@ import {
 import {
   isBrowserResolvedChatToolCall,
   isChatPastedTextPart,
-  isDeclinedChatToolCall,
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
@@ -42,15 +38,22 @@ import {
   askUserInputSchema,
   askUserOutputSchema,
 } from "@stll/api-contract/chat-ask-user";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
 } from "@stll/api-contract/chat-member-wait";
 import { chatUserMessageContentSchema } from "@stll/api-contract/chat-message-content";
+import { CHAT_RESUME_LIMITS } from "@stll/api-contract/chat-response-headers";
 import {
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_MODE,
+  CHAT_TURN_INTENT,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { StoredFileRef } from "@/api/handlers/chat/attachment-validation";
@@ -274,18 +277,26 @@ const agUiResumeSchema = v.pipe(
   v.array(
     v.union([
       v.strictObject({
-        interruptId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+        interruptId: v.pipe(
+          v.string(),
+          v.minLength(1),
+          v.maxLength(CHAT_RESUME_LIMITS.interruptIdMaxLength),
+        ),
         status: v.literal("resolved"),
         payload: v.exactOptional(v.unknown()),
       }),
       v.strictObject({
-        interruptId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+        interruptId: v.pipe(
+          v.string(),
+          v.minLength(1),
+          v.maxLength(CHAT_RESUME_LIMITS.interruptIdMaxLength),
+        ),
         status: v.literal("cancelled"),
       }),
     ]),
   ),
   v.minLength(1),
-  v.maxLength(128),
+  v.maxLength(CHAT_RESUME_LIMITS.interruptsMax),
 );
 
 const sendMessageCommonProperties = {
@@ -630,9 +641,35 @@ type ValidateMessageInput = {
   resume?: AgUiResume | undefined;
 };
 
+/**
+ * The interrupts a continuation answers: every one the stored message it
+ * continues awaited, as that message names them. Validation
+ * accepts a continuation only when its `resume` answers each of them exactly
+ * once and no other, so the ids are the stored checkpoint's, not the
+ * request's. A cancelled one belongs with the resolved: the turn accepts the
+ * cancellation as its answer and its settlement stops the call it leaves
+ * awaiting, so neither a reload nor the page asks the member it again. Only
+ * validation makes one.
+ */
+class AnsweredInterrupts {
+  readonly interruptIds: readonly string[];
+
+  constructor(interruptIds: readonly string[]) {
+    this.interruptIds = interruptIds;
+  }
+}
+
+/** What a message that continues nothing answers: no interrupt. */
+const NO_ANSWERED_INTERRUPTS = new AnsweredInterrupts([]);
+
+export type { AnsweredInterrupts };
+
 type ValidateMessageResult = Result<
   {
     message: PersistableChatMessage;
+    /** The interrupts a continuation answers; `NO_ANSWERED_INTERRUPTS`
+     *  for a message that continues nothing. */
+    answeredInterrupts: AnsweredInterrupts;
     storedFileRefs: StoredFileRef[];
   },
   HandlerError<400 | 403 | 404> | SafeDbError
@@ -793,7 +830,7 @@ export const validateMessage = async ({
       parts: partsResult.value.parts,
       ...(metadata === undefined ? {} : { metadata }),
     });
-    const { clientAuthoredCallIds } = partsResult.value;
+    const { answeredInterrupts, clientAuthoredCallIds } = partsResult.value;
     const toolValidationResult = validateToolCallParts({
       clientAuthoredCallIds,
       message: candidateMessage,
@@ -832,6 +869,7 @@ export const validateMessage = async ({
     if (storedFileRefs.length === 0) {
       return Result.ok({
         message: validatedMessage,
+        answeredInterrupts,
         storedFileRefs,
       });
     }
@@ -865,6 +903,7 @@ export const validateMessage = async ({
 
     return Result.ok({
       message: validatedMessage,
+      answeredInterrupts,
       storedFileRefs,
     });
   });
@@ -902,6 +941,7 @@ const resolveValidatedChatMetadata = ({
 type ValidatedIncomingChatParts = {
   clientAuthoredCallIds: ReadonlySet<string> | undefined;
   parts: ChatPart[];
+  answeredInterrupts: AnsweredInterrupts;
 };
 
 const validateIncomingChatParts = ({
@@ -960,8 +1000,9 @@ const validateIncomingChatParts = ({
     if (Result.isError(continuationResult)) {
       return Result.err(continuationResult.error);
     }
+    const { answeredInterrupts, callsById } = continuationResult.value;
     const clientAuthoredCallIds = new Set<string>();
-    for (const [callId, validatedCall] of continuationResult.value) {
+    for (const [callId, validatedCall] of callsById) {
       if (validatedCall.type === "transitioned") {
         clientAuthoredCallIds.add(callId);
       }
@@ -971,11 +1012,16 @@ const validateIncomingChatParts = ({
       parts: applyValidatedContinuationTransitions({
         incomingParts: validatedParts,
         persistedParts,
-        validatedCallsById: continuationResult.value,
+        validatedCallsById: callsById,
       }),
+      answeredInterrupts,
     });
   }
-  return Result.ok({ clientAuthoredCallIds: undefined, parts: validatedParts });
+  return Result.ok({
+    clientAuthoredCallIds: undefined,
+    parts: validatedParts,
+    answeredInterrupts: NO_ANSWERED_INTERRUPTS,
+  });
 };
 
 const applyValidatedContinuationTransitions = ({
@@ -1098,6 +1144,72 @@ type ValidatedContinuationToolCall =
   | { type: "transitioned"; call: ChatToolCallPart }
   | { type: "unchanged"; call: ChatToolCallPart };
 
+/**
+ * The interrupts a stored message awaits its member's answers to, one per
+ * awaited interaction it can still answer, and the questions a harness
+ * question interrupt is checked against.
+ */
+const awaitedInterruptsOf = ({
+  answerableCallsById,
+  awaitedInteractions,
+  persistedMessage,
+}: {
+  answerableCallsById: ReadonlyMap<string, ChatToolCallPart>;
+  awaitedInteractions: ReturnType<typeof memberWaitsOf>;
+  persistedMessage: ChatMessage;
+}) => {
+  const pendingInterrupts =
+    persistedMessage.metadata?.resumeSnapshot?.pendingInterrupts;
+  const awaitedInterrupts: {
+    interaction: (typeof awaitedInteractions)[number];
+    interruptId: string;
+  }[] = [];
+  const harnessQuestions = new Map<
+    string,
+    Parameters<typeof questionReplyOf>[1]
+  >();
+  for (const awaited of awaitedInteractions) {
+    const call = answerableCallsById.get(awaited.toolCallId);
+    if (call === undefined) {
+      continue;
+    }
+    if (awaited.type === "harness-question") {
+      // The question the stored turn paused on, from its server-owned
+      // resume snapshot: the request id an answer names and the questions
+      // the answer is checked against.
+      // A turn stored without a resume snapshot paused on no question.
+      const pause =
+        pendingInterrupts === undefined
+          ? ({ type: "none" } as const)
+          : questionInterruptOf(pendingInterrupts);
+      if (pause.type !== "question" || pause.toolCallId !== call.id) {
+        continue;
+      }
+      awaitedInterrupts.push({
+        interaction: awaited,
+        interruptId: pause.requestId,
+      });
+      harnessQuestions.set(pause.requestId, pause.questions);
+      continue;
+    }
+    if (awaited.type === "approval") {
+      if (!("approval" in call)) {
+        continue;
+      }
+      awaitedInterrupts.push({
+        interaction: awaited,
+        interruptId: call.approval.id,
+      });
+      continue;
+    }
+    awaitedInterrupts.push({
+      interaction: awaited,
+      interruptId: `client_tool_${call.id}`,
+    });
+  }
+  return { awaitedInterrupts, harnessQuestions };
+};
+
 const validateContinuationToolCallIntegrity = ({
   incomingParts,
   persistedMessage,
@@ -1113,7 +1225,10 @@ const validateContinuationToolCallIntegrity = ({
   toolCallOwnership: ChatToolCallOwnership;
   tools: ChatToolMap;
 }): Result<
-  ReadonlyMap<string, ValidatedContinuationToolCall>,
+  {
+    answeredInterrupts: AnsweredInterrupts;
+    callsById: ReadonlyMap<string, ValidatedContinuationToolCall>;
+  },
   HandlerError<400>
 > => {
   const canonicalCalls = persistedMessage.parts.filter(
@@ -1183,6 +1298,7 @@ const validateContinuationToolCallIntegrity = ({
   ) {
     return invalidContinuationToolCall();
   }
+  let answeredInterrupts = NO_ANSWERED_INTERRUPTS;
   if (resume !== undefined) {
     const nestedResult = validateNestedContinuationCalls({
       nestedAwaited,
@@ -1196,55 +1312,11 @@ const validateContinuationToolCallIntegrity = ({
     for (const [callId, validatedCall] of nestedResult.value) {
       validatedCallsById.set(callId, validatedCall);
     }
-    const pendingInterrupts =
-      persistedMessage.metadata?.resumeSnapshot?.pendingInterrupts;
-    const awaitedInterrupts: {
-      interaction: (typeof awaitedInteractions)[number];
-      interruptId: string;
-    }[] = [];
-    const harnessQuestions = new Map<
-      string,
-      Parameters<typeof questionReplyOf>[1]
-    >();
-    for (const awaited of awaitedInteractions) {
-      const call = answerableCallsById.get(awaited.toolCallId);
-      if (call === undefined) {
-        continue;
-      }
-      if (awaited.type === "harness-question") {
-        // The question the stored turn paused on, from its server-owned
-        // resume snapshot: the request id an answer names and the questions
-        // the answer is checked against.
-        // A turn stored without a resume snapshot paused on no question.
-        const pause =
-          pendingInterrupts === undefined
-            ? ({ type: "none" } as const)
-            : questionInterruptOf(pendingInterrupts);
-        if (pause.type !== "question" || pause.toolCallId !== call.id) {
-          continue;
-        }
-        awaitedInterrupts.push({
-          interaction: awaited,
-          interruptId: pause.requestId,
-        });
-        harnessQuestions.set(pause.requestId, pause.questions);
-        continue;
-      }
-      if (awaited.type === "approval") {
-        if (!("approval" in call)) {
-          continue;
-        }
-        awaitedInterrupts.push({
-          interaction: awaited,
-          interruptId: call.approval.id,
-        });
-        continue;
-      }
-      awaitedInterrupts.push({
-        interaction: awaited,
-        interruptId: `client_tool_${call.id}`,
-      });
-    }
+    const { awaitedInterrupts, harnessQuestions } = awaitedInterruptsOf({
+      answerableCallsById,
+      awaitedInteractions,
+      persistedMessage,
+    });
     const resumedInteractions = [...validatedCallsById.values()].flatMap(
       (validatedCall) => {
         if (validatedCall.type === "unchanged") {
@@ -1301,8 +1373,11 @@ const validateContinuationToolCallIntegrity = ({
     ) {
       return invalidContinuationToolCall();
     }
+    answeredInterrupts = new AnsweredInterrupts(
+      awaitedInterrupts.map(({ interruptId }) => interruptId),
+    );
   }
-  return Result.ok(validatedCallsById);
+  return Result.ok({ answeredInterrupts, callsById: validatedCallsById });
 };
 
 const invalidContinuationToolCall = (): Result<never, HandlerError<400>> =>

@@ -588,6 +588,7 @@
     "duplicateWithContent": "Másolás tartalommal",
     "duplicatingRow": "Sor másolása…",
     "duplicatingWorkspace": "Ügy másolása folyamatban",
+    "emptyArchivedMatters": "Nincsenek archivált ügyek",
     "emptyDocuments": {
       "description": "Töltsön fel dokumentumokat a táblázatok kinyeréséhez, a dokumentumok rendszerezéséhez, a böngészőn belüli szerkesztéshez és az ügyön belüli kereséshez.",
       "title": "Töltse fel az első dokumentumokat"
@@ -919,6 +920,7 @@
     },
     "newFolder": "Új mappa",
     "noDocuments": "Még nincsenek dokumentumok",
+    "noDocxOrPdfFiles": "Ebben az ügyben nincs DOCX- vagy PDF-fájl",
     "noGrouping": "Ne csoportosítson",
     "noItems": "Még nincsenek elemek",
     "overview": {
@@ -1390,7 +1392,6 @@
       "newView": "{layoutType, select, other {Új {layout}}}",
       "noFilterResults": "Egyetlen elem sem felel meg ezeknek a szűrőknek",
       "noFilterResultsHint": "A szűrők eltávolítása után itt jelennének meg.",
-      "noFindResults": "Semmi sem egyezik ezzel: „{term}”",
       "noFindResultsHint": "Próbáljon rövidebb kifejezést, vagy keressen több oszlopban.",
       "removeAdvancedFilter": "Speciális szűrő eltávolítása",
       "reportExport": {

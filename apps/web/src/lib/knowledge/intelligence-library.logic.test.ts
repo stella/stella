@@ -82,6 +82,7 @@ const usedTimes = (uses: number): LibraryUsage => ({
   uses,
   people: Math.min(uses, 3),
   weekly: [...Array.from({ length: 12 }, () => 0), uses],
+  allTime: { uses, lastUsedAt: null },
 });
 
 const titled = (kind: LibraryKind, count: number): LibraryEntry[] =>
@@ -161,7 +162,6 @@ describe("buildLibraryView", () => {
   test("a failed kind stays through a search, saying so", () => {
     const library = view({ playbooks: FAILED }, { query: "zzz" });
     expect(library.groups.map((group) => group.kind)).toEqual(["playbooks"]);
-    expect(library.nothingMatches).toBe(false);
   });
 
   test("a kind read only in part claims no count and stays through a search", () => {

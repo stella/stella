@@ -1,5 +1,45 @@
 # @stll/ui
 
+## 0.110.0
+
+### Minor Changes
+
+- [#10405](https://github.com/stella/stella/pull/10405) [`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Label gains `variant="choice-row"`: a checkbox row at the menu list's density, the metric `Button size="row"` uses, for filter lists that sit among menu rows.
+
+### Patch Changes
+
+- [#10405](https://github.com/stella/stella/pull/10405) [`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ButtonTextRun` no longer presses when the reader drags over its words to select them; a click without a drag and a key press still do.
+
+## 0.109.0
+
+### Minor Changes
+
+- [#10387](https://github.com/stella/stella/pull/10387) [`4e48d6f`](https://github.com/stella/stella/commit/4e48d6faec24f8bcfab799ccc68095fff0161a62) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/icons` no longer exports `SearchXIcon`, which nothing draws any more.
+
+- [#10480](https://github.com/stella/stella/pull/10480) [`1610020`](https://github.com/stella/stella/commit/1610020f111023d09173ee8f5e06aa3c7c928ddd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `getLocaleWeekInfo` returns its own `LocaleWeekInfo` type (`firstDay` and `weekend`) instead of `Intl.WeekInfo`, and reads the locale API only when it exists.
+
+### Patch Changes
+
+- [#10384](https://github.com/stella/stella/pull/10384) [`5d60de5`](https://github.com/stella/stella/commit/5d60de5b4b52ee7f9d5fb09f2dc349688fa3adff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Secondary text reaches 4.5:1 contrast in every palette. Text no longer uses the `foreground-subtle` or `foreground-disabled` attenuations outside disabled states, and the theme's muted text colours are adjusted where they fell short on cards, sidebars and hover surfaces (foreground-muted is 62% of the foreground by default and 78% in the light and dark Nord palettes, whose ladder is respaced; muted-foreground changes in the default dark, Flexoki and Nord palettes). A selected date-picker day outside the allowed range stays legible.
+
+## 0.108.1
+
+### Patch Changes
+
+- [#10388](https://github.com/stella/stella/pull/10388) [`cb61c82`](https://github.com/stella/stella/commit/cb61c820a37a2395cea78ed28a47a0c485468bc7) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.86.0`.
+  Update `tailwind-merge` to `^3.7.3`.
+  Update `tldts` to `7.6.4`.
+
+## 0.108.0
+
+### Minor Changes
+
+- [#10403](https://github.com/stella/stella/pull/10403) [`db769b3`](https://github.com/stella/stella/commit/db769b37ac9970ec543433bf0113d48b0427c396) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `EntityActionsButton` takes an optional `disabledReason`: when set, the actions trigger is disabled and states the reason.
+
+### Patch Changes
+
+- [#10350](https://github.com/stella/stella/pull/10350) [`91892f7`](https://github.com/stella/stella/commit/91892f7dd3bd31a794f4cfb877ec4d03d72ba2da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Modal backdrops (dialog, alert dialog, sheet and command dialog) cover the page under iOS Safari's translucent toolbars: on iOS WebKit they are `absolute` against the body, which the theme now makes `position: relative`. A textarea's border grows with a long placeholder in WebKit, its wrapper being an inline grid rather than an inline flex box. Pressing a composer's action button or a status-row button while typing keeps the text focused, so a phone's keyboard stays up; buttons that open a menu or another popup still take the focus.
+
 ## 0.107.0
 
 ### Minor Changes

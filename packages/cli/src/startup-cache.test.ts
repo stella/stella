@@ -8,7 +8,11 @@ import * as v from "valibot";
 import { respondToCompatibilityDiscovery } from "../tests/compatibility-discovery.js";
 import { respondToMcpLifecycle } from "../tests/mcp-test-lifecycle.js";
 import { writeCredentialFile } from "./auth/credential-store.js";
-import { MCP_CAPABILITY_EXECUTORS } from "./generated/mcp-contract.js";
+import { readCapabilityCatalog } from "./capability-catalog-data.js";
+import {
+  MCP_CAPABILITY_CATALOG,
+  MCP_CAPABILITY_EXECUTORS,
+} from "./generated/mcp-contract.js";
 import registry from "./generated/registry-snapshot.json";
 import {
   CACHE_SCHEMA_VERSION,
@@ -16,6 +20,9 @@ import {
   readCacheFile,
   writeCacheFile,
 } from "./registry-cache.js";
+import { sha256Hex } from "./sha256.js";
+
+const catalogText = JSON.stringify(readCapabilityCatalog());
 
 // timeout: two CLI subprocesses each have a bounded 10-second startup deadline.
 // Exercise the real shell twice: an in-memory cache cannot satisfy this test.
@@ -344,6 +351,8 @@ test("server grants override JWT claims in native and advanced capability execut
   const configHome = path.join(directory, "config");
   let registryRequests = 0;
   const calls: { name: string; arguments: Record<string, unknown> }[] = [];
+  let catalogReads = 0;
+  const catalogDigests: (string | null)[] = [];
   const server = Bun.serve({
     port: 0,
     fetch: async (request) => {
@@ -369,7 +378,14 @@ test("server grants override JWT claims in native and advanced capability execut
       if (body.method === "tools/list") {
         registryRequests += 1;
         return Response.json(
-          { jsonrpc: "2.0", id: body.id, result: { tools: registry } },
+          {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              tools: registry,
+              _meta: { capabilityCatalog: { digest: sha256Hex(catalogText) } },
+            },
+          },
           {
             headers: {
               "x-stella-scopes": "stella:read stella:admin_read",
@@ -378,7 +394,22 @@ test("server grants override JWT claims in native and advanced capability execut
           },
         );
       }
+      if (body.method === "resources/read") {
+        catalogReads += 1;
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            contents: [
+              { uri: MCP_CAPABILITY_CATALOG.resourceUri, text: catalogText },
+            ],
+          },
+        });
+      }
       if (body.method === "tools/call" && body.params !== undefined) {
+        catalogDigests.push(
+          request.headers.get(MCP_CAPABILITY_CATALOG.digestHeader),
+        );
         calls.push(
           v.parse(
             v.object({
@@ -479,6 +510,15 @@ test("server grants override JWT claims in native and advanced capability execut
       },
     ]);
     expect(registryRequests).toBe(1);
+    // Read once, then built from the cached catalog; only capability calls
+    // carry its digest.
+    expect(catalogReads).toBe(1);
+    expect(catalogDigests).toEqual([
+      null,
+      sha256Hex(catalogText),
+      null,
+      sha256Hex(catalogText),
+    ]);
   } finally {
     await server.stop(true);
     await rm(directory, { recursive: true, force: true });

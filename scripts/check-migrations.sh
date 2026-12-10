@@ -35,6 +35,12 @@ bun scripts/check-migration-locks.ts --base "$BASE_REF"
 # An online migration entry is finalized only once the promoted release
 # carries it unchanged.
 bun scripts/check-online-migration-lifecycle.ts
+# Only entries that shipped with a hand-picked revision keep one; the list
+# of them only shrinks.
+bun scripts/check-online-migration-legacy-revisions.ts --base "$BASE_REF"
+# A new index on a high-volume table names the query plan that reads it and
+# keys on no column every update stamps; the ledger of older ones only shrinks.
+bun scripts/migration-index-readers.ts --base "$BASE_REF"
 
 MIGRATION_SQL_FILES=()
 

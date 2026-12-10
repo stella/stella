@@ -31,6 +31,7 @@ import {
   sanctionsEditionFanouts,
   sanctionsMonitoringBackfills,
   sharepointConnections,
+  sharepointFileLinks,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -69,6 +70,7 @@ import {
 } from "@/api/lib/desktop-runner/run-transitions";
 import { PROVIDER_WEBHOOK_RESULT_TRANSITIONS } from "@/api/lib/hosted-usage-provider/webhook-result-transitions";
 import { REQUEST_IDEMPOTENCY_RECEIPT_TRANSITIONS } from "@/api/lib/idempotency/request-receipt-transition-spec";
+import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
 import {
   CONTACT_MONITORING_TRANSITIONS,
   FIRM_MONITORING_TRANSITIONS,
@@ -78,6 +80,7 @@ import {
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
+import { MATTER_DEADLINE_TRANSITIONS } from "@/api/lib/workspaces/deadlines/transitions";
 import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
 
 const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
@@ -85,6 +88,25 @@ const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
   { connected: ["reconnect_required"], reconnect_required: ["connected"] },
   // A stale refresh failure must not disable a newer credential snapshot.
   { terminal: [], fence: "accessTokenEncrypted" },
+);
+
+// What the last check of a synced SharePoint link found. Every move is fenced
+// on the link's generation, so a check that read an older link record changes
+// nothing; a self-move records a newer remote tag in the same status.
+const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
+  sharepointFileLinks,
+  {
+    in_sync: ["in_sync", "remote_ahead", "remote_unavailable", "access_lost"],
+    remote_ahead: [
+      "in_sync",
+      "remote_ahead",
+      "remote_unavailable",
+      "access_lost",
+    ],
+    remote_unavailable: ["in_sync", "remote_ahead", "access_lost"],
+    access_lost: ["in_sync", "remote_ahead", "remote_unavailable"],
+  },
+  { terminal: [], fence: "generation" },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -602,6 +624,7 @@ export const TRANSITIONS = {
   caseLawSearchBackfillFailures: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawSitemapDrainProgress: SITEMAP_DRAIN_TRANSITIONS,
   caseLawStatuteCitationCountState: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawWithdrawalHolds: WITHDRAWAL_HOLD_TRANSITIONS,
   chatThreadCompactions: { unmanaged: UNMANAGED_REASONS.workerRun },
   chatTurns: { unmanaged: UNMANAGED_REASONS.workerRun },
   contactExtractionUploads: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
@@ -652,6 +675,7 @@ export const TRANSITIONS = {
   legalReaderAnswerMessages: READER_ANSWER_MESSAGE_TRANSITIONS,
   legislationDocuments: { unmanaged: UNMANAGED_REASONS.projection },
   legislationIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
+  matterDeadlines: MATTER_DEADLINE_TRANSITIONS,
   mcpConnectorAuthorizationReviews: {
     unmanaged: UNMANAGED_REASONS.userDecision,
   },
@@ -685,6 +709,7 @@ export const TRANSITIONS = {
   scoutRuns: { unmanaged: UNMANAGED_REASONS.workerRun },
   sessionSignIns: SESSION_SIGN_IN_REVIEW_TRANSITIONS,
   sharepointConnections: SHAREPOINT_CONNECTION_TRANSITIONS,
+  sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },

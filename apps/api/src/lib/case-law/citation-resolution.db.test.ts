@@ -6,6 +6,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  caseLawCitationHostReopens,
   caseLawCitationResolutionProgress,
   caseLawCitations,
   caseLawDecisionIdentifiers,
@@ -22,16 +23,22 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  claimNextHostReopen,
+  drainHostReopenPage,
+} from "@/api/lib/case-law/citation-host-reopen-drain";
 import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
   reopenCitations,
-  reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
   resolveCitationBatch,
   resolveCitationsForDecision,
+  settleReopenedCitations,
   tryResolveCitationBatch,
 } from "@/api/lib/case-law/citation-resolution";
 import {
@@ -40,11 +47,23 @@ import {
 } from "@/api/lib/case-law/citation-resolution-status";
 import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import {
+  CITATION_ARRIVAL_SETTLE_CAP,
   recordCitationReopenRun,
   reopenCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
+import {
+  readDecisionWork,
+  workCitationStream,
+} from "@/api/lib/case-law/decision-work";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 /**
  * Resolution runs entirely in SQL, so the rules that keep a link honest are
@@ -91,13 +110,10 @@ const regionalBudejovice = createSafeId<"caseLawDecision">();
 const courtHintedCitation = createSafeId<"caseLawCitation">();
 const courtMissedCitation = createSafeId<"caseLawCitation">();
 
-// The pglite handle stands in for a transaction, matching the pattern the
-// other case-law database tests use for their fakes.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const asTx = () => db as unknown as Transaction;
-
+// Each unit of work runs in a transaction of its own, as a scoped handle's
+// does: the graph gate waits in a savepoint, which needs one.
 const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await fn(asTx());
+  await transactionScopedDb(db)(fn);
 
 const base = {
   sourceId,
@@ -1092,14 +1108,16 @@ test("a decision arriving under an unmatched key reopens it", async () => {
   const reopened = await runCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      reopenCitationsForDecisionKey(tx, {
-        citationKey: arrivingKey,
-        decisionId: arrived,
-        jurisdiction: "CZE",
-        decisionDate: "2021-09-01",
-      }),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: arrivingKey,
+          decisionId: arrived,
+          jurisdiction: "CZE",
+          decisionDate: "2021-09-01",
+        },
+      ]),
   );
-  expect(reopened).toBe(1);
+  expect(reopened).toMatchObject({ reopened: 1 });
   expect(await rowOf(arrivingCitation)).toMatchObject({
     status: CITATION_RESOLUTION_STATUS.PENDING,
   });
@@ -1171,14 +1189,16 @@ test("a second decision under a resolved key retracts the edge", async () => {
   const reopened = await runCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      reopenCitationsForDecisionKey(tx, {
-        citationKey: contestedKey,
-        decisionId: secondHolder,
-        jurisdiction: "CZE",
-        decisionDate: "2015-09-01",
-      }),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: contestedKey,
+          decisionId: secondHolder,
+          jurisdiction: "CZE",
+          decisionDate: "2015-09-01",
+        },
+      ]),
   );
-  expect(reopened).toBe(1);
+  expect(reopened).toMatchObject({ reopened: 1 });
   expect(await rowOf(contestedCitation)).toMatchObject({
     cited: null,
     status: CITATION_RESOLUTION_STATUS.PENDING,
@@ -1305,7 +1325,10 @@ test("a decision whose identity changes re-queues the edges drawn to it and keep
   const runsBefore = new Set((await reopenRuns()).map(({ id }) => id));
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsResolvedTo(tx, [movedTarget], recordCitationReopenRun),
+      reopenCitationsResolvedTo(tx, [movedTarget], {
+        reason: "identity-moved",
+        recordReopened: recordCitationReopenRun,
+      }),
     ),
   ).toMatchObject({ reopened: 1 });
   // The reopen is recorded as its own run, in the same transaction.
@@ -1332,7 +1355,7 @@ test("a decision whose identity changes re-queues the edges drawn to it and keep
   // The citing side is put back the same way.
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsFrom(tx, movedCiting),
+      reopenCitationsFrom(tx, [movedCiting]),
     ),
   ).toBe(1);
   expect(await rowOf(movedCitation)).toMatchObject({
@@ -1401,7 +1424,14 @@ test("a key gaining a second holder retracts the edge, in bulk too", async () =>
   });
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsForKeys(tx, [bulkKey]),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: bulkKey,
+          decisionId: secondHolder,
+          jurisdiction: "CZE",
+          decisionDate: "2018-11-01",
+        },
+      ]),
     ),
   ).toMatchObject({ reopened: 1 });
   expect(await rowOf(bulkCitation)).toMatchObject({
@@ -1419,7 +1449,14 @@ test("a key gaining a second holder retracts the edge, in bulk too", async () =>
   // is what lets a candidate leaving the key make the remaining one unique.
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsForKeys(tx, [bulkKey]),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: bulkKey,
+          decisionId: secondHolder,
+          jurisdiction: "CZE",
+          decisionDate: "2018-11-01",
+        },
+      ]),
     ),
   ).toMatchObject({ reopened: 1 });
   expect(await rowOf(bulkCitation)).toMatchObject({
@@ -1569,7 +1606,7 @@ test("every resolution transition keeps a rule only on a resolved citation", asy
 
   // resolved | unmatched | ambiguous -> pending
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-    reopenCitationsFrom(tx, citer),
+    reopenCitationsFrom(tx, [citer]),
   );
   for (const id of [toHeld, toAlsoHeld, toNobody, toTwo]) {
     expect(await stateOf(id)).toEqual(
@@ -1669,20 +1706,22 @@ test("every writer that reopens a linked citation drops its rule", async () => {
     ["reopenCitations", async (tx) => reopenCitations(tx, [citation])],
     [
       "reopenCitationsForKeys",
-      async (tx) => reopenCitationsForKeys(tx, ["93cdo/1/2020"]),
+      async (tx) =>
+        reopenCitationsForKeys(tx, [
+          {
+            citationKey: "93cdo/1/2020",
+            decisionId: createSafeId<"caseLawDecision">(),
+            jurisdiction: "CZE",
+            decisionDate: "2020-03-01",
+          },
+        ]),
     ],
     [
       "reopenCitationsResolvedTo",
-      async (tx) => reopenCitationsResolvedTo(tx, [target], () => undefined),
-    ],
-    [
-      "reopenCitationsForDecisionKey",
       async (tx) =>
-        reopenCitationsForDecisionKey(tx, {
-          citationKey: "93cdo/1/2020",
-          decisionId: createSafeId<"caseLawDecision">(),
-          jurisdiction: "CZE",
-          decisionDate: "2020-03-01",
+        reopenCitationsResolvedTo(tx, [target], {
+          reason: "identity-moved",
+          recordReopened: () => undefined,
         }),
     ],
   ];
@@ -1753,4 +1792,159 @@ test("the database refuses an empty citation key on either side", async () => {
       `),
     ),
   ).toContain("citations_citation_key_non_empty");
+});
+
+test("a host cited past the write's budget is hidden from readers until the drain has decided all of it", async () => {
+  const host = createSafeId<"caseLawDecision">();
+  const hostCiting = createSafeId<"caseLawDecision">();
+  const cited = CITATION_ARRIVAL_SETTLE_CAP + 5;
+  await db.insert(caseLawDecisions).values([
+    {
+      ...base,
+      id: host,
+      caseNumber: "90 Cdo 1/2015",
+      citationKey: "90cdo/1/2015",
+      country: "CZE",
+      decisionDate: "2015-01-01",
+      slug: "queued-host",
+      languageGroupKey: "queued-host",
+    },
+    {
+      ...base,
+      id: hostCiting,
+      caseNumber: "91 Cdo 1/2023",
+      citationKey: "91cdo/1/2023",
+      country: "CZE",
+      decisionDate: "2023-01-01",
+      slug: "queued-host-citing",
+      languageGroupKey: "queued-host-citing",
+    },
+  ]);
+  await db.insert(caseLawCitations).values(
+    Array.from({ length: cited }, (_, sectionIndex) => ({
+      id: createSafeId<"caseLawCitation">(),
+      citingDecisionId: hostCiting,
+      citationText: "sp. zn. 90 Cdo 1/2015",
+      citationKey: citationFixtureKeyOf("90cdo/1/2015"),
+      sectionIndex,
+    })),
+  );
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    resolveCitationsForDecision(tx, hostCiting),
+  );
+  const statuses = async () =>
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.citingDecisionId, hostCiting))
+      .groupBy(caseLawCitations.resolutionStatus);
+  // What a public reader is shown, through the citation read owner.
+  const readerSees = async () =>
+    await withPublicLawReaderRole(db, async (roleTx) => {
+      // SAFETY: the role transaction has the public-law handle's read surface.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
+      const tx = roleTx as unknown as CaseLawPublicReadTransaction;
+      const window = workCitationStream({
+        tx,
+        work: await readDecisionWork(tx, host),
+        direction: "incoming",
+        // The host is its work's only version: every incoming row.
+        limit: undefined,
+      });
+      const rows = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(window);
+      return rows.at(0)?.count ?? 0;
+    });
+  expect(await statuses()).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, count: cited },
+  ]);
+  expect(await readerSees()).toBe(cited);
+  const hostCount = async () =>
+    (
+      await db
+        .select({ count: caseLawDecisions.citationCount })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, host))
+    ).at(0)?.count;
+  // What a recount gives with every citation decided; zeroed, so only the
+  // drain's own recount can restore it.
+  await scopedDb(
+    async (tx) =>
+      await recomputeCitationAuthorityBatch(tx, {
+        after: null,
+        limit: 1,
+        decisionIds: [host],
+        now: { type: "database" },
+        courtWeightEntries: [],
+      }),
+  );
+  const counted = await hostCount();
+  expect(counted).toBeGreaterThan(0);
+  await db
+    .update(caseLawDecisions)
+    .set({ citationCount: 0 })
+    .where(eq(caseLawDecisions.id, host));
+
+  // The write reopens and settles its budget; the rest waits for the drain.
+  const reopened = await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => {
+      const incoming = await reopenCitationsResolvedTo(tx, [host], {
+        reason: "identity-moved",
+        recordReopened: () => undefined,
+      });
+      await settleReopenedCitations(tx, [incoming]);
+      return incoming;
+    },
+  );
+  expect(reopened).toMatchObject({
+    reopened: CITATION_ARRIVAL_SETTLE_CAP,
+    queuedHosts: 1,
+  });
+  expect(
+    await db
+      .select({ host: caseLawCitationHostReopens.hostDecisionId })
+      .from(caseLawCitationHostReopens),
+  ).toEqual([{ host }]);
+  // Not one of the host's citations reads while any of them is undecided,
+  // the already settled ones included.
+  expect(await readerSees()).toBe(0);
+
+  // Two pages: three citations, then the last two with the row.
+  const page = async () =>
+    await db.transaction(async (tx) => {
+      const owner = testTransaction(tx);
+      const claim = await claimNextHostReopen(owner);
+      expect(claim?.host).toBe(host);
+      return claim === null
+        ? null
+        : await drainHostReopenPage(owner, claim, {
+            size: 3,
+            courtWeightEntries: [],
+          });
+    });
+  expect(await page()).toEqual({
+    type: "paged",
+    reopened: 3,
+    settled: 3,
+    drained: false,
+  });
+  expect(await readerSees()).toBe(0);
+  expect(await page()).toEqual({
+    type: "paged",
+    reopened: 2,
+    settled: 2,
+    drained: true,
+  });
+  expect(await db.select().from(caseLawCitationHostReopens)).toEqual([]);
+  expect(await statuses()).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, count: cited },
+  ]);
+  expect(await readerSees()).toBe(cited);
+  // The last page recounted the host with every citation decided.
+  expect(await hostCount()).toBe(counted);
 });

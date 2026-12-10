@@ -24,6 +24,7 @@ import { usePDFExternalPageSync } from "@/lib/pdf/hooks/use-pdf-external-page-sy
 import { usePDFFitToWidth } from "@/lib/pdf/hooks/use-pdf-fit-to-width";
 import { usePDFWheelZoom } from "@/lib/pdf/hooks/use-pdf-wheel-zoom";
 import { useTextSelection } from "@/lib/pdf/hooks/use-text-selection";
+import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import { PDF_PAGE_INLINE_INSET_PX } from "@/lib/pdf/pdf-fit-width.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
@@ -111,6 +112,10 @@ export const PDFViewport = ({
     );
   }
 
+  if (result.error.code === "BROWSER_UNSUPPORTED") {
+    return <PDFBrowserUnsupported />;
+  }
+
   if (
     result.error.code === "PASSWORD_REQUIRED" ||
     result.error.code === "INCORRECT_PASSWORD"
@@ -183,7 +188,7 @@ const PDFViewerContent = ({
   });
 
   const effectiveScale = scale + scaleOffset;
-  const pageIds = useMemo(() => pages.keys().toArray(), [pages]);
+  const pageIds = useMemo(() => Array.from(pages.keys()), [pages]);
   const activeSearchMatch = searchPageQuery.data?.matches.at(
     activeSearchMatchIndex,
   );

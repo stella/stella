@@ -57,6 +57,10 @@ const platform = (module: string, reason: string) =>
   }) as const satisfies SchedulerTaskAuthorityEntry;
 
 export const SCHEDULER_TASK_AUTHORITY = {
+  "caseLaw.reconcileAbsorptionHolds": platform(
+    "case-law-absorption-holds.ts",
+    "Completes supplement absorptions in the public legal corpus.",
+  ),
   "caseLaw.reconcileClaimedErasures": platform(
     "case-law-publisher-removals.ts",
     "Completes accepted erasures in the public legal corpus.",
@@ -88,6 +92,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "bilingualTranslations.reconcileQueuedRuns": platform(
     "bilingual-run-reconcile.ts",
     "Hands queued runs back to their queue, whose worker resolves the requester's run actor.",
+  ),
+  "caseLaw.backfillListingOnly": platform(
+    "case-law-listing-only-backfill.ts",
+    "Public legal corpus maintenance.",
   ),
   "caseLaw.backfillParsedInputState": platform(
     "case-law-parsed-input-state-backfill.ts",
@@ -149,6 +157,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-source-redistribution-mirror.ts",
     "Mirrors public legal corpus source policy onto decisions under the load governor.",
   ),
+  "caseLaw.drainCitationHostReopens": platform(
+    "case-law-citation-host-reopen-drain.ts",
+    "Decides the public legal corpus citations of hosts queued for another pass, under the load governor.",
+  ),
   "caseLaw.refreshSitemapShards": platform(
     "case-law-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
@@ -190,6 +202,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "corpusIndex.backfillJobDetail": platform(
     "corpus-index-job-detail-backfill.ts",
     "Public legal corpus index bookkeeping.",
+  ),
+  "corpusIndex.pruneChangeLog": platform(
+    "corpus-change-log-prune.ts",
+    "Public legal corpus change log retention.",
   ),
   "corpusIndex.sweepSupersededRevisions": platform(
     "corpus-projection-revision-sweep.ts",
@@ -327,9 +343,23 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "sanctions-monitoring.ts",
     "Processes organization-scoped contact screening marks without a member run.",
   ),
+  "sharepoint.syncPoll": {
+    authority: "member-run",
+    module: `${TASKS}/sharepoint-sync-poll.ts`,
+    runActor: {
+      module: `${TASKS}/sharepoint-sync-poll.ts`,
+      resolver: "createRootRunActor",
+    },
+    reason:
+      "Reads linked SharePoint files with the connection of the member who keeps each link in sync, as that member's run actor.",
+  },
   "softLaw.sync": platform(
     "soft-law-sync.ts",
     "Syncs public regulator guidance from served sources.",
+  ),
+  "referenceRates.refresh": platform(
+    "reference-rates-refresh.ts",
+    "Refreshes the public official interest-rate series statutory calculations read.",
   ),
   "sanctions.refreshSources": platform(
     "sanctions-refresh.ts",
@@ -373,6 +403,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "templates.cleanDeletionObjects": platform(
     "template-deletion-cleanup.ts",
     "Removes stored objects of deleted templates.",
+  ),
+  "usage.reconcilePolicySeeds": platform(
+    "usage-policy-seed-reconcile.ts",
+    "Converges deployment-owned usage policies on the configured seeds.",
   ),
   "usage.redactWebhookEvents": platform(
     "hosted-usage-webhook-retention.ts",

@@ -10,6 +10,8 @@ import {
   isCorpusSchemaLaneGranted,
   runUnderCorpusSchemaLane,
 } from "../apps/api/src/db/corpus-schema-lane";
+import { runRawTransaction } from "../apps/api/src/lib/db/raw-transaction";
+import { abortTransaction } from "../apps/api/src/lib/db/transaction-abort";
 
 /**
  * How long each contending transaction holds its row locks: longer than a
@@ -42,26 +44,26 @@ const rawTransactions = (connection: SQL, onRefused: () => void) => ({
   transaction: async <TResult>(
     fn: (tx: RawTransaction) => Promise<TResult>,
   ): Promise<TResult> => {
-    await connection.unsafe("BEGIN");
-    try {
-      const result = await fn({
-        execute: async (query) => {
-          const rows: unknown = await connection.unsafe(query);
-          if (
-            query === CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL &&
-            !isCorpusSchemaLaneGranted(rows)
-          ) {
-            onRefused();
-          }
-          return rows;
-        },
-      });
-      await connection.unsafe("COMMIT");
-      return result;
-    } catch (error: unknown) {
-      await connection.unsafe("ROLLBACK");
-      throw error;
-    }
+    const ran = await runRawTransaction(
+      { execute: async (statement) => await connection.unsafe(statement) },
+      "BEGIN",
+      async () => ({
+        end: "commit",
+        value: await fn({
+          execute: async (query) => {
+            const rows: unknown = await connection.unsafe(query);
+            if (
+              query === CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL &&
+              !isCorpusSchemaLaneGranted(rows)
+            ) {
+              onRefused();
+            }
+            return rows;
+          },
+        }),
+      }),
+    );
+    return ran.isOk() ? ran.value : abortTransaction(ran.error);
   },
 });
 

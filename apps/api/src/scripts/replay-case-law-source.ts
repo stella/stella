@@ -1,12 +1,12 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { open } from "node:fs/promises";
 
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
-import { caseLawSources } from "@/api/db/schema";
+import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
  * with each of them, without fetching anything from the publisher.
@@ -54,15 +54,18 @@ import { caseLawSources } from "@/api/db/schema";
  */
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
+  type CaseLawReplayScope,
   countReplayability,
   REPLAY_ROW_OUTCOME,
   replayCapability,
   replayCaseLawSource,
+  replayLeftWork,
   replayResultLine,
   type ReplayRowReport,
   type ReplayRunReport,
   type ReplayVisitBound,
   runWithReplayLease,
+  UNVISITED_NAMED_REASON,
 } from "@/api/handlers/case-law/ingestion/replay";
 import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
@@ -113,6 +116,9 @@ const printReplayReport = ({
   for (const [outcome, count] of Object.entries(report.outcomes)) {
     console.log(`${outcome.padEnd(20)} ${count}`);
   }
+  // Within the outcomes above, never a rejection: the decision is kept and
+  // only its observation recorded, its parser provenance unchanged.
+  console.log(`${"kept observation".padEnd(20)} ${report.keptObservation}`);
   // Counted for a withdrawn row too: the reason it was withdrawn is the
   // rejection its re-parse reported.
   if (Object.values(report.rejections).some((count) => count > 0)) {
@@ -121,9 +127,20 @@ const printReplayReport = ({
       console.log(`${rejection.padEnd(20)} ${count}`);
     }
   }
+  if (Object.values(report.unwritten).some((count) => count > 0)) {
+    console.log("--- not written ---");
+    for (const [unwritten, count] of Object.entries(report.unwritten)) {
+      console.log(`${unwritten.padEnd(20)} ${count}`);
+    }
+  }
+  if (report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE] > 0) {
+    console.log(
+      `${REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE}: citations or reviews whose stored document cannot derive them again (each row's detail says why); a complete observation of the decision clears them`,
+    );
+  }
   for (const problem of report.problems) {
     console.log(
-      `${problem.outcome}: ${problem.caseNumber} (${problem.language}) ${problem.id} ${problem.detail ?? ""}`,
+      `${problem.outcome}: ${problem.caseNumber} (${problem.language}) ${problem.id} ${problem.detail ?? problem.unwritten ?? ""}`,
     );
   }
   // The outcome counts above cover every row; only the listing is capped.
@@ -138,11 +155,32 @@ const printReplayReport = ({
   console.log(
     `visited:             ${report.visited} of ${bound.type === "all" ? "all" : `at most ${bound.limit}`}`,
   );
-  if (report.resumeAfter !== null) {
-    console.log(`resume with:         --after ${report.resumeAfter}`);
+  if (report.unvisitedNamed === undefined) {
+    if (report.resumeAfter !== null) {
+      console.log(`resume with:         --after ${report.resumeAfter}`);
+    }
+  } else {
+    // A named run resumes by naming what it did not reach (or could not
+    // check): a cursor over the same list would report the visited ones as
+    // not reached.
+    const remaining = report.unvisitedNamed
+      .filter(
+        ({ reason }) =>
+          reason === UNVISITED_NAMED_REASON.NOT_REACHED ||
+          reason === UNVISITED_NAMED_REASON.UNCHECKED,
+      )
+      .map(({ id }) => id);
+    if (remaining.length > 0) {
+      console.log(`resume with:         --decision ${remaining.join(",")}`);
+    }
   }
   if (report.haltReason !== null) {
     console.log(`halted:              ${report.haltReason}`);
+  }
+  if (report.unvisitedNamed !== undefined) {
+    for (const { id, reason } of report.unvisitedNamed) {
+      console.log(`not visited:         ${id} (${reason})`);
+    }
   }
   if (!apply) {
     console.log(
@@ -151,6 +189,14 @@ const printReplayReport = ({
     console.log("Dry run: nothing was written. Re-run with --apply.");
   }
 };
+
+const unknownBoundaryMessage = (
+  boundary: string,
+  scope: CaseLawReplayScope,
+  adapterKey: string,
+): string =>
+  `--after ${boundary} is outside the selected ${scope.type} scope for ${adapterKey}. ` +
+  "Resume from an id this scope's own run reported.";
 
 // Hold the maintenance lane before the first statement: operator passes over
 // the case-law tables serialize here instead of deadlocking on row locks.
@@ -201,22 +247,6 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     process.exit(1);
   }
 
-  // Opened before the object stores and the lease. A path that already
-  // exists is refused rather than appended to, so one file never mixes two
-  // runs.
-  const resultsFile =
-    resultsOut === null ? null : await open(resultsOut, "wx", 0o600);
-
-  const recordRow =
-    resultsFile === null
-      ? undefined
-      : async (row: ReplayRowReport): Promise<void> => {
-          await resultsFile.appendFile(replayResultLine(row));
-        };
-
-  await refreshS3();
-  await refreshCorpusS3();
-
   const source = (
     await ingestionDb((tx) =>
       tx
@@ -232,17 +262,77 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     process.exit(1);
   }
 
+  // A named decision of another source would be visited by no walk and look
+  // like one that needed nothing; refused instead, before any work.
+  if (scope.type === "decisions") {
+    const held = new Set(
+      (
+        await ingestionDb((tx) =>
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              and(
+                eq(caseLawDecisions.sourceId, source.id),
+                inArray(caseLawDecisions.id, [...scope.decisionIds]),
+              ),
+            ),
+        )
+      ).map(({ id }) => id),
+    );
+    const foreign = scope.decisionIds.filter((id) => !held.has(id));
+    if (foreign.length > 0) {
+      console.error(
+        `--decision names decisions that are not ${adapterKey} decisions: ${foreign.join(", ")}`,
+      );
+      process.exit(1);
+    }
+  }
+
+  // The preflight refuses a boundary outside the scope, so it runs first.
   const split = await countReplayability({
     scopedDb: ingestionDb,
     sourceId: source.id,
     scope,
+    after,
+    bound,
   });
+  if (split.type === "unknown-boundary") {
+    console.error(unknownBoundaryMessage(split.after, scope, adapterKey));
+    process.exit(1);
+  }
+
+  // Opened once the source, any named decisions and the boundary are known,
+  // so a refused run leaves no empty file behind, and before the object
+  // stores and the lease. A path that already exists is refused rather than
+  // appended to, so one file never mixes two runs.
+  const resultsFile =
+    resultsOut === null ? null : await open(resultsOut, "wx", 0o600);
+
+  const recordRow =
+    resultsFile === null
+      ? undefined
+      : async (row: ReplayRowReport): Promise<void> => {
+          await resultsFile.appendFile(replayResultLine(row));
+        };
+
+  await refreshS3();
+  await refreshCorpusS3();
+
+  const counted = (count: number, atLeast: boolean): string =>
+    atLeast ? `at least ${String(count)}` : String(count);
   console.log(`=== REPLAY ${adapterKey} (${source.name}) ===`);
   console.log(`mode:                ${apply ? "apply" : "dry run"}`);
   console.log(`rejected rows:       ${rejectionPolicy}`);
   console.log(`lost citations:      ${citationLossPolicy}`);
-  console.log(`replayable locally:  ${split.storedLocally}`);
-  console.log(`needs a re-fetch:    ${split.needsRefetch}`);
+  console.log(
+    `replayable locally:  ${counted(split.storedLocally, split.storedAtLeast)}`,
+  );
+  // Counted only between the rows this run walks: a payload-less tail past
+  // its last one is never read, so it is not in the count.
+  console.log(
+    `re-fetch, in walk:   ${split.storedLocally === 0 ? "not counted (no row to walk)" : counted(split.needsRefetch, split.refetchAtLeast)}`,
+  );
   if (scope.type === "celex") {
     console.log(`targeting celex:     ${scope.celex}`);
   }
@@ -251,6 +341,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   }
   if (scope.type === "parser-version") {
     console.log(`targeting version:   ${scope.parserVersion}`);
+  }
+  if (scope.type === "decisions") {
+    console.log(`targeting decisions: ${scope.decisionIds.length}`);
   }
 
   // `null` only where the store confirmed it holds no such object, which is a
@@ -337,8 +430,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   }
   if (replayed.value.type === "unknown-boundary") {
     console.error(
-      `--after ${replayed.value.after} is outside the selected ${scope.type} scope for ${adapterKey}. ` +
-        "Resume from an id this scope's own run reported.",
+      unknownBoundaryMessage(replayed.value.after, scope, adapterKey),
     );
     process.exit(1);
   }
@@ -351,13 +443,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     previewed: resultsFile !== null,
   });
 
-  // A held row is unfinished work the operator has to decide on.
-  process.exit(
-    report.haltReason === null &&
-      report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] === 0
-      ? 0
-      : 1,
-  );
+  process.exit(replayLeftWork(report) ? 1 : 0);
 };
 
 await runScriptWithErrorOutput(runCaseLawSourceReplay);

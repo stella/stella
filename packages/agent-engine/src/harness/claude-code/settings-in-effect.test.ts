@@ -110,6 +110,26 @@ describe("full auto settings in effect", () => {
     ).toBeNull();
   });
 
+  test("a turn with skills and no sandbox needs only the skill folder rules", () => {
+    const rules = { permissions: SENT.permissions };
+    const skillsOnly = (effective: Record<string, unknown>) =>
+      settingsNotInEffect(rules, answer(effective), "darwin");
+    // No sandbox is asked for, so none needs to be on, on any platform.
+    expect(skillsOnly(rules)).toBeNull();
+    expect(settingsNotInEffect(rules, answer(rules), "aix")).toBeNull();
+    for (const effective of [
+      {},
+      { permissions: { deny: [] } },
+      { ...rules, allowManagedPermissionRulesOnly: true },
+    ]) {
+      expect(skillsOnly(effective)).toContain("editing your skills");
+      expect(skillsOnly(effective)).not.toContain("full auto");
+    }
+    expect(settingsNotInEffect(rules, undefined, "darwin")).toContain(
+      "did not say which settings",
+    );
+  });
+
   test("an answer cut short or of another shape holds nothing", () => {
     for (const malformed of [
       null,
@@ -121,5 +141,146 @@ describe("full auto settings in effect", () => {
     ]) {
       expect(settingsNotInEffect(SENT, malformed, "darwin")).not.toBeNull();
     }
+  });
+});
+
+describe("network limit in effect", () => {
+  /** A limited turn's settings, as `--settings` hands them. */
+  const LIMITED = {
+    sandbox: {
+      ...SENT.sandbox,
+      autoAllowBashIfSandboxed: false,
+      allowUnsandboxedCommands: false,
+      network: {
+        allowedDomains: ["registry.npmjs.org", "*.example.com"],
+        strictAllowlist: true,
+      },
+    },
+    permissions: {
+      allow: SENT.permissions.allow,
+      deny: [...SENT.permissions.deny, "WebFetch", "WebSearch"],
+    },
+  } as const;
+  const limited = (effective: Record<string, unknown>) =>
+    settingsNotInEffect(LIMITED, answer(effective), "darwin");
+  const withNetwork = (network: Record<string, unknown>) => ({
+    ...LIMITED,
+    sandbox: {
+      ...LIMITED.sandbox,
+      network: { ...LIMITED.sandbox.network, ...network },
+    },
+  });
+
+  test("the limit as sent holds, and fewer hosts hold too", () => {
+    expect(limited(LIMITED)).toBeNull();
+    expect(
+      limited(withNetwork({ allowedDomains: ["registry.npmjs.org"] })),
+    ).toBeNull();
+    expect(
+      limited({
+        ...LIMITED,
+        permissions: {
+          ...LIMITED.permissions,
+          deny: [...LIMITED.permissions.deny, "Bash(curl:*)"],
+        },
+      }),
+    ).toBeNull();
+  });
+
+  test("anything that would reach past the limit does not hold", () => {
+    const widened = [
+      withNetwork({ allowedDomains: ["registry.npmjs.org", "example.org"] }),
+      withNetwork({ strictAllowlist: false }),
+      withNetwork({ strictAllowlist: undefined }),
+      withNetwork({ allowAllUnixSockets: true }),
+      withNetwork({ allowUnixSockets: ["/var/run/docker.sock"] }),
+      withNetwork({ allowMachLookup: ["com.apple.fixture"] }),
+      withNetwork({ httpProxyPort: 8080 }),
+      withNetwork({ socksProxyPort: 1080 }),
+      {
+        ...LIMITED,
+        sandbox: { ...LIMITED.sandbox, allowUnsandboxedCommands: true },
+      },
+      // Each of these, set in the managed settings, loosens the sandbox's
+      // egress in the pinned release.
+      {
+        ...LIMITED,
+        sandbox: { ...LIMITED.sandbox, excludedCommands: ["git"] },
+      },
+      {
+        ...LIMITED,
+        sandbox: { ...LIMITED.sandbox, enableWeakerNetworkIsolation: true },
+      },
+      { ...LIMITED, sandbox: { ...LIMITED.sandbox, allowAppleEvents: true } },
+      {
+        ...LIMITED,
+        permissions: {
+          ...LIMITED.permissions,
+          allow: [...LIMITED.permissions.allow, "WebFetch(domain:example.org)"],
+        },
+      },
+      { ...LIMITED, permissions: { ...LIMITED.permissions, deny: [] } },
+      { ...LIMITED, sandbox: { ...LIMITED.sandbox, enabled: false } },
+      {},
+    ];
+    for (const effective of widened) {
+      expect(limited(effective)).toContain(
+        "limit on what it may reach on the internet",
+      );
+    }
+    expect(settingsNotInEffect(LIMITED, undefined, "darwin")).toContain(
+      "so the turn did not start",
+    );
+  });
+
+  describe("under an ask network", () => {
+    /** An ask turn's settings: the proxy asks about every other host. */
+    const ASKING = withNetwork({ strictAllowlist: false });
+    const asking = (effective: Record<string, unknown>) =>
+      settingsNotInEffect(ASKING, answer(effective), "darwin");
+
+    test("the proxy asking, or refusing outright, holds", () => {
+      expect(asking(ASKING)).toBeNull();
+      expect(asking(withNetwork({ strictAllowlist: undefined }))).toBeNull();
+      expect(asking(LIMITED)).toBeNull();
+    });
+
+    test("a command that could run unasked, naming its own hosts, does not hold", () => {
+      const widened = [
+        {
+          ...ASKING,
+          sandbox: { ...ASKING.sandbox, autoAllowBashIfSandboxed: true },
+        },
+        {
+          ...ASKING,
+          permissions: {
+            ...ASKING.permissions,
+            allow: [...ASKING.permissions.allow, "Bash"],
+          },
+        },
+        {
+          ...ASKING,
+          permissions: {
+            ...ASKING.permissions,
+            allow: [...ASKING.permissions.allow, "Bash(git fetch:*)"],
+          },
+        },
+        {
+          ...ASKING,
+          sandbox: {
+            ...ASKING.sandbox,
+            network: {
+              ...ASKING.sandbox.network,
+              allowedDomains: ["registry.npmjs.org", "example.org"],
+            },
+          },
+        },
+      ];
+      for (const effective of widened) {
+        expect(asking(effective)).toContain(
+          "limit on what it may reach on the internet",
+        );
+      }
+    });
   });
 });

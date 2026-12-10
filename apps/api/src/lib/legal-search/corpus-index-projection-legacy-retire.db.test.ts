@@ -573,12 +573,12 @@ describe("the one-off pass over copies the previous release left served", () => 
     expect(await intentOf(fresh)).toMatchObject({ status: "applied" });
   });
 
-  test("skips a state the state guard refuses to write and carries on", async () => {
+  test("retires a state that trails its canonical row like any other", async () => {
     const trailing = await erasedThenUndone(fingerprint(1));
     const legacy = await erasedThenUndone(fingerprint(2));
     // The canonical row moved on without this generation's state, as it does
-    // for a generation that only takes erasures: the guard refuses every
-    // write of that state.
+    // when a canonical write changes only other generations: the state
+    // keeps its tuple and trails, and un-naming its copy leaves that tuple.
     await run(sql`
       UPDATE case_law_decisions SET projection_epoch = 9
       WHERE id = ${trailing.entityId}
@@ -586,21 +586,43 @@ describe("the one-off pass over copies the previous release left served", () => 
     const instant = await cutoverAt();
 
     const first = await pass(instant, null, 16);
-    expect(first.outcomes).toMatchObject({
-      retired: 1,
-      skipped_canonical_epoch: 1,
+    expect(first.outcomes).toMatchObject({ retired: 2 });
+    expect(await stateOf(trailing.entityId)).toEqual({
+      desiredAction: "upsert",
+      appliedAction: null,
+      appliedRevision: null,
     });
-    expect(first.skipped).toEqual([
-      { entityId: trailing.entityId, reason: "canonical_epoch" },
-    ]);
     expect((await stateOf(legacy.entityId)).appliedRevision).toBeNull();
     expect(await intentOf(trailing.revision)).toMatchObject({
+      status: "cleanup_pending",
+    });
+    expect((await pass(instant, null, 16)).scanned).toBe(0);
+  });
+
+  test("keeps the copy of a deleted decision unproven: its erasure record no longer counts", async () => {
+    const orphaned = await erasedThenUndone(fingerprint(1));
+    const legacy = await erasedThenUndone(fingerprint(2));
+    await run(sql`
+      DELETE FROM case_law_decisions WHERE id = ${orphaned.entityId}
+    `);
+    const instant = await cutoverAt();
+
+    // The erasure record outlives the deleted decision but counts only while
+    // the decision exists, so the pass never writes its state, which the
+    // state guard would refuse without a canonical row.
+    const first = await pass(instant, null, 16);
+    expect(first.outcomes).toMatchObject({ retired: 1 });
+    expect(first.keptUnproven).toBe(1);
+    expect((await stateOf(legacy.entityId)).appliedRevision).toBeNull();
+    expect(await stateOf(orphaned.entityId)).toMatchObject({
+      appliedRevision: orphaned.revision,
+    });
+    expect(await intentOf(orphaned.revision)).toMatchObject({
       status: "applied",
     });
-    // The walk is not wedged: a second run reports the same state again.
-    expect((await pass(instant, null, 16)).outcomes).toMatchObject({
-      retired: 0,
-      skipped_canonical_epoch: 1,
-    });
+    // The walk is not wedged: a second run reads the same state again.
+    const second = await pass(instant, null, 16);
+    expect(second.outcomes.retired).toBe(0);
+    expect(second.keptUnproven).toBe(1);
   });
 });

@@ -24,7 +24,7 @@ import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { BullMqWorker } from "@/api/lib/bullmq-queue";
+import { BullMqWorker, requireCommittedEnqueues } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { acquireCellLocks } from "@/api/lib/cell-lock";
 import {
@@ -49,7 +49,6 @@ import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { markPropertiesFresh } from "@/api/lib/properties/property-status";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   BACKGROUND_ACTION_KIND,
   QUEUED_ACTION_KIND,
@@ -244,6 +243,7 @@ const getQueueForClass = (
       },
     },
   );
+  requireCommittedEnqueues(queue, WORKFLOW_QUEUE_NAMES[queueClass]);
   queues.set(queueClass, queue);
   return queue;
 };
@@ -1050,6 +1050,30 @@ const createWorkflowWorker = (
   extractionRuns: ExtractionRunStore,
 ): WorkflowEntityWorker => {
   const queueName = WORKFLOW_QUEUE_NAMES[queueClass];
+  // Per-worker rate-limit state for the recoverable Bun-adapter poll blip:
+  // count every occurrence but emit at most one warn per interval, carrying
+  // the tally so a rising real problem is still visible.
+  let redisPollBlipsSinceWarn = 0;
+  let redisPollLastWarnAtMs = 0;
+  const claimRedisPollBlip = (error: Error): boolean => {
+    if (!isRecoverableRedisPollError(error)) {
+      return false;
+    }
+    redisPollBlipsSinceWarn += 1;
+    const nowMs = Temporal.Now.instant().epochMilliseconds;
+    if (nowMs - redisPollLastWarnAtMs < REDIS_POLL_WARN_INTERVAL_MS) {
+      return true;
+    }
+    redisPollLastWarnAtMs = nowMs;
+    logger.warn("workflow.worker_redis_poll_blip", {
+      ...connectionErrorFields(error),
+      queueClass,
+      queue: queueName,
+      blipsSinceLastWarn: String(redisPollBlipsSinceWarn),
+    });
+    redisPollBlipsSinceWarn = 0;
+    return true;
+  };
   // Every BullMQ Worker uses blocking commands, so each queue needs its own
   // dedicated connection rather than the producer's shared connection.
   const worker = new BullMqWorker<EntityJobData, void, WorkflowEntityJobName>(
@@ -1058,6 +1082,11 @@ const createWorkflowWorker = (
       await processWorkflowJob(job, extractionRuns);
     },
     {
+      errorLog: {
+        event: "workflow.worker_error",
+        fields: { queueClass, queue: queueName },
+        claim: claimRedisPollBlip,
+      },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -1070,34 +1099,6 @@ const createWorkflowWorker = (
 
   worker.on("failed", (job, error) => {
     handleWorkflowJobFailed(job, error, extractionRuns);
-  });
-  // Per-worker rate-limit state for the recoverable Bun-adapter poll blip:
-  // count every occurrence but emit at most one warn per interval, carrying
-  // the tally so a rising real problem is still visible.
-  let redisPollBlipsSinceWarn = 0;
-  let redisPollLastWarnAtMs = 0;
-  const logWorkerError = createQueueWorkerErrorLogger("workflow.worker_error", {
-    queueClass,
-    queue: queueName,
-  });
-  worker.on("error", (error) => {
-    if (isRecoverableRedisPollError(error)) {
-      redisPollBlipsSinceWarn += 1;
-      const nowMs = Temporal.Now.instant().epochMilliseconds;
-      if (nowMs - redisPollLastWarnAtMs < REDIS_POLL_WARN_INTERVAL_MS) {
-        return;
-      }
-      redisPollLastWarnAtMs = nowMs;
-      logger.warn("workflow.worker_redis_poll_blip", {
-        ...connectionErrorFields(error),
-        queueClass,
-        queue: queueName,
-        blipsSinceLastWarn: String(redisPollBlipsSinceWarn),
-      });
-      redisPollBlipsSinceWarn = 0;
-      return;
-    }
-    logWorkerError(error);
   });
   logger.info("workflow.worker_started", {
     concurrency: String(concurrency),

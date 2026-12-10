@@ -26,7 +26,43 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const RELEASE_PAGE_SIZE = 100;
-const MAX_RELEASE_PAGES = 10;
+/**
+ * Releases a read may see appear while it pages: each one created mid-read
+ * shifts the listing by one entry, so one page more than the first response
+ * counted covers any read that finishes in seconds.
+ */
+const RELEASE_PAGES_GROWN_DURING_READ = 1;
+/**
+ * The page bound when a first response names a next page but no last one:
+ * GitHub may omit `last` when it cannot count the listing, so the read follows
+ * `next` up to this many pages (10,000 releases) and fails closed beyond it.
+ */
+const RELEASE_PAGES_WITHOUT_STATED_LAST = 100;
+
+/**
+ * The page number a GitHub `Link` header names for `rel`, or null when it
+ * names none. GitHub omits the header when the listing fits one page.
+ */
+export const linkedPage = (
+  link: string | null,
+  rel: "last" | "next",
+): number | null => {
+  for (const part of link?.split(",") ?? []) {
+    const [target = "", ...params] = part
+      .split(";")
+      .map((segment) => segment.trim());
+    if (
+      !params.includes(`rel="${rel}"`) ||
+      !target.startsWith("<") ||
+      !target.endsWith(">")
+    ) {
+      continue;
+    }
+    const page = Number(new URL(target.slice(1, -1)).searchParams.get("page"));
+    return Number.isSafeInteger(page) && page > 0 ? page : null;
+  }
+  return null;
+};
 
 type ReadPromotionOptions = {
   fetchImpl: RegistryFetch;
@@ -53,8 +89,12 @@ const readPromotion = async ({
     headers["Authorization"] = `Bearer ${githubToken}`;
   }
   try {
-    for (let page = 1; page <= MAX_RELEASE_PAGES; page += 1) {
-      // Pagination depends on the previous response; bound pages and requests.
+    // Every stable release counts, however many package releases sit between
+    // them, so the read covers the whole listing. Its bound is the page count
+    // the first response states; only a response that states none falls back
+    // to a fixed ceiling.
+    let pageBound = 1;
+    for (let page = 1; page <= pageBound; page += 1) {
       const response = await fetchImpl(
         `${releasesApiUrl}?per_page=${RELEASE_PAGE_SIZE}&page=${page}`,
         { signal: AbortSignal.timeout(timeoutMs), headers },
@@ -100,14 +140,22 @@ const readPromotion = async ({
         }
         manifest.set(release["tag_name"], release["published_at"]);
       }
-      if (releases.length < RELEASE_PAGE_SIZE) {
+      const link = response.headers.get("link");
+      if (page === 1) {
+        const lastPage = linkedPage(link, "last");
+        pageBound =
+          lastPage === null
+            ? RELEASE_PAGES_WITHOUT_STATED_LAST
+            : lastPage + RELEASE_PAGES_GROWN_DURING_READ;
+      }
+      if (linkedPage(link, "next") === null) {
         return selectPromotedRelease(Object.fromEntries(manifest));
       }
     }
     return {
       status: "invalid" as const,
       message:
-        "Release listing exceeds the page budget; update the registry journey release reader.",
+        "The release listing still names a next page past its page bound (the count its first page stated, or the fixed ceiling when it stated none); check the Releases API pagination.",
     };
   } catch (error) {
     return {

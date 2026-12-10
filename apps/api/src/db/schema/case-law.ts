@@ -1,6 +1,6 @@
 import { eq, getColumns } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { ExtraConfigColumn, PgColumn } from "drizzle-orm/pg-core";
 
 import {
   CASE_LAW_ANALYSIS_FAILURE_CODES,
@@ -18,6 +18,10 @@ import {
   DECISION_REVIEW_SOURCES,
 } from "@stll/api-contract/case-law-reviews";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
+import {
+  DECISION_INSTANCE,
+  type DecisionInstance,
+} from "@stll/api-contract/decision-instance";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import {
   APPLIED_VERSION_BASES,
@@ -74,6 +78,10 @@ import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-coun
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
 import { citationEvidenceWindowsValidSql } from "@/api/lib/case-law/citation-evidence";
 import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import {
+  CITATION_HOST_REOPEN_FAILURES,
+  CITATION_HOST_REOPEN_REASONS,
+} from "@/api/lib/case-law/citation-host-reopen-consts";
 import { citationIdentifierMatchKeyPendingSql } from "@/api/lib/case-law/citation-identifier-match-key";
 import {
   CITATION_RESOLUTION_RULES,
@@ -183,6 +191,12 @@ import { REMOVAL_RETRY_KINDS } from "@/api/lib/legal-search/removal-reconciliati
 import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconciliation-state";
 import { documentFetchParked } from "@/api/lib/legal-search/sk-document-parking-sql";
 import { pendingDeferredDocumentSql } from "@/api/lib/legal-search/sk-document-pending-sql";
+import {
+  CANNOT_REBUILD_REASONS,
+  WITHDRAWAL_HOLD_OWNERS,
+  WITHDRAWAL_HOLD_STATE,
+  WITHDRAWAL_HOLD_STATES,
+} from "@/api/lib/legal-search/withdrawal-hold-state";
 
 import {
   caseLawAnalysisReaderDecisionPolicies,
@@ -190,6 +204,7 @@ import {
   caseLawAnalysisWriterPolicies,
   caseLawAnalysisWriterReadPolicies,
   caseLawIngestionOnlyPolicies,
+  citationHostReopenOwnerReadPolicy,
   corpusSampleReaderDecisionPolicies,
   corpusSampleReaderPolicies,
   globalCaseLawPolicies,
@@ -222,13 +237,15 @@ import type {
 } from "./common";
 import { workspaces } from "./contacts";
 import {
-  CORPUS_INDEX_JOB_OPERATION_SQL_VALUES,
+  CASE_LAW_ERASURE_REASON_SQL_VALUES,
+  CASE_LAW_INDEX_JOB_OPERATION_SQL_VALUES,
   CORPUS_INDEX_JOB_STATUS_SQL_VALUES,
   CORPUS_INDEX_JOB_SUCCEEDED_CHECKS,
   CORPUS_INDEX_JOB_SUCCEEDED_SQL_VALUE,
 } from "./corpus-index-jobs";
 import type {
-  CorpusIndexJobOperation,
+  CaseLawErasureReason,
+  CaseLawIndexJobOperation,
   CorpusIndexJobStatus,
 } from "./corpus-index-jobs";
 /** The declaration the column's `enum` and the CHECK both derive from. */
@@ -316,8 +333,6 @@ export const STORED_TOTAL_REFRESH_OUTCOME = {
   HELD_DEADLINE: "held_deadline",
   /** Admitted, but the admission no longer held when the claim was taken. */
   HELD_CLAIM: "held_claim",
-  /** The run gave the refresh no cycle budget, so no count was tried. */
-  HELD_NO_BUDGET: "held_no_budget",
   /** Claimed, but the count did not finish; the claim's backoff stands. */
   COUNT_FAILED: "count_failed",
   /**
@@ -925,6 +940,40 @@ const sourceWithheldIndex = (t: {
       sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.withheld}'`)}`,
     );
 
+/**
+ * The source-keyed partial indexes over decisions open to a deferred
+ * document, and over withdrawn decisions.
+ */
+const openDocumentAndWithdrawalIndexes = (
+  t: Parameters<typeof pendingDeferredDocumentSql>[0] & {
+    sourceId: PgColumn;
+    decisionDate: ExtraConfigColumn;
+    id: PgColumn;
+  },
+) => [
+  // Date-led drain: exclude corpus-served rows from the ordered backlog,
+  // using the same outstanding predicate as every document queue read.
+  p
+    .index("case_law_decisions_document_open_outstanding_date_idx")
+    .on(t.sourceId, t.decisionDate.desc().nullsLast(), t.id)
+    .where(pendingDeferredDocumentSql(t)),
+  // Presence probe for every unfilled deferred document, including rows
+  // cooling down or parked. Its exact predicate excludes corpus-served
+  // trimmed rows, so an empty probe ranges over this index rather than the
+  // decisions table.
+  p
+    .index("case_law_decisions_document_open_outstanding_idx")
+    .on(t.sourceId, t.id)
+    .where(pendingDeferredDocumentSql(t)),
+  // Withdrawn decisions, few by design: the per-source census of
+  // withdrawals and their holds (`withdrawalHoldCensusQuery`) ranges over
+  // this index rather than the decisions table.
+  p
+    .index("case_law_decisions_withdrawn_source_idx")
+    .on(t.sourceId, t.id)
+    .where(sql`${t.textWithdrawnAt} IS NOT NULL`),
+];
+
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
     decisionType: PgColumn;
@@ -992,17 +1041,13 @@ const listedDecisionTypeDateIndex = (
  *
  * Every comparison of a key reads its match key (`case-number-match-key.ts`),
  * so a citation printed with a four-digit year finds the holder stored with
- * two, and the reverse; the match-key pair serves those reads. It does not
- * carry the raw key, so a raw-key read is never answered from it. The
- * raw-key pair stays until no running release reads it.
+ * two, and the reverse. No read compares the raw key. The raw-key published
+ * index stays until a release stops requiring it, since the release before
+ * that one refuses to start without it; the next release then retires it.
  */
 const citationCandidateIndexes = (
   t: PublishedCourtDateColumns & { citationKey: PgColumn },
 ) => [
-  p
-    .index("case_law_decisions_citation_candidate_idx")
-    .on(t.citationKey, t.country, t.decisionDate, t.id)
-    .where(isNotNull(t.citationKey)),
   p
     .index("case_law_decisions_citation_candidate_published_idx")
     .on(t.citationKey, t.country, t.decisionDate, t.id)
@@ -1071,7 +1116,8 @@ export const caseLawDecisions = p.pgTable(
     /** The decision's primary citable reference; `caseNumberType` says what kind. */
     caseNumber: p.varchar("case_number", { length: 256 }).notNull(),
     /**
-     * Whether `caseNumber` is a docket or a reporter or neutral citation. The
+     * Whether `caseNumber` is a docket, an authority's reference number, or a
+     * reporter or neutral citation. The
      * identifier rows are an unordered set, so they cannot say which of them
      * is the primary; this column does.
      */
@@ -1157,6 +1203,11 @@ export const caseLawDecisions = p.pgTable(
       .$type<SharedTextRuleEvidenceVector>(),
     /** Version of the header/holding appeal extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
+    /**
+     * Version of the derivation the stored outgoing citations came from,
+     * stamped by the write that rewrote them; null means none recorded.
+     */
+    citationExtractionVersion: p.smallint("citation_extraction_version"),
     /**
      * Raw source HTML/JSON from the court website, stored
      * verbatim for future re-parsing without re-downloading.
@@ -1247,12 +1298,47 @@ export const caseLawDecisions = p.pgTable(
     parsedInputState: p.text("parsed_input_state", {
       enum: PARSED_INPUT_STATES,
     }),
+    /**
+     * Whether the decision is a listing-only observation: derived from the
+     * metadata marker (`case_law_listing_only()`) by the trigger
+     * `case_law_decisions_zz_listing_only` on every insert and every write
+     * that names metadata or this column; a value a writer sets is replaced.
+     * NULL only for rows written before it existed and not yet derived by
+     * the backfill. Unindexed, so deriving it keeps an update HOT.
+     */
+    listingOnly: p.boolean("listing_only"),
     sourceObservedAt: timestamptz("source_observed_at"),
     sourceObservationOrder: p.bigint("source_observation_order", {
       mode: "bigint",
     }),
     sourceObservationHash: p.varchar("source_observation_hash", { length: 64 }),
     redactedAt: timestamptz("redacted_at"),
+    /**
+     * When the decision's document was taken back (`withdraw-document.ts`):
+     * the identity stays published, its text and everything derived from it
+     * does not. The withdrawal writes it before it touches any stored copy,
+     * so a withdrawal that stops halfway is already in force, and nothing
+     * that compacts storage removes it. Only ingestion writing a new
+     * document from the publisher onto the row clears it. Readers ask
+     * `lib/case-law/decision-text-availability.ts`, never this column.
+     */
+    textWithdrawnAt: timestamptz("text_withdrawn_at"),
+    /**
+     * When the decision was retired into a canonical copy. Only the decision
+     * alias triggers write it: an alias naming the decision sets it, removing
+     * the alias clears it, and a guard refuses any other change. A retired
+     * decision is erased from every search generation.
+     */
+    retiredAt: timestamptz("retired_at"),
+    /**
+     * Whether the decision is public: not redacted, not listing-only and not
+     * retired (`case_law_published()`). The trigger
+     * `case_law_decisions_zz_listing_only_published` derives it on every
+     * insert and every
+     * write that names one of those columns, metadata or this one; a value a
+     * writer sets is replaced. NULL while `listing_only` is not derived.
+     */
+    published: p.boolean("published"),
     /**
      * The decision's source's redistribution policy, mirrored so a public
      * walk's index can leave a withheld source's rows out. A migration-owned
@@ -1303,6 +1389,15 @@ export const caseLawDecisions = p.pgTable(
     astS3Key: p.varchar("ast_s3_key", { length: 512 }),
     /** sha256 of the canonical payload; what object storage is keyed on. */
     contentHash: p.varchar("content_hash", { length: 64 }),
+    /**
+     * The full text's size in UTF-8 bytes, wherever the text is stored. The
+     * trigger `case_law_decisions_zx_fulltext_bytes` measures it whenever
+     * `fulltext` holds the text; once only object storage does, it keeps the
+     * size the settling writer declared (`corpusMirrorColumns`). NULL: no
+     * full text, or a size not known (rows trimmed before this column).
+     * Unindexed, so writing it keeps an update HOT.
+     */
+    fulltextBytes: p.integer("fulltext_bytes"),
     /**
      * Markers of the retired index projection. Nothing reads or writes them;
      * they stay for one release so a task from the previous one can still
@@ -1557,13 +1652,6 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_citation_authority_idx")
       .on(t.citationAuthority),
     provisionSearchIndex(t),
-    // The previous authority sweep's order, kept for the length of one
-    // rollout: a task still on the previous revision sorts by it. Removal
-    // condition: that release fully rolled out; drop this declaration and the
-    // index together in a follow-up migration.
-    p
-      .index("case_law_decisions_authority_due_idx")
-      .on(t.citationAuthorityComputedAt.asc().nullsFirst(), t.id),
     ...citationCandidateIndexes(t),
     // The search's candidate read, answered entirely from the index. A page of
     // ten is blended from a few hundred candidates the engine proposed, and
@@ -1609,20 +1697,7 @@ export const caseLawDecisions = p.pgTable(
       .where(
         sql`${t.fulltext} is null and ${t.documentUrl} is not null and ${t.documentFetchRequestedAt} is not null`,
       ),
-    // Date-led drain: exclude corpus-served rows from the ordered backlog,
-    // using the same outstanding predicate as every document queue read.
-    p
-      .index("case_law_decisions_document_outstanding_date_idx")
-      .on(t.sourceId, t.decisionDate.desc().nullsLast(), t.id)
-      .where(pendingDeferredDocumentSql(t)),
-    // Presence probe for every unfilled deferred document, including rows
-    // cooling down or parked. Its exact predicate excludes corpus-served
-    // trimmed rows, so an empty probe ranges over this index rather than the
-    // decisions table.
-    p
-      .index("case_law_decisions_document_outstanding_idx")
-      .on(t.sourceId, t.id)
-      .where(pendingDeferredDocumentSql(t)),
+    ...openDocumentAndWithdrawalIndexes(t),
     // Deferred-document queue, parked decisions: the pending rows that used
     // up their attempts. The pending index above holds every decision whose
     // text lives outside `fulltext`, so counting or requeueing parked rows
@@ -1672,6 +1747,15 @@ const {
   sharedTextRuleEpoch: _sharedTextRuleEpoch,
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
+  citationExtractionVersion: _citationExtractionVersion,
+  // Not read through the views until every row is derived; the views then
+  // move their predicate onto it in the same migration that recreates them.
+  listingOnly: _listingOnly,
+  // Publication reads move to a typed published flag that includes it.
+  retiredAt: _retiredAt,
+  // That flag: the views select only published rows, so it is not a read
+  // column; their predicate moves onto it once every row is derived.
+  published: _published,
   ...caseLawDecisionReadColumns
 } = getColumns(caseLawDecisions);
 
@@ -2352,6 +2436,12 @@ export const caseLawHeldDecisionAttachments = p.pgTable(
       .index("case_law_held_decision_attachments_host_idx")
       .on(t.hostDecisionId)
       .where(isNotNull(t.hostDecisionId)),
+    // The redistribution mirror's sweep for a withheld source that still
+    // declares identifiers on a host; built online.
+    p
+      .index("case_law_held_decision_attachments_declaring_idx")
+      .on(t.sourceId, t.sourceDocumentId)
+      .where(sql`${t.declaredIdentifiers} <> '[]'::jsonb`),
     p.check(
       "case_law_held_decision_attachments_basis_values",
       sql`${t.matchBasis} IN (${sql.join(
@@ -3014,6 +3104,7 @@ export const caseLawReconciliationItems = p.pgTable(
       sql`${t.status} <> ${RECONCILIATION_ITEM_STATUS.PARKED} OR ${t.nextAttemptAt} IS NOT NULL`,
     ),
     ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -3105,6 +3196,108 @@ export const caseLawRemovalReconciliationItems = p.pgTable(
     ),
     p.check(
       "case_law_removal_items_attempts_nonnegative",
+      sql`${t.attempts} >= 0`,
+    ),
+    ...globalCaseLawPolicies(),
+  ],
+);
+
+/**
+ * Who holds a withdrawn decision's text back: one row per owner and decision,
+ * written in the mark's own transaction (`withdraw-document.ts`). Several
+ * owners may hold one decision, all at its one withdrawal instant (a later
+ * mark joins the first). Only an owner's own end clears the mark, and it
+ * removes the holds at that instant with it, so every withdrawn row is named
+ * by a hold at its instant and every hold names a row withdrawn at it
+ * (`withdrawalHoldCensusQuery`).
+ */
+export const caseLawWithdrawalHolds = p.pgTable(
+  "case_law_withdrawal_holds",
+  {
+    id: pUuid<"caseLawWithdrawalHold">().primaryKey(),
+    /** The withdrawn decision. */
+    decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    /** Its source, for the per-source counts. */
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    /** The withdrawal instant the owner holds, exactly as the row carries it. */
+    since: timestamptz("since").notNull(),
+    ownerKind: p
+      .varchar("owner_kind", { length: 32, enum: WITHDRAWAL_HOLD_OWNERS })
+      .notNull(),
+    /**
+     * The erased decision (an erasure), or the judgment the row went into (an
+     * absorption).
+     */
+    ownerDecisionId: safeUuid<"caseLawDecision">("owner_decision_id").notNull(),
+    state: p.varchar({ length: 32, enum: WITHDRAWAL_HOLD_STATES }).notNull(),
+    /** Present exactly on a hold that cannot be rebuilt. */
+    cannotRebuildReason: p.varchar("cannot_rebuild_reason", {
+      length: 32,
+      enum: CANNOT_REBUILD_REASONS,
+    }),
+    attempts: p.integer().default(0).notNull(),
+    nextAttemptAt: timestamptz("next_attempt_at").notNull(),
+    lastError: p.text("last_error"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        columns: [t.decisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_withdrawal_holds_decision_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+        name: "case_law_withdrawal_holds_source_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [t.ownerDecisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_withdrawal_holds_owner_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .uniqueIndex("case_law_withdrawal_holds_owner_decision_idx")
+      .on(t.decisionId, t.ownerKind, t.ownerDecisionId),
+    p
+      .index("case_law_withdrawal_holds_owner_idx")
+      .on(t.ownerKind, t.ownerDecisionId),
+    p
+      .index("case_law_withdrawal_holds_due_idx")
+      .on(t.sourceId, t.ownerKind, t.state, t.nextAttemptAt, t.id),
+    p.check(
+      "case_law_withdrawal_holds_owner_values",
+      sql`${t.ownerKind} IN (${sql.join(
+        WITHDRAWAL_HOLD_OWNERS.map((owner) => sql`${owner}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_state_values",
+      sql`${t.state} IN (${sql.join(
+        WITHDRAWAL_HOLD_STATES.map((state) => sql`${state}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_reason_values",
+      sql`${t.cannotRebuildReason} IS NULL OR ${t.cannotRebuildReason} IN (${sql.join(
+        CANNOT_REBUILD_REASONS.map((reason) => sql`${reason}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_reason_state",
+      sql`(${t.state} = ${WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD}) = (${t.cannotRebuildReason} IS NOT NULL)`,
+    ),
+    p.check(
+      "case_law_withdrawal_holds_attempts_nonnegative",
       sql`${t.attempts} >= 0`,
     ),
     ...globalCaseLawPolicies(),
@@ -3425,10 +3618,6 @@ export const caseLawCitations = p.pgTable(
       .on(t.citationKey)
       .where(citationReopenableByKeySql(t.resolutionStatus)),
     p
-      .index("case_law_citations_reopenable_identifier_idx")
-      .on(t.identifierType, t.normalizedIdentifierValue)
-      .where(citationReopenableByKeySql(t.resolutionStatus)),
-    p
       .index("case_law_citations_identifier_backfill_identity_idx")
       .on(
         effectiveCitationIdentifierTypeSql(t.identifierType),
@@ -3580,9 +3769,14 @@ export const caseLawCitationArrivals = p.pgTable(
   "case_law_citation_arrivals",
   {
     id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    decisionId: safeUuid<"caseLawDecision">("decision_id")
-      .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+    /**
+     * The decision that holds the identifier now; NULL for an identifier its
+     * decision gave up or took with it, which nothing holds any more.
+     */
+    decisionId: safeUuid<"caseLawDecision">("decision_id").references(
+      () => caseLawDecisions.id,
+      { onDelete: "cascade" },
+    ),
     identifierType: p
       .varchar("identifier_type", { length: 32 })
       .$type<DecisionIdentifierType>()
@@ -3600,6 +3794,69 @@ export const caseLawCitationArrivals = p.pgTable(
   (t) => [
     p.index("case_law_citation_arrivals_decision_idx").on(t.decisionId),
     ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/**
+ * Decisions whose resolved citations are still being decided again, past the
+ * one page the write that changed the decision settled itself. The drain
+ * walks each host's citations from `cursorCitationId` in pages and deletes
+ * the row with the last one. While a host is listed, readers see none of the
+ * citations resolved to it (`citedHostNotQueuedSql`), so a citation never
+ * shows a link the decision no longer supports.
+ */
+export const caseLawCitationHostReopens = p.pgTable(
+  "case_law_citation_host_reopens",
+  {
+    id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id").notNull(),
+    reason: p.text("reason", { enum: CITATION_HOST_REOPEN_REASONS }).notNull(),
+    /** The last citation decided again; the drain continues after it. */
+    cursorCitationId:
+      safeUuid<"caseLawCitation">("cursor_citation_id").notNull(),
+    attempts: p.integer("attempts").default(0).notNull(),
+    lastFailure: p.text("last_failure", {
+      enum: CITATION_HOST_REOPEN_FAILURES,
+    }),
+    nextAttemptAt: timestamptz("next_attempt_at").defaultNow().notNull(),
+    /** When the drain last took a page; hosts rotate by it. */
+    lastSteppedAt: timestamptz("last_stepped_at"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        columns: [t.hostDecisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_citation_host_reopens_host_decision_id_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .uniqueIndex("case_law_citation_host_reopens_host_uidx")
+      .on(t.hostDecisionId),
+    p
+      .index("case_law_citation_host_reopens_due_idx")
+      .on(t.nextAttemptAt, t.lastSteppedAt),
+    p.check(
+      "case_law_citation_host_reopens_reason_values",
+      sql`${t.reason} IN (${sql.join(
+        CITATION_HOST_REOPEN_REASONS.map((reason) => sql`${reason}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_host_reopens_failure_values",
+      sql`${t.lastFailure} IS NULL OR ${t.lastFailure} IN (${sql.join(
+        CITATION_HOST_REOPEN_FAILURES.map((failure) => sql`${failure}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_host_reopens_attempts_nonnegative",
+      sql`${t.attempts} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+    citationHostReopenOwnerReadPolicy(),
   ],
 );
 
@@ -3901,10 +4158,6 @@ export const caseLawStatuteCitationMemberships = p.pgTable(
         t.anchor,
       ],
     }),
-    p
-      .index("case_law_statute_citation_memberships_target_idx")
-      .on(t.jurisdiction, t.workEli, t.targetType, t.anchor),
-    p.index("case_law_statute_citation_memberships_source_idx").on(t.sourceId),
     p.check(
       "case_law_statute_citation_memberships_target_type_values",
       sql`${t.targetType} IN (${sql.join(STATUTE_CITATION_TARGET_TYPE_SQL_VALUES, sql.raw(","))})`,
@@ -4385,6 +4638,11 @@ export const caseLawCalendarCounts = p.pgTable(
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_counts'::regclass)`,
     }),
+    p.pgPolicy("public_law_reader_access", {
+      for: "select",
+      to: stellaPublicLawReader,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS calendar_source WHERE calendar_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`calendar_source.descriptor`)})`,
+    }),
   ],
 );
 
@@ -4411,6 +4669,11 @@ export const caseLawCalendarDeltas = p.pgTable(
       to: "public",
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_calendar_deltas'::regclass)`,
+    }),
+    p.pgPolicy("public_law_reader_access", {
+      for: "select",
+      to: stellaPublicLawReader,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS calendar_source WHERE calendar_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`calendar_source.descriptor`)})`,
     }),
   ],
 );
@@ -5025,9 +5288,14 @@ export const caseLawMatterLinks = p.pgTable(
   "case_law_matter_links",
   {
     id: pUuid<"caseLawMatterLink">().primaryKey(),
+    /**
+     * The linked decision. Its key restricts deletes: a link and its note are
+     * the user's, so removing a decision row refuses while one names it
+     * (`decisionMatterLinkExistsSql`) rather than cascading them away.
+     */
     decisionId: safeUuid<"caseLawDecision">("decision_id")
       .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+      .references(() => caseLawDecisions.id, { onDelete: "restrict" }),
     workspaceId: safeWorkspaceId("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -5182,6 +5450,10 @@ export const caseLawResearchAnswers = p.pgTable(
 // Case Law — Search index (global, no tenant column)
 // ---------------------------------------------------------------------------
 
+const COURT_WEIGHT_INSTANCE_SQL_VALUES = Object.values(DECISION_INSTANCE).map(
+  (instance) => sql.raw(`'${instance}'`),
+);
+
 export const caseLawCourtWeights = p.pgTable(
   "case_law_court_weights",
   {
@@ -5192,15 +5464,24 @@ export const caseLawCourtWeights = p.pgTable(
       .primaryKey(),
     country: p.varchar({ length: 3 }).notNull(),
     courtPattern: p.varchar("court_pattern", { length: 512 }).notNull(),
+    // The decision instance the row ranks; NULL ranks a matching court at
+    // any instance, stated or not.
+    instance: p.varchar({ length: 16 }).$type<DecisionInstance>(),
     tier: p.integer().notNull(),
     tierLabel: p.varchar("tier_label", { length: 64 }).notNull(),
     weight: p.doublePrecision().notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
+    // One row per pattern and instance, NULL (any instance) counted as one.
     p
-      .uniqueIndex("case_law_court_weights_country_pattern_idx")
-      .on(t.country, t.courtPattern),
+      .unique("case_law_court_weights_country_pattern_instance_key")
+      .on(t.country, t.courtPattern, t.instance)
+      .nullsNotDistinct(),
+    p.check(
+      "case_law_court_weights_instance_check",
+      sql`${t.instance} IS NULL OR ${t.instance} IN (${sql.join(COURT_WEIGHT_INSTANCE_SQL_VALUES, sql`, `)})`,
+    ),
     p.index("case_law_court_weights_country_idx").on(t.country),
     ...globalCaseLawPolicies(),
     ...caseLawAnalysisReaderPolicies(),
@@ -5585,6 +5866,7 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
       AND (${t.retryState} = ${sql.raw(`'${EVIDENCE_RETRY_STATE.HELD}'`)}) = (${t.retryHoldReason} IS NOT NULL)`,
     ),
     ...caseLawIngestionOnlyPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -5659,6 +5941,7 @@ export const caseLawIngestionFailures = p.pgTable(
       .on(t.sourceId, t.recordIdentity)
       .where(isNotNull(t.recordIdentity)),
     ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -5673,12 +5956,12 @@ export const caseLawIndexJobs = p.pgTable(
   "case_law_index_jobs",
   {
     id: pUuid<"caseLawIndexJob">().primaryKey(),
-    decisionId: safeUuid<"caseLawDecision">("decision_id").references(
-      () => caseLawDecisions.id,
-      {
-        onDelete: "cascade",
-      },
-    ),
+    /**
+     * The decision the row records work on. No foreign key: the trail is the
+     * append-only record of what left the corpus, so it outlives a removed
+     * row, whose id `case_law_removed_decisions` keeps meaningful.
+     */
+    decisionId: safeUuid<"caseLawDecision">("decision_id"),
     /**
      * The generation an operation targeted, where it targeted one. An erasure
      * or a withdrawal targets whichever generations hold the document, so it
@@ -5688,8 +5971,16 @@ export const caseLawIndexJobs = p.pgTable(
     operation: p
       .varchar({ length: 16 })
       .notNull()
-      .$type<CorpusIndexJobOperation>(),
+      .$type<CaseLawIndexJobOperation>(),
     status: p.varchar({ length: 16 }).notNull().$type<CorpusIndexJobStatus>(),
+    /** Why a `redact` row's erasure happened; none on rows recorded before. */
+    erasureReason: p
+      .varchar("erasure_reason", { length: 32 })
+      .$type<CaseLawErasureReason>(),
+    /** The run that removed the row, on a `remove` row only. */
+    runId: safeUuid<"systemScriptRun">("run_id"),
+    /** The succeeded `redact` row a `remove` row relied on. */
+    erasureJobId: safeUuid<"caseLawIndexJob">("erasure_job_id"),
     contentHash: p.varchar("content_hash", { length: 64 }),
     errorMessage: p.varchar("error_message", { length: 2048 }),
     /**
@@ -5710,7 +6001,17 @@ export const caseLawIndexJobs = p.pgTable(
       .where(sql`${t.operation} = 'redact' AND ${t.decisionId} IS NOT NULL`),
     p.check(
       "case_law_index_jobs_operation_values",
-      sql`${t.operation} IN (${sql.join(CORPUS_INDEX_JOB_OPERATION_SQL_VALUES, sql.raw(","))})`,
+      sql`${t.operation} IN (${sql.join(CASE_LAW_INDEX_JOB_OPERATION_SQL_VALUES, sql.raw(","))})`,
+    ),
+    p.check(
+      "case_law_index_jobs_erasure_reason_values",
+      sql`${t.erasureReason} IS NULL OR (${t.operation} = 'redact' AND ${t.erasureReason} IN (${sql.join(CASE_LAW_ERASURE_REASON_SQL_VALUES, sql.raw(","))}))`,
+    ),
+    // A removal names its decision, its run and the erasure it relied on;
+    // no other row names a run or an erasure.
+    p.check(
+      "case_law_index_jobs_removal_shape",
+      sql`(${t.operation} <> 'remove' AND ${t.runId} IS NULL AND ${t.erasureJobId} IS NULL) OR (${t.operation} = 'remove' AND ${t.status} = 'succeeded' AND ${t.decisionId} IS NOT NULL AND ${t.runId} IS NOT NULL AND ${t.erasureJobId} IS NOT NULL)`,
     ),
     p.check(
       "case_law_index_jobs_status_values",

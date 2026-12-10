@@ -947,11 +947,17 @@
             ]
           },
           {
-            "type": "superscript",
+            "type": "link",
+            "href": "#p-105",
             "children": [
               {
-                "type": "text",
-                "text": "[1]"
+                "type": "superscript",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "[1]"
+                  }
+                ]
               }
             ]
           },
@@ -960,11 +966,17 @@
             "text": ". Nadto Grupa Robocza Art. 29 w Wytycznych WP250 wskazała, że administrator oceniając ryzyko dla osób fizycznych będące wynikiem naruszenia powinien uwzględnić konkretne okoliczności naruszenia, w tym wagę potencjalnego wpływu i prawdopodobieństwo jego wystąpienia oraz zaleciła, by w trakcie oceny brać pod uwagę wskazane w tych wytycznych kryteria"
           },
           {
-            "type": "superscript",
+            "type": "link",
+            "href": "#p-106",
             "children": [
               {
-                "type": "text",
-                "text": "[2]"
+                "type": "superscript",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "[2]"
+                  }
+                ]
               }
             ]
           },
@@ -1058,11 +1070,17 @@
                 "text": "„Liczba osób, których dotyczy naruszenie, jest znaczna, a wykorzystanie numeru ubezpieczenia społecznego, a także innych, bardziej podstawowych danych osobowych, dodatkowo zwiększa ryzyko, które można określić jako wysokie."
               },
               {
-                "type": "superscript",
+                "type": "link",
+                "href": "#p-107",
                 "children": [
                   {
-                    "type": "text",
-                    "text": "[3]"
+                    "type": "superscript",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "[3]"
+                      }
+                    ]
                   }
                 ]
               },
@@ -1258,11 +1276,17 @@
             "text": "Z ostatniego raportu infoDOK"
           },
           {
-            "type": "superscript",
+            "type": "link",
+            "href": "#p-108",
             "children": [
               {
-                "type": "text",
-                "text": "[4]"
+                "type": "superscript",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "[4]"
+                  }
+                ]
               }
             ]
           },
@@ -2171,5 +2195,5 @@
       }
     ]
   },
-  "parserVersion": 22
+  "parserVersion": 23
 }

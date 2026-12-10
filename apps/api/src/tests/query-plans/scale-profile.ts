@@ -77,11 +77,27 @@ export const SYNTHETIC_SCALE_PROFILE = {
       reltuples: 100_000_000,
       allVisibleFraction: 0.5,
     },
+    // A row per corpus change a live route has not proved yet: a bulk load
+    // adds millions before the prune can catch up.
+    corpus_change_log: {
+      reltuples: 10_000_000,
+      allVisibleFraction: 0.5,
+    },
     corpus_index_projection_intents: {
       reltuples: 100_000_000,
       allVisibleFraction: 0.5,
     },
     corpus_index_projection_states: {
+      reltuples: 10_000_000,
+      allVisibleFraction: 0.5,
+    },
+    // A delete task per settled cleanup batch, a log row per projection
+    // statement: both grow with a generation's history.
+    corpus_index_projection_delete_tasks: {
+      reltuples: 1_000_000,
+      allVisibleFraction: 0.5,
+    },
+    corpus_index_projection_revisions: {
       reltuples: 10_000_000,
       allVisibleFraction: 0.5,
     },

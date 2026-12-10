@@ -1,5 +1,6 @@
 // parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
 // parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
+// parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.
 import { panic, Result } from "better-result";
 
 import {
@@ -228,7 +229,7 @@ const CASE_NUMBER_BODY_COMMA = String.raw`(?<caseNumber>\d{1,3}\s{0,3}\p{L}{1,6}
 // (a dropped diacritic, likely an encoding fallback) is the same class.
 const US_MARK_SOURCE = String.raw`[ÚU]\p{Mn}*S`;
 
-export const CZECH_REPORTER_CITATION_SOURCE = String.raw`(?:${CZ_NSS_REPORTER_SOURCE}|[čc]\.\s*\d{1,5}\/\d{4}\s+Sb\.\s*(?:rozh\.\s*(?:tr|ob)\.?|NS(?![\p{L}\d])))`;
+export const CZECH_REPORTER_CITATION_SOURCE = String.raw`(?:${CZ_NSS_REPORTER_SOURCE}|[čc]\.\s*\d{1,5}\/\d{4}\s+Sb\.\s*(?:rozh\.\s*(?:tr|obč|ob)\.?|NS(?![\p{L}\d])))`;
 
 const CZECH_REPORTER_CITATION_RE = new RegExp(
   `^${CZECH_REPORTER_CITATION_SOURCE}$`,
@@ -813,8 +814,8 @@ export const CUE_GATED_CITATION_PATTERNS = [
     windowBefore: 160,
     windowAfter: 60,
     // The type the authority's own adapter stores: citations resolve only
-    // to identifiers of the same type.
-    identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    // to identifiers of the same type. The number numbers one decision.
+    identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
     standsAlone: null,
     refuses: null,
   },
@@ -2055,12 +2056,14 @@ type CitationPosition = {
 
 /**
  * What may sit between a docket and the collection number naming the same
- * decision: the docket's own sheet suffix, then the comma that joins them.
- * "č.j. 3 Ads 110/2009-49, č. 2018/2010 Sb. NSS" is one citation written
- * twice over; a collection number further away in the sentence is not.
+ * decision: the docket's own sheet suffix, the comma that joins them, and
+ * the words saying the decision was published under that number.
+ * "č.j. 3 Ads 110/2009-49, č. 2018/2010 Sb. NSS" and "sp. zn. 31 Cdo
+ * 3511/2010, uveřejněný pod č. 4/2014 Sb. rozh. obč." are each one citation
+ * written twice over; a collection number further away in the sentence is not.
  */
 const COLLECTION_AFTER_DOCKET = new RegExp(
-  String.raw`^(?: ?[${CITATION_DASH_CLASS}] ?\d{1,4})?\s*[,;]\s*$`,
+  String.raw`^(?: ?[${CITATION_DASH_CLASS}] ?\d{1,4})?\s*[,;]\s*(?:(?:(?:který|jenž)\s+(?:byl\s+)?)?(?:uveřejněn|publikov[aá]n)\p{L}{0,3}\s+pod\s+)?$`,
   "u",
 );
 
@@ -2332,6 +2335,60 @@ export const extractCitations = (
   { language }: ExtractCitationsOptions = {},
 ): ExtractedCitation[] => citationsOf(sections, language);
 
+/**
+ * Where a cue types a reference in `text` as something other than a docket,
+ * with the docket key the same value would take: a docket reading over one
+ * of these is that reference, not a docket.
+ */
+const cuedAsAnotherTypeIn = (
+  text: string,
+  patterns: readonly RegExp[],
+): { docketKey: string; start: number; end: number }[] => {
+  const cued: { docketKey: string; start: number; end: number }[] = [];
+  for (const pattern of patterns) {
+    const gate = CUE_GATED_PATTERN_BY_PATTERN.get(pattern);
+    if (
+      gate === undefined ||
+      gate.identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+    ) {
+      continue;
+    }
+    pattern.lastIndex = 0;
+    let kioRunEnd = -1;
+    for (
+      let match = pattern.exec(text);
+      match !== null;
+      match = pattern.exec(text)
+    ) {
+      const projected = storageBoundedCitationMatch({
+        pattern,
+        match,
+        kioRunEnd,
+      });
+      kioRunEnd = projected.kioRunEnd;
+      if (
+        passesCueGate({
+          gate,
+          caseNumber: projected.caseNumber,
+          text,
+          matchIndex: match.index,
+          matchLength: match[0].length,
+        })
+      ) {
+        cued.push({
+          docketKey: `${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}:${normalizeDecisionIdentifierValue(
+            DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            projected.caseNumber ?? projected.citationText,
+          )}`,
+          start: match.index,
+          end: projected.matchEnd,
+        });
+      }
+    }
+  }
+  return cued;
+};
+
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
@@ -2349,8 +2406,8 @@ const citationsOf = (
   // The same rule for every hint that must agree with itself, keyed by hint
   // and dedup key so one field's disagreement never silences another's.
   const conflictingAgreeingHints = new Set<string>();
-
   for (const section of sections) {
+    const cuedElsewhere = cuedAsAnotherTypeIn(section.text, patterns);
     for (const pattern of patterns) {
       pattern.lastIndex = 0;
       // End of a joined KIO run too long to key as one citation; the
@@ -2413,6 +2470,21 @@ const citationsOf = (
         // into two keys.
         const dedupValue = caseNumber ?? citationText;
         const dedupKey = `${identifierType}:${normalizeDecisionIdentifierValue(identifierType, dedupValue)}`;
+        // A docket label before a number the text's cue types otherwise
+        // ("Prezes UOKiK, sygn. RKR 51/2006") reads the same reference as a
+        // docket: it is cited once, under the cued type. A docket reading
+        // apart from every such cue is a citation of its own.
+        if (
+          identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+          cuedElsewhere.some(
+            (cued) =>
+              cued.docketKey === dedupKey &&
+              cued.start < matchEnd &&
+              match.index < cued.end,
+          )
+        ) {
+          continue;
+        }
 
         const citedDecisionTypeHint = detectCitationDecisionTypeHint(
           section.text,

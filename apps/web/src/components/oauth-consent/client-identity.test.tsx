@@ -28,6 +28,7 @@ const info = (client: OAuthConsentClient): OAuthConsentInfo => ({
   client,
   redirectTargets: ["connector.example"],
   clientIdHost: null,
+  aiClientAccess: "allowed",
 });
 
 const renderEn = (node: ReactNode) =>
@@ -66,6 +67,7 @@ describe("consent client identity", () => {
       client: { type: "verified", brand: "stella_cli" },
       redirectTargets: ["127.0.0.1", "localhost"],
       clientIdHost: "stella.example",
+      aiClientAccess: "allowed",
     } as const satisfies OAuthConsentInfo;
     const dom = new Window();
     try {

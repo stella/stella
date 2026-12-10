@@ -54,16 +54,17 @@ use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, HarnessLaunchSettings, HarnessProbe, HarnessProcess,
-  HarnessSidecar, RestoreOutcome, ResumeError, SidecarCompletionStart, SidecarDelivery,
-  SidecarFolderRestore, SidecarRunOutput, SidecarRunSession, SidecarRunStart,
-  SidecarSettings, SkillFolderRef,
+  HarnessSidecar, KeptReport, RestoreOutcome, ResumeError, SidecarCompletionStart,
+  SidecarDelivery, SidecarFolderRestore, SidecarRunOutput, SidecarRunSession,
+  SidecarRunStart, SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness, HarnessCapability,
-  HarnessReport, HarnessUnavailableReason, JsonObject, LinkedFolderReport,
-  MAX_FRAME_BYTES, MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput,
-  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
+  ApprovalMode, CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness,
+  HarnessCapability, HarnessReport, HarnessUnavailableReason, JsonObject,
+  LinkedFolderReport, MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason,
+  RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
+  RunTokenRefresh, UnavailableHarness,
 };
 
 const LOG_TARGET: &str = "desktop_runner::host";
@@ -455,8 +456,22 @@ fn refusal(report: Option<&HarnessReport>, start: &RunStart) -> Option<RejectRea
       }) {
         // A model offered without the asked effort is not the model asked for.
         Some(RejectReason::ModelUnavailable)
-      } else if !ready.approval_modes.contains(&start.policy.approvals) {
+      } else if !ready.approval_modes.contains(&start.policy.approvals)
+        || (start.policy.network == NetworkPolicy::Ask
+          && start.policy.approvals == ApprovalMode::Auto)
+      {
+        // At auto, the harness's own review may approve the hosts a command
+        // names, so an ask network never runs there.
         Some(RejectReason::PolicyUnsupported)
+      } else if !start
+        .policy
+        .network
+        .required_capabilities()
+        .iter()
+        .all(|needed| ready.capabilities.contains(needed))
+      {
+        // A limited network is never handed to a harness that cannot keep it.
+        Some(RejectReason::NetworkPolicyUnsupported)
       } else if start.harness_fork_boundary.is_some()
         && !ready.capabilities.contains(&HarnessCapability::Fork)
       {
@@ -772,14 +787,19 @@ async fn journal(
   }
 }
 
-/// Hand every background task count a holder reports to the journal, which
-/// the runner sends upstream.
+/// Hand every background task count and every lost session of a kept
+/// process a holder reports to the journal, which the runner sends upstream.
 async fn relay_background(
   journal: Arc<SharedJournal>,
-  mut reports: mpsc::UnboundedReceiver<BackgroundTasks>,
+  mut reports: mpsc::UnboundedReceiver<KeptReport>,
 ) {
-  while let Some(BackgroundTasks { run_id, count }) = reports.recv().await {
-    journal.report_background(run_id, count);
+  while let Some(report) = reports.recv().await {
+    match report {
+      KeptReport::Background(BackgroundTasks { run_id, count }) => {
+        journal.report_background(run_id, count);
+      }
+      KeptReport::SessionLost(lost) => journal.report_session_lost(lost),
+    }
   }
 }
 

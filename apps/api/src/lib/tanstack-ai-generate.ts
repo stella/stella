@@ -1598,6 +1598,9 @@ const PROVIDER_OWNED_ERROR_KIND = {
   local_runner_reasoning_effort_unavailable: false,
   local_runner_approvals_unavailable: false,
   local_runner_folder_not_approved: false,
+  local_runner_tools_unavailable: false,
+  local_runner_actions_unchecked: false,
+  local_runner_network_policy_unavailable: false,
   unknown: false,
 } as const satisfies Record<AIErrorKind, boolean>;
 
@@ -3194,11 +3197,11 @@ export const mergeGenerationOptions = ({
   });
   // Caller temperature overrides only apply where the task builder
   // itself emitted a temperature. Builder omission is always
-  // deliberate — the model rejects, deprecates, or ignores sampling
-  // overrides (`MODEL_TEMPERATURE_POLICIES`), the id is uncatalogued, or the
-  // task runs a thinking/reasoning mode that is incompatible with
-  // temperature (Anthropic extended thinking rejects it even on
-  // models that accept temperature otherwise). The suppression is
+  // deliberate — the provider's endpoint takes no temperature
+  // (`PROVIDER_SAMPLING_FIELDS`), the model rejects, deprecates, or ignores
+  // sampling overrides (`MODEL_TEMPERATURE_POLICIES`), the id is
+  // uncatalogued, or the task runs a thinking/reasoning mode that is
+  // incompatible with temperature. The suppression is
   // logged so a caller's explicit setting never disappears without a
   // trace.
   const builderEmittedTemperature = "temperature" in model.modelOptions;
@@ -3319,7 +3322,7 @@ const isDeferredServiceTier = (serviceTier: AIRequestServiceTier): boolean =>
 
 // `prompt_cache_retention` is omitted because no explicit value is valid across
 // this catalogue: gpt-5.5 accepts only "24h", while OpenAI's extended-retention
-// model list does not include gpt-5.4-mini or gpt-5.4-nano, so "24h" is not
+// model list does not include gpt-5.4-mini, so "24h" is not
 // portable either. Omission takes the provider default, which also adapts to
 // the org's data-retention posture: "24h" without ZDR, "in_memory" with it.
 // Retention is a per-model capability (gpt-5.6+ replaces this field with
