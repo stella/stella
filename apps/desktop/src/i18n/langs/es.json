@@ -878,7 +878,7 @@
     "failureKeptInHistory": "El texto está en el historial del portapapeles.",
     "fix": {
       "description": "Selecciona en cualquier app las palabras que un dictado escribió mal y pulsa {shortcut} para escribir cómo se escriben. stella lee la selección solo cuando pulsas el atajo.",
-      "taken": "Otra app está usando {shortcut}. El menú Dictado del icono de stella ofrece lo mismo.",
+      "taken": "Otra app está usando {shortcut}. El menú Dictar del icono de stella ofrece lo mismo.",
       "title": "Atajo para corregir un dictado"
     },
     "fixPanel": {
@@ -1035,7 +1035,7 @@
     "removeModel": "Eliminar",
     "retype": {
       "description": "Pulsa {shortcut} para volver a escribir tu último dictado en el cursor. Solo se guarda en memoria mientras está en el historial del portapapeles.",
-      "taken": "Otra app está usando {shortcut}. El menú Dictado del icono de stella ofrece lo mismo.",
+      "taken": "Otra app está usando {shortcut}. El menú Dictar del icono de stella ofrece lo mismo.",
       "title": "Atajo para el último dictado"
     },
     "shortcutTaken": "Otra aplicación está usando {shortcut}.",
@@ -1577,6 +1577,27 @@
       "tooLong": "La grabación dura más de 4 horas. Se conserva el texto obtenido hasta ahora.",
       "unreadable": "La grabación no se pudo leer hasta el final. Se conserva el texto obtenido hasta ahora."
     },
+    "history": {
+      "actions": "Acciones de la transcripción",
+      "cancel": "Cancelar",
+      "delete": "Eliminar",
+      "deleteDescription": "{name} y su texto depurado se eliminan de este ordenador. Las copias que guardó en otro lugar se conservan.",
+      "deleteFailed": "No se pudo eliminar la transcripción. Inténtelo de nuevo.",
+      "deleteTitle": "¿Eliminar esta transcripción?",
+      "deleting": "Eliminando…",
+      "discardChanges": "Descartar cambios",
+      "empty": "Elija una grabación para hacer su primera transcripción.",
+      "gone": "Esta transcripción ya no se conserva. Copia el texto para no perder tus cambios.",
+      "goneDescription": "Esta transcripción ya no se conserva en este equipo, así que tus últimos cambios no se pueden guardar. Copia primero el texto o descarta los cambios y continúa.",
+      "keepFailed": "No se pudieron guardar sus cambios en este ordenador.",
+      "loadFailed": "No se pudieron cargar las transcripciones.",
+      "new": "Nueva transcripción",
+      "notCleaned": "Esta transcripción no se depuró.",
+      "openFailed": "No se pudo abrir esta transcripción. Inténtelo de nuevo.",
+      "title": "Transcripciones",
+      "unsavedDescription": "No se pudieron guardar sus últimos cambios en este ordenador. Inténtelo de nuevo o descártelos y continúe.",
+      "unsavedTitle": "Sus cambios aún no están guardados"
+    },
     "kept": {
       "ready": "{name} está listo. Compruebe arriba cómo se transcribirá y luego empiece.",
       "start": "Empezar a transcribir"
@@ -1666,7 +1687,7 @@
     "activityStoppedStoreKey": "Actividad: Detenida · Clave de la actividad guardada no disponible",
     "activityStoppedStoreUnreadable": "Actividad: Detenida · No se puede leer la actividad guardada",
     "checkForUpdates": "Buscar actualizaciones",
-    "dictation": "Dictado",
+    "dictate": "Dictar",
     "dictationCancel": "Cancelar el dictado",
     "dictationFix": "Corregir el último dictado…",
     "dictationHint": "Mantenga pulsado {key} para dictar",
@@ -1695,7 +1716,7 @@
     "settings": "Configuración",
     "showTranscription": "Mostrar transcripción",
     "temporaryWorkingCopies": "Copias de trabajo temporales",
-    "transcribeRecording": "Transcribir una grabación…",
+    "transcribe": "Transcribir",
     "transcriptionProgress": "Transcripción en curso: {done} de {total} min",
     "transcriptionProgressSoFar": "Transcripción en curso: {done} min hasta ahora",
     "transcriptionReady": "Transcripción lista",

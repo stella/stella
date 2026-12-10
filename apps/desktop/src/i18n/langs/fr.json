@@ -878,7 +878,7 @@
     "failureKeptInHistory": "Le texte se trouve dans l’historique du presse-papiers.",
     "fix": {
       "description": "Sélectionnez dans n’importe quelle app les mots qu’une dictée a mal écrits et appuyez sur {shortcut} pour indiquer leur orthographe. stella lit la sélection uniquement quand vous appuyez sur le raccourci.",
-      "taken": "Une autre app utilise {shortcut}. Le menu Dictée de l’icône stella propose la même chose.",
+      "taken": "Une autre app utilise {shortcut}. Le menu Dicter de l’icône stella propose la même chose.",
       "title": "Raccourci pour corriger une dictée"
     },
     "fixPanel": {
@@ -1035,7 +1035,7 @@
     "removeModel": "Supprimer",
     "retype": {
       "description": "Appuyez sur {shortcut} pour retaper votre dernière dictée au curseur. Elle reste seulement en mémoire, tant qu’elle figure dans l’historique du presse-papiers.",
-      "taken": "Une autre app utilise {shortcut}. Le menu Dictée de l’icône stella propose la même chose.",
+      "taken": "Une autre app utilise {shortcut}. Le menu Dicter de l’icône stella propose la même chose.",
       "title": "Raccourci pour la dernière dictée"
     },
     "shortcutTaken": "Une autre application utilise {shortcut}.",
@@ -1577,6 +1577,27 @@
       "tooLong": "L’enregistrement dure plus de 4 heures. Le texte obtenu jusqu’ici est conservé.",
       "unreadable": "L’enregistrement n’a pas pu être lu jusqu’au bout. Le texte obtenu jusqu’ici est conservé."
     },
+    "history": {
+      "actions": "Actions sur la transcription",
+      "cancel": "Annuler",
+      "delete": "Supprimer",
+      "deleteDescription": "{name} et son texte nettoyé sont supprimés de cet ordinateur. Les copies que vous avez enregistrées ailleurs sont conservées.",
+      "deleteFailed": "La transcription n’a pas pu être supprimée. Réessayez.",
+      "deleteTitle": "Supprimer cette transcription ?",
+      "deleting": "Suppression…",
+      "discardChanges": "Abandonner les modifications",
+      "empty": "Choisissez un enregistrement pour créer votre première transcription.",
+      "gone": "Cette transcription n’est plus conservée. Copiez le texte pour garder vos modifications.",
+      "goneDescription": "Cette transcription n’est plus conservée sur cet ordinateur : vos dernières modifications ne peuvent donc pas être enregistrées. Copiez d’abord le texte, ou abandonnez les modifications et continuez.",
+      "keepFailed": "Vos modifications n’ont pas pu être enregistrées sur cet ordinateur.",
+      "loadFailed": "Les transcriptions n’ont pas pu être chargées.",
+      "new": "Nouvelle transcription",
+      "notCleaned": "Cette transcription n’a pas été nettoyée.",
+      "openFailed": "Cette transcription n’a pas pu être ouverte. Réessayez.",
+      "title": "Transcriptions",
+      "unsavedDescription": "Vos dernières modifications n’ont pas pu être enregistrées sur cet ordinateur. Réessayez, ou abandonnez-les et continuez.",
+      "unsavedTitle": "Vos modifications ne sont pas encore enregistrées"
+    },
     "kept": {
       "ready": "{name} est prêt. Vérifiez ci-dessus comment il sera transcrit, puis lancez.",
       "start": "Lancer la transcription"
@@ -1666,7 +1687,7 @@
     "activityStoppedStoreKey": "Activité : Arrêtée · Clé de l’activité enregistrée indisponible",
     "activityStoppedStoreUnreadable": "Activité : Arrêtée · Activité enregistrée illisible",
     "checkForUpdates": "Vérifier les mises à jour",
-    "dictation": "Dictée",
+    "dictate": "Dicter",
     "dictationCancel": "Annuler la dictée",
     "dictationFix": "Corriger la dernière dictée…",
     "dictationHint": "Maintenez {key} pour dicter",
@@ -1695,7 +1716,7 @@
     "settings": "Paramètres",
     "showTranscription": "Afficher la transcription",
     "temporaryWorkingCopies": "Copies de travail temporaires",
-    "transcribeRecording": "Transcrire un enregistrement…",
+    "transcribe": "Transcrire",
     "transcriptionProgress": "Transcription en cours : {done} sur {total} min",
     "transcriptionProgressSoFar": "Transcription en cours : {done} min jusqu’ici",
     "transcriptionReady": "Transcription prête",

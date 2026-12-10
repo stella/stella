@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -6,6 +13,7 @@ import { panic, Result } from "better-result";
 import { useFormatter, useTranslations } from "use-intl";
 
 import type { DesktopMatter } from "@stll/api-contract/desktop-time-entries";
+import { Temporal } from "@stll/time";
 import {
   blocksToHtml,
   blocksToText,
@@ -13,10 +21,15 @@ import {
   paragraphsToHtml,
 } from "@stll/transcript/cleanup";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useMountEffect,
+} from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import { InfoIcon, TriangleAlertIcon, WavesIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -45,6 +58,23 @@ import type {
   SaveProgress,
 } from "./matter-folder-save";
 import {
+  createHistoryWriter,
+  forgetWriters,
+  isHistoryEntry,
+  THIS_COMPUTER_MODEL,
+  transcriptOf,
+} from "./transcribe-history";
+import type {
+  HistoryEntry,
+  HistoryListItem,
+  HistoryTranscript,
+  HistoryWriter,
+  HistoryWriters,
+  HistoryWriterState,
+  Kept,
+  PutRequest,
+} from "./transcribe-history";
+import {
   afterRefusedStart,
   formatTimestamp,
   isFileChoice,
@@ -64,6 +94,7 @@ import {
 import type {
   FileChoice,
   Finished,
+  Paragraph,
   PieceText,
   RecordingModel,
   RefusedReason,
@@ -73,15 +104,26 @@ import type {
   TranscribeFailure,
   TranscribeSnapshot,
 } from "./transcribe-logic";
+import type { CleanedEditing, RecordingCleanup } from "./TranscribeCleanup";
 import {
+  cleanedParts,
   CleanedText,
   CleanupOffer,
   PaneActions,
+  storedCleanup,
   useCleanedEditing,
   useCopyFormat,
   useRecordingCleanup,
 } from "./TranscribeCleanup";
 import { TranscribeMatterPicker } from "./TranscribeMatterPicker";
+import { TranscribeSidebar } from "./TranscribeSidebar";
+import type { Selected, SessionRow } from "./TranscribeSidebar";
+import {
+  DeleteTranscriptDialog,
+  UnsavedChangesDialog,
+  useGuardedSwitch,
+  useHistoryList,
+} from "./TranscribeWorkspace";
 import { useTranscriptSaveOptions } from "./use-transcript-save-options";
 
 const MAC = detectDesktopPlatform(navigator.userAgent) === "mac";
@@ -95,7 +137,52 @@ type Session = {
   matter: DesktopMatter | null;
   /** Cleanup starts on its own; otherwise the speaker asks for it. */
   autoCleanup: boolean;
+  /** When it started, in milliseconds since the epoch. */
+  startedAt: number;
+  /** Keeps the transcript in the history once it ends. */
+  writer: HistoryWriter;
 };
+
+const putEntry = async (entry: PutRequest): Promise<unknown> =>
+  invoke<unknown>("transcribe_history_put", { entry });
+
+/** How the list shows the window's own transcription. */
+const sessionRow = (
+  session: Session,
+  outcome: Finished | null,
+  keptId: string | null,
+): SessionRow => ({
+  fileName: session.file.name,
+  running: outcome === null,
+  durationMs: session.file.durationMs,
+  startedAt: session.startedAt,
+  keptId,
+});
+
+/** Keeps a new transcription in the history, once it has text. */
+const newTranscriptWriter = (onKept: (kept: Kept) => void) =>
+  createHistoryWriter({ kept: null, written: null, put: putEntry, onKept });
+
+/** The id a session's transcript is kept under. */
+type SessionKept = { job: number; id: string };
+
+const sessionWriterKey = (job: number) => `session:${job}`;
+
+/** Registers a new transcription's writer, forgetting those of earlier
+ *  ones with nothing left to write. One still failing stays, so its change
+ *  is offered again before the window moves on. */
+const addSessionWriter = (
+  writers: HistoryWriters,
+  job: number,
+  writer: HistoryWriter,
+) => {
+  forgetWriters(
+    writers,
+    (key, { status }) => key.startsWith("session:") && status === "saved",
+  );
+  writers.set(sessionWriterKey(job), writer);
+};
+const pastWriterKey = (id: string) => `past:${id}`;
 
 type Saving =
   | { status: "idle" }
@@ -103,12 +190,21 @@ type Saving =
   | { status: "saved"; folder: SavedFolder }
   | { status: "failed" };
 
-/** The "Transcribe a recording" window: choose a file, then read its text
- *  as it is transcribed, and copy or save it. */
+/** The Transcribe window: transcripts kept on this computer beside a new
+ *  transcription. Choose a file, read its text as it is transcribed, copy,
+ *  save or revise it, and open any past one again. */
 const TranscribeApp = () => {
+  const t = useTranslations("transcribe");
+  const [selected, setSelected] = useState<Selected>({ kind: "new" });
+  // Every transcript's writer, kept while its view is closed: a change on
+  // its way still lands, and none is dropped on switching.
+  const [writers] = useState<HistoryWriters>(() => new Map());
+  const { list, reloadList } = useHistoryList();
+  // The id the running or last session's transcript is kept under.
+  const [sessionKept, setSessionKept] = useState<SessionKept | null>(null);
+  const [deleting, setDeleting] = useState<HistoryListItem | null>(null);
   const [snapshot, setSnapshot] = useState<TranscribeSnapshot | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [model, setModel] = useState<ModelState>(MODEL_LOADING);
   const [destination, setDestination] =
     useState<TranscribeDestination>("local");
   const [matter, setMatter] = useState<DesktopMatter | null>(null);
@@ -119,8 +215,6 @@ const TranscribeApp = () => {
   const [kept, setKept] = useState<ReadyFile | null>(null);
   const startFile = useRef<((file: ReadyFile) => Promise<void>) | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [pieces, setPieces] = useState<PieceText[]>([]);
-  const [finished, setFinished] = useState<Finished[]>([]);
   // What the next chosen file starts with, read by the event handler
   // without resubscribing; written where the choices change.
   const options = useRef<StartOptions>({
@@ -173,43 +267,37 @@ const TranscribeApp = () => {
     };
   }, []);
   useExternalSyncEffect(() => loadSnapshot(), [loadSnapshot]);
-
-  // The model a recording would go to, read before a file can be chosen
-  // for stella AI: the window shows it, with its warning where its provider
-  // keeps the audio, and a start names it back.
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
-  const loadModel = useCallback(() => {
-    let disposed = false;
-    const load = async () => {
-      const result = await Result.tryPromise(async () =>
-        invoke<unknown>("transcribe_get_model"),
-      );
-      if (disposed) {
-        return;
-      }
-      const next: ModelState =
-        Result.isOk(result) && isShownModel(result.value)
-          ? { status: "ready", model: result.value }
-          : { status: "failed" };
+  const { model, reloadModel } = useShownModel({
+    onModel: (next) => {
       options.current.model = next;
-      setModel(next);
-    };
-    void load();
-    return () => {
-      disposed = true;
-    };
-  }, []);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
-  const reloadModel = useCallback(() => {
-    options.current.model = MODEL_LOADING;
-    setModel(MODEL_LOADING);
-    loadModel();
-  }, [loadModel]);
-  const cloudAvailable = snapshot?.cloudAccess === "available";
-  useExternalSyncEffect(
-    () => (cloudAvailable ? loadModel() : undefined),
-    [cloudAvailable, loadModel],
-  );
+    },
+    cloudAvailable: snapshot?.cloudAccess === "available",
+  });
+  const { pieces, finished, clearProgress } = useTranscribeProgress();
+
+  /** Ends the session the window shows, once its transcript is kept. */
+  const endSession = () => {
+    if (session !== null) {
+      writers.delete(sessionWriterKey(session.job));
+    }
+    setSession(null);
+    clearProgress();
+    setSessionKept(null);
+    void invoke("transcribe_clear_file").catch(() => undefined);
+  };
+  const show = (next: Selected) => {
+    // A new transcription starts once the last one has ended.
+    if (next.kind === "new" && session !== null) {
+      endSession();
+    }
+    setSelected(next);
+  };
+  // The session view without a session is the start view.
+  const shown: Selected =
+    selected.kind === "session" && session === null
+      ? { kind: "new" }
+      : selected;
+  const { go, ...held } = useGuardedSwitch({ writers, shown, show });
 
   useExternalSyncEffect(() => {
     let starting = false;
@@ -272,17 +360,26 @@ const TranscribeApp = () => {
         }
         return;
       }
+      const { job } = result.value;
+      const writer = newTranscriptWriter(({ id }) => {
+        setSessionKept({ job, id });
+        reloadList();
+      });
+      addSessionWriter(writers, job, writer);
       setSession({
-        job: result.value.job,
+        job,
         file,
         model: result.value.model,
         matter: chosen.matter,
         autoCleanup: result.value.autoCleanup === true,
+        startedAt: Temporal.Now.instant().epochMilliseconds,
+        writer,
       });
+      // The transcription in progress is what the window shows, once the
+      // changes to the transcript shown are kept or let go.
+      void go({ kind: "session" });
     };
     startFile.current = start;
-    const onError = (rejection: unknown) =>
-      report(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed, rejection);
     const stopFile = subscribeDesktopEvent<unknown>({
       event: TRANSCRIBE_FILE_EVENT,
       handler: ({ payload }) => {
@@ -296,47 +393,47 @@ const TranscribeApp = () => {
         }
         void start(payload);
       },
-      onError,
-    });
-    const stopPiece = subscribeDesktopEvent<unknown>({
-      event: TRANSCRIBE_PIECE_EVENT,
-      handler: ({ payload }) => {
-        if (isPieceText(payload)) {
-          setPieces((current) => [...current, payload]);
-        }
-      },
-      onError,
-    });
-    const stopFinished = subscribeDesktopEvent<unknown>({
-      event: TRANSCRIBE_FINISHED_EVENT,
-      handler: ({ payload }) => {
-        if (isFinished(payload)) {
-          setFinished((current) => [...current, payload]);
-        }
-      },
-      onError,
+      onError: onSubscriptionError,
     });
     return () => {
       startFile.current = null;
       stopFile();
-      stopPiece();
-      stopFinished();
     };
-  }, [reloadModel]);
+  }, [go, reloadList, reloadModel, writers]);
 
-  if (snapshot === null) {
-    return loadFailed ? (
-      <LoadFailed
-        onRetry={() => {
-          setLoadFailed(false);
-          loadSnapshot();
-        }}
-      />
-    ) : (
-      <main className="bg-background min-h-dvh" />
-    );
-  }
-  if (session === null) {
+  const outcome =
+    session === null
+      ? null
+      : (finished.find((entry) => entry.job === session.job) ?? null);
+  const keptId =
+    session !== null && sessionKept?.job === session.job
+      ? sessionKept.id
+      : null;
+
+  const onDeleted = (item: HistoryListItem) => {
+    // Whatever was left to write to it goes with it.
+    forgetWriters(writers, (_key, state) => state.kept?.id === item.id);
+    if (item.id === keptId) {
+      endSession();
+      setSelected({ kind: "new" });
+    } else if (selected.kind === "past" && selected.id === item.id) {
+      setSelected({ kind: "new" });
+    }
+    setDeleting(null);
+    reloadList();
+  };
+
+  const startContent = (() => {
+    if (snapshot === null) {
+      return loadFailed ? (
+        <LoadFailed
+          onRetry={() => {
+            setLoadFailed(false);
+            loadSnapshot();
+          }}
+        />
+      ) : null;
+    }
     return (
       <ChooseScreen
         destination={destination}
@@ -354,21 +451,74 @@ const TranscribeApp = () => {
         startFailed={startFailed}
       />
     );
-  }
-  const outcome = finished.find((entry) => entry.job === session.job) ?? null;
+  })();
+  const showsSession = shown.kind === "session";
   return (
-    <ResultScreen
-      key={session.job}
-      onAnother={() => {
-        setSession(null);
-        setPieces([]);
-        setFinished([]);
-        void invoke("transcribe_clear_file").catch(() => undefined);
-      }}
-      outcome={outcome}
-      pieces={pieces.filter((piece) => piece.job === session.job)}
-      session={session}
-    />
+    <Shell
+      sidebar={
+        <TranscribeSidebar
+          list={list}
+          newDisabledReason={
+            session !== null && outcome === null
+              ? t("progress.transcribing")
+              : undefined
+          }
+          onDelete={setDeleting}
+          onNew={() => {
+            void go({ kind: "new" });
+          }}
+          onOpen={(id) => {
+            void go({ kind: "past", id });
+          }}
+          onOpenSession={() => {
+            void go({ kind: "session" });
+          }}
+          onRetry={reloadList}
+          selected={shown}
+          session={
+            session === null ? null : sessionRow(session, outcome, keptId)
+          }
+        />
+      }
+    >
+      {selected.kind === "past" ? (
+        <PastTranscript id={selected.id} key={selected.id} writers={writers} />
+      ) : null}
+      {selected.kind === "past" || showsSession ? null : startContent}
+      {session === null ? null : (
+        // Kept while another transcript is shown, so its transcription and
+        // cleanup run on.
+        <div
+          className={showsSession ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+        >
+          <LiveScreen
+            key={session.job}
+            onAnother={() => {
+              void go({ kind: "new" });
+            }}
+            outcome={outcome}
+            pieces={pieces.filter((piece) => piece.job === session.job)}
+            session={session}
+          />
+        </div>
+      )}
+      <DeleteTranscriptDialog
+        item={deleting}
+        onClose={() => {
+          setDeleting(null);
+        }}
+        onDeleted={onDeleted}
+      />
+      <UnsavedChangesDialog
+        onDiscard={held.discard}
+        onRetry={() => {
+          void held.retry();
+        }}
+        onStay={held.stay}
+        open={held.held}
+        retryable={held.retryable}
+      />
+    </Shell>
   );
 };
 
@@ -418,6 +568,95 @@ const report = (
   });
 };
 
+const onSubscriptionError = (rejection: unknown) => {
+  report(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed, rejection);
+};
+
+/**
+ * The model a recording would go to, read before a file can be chosen for
+ * stella AI: the window shows it, with its warning where its provider keeps
+ * the audio, and a start names it back, through `onModel`.
+ */
+const useShownModel = ({
+  onModel,
+  cloudAvailable,
+}: {
+  onModel: (next: ModelState) => void;
+  cloudAvailable: boolean;
+}) => {
+  const [model, setModel] = useState<ModelState>(MODEL_LOADING);
+  const announce = useLatestCallback(onModel);
+  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
+  const loadModel = useCallback(() => {
+    let disposed = false;
+    const load = async () => {
+      const result = await Result.tryPromise(async () =>
+        invoke<unknown>("transcribe_get_model"),
+      );
+      if (disposed) {
+        return;
+      }
+      const next: ModelState =
+        Result.isOk(result) && isShownModel(result.value)
+          ? { status: "ready", model: result.value }
+          : { status: "failed" };
+      announce(next);
+      setModel(next);
+    };
+    void load();
+    return () => {
+      disposed = true;
+    };
+  }, [announce]);
+  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
+  const reloadModel = useCallback(() => {
+    announce(MODEL_LOADING);
+    setModel(MODEL_LOADING);
+    loadModel();
+  }, [announce, loadModel]);
+  useExternalSyncEffect(
+    () => (cloudAvailable ? loadModel() : undefined),
+    [cloudAvailable, loadModel],
+  );
+  return { model, reloadModel };
+};
+
+/** The pieces transcribed so far and the transcriptions that ended, as
+ *  native code announces them. */
+const useTranscribeProgress = () => {
+  const [pieces, setPieces] = useState<PieceText[]>([]);
+  const [finished, setFinished] = useState<Finished[]>([]);
+  useMountEffect(() => {
+    const stopPiece = subscribeDesktopEvent<unknown>({
+      event: TRANSCRIBE_PIECE_EVENT,
+      handler: ({ payload }) => {
+        if (isPieceText(payload)) {
+          setPieces((current) => [...current, payload]);
+        }
+      },
+      onError: onSubscriptionError,
+    });
+    const stopFinished = subscribeDesktopEvent<unknown>({
+      event: TRANSCRIBE_FINISHED_EVENT,
+      handler: ({ payload }) => {
+        if (isFinished(payload)) {
+          setFinished((current) => [...current, payload]);
+        }
+      },
+      onError: onSubscriptionError,
+    });
+    return () => {
+      stopPiece();
+      stopFinished();
+    };
+  });
+  const clearProgress = () => {
+    setPieces([]);
+    setFinished([]);
+  };
+  return { pieces, finished, clearProgress };
+};
+
 const WindowBar = () => {
   const t = useTranslations("transcribe");
   return (
@@ -433,32 +672,46 @@ const WindowBar = () => {
   );
 };
 
-const Shell = ({ children }: React.PropsWithChildren) => (
+/** The window: its bar, the transcripts beside, and what is open. */
+const Shell = ({
+  sidebar,
+  children,
+}: React.PropsWithChildren<{ sidebar: ReactNode }>) => (
   <main className="bg-background text-foreground flex h-dvh flex-col">
     <WindowDragRegion />
     <WindowBar />
-    {children}
+    <div className="flex min-h-0 flex-1">
+      {sidebar}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+    </div>
   </main>
 );
+
+/** A pane's message that it could not load, with Try again. */
+const PaneFailed = ({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) => {
+  const t = useTranslations("transcribe");
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-7 py-6 text-center">
+      <p className="text-destructive max-w-md text-sm text-pretty" role="alert">
+        {message}
+      </p>
+      <Button onClick={onRetry} size="sm" variant="outline">
+        {t("retry")}
+      </Button>
+    </div>
+  );
+};
 
 /** What the window shows when it could not read what it can offer. */
 const LoadFailed = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations("transcribe");
-  return (
-    <Shell>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-7 py-6 text-center">
-        <p
-          className="text-destructive max-w-md text-sm text-pretty"
-          role="alert"
-        >
-          {t("failure.load")}
-        </p>
-        <Button onClick={onRetry} size="sm" variant="outline">
-          {t("retry")}
-        </Button>
-      </div>
-    </Shell>
-  );
+  return <PaneFailed message={t("failure.load")} onRetry={onRetry} />;
 };
 
 const RecordingTile = ({ size }: { size: "large" | "small" }) => (
@@ -562,117 +815,113 @@ const ChooseScreen = ({
     }
   };
   return (
-    <Shell>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 px-7 py-6">
-        <section
-          aria-label={t("drop.title")}
-          className={
-            dragging
-              ? "border-foreground-disabled bg-muted/60 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
-              : "border-border bg-muted/20 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
+    <div className="flex min-h-0 flex-1 flex-col gap-4 px-7 py-6">
+      <section
+        aria-label={t("drop.title")}
+        className={
+          dragging
+            ? "border-foreground-disabled bg-muted/60 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
+            : "border-border bg-muted/20 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
+        }
+      >
+        <RecordingTile size="large" />
+        <p className="text-base font-semibold text-balance">
+          {dragging ? t("drop.release") : t("drop.title")}
+        </p>
+        <p className="text-muted-foreground max-w-md text-xs text-pretty">
+          {t("drop.description")}
+        </p>
+        <Button
+          disabled={!usable || choosing}
+          disabledReason={
+            choosing ? t("waitingForFileSelection") : destinationDisabledReason
           }
+          onClick={() => {
+            void choose();
+          }}
+          size="sm"
         >
-          <RecordingTile size="large" />
-          <p className="text-base font-semibold text-balance">
-            {dragging ? t("drop.release") : t("drop.title")}
-          </p>
-          <p className="text-muted-foreground max-w-md text-xs text-pretty">
-            {t("drop.description")}
-          </p>
-          <Button
-            disabled={!usable || choosing}
-            disabledReason={
-              choosing
-                ? t("waitingForFileSelection")
-                : destinationDisabledReason
-            }
-            onClick={() => {
-              void choose();
-            }}
-            size="sm"
+          {t("drop.choose")}
+        </Button>
+        <p className="text-muted-foreground max-w-md text-xs text-pretty">
+          {MAC ? t("drop.formatsMac") : t("drop.formats")}
+        </p>
+        {refused === null ? null : (
+          <p
+            className="text-destructive max-w-md text-xs text-pretty"
+            role="alert"
           >
-            {t("drop.choose")}
-          </Button>
-          <p className="text-muted-foreground max-w-md text-xs text-pretty">
-            {MAC ? t("drop.formatsMac") : t("drop.formats")}
+            {t(REFUSED_MESSAGES[refused.reason], { name: refused.name })}
           </p>
-          {refused === null ? null : (
-            <p
-              className="text-destructive max-w-md text-xs text-pretty"
-              role="alert"
-            >
-              {t(REFUSED_MESSAGES[refused.reason], { name: refused.name })}
+        )}
+        {kept === null ? null : (
+          <div className="flex max-w-md flex-col items-center gap-2">
+            <p className="text-foreground-strong-muted text-xs text-pretty">
+              {t("kept.ready", { name: kept.name })}
             </p>
-          )}
-          {kept === null ? null : (
-            <div className="flex max-w-md flex-col items-center gap-2">
-              <p className="text-foreground-strong-muted text-xs text-pretty">
-                {t("kept.ready", { name: kept.name })}
-              </p>
-              <Button
-                disabled={!usable}
-                disabledReason={destinationDisabledReason}
-                onClick={() => {
-                  onStartKept(kept);
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {t("kept.start")}
-              </Button>
-            </div>
-          )}
-          {startFailed || chooseFailed ? (
-            <p className="text-destructive max-w-md text-xs" role="alert">
-              {t("failure.start")}
-            </p>
-          ) : null}
-        </section>
-        <div className="bg-card divide-y overflow-hidden rounded-xl border">
-          <div className="flex min-h-12 items-center gap-3 px-4 py-2">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium">{t("destination.title")}</p>
-              <DestinationNote
-                cloudAccess={snapshot.cloudAccess}
-                destination={destination}
-                localReady={snapshot.localReady}
-                model={model}
-                onRetryModel={onRetryModel}
-              />
-            </div>
-            <ToggleGroup<TranscribeDestination>
-              aria-label={t("destination.title")}
-              onValueChange={(value) => {
-                const next = value.at(0);
-                if (next !== undefined) {
-                  onDestinationChange(next);
-                }
+            <Button
+              disabled={!usable}
+              disabledReason={destinationDisabledReason}
+              onClick={() => {
+                onStartKept(kept);
               }}
               size="sm"
-              value={[destination]}
+              variant="outline"
             >
-              <ToggleGroupItem<TranscribeDestination> value="local">
-                {t("destination.thisComputer")}
+              {t("kept.start")}
+            </Button>
+          </div>
+        )}
+        {startFailed || chooseFailed ? (
+          <p className="text-destructive max-w-md text-xs" role="alert">
+            {t("failure.start")}
+          </p>
+        ) : null}
+      </section>
+      <div className="bg-card divide-y overflow-hidden rounded-xl border">
+        <div className="flex min-h-12 items-center gap-3 px-4 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{t("destination.title")}</p>
+            <DestinationNote
+              cloudAccess={snapshot.cloudAccess}
+              destination={destination}
+              localReady={snapshot.localReady}
+              model={model}
+              onRetryModel={onRetryModel}
+            />
+          </div>
+          <ToggleGroup<TranscribeDestination>
+            aria-label={t("destination.title")}
+            onValueChange={(value) => {
+              const next = value.at(0);
+              if (next !== undefined) {
+                onDestinationChange(next);
+              }
+            }}
+            size="sm"
+            value={[destination]}
+          >
+            <ToggleGroupItem<TranscribeDestination> value="local">
+              {t("destination.thisComputer")}
+            </ToggleGroupItem>
+            {snapshot.cloudAccess === "available" ? (
+              <ToggleGroupItem<TranscribeDestination> value="cloud">
+                {t("destination.cloud")}
               </ToggleGroupItem>
-              {snapshot.cloudAccess === "available" ? (
-                <ToggleGroupItem<TranscribeDestination> value="cloud">
-                  {t("destination.cloud")}
-                </ToggleGroupItem>
-              ) : null}
-            </ToggleGroup>
+            ) : null}
+          </ToggleGroup>
+        </div>
+        <div className="flex min-h-12 items-center gap-3 px-4 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{t("matter.title")}</p>
+            <p className="text-muted-foreground text-xs text-pretty">
+              {t("matter.description")}
+            </p>
           </div>
-          <div className="flex min-h-12 items-center gap-3 px-4 py-2">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium">{t("matter.title")}</p>
-              <p className="text-muted-foreground text-xs text-pretty">
-                {t("matter.description")}
-              </p>
-            </div>
-            <TranscribeMatterPicker matter={matter} onChange={onMatterChange} />
-          </div>
+          <TranscribeMatterPicker matter={matter} onChange={onMatterChange} />
         </div>
       </div>
-    </Shell>
+    </div>
   );
 };
 
@@ -760,22 +1009,26 @@ type TranscriptActionReasonOptions = {
   hasText: boolean;
   running: boolean;
   saving: Saving;
-  cleanup: Pick<
-    ReturnType<typeof useRecordingCleanup>,
-    "busy" | "parts" | "running" | "started"
-  >;
+  cleanup: Pick<RecordingCleanup, "busy" | "parts" | "running" | "started">;
+  /** Why the cleaned-up text cannot be copied before cleanup started. */
+  notCleanedReason: string;
 };
 
 const transcriptActionReasons = (
-  { hasText, running, saving, cleanup }: TranscriptActionReasonOptions,
+  {
+    hasText,
+    running,
+    saving,
+    cleanup,
+    notCleanedReason,
+  }: TranscriptActionReasonOptions,
   t: (
     key:
       | "progress.transcribing"
       | "result.noSpeech"
       | "result.savingToMatter"
       | "result.alreadySaved"
-      | "cleaned.running"
-      | "cleaned.offerTitle",
+      | "cleaned.running",
   ) => string,
 ) => {
   const noTranscriptReason = t(
@@ -809,14 +1062,16 @@ const transcriptActionReasons = (
       return raw;
     }
     if (!cleanup.started) {
-      return t("cleaned.offerTitle");
+      return notCleanedReason;
     }
     return t(running ? "progress.transcribing" : "cleaned.running");
   })();
   return { raw, save, cleaned };
 };
 
-const ResultScreen = ({
+/** The transcript of the recording this window transcribes: its text as
+ *  it arrives, cleaned up beside it, kept in the history once it ends. */
+const LiveScreen = ({
   session,
   pieces,
   outcome,
@@ -829,27 +1084,12 @@ const ResultScreen = ({
 }) => {
   const t = useTranslations("transcribe");
   const [saving, setSaving] = useState<Saving>({ status: "idle" });
-  const [actionFailed, setActionFailed] = useState(false);
   const paragraphs = paragraphsOf(pieces);
   let doneMs = 0;
   for (const piece of pieces) {
     doneMs = Math.max(doneMs, piece.endMs);
   }
   const running = outcome === null;
-  const hasText = paragraphs.length > 0;
-  const title = recordingTitle(session.file.name);
-  const meta = [
-    session.file.durationMs === null
-      ? null
-      : t("result.minutes", { minutes: wholeMinutes(session.file.durationMs) }),
-    session.file.format,
-    session.model === null
-      ? t("result.thisComputer")
-      : t("result.cloud", { model: session.model.displayName }),
-    session.matter === null
-      ? null
-      : t("result.matter", { name: session.matter.name }),
-  ].filter((part) => part !== null);
   const cleanup = useRecordingCleanup({
     job: session.job,
     paragraphs,
@@ -857,10 +1097,374 @@ const ResultScreen = ({
     autoStart: session.autoCleanup,
   });
   const editing = useCleanedEditing(cleanup);
+  const history = useSyncExternalStore(
+    session.writer.subscribe,
+    session.writer.getSnapshot,
+  );
+  // Kept as soon as it ends with text, so moving on while cleanup runs
+  // loses nothing, then again on every change: cleanup landing, an edit, a
+  // save to the matter.
+  const settled = outcome !== null && paragraphs.length > 0;
+  const savedFolder =
+    saving.status === "saved" ? saving.folder.folderName : null;
+  const keep = useLatestCallback(() => {
+    if (outcome === null || !settled) {
+      return;
+    }
+    session.writer.write({
+      fileName: session.file.name,
+      format: session.file.format,
+      durationMs:
+        session.file.durationMs ??
+        (outcome.outcome === "done" ? outcome.durationMs : null),
+      model: session.model?.displayName ?? THIS_COMPUTER_MODEL,
+      matter:
+        session.matter === null
+          ? null
+          : { id: session.matter.id, name: session.matter.name },
+      paragraphs,
+      cleaned: cleanedForHistory(cleanup, editing),
+      savedToMatter:
+        savedFolder === null || session.matter === null
+          ? null
+          : {
+              matterId: session.matter.id,
+              matterName: session.matter.name,
+              folderName: savedFolder,
+            },
+      outcome: outcome.outcome,
+      failure: outcome.outcome === "failed" ? outcome.failure : null,
+    });
+  });
+  useExternalSyncEffect(() => {
+    keep();
+  }, [
+    settled,
+    cleanup.running,
+    cleanup.markdown,
+    editing.markdown,
+    savedFolder,
+    keep,
+  ]);
+  return (
+    <TranscriptView
+      cleanup={cleanup}
+      editing={editing}
+      fileName={session.file.name}
+      history={history}
+      includeAudio
+      matter={session.matter}
+      meta={[
+        session.file.durationMs === null
+          ? null
+          : t("result.minutes", {
+              minutes: wholeMinutes(session.file.durationMs),
+            }),
+        session.file.format,
+        session.model === null
+          ? t("result.thisComputer")
+          : t("result.cloud", { model: session.model.displayName }),
+        session.matter === null
+          ? null
+          : t("result.matter", { name: session.matter.name }),
+      ]}
+      notCleanedReason={t("cleaned.offerTitle")}
+      offer={<CleanupOffer onStart={cleanup.start} />}
+      onAnother={onAnother}
+      onRetryHistory={session.writer.retry}
+      onSavingChange={setSaving}
+      paragraphs={paragraphs}
+      running={running}
+      saving={saving}
+      status={{
+        job: session.job,
+        outcome,
+        doneMs,
+        totalMs: session.file.durationMs,
+      }}
+    />
+  );
+};
+
+/** The cleaned-up text as the history keeps it: the AI text, part by part,
+ *  and the speaker's edits apart. None until cleanup has finished, so a
+ *  half cleaned text is never kept as if it were whole. */
+const cleanedForHistory = (
+  cleanup: RecordingCleanup,
+  editing: CleanedEditing,
+): HistoryTranscript["cleaned"] =>
+  cleanup.started && !cleanup.running && cleanup.parts.length > 0
+    ? {
+        markdown: cleanup.markdown,
+        instructions: cleanup.instructions,
+        edited: editing.edited ? editing.markdown : null,
+        parts: cleanedParts(cleanup),
+      }
+    : null;
+
+type PastLoad =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; entry: HistoryEntry; writer: HistoryWriter };
+
+/** A transcript kept on this computer, read back to revise. */
+const PastTranscript = ({
+  id,
+  writers,
+}: {
+  id: string;
+  writers: HistoryWriters;
+}) => {
+  const t = useTranslations("transcribe");
+  const [load, setLoad] = useState<PastLoad>({ status: "loading" });
+  const [reads, setReads] = useState(0);
+  useExternalSyncEffect(() => {
+    let disposed = false;
+    const read = async () => {
+      const result = await Result.tryPromise(async () =>
+        invoke<unknown>("transcribe_history_get", { id }),
+      );
+      if (disposed) {
+        return;
+      }
+      if (Result.isError(result) || !isHistoryEntry(result.value)) {
+        setLoad({ status: "failed" });
+        return;
+      }
+      const entry = result.value;
+      // Every earlier change to it was kept before it opened, so the
+      // revision read is the newest.
+      const writer = createHistoryWriter({
+        kept: {
+          id: entry.id,
+          revision: entry.revision,
+          expiresAt: entry.expiresAt,
+        },
+        written: transcriptOf(entry),
+        put: putEntry,
+      });
+      writers.set(pastWriterKey(entry.id), writer);
+      setLoad({ status: "ready", entry, writer });
+    };
+    void read();
+    return () => {
+      disposed = true;
+    };
+  }, [id, reads, writers]);
+  if (load.status === "failed") {
+    return (
+      <PaneFailed
+        message={t("history.openFailed")}
+        onRetry={() => {
+          setLoad({ status: "loading" });
+          setReads((count) => count + 1);
+        }}
+      />
+    );
+  }
+  if (load.status === "loading") {
+    return <TranscriptLoading />;
+  }
+  return <PastScreen entry={load.entry} writer={load.writer} />;
+};
+
+/** The shape of an opened transcript while it is read. */
+const TranscriptLoading = () => (
+  <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
+    <div className="flex shrink-0 items-center gap-3 border-b px-7 py-4">
+      <RecordingTile size="small" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <Skeleton className="h-3 w-56 rounded-full" />
+        <Skeleton className="h-2.5 w-40 rounded-full" />
+      </div>
+    </div>
+    <div className="grid min-h-0 flex-1 grid-cols-2">
+      {(["raw", "cleaned"] as const).map((pane) => (
+        <div
+          className="flex flex-col gap-3 border-e px-7 pt-16 last:border-e-0"
+          key={pane}
+        >
+          <Skeleton className="h-2.5 w-11/12 rounded-full" />
+          <Skeleton className="h-2.5 w-4/5 rounded-full" />
+          <Skeleton className="h-2.5 w-2/3 rounded-full" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+/** How a kept transcript ended, as the status row says it. */
+const finishedOf = (entry: HistoryEntry): Finished => {
+  switch (entry.outcome) {
+    case "done":
+      return { outcome: "done", job: 0, durationMs: entry.durationMs ?? 0 };
+    case "stopped":
+      return { outcome: "stopped", job: 0 };
+    case "failed":
+      return entry.failure === null
+        ? panic("A failed transcript names its failure")
+        : { outcome: "failed", job: 0, failure: entry.failure };
+    default:
+      entry.outcome satisfies never;
+      return panic("Unhandled transcript outcome");
+  }
+};
+
+const PastScreen = ({
+  entry,
+  writer,
+}: {
+  entry: HistoryEntry;
+  writer: HistoryWriter;
+}) => {
+  const t = useTranslations("transcribe");
+  const format = useFormatter();
+  const [saving, setSaving] = useState<Saving>(() =>
+    entry.savedToMatter === null
+      ? { status: "idle" }
+      : {
+          status: "saved",
+          folder: {
+            folderName: entry.savedToMatter.folderName,
+            files: [],
+            notFiled: [],
+            audio: { outcome: "notIncluded" },
+          },
+        },
+  );
+  const cleanup = storedCleanup(entry.cleaned);
+  const editing = useCleanedEditing(cleanup, entry.cleaned?.edited ?? null);
+  const history = useSyncExternalStore(writer.subscribe, writer.getSnapshot);
+  const savedFolder =
+    saving.status === "saved" ? saving.folder.folderName : null;
+  const matter = entry.matter ?? null;
+  const keep = useLatestCallback((folder: string | null = savedFolder) => {
+    writer.write({
+      ...transcriptOf(entry),
+      cleaned: cleanedForHistory(cleanup, editing),
+      savedToMatter:
+        folder === null || matter === null
+          ? null
+          : {
+              matterId: matter.id,
+              matterName: matter.name,
+              folderName: folder,
+            },
+    });
+  });
+  // A save that lands after the speaker moved on is still kept: the folder
+  // it made is written from here, not from a screen no longer shown.
+  const onSavingChange: Dispatch<SetStateAction<Saving>> = (next) => {
+    setSaving(next);
+    if (typeof next !== "function" && next.status === "saved") {
+      keep(next.folder.folderName);
+    }
+  };
+  // The writer skips what it already holds, so opening writes nothing.
+  useExternalSyncEffect(() => {
+    keep();
+  }, [editing.markdown, editing.edited, savedFolder, keep]);
+  // A stopped transcript says how far it got: as far as its last paragraph.
+  const doneMs = entry.paragraphs.at(-1)?.startMs ?? 0;
+  return (
+    <TranscriptView
+      cleanup={cleanup}
+      editing={editing}
+      fileName={entry.fileName}
+      history={history}
+      includeAudio={false}
+      matter={matter}
+      meta={[
+        format.dateTime(entry.createdAt, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+        entry.durationMs === null
+          ? null
+          : t("result.minutes", { minutes: wholeMinutes(entry.durationMs) }),
+        entry.format,
+        entry.model === THIS_COMPUTER_MODEL
+          ? t("result.thisComputer")
+          : t("result.cloud", { model: entry.model }),
+        matter === null ? null : t("result.matter", { name: matter.name }),
+      ]}
+      notCleanedReason={t("history.notCleaned")}
+      offer={
+        <p className="text-muted-foreground max-w-md pt-2 text-sm text-pretty">
+          {t("history.notCleaned")}
+        </p>
+      }
+      onRetryHistory={writer.retry}
+      onSavingChange={onSavingChange}
+      paragraphs={entry.paragraphs}
+      running={false}
+      saving={saving}
+      status={{
+        job: 0,
+        outcome: finishedOf(entry),
+        doneMs,
+        totalMs: entry.durationMs,
+      }}
+    />
+  );
+};
+
+/** One transcript: the text beside its cleaned-up version, each with
+ *  Copy and Save as, Save to matter, and the status row. */
+const TranscriptView = ({
+  fileName,
+  meta: metaParts,
+  matter,
+  paragraphs,
+  running,
+  includeAudio,
+  cleanup,
+  editing,
+  offer,
+  notCleanedReason,
+  saving,
+  onSavingChange: setSaving,
+  history,
+  onRetryHistory,
+  status,
+  onAnother,
+}: {
+  fileName: string;
+  meta: readonly (string | null)[];
+  matter: { id: string; name: string } | null;
+  paragraphs: readonly Paragraph[];
+  running: boolean;
+  /** The recording goes to the matter too: only while the window holds it. */
+  includeAudio: boolean;
+  cleanup: RecordingCleanup;
+  editing: CleanedEditing;
+  /** What the cleaned-up pane shows before cleanup has run. */
+  offer: ReactNode;
+  notCleanedReason: string;
+  saving: Saving;
+  onSavingChange: Dispatch<SetStateAction<Saving>>;
+  history: HistoryWriterState;
+  onRetryHistory: () => void;
+  status: {
+    job: number;
+    outcome: Finished | null;
+    doneMs: number;
+    totalMs: number | null;
+  };
+  /** Shown while the transcript is this window's own recording. */
+  onAnother?: (() => void) | undefined;
+}) => {
+  const t = useTranslations("transcribe");
+  const [actionFailed, setActionFailed] = useState(false);
+  const rawTitleId = useId();
+  const cleanedTitleId = useId();
+  const hasText = paragraphs.length > 0;
+  const title = recordingTitle(fileName);
+  const meta = metaParts.filter((part) => part !== null);
   const [copyFormat, setCopyFormat] = useCopyFormat();
   const cleanedBlocks = editing.blocks;
   const reasons = transcriptActionReasons(
-    { hasText, running, saving, cleanup },
+    { hasText, running, saving, cleanup, notCleanedReason },
     t,
   );
   const copy = async (text: string, html: string | null) => {
@@ -901,11 +1505,11 @@ const ResultScreen = ({
     onResult: setActionFailed,
   });
   const saveToMatter = async () => {
-    if (session.matter === null) {
+    if (matter === null) {
       return;
     }
     const request: MatterFolderRequest = {
-      matterId: session.matter.id,
+      matterId: matter.id,
       title,
       paragraphs,
       transcriptName: t("result.documentTitle", { title }),
@@ -916,6 +1520,7 @@ const ResultScreen = ({
         editing.editable && editing.markdown.trim() !== ""
           ? { markdown: editing.markdown, instructions: cleanup.instructions }
           : null,
+      includeAudio,
     };
     setSaving({ status: "saving", progress: null });
     // Progress belongs to this save only: heard from before the save starts,
@@ -952,12 +1557,12 @@ const ResultScreen = ({
     );
   };
   return (
-    <Shell>
+    <>
       <div className="flex shrink-0 items-center gap-3 border-b px-7 py-4">
         <RecordingTile size="small" />
         <div className="min-w-0 flex-1">
           <TruncatedText className="text-sm font-semibold" render={<bdi />}>
-            {session.file.name}
+            {fileName}
           </TruncatedText>
           <TruncatedText
             className="text-muted-foreground mt-0.5 text-xs"
@@ -966,7 +1571,7 @@ const ResultScreen = ({
             {meta.join(" · ")}
           </TruncatedText>
         </div>
-        {session.matter === null ? null : (
+        {matter === null ? null : (
           <Button
             disabled={reasons.save !== undefined}
             disabledReason={reasons.save}
@@ -983,14 +1588,11 @@ const ResultScreen = ({
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-2">
         <section
-          aria-labelledby="transcribe-raw-title"
+          aria-labelledby={rawTitleId}
           className="flex min-h-0 flex-col border-e"
         >
           <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
-            <h2
-              className="flex-1 text-sm font-semibold"
-              id="transcribe-raw-title"
-            >
+            <h2 className="flex-1 text-sm font-semibold" id={rawTitleId}>
               {t("result.transcriptTitle")}
             </h2>
             <PaneActions
@@ -1029,15 +1631,12 @@ const ResultScreen = ({
           </ScrollArea>
         </section>
         <section
-          aria-labelledby="transcribe-cleaned-title"
+          aria-labelledby={cleanedTitleId}
           className="flex min-h-0 flex-col"
         >
           <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2
-                className="text-sm font-semibold"
-                id="transcribe-cleaned-title"
-              >
+              <h2 className="text-sm font-semibold" id={cleanedTitleId}>
                 {t("cleaned.title")}
               </h2>
               <TruncatedText
@@ -1075,25 +1674,36 @@ const ResultScreen = ({
                   transcribing={running}
                 />
               ) : null}
-              {hasText && !cleanup.started ? (
-                <CleanupOffer onStart={cleanup.start} />
-              ) : null}
+              {hasText && !cleanup.started ? offer : null}
             </div>
           </ScrollArea>
         </section>
       </div>
       <StatusRow
         actionFailed={actionFailed}
-        doneMs={doneMs}
-        job={session.job}
-        matterName={session.matter?.name ?? null}
+        doneMs={status.doneMs}
+        historyProblem={historyProblemOf(history)}
+        job={status.job}
+        matterName={matter?.name ?? null}
         onAnother={onAnother}
-        outcome={outcome}
+        onRetryHistory={onRetryHistory}
+        outcome={status.outcome}
         saving={saving}
-        totalMs={session.file.durationMs}
+        totalMs={status.totalMs}
       />
-    </Shell>
+    </>
   );
+};
+
+/** What the status row says about keeping the latest change. */
+const historyProblemOf = ({
+  status,
+  notKept,
+}: HistoryWriterState): "failed" | "gone" | null => {
+  if (notKept === "gone") {
+    return "gone";
+  }
+  return status === "failed" ? "failed" : null;
 };
 
 /** The row under the text: progress and Stop while it runs, then how it
@@ -1106,6 +1716,8 @@ const StatusRow = ({
   saving,
   matterName,
   actionFailed,
+  historyProblem,
+  onRetryHistory,
   onAnother,
 }: {
   job: number;
@@ -1115,7 +1727,11 @@ const StatusRow = ({
   saving: Saving;
   matterName: string | null;
   actionFailed: boolean;
-  onAnother: () => void;
+  /** The latest change could not be kept on this computer: `failed` until
+   *  Try again keeps it, `gone` when the transcript is no longer kept. */
+  historyProblem: "failed" | "gone" | null;
+  onRetryHistory: () => void;
+  onAnother: (() => void) | undefined;
 }) => {
   const t = useTranslations("transcribe");
   const [stopping, setStopping] = useState(false);
@@ -1171,9 +1787,29 @@ const StatusRow = ({
           saving={saving}
         />
       </div>
-      <Button onClick={onAnother} size="xs" variant="ghost">
-        {t("progress.another")}
-      </Button>
+      {historyProblem === null ? null : (
+        <div className="flex shrink-0 items-center gap-2">
+          <p className="text-destructive flex gap-1.5" role="alert">
+            <TriangleAlertIcon
+              aria-hidden="true"
+              className="mt-px size-3.5 shrink-0"
+            />
+            {historyProblem === "gone"
+              ? t("history.gone")
+              : t("history.keepFailed")}
+          </p>
+          {historyProblem === "gone" ? null : (
+            <Button onClick={onRetryHistory} size="xs" variant="outline">
+              {t("retry")}
+            </Button>
+          )}
+        </div>
+      )}
+      {onAnother === undefined ? null : (
+        <Button onClick={onAnother} size="xs" variant="ghost">
+          {t("progress.another")}
+        </Button>
+      )}
     </div>
   );
 };
