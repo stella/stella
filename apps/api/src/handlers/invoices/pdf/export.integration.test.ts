@@ -433,7 +433,8 @@ describe("invoice document export", () => {
       writes.push(object);
       return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
     });
-    const requestedAt = Date.now();
+    // The link expiry is stated in whole seconds.
+    const requestedAt = Math.floor(Date.now() / 1000) * 1000;
     const response = await handler.handler(context("own", events));
     expect(response).toMatchObject({ fileName: "invoice-draft.pdf" });
     expect("downloadUrl" in response).toBe(true);
