@@ -11,6 +11,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { lockCaseLawSourceOwnership } from "@/api/lib/db/aggregate-lock";
+import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
+import type {
+  CorpusPackBatch,
+  CorpusPackBatchOptions,
+} from "@/api/lib/legal-search/corpus-pack-batch";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 class DeferredDocumentOwnershipLostError extends TaggedError(
@@ -51,13 +56,17 @@ export type DeferredDocumentSourceFence = {
     run: (tx: CitationGraphTransaction<Transaction>) => Promise<T>,
   ) => Promise<T>;
   /**
-   * Transactions that write nothing the source owns: a corpus upload's
-   * address reservations and their cleanup. They lock the upload's addresses,
-   * which rank before the source, so they run without the ownership check;
-   * what they reserve is settled through `graphDb`, which checks it, and the
-   * transfer between them runs under `beforeRemoteEffect`.
+   * A corpus pack batch for this document. Its address reservations and
+   * their cleanup write nothing the source owns and lock the upload's
+   * addresses, which rank before the source, so the fence runs them without
+   * its ownership check; each entry's settlement goes through `graphDb`,
+   * which checks it, and the transfer under `beforeRemoteEffect`. The batch
+   * is the only way into that runner: the fence hands out no transaction
+   * that skips the check.
    */
-  readonly unfencedDb: ScopedDb;
+  readonly openCorpusPackBatch: (
+    options: Omit<CorpusPackBatchOptions, "scopedDb">,
+  ) => CorpusPackBatch;
   readonly signal: AbortSignal;
   /** The decision-merge generation this ownership started under. */
   readonly mergeEpoch: bigint;
@@ -233,10 +242,14 @@ export const withDeferredDocumentSourceOwnership = async <T>({
               mergeEpoch: initial.mergeEpoch,
               scopedDb: fencedDb,
               graphDb: fencedGraphDb,
-              unfencedDb: async (run) => {
-                assertActive();
-                return await scopedDb(run);
-              },
+              openCorpusPackBatch: (options) =>
+                openCorpusPackBatch({
+                  ...options,
+                  scopedDb: async (run) => {
+                    assertActive();
+                    return await scopedDb(run);
+                  },
+                }),
               signal: operationSignal,
               assertOwned,
               beforeRemoteEffect: async (effect) => {

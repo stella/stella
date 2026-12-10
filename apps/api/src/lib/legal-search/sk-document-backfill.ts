@@ -109,10 +109,7 @@ import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  deployedCorpusTransfer,
-  openCorpusPackBatch,
-} from "@/api/lib/legal-search/corpus-pack-batch";
+import { deployedCorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatchOutcome,
   CorpusTransfer,
@@ -1318,10 +1315,10 @@ const storeBackfilledDocumentOwned = async ({
                 async () => await transfer.writeObjects(...args),
               ),
           };
-    // Reservations and their cleanup lock the upload's addresses, which rank
-    // before the source; settlement checks ownership through the graph runner.
-    const batch = openCorpusPackBatch({
-      scopedDb: fence.unfencedDb,
+    // The fence's own batch: its reservations lock the upload's addresses,
+    // which rank before the source; settlement checks ownership through the
+    // graph runner.
+    const batch = fence.openCorpusPackBatch({
       transfer: fencedTransfer,
       signal: fence.signal,
     });

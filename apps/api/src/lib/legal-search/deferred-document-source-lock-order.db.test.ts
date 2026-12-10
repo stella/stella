@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -16,6 +17,7 @@ import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-t
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import { withDeferredDocumentSourceOwnership } from "@/api/lib/legal-search/deferred-document-source-ownership";
+import type { DeferredDocumentSourceFence } from "@/api/lib/legal-search/deferred-document-source-ownership";
 import {
   claimDocumentFetch,
   storeBackfilledDocument,
@@ -121,6 +123,27 @@ const withFence = async <T>(
     timeoutMs: 60_000,
     operation,
   });
+
+// The fence's only transaction runners are its two checked ones; the
+// unchecked runner its corpus batch needs stays inside the fence.
+true satisfies {
+  [
+    K in keyof DeferredDocumentSourceFence
+  ]: DeferredDocumentSourceFence[K] extends ScopedDb ? K : never;
+}[keyof DeferredDocumentSourceFence] extends "scopedDb" | "graphDb"
+  ? true
+  : never;
+
+test("the fence opens its corpus batch on its own runner, which no caller can replace", async () => {
+  const outcome = await withFence(async (fence) => {
+    const batch = fence.openCorpusPackBatch({
+      // @ts-expect-error The fence opens its batch on its own runner; a caller hands it none.
+      scopedDb: transactionScopedDb(db),
+    });
+    return typeof batch.enqueue;
+  });
+  expect(outcome).toEqual({ status: "completed", value: "function" });
+});
 
 test("a fenced graph transaction takes the gate before the source", async () => {
   const outcome = await withFence(
