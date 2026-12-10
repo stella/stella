@@ -68,25 +68,42 @@ pub async fn pick_save_path<R: tauri::Runtime>(
 /// Replaces the file at `destination` with `bytes` through a uniquely named
 /// sibling in the same folder, so the folder holds the old file or the new
 /// one and never a partial one. The file gets the user's default
-/// permissions. A failed save leaves no temporary file behind; its step and
-/// error kind are logged, never the contents or the path.
+/// permissions. A failed save tries to remove its temporary file and logs
+/// its step and error kind, never the contents or the path.
 ///
-/// A folder that refuses the temporary file may still let the chosen file be
-/// written: a macOS privacy-protected folder grants an app only the file the
-/// user picked, and a shared folder may allow editing existing files only.
-/// There the chosen file is written in place.
+/// A folder that refuses the temporary file may still let a new file be
+/// created under the chosen name: a macOS privacy-protected folder grants an
+/// app only the file the user picked. A chosen name that does not exist yet
+/// is then created and written directly, and removed again if that write
+/// fails. An existing file there is never written in place: the save fails
+/// and the file stays as it was.
 pub fn write_user_picked_atomic(
   destination: &PickedSavePath,
   bytes: &[u8],
 ) -> io::Result<()> {
-  write_with(&destination.0, bytes, replace)
+  write_with(&destination.0, bytes, STEPS)
 }
 
-fn write_with(
-  path: &Path,
-  bytes: &[u8],
-  replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
+/// The steps of a save that tests replace to fail on purpose.
+#[derive(Clone, Copy)]
+struct Steps {
+  create_new: fn(&Path) -> io::Result<fs::File>,
+  write: fn(&mut fs::File, &[u8]) -> io::Result<()>,
+  replace: fn(&Path, &Path) -> io::Result<()>,
+}
+
+const STEPS: Steps = Steps {
+  create_new: |path| {
+    fs::OpenOptions::new()
+      .write(true)
+      .create_new(true)
+      .open(path)
+  },
+  write: |file, bytes| file.write_all(bytes),
+  replace,
+};
+
+fn write_with(path: &Path, bytes: &[u8], steps: Steps) -> io::Result<()> {
   let directory = path
     .parent()
     .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
@@ -94,52 +111,72 @@ fn write_with(
     ".stella-save-{}.tmp",
     uuid::Uuid::new_v4().simple()
   ));
-  let mut file = match fs::OpenOptions::new()
-    .write(true)
-    .create_new(true)
-    .open(&temporary)
-  {
+  let mut file = match (steps.create_new)(&temporary) {
     Ok(file) => file,
-    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-      tracing::debug!("the chosen folder refused a temporary file; saving in place");
-      return write_in_place(path, bytes);
+    Err(refused) if refused.kind() == io::ErrorKind::PermissionDenied => {
+      return create_in_place(path, bytes, steps, refused);
     }
     Err(error) => return Err(logged("create")(error)),
   };
-  let written = file
-    .write_all(bytes)
+  let written = (steps.write)(&mut file, bytes)
     .map_err(logged("write"))
     .and_then(|()| sync_file(&file));
   drop(file);
   let replaced =
-    written.and_then(|()| replace(&temporary, path).map_err(logged("replace")));
+    written.and_then(|()| (steps.replace)(&temporary, path).map_err(logged("replace")));
   if let Err(error) = replaced {
-    match fs::remove_file(&temporary) {
-      Ok(()) => {}
-      Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => {}
-      Err(cleanup) => {
-        tracing::warn!(
-          kind = ?cleanup.kind(),
-          os_error = ?cleanup.raw_os_error(),
-          "a temporary file next to a saved file could not be removed"
-        );
-      }
-    }
+    remove_unfinished(&temporary);
     return Err(error);
   }
-  sync_directory(directory);
+  sync_published(directory, path);
   Ok(())
 }
 
-fn write_in_place(path: &Path, bytes: &[u8]) -> io::Result<()> {
-  let mut file = fs::OpenOptions::new()
-    .write(true)
-    .create(true)
-    .truncate(true)
-    .open(path)
-    .map_err(logged("open in place"))?;
-  file.write_all(bytes).map_err(logged("write in place"))?;
-  sync_file(&file)
+/// Creates the chosen file directly, for a folder that refused the
+/// temporary file. Only a name that does not exist yet is created: an
+/// existing file is never truncated, so a failed write cannot destroy it.
+fn create_in_place(
+  path: &Path,
+  bytes: &[u8],
+  steps: Steps,
+  refused: io::Error,
+) -> io::Result<()> {
+  let mut file = match (steps.create_new)(path) {
+    Ok(file) => file,
+    Err(exists) if exists.kind() == io::ErrorKind::AlreadyExists => {
+      // The existing file stays; the user can pick another folder.
+      return Err(logged("create")(refused));
+    }
+    Err(error) => return Err(logged("create in place")(error)),
+  };
+  let written = (steps.write)(&mut file, bytes)
+    .map_err(logged("write in place"))
+    .and_then(|()| sync_file(&file));
+  drop(file);
+  if let Err(error) = written {
+    remove_unfinished(path);
+    return Err(error);
+  }
+  if let Some(directory) = path.parent() {
+    sync_published(directory, path);
+  }
+  Ok(())
+}
+
+/// Tries to remove a file a failed save left unfinished; one that cannot be
+/// removed is logged, never its path.
+fn remove_unfinished(path: &Path) {
+  match fs::remove_file(path) {
+    Ok(()) => {}
+    Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => {}
+    Err(cleanup) => {
+      tracing::warn!(
+        kind = ?cleanup.kind(),
+        os_error = ?cleanup.raw_os_error(),
+        "an unfinished file next to a saved file could not be removed"
+      );
+    }
+  }
 }
 
 fn logged(step: &'static str) -> impl FnOnce(io::Error) -> io::Error {
@@ -199,10 +236,11 @@ fn replace(source: &Path, destination: &Path) -> io::Result<()> {
   }
 }
 
-/// Makes the rename itself durable. The file is already saved under its name
-/// by then, so a folder that cannot be flushed does not fail the save.
+/// Makes the saved name durable by flushing the folder that holds it. The
+/// file is already saved under its name by then, so a folder that cannot be
+/// flushed does not fail the save.
 #[cfg(unix)]
-fn sync_directory(directory: &Path) {
+fn sync_published(directory: &Path, _destination: &Path) {
   if let Err(error) = fs::File::open(directory).and_then(|folder| folder.sync_all()) {
     tracing::debug!(
       kind = ?error.kind(),
@@ -211,9 +249,23 @@ fn sync_directory(directory: &Path) {
   }
 }
 
-/// Windows offers no folder flush; the file system journals the rename.
+/// Windows cannot flush a folder; flushing the renamed file under its new
+/// name (`FlushFileBuffers`) also commits its metadata, the rename included.
+/// The file is already saved under its name by then, so a flush that fails
+/// does not fail the save.
 #[cfg(windows)]
-fn sync_directory(_directory: &Path) {}
+fn sync_published(_directory: &Path, destination: &Path) {
+  if let Err(error) = fs::OpenOptions::new()
+    .write(true)
+    .open(destination)
+    .and_then(|file| file.sync_all())
+  {
+    tracing::debug!(
+      kind = ?error.kind(),
+      "the saved file could not be flushed under its new name"
+    );
+  }
+}
 
 #[cfg(test)]
 mod tests {
@@ -307,9 +359,64 @@ mod tests {
     assert!(path.join("kept").is_file());
   }
 
+  /// Steps whose folder refuses the temporary file but not the chosen name.
+  const REFUSED_TEMPORARY: Steps = Steps {
+    create_new: |path| {
+      let temporary = path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(".stella-save-"));
+      if temporary {
+        Err(io::Error::from(io::ErrorKind::PermissionDenied))
+      } else {
+        (STEPS.create_new)(path)
+      }
+    },
+    ..STEPS
+  };
+
+  #[test]
+  fn a_refused_temporary_file_still_creates_a_new_chosen_file() {
+    let folder = Folder::new();
+    let path = folder.0.join("Transcript.txt");
+    write_with(&path, b"new", REFUSED_TEMPORARY).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert_eq!(folder.entries(), ["Transcript.txt"]);
+  }
+
+  #[test]
+  fn a_refused_temporary_file_never_overwrites_an_existing_file_in_place() {
+    let folder = Folder::new();
+    let path = folder.0.join("Transcript.txt");
+    write_user_picked_atomic(&PickedSavePath::for_test(path.clone()), b"old").unwrap();
+    let error = write_with(&path, b"new", REFUSED_TEMPORARY).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    assert_eq!(folder.entries(), ["Transcript.txt"]);
+  }
+
+  #[test]
+  fn a_failed_write_in_place_leaves_no_partial_file() {
+    let folder = Folder::new();
+    let path = folder.0.join("Transcript.txt");
+    let error = write_with(
+      &path,
+      b"new",
+      Steps {
+        write: |file, bytes| {
+          file.write_all(&bytes[..1])?;
+          Err(io::Error::from(io::ErrorKind::StorageFull))
+        },
+        ..REFUSED_TEMPORARY
+      },
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    assert!(folder.entries().is_empty());
+  }
+
   #[cfg(unix)]
   #[test]
-  fn a_folder_that_refuses_new_entries_still_saves_the_chosen_file() {
+  fn a_folder_that_refuses_new_entries_leaves_an_existing_file_as_it_was() {
     use std::os::unix::fs::PermissionsExt;
     let folder = Folder::new();
     let path = folder.0.join("Transcript.txt");
@@ -318,8 +425,8 @@ mod tests {
     fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o555)).unwrap();
     let saved = write_user_picked_atomic(&destination, b"new");
     fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o755)).unwrap();
-    saved.unwrap();
-    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert!(saved.is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"old");
     assert_eq!(folder.entries(), ["Transcript.txt"]);
   }
 
@@ -328,9 +435,16 @@ mod tests {
     let folder = Folder::new();
     let path = folder.0.join("Transcript.md");
     write_user_picked_atomic(&PickedSavePath::for_test(path.clone()), b"old").unwrap();
-    let error = write_with(&path, b"new", |_source, _destination| {
-      Err(io::Error::from(io::ErrorKind::StorageFull))
-    })
+    let error = write_with(
+      &path,
+      b"new",
+      Steps {
+        replace: |_source, _destination| {
+          Err(io::Error::from(io::ErrorKind::StorageFull))
+        },
+        ..STEPS
+      },
+    )
     .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     assert_eq!(fs::read(&path).unwrap(), b"old");
