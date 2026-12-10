@@ -21,6 +21,7 @@ import {
   withdrawalTargetQuery,
 } from "@/api/handlers/legislation/withdrawal";
 import { toSafeId } from "@/api/lib/branded-types";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import {
   explainRoot,
@@ -89,12 +90,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const asRoot = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (rootTx) => {
-    // SAFETY: the PGlite transaction exposes the production root query surface.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction stands in for the production root transaction
-    const tx = rootTx as unknown as Transaction;
-    return await fn(tx);
-  });
+  await transactionScopedDb(db)(fn);
 
 beforeAll(
   async () => {

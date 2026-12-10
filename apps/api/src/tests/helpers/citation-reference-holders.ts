@@ -3,8 +3,9 @@
  * resolver's candidate join matches them: the typed identifier (with a
  * source's pre-retype rows, `identifierTypeReadSql`), and the legacy
  * key bridge for a case-number or untyped reference whose holder has no
- * case-number identifier under that key. Nothing is filtered: jurisdiction,
- * time, self, language grouping and the cap are `resolveDecisionReference`'s.
+ * case-number identifier under that key. Only a holder that may answer a
+ * citation at all is read (`resolvableHolderSql`); jurisdiction, time, self,
+ * language grouping and the cap are `resolveDecisionReference`'s.
  *
  * The sheet and court facts and the folded decision type come from the
  * resolver's own SQL fragments, so a test comparing the two statements of the
@@ -31,6 +32,7 @@ import { courtNameKeySql } from "@/api/lib/case-law/citation-court-hint";
 import {
   decisionTypeKeySql,
   holderAnswersSheetSql,
+  resolvableHolderSql,
 } from "@/api/lib/case-law/citation-resolution";
 import { identifierTypeReadSql } from "@/api/lib/case-law/identifier-retypes";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -79,7 +81,8 @@ export const readReferenceHolders = async (
            source.adapter_key
       FROM ${caseLawDecisions} d
       LEFT JOIN ${caseLawSources} source ON source.id = d.source_id
-     WHERE d.id IN (
+     WHERE ${resolvableHolderSql(sql.raw("d"))}
+       AND d.id IN (
              SELECT identifier.decision_id
                FROM ${caseLawDecisionIdentifiers} identifier
                JOIN ${caseLawDecisions} holder

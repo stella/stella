@@ -25,6 +25,7 @@ import type {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -47,9 +48,9 @@ import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorpti
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The fold over reasons rows stored as decisions before supplements existed,
@@ -75,7 +76,8 @@ const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
     relations: { ...relations, ...authRelationsPart },
   });
 
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb: ScopedDb = async (callback) =>
+  await transactionScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();

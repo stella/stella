@@ -110,7 +110,6 @@ import {
 import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import {
   REMOVALS_ENABLED_CONFIG,
   WITHHELD_DESCRIPTOR,
@@ -120,6 +119,7 @@ import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry"
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -136,7 +136,8 @@ const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb: ScopedDb = async (callback) =>
+  await transactionScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();

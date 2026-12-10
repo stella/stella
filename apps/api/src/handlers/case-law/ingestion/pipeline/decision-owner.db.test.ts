@@ -80,6 +80,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
@@ -284,7 +285,8 @@ const linkRepublished = async (
   retiredId: SafeId<"caseLawDecision">,
   canonicalId: SafeId<"caseLawDecision">,
 ) => {
-  const outcomes = await db.transaction(
+  const outcomes = await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,

@@ -16,6 +16,7 @@ import {
 } from "@stll/legal-atlas/provision-extraction-admission";
 
 import {
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawProvisionExtractionScopes,
   caseLawSitemapChanges,
@@ -57,6 +58,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { coverageIndexBuildSql } from "./coverage-indexes";
 import { seedStepClock, withSeededTableMaintenance } from "./seeded-tables";
+import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
 /**
  * The corpus profile: public corpus tables seeded in the shape production
@@ -257,6 +259,7 @@ export const withoutTriggers = async (
  * rebuilt from their own definitions after it: building an index once over
  * the loaded rows is far cheaper than maintaining a dozen of them per row.
  * Indexes that back a constraint stay, so keys and checks hold throughout.
+ * The rebuild runs on the session that loaded the tables.
  */
 const deferSecondaryIndexes = async (database: GatedTestDb) => {
   const definitions = v.parse(
@@ -282,8 +285,8 @@ const deferSecondaryIndexes = async (database: GatedTestDb) => {
       await tx.execute(sql`DROP INDEX ${sql.identifier(name)}`);
     }
   });
-  return async () => {
-    await database.transaction(async (tx) => {
+  return async (loader: GatedTestDb) => {
+    await loader.transaction(async (tx) => {
       for (const { definition } of definitions) {
         // db-await-in-loop: one CREATE INDEX per dropped index, from its own definition.
         await tx.execute(sql.raw(definition));
@@ -722,7 +725,147 @@ const removeCourtCatalogPopulation = async (database: GatedTestDb) => {
   }
 };
 
-export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
+/**
+ * The projection lane: the scenario generations, then the legislation
+ * documents, then the indexes deferred on their tables. It writes only the
+ * projection and legislation tables, which the decision lane never touches,
+ * so each table is written by one session, in the order one session would
+ * write it.
+ */
+const seedProjectionLane = async (
+  database: GatedTestDb,
+  rebuildIndexes: (loader: GatedTestDb) => Promise<void>,
+) => {
+  const lap = seedStepClock("corpus projections");
+  for (const { generation, kind, rows } of SCENARIO_GENERATIONS) {
+    for (const chunk of chunks(rows)) {
+      // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
+      await withoutTriggers(database, async (tx) => {
+        await (kind === "quiet"
+          ? seedQuietChunk(tx, generation, chunk)
+          : seedBusyChunk(tx, generation, rows, chunk));
+      });
+    }
+  }
+  lap("scenario generations");
+  await database.execute(sql`INSERT INTO legislation_sources (id, adapter_key, name)
+    VALUES (${LEGISLATION_SOURCE_ID}, 'read-budget-fixture', 'Read budget fixture')`);
+  for (const chunk of chunks(
+    LEGISLATION_WORKS * LEGISLATION_VERSIONS_PER_WORK,
+  )) {
+    // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
+    await withoutTriggers(database, async (tx) => {
+      await seedLegislationChunk(tx, chunk);
+    });
+  }
+  lap("legislation documents");
+  await rebuildIndexes(database);
+  lap("secondary index rebuild");
+};
+
+/**
+ * The decision lane: the completion and replay decisions, the replay
+ * evidence, and the completion receipts and withdrawals. Its writes, and the
+ * rows the decision triggers derive from them, stay out of the projection
+ * and legislation tables, so it needs none of their guard triggers off.
+ */
+const seedDecisionLane = async (database: GatedTestDb) => {
+  const lap = seedStepClock("corpus decisions");
+  await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
+    VALUES (${COMPLETION_SOURCE_ID}, ${ADAPTER_KEYS.EU_ECJ}, 'Completion query fixture', false)`);
+  for (const chunk of chunks(COMPLETION_ROWS)) {
+    // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
+    await database.execute(sql`INSERT INTO case_law_decisions
+      (id, source_id, case_number, country, court, language, parser_version, source_hash)
+      SELECT md5(${COMPLETION_SOURCE_ID}::text || '-' || n::text)::uuid,
+        ${COMPLETION_SOURCE_ID}, 'completion-' || n::text, 'EUR', 'fixture', 'en', 2, 'finished'
+      FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
+  }
+  lap("completion decisions");
+  await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
+    VALUES (${REPLAY_SOURCE_ID}, ${REPLAY_FIXTURE_ADAPTER_KEY}, 'Replay probe fixture', false)`);
+  for (const chunk of chunks(REPLAY_ROWS)) {
+    // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
+    await database.execute(sql`INSERT INTO case_law_decisions
+      (id, source_id, source_document_id, case_number, country, court, language, parser_version,
+        source_hash, source_hash_version, source_raw_s3_key,
+        parsed_source_hash, parsed_source_hash_version, parsed_source_raw_s3_key,
+        shared_text_rule_epoch, shared_text_rule_versions, metadata)
+      SELECT md5(${REPLAY_SOURCE_ID}::text || '-' || n::text)::uuid,
+        ${REPLAY_SOURCE_ID}, 'replay-' || n::text, 'replay-' || n::text, 'POL', 'fixture', 'pl',
+        ${REPLAY_PARSER_VERSION}, 'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
+        'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
+        ${SHARED_TEXT_RULE_CURRENT_EPOCH}, ${JSON.stringify(SHARED_TEXT_RULE_CURRENT_VERSIONS)}::text::jsonb,
+        ${LISTING_ONLY_METADATA}::text::jsonb
+      FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
+  }
+  lap("replay decisions");
+  // Keep evidence spread across sources to model a correlated read. These
+  // sources hold private evidence and have no public catalog entries.
+  await database.execute(sql`WITH other_sources AS (
+    INSERT INTO case_law_sources (id, adapter_key, name, enabled, descriptor)
+    SELECT md5('query-perf-evidence-' || n::text)::uuid,
+      'query-perf-evidence-' || n::text, 'Replay evidence fixture', false,
+      '{"license":"restricted","allowsDerivedAi":false,"attribution":null,"allowsRedistribution":false}'::jsonb
+    FROM generate_series(1, 32) AS n
+    RETURNING id AS source_id
+  ), fixture_evidence AS (
+    SELECT ${REPLAY_SOURCE_ID}::uuid AS source_id, n, 'replay-' || n::text AS document_id
+    FROM generate_series(1, 32) AS n
+    UNION ALL
+    SELECT ${REPLAY_SOURCE_ID}::uuid, 33, NULL
+    UNION ALL
+    SELECT other.source_id, n, 'other-replay-' || n::text
+    FROM other_sources AS other
+    CROSS JOIN generate_series(1, 128) AS n
+  )
+  INSERT INTO case_law_ingestion_failure_evidence (
+    source_id, record_identity, identity_kind, source_document_id, payload_hash,
+    observation_order, observed_at, payload, error_type, refused_text_rule,
+    refused_text_rule_version, retry_class, retry_state, retry_hold_reason, legacy_refusal_checked_at
+  )
+  SELECT source_id, coalesce(document_id, 'anonymous-refusal'),
+    CASE WHEN document_id IS NULL THEN ${INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT}::text
+      ELSE ${INGESTION_FAILURE_IDENTITY_KIND.SOURCE_DOCUMENT}::text END,
+    document_id, encode(sha256(convert_to(${FIXTURE_REFUSAL_PAYLOAD}, 'UTF8')), 'hex'), n,
+    TIMESTAMPTZ '2026-01-01 00:00:00+00', ${FIXTURE_REFUSAL_PAYLOAD}, 'rtf-syntax',
+    ${RTF_RESIDUE_RULE_ID}, ${SHARED_TEXT_RULE_BASELINE_VERSIONS[RTF_RESIDUE_RULE_ID]},
+    ${EVIDENCE_RETRY_CLASS.PERMANENT}, ${EVIDENCE_RETRY_STATE.HELD},
+    ${EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL}, TIMESTAMPTZ '2026-01-01 00:00:00+00'
+  FROM fixture_evidence`);
+  const [published] = v.parse(
+    v.tuple([v.object({ rows: v.number() })]),
+    executedRows(
+      await database.execute(sql`SELECT count(*)::integer AS rows
+        FROM case_law_published_decisions WHERE source_id = ${REPLAY_SOURCE_ID}`),
+    ),
+  );
+  if (published.rows !== 0) {
+    panic(
+      "The replay fixture's decisions must stay out of the published views",
+    );
+  }
+  lap("replay evidence");
+  await database.execute(sql`INSERT INTO eu_completion_receipts
+    (id, source_id, decision_id, mode, parser_version, status, completion_source_hash, completed_at)
+    SELECT 'finished-' || id::text, source_id, id, 'dry-run', 2, 'dry-run', source_hash, now()
+    FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
+  await database.execute(sql`INSERT INTO case_law_index_jobs (id, decision_id, operation, status)
+    SELECT md5('withdrawal-' || id::text)::uuid, id, 'withdraw', 'succeeded'
+    FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
+  lap("completion receipts and withdrawals");
+};
+
+/**
+ * Seeds the corpus. The projection and decision lanes write disjoint tables,
+ * so they run at once on two sessions; each table still receives the same
+ * statements in the same order, so it holds the same rows in the same heap
+ * order as a sequential seed writes.
+ */
+export const seedCorpusReadBudgets = async (
+  database: GatedTestDb,
+  openClient: GatedTestClientScope["openClient"],
+) =>
   await withSeededTableMaintenance(database, async () => {
     const lap = seedStepClock("corpus");
     await database.insert(corpusIndexGenerations).values([
@@ -747,117 +890,25 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
     ]);
     const rebuildIndexes = await deferSecondaryIndexes(database);
     lap("generation rows and secondary index drop");
-    for (const { generation, kind, rows } of SCENARIO_GENERATIONS) {
-      for (const chunk of chunks(rows)) {
-        // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
-        await withoutTriggers(database, async (tx) => {
-          await (kind === "quiet"
-            ? seedQuietChunk(tx, generation, chunk)
-            : seedBusyChunk(tx, generation, rows, chunk));
-        });
+    const { db: projections, sql: projectionClient } = openClient({
+      connection: QUERY_PERF_CONNECTION_SETTINGS,
+    });
+    try {
+      const lanes = await Promise.allSettled([
+        seedProjectionLane(projections, rebuildIndexes),
+        seedDecisionLane(database),
+      ]);
+      for (const lane of lanes) {
+        if (lane.status === "rejected") {
+          throw lane.reason;
+        }
       }
+    } finally {
+      // The seeded database is a template for later clones, which need it
+      // free of other sessions.
+      await projectionClient.close();
     }
-    lap("scenario generations");
-    await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
-    VALUES (${COMPLETION_SOURCE_ID}, ${ADAPTER_KEYS.EU_ECJ}, 'Completion query fixture', false)`);
-    for (const chunk of chunks(COMPLETION_ROWS)) {
-      await withoutTriggers(database, async (tx) => {
-        await tx.execute(sql`INSERT INTO case_law_decisions
-        (id, source_id, case_number, country, court, language, parser_version, source_hash)
-        SELECT md5(${COMPLETION_SOURCE_ID}::text || '-' || n::text)::uuid,
-          ${COMPLETION_SOURCE_ID}, 'completion-' || n::text, 'EUR', 'fixture', 'en', 2, 'finished'
-        FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
-      });
-    }
-    lap("completion decisions");
-    await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
-      VALUES (${REPLAY_SOURCE_ID}, ${REPLAY_FIXTURE_ADAPTER_KEY}, 'Replay probe fixture', false)`);
-    for (const chunk of chunks(REPLAY_ROWS)) {
-      // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
-      await withoutTriggers(database, async (tx) => {
-        await tx.execute(sql`INSERT INTO case_law_decisions
-          (id, source_id, source_document_id, case_number, country, court, language, parser_version,
-            source_hash, source_hash_version, source_raw_s3_key,
-            parsed_source_hash, parsed_source_hash_version, parsed_source_raw_s3_key,
-            shared_text_rule_epoch, shared_text_rule_versions, metadata)
-          SELECT md5(${REPLAY_SOURCE_ID}::text || '-' || n::text)::uuid,
-            ${REPLAY_SOURCE_ID}, 'replay-' || n::text, 'replay-' || n::text, 'POL', 'fixture', 'pl',
-            ${REPLAY_PARSER_VERSION}, 'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
-            'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
-            ${SHARED_TEXT_RULE_CURRENT_EPOCH}, ${JSON.stringify(SHARED_TEXT_RULE_CURRENT_VERSIONS)}::text::jsonb,
-            ${LISTING_ONLY_METADATA}::text::jsonb
-          FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
-      });
-    }
-    lap("replay decisions");
-    // Keep evidence spread across sources to model a correlated read. These
-    // sources hold private evidence and have no public catalog entries.
-    await database.execute(sql`WITH other_sources AS (
-      INSERT INTO case_law_sources (id, adapter_key, name, enabled, descriptor)
-      SELECT md5('query-perf-evidence-' || n::text)::uuid,
-        'query-perf-evidence-' || n::text, 'Replay evidence fixture', false,
-        '{"license":"restricted","allowsDerivedAi":false,"attribution":null,"allowsRedistribution":false}'::jsonb
-      FROM generate_series(1, 32) AS n
-      RETURNING id AS source_id
-    ), fixture_evidence AS (
-      SELECT ${REPLAY_SOURCE_ID}::uuid AS source_id, n, 'replay-' || n::text AS document_id
-      FROM generate_series(1, 32) AS n
-      UNION ALL
-      SELECT ${REPLAY_SOURCE_ID}::uuid, 33, NULL
-      UNION ALL
-      SELECT other.source_id, n, 'other-replay-' || n::text
-      FROM other_sources AS other
-      CROSS JOIN generate_series(1, 128) AS n
-    )
-    INSERT INTO case_law_ingestion_failure_evidence (
-      source_id, record_identity, identity_kind, source_document_id, payload_hash,
-      observation_order, observed_at, payload, error_type, refused_text_rule,
-      refused_text_rule_version, retry_class, retry_state, retry_hold_reason, legacy_refusal_checked_at
-    )
-    SELECT source_id, coalesce(document_id, 'anonymous-refusal'),
-      CASE WHEN document_id IS NULL THEN ${INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT}::text
-        ELSE ${INGESTION_FAILURE_IDENTITY_KIND.SOURCE_DOCUMENT}::text END,
-      document_id, encode(sha256(convert_to(${FIXTURE_REFUSAL_PAYLOAD}, 'UTF8')), 'hex'), n,
-      TIMESTAMPTZ '2026-01-01 00:00:00+00', ${FIXTURE_REFUSAL_PAYLOAD}, 'rtf-syntax',
-      ${RTF_RESIDUE_RULE_ID}, ${SHARED_TEXT_RULE_BASELINE_VERSIONS[RTF_RESIDUE_RULE_ID]},
-      ${EVIDENCE_RETRY_CLASS.PERMANENT}, ${EVIDENCE_RETRY_STATE.HELD},
-      ${EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL}, TIMESTAMPTZ '2026-01-01 00:00:00+00'
-    FROM fixture_evidence`);
-    const [published] = v.parse(
-      v.tuple([v.object({ rows: v.number() })]),
-      executedRows(
-        await database.execute(sql`SELECT count(*)::integer AS rows
-          FROM case_law_published_decisions WHERE source_id = ${REPLAY_SOURCE_ID}`),
-      ),
-    );
-    if (published.rows !== 0) {
-      panic(
-        "The replay fixture's decisions must stay out of the published views",
-      );
-    }
-    lap("replay evidence");
-    await database.execute(sql`INSERT INTO eu_completion_receipts
-    (id, source_id, decision_id, mode, parser_version, status, completion_source_hash, completed_at)
-    SELECT 'finished-' || id::text, source_id, id, 'dry-run', 2, 'dry-run', source_hash, now()
-    FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
-    await database.execute(sql`INSERT INTO case_law_index_jobs (id, decision_id, operation, status)
-    SELECT md5('withdrawal-' || id::text)::uuid, id, 'withdraw', 'succeeded'
-    FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
-    lap("completion receipts and withdrawals");
-    await database.execute(sql`INSERT INTO legislation_sources (id, adapter_key, name)
-    VALUES (${LEGISLATION_SOURCE_ID}, 'read-budget-fixture', 'Read budget fixture')`);
-    for (const chunk of chunks(
-      LEGISLATION_WORKS * LEGISLATION_VERSIONS_PER_WORK,
-    )) {
-      // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
-      await withoutTriggers(database, async (tx) => {
-        await seedLegislationChunk(tx, chunk);
-      });
-    }
-    lap("legislation documents");
-
-    await rebuildIndexes();
-    lap("secondary index rebuild");
+    lap("projection and decision lanes");
     await seedBrowseFacetCounts(database);
     lap("browse facet counts");
     await seedCourtCatalogPopulation(database);
@@ -929,12 +980,55 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       caseNumber: "1 Test 1/2026",
       fulltext: "Stored decision text.",
     });
+    // A decision as a row write finds it: a docket key and the identifiers
+    // an ingested decision holds, for the resolution write's snapshot.
+    const resolutionSnapshotDecisionId = toSafeId<"caseLawDecision">(
+      "01990000-00a4-7000-8000-000000000002",
+    );
+    await database.insert(caseLawDecisions).values({
+      id: resolutionSnapshotDecisionId,
+      sourceId: quoteSourceId,
+      country: "CZE",
+      court: "Nejvyšší soud",
+      language: "cs",
+      caseNumber: "21 Cdo 5/2019",
+      citationKey: "21cdo/5/2019",
+      decisionDate: "2019-01-01",
+      fulltext: "Stored decision text.",
+    });
+    await database.insert(caseLawDecisionIdentifiers).values(
+      [
+        {
+          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          value: "21 Cdo 5/2019",
+          normalizedValue: "21cdo/5/2019",
+        },
+        {
+          type: DECISION_IDENTIFIER_TYPES.ECLI,
+          value: "ECLI:CZ:NS:2019:21.CDO.5.2019.1",
+          normalizedValue: "ecli:cz:ns:2019:21.cdo.5.2019.1",
+        },
+      ].map((identifier) => ({
+        ...identifier,
+        decisionId: resolutionSnapshotDecisionId,
+      })),
+    );
+    // Every stored decision states at least its docket, so the identifiers
+    // table is as large as the decisions table in production. The replay
+    // decisions state theirs here; with only the fixture's two rows the
+    // planner would read the table whole, which no production plan does.
+    await database.execute(sql`INSERT INTO case_law_decision_identifiers
+      (decision_id, type, value, normalized_value)
+      SELECT id, ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}, case_number,
+        lower(case_number)
+      FROM case_law_decisions WHERE source_id = ${REPLAY_SOURCE_ID}`);
     lap("search and quote candidates");
     return {
       candidateIds,
       caseLawSearchCandidateIds,
       completionSourceId: COMPLETION_SOURCE_ID,
       quoteDecisionId,
+      resolutionSnapshotDecisionId,
       replayAdapterKey: REPLAY_FIXTURE_ADAPTER_KEY,
       replaySourceId: REPLAY_SOURCE_ID,
     };

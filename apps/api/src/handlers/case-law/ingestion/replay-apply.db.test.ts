@@ -48,6 +48,7 @@ import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawCitations,
@@ -109,11 +110,11 @@ import {
 } from "@/api/lib/legal-search/raw-source-storage";
 import { captureSkDocumentRaw } from "@/api/lib/legal-search/sk-document-raw";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const assemblePlKioDecision = guardParser(uncheckedAssemblePlKioDecision);
@@ -158,7 +159,8 @@ const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb: ScopedDb = async (callback) =>
+  await transactionScopedDb(db)(callback);
 
 const STORED_PAYLOAD =
   "<html><body>the payload the ingest stored</body></html>";

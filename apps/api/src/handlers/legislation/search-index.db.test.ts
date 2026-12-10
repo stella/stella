@@ -29,7 +29,7 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -88,8 +88,9 @@ const corpusKey = formatCorpusLocation({
   sha256: memberDigest,
 });
 
-const scopedDb: Parameters<typeof indexLegislationDocument>[1] =
-  autocommitScopedDb(() => db);
+const scopedDb: Parameters<typeof indexLegislationDocument>[1] = async (
+  callback,
+) => await transactionScopedDb(db)(callback);
 
 const withTestProjectionDb: NonNullable<
   Parameters<typeof backfillLegislationSearchIndex>[3]

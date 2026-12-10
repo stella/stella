@@ -1,0 +1,3 @@
+{
+  "alter-column": "Dropping NOT NULL on decision_id changes only the catalog of the arrival queue and scans no row, under 1s lock_timeout and 10s statement_timeout."
+}

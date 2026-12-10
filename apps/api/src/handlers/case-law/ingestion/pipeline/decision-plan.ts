@@ -45,10 +45,6 @@ import type {
   DecisionCitationRejection,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
-  CITATION_MODE,
-  citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
-import {
   publisherCitationGap,
   publisherListRecall,
 } from "@/api/handlers/case-law/ingestion/citation-recall";
@@ -77,6 +73,10 @@ import { nssPublisherColumns } from "@/api/handlers/case-law/ingestion/pipeline/
 import { RECONCILE_CONTENTION } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/lib/case-law/citation-mode";
 import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { fitsSearchCandidateRow } from "@/api/lib/case-law/search-candidate-row-bound-sql";

@@ -385,6 +385,7 @@ for (const requiredText of [
   "RAILWAY_TEMPLATE_PROJECT_ID",
   "RAILWAY_TEMPLATE_ENVIRONMENT",
   "check:railway-template-source-runtime",
+  "check:railway-template-draft -- --code stella",
 ]) {
   expect(
     railwayTemplateSourceWorkflow.includes(requiredText),

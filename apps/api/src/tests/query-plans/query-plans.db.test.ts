@@ -22,6 +22,10 @@ import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
 import { CASE_LAW_LISTING_ONLY_WALK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { isRecord } from "@/api/lib/type-guards";
 import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
+import {
   createTestPglite,
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
@@ -157,19 +161,12 @@ const explainPlanOn =
     };
 
     if (role === "root") {
-      return await database.transaction(async (rootTx) => {
-        // SAFETY: the PGlite transaction exposes the production root query surface.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction stands in for the production root transaction
-        const tx = rootTx as unknown as Transaction;
-        return await run(tx);
-      });
+      return await transactionScopedDb(database)(run);
     }
-    return await withPublicLawReaderRole(database, async (roleTx) => {
-      // SAFETY: the role transaction exposes the production public-read select surface.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a production transaction
-      const tx = roleTx as unknown as Transaction;
-      return await run(tx);
-    });
+    return await withPublicLawReaderRole(
+      database,
+      async (roleTx) => await run(testTransaction(roleTx)),
+    );
   };
 
 const explainOn =

@@ -65,12 +65,12 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { listingOnlyMarkedMetadataSql } from "@/api/lib/case-law/decision-key-scoped-metadata";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
 import { clearOwnedErasureRecoveryTx } from "@/api/lib/legal-search/removal-reconciliation-store";
 import type {
@@ -287,7 +287,7 @@ const withholdHolder = async (
       .where(eq(caseLawCitations.citingDecisionId, judgmentId));
     const write = replayWrite(
       caseLawDecisions,
-      { metadata: metadataMarkedListingOnly(caseLawDecisions.metadata) },
+      { metadata: listingOnlyMarkedMetadataSql() },
       { modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() } },
     );
     // audit: skip — GDPR redaction; recorded in case_law_index_jobs by the erasure

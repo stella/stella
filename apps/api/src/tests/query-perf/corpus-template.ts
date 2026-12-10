@@ -51,8 +51,11 @@ export const seedCorpus = async (databaseUrl: string) => {
       profileId: "corpus",
       timeoutMs: CORPUS_SEED_HANG_GUARD_MS,
       retainAs: seededCorpusName(databaseUrl),
-      run: async (db, phases) =>
-        await phases.run("seed", async () => await seedCorpusReadBudgets(db)),
+      run: async (db, phases, openClient) =>
+        await phases.run(
+          "seed",
+          async () => await seedCorpusReadBudgets(db, openClient),
+        ),
     }),
   };
   return await seeded.seed;

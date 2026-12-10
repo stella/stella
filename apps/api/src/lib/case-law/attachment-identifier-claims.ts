@@ -11,11 +11,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { reopenCitationsResolvedTo } from "@/api/lib/case-law/citation-resolution-transitions";
-import type {
-  ReopenedCitations,
-  SettleReopenedCitations,
-} from "@/api/lib/case-law/citation-resolution-transitions";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 
 /** The post claim uses the same exact typed identity as identifier persistence. */
 export const activeAttachmentIdentifierClaimSql = ({
@@ -46,42 +42,19 @@ type HostAttachmentIdentifier = {
   normalizedValue: string;
 };
 
-/** What withdrawing hosts' attachment identifiers changed. */
-export type HostIdentifierWithdrawal = {
-  /** Host identifiers removed because no claim supported them any more. */
-  identifiers: number;
-  /** Citations resolved to a host that lost one, queued to be decided again. */
-  reopened: ReopenedCitations;
-};
-
 /**
  * Call after the attachments' declaration lists have been updated under
- * their hosts' locks: removes each named identifier of its host that no
- * independent or attached claim still supports, and reopens the citations
- * resolved to the hosts that lost one. `recordReopened` receives the
- * reopened count in the same transaction, and `settle` decides the citations
- * reopened inline once the identifiers are gone; the rest wait, hidden from
- * readers, for the host reopen drain.
+ * their hosts' locks, inside the hosts' resolution write: removes each named
+ * identifier of its host that no independent or attached claim still
+ * supports. The resolution write reopens what the removal answers
+ * differently. Returns the host of each identifier removed.
  */
 export const withdrawHostAttachmentIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: DecisionResolutionWriteTransaction<CitationGraphTransaction<Transaction>>,
   identifiers: readonly HostAttachmentIdentifier[],
-  {
-    recordReopened,
-    settle,
-  }: {
-    recordReopened: (
-      tx: CitationGraphTransaction<Transaction>,
-      count: number,
-    ) => void | Promise<void>;
-    settle: SettleReopenedCitations;
-  },
-): Promise<HostIdentifierWithdrawal> => {
+): Promise<{ id: SafeId<"caseLawDecision"> }[]> => {
   if (identifiers.length === 0) {
-    return {
-      identifiers: 0,
-      reopened: { reopened: 0, citationIds: [], queuedHosts: 0 },
-    };
+    return [];
   }
   const decisionIds = [
     ...new Set(identifiers.map(({ decisionId }) => decisionId)),
@@ -102,14 +75,6 @@ export const withdrawHostAttachmentIdentifiersTx = async (
         sql`NOT ${hasAttachmentClaim}`,
       ),
     )
-    .returning({ decisionId: caseLawDecisionIdentifiers.decisionId });
-  // A citation may have matched its host by an identifier just removed, so
-  // every edge resolved to a host that lost one is decided again.
-  const reopened = await reopenCitationsResolvedTo(
-    tx,
-    removed.map(({ decisionId }) => decisionId),
-    { reason: "identifier-withdrawn", recordReopened },
-  );
-  await settle(tx, [reopened]);
-  return { identifiers: removed.length, reopened };
+    .returning({ id: caseLawDecisionIdentifiers.decisionId });
+  return removed;
 };

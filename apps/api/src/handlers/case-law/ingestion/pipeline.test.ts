@@ -105,6 +105,7 @@ import {
 } from "@/api/lib/legal-search/ingestion-normalization";
 import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { executeChangingNothing } from "@/api/tests/helpers/decision-resolution-snapshot-double";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
@@ -182,7 +183,7 @@ const cursorOnlyDb =
           }),
         }),
       }),
-      execute: async () => await Promise.resolve([]),
+      execute: executeChangingNothing,
       update: (table: unknown) => ({
         set: (values: { syncCursor?: string | null }) => {
           if (table === caseLawSources && "syncCursor" in values) {
@@ -946,7 +947,7 @@ describe("runIngestionPipeline — database timeouts", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         update: (table: unknown) => ({
           set: (values: { syncCursor?: string | null }) => {
             if (table === caseLawSources) {
@@ -1124,7 +1125,7 @@ describe("runIngestionPipeline — failure records", () => {
             });
           },
         }),
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         update: (table: unknown) => ({
           set: (
             values: { syncCursor?: string | null } & Record<string, unknown>,
@@ -1553,7 +1554,7 @@ describe("runIngestionPipeline — empty-page cursor progress", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         update: (table: unknown) => ({
           set: (values: { syncCursor?: string | null }) => {
             if (table === caseLawSources) {
@@ -2344,7 +2345,7 @@ describe("processDecision — corpus storage off", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(existing),
@@ -2458,7 +2459,7 @@ describe("processDecision — the decision's judges", () => {
             }),
           }),
         }),
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(existing),
@@ -2620,7 +2621,7 @@ describe("processDecision — fields on an existing row", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(existing),
@@ -2780,7 +2781,7 @@ describe("processDecision — source raw upload failure", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(undefined),
@@ -2873,7 +2874,7 @@ describe("processDecision — source raw upload failure", () => {
         // The citation-graph settle the pipeline runs in the same
         // transaction is raw SQL; this suite asserts the decision row, so
         // the statement is accepted and reports nothing settled.
-        execute: async () => await Promise.resolve([]),
+        execute: executeChangingNothing,
         query: {
           caseLawDecisions: {
             findFirst: async () => await Promise.resolve(undefined),

@@ -7,6 +7,7 @@ import {
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 
+import type { Transaction } from "@/api/db/root";
 import {
   caseLawCitations,
   caseLawDecisionIdentifierBackfills,
@@ -15,6 +16,7 @@ import {
   caseLawHeldDecisionAttachments,
   caseLawSources,
 } from "@/api/db/schema";
+import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import { normalizeDecisionIdentifierValue } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
@@ -28,16 +30,17 @@ import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resoluti
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>> | undefined;
 let db: ReturnType<typeof drizzle>;
 
 const rootDb = () => asTestRaw<CaseLawRootHandle>(db);
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
+  await transactionScopedDb(db)(fn);
 
 const COURT = "Ústavní soud";
 const CITED_ECLI = "ECLI:CZ:US:2025:Pl.US.32.25.1";
@@ -409,7 +412,9 @@ test("a pass restores the identifiers an active attachment declares, and their c
   ).toEqual([
     { value: declaredEcli, claims: [], declaredAt: attachment.observedAt },
   ]);
-  // The restored identity reopened the citation that names it.
+  // The restored identity is queued as an arrival; the drain answers the
+  // citation that names it again.
+  await drainCitationArrivals(db.transaction.bind(db));
   await resolveCitationBatch(scopedDb, { limit: 100, after: null });
   expect(
     await db

@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import {
   CITATION_MODE,
   citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
+} from "@/api/lib/case-law/citation-mode";
 
 /**
  * The version of the derivation a decision's stored outgoing citations came

@@ -3146,7 +3146,8 @@ export const lockCaseLawCitationHostReopen = async ({
 /**
  * The case-law corpus write locks, in the one order every transaction takes
  * them: the object-store addresses of a staged upload (`corpusAddress` keys),
- * the citation graph gate, decision rows, then upload reservations.
+ * the citation graph gate, a deferred document's source ownership
+ * (`lockCaseLawSourceOwnership`), decision rows, then upload reservations.
  *
  * A stage reserves under its addresses before the graph, so it never holds
  * the graph while it waits for a cleanup deleting those addresses, and under
@@ -3154,7 +3155,7 @@ export const lockCaseLawCitationHostReopen = async ({
  * flight (every one runs admitted to the graph) is committed before it looks.
  * Cleanup takes the addresses before the decision rows it checks.
  *
- * The owners of the first three record them per transaction and refuse to
+ * The owners of the first four record them per transaction and refuse to
  * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
  * the gate in a mode it is already held in, or taking a lock without
  * waiting, is no wait. A savepoint is its own transaction object here, so a
@@ -3170,6 +3171,7 @@ export const lockCaseLawCitationHostReopen = async ({
 const CASE_LAW_CORPUS_LOCK_ORDER = [
   "corpusAddress",
   "citationGraph",
+  "sourceOwnership",
   "decisionRows",
   "uploadIntents",
 ] as const;
@@ -3272,44 +3274,70 @@ export const lockCaseLawDecisionRows = async ({
 };
 
 /**
- * Lock a staged upload reservation for the insert that claims it, while it is
- * still active and names exactly these addresses. The cleanup worker claims
- * with `SKIP LOCKED`, so it cannot reclaim the pack before that insert
- * commits; false when the reservation already lapsed to cleanup, or when
- * cleanup holds it to lapse it now. Never waits: this is the reservation
- * lock taken before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
+ * Lock staged upload reservations for the inserts that claim them, those
+ * still active and naming exactly their claim's decision and addresses. The
+ * cleanup worker claims with `SKIP LOCKED`, so it cannot reclaim a pack
+ * before those inserts commit. Left out: a reservation that already lapsed
+ * to cleanup, or that cleanup holds to lapse it now. One statement for any
+ * number of claims, and it never waits: this is the reservation lock taken
+ * before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
  */
-export const lockActiveCaseLawCorpusUploadIntent = async ({
+export const lockActiveCaseLawCorpusUploadIntents = async ({
   tx,
   intents,
-  intentId,
-  decisionId,
-  keys,
+  claims,
 }: {
   tx: Pick<Transaction, "select">;
   /** The reservation table, passed in like the other case-law tables locked here. */
   intents: typeof caseLawCorpusUploadIntents;
-  intentId: SafeId<"caseLawCorpusUploadIntent">;
-  decisionId: SafeId<"caseLawDecision">;
-  keys: { textKey: string; sectionsKey: string; astKey: string };
-}): Promise<boolean> =>
-  (
-    await tx
-      .select({ id: intents.id })
-      .from(intents)
-      .where(
-        and(
-          eq(intents.id, intentId),
-          eq(intents.decisionId, decisionId),
-          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
-          eq(intents.textS3Key, keys.textKey),
-          eq(intents.normalizedS3Key, keys.sectionsKey),
-          eq(intents.astS3Key, keys.astKey),
-        ),
-      )
-      .for("update", { skipLocked: true })
-      .limit(1)
-  ).length > 0;
+  claims: readonly {
+    intentId: SafeId<"caseLawCorpusUploadIntent">;
+    decisionId: SafeId<"caseLawDecision">;
+    keys: { textKey: string; sectionsKey: string; astKey: string };
+  }[];
+}): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> => {
+  if (claims.length === 0) {
+    return new Set();
+  }
+  const byIntent = new Map(claims.map((claim) => [claim.intentId, claim]));
+  if (byIntent.size !== claims.length) {
+    panic("Two staged claims name one reservation");
+  }
+  const locked = await tx
+    .select({
+      id: intents.id,
+      decisionId: intents.decisionId,
+      textKey: intents.textS3Key,
+      sectionsKey: intents.normalizedS3Key,
+      astKey: intents.astS3Key,
+    })
+    .from(intents)
+    .where(
+      and(
+        inArray(intents.id, [...byIntent.keys()]),
+        eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+      ),
+    )
+    .for("update", { skipLocked: true })
+    // SAFETY: the primary key matches at most one row per claim.
+    .limit(byIntent.size);
+  // A reservation's decision and addresses never change after the stage
+  // wrote them, and its id is never reused: one that differs from its claim
+  // is a claim built wrong. Refused, which rolls back every lock taken here.
+  for (const row of locked) {
+    const claim = byIntent.get(row.id);
+    if (
+      claim === undefined ||
+      row.decisionId !== claim.decisionId ||
+      row.textKey !== claim.keys.textKey ||
+      row.sectionsKey !== claim.keys.sectionsKey ||
+      row.astKey !== claim.keys.astKey
+    ) {
+      panic("A staged claim names other addresses than its reservation");
+    }
+  }
+  return new Set(locked.map(({ id }) => id));
+};
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a
@@ -4809,6 +4837,35 @@ export const lockCaseLawSourceRows = async ({
   ).map(({ id }) => id);
   recordCaseLawSourceLocks(tx, locked, strength);
   return locked;
+};
+
+/**
+ * Hold one case-law source row exclusively as a deferred document's
+ * ownership fence; answers whether the row exists. Ranked after the citation
+ * graph gate (`CASE_LAW_CORPUS_LOCK_ORDER`): a graph writer holding the gate
+ * takes a share lock on the same source through the projection sync, so a
+ * fence that held the row and then waited for the gate would wait on it in a
+ * cycle. Taking it again in the same transaction is no wait.
+ */
+export const lockCaseLawSourceOwnership = async ({
+  tx,
+  sourceId,
+}: {
+  tx: Pick<Transaction, "select">;
+  sourceId: SafeId<"caseLawSource">;
+}): Promise<boolean> => {
+  const held = caseLawSourceLockState(tx).sources.get(sourceId) === "update";
+  enterCaseLawCorpusLockStep(
+    tx,
+    { step: "sourceOwnership" },
+    held ? "nowait" : "block",
+  );
+  const locked = await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [sourceId],
+    strength: "update",
+  });
+  return locked.length > 0;
 };
 
 /**

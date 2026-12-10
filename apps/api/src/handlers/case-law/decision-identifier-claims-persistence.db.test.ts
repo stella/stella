@@ -27,6 +27,11 @@ import {
   runCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
   createIngestionRoleScopedDb,
@@ -71,9 +76,26 @@ const fixture = async () => {
     language: "en",
     sourceHash: "fixture",
   });
+  // Every identifier write runs inside the host's resolution write, as the
+  // attachment and ingestion writers run it.
   const write = async (
-    run: (tx: CitationGraphTransaction<Transaction>) => Promise<void>,
-  ) => await runCitationGraphTransaction(createIngestionRoleScopedDb(db), run);
+    run: (
+      tx: DecisionResolutionWriteTransaction<
+        CitationGraphTransaction<Transaction>
+      >,
+    ) => Promise<void>,
+  ) =>
+    await runCitationGraphTransaction(
+      createIngestionRoleScopedDb(db),
+      async (tx) =>
+        await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
+          await run(rowTx);
+          return {
+            value: null,
+            written: writtenDecisions([{ id: decisionId }]),
+          };
+        }),
+    );
   const attachment = async (
     post: string,
     identifiers: (typeof identifier)[],
