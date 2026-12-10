@@ -674,11 +674,14 @@ export const createPendingRowBackfill = (
       // pending while the pass runs is owed from the pass's start, so the
       // next run walks it.
       const startedAt = await openPass(connection);
+      // The batch size is the most a batch reads (the query-plan registry
+      // plans the first page at it), so the runtime starts there and never
+      // grows past it: the size it records and logs is the size that runs.
       const runtime = createBackfillRuntime({
         name: checkpointName,
         tableName,
         initialSize: batchSize,
-        config: loadGateHealthConfig(),
+        config: { ...loadGateHealthConfig(), maxSize: batchSize },
         connection,
         readVerdict,
         clock,
@@ -691,12 +694,7 @@ export const createPendingRowBackfill = (
           step: async () =>
             await runtime.step(
               async ({ tx, size, cursor }) =>
-                await batch({
-                  tx,
-                  size: Math.min(size, batchSize),
-                  cursor,
-                  owed,
-                }),
+                await batch({ tx, size, cursor, owed }),
             ),
         });
         if (pass.isErr()) {
