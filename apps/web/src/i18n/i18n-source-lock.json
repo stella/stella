@@ -2426,6 +2426,7 @@
   "chat.tool.suggestChangesRepresentationDirect": "Rewrite",
   "chat.tool.suggestChangesRepresentationTrackedChanges": "Track changes",
   "chat.tool.suggestChangesSetNameAction": "Set your name",
+  "chat.tool.suggestChangesSharepointRefused": "The edits were not saved.",
   "chat.tool.suggest_changes": "Preparing document edits",
   "chat.tool.suggest_template_fields": "Suggesting template fields",
   "chat.tool.unknown": "Using tool",

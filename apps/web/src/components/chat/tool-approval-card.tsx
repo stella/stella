@@ -131,6 +131,7 @@ import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { DocxEditRepresentation } from "@/lib/chat-edit-mode";
 import { DOCX_EDIT_REPRESENTATION } from "@/lib/chat-edit-mode";
 import { detached } from "@/lib/detached";
+import { sharepointRefusalMessage } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -334,6 +335,15 @@ const SuggestChangesApplyResult = ({
   const outcome = describeSuggestChangesApplyOutcome(output);
   if (outcome === null) {
     return null;
+  }
+
+  if (outcome.kind === "sharepoint-refused") {
+    return (
+      <div className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs">
+        {t("suggestChangesSharepointRefused")}{" "}
+        {sharepointRefusalMessage(outcome.code)}
+      </div>
+    );
   }
 
   if (outcome.kind === "applied") {

@@ -609,6 +609,10 @@ const isUsageRejectionReason = (
 ): reason is keyof typeof USAGE_REJECTION_REASON_KEYS =>
   Object.hasOwn(USAGE_REJECTION_REASON_KEYS, reason);
 
+/** The localized message for a SharePoint refusal carried in a tool result. */
+export const sharepointRefusalMessage = (code: SharepointRefusalCode): string =>
+  translateError(SHAREPOINT_REFUSAL_ERROR_KEYS[code]);
+
 /**
  * The localized message for a refusal code carried outside an HTTP error (a
  * per-item result of a batch), or `undefined` when the code has no message.

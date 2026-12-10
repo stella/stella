@@ -1100,6 +1100,7 @@
       "suggestChangesRepresentationDirect": "Réécrire",
       "suggestChangesRepresentationTrackedChanges": "Suivre les modifications",
       "suggestChangesSetNameAction": "Définir votre nom",
+      "suggestChangesSharepointRefused": "Les modifications n’ont pas été enregistrées.",
       "suggest_changes": "Préparation des modifications",
       "suggest_template_fields": "Suggestion des champs du modèle",
       "unknown": "Utilisation d’un outil",
