@@ -41,6 +41,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 
+import { SharepointConflictEntry } from "./sharepoint-conflict-dialog";
 import {
   SHAREPOINT_LINK_ACTION,
   SHAREPOINT_LINK_KEEPING,
@@ -156,6 +157,10 @@ const SharepointLinkSection = ({
       )}
       {canUpdate && (
         <>
+          <SharepointConflictEntry
+            entityId={entityId}
+            workspaceId={workspaceId}
+          />
           <LinkActions
             actions={summary.actions}
             entityId={entityId}

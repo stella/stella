@@ -21,6 +21,11 @@ type UseDocxBrowserCollaborationOptions = {
   hasSessionChangesRef: RefObject<boolean>;
   initiallyRequested: boolean;
   onPublishableChange: ((publishable: boolean) => void) | undefined;
+  /**
+   * Runs once a version is published; `leaveRoom` leaves the collaboration
+   * room, as when another version replaced the one the room was based on.
+   */
+  onVersionPublished: (leaveRoom: () => void) => void;
   propertyId: string;
   workspaceId: string;
 };
@@ -45,6 +50,7 @@ export const useDocxBrowserCollaboration = ({
   hasSessionChangesRef,
   initiallyRequested,
   onPublishableChange,
+  onVersionPublished,
   propertyId,
   workspaceId,
 }: UseDocxBrowserCollaborationOptions) => {
@@ -118,6 +124,7 @@ export const useDocxBrowserCollaboration = ({
     collaborationSession,
     collaborationStatus: collaborationState.status,
     hasSessionChangesRef,
+    onPublished: () => onVersionPublished(cancelCollaboration),
     workspaceId,
   });
 
