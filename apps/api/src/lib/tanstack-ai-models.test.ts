@@ -15,10 +15,11 @@ import {
   isBYOKProviderRoleSupported,
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_TASKS,
+  PROVIDER_SAMPLING_FIELDS,
   shouldEmitTemperature,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
-import type { ModelOverrideGroup } from "@stll/ai-catalog";
+import type { ModelOverrideGroup, SamplingField } from "@stll/ai-catalog";
 import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
 import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
@@ -1399,6 +1400,47 @@ describe("tanStackModelOptionsForTask", () => {
     });
 
     expect(options).not.toHaveProperty("temperature");
+  });
+
+  test("sends each provider only the sampling fields its endpoint accepts", () => {
+    const samplingFieldByOptionKey = {
+      temperature: "temperature",
+      top_p: "top_p",
+      topP: "top_p",
+      top_k: "top_k",
+      topK: "top_k",
+    } as const satisfies Record<string, SamplingField>;
+    const sent: string[] = [];
+    for (const provider of TANSTACK_AI_PROVIDERS) {
+      const accepted: readonly SamplingField[] =
+        PROVIDER_SAMPLING_FIELDS[provider];
+      for (const modelId of BYOK_MODEL_OPTIONS[provider]) {
+        for (const task of MODEL_TASKS) {
+          if (MODEL_DEFAULTS_LEDGER[task][provider].kind === "unsupported") {
+            continue;
+          }
+          const options: object = tanStackModelOptionsForTask({
+            task,
+            provider,
+            modelId,
+            organizationId: null,
+          });
+          for (const [key, field] of Object.entries(samplingFieldByOptionKey)) {
+            if (key in options) {
+              sent.push(`${provider}/${modelId}/${task}:${key}`);
+              expect(
+                accepted,
+                `${provider}/${modelId}/${task} sends ${key}`,
+              ).toContain(field);
+            }
+          }
+        }
+      }
+    }
+    // The fixture must reach the rule: some provider does receive a field.
+    expect(sent.length).toBeGreaterThan(0);
+    // Anthropic's endpoint takes no sampling field, on any catalogued model.
+    expect(sent.filter((entry) => entry.startsWith("anthropic/"))).toEqual([]);
   });
 
   test("omits sampling for OpenAI reasoning models in non-reasoning roles", () => {
