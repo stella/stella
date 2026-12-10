@@ -114,14 +114,30 @@ type IdentityExpectation = {
   candidatesAnswer: boolean;
 };
 
-const expectationsOf = ({ caseNumber, ecli }: SearchHit) => [
-  { identifier: caseNumber, candidatesAnswer: true },
-  ...(ecli === null || ecli === undefined
+/**
+ * A docket as a reader cites it. Where the directory reads printed court
+ * names, a docket names a case file at one court: the same docket at other
+ * courts is another case, so the court is part of the identity asked for. A
+ * bare docket is shared across courts, and its candidate list is capped,
+ * so it cannot prove the decision is answered.
+ */
+const docketIdentifier = (
+  country: ProbeCountry,
+  { caseNumber, court }: SearchHit,
+): string =>
+  isPrintedCourtJurisdiction(country) ? `${court} ${caseNumber}` : caseNumber;
+
+const expectationsOf = (
+  country: ProbeCountry,
+  hit: SearchHit,
+): IdentityExpectation[] => [
+  { identifier: docketIdentifier(country, hit), candidatesAnswer: true },
+  ...(hit.ecli === null || hit.ecli === undefined
     ? []
     : [
-        { identifier: ecli, candidatesAnswer: false },
+        { identifier: hit.ecli, candidatesAnswer: false },
         // An ECLI's letter case is typography (`Pl.US`, `PL.US`).
-        { identifier: ecli.toUpperCase(), candidatesAnswer: false },
+        { identifier: hit.ecli.toUpperCase(), candidatesAnswer: false },
       ]),
 ];
 
@@ -301,7 +317,7 @@ const probeCountry = async (
     ecli === null || ecli === undefined ? [court] : [],
   );
   const checks = hits.flatMap((hit) =>
-    expectationsOf(hit).map((expectation) => ({ expectation, hit })),
+    expectationsOf(country, hit).map((expectation) => ({ expectation, hit })),
   );
   const resolutionFailures = await mapWithConcurrency({
     items: checks,

@@ -25,6 +25,15 @@ const hits = {
 
 type Resolver = (identifier: string) => unknown;
 
+/** A docket as a reader cites a Czech or Slovak one: at its court. */
+const docketAt = ({
+  caseNumber,
+  court,
+}: {
+  caseNumber: string;
+  court: string;
+}) => `${court} ${caseNumber}`;
+
 const answer = (
   resolve: Resolver,
   name: Parameters<CallCaseLawTool>[0],
@@ -68,9 +77,9 @@ const resolvedTo = (decisionId: string) => ({
 /** The resolver a correct deployment is: every identifier names its decision. */
 const exact: Resolver = (identifier) => {
   const hit = Object.values(hits).find(
-    ({ caseNumber, ecli }) =>
-      caseNumber === identifier ||
-      ecli.toUpperCase() === identifier.toUpperCase(),
+    (entry) =>
+      docketAt(entry) === identifier ||
+      entry.ecli.toUpperCase() === identifier.toUpperCase(),
   );
   return hit ? resolvedTo(hit.decisionId) : { status: "not_found" };
 };
@@ -92,7 +101,7 @@ describe("the case-law identity canary", () => {
   test("a docket's file listing the decision among its candidates passes", async () => {
     const outcome = await outcomeFor(
       (identifier) =>
-        identifier === hits[SUPREME].caseNumber
+        identifier === docketAt(hits[SUPREME])
           ? {
               status: "ambiguous",
               candidates: [
@@ -108,13 +117,13 @@ describe("the case-law identity canary", () => {
 
   test("fails on a missing sheet, an upper-case ECLI miss, or a list without the decision", async () => {
     const outcome = await outcomeFor((identifier) => {
-      if (identifier === hits[SUPREME].caseNumber) {
+      if (identifier === docketAt(hits[SUPREME])) {
         return { status: "incomplete_identifier", missing: ["sheet"] };
       }
       if (identifier === hits[CONSTITUTIONAL].ecli.toUpperCase()) {
         return { status: "not_found", reason: "no_exact_identity" };
       }
-      if (identifier === hits[CONSTITUTIONAL].caseNumber) {
+      if (identifier === docketAt(hits[CONSTITUTIONAL])) {
         return {
           status: "ambiguous",
           candidates: [{ decisionId: "sibling" }],
@@ -124,13 +133,46 @@ describe("the case-law identity canary", () => {
     }, "CZE");
     expect(outcome?.status).toBe("failed");
     expect(outcome?.detail).toContain(
-      `${SUPREME}: 26 Cdo 109/2023 -> incomplete_identifier`,
+      `${SUPREME}: ${SUPREME} 26 Cdo 109/2023 -> incomplete_identifier`,
     );
     expect(outcome?.detail).toContain(
       `${CONSTITUTIONAL}: ECLI:CZ:US:2025:PL.US.32.25.1 -> not_found`,
     );
     expect(outcome?.detail).toContain(
-      `${CONSTITUTIONAL}: Pl.ÚS 32/25 -> ambiguous without it`,
+      `${CONSTITUTIONAL}: ${CONSTITUTIONAL} Pl.ÚS 32/25 -> ambiguous without it`,
+    );
+  });
+
+  test("a docket is asked at its court, never bare across courts", async () => {
+    // The same docket at other courts is another case file, and a bare
+    // docket's candidate list is capped: it need not list the decision.
+    const asked: string[] = [];
+    const outcome = await outcomeFor((identifier) => {
+      asked.push(identifier);
+      return identifier === hits[SUPREME].caseNumber
+        ? {
+            status: "ambiguous",
+            candidateSet: "truncated",
+            candidates: [{ decisionId: "elsewhere" }],
+          }
+        : exact(identifier);
+    }, "CZE");
+    expect(outcome?.status).toBe("passed");
+    expect(asked).toContain(docketAt(hits[SUPREME]));
+    expect(asked).not.toContain(hits[SUPREME].caseNumber);
+  });
+
+  test("a docket its court does not hold fails", async () => {
+    const outcome = await outcomeFor(
+      (identifier) =>
+        identifier === docketAt(hits[SUPREME])
+          ? { status: "not_found", reason: "not_at_this_court" }
+          : exact(identifier),
+      "CZE",
+    );
+    expect(outcome?.status).toBe("failed");
+    expect(outcome?.detail).toContain(
+      `${SUPREME}: ${docketAt(hits[SUPREME])} -> not_found`,
     );
   });
 
