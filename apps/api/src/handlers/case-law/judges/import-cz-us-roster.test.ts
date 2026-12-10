@@ -163,7 +163,7 @@ describe("a justice's own page", () => {
     // Read as one line, the second office's dates would close the first:
     // the term would start at the presidency and end with the earlier term.
     const parsed = parseJusticePage({
-      html: '<h1 class="judges_name">JUDr. Jana Nováková</h1><p class="perex">předsedkyně Ústavního soudu (od 7. 8. 2023)<br>soudkyně Ústavního soudu (od 17. 12. 2015 do 17. 12. 2025)</p>',
+      html: '<h1 class="judges_name">JUDr. Vlasta Brychtová</h1><p class="perex">předsedkyně Ústavního soudu (od 7. 8. 2023)<br>soudkyně Ústavního soudu (od 17. 12. 2015 do 17. 12. 2025)</p>',
       sourceUrl: SITTING_JUSTICE_URL,
     });
 

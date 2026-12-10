@@ -16,7 +16,9 @@ import { assertProperty } from "@stll/property-testing";
 /** A word in any script: letters only, so a join is a different word. */
 const word = fc
   .array(
-    fc.constantFrom(..."abcdefghžčřšěýáíéúůňťďóABCDŽČŘŠĚÝÁĆŁŚŻőűäöüßαβγδабвгд"),
+    fc.constantFrom(
+      ...Array.from("abcdefghžčřšěýáíéúůňťďóABCDŽČŘŠĚÝÁĆŁŚŻőűäöüßαβγδабвгд"),
+    ),
     {
       minLength: 1,
       maxLength: 8,
@@ -45,30 +47,29 @@ test("words a publisher separates with a break are never joined", () => {
   assertProperty(
     "words a publisher separates with a break are never joined",
     fc.property(
-      fc.array(fc.tuple(word, wrapper), { minLength: 2, maxLength: 8 }),
-      fc.array(breakMarkup, { minLength: 7, maxLength: 7 }),
-      (words, breaks) => {
-        const html = words
-          .map(([text, tag], index) =>
-            index === 0
-              ? wrap(tag, text)
-              : `${breaks[index - 1]}${wrap(tag, text)}`,
-          )
-          .join("");
+      // Each word after the first follows its own break.
+      fc.tuple(word, wrapper),
+      fc.array(fc.tuple(breakMarkup, word, wrapper), {
+        minLength: 1,
+        maxLength: 7,
+      }),
+      ([firstText, firstTag], rest) => {
+        const words = [firstText, ...rest.map(([, text]) => text)];
+        const html = `${wrap(firstTag, firstText)}${rest
+          .map(([br, text, tag]) => `${br}${wrap(tag, text)}`)
+          .join("")}`;
         const $ = load(`<table><tr><td>${html}</td></tr></table>`);
         const cell = $("td");
         // The fault this guards: where a break has no whitespace around it,
         // Cheerio's own reading joins the words on either side.
-        if (breaks.slice(0, words.length - 1).some((br) => !/\s/u.test(br))) {
-          expect(cell.text().trim().split(/\s+/u)).not.toEqual(
-            words.map(([text]) => text),
-          );
+        if (rest.some(([br]) => !/\s/u.test(br))) {
+          expect(cell.text().trim().split(/\s+/u)).not.toEqual(words);
         }
         const lines = publisherCellText(cell)
           .split("\n")
           .map((line) => line.trim())
           .filter((line) => line !== "");
-        expect(lines).toEqual(words.map(([text]) => text));
+        expect(lines).toEqual(words);
       },
     ),
     { numRuns: 200 },

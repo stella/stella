@@ -82,9 +82,12 @@ export const publisherCellText = (
   return text;
 };
 
-/** Two words a publisher prints on either side of a break, with nothing else. */
+/**
+ * Two words a publisher prints on either side of a break, with nothing else.
+ * A match starts only where a word does, so a failed try never re-walks it.
+ */
 const BREAK_BETWEEN_WORDS =
-  /(\p{L}[\p{L}\p{M}]*)(?:<br\s*\/?>)+(?=(\p{L}[\p{L}\p{M}]*))/giu;
+  /(?<![\p{L}\p{M}])(\p{L}[\p{L}\p{M}]*)(?:<br\s*\/?>)+(?=(\p{L}[\p{L}\p{M}]*))/giu;
 const ANY_BREAK = /<br\s*\/?>/giu;
 
 type StoredTextField = {
