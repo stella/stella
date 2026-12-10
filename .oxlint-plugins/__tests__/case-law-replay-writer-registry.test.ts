@@ -24,7 +24,9 @@ import {
 
 const root = path.resolve(import.meta.dir, "../..");
 
-setDefaultTimeout(30_000);
+// The census parses every module the replay writers import and lints each
+// candidate: 7 s alone, 22-30 s beside the other rule suites on CI runners.
+setDefaultTimeout(90_000);
 
 const key = ({ file, owner }: { file: string; owner: string }) =>
   `${file}::${owner}`;

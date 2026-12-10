@@ -17,7 +17,7 @@ const TIMEOUT_ALLOWLIST: Readonly<Record<string, string>> = {
   "confine-owner.test.ts":
     "11.36s shuffled runtime; the changed-test gate invokes Bun directly",
   "case-law-replay-writer-registry.test.ts":
-    "12.73s runtime auditing every replay writer; the changed-test gate invokes Bun directly",
+    "census of every replay writer: 22-30 s beside the other rule suites on CI runners; the changed-test gate invokes Bun directly",
 };
 const TEST_APIS = new Set(["test", "it", "describe", "setDefaultTimeout"]);
 
