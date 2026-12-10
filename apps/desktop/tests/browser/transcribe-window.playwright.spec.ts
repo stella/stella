@@ -20,8 +20,8 @@ const SCREENSHOTS = process.env["TRANSCRIBE_SCREENSHOTS"];
 
 const MATTER = {
   id: "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b",
-  name: "Novák v Stavby Praha",
-  reference: "NSP-2026-014",
+  name: "Spor o nájem skladu",
+  reference: "SNS-2026-014",
   color: "--option-emerald",
 };
 
@@ -432,7 +432,7 @@ const PIECES = [
   [
     0,
     0,
-    "Memo to file in Novák versus Stavby Praha. I spoke with opposing counsel this morning about the inspection of the site at Libeňská 12.",
+    "Memo to file in the warehouse lease dispute. I spoke with opposing counsel this morning about the inspection of the site at the north gate.",
   ],
   [
     1,

@@ -10,7 +10,7 @@ import type { SavedFolder } from "../src/transcribe/matter-folder-save";
 
 // The shapes `transcribe_save.rs` serializes (`SaveProgress`, `SavedFolder`).
 const FOLDER = {
-  folderName: "Novák v Stavby Praha – jednání 2026-11-14",
+  folderName: "Spor o nájem skladu – jednání 2026-11-14",
   files: [
     { kind: "transcript", fileName: "Jednání 2026-11-14 přepis.docx" },
     { kind: "cleaned", fileName: "Jednání 2026-11-14 upravený text.docx" },
