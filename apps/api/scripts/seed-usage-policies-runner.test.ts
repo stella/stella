@@ -9,8 +9,9 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import { usagePolicies } from "@/api/db/schema";
+import { parseSeeds } from "@/api/lib/usage/policy-seeds";
 
-import { parseSeeds, runSeedReport } from "./seed-usage-policies-runner";
+import { runSeedReport } from "./seed-usage-policies-runner";
 
 const policy = (key: string) => ({
   key,
@@ -129,7 +130,9 @@ test("reports inserted, updated, unchanged and omitted public rows, then reaches
         },
       ]),
       "off",
-    ).at(0);
+    )
+      .unwrap()
+      .at(0);
     expect(changes).toBeDefined();
     for (const [field, value] of Object.entries(changes ?? {})) {
       if (
@@ -663,15 +666,14 @@ test("an empty configuration retires the free policy and keeps the public catalo
 });
 
 test("seeds reject a second free policy and every incomplete or priced free shape", () => {
-  expect(() =>
-    parseSeeds(JSON.stringify([freePolicy("free")]), "on"),
-  ).not.toThrow();
-  expect(() =>
-    parseSeeds(
-      JSON.stringify([freePolicy("free"), freePolicy("free-two")]),
-      "on",
-    ),
-  ).toThrow("at most one free policy may be seeded");
+  const refusal = (input: unknown, freeTier: "on" | "off") => {
+    const parsed = parseSeeds(JSON.stringify(input), freeTier);
+    return parsed.isErr() ? parsed.error.message : null;
+  };
+  expect(refusal([freePolicy("free")], "on")).toBeNull();
+  expect(refusal([freePolicy("free"), freePolicy("free-two")], "on")).toBe(
+    "at most one free policy may be seeded",
+  );
   for (const invalid of [
     { hostedPolicyRef: "free-ref" },
     { priceAmountCents: 100 },
@@ -679,11 +681,12 @@ test("seeds reject a second free policy and every incomplete or priced free shap
     { storageBytesPerAssignment: null },
     { serviceActionsPerPeriod: null },
   ]) {
-    expect(() =>
-      parseSeeds(JSON.stringify([{ ...freePolicy("free"), ...invalid }]), "on"),
-    ).toThrow("a free policy has no hosted reference");
+    expect(refusal([{ ...freePolicy("free"), ...invalid }], "on")).toContain(
+      "a free policy has no hosted reference",
+    );
   }
-  expect(() => parseSeeds(JSON.stringify([freePolicy("free")]), "off")).toThrow(
+  expect(refusal([freePolicy("free")], "off")).toBe(
     "A free policy requires FEATURE_FREE_TIER",
   );
+  expect(parseSeeds("{", "on").isErr()).toBe(true);
 });

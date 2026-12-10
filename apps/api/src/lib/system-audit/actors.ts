@@ -74,6 +74,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
+  "system:usage-policy-seeds": ["inserted", "updated", "hidden", "deactivated"],
   "system:library-usage-recount": ["recountedItems", "purgedUses"],
   "system:hosted-customer-erasure": [
     "claimed",

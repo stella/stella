@@ -400,6 +400,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "template-deletion-cleanup.ts",
     "Removes stored objects of deleted templates.",
   ),
+  "usage.reconcilePolicySeeds": platform(
+    "usage-policy-seed-reconcile.ts",
+    "Converges deployment-owned usage policies on the configured seeds.",
+  ),
   "usage.redactWebhookEvents": platform(
     "hosted-usage-webhook-retention.ts",
     "Retention redaction of provider events.",

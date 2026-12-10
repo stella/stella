@@ -119,6 +119,10 @@ import { REFRESH_STATUTE_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/s
 import { RECONCILE_STYLE_SET_PACKAGE_CLEANUPS_TASK } from "@/api/lib/scheduler/tasks/style-set-package-cleanup-reconcile";
 import { PURGE_SYSTEM_AUDIT_RUNS_TASK } from "@/api/lib/scheduler/tasks/system-audit-retention";
 import { CLEAN_TEMPLATE_DELETION_OBJECTS_TASK } from "@/api/lib/scheduler/tasks/template-deletion-cleanup";
+import {
+  RECONCILE_USAGE_POLICY_SEEDS_TASK,
+  usagePolicySeedsConfigured,
+} from "@/api/lib/scheduler/tasks/usage-policy-seed-reconcile";
 import { WORK_ATTENTION_SCOUT_TASK } from "@/api/lib/scheduler/tasks/work-attention-scout";
 import { BACKFILL_WORK_OBLIGATIONS_TASK } from "@/api/lib/scheduler/tasks/work-obligation-backfill";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -837,6 +841,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     task: ERASE_HOSTED_CUSTOMERS_TASK,
     reads: { budget: "scheduled.usage.eraseHostedCustomers" },
     enabled: env.HOSTED_USAGE_PROVIDER === "polar",
+  },
+  {
+    description: "Converge usage policies on the deployment's configured seeds",
+    id: "usage.reconcilePolicySeeds.hourly",
+    mode: "recurring",
+    firstRun: "on-registration",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: RECONCILE_USAGE_POLICY_SEEDS_TASK,
+    reads: { budget: "scheduled.usage.reconcilePolicySeeds" },
+    enabled: usagePolicySeedsConfigured(env.STELLA_USAGE_POLICY_SEEDS),
   },
   {
     description:

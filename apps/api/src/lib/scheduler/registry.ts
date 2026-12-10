@@ -306,6 +306,10 @@ import {
   cleanTemplateDeletionObjects,
 } from "@/api/lib/scheduler/tasks/template-deletion-cleanup";
 import {
+  RECONCILE_USAGE_POLICY_SEEDS_TASK,
+  reconcileUsagePolicySeedsTask,
+} from "@/api/lib/scheduler/tasks/usage-policy-seed-reconcile";
+import {
   runWorkAttentionScoutTask,
   WORK_ATTENTION_SCOUT_TASK,
 } from "@/api/lib/scheduler/tasks/work-attention-scout";
@@ -325,6 +329,7 @@ const noopTask: SchedulerTask = ({ logger }) => {
 
 const SCHEDULER_TASKS = {
   [ERASE_HOSTED_CUSTOMERS_TASK]: eraseHostedCustomers,
+  [RECONCILE_USAGE_POLICY_SEEDS_TASK]: reconcileUsagePolicySeedsTask,
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
