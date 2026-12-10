@@ -1,8 +1,5 @@
 {
   "id": "online-migration-lifecycle",
   "type": "full",
-  "check": [
-    "bun",
-    "scripts/check-online-migration-lifecycle.ts"
-  ]
+  "check": ["bun", "scripts/check-online-migration-lifecycle.ts"]
 }
