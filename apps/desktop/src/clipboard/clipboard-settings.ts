@@ -193,7 +193,8 @@ export const clipboardGroupsMoved = (
   if (moved === undefined) {
     return [...groups];
   }
-  return groups.filter((group) => group.id !== id).toSpliced(index, 0, moved);
+  const rest = groups.filter((group) => group.id !== id);
+  return [...rest.slice(0, index), moved, ...rest.slice(index)];
 };
 
 /** A drop on a row of a vertical list: its top edge is before it. */
