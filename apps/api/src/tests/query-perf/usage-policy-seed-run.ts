@@ -2,7 +2,7 @@ import { like, sql } from "drizzle-orm";
 
 import { usagePolicies } from "@/api/db/schema";
 import { escapeLike } from "@/api/lib/escape-like";
-import { reconcileUsagePolicySeeds } from "@/api/lib/scheduler/tasks/usage-policy-seed-reconcile";
+import { createReconcileUsagePolicySeedsTask } from "@/api/lib/scheduler/tasks/usage-policy-seed-reconcile";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
@@ -107,13 +107,12 @@ export const measureUsagePolicySeedHistory = async (
     const run = await measureScheduledTaskReplay({
       openClient,
       label: "usage policy seed reconcile",
-      task: async ({ db: taskDb, runId }) =>
-        await reconcileUsagePolicySeeds({
-          db: taskDb,
-          input: SEEDS,
-          freeTier: "on",
-          runId,
-        }),
+      // The registered task, with this fixture's configuration in place of
+      // the deployment's.
+      task: createReconcileUsagePolicySeedsTask(() => ({
+        input: SEEDS,
+        freeTier: "on",
+      })),
       now,
     });
     measurements.push({ history, ...run });

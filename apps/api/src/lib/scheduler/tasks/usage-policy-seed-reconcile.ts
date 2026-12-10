@@ -103,18 +103,20 @@ export const reconcileUsagePolicySeeds = async ({
  * A database restored or recreated without the seeds, or never seeded after
  * an apply, serves the configured catalog and free floor within one interval.
  */
-export const reconcileUsagePolicySeedsTask: SchedulerTask = async ({
-  db,
-  runId,
-  signal,
-}) => {
-  if (signal.aborted) {
-    panic("SchedulerAborted");
-  }
-  return await reconcileUsagePolicySeeds({
-    db,
+export const createReconcileUsagePolicySeedsTask =
+  (
+    config: () => Pick<ReconcileUsagePolicySeedsOptions, "input" | "freeTier">,
+  ): SchedulerTask =>
+  async ({ db, runId, signal }) => {
+    if (signal.aborted) {
+      panic("SchedulerAborted");
+    }
+    return await reconcileUsagePolicySeeds({ db, ...config(), runId });
+  };
+
+/** Reads the deployment's configuration at each run. */
+export const reconcileUsagePolicySeedsTask =
+  createReconcileUsagePolicySeedsTask(() => ({
     input: env.STELLA_USAGE_POLICY_SEEDS,
     freeTier: isDeploymentFeatureEnabled("FEATURE_FREE_TIER") ? "on" : "off",
-    runId,
-  });
-};
+  }));

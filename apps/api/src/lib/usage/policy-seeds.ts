@@ -136,6 +136,12 @@ const usagePolicySeedsSchema = v.pipe(
       seeds.filter((seed) => seed.kind === FREE_POLICY_KIND).length <= 1,
     "at most one free policy may be seeded",
   ),
+  // One upsert per key: a repeated key would overwrite its first entry in the
+  // same run, so a later plan could replace the free floor.
+  v.check(
+    (seeds) => new Set(seeds.map((seed) => seed.key)).size === seeds.length,
+    "each policy key may be seeded once",
+  ),
 );
 
 export type UsagePolicySeed = v.InferOutput<typeof usagePolicySeedSchema>;

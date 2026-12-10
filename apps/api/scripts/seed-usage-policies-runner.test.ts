@@ -674,6 +674,12 @@ test("seeds reject a second free policy and every incomplete or priced free shap
   expect(refusal([freePolicy("free"), freePolicy("free-two")], "on")).toBe(
     "at most one free policy may be seeded",
   );
+  // Keys compare after trimming; a distinct free and plan key stay valid.
+  const plan = { key: "team", displayName: "Team", monthlyUsageUnits: 0 };
+  expect(refusal([freePolicy("free"), plan], "on")).toBeNull();
+  expect(refusal([freePolicy("free"), { ...plan, key: " free " }], "on")).toBe(
+    "each policy key may be seeded once",
+  );
   for (const invalid of [
     { hostedPolicyRef: "free-ref" },
     { priceAmountCents: 100 },
