@@ -189,7 +189,7 @@ describe("every answer a recorded read can give", () => {
 
   test("a batch shape answers one entry per requested item, in input order", () => {
     for (const shape of STEP_ANSWER_SHAPES.read_statute_provisions) {
-      const requested = shape.args["items"];
+      const requested = shape.args.items;
       if (!Array.isArray(requested)) {
         throw new TypeError(`${shape.shape} requests no items`);
       }
@@ -221,7 +221,7 @@ describe("every answer a recorded read can give", () => {
       expect({
         shape: shape.shape,
         ids: shape.data.items.map(({ decisionId }) => decisionId),
-      }).toEqual({ shape: shape.shape, ids: shape.args["decision_ids"] });
+      }).toEqual({ shape: shape.shape, ids: shape.args.decision_ids });
     }
   });
 
