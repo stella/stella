@@ -1916,59 +1916,56 @@ const normalizeBatchSize = (batchSize: number | undefined): number => {
  * they reopen have not been answered again. The US pass counts only US
  * arrivals, so no other jurisdiction's queue holds its cutover.
  */
-const countQueuedCitationArrivals = async (
+/**
+ * What the resolver still has to drain: typed citations left pending, and
+ * queued arrivals that may reopen more. One statement, so both are read in
+ * one snapshot: read apart, a drain between them could take an arrival after
+ * the pending count and leave the rows it reopened uncounted.
+ */
+const countResolutionDrainGaps = async (
   rootDb: CaseLawRootHandle,
   version: BackfillVersion,
-): Promise<number> =>
+): Promise<{ pendingTypedCitations: number; queuedCitationArrivals: number }> =>
   await withAggregateTransaction(rootDb, async (tx) => {
+    const usOnly = version === DECISION_IDENTIFIER_BACKFILL_VERSION;
     // The queue forces row security and admits only the ingestion role: read
-    // as the owner it would count nothing and pass the verdict.
+    // as the owner it would count nothing and pass the verdict. Pending rows
+    // are counted for every pass, the annotation-only one included: rows an
+    // older writer stored under its decisions still drain through the
+    // resolver.
     const row = executedRows(
       await asIngestionRole(
         tx,
         async () =>
           await tx.execute(sql`
-      SELECT count(*) AS count FROM case_law_citation_arrivals arrival
-      ${
-        version === DECISION_IDENTIFIER_BACKFILL_VERSION
-          ? sql`WHERE arrival.jurisdiction = ${US_REPORTER_JURISDICTION}`
-          : sql``
-      }
+      SELECT (
+               SELECT count(*) FROM case_law_citation_arrivals arrival
+               ${
+                 usOnly
+                   ? sql`WHERE arrival.jurisdiction = ${US_REPORTER_JURISDICTION}`
+                   : sql``
+               }
+             ) AS queued,
+             (
+               SELECT count(*) FROM case_law_citations citation
+               ${
+                 usOnly
+                   ? sql`JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id`
+                   : sql``
+               }
+               WHERE citation.identifier_type IS NOT NULL
+                 AND citation.resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}
+               ${usOnly ? sql`AND ${courtListenerUsDecisionSql}` : sql``}
+             ) AS pending
     `),
       ),
     ).at(0);
     return isRecord(row)
-      ? numberOf(row["count"])
-      : panic("Citation arrival verification returned no count");
-  });
-
-const countPendingTypedCitations = async (
-  rootDb: CaseLawRootHandle,
-  version: BackfillVersion,
-): Promise<number> =>
-  // Counted for every pass, the annotation-only one included: rows an older
-  // writer stored under its decisions still drain through the resolver.
-  await withAggregateTransaction(rootDb, async (tx) => {
-    const row = executedRows(
-      await tx.execute(sql`
-      SELECT count(*) AS count FROM case_law_citations citation
-      ${
-        version === DECISION_IDENTIFIER_BACKFILL_VERSION
-          ? sql`JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id`
-          : sql``
-      }
-      WHERE citation.identifier_type IS NOT NULL
-        AND citation.resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}
-      ${
-        version === DECISION_IDENTIFIER_BACKFILL_VERSION
-          ? sql`AND ${courtListenerUsDecisionSql}`
-          : sql``
-      }
-    `),
-    ).at(0);
-    return isRecord(row)
-      ? numberOf(row["count"])
-      : panic("Citation drain verification returned no count");
+      ? {
+          pendingTypedCitations: numberOf(row["pending"]),
+          queuedCitationArrivals: numberOf(row["queued"]),
+        }
+      : panic("Citation drain verification returned no counts");
   });
 
 type ExactMismatchCounts = Pick<
@@ -2095,8 +2092,7 @@ export const verifyDecisionIdentifierBackfill = async (
   );
   const gaps = {
     ...exact,
-    pendingTypedCitations: await countPendingTypedCitations(rootDb, version),
-    queuedCitationArrivals: await countQueuedCitationArrivals(rootDb, version),
+    ...(await countResolutionDrainGaps(rootDb, version)),
   };
   if (checkpoint === null) {
     return { status: "backfill-required", checkpoint: null, gaps, ...census };
