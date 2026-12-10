@@ -1028,6 +1028,12 @@ const processOnlineMigrations = async (
  */
 export const SETTLED_REPAIRS_STATE = "online-repairs-settled";
 
+/**
+ * The record's one text form: the names of `merged` in byte order, as
+ * Postgres prints a JSON array. Every write of the record goes through it.
+ */
+const SETTLED_REPAIRS_TEXT = `jsonb_agg(merged.name ORDER BY merged.name COLLATE "C")::text`;
+
 const parseSettledRepairs = (cursor: unknown): string[] | undefined => {
   if (typeof cursor !== "string") {
     return undefined;
@@ -1073,6 +1079,10 @@ const readSettledRepairs = async (
  * run racing this one, an older bundle's included, never drops a name. A
  * stored value that is not a JSON list is replaced, and only string entries
  * carry over.
+ *
+ * Postgres writes the text on both paths, a first record included: were the
+ * insert to keep the caller's encoding, a run that adds no name would rewrite
+ * the same names in different text.
  */
 const recordSettledRepairs = async (
   connection: OnlineMigrationConnection,
@@ -1080,11 +1090,16 @@ const recordSettledRepairs = async (
 ): Promise<void> => {
   await connection.execute(
     `INSERT INTO public.database_backfill_states AS settled (name, cursor, batch)
-     VALUES ($1, $2, $3::text::jsonb)
+     VALUES (
+       $1,
+       (SELECT ${SETTLED_REPAIRS_TEXT}
+          FROM (SELECT DISTINCT jsonb_array_elements_text($2::text::jsonb) AS name) AS merged),
+       $3::text::jsonb
+     )
      ON CONFLICT (name) DO UPDATE
        SET cursor = CASE
              WHEN settled.cursor IS JSON ARRAY THEN (
-               SELECT jsonb_agg(merged.name ORDER BY merged.name)::text
+               SELECT ${SETTLED_REPAIRS_TEXT}
                  FROM (
                    SELECT stored.value #>> '{}' AS name
                      FROM jsonb_array_elements(settled.cursor::jsonb) AS stored
