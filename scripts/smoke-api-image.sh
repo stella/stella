@@ -33,9 +33,11 @@ api="$run_id-api"
 probe="$run_id-probe"
 owner_label=stella.release-smoke.owner
 network_created=false
+smoke_tmp=$(mktemp -d)
 cleanup() {
   status=$?
   trap - EXIT INT TERM
+  rm -rf "$smoke_tmp"
   for name in "$probe" "$api" "$redis" "$postgres" "$legacy_postgres"; do
     if [[ "$(docker inspect --format '{{ index .Config.Labels "stella.release-smoke.owner" }}' "$name" 2>/dev/null || true)" == "$run_id" ]]; then
       if [[ "$status" != 0 ]]; then
@@ -116,13 +118,38 @@ psql_smoke() {
 run_probe() {
   docker run --rm --name "$probe" --label "$owner_label=$run_id" --network "$network" "$@"
 }
+# Every migration step logs a line, so a migrate run is bounded by its
+# progress, not by a wall clock: it stops only after this many seconds
+# without new output. The longest quiet stretch of a passing run on a CI
+# runner is under 10 s.
+migrate_quiet_limit_seconds=90
 migrate() {
   # Non-RDS database: online index builds must not wait on EBS metrics or a
   # wall-clock busy window.
   local database_url=${1:-postgres://$database_owner:smoke-only@smoke-postgres:5432/stella}
+  local log="$smoke_tmp/migrate.log" pid status=0 size seen=-1 quiet=0
+  : > "$log"
   run_probe --env DEPLOY_ENVIRONMENT=development --env "DATABASE_URL=$database_url" \
     --env DB_LOAD_GATE_EBS_SIGNAL=disabled --env 'DB_LOAD_GATE_BUSY_WINDOWS=[]' \
-    "$image_id" bun /app/apps/api/src/db/migrate.js
+    "$image_id" bun /app/apps/api/src/db/migrate.js > "$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    size=$(wc -c < "$log")
+    if (( size != seen )); then
+      seen=$size
+      quiet=0
+    elif (( ++quiet >= migrate_quiet_limit_seconds )); then
+      cat "$log"
+      printf 'migrate wrote nothing for %s s; stopping it.\n' "$migrate_quiet_limit_seconds" >&2
+      docker rm --force "$probe" >/dev/null 2>&1 || true
+      wait "$pid" || true
+      return 1
+    fi
+  done
+  wait "$pid" || status=$?
+  cat "$log"
+  return "$status"
 }
 
 printf 'Testing immutable local image %s (%s)\n' "$image_ref" "$image_id"
