@@ -327,9 +327,35 @@ test("each language group reads its own capped versions, however large another g
       FROM generate_series(0, ${ALTERNATES_PER_GROUP * 2 - 1}) AS n
     `);
 
+    // One version more than the cap, each its own language, stored so that
+    // their stored order is not their segments' order: the even versions as
+    // ' Z..' (a space sorts before every letter), segment 'z..'; the odd ones
+    // as 'a..'. The cap keeps the leading segments and leaves out the last.
+    const mixed = "group-mixed";
+    await db.execute(sql`
+      INSERT INTO case_law_decisions
+        (id, source_id, case_number, court, country, language, language_group_key,
+         decision_date, updated_at, metadata)
+      SELECT
+        gen_random_uuid(), ${SOURCE_ID}::uuid, 'M/' || n, 'Court', ${COUNTRY},
+        CASE WHEN n % 2 = 0 THEN ' Z' ELSE 'a' END
+          || chr(97 + n / 26) || chr(97 + n % 26),
+        ${mixed},
+        DATE '2020-03-01', TIMESTAMPTZ '2026-01-01 00:00:00+00', '{}'::jsonb
+      FROM generate_series(0, ${ALTERNATES_PER_GROUP}) AS n
+    `);
+    const mixedSegments = Array.from(
+      { length: ALTERNATES_PER_GROUP + 1 },
+      (_, n) =>
+        `${n % 2 === 0 ? "z" : "a"}${String.fromCodePoint(97 + Math.floor(n / 26))}${String.fromCodePoint(97 + (n % 26))}`,
+    ).toSorted(compareCodeUnit);
+
     const read = await readSitemapDecisionAlternates(
       asTestRaw<CaseLawPublicReadTransaction>(db),
-      { country: COUNTRY, languageGroupKeys: [crowded, small, duplicated] },
+      {
+        country: COUNTRY,
+        languageGroupKeys: [crowded, small, duplicated, mixed],
+      },
     );
     const languagesOf = (groupKey: string) =>
       read.rows
@@ -344,7 +370,7 @@ test("each language group reads its own capped versions, however large another g
     expect(crowdedLanguages).toEqual(
       crowdedLanguages.toSorted(compareCodeUnit),
     );
-    expect([...read.overflowed]).toEqual([crowded]);
+    expect([...read.overflowed]).toEqual([crowded, mixed]);
     // The duplicated group: one version per language segment, every
     // language listed, and the group not cut.
     const duplicatedSegments = read.rows
@@ -355,6 +381,12 @@ test("each language group reads its own capped versions, however large another g
     expect(
       duplicatedSegments.every((segment) => /^r[a-z]{2}$/u.test(segment)),
     ).toBe(true);
+    // The mixed group: its leading segments, the last one the cap left out.
+    expect(
+      read.rows
+        .filter((row) => row.languageGroupKey === mixed)
+        .map(({ languageSegment }) => languageSegment),
+    ).toEqual(mixedSegments.slice(0, ALTERNATES_PER_GROUP));
   } finally {
     await client.close();
   }

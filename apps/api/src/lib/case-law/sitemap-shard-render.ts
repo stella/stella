@@ -243,31 +243,37 @@ export const sitemapDecisionAlternatesOfGroups = (
   },
 ) => {
   const alternates = ofGroup.as("alternates");
-  return tx
-    .select({
-      id: alternates.id,
-      caseNumber: alternates.caseNumber,
-      slug: alternates.slug,
-      country: alternates.country,
-      court: alternates.court,
-      language: alternates.language,
-      languageSegment: alternates.languageSegment,
-      languageGroupKey: sql<string>`${SITEMAP_ALTERNATE_GROUP}.key`,
-      updatedAt: alternates.updatedAt,
-    })
-    .from(
-      sql`unnest(ARRAY[${sql.join(
-        languageGroupKeys.map((key) => sql`${key}`),
-        sql`, `,
-      )}]::text[]) AS ${SITEMAP_ALTERNATE_GROUP}(key)`,
-    )
-    .innerJoinLateral(alternates, sql`true`)
-    .orderBy(
-      sql`${SITEMAP_ALTERNATE_GROUP}.key`,
-      asc(alternates.language),
-      asc(alternates.id),
-    )
-    .limit(languageGroupKeys.length * perGroup);
+  return (
+    tx
+      .select({
+        id: alternates.id,
+        caseNumber: alternates.caseNumber,
+        slug: alternates.slug,
+        country: alternates.country,
+        court: alternates.court,
+        language: alternates.language,
+        languageSegment: alternates.languageSegment,
+        languageGroupKey: sql<string>`${SITEMAP_ALTERNATE_GROUP}.key`,
+        updatedAt: alternates.updatedAt,
+      })
+      .from(
+        sql`unnest(ARRAY[${sql.join(
+          languageGroupKeys.map((key) => sql`${key}`),
+          sql`, `,
+        )}]::text[]) AS ${SITEMAP_ALTERNATE_GROUP}(key)`,
+      )
+      .innerJoinLateral(alternates, sql`true`)
+      // Each group's versions in the order the group read them
+      // (`SITEMAP_DECISION_ALTERNATES_ORDER`), so the version a cap leaves out
+      // is that read's last, the one past the cap.
+      .orderBy(
+        sql`${SITEMAP_ALTERNATE_GROUP}.key`,
+        asc(alternates.languageSegment),
+        asc(alternates.language),
+        asc(alternates.id),
+      )
+      .limit(languageGroupKeys.length * perGroup)
+  );
 };
 
 /**
