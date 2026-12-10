@@ -11,6 +11,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
+import type { CaseLawDecisionResolutionColumn } from "@/api/db/case-law-decision-trigger-inputs";
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -540,6 +541,12 @@ type CorpusMirrorState =
   | {
       status: typeof CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED;
       written: WriteCorpusResult | null;
+      /**
+       * The UTF-8 size of the full text this settle stores (`fulltextBytesOf`),
+       * or null when it stores none. Once the columns are trimmed it is the
+       * only record of the text's size, so every settle declares it.
+       */
+      fulltextBytes: number | null;
     };
 
 type CorpusMirrorColumns =
@@ -556,7 +563,15 @@ type CorpusMirrorColumns =
       normalizedS3Key: string | null;
       astS3Key: string | null;
       contentHash: string | null;
+      fulltextBytes: number | null;
     };
+
+/**
+ * The UTF-8 size a settling writer declares for the full text it stored, as
+ * Postgres's `octet_length` measures the same text in the column.
+ */
+export const fulltextBytesOf = (text: string | null): number | null =>
+  text === null ? null : Buffer.byteLength(text, "utf-8");
 
 /**
  * The only application-level constructor for the decision mirror columns.
@@ -582,6 +597,7 @@ export const corpusMirrorColumns = (
         normalizedS3Key: state.written?.sectionsKey ?? null,
         astS3Key: state.written?.astKey ?? null,
         contentHash: state.written?.contentHash ?? null,
+        fulltextBytes: state.fulltextBytes,
       };
     default: {
       state satisfies never;
@@ -610,6 +626,19 @@ export const TRIMMED_CORPUS_PAYLOAD_COLUMNS = {
   sections: null,
   documentAst: null,
 } as const satisfies CorpusPayloadColumns;
+
+/** Every key of every member of a union, not only the keys they share. */
+type UnionKeys<T> = T extends unknown ? keyof T : never;
+
+// The write-owner lint trusts these column sets to leave every column
+// citation resolution reads alone; a resolution column here, in any member,
+// fails to compile.
+true satisfies Extract<
+  UnionKeys<CorpusMirrorColumns | CorpusPayloadColumns>,
+  CaseLawDecisionResolutionColumn
+> extends never
+  ? true
+  : never;
 
 /** What a settling write does with the Postgres payload columns. */
 const CORPUS_PAYLOAD_DISPOSITIONS = [

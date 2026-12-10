@@ -8,7 +8,7 @@ test("sidebar color picker stays open when custom colors are expanded", async ({
 }) => {
   const label = "matter-color-picker";
   const workspace = await createTestWorkspace(request, label);
-  const workspaceName = `${label}-${workspace.id.slice(0, 8)}`;
+  const workspaceName = workspace.name;
 
   try {
     await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {

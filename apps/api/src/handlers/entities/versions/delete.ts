@@ -28,6 +28,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -478,17 +479,19 @@ export const deleteEntityVersionHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      flushEntitySearchRepairs([params.entityId]).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "deleteEntityVersionHandler.flushEntitySearchRepairs",
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushEntitySearchRepairs([params.entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "deleteEntityVersionHandler.flushEntitySearchRepairs",
+            ),
           ),
         ),
-      ),
-    "versions-delete.flush-entity-search-repairs",
-  );
+      "versions-delete.flush-entity-search-repairs",
+    );
+  });
 
   const promotedVersionId = txOutcome.promotedVersionId;
   if (promotedVersionId !== null) {

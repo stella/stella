@@ -1,4 +1,4 @@
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type {
   OnlineConstraintValidation,
   OnlineIndexDeclaration,
@@ -18,11 +18,26 @@ export type OnlineIndexCutover = {
   legacy: RequiredMigrationIndex;
   staged: OnlineIndex;
 };
-export type OnlineIndexReplacement = {
-  introducedBy: OnlineStepIntroduction;
-  legacyName: string;
-  replacementNames: readonly string[];
-};
+/**
+ * An index the online phase drops: once its replacements are ready, or, with
+ * no replacement, because nothing reads it any more. A retirement without a
+ * replacement names its table and states the evidence that no reader needs
+ * the index (callers searched, and no query-plan contract scans it).
+ */
+export type OnlineIndexReplacement =
+  | {
+      introducedBy: OnlineStepIntroduction;
+      legacyName: string;
+      replacementNames: readonly string[];
+      tableName?: never;
+    }
+  | {
+      introducedBy: OnlineStepIntroduction;
+      legacyName: string;
+      replacementNames: readonly [];
+      tableName: string;
+      unread: string;
+    };
 
 /**
  * Whether a release still owes this entry's online work. `finalized` work

@@ -1061,7 +1061,10 @@
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/apps/web/public/prepaint-init.js",
-        "$TURBO_ROOT$/scripts/guard-rollouts.ts"
+        "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.ts"
       ]
     },
     "@stll/cli#codegen:runtime": {
@@ -2359,10 +2362,25 @@
         "$TURBO_ROOT$/scripts/outbound-transport-ownership.ts",
         "$TURBO_ROOT$/scripts/ownership.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/ownership/**",
         "$TURBO_ROOT$/scripts/parser-output-fixtures.ts",
         "$TURBO_ROOT$/scripts/plan-output-codec.ts",
-        "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json"
+        "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
+        // Read or imported by the root modules above as the tests run them.
+        "$TURBO_ROOT$/apps/collab/src/**",
+        "$TURBO_ROOT$/docs/module-ownership.md",
+        "$TURBO_ROOT$/docs/module-ownership/**",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
+        "$TURBO_ROOT$/scripts/derived-output-streams.ts",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/ownership-loader.ts",
+        "$TURBO_ROOT$/scripts/ownership-types.ts",
+        "$TURBO_ROOT$/scripts/parse-memo.ts",
+        "$TURBO_ROOT$/scripts/parser-output-derived-fixtures.ts",
+        "$TURBO_ROOT$/scripts/parser-output-polish-fixtures.ts",
+        "$TURBO_ROOT$/scripts/schema-introspection.ts"
       ]
     },
     "@stll/mcp-apps#test": {
@@ -2373,7 +2391,42 @@
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
-        "$TURBO_ROOT$/scripts/product-frontend-files.ts"
+        "$TURBO_ROOT$/scripts/product-frontend-files.ts",
+        // What the lint configuration imports, and what those modules read.
+        "$TURBO_ROOT$/.oxlint-plugins/database-access.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/module-id.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json",
+        "$TURBO_ROOT$/.oxlint-plugins/no-native-ui-registry.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/no-route-context-in-panel-tabs.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/public-law-decision-surface-modules.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts",
+        "$TURBO_ROOT$/.oxlint-plugins/require-audit-on-mutation-ledger.json",
+        "$TURBO_ROOT$/.oxlint-plugins/utils.ts",
+        "$TURBO_ROOT$/docs/module-ownership.md",
+        "$TURBO_ROOT$/docs/module-ownership/**",
+        "$TURBO_ROOT$/scripts/audit-mutation-ledger-scope.ts",
+        "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
+        "$TURBO_ROOT$/scripts/derived-attributes.ts",
+        "$TURBO_ROOT$/scripts/design-lint-baseline.json",
+        "$TURBO_ROOT$/scripts/design-lint-policy.ts",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/ownership-loader.ts",
+        "$TURBO_ROOT$/scripts/ownership-types.ts",
+        "$TURBO_ROOT$/scripts/ownership.ts",
+        "$TURBO_ROOT$/scripts/ownership/**",
+        "$TURBO_ROOT$/scripts/oxlint-config-scopes.ts",
+        "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/oxlint-presets/**",
+        "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
+        "$TURBO_ROOT$/scripts/provider-client-modules.ts",
+        "$TURBO_ROOT$/scripts/public-site-link-scope.ts",
+        "$TURBO_ROOT$/scripts/react-compiler-bailouts.json",
+        "$TURBO_ROOT$/scripts/result-boundary-globs.ts",
+        "$TURBO_ROOT$/scripts/schema-introspection.ts",
+        "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
+        "$TURBO_ROOT$/scripts/sql-perf-scope.ts",
+        "$TURBO_ROOT$/scripts/tailwind-lint-cache.ts"
       ]
     },
     // The app is held to the web it is styled from: its tests read the web's
@@ -2415,6 +2468,9 @@
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
+        "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
+        "$TURBO_ROOT$/scripts/guard-rollouts/**",
+        "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/network-baseline-scope.ts"
       ]
     },
@@ -2476,12 +2532,14 @@
         "$TURBO_ROOT$/packages/ui/generated/outcome-page.button-label.gen.html"
       ]
     },
-    // Repository-wide tooling guards: these suites walk apps/*, packages/* and
-    // the workflows themselves, so any of those files can break them.
+    // Repository-wide tooling guards: these suites walk apps/*, packages/*,
+    // the workflows themselves and the check pools they expand, so any of
+    // those files can break them.
     "@stll/property-testing#test": {
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.github/ci-checks/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/apps/**",
         "$TURBO_ROOT$/packages/**",
@@ -2493,18 +2551,28 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/ui/src/styles/theme.css",
-        "$TURBO_ROOT$/scripts/generate-us-courts.ts"
+        "$TURBO_ROOT$/scripts/generate-us-courts.ts",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/generated-source-hash.ts",
+        "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts"
       ]
     },
     "@stll/deadlines#test": {
       "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/generate-holidays.ts"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/generate-holidays.ts",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts"
+      ]
     },
     "@stll/legal-atlas#test": {
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts"
+        "$TURBO_ROOT$/scripts/generate-shared-subject-titles.ts",
+        "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts"
       ]
     },
     "@stll/catalogue#test": {
@@ -2527,6 +2595,7 @@
         "$TURBO_ROOT$/.github/ci-test-services.yml",
         "$TURBO_ROOT$/.github/ci-job-classification-decisions/**",
         "$TURBO_ROOT$/.github/ci-job-classification-sources.json",
+        "$TURBO_ROOT$/.github/global-rule-inputs.json",
         "$TURBO_ROOT$/.github/actions/**",
         "$TURBO_ROOT$/apps/**",
         "$TURBO_ROOT$/packages/**",

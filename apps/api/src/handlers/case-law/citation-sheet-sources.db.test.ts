@@ -469,7 +469,10 @@ const carriedByLookup = async (
   switch (resolution.status) {
     // Every written decision holds the file's docket, so nothing answers
     // only where each is known under another sheet: none carries this one.
+    // No kind is stated here, and a Czech file holds none cited only by
+    // name, so nothing is held as another kind either.
     case "none":
+    case "other_kind_held":
       return [];
     case "unique":
       return [resolution.decision.id];

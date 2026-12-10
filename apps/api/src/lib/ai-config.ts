@@ -5,6 +5,7 @@ import {
   MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
   MODEL_TASK_OVERRIDE_GROUP,
+  resolveCurrentBYOKModelId,
   resolveDefaultModel,
   resolveWorkingBYOKModelForTask,
 } from "@stll/ai-catalog";
@@ -207,9 +208,10 @@ const isBYOKProviderId = (provider: AIProvider): provider is BYOKProvider =>
  * actually works on the SAME provider. A catalog bump can drop a model
  * id that an org previously pinned; the stored config still decrypts
  * (the id is any non-empty string), but generation would 400 (PDF
- * role) or forward a retired id to the provider (other roles). When
- * the pinned model is no longer offered, fall back to the provider's
- * per-role default.
+ * role) or forward a retired id to the provider (other roles). A
+ * retired model with a successor reads as that successor
+ * (`RETIRED_BYOK_MODEL_SUCCESSORS`); any other pinned model that is no
+ * longer offered falls back to the provider's per-role default.
  *
  * Left unchanged when: the model is still offered; the provider is not
  * a BYOK provider (nothing to heal to on the same provider); or the
@@ -254,6 +256,21 @@ const healOverrideModels = (
   );
 };
 
+/**
+ * A stored selection as it runs today: a retired model reads as its
+ * successor. Configs read through `normalizeOrgAIConfig` are already healed;
+ * this keeps every other config source (a config built in memory, a test
+ * fixture) from dispatching a retired ID.
+ */
+const currentOrgAIModelSelection = (
+  selection: OrgAIModelSelection,
+): OrgAIModelSelection => {
+  const modelId = resolveCurrentBYOKModelId(selection);
+  return modelId === selection.modelId
+    ? selection
+    : { provider: selection.provider, modelId };
+};
+
 /** Task defaults stay distinct from persisted override groups. */
 export const resolveOrgAIModelForTask = (
   config: OrgAIConfig,
@@ -261,7 +278,7 @@ export const resolveOrgAIModelForTask = (
 ): OrgAIModelSelection | null => {
   const override = config.overrideModels?.[MODEL_TASK_OVERRIDE_GROUP[task]];
   if (override !== undefined) {
-    return override;
+    return currentOrgAIModelSelection(override);
   }
   const candidate = resolveDefaultModel({
     task,
@@ -281,9 +298,12 @@ export const resolveOrgAIModelForTask = (
 export const resolveOrgAIModelForOverrideGroup = (
   config: OrgAIConfig,
   group: ModelOverrideGroup,
-): OrgAIModelSelection | null =>
-  config.overrideModels?.[group] ??
-  resolveOrgAIModelForTask(config, MODEL_OVERRIDE_GROUP_TASK[group]);
+): OrgAIModelSelection | null => {
+  const override = config.overrideModels?.[group];
+  return override === undefined
+    ? resolveOrgAIModelForTask(config, MODEL_OVERRIDE_GROUP_TASK[group])
+    : currentOrgAIModelSelection(override);
+};
 
 /**
  * What a model call is for: a task (its role's pick, else the task default)

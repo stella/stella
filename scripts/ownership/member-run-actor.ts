@@ -37,6 +37,11 @@ export default {
         reason:
           "Member-run scheduler task; reads each compaction through its owner's inputDb.",
       },
+      {
+        path: "apps/api/src/lib/scheduler/tasks/sharepoint-sync-poll.ts",
+        reason:
+          "Member-run scheduler task; creates each checking member's run actor, whose inputDb the SharePoint link check reads through.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

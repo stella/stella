@@ -191,7 +191,12 @@ const installedSkill = {
   body: "Summarise the key terms of this lease.",
   userId: user.id,
   createdAt: "2026-01-01T00:00:00.000Z",
-  usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
+  usage: {
+    uses: 0,
+    people: 0,
+    weekly: Array.from({ length: 13 }, () => 0),
+    allTime: { uses: 0, lastUsedAt: null },
+  },
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies SkillsResponse["installed"][number];
 

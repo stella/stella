@@ -30,6 +30,62 @@ export const installTestFetch = (replacement: typeof fetch) => {
   };
 };
 
+/**
+ * A refusal fault: requests `refuses` matches are answered by `answer` at
+ * once, and every other request passes through. Neither callback is handed
+ * the real fetch, so a refused request's answer can never wait on the
+ * service behind it: a client that reads a refusal by how fast it came back
+ * then reads the same outcome on every runner. Persist anything the refusal
+ * must find in place before installing the fault.
+ */
+export const installTestRefusal = ({
+  refuses,
+  answer,
+}: {
+  refuses: (request: { url: URL; body: string }) => boolean;
+  answer: () => Response;
+}) => {
+  const passThrough = currentFetchReplacement();
+  const fault = async (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ): Promise<Response> => {
+    const url = new URL(
+      typeof input === "string" || input instanceof URL ? input : input.url,
+    );
+    const body = await refusalBodyOf(input, init);
+    return refuses({ url, body }) ? answer() : await passThrough(input, init);
+  };
+  const { restore } = installTestFetch(
+    Object.assign(fault, { preconnect: passThrough.preconnect }),
+  );
+  // No `install`: the pass-through is the fetch this fault was installed
+  // over, so it cannot move into another scope.
+  return { restore };
+};
+
+/**
+ * The text a refusal fault matches on. A body it cannot read as text fails
+ * the test: read as empty, its request would pass through unrefused.
+ */
+const refusalBodyOf = async (
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+): Promise<string> => {
+  const body = init?.body;
+  if (typeof body === "string") {
+    return body;
+  }
+  if (body === null) {
+    // An explicit null clears a request's own body.
+    return "";
+  }
+  if (body !== undefined) {
+    return panic("A refusal fault reads string request bodies only");
+  }
+  return input instanceof Request ? await input.clone().text() : "";
+};
+
 type FetchInstallation = ReturnType<typeof installTestFetch>;
 type FetchSuite = { replacement?: typeof fetch };
 

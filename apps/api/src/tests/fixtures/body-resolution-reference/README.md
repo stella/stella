@@ -83,13 +83,16 @@ actual typed HTTP error, and the full MCP result. The source reference is
 its fixed decoder restores the deterministic decision identity and reconstructs
 every original string, including the complete HTML. No text is replaced by a
 hash or truncated. Full output data SHA-256:
-`df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e`.
+`bfdb943c29f1f72585973fea3dc483ae12ffd16f7a89a22c33cd3a5946ab8aa8`.
 
 Every comparison of recorded and current reader markup first removes the
 `class` attribute from both sides; the stored snapshot keeps its recorded
 bytes. Text, element structure, ids, anchors, aria-* and data-* attributes are
 compared exactly. Styling is deliberately out of this oracle's scope: the UI
 suites own it, so a presentation change in `@stll/ui` needs no capture update.
+The API response of a whole read is compared without its `documentWindow`,
+which says how much of the document a read carries; every recorded read is
+whole, and a head read would keep its window and differ.
 
 The full-output comparisons preserve 63 stored or hydrated states exactly.
 Another 21 states deliberately expose an empty stored AST as null with typed
@@ -99,6 +102,22 @@ identical. Additional withheld states require a recorded full reference before
 they can pass. The original 294-coordinate data file remains byte-identical.
 Update full references deliberately alongside the visible behavior change and
 its reason in the same PR; unrelated source changes never refresh the baseline.
+
+To re-record the full outputs, run from `apps/api`:
+
+    bun scripts/record-body-resolution-full-output.ts
+
+It replays all four slices through the current reader, records exactly the
+frames and hydration counters the file already holds (supplemented frames keep
+their recorded pre-change output, and preserve-frame fields and views the
+oracle reads as equal keep their recorded bytes), rewrites
+`full-output-snapshot.json`, and moves the digest above and in
+`body-resolution-full-reference.ts` together. Run it only with a deliberate
+change to what the reader renders, and state that change and its reason in the
+same PR. Never run it to make a failing oracle pass, and review the recorded
+difference before committing it. Adding or dropping a recorded cell is a change
+to the oracle itself, not a re-record. The encoder's test re-encodes the
+committed file byte for byte.
 
 Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
 availability. HTTP and mobile accept an optional, nullable

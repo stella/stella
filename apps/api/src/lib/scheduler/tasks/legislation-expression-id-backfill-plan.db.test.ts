@@ -33,6 +33,7 @@ import {
   unclaimedExpressionIdRowsQuery,
 } from "@/api/lib/scheduler/tasks/legislation-expression-id-backfill";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import {
   explainRoot,
@@ -210,12 +211,7 @@ let db: ReturnType<typeof drizzle>;
 
 /** Run `fn` in a root transaction, typed as the production one. */
 const asRoot = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (rootTx) => {
-    // SAFETY: the PGlite transaction exposes the production root query surface.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction stands in for the production root transaction
-    const tx = rootTx as unknown as Transaction;
-    return await fn(tx);
-  });
+  await transactionScopedDb(db)(fn);
 
 beforeAll(
   async () => {

@@ -127,11 +127,19 @@ export function InvoiceDetailPage() {
   return (
     <InvoiceDetailShell
       back={
-        <Link params={{ workspaceId }} to="/workspaces/$workspaceId/invoices">
-          <Button aria-label={t("common.back")} size="icon" variant="ghost">
-            <InvoiceDetailBackIcon />
-          </Button>
-        </Link>
+        <Button
+          aria-label={t("common.back")}
+          render={
+            <Link
+              params={{ workspaceId }}
+              to="/workspaces/$workspaceId/invoices"
+            />
+          }
+          size="icon"
+          variant="ghost"
+        >
+          <InvoiceDetailBackIcon />
+        </Button>
       }
     >
       <Suspense fallback={<InvoiceDetailSkeleton />}>

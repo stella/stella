@@ -4,19 +4,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readCapabilityCatalog } from "./capability-catalog-data.js";
-
 // Exercise the virtual filesystem in the compiled runtime: source execution
 // cannot detect module URLs being flattened by Bun's bundler.
 // timeout: compiling and launching the executable needs compiler and process startup time.
-test("standalone executables carry the capability catalog and registry snapshot", async () => {
+test("standalone executables carry the registry snapshot", async () => {
   const directory = await mkdtemp(
     path.join(tmpdir(), "stella-bundled-assets-"),
   );
   const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
-  const catalogModule = fileURLToPath(
-    new URL("capability-catalog-load.ts", import.meta.url),
-  );
   const registryModule = fileURLToPath(
     new URL("registry-refresh.ts", import.meta.url),
   );
@@ -38,7 +33,6 @@ test("standalone executables carry the capability catalog and registry snapshot"
     await writeFile(
       entrypoint,
       `import { Result } from ${JSON.stringify(resultModule)};
-import { loadBakedCapabilityCatalog } from ${JSON.stringify(catalogModule)};
 import { refreshRegistryCache } from ${JSON.stringify(registryModule)};
 const refreshed = await refreshRegistryCache({
   serverOrigin: "https://example.invalid",
@@ -49,9 +43,7 @@ const refreshed = await refreshRegistryCache({
   fetchRaw: async () => Result.ok({ rawBody: JSON.stringify({ result: { tools: [] } }) }),
 });
 if (refreshed.status !== "refreshed") throw new TypeError("Expected refreshed registry");
-const catalog = loadBakedCapabilityCatalog();
-if (catalog === null) throw new TypeError("Expected bundled capability catalog");
-process.stdout.write(JSON.stringify({ capabilities: catalog.length, removedTools: refreshed.registry.delta.removed.length }));
+process.stdout.write(JSON.stringify({ removedTools: refreshed.registry.delta.removed.length }));
 `,
     );
     const build = Bun.spawnSync(
@@ -61,8 +53,6 @@ process.stdout.write(JSON.stringify({ capabilities: catalog.length, removedTools
         entrypoint,
         "--compile",
         `--outfile=${executable}`,
-        "--asset",
-        "capabilities",
         "--asset",
         "src/generated/registry-snapshot.json",
         "--no-compile-autoload-dotenv",
@@ -76,7 +66,6 @@ process.stdout.write(JSON.stringify({ capabilities: catalog.length, removedTools
     expect(result.stderr.toString()).toBe("");
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout.toString())).toEqual({
-      capabilities: readCapabilityCatalog().length,
       removedTools: snapshot.length,
     });
   } finally {

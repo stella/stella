@@ -18,6 +18,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -26,7 +27,6 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
-  synchronizeRetiredCaseLawProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   applyRepublishedDecisionBatch,
@@ -58,26 +58,27 @@ await runScriptWithErrorOutput(async () => {
     ? await openCaseLawReadOnlySession()
     : await enterCaseLawMaintenanceLane();
 
+  // The page's one transaction: the graph is admitted in it before the
+  // republication lock and any row lock.
+  const aggregateTransaction = async <T>(
+    run: (tx: Transaction) => Promise<T>,
+  ): Promise<T> => await withAggregateTransaction(rootDb, run);
+
   const reconcile =
     (tx: Transaction) =>
     async (
       candidates: readonly RepublishedDecisionCandidate[],
-      direction: "apply" | "reverse",
+      _direction: "apply" | "reverse",
     ): Promise<void> => {
+      // The alias triggers have already set or cleared the duplicate's
+      // retired_at, so one derivation erases a retired copy from every
+      // generation and restores a reinstated one.
       const synchronize = async (
         id: SafeId<"caseLawDecision">,
-        retired: boolean,
       ): Promise<void> => {
         const subject = { family: "case_law", entityId: id } as const;
         const lock = await lockActiveCorpusProjectionSourceTx(tx, subject);
         if (lock === null) {
-          return;
-        }
-        if (retired) {
-          await synchronizeRetiredCaseLawProjectionDesiredStateTx(tx, {
-            lock,
-            subject,
-          });
           return;
         }
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
@@ -88,16 +89,16 @@ await runScriptWithErrorOutput(async () => {
       const reconciliations: Promise<void>[] = [];
       for (const candidate of candidates) {
         reconciliations.push(
-          synchronize(candidate.canonical.id, false),
-          synchronize(candidate.duplicate.id, direction === "apply"),
+          synchronize(candidate.canonical.id),
+          synchronize(candidate.duplicate.id),
         );
       }
       await Promise.all(reconciliations);
     };
 
   if (reverse) {
-    const outcomes = await withAggregateTransaction(
-      rootDb,
+    const outcomes = await runExclusiveCitationGraphTransaction(
+      aggregateTransaction,
       async (tx) =>
         await reverseRepublishedDecisionBatch(tx, limit, reconcile(tx)),
     );
@@ -160,8 +161,8 @@ await runScriptWithErrorOutput(async () => {
     }
     return;
   }
-  const outcomes = await withAggregateTransaction(
-    rootDb,
+  const outcomes = await runExclusiveCitationGraphTransaction(
+    aggregateTransaction,
     async (tx) =>
       await applyRepublishedDecisionBatch(tx, candidates, reconcile(tx)),
   );

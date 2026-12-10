@@ -109,6 +109,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { readHeldDecisionAttachmentCensus } from "@/api/lib/case-law/held-decision-attachment-census";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { CASE_LAW_LOCK_NAMESPACE } from "@/api/lib/db/aggregate-lock";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import {
   isReadRefusal,
@@ -3474,7 +3475,7 @@ describe("a listed item whose read stays unavailable", () => {
     },
   );
 
-  test("an own collection row acquires its lower-sorting alias before its publisher identity", async () => {
+  test("an own collection row takes its alias and its publisher identity in one lock statement", async () => {
     const sourceId = await crawlSource(ADAPTER_KEYS.CZ_NS_SBIRKA);
     const postId = "19679";
     const alias = "10001";
@@ -3485,7 +3486,7 @@ describe("a listed item whose read stays unavailable", () => {
     if (decision === null) {
       panic("The recorded collection entry must build a decision");
     }
-    const locks: unknown[] = [];
+    const locks: unknown[][] = [];
     const loggedDb = drizzle({
       client,
       relations: { ...relations, ...authRelationsPart },
@@ -3493,9 +3494,14 @@ describe("a listed item whose read stays unavailable", () => {
         logQuery(query, params) {
           if (
             query.includes("pg_advisory_xact_lock") &&
-            query.includes("case_law_source_identity")
+            params[0] === CASE_LAW_LOCK_NAMESPACE.sourceIdentity
           ) {
-            locks.push(params[0]);
+            locks.push(
+              params.filter(
+                (param) =>
+                  typeof param === "string" && param.startsWith(`${sourceId}:`),
+              ),
+            );
           }
         },
       },
@@ -3514,16 +3520,8 @@ describe("a listed item whose read stays unavailable", () => {
       corpus: { ...corpus, mode: "off" },
     });
     expect(written.unwrap().inserted).toBe(true);
-    expect(locks).toEqual([
-      `${sourceId}:${alias}`,
-      `${sourceId}:${postId}`,
-      `${sourceId}:${alias}`,
-      `${sourceId}:${postId}`,
-      `${sourceId}:${alias}`,
-      `${sourceId}:${postId}`,
-      `${sourceId}:${alias}`,
-      `${sourceId}:${postId}`,
-    ]);
+    const identities = [`${sourceId}:${alias}`, `${sourceId}:${postId}`];
+    expect(locks).toEqual([identities, identities, identities, identities]);
   });
 
   test.each(["served", "refused"] as const)(

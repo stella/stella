@@ -41,10 +41,8 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawCitations,
   caseLawDecisions,
-  caseLawRemovalReconciliationItems,
   caseLawSources,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import type {
   CaseLawRedactionClaim,
@@ -66,16 +64,17 @@ import {
   withdrawCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { listingOnlyMarkedMetadataSql } from "@/api/lib/case-law/decision-key-scoped-metadata";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
+import { clearOwnedErasureRecoveryTx } from "@/api/lib/legal-search/removal-reconciliation-store";
 import type {
-  ClaimedErasureRecovery,
+  OwnedErasureRecovery,
   RemovalRetryItem,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
 import {
@@ -147,26 +146,6 @@ type ErasedSupplementHolderOutcome =
       judgmentId: SafeId<"caseLawDecision">;
       reason: CannotRebuildReason;
     };
-
-export type OwnedErasureRecovery = Extract<
-  ClaimedErasureRecovery,
-  { type: "owned" }
->;
-
-export const clearOwnedErasureRecoveryTx = async (
-  tx: Transaction,
-  { id, attempts }: OwnedErasureRecovery,
-): Promise<void> => {
-  // audit: skip - retires only this erasure's completed recovery obligation.
-  await tx
-    .delete(caseLawRemovalReconciliationItems)
-    .where(
-      and(
-        eq(caseLawRemovalReconciliationItems.id, id),
-        eq(caseLawRemovalReconciliationItems.attempts, attempts),
-      ),
-    );
-};
 
 export type RedactWithSupplementHoldersOutcome = {
   redaction: RedactCaseLawDecisionOutcome;
@@ -301,14 +280,14 @@ const withholdHolder = async (
   if (withdrawn.value !== "withdrawn") {
     return Result.ok("incomplete");
   }
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     // audit: skip — GDPR redaction; recorded in case_law_index_jobs by the erasure
     await tx
       .delete(caseLawCitations)
       .where(eq(caseLawCitations.citingDecisionId, judgmentId));
     const write = replayWrite(
       caseLawDecisions,
-      { metadata: metadataMarkedListingOnly(caseLawDecisions.metadata) },
+      { metadata: listingOnlyMarkedMetadataSql() },
       { modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() } },
     );
     // audit: skip — GDPR redaction; recorded in case_law_index_jobs by the erasure

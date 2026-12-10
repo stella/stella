@@ -2,9 +2,10 @@
  * Publisher removal retries have a dedicated durable lane. Run only
  * against the migrated Postgres test database; skipped elsewhere.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
@@ -32,15 +33,19 @@ import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockCaseLawRemovalSource } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { CaseLawRawSweepOutcome } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { selectDueReconciliationItems } from "@/api/lib/legal-search/reconciliation-store";
 import {
   REMOVAL_PENDING_REASON,
   REMOVAL_RETRY_KIND,
+  removalRetryPayloadSchema,
 } from "@/api/lib/legal-search/removal-reconciliation-state";
 import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconciliation-state";
 import {
+  clearOwnedErasureRecoveryTx,
+  persistRemovalOutcomeTx,
   retainClaimedErasureTx,
   selectDueErasureSources,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
@@ -56,6 +61,7 @@ import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const testFetchState = createTestFetch();
 
@@ -71,7 +77,7 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("publisher removal retry lane (postgres)", () => {
-    const { db, cleanUp } = openGatedTestDatabase(databaseUrl);
+    const { db, cleanUp, sql: observer } = openGatedTestDatabase(databaseUrl);
     const ingestionDb = createIngestionDb(markRlsDatabase(db));
     const scopedDb: ScopedDb = async (callback) => await ingestionDb(callback);
     const sourceIds: SafeId<"caseLawSource">[] = [];
@@ -474,6 +480,121 @@ if (!databaseUrl || !runPostgresTests) {
           limit: 1,
         }),
       ).toEqual([]);
+    });
+
+    test("an erasure owner retires its recovery only in turn with a retry that holds the removal source", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      const decisionId = createSafeId<"caseLawDecision">();
+      await insertSource(sourceId);
+      await insertDecision({
+        id: decisionId,
+        sourceId,
+        sourceDocumentId: "owned-recovery/1",
+        ordinal: "owned-recovery",
+      });
+      const evidence = {
+        type: "existing-redaction",
+        sourceId,
+        decisionId,
+        sourceDocumentId: "owned-recovery/1",
+        sourceObservationOrder: null,
+        sourceObservedAt: null,
+        observedAt: FIXED_NOW.toISOString(),
+      } as const;
+      const owned = await scopedDb(
+        async (tx) =>
+          await retainClaimedErasureTx(tx, {
+            sourceId,
+            decisionId,
+            now: FIXED_NOW,
+            evidence,
+          }),
+      );
+      if (owned.type !== "owned") {
+        panic("A first claim owns its recovery item");
+      }
+      const item = (
+        await db
+          .select({
+            id: caseLawRemovalReconciliationItems.id,
+            attempts: caseLawRemovalReconciliationItems.attempts,
+            payload: caseLawRemovalReconciliationItems.payload,
+          })
+          .from(caseLawRemovalReconciliationItems)
+          .where(eq(caseLawRemovalReconciliationItems.id, owned.id))
+      ).at(0);
+      if (item === undefined) {
+        panic("The claim retained its recovery item");
+      }
+      const payload = v.parse(removalRetryPayloadSchema, item.payload);
+      const backendPid = async (tx: Transaction) => {
+        const pid = (
+          await tx.execute(sql`SELECT pg_backend_pid() AS pid`, "objects")
+        ).at(0)?.["pid"];
+        return typeof pid === "number" ? pid : panic("Missing backend pid");
+      };
+
+      // A retry worker took the same due item: it holds the source, as it
+      // does between reading the item and writing its next revision.
+      const held = Promise.withResolvers<number>();
+      const release = Promise.withResolvers<undefined>();
+      const worker = db.transaction(async (tx) => {
+        await lockCaseLawRemovalSource({ tx, sourceId });
+        held.resolve(await backendPid(tx));
+        await release.promise;
+        return await persistRemovalOutcomeTx(tx, {
+          sourceId,
+          decisionId,
+          now: FIXED_NOW,
+          origin: {
+            type: "retry",
+            item: {
+              id: item.id,
+              attempts: item.attempts,
+              decisionId,
+              payload,
+            },
+          },
+          outcome: {
+            type: "pending",
+            operation: "erase",
+            claim: "accepted",
+            evidence,
+            reason: REMOVAL_PENDING_REASON.STORES_PENDING,
+          },
+        });
+      });
+      const workerPid = await held.promise;
+      const owner = Promise.withResolvers<number>();
+      const cleared = db.transaction(async (tx) => {
+        owner.resolve(await backendPid(tx));
+        await clearOwnedErasureRecoveryTx(tx, owned);
+      });
+      // The owner's clear waits for the worker; unlocked, it would delete
+      // the item between the worker's read and its write.
+      const ownerPid = await owner.promise;
+      try {
+        await waitForBlockedPid(observer, {
+          waitingPid: ownerPid,
+          holdingPid: workerPid,
+        });
+      } finally {
+        release.resolve(undefined);
+      }
+      expect(await worker).toBe(true);
+      await cleared;
+
+      // The worker's revision stands: the clear retired nothing it no
+      // longer owned, and the item kept its identity.
+      expect(
+        await db
+          .select({
+            id: caseLawRemovalReconciliationItems.id,
+            attempts: caseLawRemovalReconciliationItems.attempts,
+          })
+          .from(caseLawRemovalReconciliationItems)
+          .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId)),
+      ).toEqual([{ id: owned.id, attempts: owned.attempts + 1 }]);
     });
 
     test("advances past a missing identity and retains one typed unprobeable retry", async () => {

@@ -1,0 +1,5 @@
+{
+  "id": "migration-index-readers",
+  "type": "full",
+  "check": ["bun", "scripts/migration-index-readers.ts"]
+}

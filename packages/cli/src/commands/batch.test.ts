@@ -213,7 +213,7 @@ describe("batch command", () => {
       },
     );
     await child.stdin.write(
-      'bad json\n{"command":"missing command","input":{}}\n',
+      'bad json\n{"command":"missing command","input":{}}\n{"command":"capability contacts create","input":{}}\n',
     );
     await child.stdin.end();
     const [stdout, stderr, exit] = await Promise.all([
@@ -230,6 +230,15 @@ describe("batch command", () => {
     expect(lines).toMatchObject([
       { line: 1, status: "error", error: { code: "invalid_json" } },
       { line: 2, status: "error", error: { code: "unknown_command" } },
+      {
+        line: 3,
+        status: "error",
+        error: {
+          code: "unknown_command",
+          message:
+            "A dry run checks only the commands the CLI carries; the server checks capability operations against its catalog when the batch runs.",
+        },
+      },
     ]);
   });
 

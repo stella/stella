@@ -432,15 +432,20 @@ export const CORPUS_INDEX_PROJECTION_FAILURE_KINDS = [
   "append_unknown",
   "append_rejected",
   "append_transient",
+  // A reservation the run took but did not start, handed back
+  // (`settleCorpusProjectionReservationsTx`): the work made no progress, so
+  // it waits a doubling backoff, but it never counts toward a quarantine.
+  "handed_back",
 ] as const;
 export type CorpusIndexProjectionFailureKind =
   (typeof CORPUS_INDEX_PROJECTION_FAILURE_KINDS)[number];
 
-/** Append outcomes that can schedule a retry without charging a revision. */
+/** Outcomes that can schedule a retry without charging a revision. */
 export const CORPUS_INDEX_PROJECTION_UNCHARGED_RETRY_FAILURE_KINDS = [
   "append_unknown",
   "append_rejected",
   "append_transient",
+  "handed_back",
 ] as const satisfies readonly CorpusIndexProjectionFailureKind[];
 
 export const CORPUS_INDEX_QUIESCENT_INTENT_STATUSES = [

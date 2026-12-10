@@ -159,9 +159,30 @@ test("boot and missing checkpoints emit one root EMF gauge per known backfill", 
   }
 });
 
-test("minute sampling cannot replay transitions and distinguishes load from other holds", () => {
-  for (const holdCause of ["load", "other"] as const) {
+test("minute sampling cannot replay transitions and distinguishes each hold cause", () => {
+  const reasons = {
+    load: "Durable backfill load hold",
+    other: "Durable backfill priority or health hold",
+    statement_timeout:
+      "Durable backfill statement timeout hold at the minimum batch size",
+    // An older row recorded no cause, and a newer build may write one this
+    // build does not know: both name a hold instead of ending the minute.
+    absent: "Durable backfill priority or health hold",
+    unknown: "Durable backfill priority or health hold",
+  } as const;
+  for (const [kind, reason] of Object.entries(reasons)) {
     const records: ReturnType<typeof backfillHeartbeat>[] = [];
+    const heldSince = NOW - 60_000;
+    const stored = (() => {
+      switch (kind) {
+        case "absent":
+          return { heldSince };
+        case "unknown":
+          return { heldSince, holdCause: "a_cause_from_a_newer_build" };
+        default:
+          return { heldSince, holdCause: kind };
+      }
+    })();
     publishBackfillHeartbeats({
       rows: [
         {
@@ -170,7 +191,7 @@ test("minute sampling cannot replay transitions and distinguishes load from othe
           pausedUntil: null,
           parkedReason: null,
           lastFailureAt: null,
-          batch: { heldSince: NOW - 60_000, holdCause },
+          batch: stored,
         },
       ],
       now: NOW,
@@ -183,11 +204,7 @@ test("minute sampling cannot replay transitions and distinguishes load from othe
     );
     expect(record?.BackfillYielded).toBe(1);
     expect(record?.event).toBeNull();
-    expect(record?.reason).toBe(
-      holdCause === "load"
-        ? "Durable backfill load hold"
-        : "Durable backfill priority or health hold",
-    );
+    expect(record?.reason).toBe(reason);
   }
 });
 

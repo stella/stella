@@ -1,4 +1,10 @@
-import { panic, Result, TaggedError } from "better-result";
+import {
+  Panic,
+  panic,
+  Result,
+  TaggedError,
+  UnhandledException,
+} from "better-result";
 import {
   appendFileSync,
   existsSync,
@@ -40,6 +46,8 @@ import {
   renewalProposalOpen,
   retireRemoval,
   validateRemovalModules,
+  WaiverPublishError,
+  WaiverPublishFailures,
 } from "./dated-waiver-publish";
 import {
   planDocRenewal,
@@ -174,7 +182,6 @@ const healEntry = async ({
       panic("Expired waiver evidence precedes its owner deadline");
     }
     if (
-      now.getTime() < at &&
       outcome.status === "green" &&
       (outcome.evidence.passed !== entry.probe.attempts ||
         outcome.evidence.attempts !== entry.probe.attempts)
@@ -209,23 +216,33 @@ const healEntry = async ({
       await alert(task.value);
     }
   };
-  // A lapsed entry may only use an existing task; it cannot create a renewal.
-  if (now.getTime() >= at) {
+  const lapsed = now.getTime() >= at;
+  // A lapsed entry outside this run's probes may only use an existing task. A
+  // removal an earlier run opened from green evidence stays open: no new
+  // evidence contradicts it.
+  if (lapsed && outcome.status === "expired") {
+    await findAndAlert();
+    return;
+  }
+  if (lapsed && outcome.status === "unavailable") {
     await findAndAlert();
     await effect("retireRemoval", async () => actions.retireRemoval(entry));
     return;
   }
+  const openFixTask = async (evidence: FixEvidence) => {
+    const task = await attempt("openFixTask", async () =>
+      actions.openFixTask(entry, evidence),
+    );
+    await effect("retireRemoval", async () => actions.retireRemoval(entry));
+    if (Result.isOk(task)) {
+      await alert(task.value);
+    } else {
+      await findAndAlert();
+    }
+  };
   switch (outcome.status) {
     case "red": {
-      const task = await attempt("openFixTask", async () =>
-        actions.openFixTask(entry, outcome.evidence),
-      );
-      await effect("retireRemoval", async () => actions.retireRemoval(entry));
-      if (Result.isOk(task)) {
-        await alert(task.value);
-      } else {
-        await findAndAlert();
-      }
+      await openFixTask(outcome.evidence);
       return;
     }
     case "green": {
@@ -274,7 +291,12 @@ const healEntry = async ({
       await effect("retireRemoval", async () => actions.retireRemoval(entry));
       return;
     // The run's single renewal proposal carries this entry; see applyHealing.
+    // A lapsed entry is never renewed: its confirmed absence needs an owner.
     case "absent":
+      if (lapsed) {
+        await openFixTask(outcome.evidence);
+        return;
+      }
       await effect("retireRemoval", async () => actions.retireRemoval(entry));
       return;
     case "expired":
@@ -747,8 +769,54 @@ const probeEntry = async ({
   }
 };
 
+/**
+ * Lapsed entries probed per run. They share the probe phase's one time budget
+ * with the entries still before their date, so the lapsed backlog is probed a
+ * few at a time.
+ */
+export const LAPSED_PROBES_PER_RUN = 6;
+
+const isLapsed = (entry: DatedWaiver, now: Date) =>
+  now.getTime() >= Date.parse(expiryInstant(entry.expiresAt));
+
+/** The golden ratio's fractional part: the cursor's daily step. */
+const GOLDEN_STEP = (Math.sqrt(5) - 1) / 2;
+
+/**
+ * The lapsed entries this run probes: a run of perRun entries, in key order,
+ * starting where a daily cursor falls. A golden-ratio step
+ * spreads the cursor evenly, so every lapsed entry comes up within twice
+ * lapsed / perRun days, and an entry lapsing or leaving shifts the others by
+ * one place instead of reshuffling the rotation.
+ */
+export const lapsedProbeSelection = (
+  due: readonly DatedWaiver[],
+  now: Date,
+  perRun = LAPSED_PROBES_PER_RUN,
+): ReadonlySet<string> => {
+  const lapsed = due
+    .filter((entry) => isLapsed(entry, now))
+    .map((entry) => waiverKey(entry))
+    // A waiver key is a hash prefix, so key order is a fixed hashed order.
+    .toSorted();
+  if (lapsed.length <= perRun) {
+    return new Set(lapsed);
+  }
+  const step = Math.floor(now.getTime() / DAY_MS) * GOLDEN_STEP;
+  const cursor = step - Math.floor(step);
+  const first = Math.floor(cursor * lapsed.length);
+  return new Set(
+    Array.from(
+      { length: perRun },
+      (_, offset) => lapsed[(first + offset) % lapsed.length] ?? "",
+    ),
+  );
+};
+
 type CollectProbeOptions = {
   due: readonly DatedWaiver[];
+  /** Lapsed entries to probe this run; any other lapsed entry is not probed. */
+  probeLapsed?: ReadonlySet<string>;
   sha: string;
   now: Date;
   probe: (entry: DatedWaiver) => Promise<HealingEntry["outcome"]>;
@@ -756,6 +824,7 @@ type CollectProbeOptions = {
 };
 export const collectProbeReport = async ({
   due,
+  probeLapsed = new Set(),
   sha,
   now,
   probe,
@@ -765,7 +834,7 @@ export const collectProbeReport = async ({
   const failures: HealingFailureSummary[] = [];
   for (const entry of due) {
     const outcome = await Result.tryPromise(async () =>
-      now.getTime() >= Date.parse(expiryInstant(entry.expiresAt))
+      isLapsed(entry, now) && !probeLapsed.has(waiverKey(entry))
         ? { status: "expired" as const }
         : probe(entry),
     );
@@ -1012,9 +1081,40 @@ export const disarmRemoval = async (
   }
 };
 
+/**
+ * What a failure's cause may say in the signal. The publishing errors and
+ * panics carry messages authored in these scripts, and a failed GitHub request
+ * its HTTP status; any other error is named by its type only, since its
+ * message may quote a response.
+ */
+export const failureReason = (
+  cause: unknown,
+): { error: string; message?: string; status?: number } => {
+  // A thrown error the result library caught is named by what was thrown.
+  if (cause instanceof UnhandledException) {
+    return failureReason(cause.cause);
+  }
+  if (cause instanceof WaiverPublishError) {
+    return cause.status === undefined
+      ? { error: cause._tag, message: cause.message }
+      : { error: cause._tag, message: cause.message, status: cause.status };
+  }
+  if (cause instanceof WaiverPublishFailures || Panic.is(cause)) {
+    return { error: cause.name, message: cause.message };
+  }
+  if (cause instanceof Error) {
+    return { error: cause.name };
+  }
+  return { error: typeof cause };
+};
+
 export const renderHealingFailureSignal = (error: HealingRunError) => ({
   signal: "dated-waiver-failed",
-  failures: error.failures.map(({ key, stage }) => ({ key, stage })),
+  failures: error.failures.map(({ key, stage, cause }) => ({
+    key,
+    stage,
+    reason: failureReason(cause),
+  })),
 });
 
 // Open proposals a run may have to retire even when no entry is due.
@@ -1058,15 +1158,17 @@ const main = async (): Promise<void> => {
     const now = new Date();
     const inventory = loadWaivers(trackedPolicyFiles());
     const due = dueWaivers(inventory, now);
+    const probeLapsed = lapsedProbeSelection(due, now);
     const budget = createProbeBudget({
       attempts: due
         .filter(
-          (entry) => now.getTime() < Date.parse(expiryInstant(entry.expiresAt)),
+          (entry) => !isLapsed(entry, now) || probeLapsed.has(waiverKey(entry)),
         )
         .reduce((count, entry) => count + entry.probe.attempts, 0),
     });
     const report = await collectProbeReport({
       due,
+      probeLapsed,
       sha,
       now,
       probe: async (entry) => probeEntry({ entry, sha, budget }),

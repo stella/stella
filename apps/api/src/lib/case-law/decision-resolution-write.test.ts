@@ -1,0 +1,160 @@
+import { describe, expect, test } from "bun:test";
+
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
+import {
+  citingChanged,
+  holderChanged,
+  identifiersChanged,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
+
+const caseNumber = {
+  type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  value: "21 Cdo 5/2019",
+  normalizedValue: "21cdo/5/2019",
+};
+const ecli = {
+  type: DECISION_IDENTIFIER_TYPES.ECLI,
+  value: "ECLI:CZ:NS:2019:21.CDO.5.2019.1",
+  normalizedValue: "ecli:cz:ns:2019:21.cdo.5.2019.1",
+};
+
+const stored = (
+  change: Partial<Extract<DecisionResolutionState, { present: true }>> = {},
+): DecisionResolutionState => ({
+  present: true,
+  holder: ["source", "21cdo/5/2019", "CZE", "cs", "2019-01-01"],
+  citing: ["CZE", "cs", "2019-01-01"],
+  retypeReads: [false],
+  identifiers: [caseNumber, ecli],
+  citationKey: "21cdo/5/2019",
+  country: "CZE",
+  decisionDate: "2019-01-01",
+  ...change,
+});
+
+const absent: DecisionResolutionState = { present: false };
+
+describe("decision resolution diff", () => {
+  test("a decision that arrives or leaves changes who holds", () => {
+    expect(holderChanged(absent, stored())).toBe(true);
+    expect(holderChanged(stored(), absent)).toBe(true);
+    expect(holderChanged(absent, absent)).toBe(false);
+    // Its own citations go with the row; nothing of it is left to cite.
+    expect(citingChanged(stored(), absent)).toBe(false);
+  });
+
+  test("an unchanged row changes nothing", () => {
+    expect(holderChanged(stored(), stored())).toBe(false);
+    expect(citingChanged(stored(), stored())).toBe(false);
+  });
+
+  test("holder and citing inputs are told apart", () => {
+    const court = stored({
+      holder: ["source", "21cdo/5/2019", "CZE", "cs", "2020-01-01"],
+    });
+    expect(holderChanged(stored(), court)).toBe(true);
+    expect(citingChanged(stored(), court)).toBe(false);
+    const citing = stored({ citing: ["SVK", "cs", "2019-01-01"] });
+    expect(citingChanged(stored(), citing)).toBe(true);
+    expect(holderChanged(stored(), citing)).toBe(false);
+  });
+
+  test("a new spelling moves an ECLI holder, not another identity", () => {
+    // The resolver reads an ECLI's stated spelling for its sheet; it reads
+    // every other identity by its normalized value only.
+    expect(
+      holderChanged(
+        stored(),
+        stored({
+          identifiers: [{ ...caseNumber, value: "21 Cdo 5 / 2019" }, ecli],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      holderChanged(
+        stored(),
+        stored({
+          identifiers: [
+            caseNumber,
+            { ...ecli, value: "ECLI:CZ:NS:2019:21.Cdo.5.2019.1" },
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(holderChanged(stored(), stored({ identifiers: [caseNumber] }))).toBe(
+      true,
+    );
+  });
+
+  test("recording the docket a decision answers under by its citation key moves nobody", () => {
+    const keyedOnly = stored({ identifiers: [ecli] });
+    expect(holderChanged(keyedOnly, stored())).toBe(false);
+    expect(holderChanged(stored(), keyedOnly)).toBe(false);
+    // The stated identifier still arrives: it may answer a citation left
+    // unmatched, and an arrival contests no resolved edge.
+    expect(identifiersChanged(keyedOnly, stored())).toBe(true);
+    expect(identifiersChanged(stored(), stored())).toBe(false);
+    // In either year form: the resolver compares match keys.
+    expect(
+      holderChanged(
+        keyedOnly,
+        stored({
+          identifiers: [{ ...caseNumber, normalizedValue: "21cdo/5/19" }, ecli],
+        }),
+      ),
+    ).toBe(false);
+    // Another docket is a new identity.
+    expect(
+      holderChanged(
+        keyedOnly,
+        stored({
+          identifiers: [
+            { ...caseNumber, normalizedValue: "21cdo/6/2019" },
+            ecli,
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  test("a retype reading the case-number rows keeps the key from standing in for one", () => {
+    // A holder whose source still stores another type as dockets: each of
+    // its case-number rows also answers that type, which its key does not.
+    const retypedReads = IDENTIFIER_RETYPES.map(
+      ({ from }) => from === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    );
+    expect(retypedReads).toContain(true);
+    const retyped = (
+      identifiers: readonly (typeof caseNumber | typeof ecli)[],
+    ) => stored({ identifiers, retypeReads: retypedReads });
+    expect(holderChanged(retyped([caseNumber, ecli]), retyped([ecli]))).toBe(
+      true,
+    );
+    expect(holderChanged(retyped([ecli]), retyped([caseNumber, ecli]))).toBe(
+      true,
+    );
+    expect(
+      holderChanged(retyped([caseNumber, ecli]), retyped([caseNumber, ecli])),
+    ).toBe(false);
+  });
+
+  test("a citing change reopens nothing for a jurisdiction that keeps no graph citations", () => {
+    const usa = (date: string) =>
+      stored({ country: "USA", citing: ["USA", "en", date] });
+    expect(citingChanged(usa("2024-03-01"), usa("2024-03-02"))).toBe(false);
+    // Moving into or out of a graph jurisdiction still reopens them.
+    expect(
+      citingChanged(
+        usa("2024-03-01"),
+        stored({ citing: ["CZE", "en", "2024-03-01"] }),
+      ),
+    ).toBe(true);
+  });
+
+  test("a parser version crossing a retype moves the holder", () => {
+    expect(holderChanged(stored(), stored({ retypeReads: [true] }))).toBe(true);
+  });
+});

@@ -180,34 +180,37 @@ const PropertyCellContent = ({
   // EditableField display mode, and surface the grading rationale through the
   // provenance card when a justification exists.
   if (isPlaybookVerdictProperty(property)) {
-    const verdictCell = (
-      <span className="flex min-w-0 items-center gap-1.5">
-        {reviewControls}
-        <EditableField
-          content={fieldContent}
-          displayVariant="table"
-          entityId={entity.entityId}
-          entityKind={entity.kind}
-          fieldId={field?.id}
-          property={property}
-          propertyId={property.id}
-          readonly
-          workspaceId={property.workspaceId}
-        />
-      </span>
+    const verdictValue = (
+      <EditableField
+        content={fieldContent}
+        displayVariant="table"
+        entityId={entity.entityId}
+        entityKind={entity.kind}
+        fieldId={field?.id}
+        property={property}
+        propertyId={property.id}
+        readonly
+        workspaceId={property.workspaceId}
+      />
     );
 
-    if (!justification) {
-      return verdictCell;
-    }
+    // The flag buttons sit beside the provenance card, never inside it: the
+    // card's trigger is itself a button.
     return (
-      <AICellSourceCard
-        cellMetadata={cellMetadata}
-        entity={entity}
-        justification={justification}
-      >
-        {verdictCell}
-      </AICellSourceCard>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {reviewControls}
+        {justification ? (
+          <AICellSourceCard
+            cellMetadata={cellMetadata}
+            entity={entity}
+            justification={justification}
+          >
+            {verdictValue}
+          </AICellSourceCard>
+        ) : (
+          verdictValue
+        )}
+      </span>
     );
   }
 

@@ -313,6 +313,8 @@
       "savedQuestions": "Questions enregistrées",
       "title": "Tableaux de recherche"
     },
+    "restFailed": "La suite de la décision n’a pas pu être chargée.",
+    "restLoading": "Chargement de la suite de la décision…",
     "results": {
       "excerpt": {
         "label": "Extrait",
@@ -878,7 +880,10 @@
       "newLabel": "Nouvel élément",
       "searchPlaceholder": "Rechercher dans la bibliothèque",
       "usage": "{uses, plural, one {# utilisation} many {# utilisations} other {# utilisations}} par {people, plural, one {# personne} many {# personnes} other {# personnes}} ces 90 derniers jours",
+      "usageAllTime": "{uses, plural, one {# utilisation} many {# utilisations} other {# utilisations}} au total",
+      "usageAllTimeLast": "{uses, plural, one {# utilisation} many {# utilisations} other {# utilisations}} au total, la dernière le {date}",
       "usageNone": "Non utilisé ces 90 derniers jours",
+      "usageWithAllTime": "{recent} ; {total}",
       "viewAll": "Tout afficher ({count})"
     },
     "mcp": {
@@ -1253,6 +1258,7 @@
         "undoShortcut": "Annuler une modification de surlignage ou de commentaire",
         "visibilityRestored": "Partage rétabli"
       },
+      "openWithQuote": "{label} : « {quote} »",
       "orphaned": {
         "description": "Le texte de ce document a été mis à jour depuis leur création : les passages marqués n'ont pas pu y être retrouvés ou y figurent désormais à plusieurs endroits. Ils ne sont pas affichés dans le texte.",
         "summary": "{count, plural, one {# surlignage ou commentaire ne correspond plus au texte} other {# surlignages et commentaires ne correspondent plus au texte} many {# surlignages et commentaires ne correspondent plus au texte}}"

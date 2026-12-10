@@ -6,6 +6,8 @@ import {
 import { panic, Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
+
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import {
   chatCodeModeSystemPrompt,
@@ -27,6 +29,7 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
+import { LOCAL_CLIENT_IDENTITY_HEADER } from "@/api/lib/mcp-connectors/local-client-support";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { disabledFeatureCapabilityIds } from "@/api/mcp/capability-tools";
 import { isMcpFeatureInputEnabled } from "@/api/mcp/feature-access";
@@ -393,6 +396,57 @@ for (const kind of [
     expect(scopedDb).not.toHaveBeenCalled();
   });
 }
+
+test("only the command-line client is told its capability catalog digest on tools/list", async () => {
+  const { context } = contextFor("enabled");
+  const digest = "d".repeat(64);
+  const digested: unknown[] = [];
+  const handler = createMcpHttpRequestHandler({
+    actionSizePolicy: () => Result.ok(undefined),
+    admitStreamMember: async () => await Promise.resolve(true),
+    authenticateMcpRequest: async () =>
+      Result.ok({
+        organizationId: context.organizationId,
+        userId: context.userId,
+        scopes: ["stella:read"],
+      }),
+    resolveMcpSessionContext: async (_session, { request }) => ({
+      ...context,
+      request,
+    }),
+    captureError: (error) => {
+      throw error;
+    },
+    capabilityCatalogDigest: async (caller) => {
+      digested.push(caller);
+      return await Promise.resolve(digest);
+    },
+    getMcpToolDefinition,
+    getMcpToolRequiredScopesHint,
+    handleMcpToolCall,
+    listMcpTools,
+    listMcpResources,
+    readMcpResource,
+    recordMcpSessionInitialized: () => undefined,
+  });
+  // Capabilities are described on the advanced endpoint.
+  const advanced = async (identity?: string) => {
+    const request = modernRequest("tools/list");
+    if (identity !== undefined) {
+      request.headers.set(LOCAL_CLIENT_IDENTITY_HEADER, identity);
+    }
+    return await (await handler(request, { mode: "advanced" })).text();
+  };
+  const cliText = await advanced("cli/99.0.0");
+  expect(cliText).toContain(
+    `"${MCP_CAPABILITY_CATALOG.toolsListMetaKey}":{"digest":"${digest}"}`,
+  );
+  const hostText = await advanced();
+  expect(hostText).toContain('"name":"describe_capability"');
+  expect(hostText).toContain('"featureAccess"');
+  expect(hostText).not.toContain(MCP_CAPABILITY_CATALOG.toolsListMetaKey);
+  expect(digested).toHaveLength(1);
+});
 
 test("disabled capability evidence excludes conditional operations and ignores scopes", async () => {
   const { context } = contextFor("hidden");

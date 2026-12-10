@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,

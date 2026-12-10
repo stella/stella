@@ -144,18 +144,91 @@ describe("the primary reference", () => {
     }
   });
 
-  test("a neutral citation alone is never primary", () => {
+  test("a neutral citation is primary when no reporter tuple or docket is stated", () => {
+    const neutral = citationRow({
+      volume: "2025",
+      reporter: "OK",
+      page: "74",
+      type: "8",
+    });
+    const alone = plan(
+      courtListenerRecord({
+        docket: docketRow({ docket_number: "  " }),
+        citations: [neutral],
+      }),
+    );
+    const withDocket = plan(
+      courtListenerRecord({
+        docket: docketRow({ docket_number: "No. 118,962" }),
+        citations: [neutral],
+      }),
+    );
+
+    expect([
+      [alone.caseNumber, alone.caseNumberType],
+      [withDocket.caseNumberType],
+    ]).toEqual([["2025 OK 74", "neutral-citation"], ["case-number"]]);
+  });
+
+  test("a record is refused for its reference only when it states none, and the strongest stated one is primary", () => {
+    // Every combination of stated references, each checked once.
+    const combinations = [false, true].flatMap((reporter) =>
+      [false, true].flatMap((docket) =>
+        [false, true].map((neutral) => [reporter, docket, neutral] as const),
+      ),
+    );
+    for (const [reporter, docket, neutral] of combinations) {
+      const record = courtListenerRecord({
+        docket: docketRow({ docket_number: docket ? "No. 118,962" : "" }),
+        citations: [
+          ...(reporter
+            ? [
+                citationRow({
+                  id: "1001",
+                  volume: "512",
+                  reporter: "P.3d",
+                  page: "1",
+                  type: "2",
+                }),
+              ]
+            : []),
+          ...(neutral
+            ? [
+                citationRow({
+                  id: "1002",
+                  volume: "2025",
+                  reporter: "OK",
+                  page: "74",
+                  type: "8",
+                }),
+              ]
+            : []),
+        ],
+      });
+      const planned = planCourtListenerRecord(record);
+      // The first stated reference in precedence order is primary.
+      const precedence = [
+        [reporter, "reporter-citation"],
+        [docket, "case-number"],
+        [neutral, "neutral-citation"],
+      ] as const;
+      const expected =
+        precedence.find(([stated]) => stated)?.[1] ??
+        "missing-primary-reference";
+      expect(
+        Result.isOk(planned)
+          ? planned.value.caseNumberType
+          : planned.error.reason,
+      ).toBe(expected);
+    }
+    expect(combinations).toHaveLength(8);
+  });
+
+  test("a record stating no reporter tuple, docket or neutral citation names no reference", () => {
     const rejection = rejectionOf(
       courtListenerRecord({
         docket: docketRow({ docket_number: "  " }),
-        citations: [
-          citationRow({
-            volume: "2025",
-            reporter: "OK",
-            page: "74",
-            type: "8",
-          }),
-        ],
+        citations: [],
       }),
     );
 
@@ -490,7 +563,7 @@ describe("dates, links and order", () => {
       }),
     );
 
-    expect(planned.decisionDate).toBe("1795-07-15");
+    expect(planned.dateFiled).toBe("1795-07-15");
     expect(planned.metadata["dateFiled"]).toEqual({
       value: "1795-07-15",
       approximate: true,
@@ -508,7 +581,7 @@ describe("dates, links and order", () => {
       }),
     );
 
-    expect(planned.decisionDate).toBeUndefined();
+    expect(planned.dateFiled).toBeUndefined();
     expect(planned.diagnostics).toContainEqual({
       code: "date-filed-out-of-policy",
       path: "cluster.date_filed",

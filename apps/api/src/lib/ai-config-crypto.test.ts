@@ -205,7 +205,7 @@ describe("maskApiKey", () => {
 describe("isOrgAIConfig", () => {
   const fullOverrideModels = {
     chat: { provider: "openai", modelId: "gpt-5.4" },
-    fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
   } satisfies OrgAIConfig["overrideModels"];
@@ -476,7 +476,7 @@ describe("decision model in the stored blob", () => {
   ] satisfies OrgAIConfig["providers"];
   const overrideModels = {
     chat: { provider: "openai", modelId: "gpt-5.4" },
-    fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
   } satisfies OrgAIConfig["overrideModels"];

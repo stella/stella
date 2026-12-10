@@ -77,6 +77,13 @@ export const MCP_ERROR_CODES = [
   "public_read_unfinished",
   /** No tool with the given name is exposed on this surface. */
   "unknown_tool",
+  /**
+   * A capability call was built from a capability catalog the caller no
+   * longer has; the client reads the current catalog and the caller repeats.
+   */
+  "capability_catalog_stale",
+  /** The local client is older than this server supports; the hint names the update. */
+  "client_too_old",
   /** An unexpected server-side failure; details are not leaked to the caller. */
   "internal_error",
 ] as const;

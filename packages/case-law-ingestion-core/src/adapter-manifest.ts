@@ -9,6 +9,7 @@
 // parser-output-unchanged: known gaps now come from the coverage slice ledger; removing the static declarations changes coverage reads only.
 // parser-output-unchanged: The HUDOC manifest and COE grammar disposition leave all existing source manifests unchanged.
 // parser-output-unchanged: the common courts' thesis placeholders are read only by the pl-courts and pl-ncourt text fields, whose versions are bumped; other adapters read their own patterns.
+// parser-output-unchanged: each source's reference number scope is read by the citation resolver only; parsed decision output is unchanged.
 import { panic } from "better-result";
 
 import {
@@ -235,6 +236,30 @@ export const DECISION_LANGUAGE_IDENTITY = {
 export type DecisionLanguageIdentity =
   (typeof DECISION_LANGUAGE_IDENTITY)[keyof typeof DECISION_LANGUAGE_IDENTITY];
 
+/**
+ * How far a reference number this source stores (`authority-reference-number`)
+ * names one document.
+ *
+ * - `across-kinds`: the issuer numbers every document it issues in one
+ *   register, so the whole number names one document whatever its kind. Only
+ *   such a number may name a decision dated after the text citing it.
+ * - `within-kind`: the issuer numbers each kind of document (decisions,
+ *   orders) in its own series of the same shape, so a number names one
+ *   document only together with its kind.
+ * - `none`: the source stores no reference numbers.
+ *
+ * Required and never defaulted: a source that has not said is not one whose
+ * numbers may outrun the time rule.
+ */
+export const REFERENCE_NUMBER_SCOPE = {
+  ACROSS_KINDS: "across-kinds",
+  WITHIN_KIND: "within-kind",
+  NONE: "none",
+} as const;
+
+export type ReferenceNumberScope =
+  (typeof REFERENCE_NUMBER_SCOPE)[keyof typeof REFERENCE_NUMBER_SCOPE];
+
 type AdapterManifest<TKey extends string> = {
   readonly key: TKey;
   /** Automatic runner scheduling requires explicit deployment activation. */
@@ -279,6 +304,8 @@ type AdapterManifest<TKey extends string> = {
    * versions of one decision. See {@link DECISION_LANGUAGE_IDENTITY}.
    */
   readonly languageIdentity: DecisionLanguageIdentity;
+  /** See {@link REFERENCE_NUMBER_SCOPE}. */
+  readonly referenceNumberScope: ReferenceNumberScope;
   readonly placeholderPatterns: readonly SourcePlaceholderPattern[];
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
@@ -398,6 +425,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -427,6 +455,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -447,6 +476,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: [
       { type: "exact", text: "-" },
       { type: "exact", text: "–" },
@@ -472,6 +502,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: CZ_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: [
       { type: "exact", text: "Abstrakt není k dispozici." },
       { type: "exact", text: "Právní věta není k dispozici." },
@@ -497,6 +528,7 @@ export const ADAPTER_MANIFESTS = {
     // withdraw the old one; the ECLI it states stays with the decision.
     statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -517,6 +549,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: SK_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -537,6 +570,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     // SAOS copies the courts' thesis into its summary, markers and all.
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
@@ -559,6 +593,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -585,6 +620,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -608,6 +644,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -633,6 +670,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     // The pinned dataset revision's own date (`PL_NSA_SNAPSHOT` reads it
     // from here); no run can add a decision the revision does not hold.
@@ -656,6 +694,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -677,6 +716,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -697,6 +737,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -717,6 +758,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -737,6 +779,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -757,6 +800,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -777,6 +821,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -797,6 +842,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -817,6 +863,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -837,6 +884,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -857,6 +905,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -877,6 +926,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -897,6 +947,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -917,6 +968,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -938,6 +990,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     // The collection prints no "not available" stand-in: a decision without a
     // résumé states `Rezume: null`.
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
@@ -972,6 +1025,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -995,6 +1049,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1019,6 +1074,9 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    // The authority numbers decisions and orders in separate series of one
+    // shape ("RKR-13/2017" may be either).
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.WITHIN_KIND,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1051,6 +1109,9 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     // A file number names every decision taken in one proceeding.
     languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    // Every document the office issues takes its own number (č. j.) from
+    // one register.
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.ACROSS_KINDS,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1074,6 +1135,7 @@ export const ADAPTER_MANIFESTS = {
     // `NSČR`), so it does not name the decision across sources.
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     // The collection is read in bounded cycles an operator starts.
@@ -1100,6 +1162,7 @@ export const ADAPTER_MANIFESTS = {
     // The register's documents state no ECLI.
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1133,6 +1196,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     // A decision's reference may be corrected to its reporter citation.
     languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1158,6 +1222,7 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     // A decision's reference may be corrected to its reporter citation.
     languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1178,6 +1243,7 @@ export const ADAPTER_MANIFESTS = {
     ecliCourtCodes: EU_ECLI_COURTS,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1201,6 +1267,7 @@ export const ADAPTER_MANIFESTS = {
     // An application number names many judgments; an item without its ECLI
     // stays its own group.
     languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
@@ -1212,6 +1279,19 @@ export const ADAPTER_MANIFESTS = {
     },
   },
 } as const satisfies AdapterManifestMap;
+
+/**
+ * The sources whose reference numbers each name one document whatever its
+ * kind (`REFERENCE_NUMBER_SCOPE.ACROSS_KINDS`): the only holders a citation
+ * may name past the time rule.
+ */
+export const ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS: readonly AdapterKey[] =
+  Object.values(ADAPTER_MANIFESTS)
+    .filter(
+      ({ referenceNumberScope }) =>
+        referenceNumberScope === REFERENCE_NUMBER_SCOPE.ACROSS_KINDS,
+    )
+    .map(({ key }) => key);
 
 /** Imported snapshots carry their own completeness bounds; they have no crawl date range. */
 export const IMPORT_SOURCE_MANIFESTS = {
@@ -1226,6 +1306,7 @@ export const IMPORT_SOURCE_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     // A docket is later listed under its reporter citation.
     languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     // An operator loads each release.
     schedule: ADAPTER_SCHEDULE.ON_REQUEST,
@@ -1235,8 +1316,11 @@ export const IMPORT_SOURCE_MANIFESTS = {
 } as const satisfies {
   readonly [TKey in ImportSourceKey]: Omit<
     AdapterManifest<TKey>,
-    "dateRange" | "edition"
-  >;
+    "dateRange" | "edition" | "referenceNumberScope"
+  > & {
+    // The resolver reads the scope of adapter sources only.
+    readonly referenceNumberScope: typeof REFERENCE_NUMBER_SCOPE.NONE;
+  };
 };
 
 /**

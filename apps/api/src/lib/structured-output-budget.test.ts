@@ -192,7 +192,7 @@ describe("resolving which provider's budget applies", () => {
     expect(
       resolveStructuredOutputBudget({
         provider: "google",
-        modelId: "gemini-3.7-flash",
+        modelId: "gemini-3.8-flash",
       }).provider,
     ).toBe("google");
   });

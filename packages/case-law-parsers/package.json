@@ -191,6 +191,10 @@
       "types": "./src/markup-residue.ts",
       "import": "./src/markup-residue.ts"
     },
+    "./note-call-links": {
+      "types": "./src/note-call-links.ts",
+      "import": "./src/note-call-links.ts"
+    },
     "./parse-xml-error": {
       "types": "./src/parse-xml-error.ts",
       "import": "./src/parse-xml-error.ts"

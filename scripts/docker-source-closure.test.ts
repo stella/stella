@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { checkBudgetMinutes, readCheckBudgets } from "./ci-check-pool-registry";
 import { CI_INSTALL_PREINSTALL_FILES } from "./ci-install-preinstall-files";
 import {
   BUN_FLAGS,
@@ -1532,7 +1533,7 @@ describe("Docker source closure", () => {
     ).toEqual([]);
   }, 40_000);
 
-  test("runs after source hydration in the installed light job with a fixed total budget", () => {
+  test("runs after source hydration in the installed light job under the pool's measured budget", () => {
     // Pooled checks are steps of their job; see scripts/workflow-steps.ts.
     const steps = v.parse(
       v.array(
@@ -1563,9 +1564,18 @@ describe("Docker source closure", () => {
     expect(guard).toBeGreaterThan(restore);
     expect(steps[guard]?.if).toContain("steps.install.outcome == 'success'");
     expect(steps[guard]?.if).toContain("package_checks_required == 'true'");
-    expect(steps[guard]?.["timeout-minutes"]).toBe(1);
+    // No cap of its own: the pool stops it on no progress or past its
+    // measured budget (the step view carries that budget), never because a
+    // loaded runner loads modules slowly.
+    expect(steps[guard]?.["timeout-minutes"]).toBe(
+      checkBudgetMinutes(
+        readCheckBudgets(),
+        "ci-checks-rest",
+        "Check Docker source closure",
+      ),
+    );
     expect(steps[guard]?.run).toBe(
-      "timeout 30s bun test scripts/docker-source-closure.test.ts",
+      "bun test scripts/docker-source-closure.test.ts",
     );
   });
 

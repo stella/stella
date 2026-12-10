@@ -98,7 +98,7 @@ export const CITATION_RESOLUTION_RULE = {
   /**
    * No holder passed the time rule; the citation named a whole document
    * number (`DECISION_DOCUMENT_NUMBER_TYPES`), and exactly one later decision
-   * holds it.
+   * of a source that numbers across kinds (`referenceNumberScope`) holds it.
    */
   ORDER_EXEMPT_DOCUMENT_NUMBER: "order-exempt-document-number",
 } as const satisfies ConstantMap<CitationResolutionRule>;

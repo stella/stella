@@ -19,8 +19,10 @@ import {
   type PublishedRemoval,
   publishRemoval,
   REMOVAL_TITLE,
+  requestLabel,
   retireRemoval,
   validateRemovalModules,
+  WaiverPublishError,
   WaiverPublishFailures,
 } from "./dated-waiver-publish";
 import type { DatedWaiver } from "./dated-waivers";
@@ -114,6 +116,26 @@ const fakeGithub = ({ failure }: FakeOptions = {}) => {
     if (endpoint === `${API}/git/ref/heads/main`) {
       return { object: { sha: mainSha } };
     }
+    if (endpoint.startsWith(`${API}/contents/`)) {
+      const [file = "", ref = ""] = endpoint
+        .slice(`${API}/contents/`.length)
+        .split("?ref=");
+      const content = baseTrees.get(ref)?.[decodeURIComponent(file)];
+      if (content === undefined) {
+        throw new WaiverPublishError({
+          message: "GitHub request failed (1); response withheld.",
+          status: 404,
+        });
+      }
+      return {
+        encoding: "base64",
+        content: (
+          Buffer.from(content)
+            .toString("base64")
+            .match(/.{1,60}/gu) ?? []
+        ).join("\n"),
+      };
+    }
     if (endpoint === `${API}/git/ref/heads/${BRANCH}`) {
       if (failure === "ref-mismatch" && failuresRemaining > 0) {
         failuresRemaining--;
@@ -139,7 +161,6 @@ const fakeGithub = ({ failure }: FakeOptions = {}) => {
     }
     if (endpoint === "graphql") {
       const commit = v.parse(COMMIT_INPUT, input).variables.input;
-      expect(commit.expectedHeadOid).toBe(mainSha);
       expect(refs.get(commit.branch.branchName)).toBe(commit.expectedHeadOid);
       if (failure === "signed" && failuresRemaining > 0) {
         failuresRemaining--;
@@ -711,7 +732,7 @@ describe("dated waiver removal publication", () => {
       ),
     ).toMatchObject({
       message: expect.stringContaining(
-        "Main advanced; evidence must be recomputed",
+        `Main changed ${FILE} since the evidence was computed`,
       ),
     });
     expect(github.writes).toHaveLength(writes);
@@ -768,12 +789,59 @@ describe("dated waiver removal publication", () => {
     }
   });
 
-  test("advanced main invalidates evidence before branch mutations", async () => {
+  test("main that advanced past the evidence but kept the removed file still receives the proposal on its base", async () => {
+    const github = fakeGithub();
+    github.advanceMain({ [FILE]: BEFORE, "bun.lock": "a later change" });
+    expect(await github.publish()).toEqual({ number: 42, headSha: "signed-1" });
+    const head = github.refs.get(BRANCH) ?? "";
+    expect(github.parents.get(head)).toEqual(["base-sha"]);
+    expect(github.commits.get(head)).toEqual({ [FILE]: AFTER });
+    expect(github.prs).toEqual([
+      { number: 42, title: REMOVAL_TITLE, body: BODY },
+    ]);
+  });
+
+  test("main that rewrote the removed file invalidates evidence before branch mutations", async () => {
+    const github = fakeGithub();
+    github.advanceMain({ [FILE]: `${BEFORE}\n// a later edit` });
+    expect(await rejectionOf(github.publish())).toMatchObject({
+      message: expect.stringContaining(
+        `Main changed ${FILE} since the evidence was computed`,
+      ),
+    });
+    expect(github.writes).toEqual([]);
+  });
+
+  test("a failed request is labelled by method and endpoint shape, never its repository, numbers or query", () => {
+    expect(
+      [
+        ["repos/stella/stella/pulls", "--method", "POST", "--input", "-"],
+        ["repos/owner/private-tasks/issues/123", "--method", "PATCH"],
+        ["repos/owner/private-tasks/issues/123/comments?per_page=100"],
+        ["graphql", "--input", "-"],
+        ["repos/stella/stella/git/refs/heads/chore/dated-waiver-0a1b"],
+        ["/repos/owner/private-tasks/issues/7", "-X", "PATCH"],
+        ["repos/owner/private-tasks/issues", "-f", "title=x"],
+        ["repos/owner/private-tasks/issues", "--method", "GET", "-f", "page=2"],
+      ].map((args) => requestLabel(args)),
+    ).toEqual([
+      "POST pulls",
+      "PATCH issues/:number",
+      "GET issues/:number/comments",
+      "POST graphql",
+      "GET git/refs/heads/chore/dated-waiver-0a1b",
+      "PATCH issues/:number",
+      "POST issues",
+      "GET issues",
+    ]);
+  });
+
+  test("main that changed the removed file invalidates evidence before branch mutations", async () => {
     const github = fakeGithub();
     github.advanceMain();
     expect(await rejectionOf(github.publish())).toMatchObject({
       message: expect.stringContaining(
-        "Main advanced; evidence must be recomputed",
+        `Main changed ${FILE} since the evidence was computed`,
       ),
     });
     expect(github.writes).toEqual([]);

@@ -23,6 +23,7 @@ import {
   statSync,
 } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 import { createSha256 } from "@stll/sha256/node";
@@ -30,6 +31,8 @@ import { createSha256 } from "@stll/sha256/node";
 import { CODE_OWNED_TABLES } from "../apps/api/src/db/code-owned-tables";
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
+import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/required-migration-index";
+import { ledgerGitEnv, ledgerMergeBase } from "./ledger-membership";
 // Statement hashes pin historical index work without exempting a whole file.
 // The corpus test requires exact findings and forbids additions to this snapshot.
 import indexFindingsSnapshot from "./migration-index-findings.json" with { type: "json" };
@@ -925,6 +928,277 @@ const usage = () => {
   console.error(
     "Usage: bun scripts/check-migration-safety.ts [apps/api/drizzle/<migration>/migration.sql ...]",
   );
+};
+
+const duplicatesIn = (names: readonly string[]): string[] => [
+  ...new Set(names.filter((name, at) => names.indexOf(name) !== at)),
+];
+
+const indexLedgerSection = v.pipe(
+  v.array(
+    v.string("holds an entry that is not an index name"),
+    "is not a list of index names",
+  ),
+  v.check(
+    (names) => duplicatesIn(names).length === 0,
+    ({ input }) => `lists ${duplicatesIn(input).join(", ")} more than once`,
+  ),
+);
+
+/**
+ * An unproven entry means no query-plan contract proves a reader of the index
+ * yet, not that nothing reads it: dropping one needs production scan evidence
+ * (`pg_stat_user_indexes.idx_scan`), never the entry alone.
+ */
+const indexLedgerSchema = v.strictObject({
+  /** Online indexes no committed query plan scans yet. */
+  unproven: indexLedgerSection,
+  /** Online indexes keyed or filtered on a column every update stamps. */
+  stamped: indexLedgerSection,
+  /** Schema indexes no committed query plan scans yet. */
+  schemaUnproven: indexLedgerSection,
+  /** Schema indexes keyed or filtered on a column every update stamps. */
+  schemaStamped: indexLedgerSection,
+});
+
+export type IndexLedger = Readonly<v.InferOutput<typeof indexLedgerSchema>>;
+
+/** The ledger at a base: a section the base does not have yet is absent. */
+const baseIndexLedgerSchema = v.partial(v.object(indexLedgerSchema.entries));
+
+type BaseIndexLedger = Readonly<v.InferOutput<typeof baseIndexLedgerSchema>>;
+
+/** What is wrong with the ledger, under the section key it concerns. */
+export type IndexLedgerIssue = {
+  /** The section key, or null when the ledger is not an object at all. */
+  key: string | null;
+  message: string;
+};
+
+const INDEX_LEDGER_SECTIONS = Object.keys(indexLedgerSchema.entries).join(", ");
+
+const indexLedgerIssue = (issue: v.BaseIssue<unknown>): IndexLedgerIssue => {
+  const key = issue.path?.at(0)?.key;
+  if (typeof key !== "string") {
+    return { key: null, message: "is not an object of ledger sections" };
+  }
+  if (issue.type !== "strict_object") {
+    return { key, message: issue.message };
+  }
+  return {
+    key,
+    message: `${issue.expected === "never" ? "is not a ledger section" : "is missing"}; the ledger holds exactly ${INDEX_LEDGER_SECTIONS}`,
+  };
+};
+
+export const formatIndexLedgerIssue = ({
+  key,
+  message,
+}: IndexLedgerIssue): string =>
+  `${INDEX_LEDGER_FILE}${key === null ? "" : ` section ${key}`} ${message}.`;
+
+/**
+ * The ledger as the branch holds it: exactly the four sections, each a list
+ * of index names without repeats.
+ */
+export const parseIndexLedger = (
+  value: unknown,
+):
+  | { success: true; ledger: IndexLedger }
+  | { success: false; issues: IndexLedgerIssue[] } => {
+  const parsed = v.safeParse(indexLedgerSchema, value);
+  return parsed.success
+    ? { success: true, ledger: parsed.output }
+    : { success: false, issues: parsed.issues.map(indexLedgerIssue) };
+};
+
+const UNPROVEN_MEANING =
+  "an unproven entry means no query-plan contract proves a reader yet, not that nothing reads the index, so dropping one needs production scan evidence (pg_stat_user_indexes.idx_scan), never the entry alone";
+
+type ReaderIndex = RequiredMigrationIndex & { readerName?: string };
+
+export type IndexReaderInput = {
+  /**
+   * The online indexes. `readerName` is the name a query plan scans the
+   * index under, when that is not its own: a cutover's staged index is
+   * renamed to its final name.
+   */
+  indexes: readonly ReaderIndex[];
+  /** The indexes the schema declares that no online migration builds. */
+  schemaIndexes: readonly RequiredMigrationIndex[];
+  /** Per high-volume table, the columns every update stamps (`$onUpdate`). */
+  stampedColumns: ReadonlyMap<string, readonly string[]>;
+  /** Indexes a query-plan contract's committed plan scans. */
+  scannedIndexes: ReadonlySet<string>;
+  ledger: IndexLedger;
+  /** The ledger at the comparison base; null when the base has none. */
+  baseLedger: BaseIndexLedger | null;
+};
+
+const INDEX_LEDGER_FILE = "scripts/migration-index-ledger.json";
+const PLAN_CONTRACTS_FILE = "apps/api/src/tests/query-plans/contracts.json";
+
+const stampedColumnsIn = (
+  { definitionBody, tableName }: RequiredMigrationIndex,
+  stampedColumns: IndexReaderInput["stampedColumns"],
+): string[] =>
+  (stampedColumns.get(tableName) ?? []).filter((column) =>
+    new RegExp(`(?<![\\w$"])"?${column}"?(?![\\w$])`, "u").test(
+      // A string literal such as `metadata ->> 'updated_at'` names no column.
+      definitionBody.replaceAll(/'(?:[^']|'')*'/gu, "''"),
+    ),
+  );
+
+/**
+ * Every index on a high-volume table is written by every insert and by
+ * every update that is not HOT, so one nobody reads only costs. A new
+ * non-unique index there names its reader: a query-plan contract whose
+ * committed plan scans it. And none keys or filters on a column every update
+ * stamps (`updated_at`): PostgreSQL can apply an update as HOT only when it
+ * changes no indexed column, so one such index makes every update of the
+ * table rewrite all of its indexes. An index the schema declares, built by
+ * a schema migration rather than online, is held to the same rules. The
+ * ledger holds the indexes that predate the rule; it only shrinks. Its
+ * unproven sections list indexes whose reader no contract proves yet, which
+ * production may still scan.
+ */
+export const checkIndexReaders = ({
+  indexes,
+  schemaIndexes,
+  stampedColumns,
+  scannedIndexes,
+  ledger,
+  baseLedger,
+}: IndexReaderInput): string[] => {
+  const problems: string[] = [];
+  const checkOrigin = (
+    origin: readonly ReaderIndex[],
+    kind: string,
+    unprovenSection: "unproven" | "schemaUnproven",
+    stampedSection: "stamped" | "schemaStamped",
+  ) => {
+    const unproven = new Set(ledger[unprovenSection]);
+    const stamped = new Set(ledger[stampedSection]);
+    const byName = new Map(origin.map((index) => [index.name, index]));
+    for (const index of origin) {
+      const reader = index.readerName ?? index.name;
+      if (
+        !index.isUnique &&
+        !scannedIndexes.has(reader) &&
+        !unproven.has(reader)
+      ) {
+        problems.push(
+          `${index.name} on ${index.tableName} names no reader: no query-plan contract proves one. Add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
+        );
+      }
+      const columns = stampedColumnsIn(index, stampedColumns);
+      if (columns.length > 0 && !stamped.has(index.name)) {
+        problems.push(
+          `${index.name} on ${index.tableName} reads ${columns.join(", ")}, which every update stamps, so no update of the table could be HOT: key the read on a column that changes only with what it orders.`,
+        );
+      }
+    }
+    for (const name of unproven) {
+      const index = byName.get(name);
+      if (
+        !index ||
+        index.isUnique ||
+        scannedIndexes.has(name) ||
+        (index.readerName ?? name) !== name
+      ) {
+        problems.push(
+          `${INDEX_LEDGER_FILE} lists ${name} as ${unprovenSection}, but ${index ? "a query-plan contract scans it, it is unique, or it is read under its final name" : `no ${kind} on a high-volume table has that name`}: remove the entry (${UNPROVEN_MEANING}).`,
+        );
+      }
+    }
+    for (const name of stamped) {
+      const index = byName.get(name);
+      if (!index || stampedColumnsIn(index, stampedColumns).length === 0) {
+        problems.push(
+          `${INDEX_LEDGER_FILE} lists ${name} as ${stampedSection}, but ${index ? "it reads no stamped column" : `no ${kind} on a high-volume table has that name`}: remove the entry.`,
+        );
+      }
+    }
+  };
+  checkOrigin(indexes, "online index", "unproven", "stamped");
+  checkOrigin(schemaIndexes, "schema index", "schemaUnproven", "schemaStamped");
+  if (baseLedger !== null) {
+    // A section the base lacks is created once, by the change that adds it,
+    // and only shrinks from then on: the branch's own ledger always holds all
+    // four sections (`parseIndexLedger`), so once this layout lands every
+    // base has all four keys and no section is created again. An entry may
+    // move between the online and schema sections of one kind: an index
+    // rebuilt online under its own name stays the same index.
+    const gained = (
+      current: readonly string[],
+      base: readonly string[],
+    ): string[] => current.filter((name) => !base.includes(name));
+    const atBase = (section: keyof IndexLedger) =>
+      baseLedger[section] ?? ledger[section];
+    const added = [
+      ...gained(
+        [...ledger.unproven, ...ledger.schemaUnproven],
+        [...atBase("unproven"), ...atBase("schemaUnproven")],
+      ),
+      ...gained(
+        [...ledger.stamped, ...ledger.schemaStamped],
+        [...atBase("stamped"), ...atBase("schemaStamped")],
+      ),
+    ];
+    for (const name of added) {
+      problems.push(
+        `${INDEX_LEDGER_FILE} gained ${name}; the ledger only shrinks.`,
+      );
+    }
+  }
+  return problems;
+};
+
+// A base may predate a section, or hold one under an earlier name: it is
+// read for the sections it has, which the branch's ledger then may not grow.
+const parseBaseIndexLedger = (source: string): BaseIndexLedger => {
+  const parsed = v.safeParse(baseIndexLedgerSchema, JSON.parse(source));
+  return parsed.success
+    ? parsed.output
+    : panic(
+        `At the base, ${parsed.issues
+          .map((issue) => formatIndexLedgerIssue(indexLedgerIssue(issue)))
+          .join(" ")}`,
+      );
+};
+
+// The ledger where the branch left the base: entries the base dropped since
+// are not additions of the branch.
+export const readBaseIndexLedger = (
+  baseRef: string,
+): BaseIndexLedger | null => {
+  const repoRoot = path.resolve(import.meta.dir, "..");
+  const mergeBase = ledgerMergeBase({ repoRoot, baseRef });
+  const git = (args: string[]) =>
+    Bun.spawnSync(["git", ...args], {
+      cwd: repoRoot,
+      env: ledgerGitEnv(),
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+  const shown = git(["show", `${mergeBase}:${INDEX_LEDGER_FILE}`]);
+  if (shown.exitCode === 0) {
+    return parseBaseIndexLedger(shown.stdout.toString());
+  }
+  const listed = git([
+    "ls-tree",
+    "--name-only",
+    mergeBase,
+    "--",
+    INDEX_LEDGER_FILE,
+  ]);
+  // A base without the ledger predates the rule; any other failure must not
+  // pass as "nothing to compare".
+  return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
+    ? null
+    : panic(
+        `Cannot read ${INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
+      );
 };
 
 const toRepoPath = (file: string): string =>

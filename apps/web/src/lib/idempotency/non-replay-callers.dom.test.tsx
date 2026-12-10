@@ -17,7 +17,7 @@ import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { act, cleanup, fireEvent, render, renderHook, waitFor } =
+const { cleanup, fireEvent, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -42,7 +42,6 @@ const { CALLER_FEATURE } =
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { createMemory } = await import("@/lib/memory-api");
-const { useCreateWorkspace } = await import("@/lib/workspaces/mutations");
 const { useIdempotentSubmit } =
   await import("@/lib/idempotency/use-idempotent-submit");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -129,36 +128,6 @@ test("memory creation omits the replay key", async () => {
   expect(requests).toHaveLength(1);
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe("/v1/memories");
   expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
-});
-
-test("a matter creation caller with a generated identity sends no replay key", async () => {
-  const requests: Request[] = [];
-  globalThis.fetch = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request = new Request(input, init);
-      requests.push(request);
-      return Response.json({ created: true });
-    },
-    { preconnect: originalFetch.preconnect },
-  );
-  const client = new QueryClient();
-  clients.push(client);
-  const { result } = renderHook(useCreateWorkspace, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-  await act(async () => {
-    await result.current.mutateAsync({ name: "Review matter" });
-  });
-  await waitFor(() => expect(result.current.isSuccess).toBe(true));
-  expect(requests).toHaveLength(1);
-  expect(new URL(requests.at(0)?.url ?? "").pathname).toBe("/v1/workspaces");
-  expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
-  expect(await requests.at(0)?.json()).toMatchObject({
-    id: result.current.data?.id,
-    name: "Review matter",
-  });
 });
 
 test("the real message export callback downloads successfully without a replay key", async () => {

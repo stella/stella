@@ -13,6 +13,8 @@ type FileProperty = { id: string };
 
 export type TestWorkspace = {
   id: string;
+  /** `<label>-<nonce>`, unique per created matter. */
+  name: string;
   filePropertyId: string;
   viewId: string;
 };
@@ -25,7 +27,8 @@ type WorkspaceReadProperty = {
 type ViewListItem = { id: string };
 
 type TestWorkspaceOperations = {
-  create: (workspace: { id: string; name: string }) => Promise<void>;
+  /** Creates the matter and returns the id the server minted for it. */
+  create: (workspace: { name: string }) => Promise<string>;
   delete: (workspaceId: string) => Promise<void>;
   properties: (workspaceId: string) => Promise<WorkspaceReadProperty[]>;
   views: (workspaceId: string) => Promise<ViewListItem[]>;
@@ -41,13 +44,8 @@ export const createTestWorkspace = async (
 ): Promise<TestWorkspace> =>
   await createTestWorkspaceWithOperations(
     {
-      create: async ({ id, name }) => {
-        await apiPut(request, "/workspaces", {
-          id,
-          name,
-          filePropertyName: "Documents",
-        });
-      },
+      create: async ({ name }) =>
+        (await apiPut<{ id: string }>(request, "/workspaces", { name })).id,
       delete: async (workspaceId) => {
         await deleteTestWorkspace(request, workspaceId);
       },
@@ -66,12 +64,8 @@ export const createTestWorkspaceWithOperations = async (
   operations: TestWorkspaceOperations,
   label = "e2e",
 ): Promise<TestWorkspace> => {
-  const workspaceId = randomUUID();
-
-  await operations.create({
-    id: workspaceId,
-    name: `${label}-${workspaceId.slice(0, 8)}`,
-  });
+  const name = `${label}-${randomUUID().slice(0, 8)}`;
+  const workspaceId = await operations.create({ name });
 
   const initialized = await Result.tryPromise(async () => {
     // Find the file property and first view, both auto-created with the workspace.
@@ -91,6 +85,7 @@ export const createTestWorkspaceWithOperations = async (
 
     return {
       id: workspaceId,
+      name,
       filePropertyId: fileProperty.id,
       viewId: firstView.id,
     };

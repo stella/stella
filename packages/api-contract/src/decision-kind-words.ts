@@ -1,4 +1,6 @@
 // parser-output-unchanged: the citation hint reads only the Czech, Slovak and Hungarian forms, which give the hints they gave before the move.
+// parser-output-unchanged: [case-law-citations] the English, French and German forms are read only by the citation check, never by the citation hint.
+// parser-output-unchanged: [case-law-reviews] the English, French and German forms are read only by the citation check, never by the review projection.
 import type { DecisionTypeKind } from "./case-law-decision-types";
 
 /**
@@ -139,6 +141,61 @@ export const DECISION_KIND_WORDS = {
     opiniami: "opinion",
     opiniach: "opinion",
   },
+  // The languages the European courts' case numbers are cited in, beyond
+  // the ones above: a judgment and the Advocate General's opinion in it
+  // share one number, and the citing sentence says which it means.
+  en: {
+    judgment: "judgment",
+    judgments: "judgment",
+    judgement: "judgment",
+    judgements: "judgment",
+    order: "order",
+    orders: "order",
+    opinion: "opinion",
+    opinions: "opinion",
+  },
+  fr: {
+    arrêt: "judgment",
+    arrêts: "judgment",
+    arret: "judgment",
+    arrets: "judgment",
+    ordonnance: "order",
+    ordonnances: "order",
+  },
+  de: {
+    urteil: "judgment",
+    urteils: "judgment",
+    urteile: "judgment",
+    urteilen: "judgment",
+    beschluss: "order",
+    beschlusses: "order",
+    beschlüsse: "order",
+    beschlüssen: "order",
+    schlussantrag: "opinion",
+    schlussantrags: "opinion",
+    schlussanträge: "opinion",
+    schlussanträgen: "opinion",
+  },
+  it: {
+    sentenza: "judgment",
+    sentenze: "judgment",
+    ordinanza: "order",
+    ordinanze: "order",
+  },
+  // Not `despacho`, the Portuguese order: in Spanish, read beside it, the
+  // same word is an office or a law firm.
+  pt: {
+    acórdão: "judgment",
+    acórdãos: "judgment",
+    acordão: "judgment",
+    acordãos: "judgment",
+  },
+  // Not `auto`, the Spanish order: in most languages read beside it the same
+  // word is a car.
+  es: {
+    sentencia: "judgment",
+    sentencias: "judgment",
+  },
 } as const satisfies Record<string, Readonly<Record<string, DecisionTypeKind>>>;
 
 /** A language whose kind words are listed. */
@@ -152,6 +209,44 @@ const KIND_OF_WORD = new Map(
     new Map<string, DecisionTypeKind>(Object.entries(words)),
   ]),
 );
+
+const titleWords = (source: string): string =>
+  String.raw`(?<![\p{L}\p{N}])(?:${source})(?![\p{L}\p{N}])`;
+
+/**
+ * An Advocate General's title, in the languages above. A writer naming the
+ * Advocate General cites what they delivered, so the title names the
+ * opinion. Titles are two words that both inflect, so they are read as
+ * patterns rather than listed forms.
+ */
+export const ADVOCATE_GENERAL_TITLE = new RegExp(
+  titleWords(
+    [
+      String.raw`advocates?[- ]generals?`,
+      String.raw`generáln\p{L}* advokát\p{L}*`,
+      String.raw`generaln\p{L}* advokat\p{L}*`,
+      String.raw`rzeczni\p{L}* generaln\p{L}*`,
+      String.raw`avocat\p{L}* g[ée]n[ée]r\p{L}*`,
+      String.raw`generalanw[aä]\p{L}*`,
+      String.raw`avvocat\p{L}* general\p{L}*`,
+      String.raw`advogad\p{L}*[- ]gera\p{L}*`,
+      String.raw`abogad\p{L}* general\p{L}*`,
+    ].join("|"),
+  ),
+  "giu",
+);
+
+/**
+ * `AG`, the English abbreviation of the title (German writes `GA`). It
+ * counts only as printed, after a citation signal or an opinion's `of` or
+ * `by`, and before the Advocate General's name, initial or surname (`the
+ * opinion of AG Kokott`, `See AG M. Szpunar`, `cf. AG O'Leary`): `Daimler
+ * AG` is a company, and `referred by AG Frankfurt` a German local court. The
+ * words it reads are joined by single spaces, so one space each side is
+ * exact. Not global: it is only tested.
+ */
+export const ADVOCATE_GENERAL_ABBREVIATION =
+  /(?<=(?<![\p{L}\p{N}])(?:[Oo]pinions?\s(?:of|by)|[Pp]er|[Ss]ee|[Cc]f\.?)\s)AG(?=\s(?:\p{Lu}\.\s)?\p{Lu}[\p{L}'’])/u;
 
 /**
  * The kind `word` names in the first of `languages` that lists it, or null.

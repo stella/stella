@@ -15,7 +15,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
-  reopenCitationsForDecisionKey,
+  reopenCitationsForKeys,
   resolveCitationsForDecision,
 } from "@/api/lib/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
@@ -240,15 +240,17 @@ test("a holder arriving under its key reopens and answers a citation printed the
           language: "en",
         }),
       );
-      return await reopenCitationsForDecisionKey(tx, {
-        citationKey: "c-920/20",
-        decisionId: arrived,
-        jurisdiction: "EU",
-        decisionDate: "2021-04-01",
-      });
+      return await reopenCitationsForKeys(tx, [
+        {
+          citationKey: "c-920/20",
+          decisionId: arrived,
+          jurisdiction: "EU",
+          decisionDate: "2021-04-01",
+        },
+      ]);
     },
   );
-  expect(reopened).toBe(1);
+  expect(reopened).toMatchObject({ reopened: 1 });
   expect(await rowOf(lateKeyCitation)).toMatchObject({
     status: CITATION_RESOLUTION_STATUS.PENDING,
   });

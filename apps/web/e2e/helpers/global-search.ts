@@ -8,7 +8,7 @@ export const openGlobalSearchDatePicker = async (page: Page) => {
   const searchButton = page
     .locator('[data-slot="sidebar"]')
     .getByRole("button", { name: /search|hledat/iu });
-  const customRangeButton = page.getByRole("button", {
+  const customRangeChoice = page.getByRole("checkbox", {
     name: /custom range|vlastní rozsah/iu,
   });
   const datePickerTrigger = page
@@ -27,8 +27,8 @@ export const openGlobalSearchDatePicker = async (page: Page) => {
       if ((await datePickerTrigger.getAttribute("aria-expanded")) !== "true") {
         await datePickerTrigger.click({ timeout: INTERACTION_TIMEOUT_MS });
       }
-    } else if (await customRangeButton.isVisible()) {
-      await customRangeButton.click({ timeout: INTERACTION_TIMEOUT_MS });
+    } else if (await customRangeChoice.isVisible()) {
+      await customRangeChoice.check({ timeout: INTERACTION_TIMEOUT_MS });
     } else {
       await searchButton.click({ timeout: INTERACTION_TIMEOUT_MS });
     }

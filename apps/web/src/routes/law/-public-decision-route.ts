@@ -5,7 +5,7 @@ import {
   loadPublicCaseLawDecisionRoute,
 } from "@/routes/law/-case-detail.logic";
 import type {
-  PublicCaseLawDecision,
+  PublicDecisionRouteData,
   PublicDecisionRouteParams,
   PublicDecisionSearch,
 } from "@/routes/law/-case-detail.logic";
@@ -35,7 +35,7 @@ export const loadPublicDecisionRoute = async ({
   });
 
 type PublicDecisionHeadContext = {
-  loaderData?: PublicCaseLawDecision | undefined;
+  loaderData?: PublicDecisionRouteData | undefined;
   params: PublicDecisionRouteParams;
 };
 
@@ -43,12 +43,12 @@ export const publicDecisionHead = async ({
   loaderData,
   params,
 }: PublicDecisionHeadContext) => {
-  if (!loaderData?.caseNumber) {
+  if (!loaderData?.decision.caseNumber) {
     return { meta: [] };
   }
 
   return await createPublicCaseLawDecisionHead({
-    decision: loaderData,
+    decision: loaderData.decision,
     params,
   });
 };

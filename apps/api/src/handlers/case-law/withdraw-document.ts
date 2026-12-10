@@ -550,7 +550,7 @@ const withdrawDocument = async <Refused>(
     // A mirror write already in flight would otherwise settle the payload
     // back onto the row it was just taken off.
     const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
-      decisionId,
+      decisionIds: [decisionId],
       tx,
     });
     if (sourceLock.value !== null) {

@@ -1,5 +1,15 @@
 # @stll/ui
 
+## 0.110.0
+
+### Minor Changes
+
+- [#10405](https://github.com/stella/stella/pull/10405) [`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Label gains `variant="choice-row"`: a checkbox row at the menu list's density, the metric `Button size="row"` uses, for filter lists that sit among menu rows.
+
+### Patch Changes
+
+- [#10405](https://github.com/stella/stella/pull/10405) [`3930bd6`](https://github.com/stella/stella/commit/3930bd63a2cfaefc54df599c73e2c03bbff03761) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ButtonTextRun` no longer presses when the reader drags over its words to select them; a click without a drag and a key press still do.
+
 ## 0.109.0
 
 ### Minor Changes

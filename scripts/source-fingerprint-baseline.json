@@ -78,9 +78,14 @@
       "storedInputIdentity": "392ad34bd08ea2894d5c353d607a66956dd36c58e058681dfda78607c943c730",
       "version": 0
     },
+    "coe-echr::decision": {
+      "fingerprint": "9f584ed490989a3fdaaa6f77e74964330776b62c4c1ae869c6a4b45b71817980",
+      "storedInputIdentity": "5de3ca87623882910cfc79dc1a757901955e68b5e8b54d3a43b6689179fb8066",
+      "version": 0
+    },
     "cz-isir::decision": {
-      "fingerprint": "ef8791b25d46f7ccec433b6d0b422c1e78282d6254d505bb8e874525f933334f",
-      "storedInputIdentity": "121acf0262169074eb01169c04b7d1453b996995d3f0ff1c863abd7224a96c5e",
+      "fingerprint": "bb3f9dd1289430f33db624f805478d52dd1bc23cc42aa67904ed8796eea28ba0",
+      "storedInputIdentity": "4c630418fba0ff982ca0ac9ee8bdee5d4c8ecf39052e23b819cf5eec33c478d8",
       "version": 0
     },
     "cz-ns-sbirka::decision": {
@@ -111,12 +116,14 @@
     "cz-us::decision": {
       "fingerprint": "ac02b6be3764bfa4f133944762e23ed5e2d2a9082301e9132a99d91234dbdab7",
       "storedInputIdentity": "2379d49693d5e1842529d1b3a23581dea5292011ffa7b0d668244014d4591b99",
-      "version": 0
+      "version": 0,
+      "parserVersion": 47
     },
     "eu-ecj::decision": {
-      "fingerprint": "fb23fc94041c96be17d26549fdbb9283a4da5cebe974223d6bd30f1334a9d6b8",
+      "fingerprint": "2609f82fc58f607165a1809b248af9f38a085b55fba2e62ee6ef5d42a3b6372a",
       "storedInputIdentity": "68f416ec43ae70e336493ba4de91ccd73957dd874af059a662ce28a223cd3861",
-      "version": 0
+      "version": 0,
+      "parserVersion": 30
     },
     "hu-bhgy::decision": {
       "fingerprint": "f67e12e7e7ddb7394ae99e14351857119e61ed18f2a609b636f6fabce1f3851d",
@@ -125,17 +132,19 @@
     },
     "pl-courts::decision": {
       "fingerprint": "9fae365d3a5029b47b69ac97a69f5d41a1b868cd938f3b31648b565e96b31dd4",
-      "storedInputIdentity": "19401e401f0c2d35730b640b407cdf129d7381db3a3e941b5f7f3b451e4b93e6",
-      "version": 0
+      "storedInputIdentity": "af103e7701eb5fe09e5b247a40e9c5cb7eeb9f8b42dcdc3d91f2b9cf95179e54",
+      "version": 0,
+      "parserVersion": 39
     },
     "pl-courts::search": {
       "fingerprint": "fb82fcc295d16c8627a05552c11d8c3617d63ce4881da8c7e9332ce89b01277a",
       "storedInputIdentity": "9cc0b4d15a83484a46727a2c8b10be8a31e8e2485bf6248fa25d2bcf0a9391e9",
-      "version": 0
+      "version": 0,
+      "parserVersion": 39
     },
     "pl-kio::decision": {
-      "fingerprint": "773e21c509cb50be7967a85da79d9b86d8c745279ad51ef517f4211fa583e2db",
-      "storedInputIdentity": "cd4268c33572352c86dbf0d37e2dd4a7b01b76c28cdaeabbf2b2be08b1a0f963",
+      "fingerprint": "278f7080a00c24394cd393f4f7e864973c6d7549b3d0109c68da648ca1619b5c",
+      "storedInputIdentity": "53d7673232f82d5b67cb0c1e9d085892f31d89948d987ca2d82d5594df871779",
       "version": 0
     },
     "pl-kis::decision": {
@@ -194,9 +203,10 @@
       "version": 0
     },
     "us-courtlistener::decision": {
-      "fingerprint": "1d971155bcbfa4cb1b5c3cd95753dafa463456a8334c9256ea3825d937440660",
-      "storedInputIdentity": "efe87bb0d99d98b98db9ce07f28738d2b29f95d6ad8d8955b55fd09d57d023a9",
-      "version": 0
+      "fingerprint": "2eea0c91b1728acc4973b1615531d84dafdb7f94a913fa03804cded05066d7c2",
+      "storedInputIdentity": "5d0d64021d0a3b793559d1230d805cd6c52292dc4329db871cd9fcb61ee994f6",
+      "version": 0,
+      "parserVersion": 30
     }
   },
   "files": {
@@ -206,7 +216,6 @@
     "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts": "Hand-written rawHash that differs from sourceFingerprint for the enrolled fixture (see drivers); migrating changes stored hashes, so each source moves in its own change with a refresh plan.",
     "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
     "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
-    "packages/case-law-adapters/src/pl-uokik.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
     "packages/case-law-adapters/src/at-courts.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
     "packages/case-law-adapters/src/pl-courts.ts": "Hand-written rawHash that differs from sourceFingerprint for the enrolled fixture (see drivers); migrating changes stored hashes, so each source moves in its own change with a refresh plan.",
     "packages/case-law-adapters/src/pl-kis.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
@@ -214,7 +223,8 @@
     "packages/case-law-adapters/src/pl-nsa.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
     "packages/case-law-adapters/src/pl-sn.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
     "packages/case-law-adapters/src/pl-tk.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
-    "packages/case-law-adapters/src/pl-uodo.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path."
+    "packages/case-law-adapters/src/pl-uodo.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path.",
+    "packages/case-law-adapters/src/pl-uokik.ts": "Hand-written rawHash equal to sourceFingerprint for the enrolled fixture; replace each site with the owner call (stored hashes unchanged), checking every build path."
   },
   "writers": {
     "apps/api/src/lib/infosoud/agenda-import.ts::external-id-write::importInfoSoudAgendaItems/values": "Writes a row keyed by an external id without the change marker; store and compare one on upsert.",

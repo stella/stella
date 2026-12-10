@@ -60,6 +60,8 @@ const { decisionAnalysisOptions } =
 const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { DecisionWorkspace } = await import("./decision-workspace");
+const { DOCUMENT_REST_COMPLETE } =
+  await import("@/components/legal-reader/document-rest-status");
 const { readerAnswersOptions } = await import("./reader-answers-query");
 
 const { ActionCapabilitiesProvider } =
@@ -382,6 +384,7 @@ const renderWorkspace = async (
       <ChatEditorProvider>
         <DecisionWorkspace
           decision={decision}
+          rest={DOCUMENT_REST_COMPLETE}
           decisionId={decision.id}
           {...(aiMode === "enabled"
             ? { aiMode, ensureAIAvailable: async () => true }

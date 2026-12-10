@@ -587,6 +587,7 @@ test("post phases require resource links, final constraints, and the exact basel
         sql`UPDATE "user" SET name = 'Audit post fixture' WHERE id = ${userId}`,
       );
 
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- widens access on purpose: the audit must fail on it
       await transaction.execute(sql`GRANT SELECT ON oauth_resource TO stella`);
       const widenedAccess = await runBetterAuthMigrationAudit({
         baseline: preMigration.value.baseline,
@@ -953,6 +954,7 @@ test("restored-copy audit passes a post-cutover database and names each broken i
       `);
       expect((await audit()).status).toBe("passed");
 
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- widens access on purpose: the audit must fail on it
       await transaction.execute(sql`GRANT SELECT ON oauth_resource TO stella`);
       const widenedAccess = await audit();
       expect(failedCheckNames(widenedAccess)).toEqual([

@@ -24,9 +24,12 @@ import {
   findSortUnstableNames,
   validateRequires,
 } from "../apps/api/src/lib/db/migration-ledger";
+import { gitRunner, resolveMigrationOrderRefs } from "./migration-order-refs";
 import {
+  findFutureMigrationStamps,
   MIGRATION_FILE,
   MIGRATION_RESTAMP_COMMAND,
+  MIGRATION_STAMP_FUTURE_TOLERANCE_MS,
   MIGRATION_TIMESTAMP,
   type MigrationIdentityChanges,
   readMigrationBaseSnapshot,
@@ -34,6 +37,7 @@ import {
 } from "./migration-stamps";
 
 export {
+  findFutureMigrationStamps,
   findMigrationTimestampViolations,
   readMigrationBaseSnapshot,
   readMigrationChanges,
@@ -446,10 +450,24 @@ const readOrderViolations = async ({
 };
 
 if (import.meta.main) {
-  const baseRef = Bun.argv.at(2);
-  if (baseRef === undefined) {
+  const requestedBaseRef = Bun.argv.at(2);
+  if (requestedBaseRef === undefined) {
     panic("Usage: bun scripts/check-migration-order.ts <base-ref>");
   }
+  const refs = resolveMigrationOrderRefs({
+    baseRef: requestedBaseRef,
+    env: Bun.env,
+    git: gitRunner(REPO_ROOT),
+  });
+  if (!refs.ok) {
+    panic(
+      `Cannot check migration order: ${refs.reason}. A merge group run needs its entry base in the checkout.`,
+    );
+  }
+  const { baseRef, startRef } = refs;
+  console.log(
+    `Migration order: base ${baseRef}, branch start ${startRef} (${refs.source}${refs.reason === undefined ? "" : `: ${refs.reason}`}).`,
+  );
 
   const {
     mergeBase,
@@ -461,6 +479,7 @@ if (import.meta.main) {
   } = readMigrationBaseSnapshot({
     baseRef,
     cwd: REPO_ROOT,
+    startRef,
   });
   const violation = findMigrationIdentityViolation(changes);
   if (violation?.type === "invalid-name") {
@@ -500,6 +519,26 @@ if (import.meta.main) {
           found.type === "stale-timestamp"
             ? `New migration ${found.directory} must be stamped later than ${found.newestBaseDirectory}, which this branch already had. Re-stamp the unmerged migration; never re-stamp a merged migration.`
             : `New migration ${found.directory} sorts before ${found.newerBaseDirectory}, merged since this branch started, and the two may not commute: ${found.reason}. Fresh databases would apply them in the other order. Re-stamp the unmerged migration; never re-stamp a merged migration.`,
+        )
+        .concat(`Fix on the branch: ${MIGRATION_RESTAMP_COMMAND}`)
+        .join("\n"),
+    );
+  }
+
+  // Only the branch's own new migrations, against this run's clock and the
+  // base: the bound never falls, so a branch that passes keeps passing.
+  const now = new Date();
+  const futureStamps = findFutureMigrationStamps({
+    addedDirectories: changes.addedDirectories,
+    baseDirectories,
+    now,
+  });
+  if (futureStamps.length > 0) {
+    panic(
+      futureStamps
+        .map(
+          ({ directory }) =>
+            `New migration ${directory} is stamped more than ${String(MIGRATION_STAMP_FUTURE_TOLERANCE_MS / 60_000)} minutes after this check ran (${now.toISOString()}) and after the newest base migration. Every branch that adds a migration before then would sort before it and have to re-stamp once it lands.`,
         )
         .concat(`Fix on the branch: ${MIGRATION_RESTAMP_COMMAND}`)
         .join("\n"),

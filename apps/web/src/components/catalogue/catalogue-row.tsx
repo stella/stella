@@ -1,5 +1,8 @@
+import { useId } from "react";
+
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { ContextMenu, type ContextMenuAction } from "@stll/ui/context-menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -83,31 +86,25 @@ export const CatalogueRow = ({
     kind: display.kind,
   });
   const description = descriptionKey ? t(descriptionKey) : display.description;
+  const nameId = useId();
 
   return (
     <ContextMenu actions={contextActions}>
+      {/* The card is not a control: its name is the button, whose hit area
+          stretches over the card (::after), and the actions and badges sit
+          above that area as siblings, never inside it. The card is the
+          group its actions belong to, named by the entry. */}
       <div
-        aria-pressed={focused}
+        aria-labelledby={nameId}
         className={cn(
-          "flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-start",
+          "relative flex items-start gap-3 rounded-lg border p-3 text-start",
           focused && "border-foreground bg-accent/60 ring-foreground/20 ring-1",
           !focused &&
             accentWhenUnfocused &&
             "border-foreground-disabled bg-accent/20",
           !focused && !accentWhenUnfocused && "border-border hover:bg-muted/40",
         )}
-        onClick={onFocus}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) {
-            return;
-          }
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onFocus();
-          }
-        }}
-        role="button"
-        tabIndex={0}
+        role="group"
       >
         <CatalogueEntryIcon
           className="mt-0.5 shrink-0"
@@ -119,15 +116,30 @@ export const CatalogueRow = ({
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex min-h-7 items-center gap-2 sm:min-h-6">
-            <span className="text-sm font-medium" dir="auto">
-              {displayName}
-            </span>
-            {isFirstParty && <FirstPartyMark />}
-            <div className="ms-auto flex items-center gap-2">{actions}</div>
+            <Button
+              aria-pressed={focused}
+              className="static after:absolute after:inset-0"
+              onClick={onFocus}
+              variant="plain"
+            >
+              <span className="text-sm font-medium" dir="auto" id={nameId}>
+                {displayName}
+              </span>
+            </Button>
+            {isFirstParty && (
+              <span className="relative z-10 flex">
+                <FirstPartyMark />
+              </span>
+            )}
+            <div className="relative z-10 ms-auto flex items-center gap-2">
+              {actions}
+            </div>
           </div>
           {description.length > 0 && (
+            // Above the card's hit area, so a cut description still shows
+            // in full on hover; only the text's own width leaves it.
             <TruncatedText
-              className="text-muted-foreground text-xs"
+              className="text-muted-foreground relative z-10 w-fit max-w-full text-xs"
               dir="auto"
               render={<p />}
             >
@@ -139,7 +151,9 @@ export const CatalogueRow = ({
               {notice}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Above the card's hit area so the badges keep their tooltips;
+              the gaps between them still reach it. */}
+          <div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1.5 *:pointer-events-auto">
             <CostBadge cost={display.cost} />
             <SetupBadge setup={display.setup} />
             {display.invocation === "manual" && <ManualInvocationBadge />}

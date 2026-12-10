@@ -136,6 +136,7 @@ const UNSELECTED_SUMMARY_COLUMNS = [
   "createdAt",
   "updatedAt",
   "contentChangedAt",
+  "fulltextBytes",
 ] as const satisfies readonly (keyof PublishedDecisionRow)[];
 type MissingSummarySourceColumn = UnprojectedColumns<
   PublishedDecisionRow,

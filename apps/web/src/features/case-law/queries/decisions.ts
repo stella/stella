@@ -14,6 +14,8 @@ import {
   searchPageEnd,
   type SearchSort,
 } from "@stll/api-contract/search";
+import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
+import type { DocumentWindowKind } from "@stll/legal-ast/document-window";
 
 import {
   DEFAULT_PUBLIC_LAW_PAGE_SIZE,
@@ -178,6 +180,14 @@ export const caseLawDecisionKeys = {
       caseFileCursor: key.caseFileCursor,
     } satisfies Record<keyof DecisionBySlugKey, unknown>,
   ],
+  /** A page's read of a decision: its head, beside the whole read's key. */
+  pageRead: (source: DecisionPageSource) =>
+    source.kind === "id"
+      ? [
+          ...caseLawDecisionKeys.byId(source.decisionId, source.caseFileCursor),
+          DOCUMENT_WINDOW_KIND.head,
+        ]
+      : [...caseLawDecisionKeys.bySlug(source.key), DOCUMENT_WINDOW_KIND.head],
 };
 
 /**
@@ -199,7 +209,7 @@ type DecisionListKey = DecisionListFilters & {
 type DecisionBySlugKey = {
   caseFileCursor?: string | undefined;
   country: PublicCaseLawCountry;
-  language?: string;
+  language?: string | undefined;
   slug: string;
 };
 
@@ -708,26 +718,62 @@ export const caseLawQueryExpansionOptions = ({
     retry: false,
   });
 
+/** One decision by id, whole or its head (see `decisionPageOptions`). */
+const readDecisionById = async (
+  {
+    caseFileCursor,
+    decisionId,
+  }: { caseFileCursor?: string | undefined; decisionId: string },
+  window: DocumentWindowKind,
+  signal: AbortSignal,
+) =>
+  unwrapPublicLawResponse(
+    await api.case
+      .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+      .get({
+        query: {
+          window,
+          ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
+        },
+        fetch: { signal },
+      }),
+    "readPublicCaseLawDecision",
+  );
+
+/** One decision by its slug, whole or its head. */
+const readDecisionBySlug = async (
+  { caseFileCursor, country, language, slug }: DecisionBySlugKey,
+  window: DocumentWindowKind,
+  signal: AbortSignal,
+) =>
+  unwrapPublicLawResponse(
+    await api.case.decisions["by-slug"]({ slug }).get({
+      query: {
+        country,
+        window,
+        ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
+        ...(language === undefined ? {} : { language }),
+      },
+      fetch: { signal },
+    }),
+    "readPublicCaseLawDecisionBySlug",
+  );
+
 export const decisionOptions = (decisionId: string, caseFileCursor?: string) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.byId(decisionId, caseFileCursor),
-    queryFn: async ({ signal }) => {
-      const response = await api.case
-        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-        .get({
-          query: caseFileCursor === undefined ? {} : { caseFileCursor },
-          fetch: { signal },
-        });
-
-      const data = unwrapPublicLawResponse(
-        response,
-        "readPublicCaseLawDecision",
-      );
-
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.byId(decisionId, caseFileCursor),
+      queryFn: async ({ signal }) =>
+        await readDecisionById(
+          { caseFileCursor, decisionId },
+          DOCUMENT_WINDOW_KIND.whole,
+          signal,
+        ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no write of this client changes it.
+    { type: "independent" },
+  );
 
 export const decisionCardSummaryOptions = (decisionId: string) =>
   queryOptions({
@@ -768,35 +814,61 @@ const holdsDecision = (data: unknown, decisionId: string): boolean =>
   "id" in data &&
   data.id === decisionId;
 
+/**
+ * Where a decision page's read sits: the id address reads by id, the
+ * canonical address by its slug.
+ */
+export type DecisionPageSource =
+  | { kind: "id"; decisionId: string; caseFileCursor?: string | undefined }
+  | { kind: "slug"; key: DecisionBySlugKey };
+
+/**
+ * A decision page's read: it carries the decision's head (`documentWindow`),
+ * so a server render holds a bounded document; `useDecisionDocument` reads
+ * the rest in the browser. The route's loader fills the entry and the page
+ * reads it back from the query cache, so the document reaches the browser
+ * once, in the dehydrated cache, never in the route's loader data.
+ */
+export const decisionPageOptions = (source: DecisionPageSource) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.pageRead(source),
+      queryFn: async ({ signal }) =>
+        source.kind === "id"
+          ? await readDecisionById(source, DOCUMENT_WINDOW_KIND.head, signal)
+          : await readDecisionBySlug(
+              source.key,
+              DOCUMENT_WINDOW_KIND.head,
+              signal,
+            ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    // The public law corpus: no write of this client changes it.
+    { type: "independent" },
+  );
+
 export const decisionBySlugOptions = ({
   caseFileCursor,
   country,
   language,
   slug,
 }: DecisionBySlugKey) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.bySlug({
-      caseFileCursor,
-      country,
-      ...(language === undefined ? {} : { language }),
-      slug,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.bySlug({
+        caseFileCursor,
+        country,
+        ...(language === undefined ? {} : { language }),
+        slug,
+      }),
+      queryFn: async ({ signal }) =>
+        await readDecisionBySlug(
+          { caseFileCursor, country, language, slug },
+          DOCUMENT_WINDOW_KIND.whole,
+          signal,
+        ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
-    queryFn: async ({ signal }) => {
-      const response = await api.case.decisions["by-slug"]({ slug }).get({
-        query: {
-          ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
-          country,
-          ...(language !== undefined && { language }),
-        },
-        fetch: { signal },
-      });
-
-      const data = unwrapPublicLawResponse(
-        response,
-        "readPublicCaseLawDecisionBySlug",
-      );
-
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+    // The public law corpus: no write of this client changes it.
+    { type: "independent" },
+  );

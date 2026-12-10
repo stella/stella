@@ -40,6 +40,7 @@ import {
 } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -166,22 +167,26 @@ const startVersionFollowUpWork = ({
       }),
     "entity-version.process-extraction",
   );
-  detached(
-    async () =>
-      enqueuePdfDerivativeOrMarkFailed(file).catch((error: unknown) => {
-        const context = { entityId, fieldId, mimeType };
-        captureError(error, handlerErrorContext(PDF_KEY, context));
-      }),
-    "entity-version.enqueue-pdf-derivative-or-mark-failed",
-  );
-  detached(
-    async () =>
-      enqueueImageThumbnailOrMarkFailed(file).catch((error: unknown) => {
-        const context = { entityId, fieldId, mimeType };
-        captureError(error, handlerErrorContext(THUMBNAIL_KEY, context));
-      }),
-    "entity-version.enqueue-image-thumbnail-or-mark-failed",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        enqueuePdfDerivativeOrMarkFailed(file).catch((error: unknown) => {
+          const context = { entityId, fieldId, mimeType };
+          captureError(error, handlerErrorContext(PDF_KEY, context));
+        }),
+      "entity-version.enqueue-pdf-derivative-or-mark-failed",
+    );
+  });
+  afterCommit(() => {
+    detached(
+      async () =>
+        enqueueImageThumbnailOrMarkFailed(file).catch((error: unknown) => {
+          const context = { entityId, fieldId, mimeType };
+          captureError(error, handlerErrorContext(THUMBNAIL_KEY, context));
+        }),
+      "entity-version.enqueue-image-thumbnail-or-mark-failed",
+    );
+  });
   detached(
     async () =>
       computeVersionDiffStats({
@@ -384,13 +389,17 @@ export const finalizeEntityVersion = async function* ({
     const finalizedResult =
       finalized ??
       panic("Entity version write completed without finalize result");
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(handlerErrorContext("entityVersion.flushSearch")),
-        ),
-      "entity-version.flush-entity-search-repairs",
-    );
+    afterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("entityVersion.flushSearch"),
+            ),
+          ),
+        "entity-version.flush-entity-search-repairs",
+      );
+    });
     const afterPromote = () => {
       startVersionFollowUpWork({
         encrypted: encryption.encrypted,

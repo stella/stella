@@ -124,6 +124,10 @@ import {
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import {
+  PRUNE_CORPUS_CHANGE_LOG_TASK,
+  pruneCorpusChangeLogTask,
+} from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
+import {
   BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK,
   backfillCorpusIndexJobDetail,
 } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
@@ -244,8 +248,9 @@ import {
   reconcileReportExports,
 } from "@/api/lib/scheduler/tasks/report-export-reconcile";
 import {
+  createSweepRequestReceiptsTask,
+  type RequestReceiptRetentionDependencies,
   SWEEP_REQUEST_RECEIPTS_TASK,
-  sweepRequestReceipts,
 } from "@/api/lib/scheduler/tasks/request-receipt-retention";
 import {
   RESET_REVIEW_ORGANIZATION_TASK,
@@ -279,6 +284,10 @@ import {
   REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK,
   repairSearchSemanticTimestampsTask,
 } from "@/api/lib/scheduler/tasks/search-semantic-timestamps";
+import {
+  pollSharepointLinks,
+  SHAREPOINT_SYNC_POLL_TASK,
+} from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import {
   REFRESH_STATUTE_SITEMAP_SHARDS_TASK,
@@ -318,7 +327,6 @@ const SCHEDULER_TASKS = {
   [ERASE_HOSTED_CUSTOMERS_TASK]: eraseHostedCustomers,
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
-  [SWEEP_REQUEST_RECEIPTS_TASK]: sweepRequestReceipts,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,
@@ -354,6 +362,7 @@ const SCHEDULER_TASKS = {
   [FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK]: foldCaseLawSitemapTouchesTask,
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
   [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
+  [PRUNE_CORPUS_CHANGE_LOG_TASK]: pruneCorpusChangeLogTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
   [MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK]:
     mirrorCaseLawSourceRedistributionTask,
@@ -387,6 +396,7 @@ const SCHEDULER_TASKS = {
   [REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK]: repairSearchSemanticTimestampsTask,
   [MEMORY_CURATOR_TASK]: curateAiMemories,
   [MEMORY_EXTRACTOR_TASK]: extractMemoriesFromCompactions,
+  [SHAREPOINT_SYNC_POLL_TASK]: pollSharepointLinks,
   [RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK]:
     recordMissingOrganizationAccessStatesTask,
   [RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK]:
@@ -418,6 +428,7 @@ type SchedulerTaskRegistryOptions = {
   >[1];
   resetReviewOrganization?: SchedulerTask;
   dataExportMaintenance?: DataExportMaintenanceDependencies;
+  requestReceiptRetention?: RequestReceiptRetentionDependencies;
 };
 
 /*
@@ -434,6 +445,9 @@ const schedulerTasks = (
   ...SCHEDULER_TASKS,
   [MAINTAIN_DATA_EXPORTS_TASK]: createMaintainDataExportsTask(
     options.dataExportMaintenance,
+  ),
+  [SWEEP_REQUEST_RECEIPTS_TASK]: createSweepRequestReceiptsTask(
+    options.requestReceiptRetention,
   ),
   [REAP_OWNERLESS_CHAT_TURNS_TASK]: reapOwnerlessChatTurns,
   [REFRESH_CASE_LAW_COVERAGE_TASK]: refreshCaseLawCoverage,

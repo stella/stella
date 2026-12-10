@@ -42,7 +42,10 @@ import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unre
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
+import {
+  clearedReadOutcomeMetadataSql,
+  readOutcomeMetadataSql,
+} from "@/api/lib/case-law/decision-key-scoped-metadata";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
@@ -201,10 +204,6 @@ const withdrawalAsRead = (existing: ExistingDecision) =>
         existing.textWithdrawnToken,
       );
 
-/** Write an unread item's typed outcome under its metadata key. */
-const recordReadOutcome = (outcome: PlainTextMetadataValue) =>
-  sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${READ_OUTCOME_METADATA_KEY}}`}::text[], ${JSON.stringify(outcome)}::text::jsonb)`;
-
 /**
  * The read-outcome marker an unchanged observation leaves on its row: an
  * unread item's outcome, or none once a read produced the item again.
@@ -215,10 +214,12 @@ const unchangedReadOutcomeMetadata = (
 ) => {
   const unreadOutcome = unreadOutcomeOf(result);
   if (unreadOutcome !== undefined) {
-    return recordReadOutcome(unreadOutcome);
+    return readOutcomeMetadataSql(unreadOutcome);
   }
   if (existing.metadata?.[READ_OUTCOME_METADATA_KEY] !== undefined) {
-    return sql`${caseLawDecisions.metadata} - ${READ_OUTCOME_METADATA_KEY}::text`;
+    // The stored row holds the key: the watermark update requires its
+    // metadata to equal `existing`'s.
+    return clearedReadOutcomeMetadataSql();
   }
   return undefined;
 };
@@ -235,7 +236,7 @@ export const partialObservationMetadata = (result: IngestionResult) => {
       : unreadOutcomeOf(result);
   return unreadOutcome === undefined
     ? undefined
-    : recordReadOutcome(unreadOutcome);
+    : readOutcomeMetadataSql(unreadOutcome);
 };
 
 const METADATA_COLUMN = sql.identifier(caseLawDecisions.metadata.name);

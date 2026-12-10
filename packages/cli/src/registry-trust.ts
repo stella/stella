@@ -14,9 +14,11 @@ import * as v from "valibot";
 
 import type { CallerFeatureAccess } from "./feature-command-projection.js";
 import {
+  MCP_CAPABILITY_CATALOG,
   MCP_TOOL_NAME_PATTERN_FLAGS,
   MCP_TOOL_NAME_PATTERN_SOURCE,
 } from "./generated/mcp-contract.js";
+import { isCapabilityCatalogDigest } from "./live-capability-catalog.js";
 import type { RegistryToolListing } from "./route-types.js";
 import { compileSchemaPattern } from "./schema-pattern.js";
 import { sha256Hex as hashSha256Hex } from "./sha256.js";
@@ -71,6 +73,8 @@ export type TrustResult =
       listings: RegistryToolListing[];
       toolsListHash: string;
       featureAccess?: CallerFeatureAccess;
+      /** The digest of the caller's capability catalog, when the server serves one. */
+      capabilityCatalogDigest?: string;
     }
   | { ok: false; violation: string };
 
@@ -155,14 +159,29 @@ const featureAccessSnapshotSchema = v.object({
   ),
 });
 
-const extractFeatureAccess = (parsed: unknown) => {
+const extractMeta = (parsed: unknown, key: string) => {
   if (!isRecord(parsed)) {
     return undefined;
   }
   const result = parsed["result"];
   const response = isRecord(result) ? result : parsed;
   const meta = response["_meta"];
-  return isRecord(meta) ? meta["featureAccess"] : undefined;
+  return isRecord(meta) ? meta[key] : undefined;
+};
+
+type CatalogDigestRead =
+  { ok: true; digest: string | undefined } | { ok: false };
+
+/** The advertised catalog digest: absent, or exactly a sha256 hex digest. */
+const readCapabilityCatalogDigest = (parsed: unknown): CatalogDigestRead => {
+  const raw = extractMeta(parsed, MCP_CAPABILITY_CATALOG.toolsListMetaKey);
+  if (raw === undefined) {
+    return { ok: true, digest: undefined };
+  }
+  const digest = isRecord(raw) ? raw["digest"] : undefined;
+  return isCapabilityCatalogDigest(digest)
+    ? { ok: true, digest }
+    : { ok: false };
 };
 
 const extractTools = (parsed: unknown): readonly unknown[] | undefined => {
@@ -533,10 +552,18 @@ export const validateFetchedToolsList = (rawBody: string): TrustResult => {
   }
 
   const toolsListHash = hashSha256Hex(rawBody);
+  const catalogDigest = readCapabilityCatalogDigest(parsed.value);
+  if (!catalogDigest.ok) {
+    return { ok: false, violation: "capability catalog digest is invalid" };
+  }
+  const capabilityCatalog =
+    catalogDigest.digest === undefined
+      ? {}
+      : { capabilityCatalogDigest: catalogDigest.digest };
 
-  const featureAccessRaw = extractFeatureAccess(parsed.value);
+  const featureAccessRaw = extractMeta(parsed.value, "featureAccess");
   if (featureAccessRaw === undefined) {
-    return { ok: true, listings, toolsListHash };
+    return { ok: true, listings, toolsListHash, ...capabilityCatalog };
   }
   const featureAccess = v.safeParse(
     featureAccessSnapshotSchema,
@@ -563,5 +590,6 @@ export const validateFetchedToolsList = (rawBody: string): TrustResult => {
     listings,
     toolsListHash,
     featureAccess: featureAccess.output,
+    ...capabilityCatalog,
   };
 };

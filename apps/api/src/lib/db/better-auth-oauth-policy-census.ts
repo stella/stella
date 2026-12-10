@@ -42,6 +42,17 @@ export class BetterAuthOAuthPolicyCensusError extends TaggedError(
   message: string;
 }> {}
 
+/**
+ * The transaction that seeds a pristine auth database failed, so the seed
+ * rolled back. Unlike a census verdict, nothing else seeds the policy later.
+ */
+export class BetterAuthOAuthPolicySeedError extends TaggedError(
+  "BetterAuthOAuthPolicySeedError",
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
 const parseCensusRow = (
   value: unknown,
 ): BetterAuthOAuthPolicyCensusRow | null => {
@@ -149,10 +160,11 @@ export const assertBetterAuthOAuthPolicyCensus = async (
   });
 };
 
+/** Seeds an entirely empty auth database; true when it did. */
 const initializePristineBetterAuthOAuthPolicy = async (
   database: BetterAuthOAuthPolicyDatabase,
   expectedResources: readonly BetterAuthOAuthResourcePolicy[],
-): Promise<void> => {
+): Promise<boolean> => {
   await database.execute(sql`
     LOCK TABLE "user",
                account,
@@ -180,7 +192,7 @@ const initializePristineBetterAuthOAuthPolicy = async (
     });
   }
   if (!isPristine) {
-    return;
+    return false;
   }
 
   const resourcesWithIds = expectedResources.map((resource) => ({
@@ -205,6 +217,54 @@ const initializePristineBetterAuthOAuthPolicy = async (
           "allowedScopes" jsonb
         )
   `);
+  return true;
+};
+
+const ensurePolicy = async (
+  database: BetterAuthOAuthPolicyTransactionalDatabase,
+  expectedResources: readonly BetterAuthOAuthResourcePolicy[],
+): Promise<Result<void, unknown>> => {
+  const initialCensus = await Result.tryPromise({
+    try: async () =>
+      await assertBetterAuthOAuthPolicyCensus(database, expectedResources),
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(initialCensus)) {
+    return Result.ok();
+  }
+  if (!(initialCensus.error instanceof BetterAuthOAuthPolicyCensusError)) {
+    return Result.err(initialCensus.error);
+  }
+
+  const progress = { seeded: false, checked: false };
+  const seeding = await Result.tryPromise({
+    try: async () =>
+      await database.transaction(async (transaction) => {
+        progress.seeded = await initializePristineBetterAuthOAuthPolicy(
+          transaction,
+          expectedResources,
+        );
+        progress.checked = true;
+        await assertBetterAuthOAuthPolicyCensus(transaction, expectedResources);
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(seeding)) {
+    return Result.ok();
+  }
+  // The census on a database the transaction left alone is the same census
+  // read as before it, so its failure, a timeout included, goes to the
+  // caller as it is. Anything else rolled back the seed or the locked check
+  // for one.
+  if (progress.checked && !progress.seeded) {
+    return Result.err(seeding.error);
+  }
+  return Result.err(
+    new BetterAuthOAuthPolicySeedError({
+      message: "Better Auth OAuth policy seed rolled back",
+      cause: seeding.error,
+    }),
+  );
 };
 
 /**
@@ -217,23 +277,9 @@ export const ensureBetterAuthOAuthPolicy = async (
   database: BetterAuthOAuthPolicyTransactionalDatabase,
   expectedResources: readonly BetterAuthOAuthResourcePolicy[],
 ): Promise<void> => {
-  const initialCensus = await Result.tryPromise({
-    try: async () =>
-      await assertBetterAuthOAuthPolicyCensus(database, expectedResources),
-    catch: (cause) => cause,
-  });
-  if (Result.isOk(initialCensus)) {
+  const ensured = await ensurePolicy(database, expectedResources);
+  if (Result.isOk(ensured)) {
     return;
   }
-  if (!(initialCensus.error instanceof BetterAuthOAuthPolicyCensusError)) {
-    throw initialCensus.error;
-  }
-
-  await database.transaction(async (transaction) => {
-    await initializePristineBetterAuthOAuthPolicy(
-      transaction,
-      expectedResources,
-    );
-    await assertBetterAuthOAuthPolicyCensus(transaction, expectedResources);
-  });
+  throw ensured.error;
 };

@@ -76,6 +76,8 @@ In read mode the add-in sends the message exactly as the mailbox stores it
 (`getAsFileAsync`, Mailbox 1.14), with every header, attachment and inline
 part. Compose drafts and older hosts rebuild the message from its fields and
 downloaded attachments (`src/lib/eml.ts`); inline parts are not included then.
+A host that cannot hand over an attached file refuses to save the email
+rather than drop the file (see "On-premises Exchange").
 The API turns an email file in a matter into a correspondence record and keeps
 its attachments inside the file (see `apps/api/src/lib/email/inbound/README.md`,
 "Uploaded email files").
@@ -193,9 +195,10 @@ response headers and version banners. It fails if the served version, asset
 references, cache policy, CSP or security headers do not match one artifact.
 
 The manifest supports read and compose mode on desktop, web and Mac clients
-with Mailbox 1.8 and DialogOrigin 1.1. It does not advertise a mobile command
-surface. Browser sample data is restricted to development builds; a
-production build fails closed when the Office runtime is unavailable.
+from Mailbox 1.5; sign-in needs DialogOrigin 1.1 (see "On-premises
+Exchange"). It does not advertise a mobile command surface. Browser sample
+data is restricted to development builds; a production build fails closed
+when the Office runtime is unavailable.
 
 The add-in declares `en-US` as its only Marketplace locale. Runtime locale
 selection prefers Office's display language, then the browser language, and
@@ -206,6 +209,56 @@ There is no event-based activation or Smart Alerts. `src/commands.ts` is an
 isolated Office-only runtime, checked at build time against React and
 task-pane imports; adding `src/events.ts` fails the build until a separate
 entry point and manifest change are reviewed.
+
+## On-premises Exchange
+
+The manifest asks for Mailbox 1.5 (`OUTLOOK_MAILBOX_FLOOR` in
+`src/lib/office-requirements.ts`; the renderer writes it into the manifest),
+the highest set Exchange Server 2016, 2019 and Subscription Edition serve.
+Outlook therefore offers the add-in for on-premises mailboxes too. Every API
+above the floor is listed in `OUTLOOK_FEATURE_REQUIREMENTS` and used only
+after `supportsOutlookFeature` confirms its requirement set and the method
+exists; office.js defines the methods on every host, so the requirement
+check is what keeps a call from a host that cannot answer it. A missing
+feature is a typed `unavailable` state with its own message, never a failed
+call.
+
+| API                                                                                                                   | Requirement set  | Used for                                      |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------- | --------------------------------------------- |
+| `item.subject`, `to`, `cc`, `from`, `itemId`, `internetMessageId`, `conversationId`, `dateTimeCreated`, `attachments` | Mailbox 1.1      | the email the pane works on                   |
+| `item.body.getAsync`                                                                                                  | Mailbox 1.3      | text for summaries, questions and drafts      |
+| `item.body.prependAsync`, `item.displayReplyForm`                                                                     | Mailbox 1.1      | placing a draft                               |
+| `mailbox.addHandlerAsync(ItemChanged)`, pinning                                                                       | Mailbox 1.5      | following the selected email                  |
+| `Office.context.ui.displayDialogAsync`                                                                                | DialogApi 1.1    | the sign-in dialog                            |
+| `messageParent` with `targetOrigin`, sender origin                                                                    | DialogOrigin 1.1 | sign-in (checked before the button enables)   |
+| `item.from` while composing, `RecipientsChanged`                                                                      | Mailbox 1.7      | sender and recipient checks on a draft        |
+| `item.getAttachmentsAsync`, `getAttachmentContentAsync`, `AttachmentsChanged`                                         | Mailbox 1.8      | a draft's attachments, any attachment's bytes |
+| `item.getAsFileAsync`                                                                                                 | Mailbox 1.14     | filing the stored message                     |
+
+On a Mailbox 1.5 host (classic Outlook on an on-premises mailbox):
+
+- Summaries, questions and reply drafts work in read and compose mode.
+- A received email without attached files is filed as a rebuilt `.eml`.
+- An email with an attached file, and any draft, cannot be filed: the
+  attachment bytes need Mailbox 1.8, and the pane disables "File email" with
+  the reason instead of saving the email without them. The email can be
+  uploaded to the matter in stella instead.
+- The draft check that reminds you to attach a file shows whenever the draft
+  names one, because the draft's attachments cannot be listed.
+
+Sign-in needs DialogOrigin 1.1, a property of the Outlook client rather than
+the server. Microsoft 365 Apps and recent perpetual Outlook releases have it
+(Microsoft's Dialog Origin requirement-set table lists each edition); older
+perpetual releases may not. The pane checks it at runtime and, on an Outlook
+without it, says so before the click.
+
+Installing for an on-premises mailbox: an Exchange administrator adds the
+manifest in the Exchange admin center (add-ins, add from file or URL) or with
+`New-App -FileData` / `-Url` in the Exchange Management Shell; a user with the
+My Custom Apps role can add it in Outlook under "Add from file". Outlook on
+the web served by the organization's own Exchange frames the task pane from
+its own origin: add that origin to `STELLA_OUTLOOK_FRAME_ANCESTORS` before the
+build (see "Production hosting").
 
 ## Release gates
 

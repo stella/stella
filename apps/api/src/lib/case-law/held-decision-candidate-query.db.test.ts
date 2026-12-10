@@ -25,6 +25,7 @@ import {
 import { observeDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { matchHostDecisionsTx } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
   heldDecisionEcliIdentity,
@@ -111,7 +112,8 @@ const fixture = async (index: number) => {
       input: plainTextIngestionResult(observedInput),
       heldDecisionAttachment: policy,
     }).unwrap();
-    return await createIngestionRoleScopedDb(db)(
+    return await runExclusiveCitationGraphTransaction(
+      createIngestionRoleScopedDb(db),
       async (tx) =>
         await matchHostDecisionsTx(tx, {
           sourceId: collection.id,

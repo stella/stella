@@ -16,11 +16,18 @@ const step = (name: string) =>
   }) as const;
 
 const COMPLETE = { type: "complete" } as const;
+const IDLE = { type: "idle", proven: [] } as const;
 
 const ran = (
   name: string,
   outcome: Extract<PendingOnlineUnitOutcome, { type: "ran" }>["outcome"],
-): PendingOnlineUnitOutcome => ({ type: "ran", step: step(name), outcome });
+  proven: readonly string[] = [],
+): PendingOnlineUnitOutcome => ({
+  type: "ran",
+  step: step(name),
+  outcome,
+  proven,
+});
 
 const drain = async (outcomes: readonly PendingOnlineUnitOutcome[]) => {
   const queue = [...outcomes];
@@ -56,7 +63,7 @@ const BLOCKED = {
 
 describe("pending online drain", () => {
   test("stops at idle", async () => {
-    expect(await drain([{ type: "idle" }])).toEqual({
+    expect(await drain([IDLE])).toEqual({
       units: 0,
       blocked: [],
       sleeps: [],
@@ -66,11 +73,7 @@ describe("pending online drain", () => {
 
   // A migrate run polls the lock every second; the pause outlasts a poll.
   test("pauses after every unit so a waiting migrate run takes the lock", async () => {
-    const result = await drain([
-      ran("a", COMPLETE),
-      ran("b", COMPLETE),
-      { type: "idle" },
-    ]);
+    const result = await drain([ran("a", COMPLETE), ran("b", COMPLETE), IDLE]);
     expect(result.units).toBe(2);
     expect(result.sleeps).toEqual([
       PENDING_ONLINE_YIELD_MS,
@@ -79,11 +82,7 @@ describe("pending online drain", () => {
   });
 
   test("waits out a migrate run that holds the online lock", async () => {
-    const result = await drain([
-      { type: "busy" },
-      ran("a", COMPLETE),
-      { type: "idle" },
-    ]);
+    const result = await drain([{ type: "busy" }, ran("a", COMPLETE), IDLE]);
     expect(result.units).toBe(1);
     expect(result.sleeps).toEqual([
       PENDING_ONLINE_RETRY_MS,
@@ -95,7 +94,7 @@ describe("pending online drain", () => {
     const result = await drain([
       ran("a", { type: "deferred", step: "a", retryAfterMs: 60_000 }),
       ran("a", COMPLETE),
-      { type: "idle" },
+      IDLE,
     ]);
     expect(result.sleeps).toEqual([60_000, PENDING_ONLINE_YIELD_MS]);
   });
@@ -104,11 +103,56 @@ describe("pending online drain", () => {
     const result = await drain([
       ran("a", { type: "held", reason: "database under pressure" }),
       ran("b", COMPLETE),
-      { type: "idle" },
+      IDLE,
       ran("a", COMPLETE),
-      { type: "idle" },
+      IDLE,
     ]);
     expect(result.units).toBe(3);
+    expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"], [], []]);
+    expect(result.sleeps).toEqual([
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_HELD_RETRY_MS,
+      PENDING_ONLINE_YIELD_MS,
+    ]);
+  });
+
+  // A repair read complete is not read again in the run, held retries
+  // included, so a slow completion read costs the drain once.
+  test("passes over the repairs a call read complete for the rest of the run", async () => {
+    const result = await drain([
+      ran("b", { type: "held", reason: "database under pressure" }, [
+        "repair:a",
+      ]),
+      IDLE,
+      ran("b", COMPLETE),
+      { type: "idle", proven: ["repair:b"] },
+    ]);
+    expect(result.units).toBe(2);
+    expect(result.skips).toEqual([
+      [],
+      ["repair:b", "repair:a"],
+      ["repair:a"],
+      ["repair:a"],
+    ]);
+  });
+
+  // A repair whose read the disk balance held was not walked: it waits with
+  // the held repairs, the units after it build, and it counts no unit.
+  test("sets a repair it could not read aside like a held one, counting no unit", async () => {
+    const result = await drain([
+      {
+        type: "unread",
+        step: step("a"),
+        reason: "the disk balance holds a completion read past its budget",
+        proven: [],
+      },
+      ran("b", COMPLETE),
+      IDLE,
+      ran("a", COMPLETE),
+      IDLE,
+    ]);
+    expect(result.units).toBe(2);
     expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"], [], []]);
     expect(result.sleeps).toEqual([
       PENDING_ONLINE_YIELD_MS,
@@ -125,9 +169,9 @@ describe("pending online drain", () => {
       ran("a", BLOCKED),
       ran("b", { type: "held", reason: "database under pressure" }),
       ran("c", COMPLETE),
-      { type: "idle" },
+      IDLE,
       ran("b", COMPLETE),
-      { type: "idle" },
+      IDLE,
     ]);
     expect(result.units).toBe(4);
     expect(result.skips).toEqual([
@@ -146,5 +190,19 @@ describe("pending online drain", () => {
       PENDING_ONLINE_HELD_RETRY_MS,
       PENDING_ONLINE_YIELD_MS,
     ]);
+  });
+
+  // A repair whose completion could not be read is named with the blocked
+  // ones, and the units after it still build.
+  test("sets a repair with an unreadable completion aside and names it", async () => {
+    const unread = {
+      type: "unread",
+      reason: "Online repair a: its completion could not be read (57014)",
+      code: "57014",
+    } as const;
+    const result = await drain([ran("a", unread), ran("c", COMPLETE), IDLE]);
+    expect(result.units).toBe(2);
+    expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
+    expect(result.blocked).toEqual([{ step: step("a"), outcome: unread }]);
   });
 });

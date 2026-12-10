@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -28,6 +29,12 @@ export const writers = new Map([
   ["symlinkSync", [1]],
   ["symlink", [1]],
 ]);
+
+/**
+ * What a census read: its files and their bytes. Its cost follows these
+ * counts, not the speed of the machine that runs it.
+ */
+export type CensusWork = { files: number; bytes: number };
 
 const createAnalysis = (file: string, source: string) => {
   const tree = parseSource(file, source);
@@ -517,40 +524,55 @@ export const filesToInspect = (root: string) =>
       /\/(?:tests|__tests__|test-helpers|test-fixtures)\//u.test(file),
   );
 
-type RunSourceWriteCensusOptions = { budgetMs: number; entrypoint?: string };
+const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const censusWorkLine = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.strictObject({ files: count, bytes: count }),
+);
+
+/** The work a census child reported on its last stdout line, if any. */
+export const reportedCensusWork = (stdout: string): CensusWork | undefined => {
+  const parsed = v.safeParse(
+    censusWorkLine,
+    stdout.trimEnd().split("\n").at(-1) ?? "",
+  );
+  return parsed.success ? parsed.output : undefined;
+};
+
+type RunSourceWriteCensusOptions = { entrypoint?: string };
 export const runSourceWriteCensus = ({
-  budgetMs,
   entrypoint = import.meta.path,
-}: RunSourceWriteCensusOptions) => {
+}: RunSourceWriteCensusOptions = {}) => {
   const child = spawnSync(process.execPath, ["--no-env-file", entrypoint], {
     cwd: repositoryRoot,
     encoding: "utf-8",
     maxBuffer: 1024 * 1024,
-    timeout: budgetMs,
   });
-  if (
-    child.error !== undefined &&
-    "code" in child.error &&
-    child.error.code === "ETIMEDOUT"
-  ) {
-    return [`Source-write census exceeded budget ${budgetMs / 1000}s`];
-  }
+  // A child that never started has no output to read.
+  const work =
+    child.error === undefined ? reportedCensusWork(child.stdout) : undefined;
   if (child.status !== 0) {
-    return [
-      `Source-write census failed: ${child.error?.message || child.stderr || child.stdout || `exit ${child.status ?? "none"}, signal ${child.signal ?? "none"}`}`,
-    ];
+    return {
+      issues: [
+        `Source-write census failed: ${child.error?.message || child.stderr || child.stdout || `exit ${child.status ?? "none"}, signal ${child.signal ?? "none"}`}`,
+      ],
+      work,
+    };
   }
-  return [];
+  return { issues: [], work };
 };
 
 if (import.meta.main) {
   const files = filesToInspect(repositoryRoot);
-  const violations = files.flatMap((file) =>
-    inspectSourceWrites(
-      readFileSync(path.join(repositoryRoot, file), "utf-8"),
-      file,
-    ),
-  );
+  const work: CensusWork = { files: 0, bytes: 0 };
+  const violations = files.flatMap((file) => {
+    const bytes = readFileSync(path.join(repositoryRoot, file));
+    work.files += 1;
+    work.bytes += bytes.byteLength;
+    return inspectSourceWrites(bytes.toString("utf-8"), file);
+  });
+  process.stdout.write(`${JSON.stringify(work)}\n`);
   const issues =
     files.length === 0
       ? ["Source-write census found no test files"]
