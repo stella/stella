@@ -627,8 +627,12 @@ const lastWriter = async (cacheDirectory: string) => {
   return parsed?.success === true ? parsed.output.token : undefined;
 };
 
-const writeLastWriter = (cacheDirectory: string, token: string) =>
-  Bun.write(lastWriterFile(cacheDirectory), `${JSON.stringify({ token })}\n`);
+const writeLastWriter = async (cacheDirectory: string, token: string) => {
+  await Bun.write(
+    lastWriterFile(cacheDirectory),
+    `${JSON.stringify({ token })}\n`,
+  );
+};
 
 /** Generates the cache and publishes what changed, one artifact at a time. */
 const generateAndPublish = async (cacheDirectory: string) => {
