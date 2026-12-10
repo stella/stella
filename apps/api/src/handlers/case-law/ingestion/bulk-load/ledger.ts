@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
@@ -295,6 +295,29 @@ export const recordBulkLoadChunkTx = async (
     );
   }
   return progressOf(row);
+};
+
+/**
+ * Record that a loaded shard's objects carry the loaded tag, so their expiry
+ * may take them. Only a shard whose every decision committed may be marked
+ * (`case_law_bulk_load_shards_marked`); marking again keeps the first time.
+ * False when the shard is not loaded, or no load opened it.
+ */
+export const markBulkLoadShardObjectsTx = async (
+  tx: Transaction,
+  key: BulkLoadShardKey,
+): Promise<boolean> => {
+  const shards = caseLawBulkLoadShards;
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  const marked = await tx
+    .update(shards)
+    .set({
+      objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
+      updatedAt: sql`now()`,
+    })
+    .where(and(shardWhere(key), isNotNull(shards.loadedAt)))
+    .returning({ shardId: shards.shardId });
+  return marked.length === 1;
 };
 
 /**

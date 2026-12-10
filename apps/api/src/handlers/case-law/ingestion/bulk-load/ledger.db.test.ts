@@ -15,6 +15,7 @@ import type { Transaction } from "@/api/db/types";
 import type { BulkLoadShardKey } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   claimBulkLoadChunkTx,
+  markBulkLoadShardObjectsTx,
   openBulkLoadShardTx,
   readBulkLoadPartProgress,
   recordBulkLoadChunkTx,
@@ -76,7 +77,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   const planned = await planRecordedClusters(SOURCE_ID);
-  const { store, extractManifest } = await writeTestPart({
+  const { store, readExtractManifest } = await writeTestPart({
     shards: [
       [
         ...planned,
@@ -91,7 +92,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
-      extractManifest,
+      readExtractManifest,
     })
   ).unwrap("the part is loadable");
   shard = part.shards.at(0) ?? expect.unreachable();
@@ -383,6 +384,41 @@ test("the last chunk marks the shard loaded, and nothing moves it past its decis
     ),
   ]);
   expect(beyond.at(0)?.status).toBe("rejected");
+});
+
+test("only a loaded shard's objects are marked, and marking again keeps the first mark", async () => {
+  const mark = async () =>
+    await inTx(async (tx) => await markBulkLoadShardObjectsTx(tx, key));
+  const markedAt = async () =>
+    (
+      await db
+        .select({ at: caseLawBulkLoadShards.objectsMarkedAt })
+        .from(caseLawBulkLoadShards)
+    ).at(0)?.at;
+  // No load opened it yet, then it is open but not loaded.
+  expect(await mark()).toBe(false);
+  const opened = (await open()).unwrap("the shard opens");
+  expect(opened.objectsMarked).toBe(false);
+  expect(await mark()).toBe(false);
+  expect(await markedAt()).toBeNull();
+
+  const decisions = shard.manifest.decisions;
+  await inGate(
+    async (tx) =>
+      await recordBulkLoadChunkTx(tx, {
+        key,
+        fromRecord: 0,
+        toRecord: decisions,
+        inserted: decisions,
+        exceptions: [],
+      }),
+  );
+  expect(await mark()).toBe(true);
+  const first = await markedAt();
+  expect(first).toBeInstanceOf(Date);
+  expect(await mark()).toBe(true);
+  expect(await markedAt()).toEqual(first);
+  expect((await open()).unwrap("the shard reopens").objectsMarked).toBe(true);
 });
 
 test("a chunk whose counts or exception lines do not tile its lines is refused before any write", async () => {

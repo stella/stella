@@ -35,7 +35,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
 const CLEANUP_RETRY_UNIT_MS = 60 * 1000;
-const CORPUS_UPLOAD_INTENT_LEASE_MS = 5 * 60 * 1000;
+export const CORPUS_UPLOAD_INTENT_LEASE_MS = 5 * 60 * 1000;
 
 /**
  * How long before its reservations' lease a transfer stops. A request the

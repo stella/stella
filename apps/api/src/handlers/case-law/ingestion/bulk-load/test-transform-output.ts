@@ -100,6 +100,10 @@ export const writeTestPart = async ({
   store: BulkPartObjects;
   /** The extract part's manifest, the version the shards and claim pin. */
   extractManifest: Uint8Array;
+  /** Reads `extractManifest` at the version the test claim pins. */
+  readExtractManifest: (
+    input: BulkPartClaim["input"],
+  ) => Promise<Uint8Array | null>;
 }> => {
   const extractManifest = testExtractManifest(extractClusters);
   const input = {
@@ -140,8 +144,26 @@ export const writeTestPart = async ({
       encodeBulkPartClaim(testClaim({ input, ...claim })),
     );
   }
-  return { objects, store: mapObjects(objects), extractManifest };
+  return {
+    objects,
+    store: mapObjects(objects),
+    extractManifest,
+    readExtractManifest: pinnedExtractManifest(extractManifest),
+  };
 };
+
+/**
+ * An extract store holding one version of a part's manifest, the version
+ * the test claim pins: any other version reads as gone.
+ */
+export const pinnedExtractManifest =
+  (bytes: Uint8Array) =>
+  async (input: BulkPartClaim["input"]): Promise<Uint8Array | null> =>
+    await Promise.resolve(
+      input.manifestVersionId === TEST_PART_INPUT.manifestVersionId
+        ? bytes
+        : null,
+    );
 
 /**
  * An extract part's manifest as the scope extract writes one, holding the

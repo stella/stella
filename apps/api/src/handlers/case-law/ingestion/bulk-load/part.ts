@@ -120,18 +120,21 @@ export const readBulkLoadPart = async ({
   outputPrefix,
   extract,
   part,
-  extractManifest,
+  readExtractManifest,
 }: {
   objects: BulkPartObjects;
   outputPrefix: string;
   extract: string;
   part: string;
   /**
-   * The extract part's manifest, the version the claim pins: the shards'
-   * records must add up to its clusters, so a part missing its last shards
-   * is refused though nothing between them is missing.
+   * The extract part's manifest at the version the claim pins, or null when
+   * that version is gone: the shards' records must add up to its clusters,
+   * so a part missing its last shards is refused though nothing between them
+   * is missing. Its bytes must match the claim's digest too.
    */
-  extractManifest: Uint8Array;
+  readExtractManifest: (
+    input: BulkPartClaim["input"],
+  ) => Promise<Uint8Array | null>;
 }): Promise<Result<AdmittedBulkPart, BulkLoadRefusedError>> => {
   if (!v.safeParse(OUTPUT_PREFIX, outputPrefix).success) {
     return refused(
@@ -161,7 +164,8 @@ export const readBulkLoadPart = async ({
   // refused rather than passed over.
   const partShard = new RegExp(`^${part}-[0-9]+$`, "u");
   const shardName = new RegExp(`^${part}-[0-9]{${SHARD_ORDINAL_DIGITS}}$`, "u");
-  const shardIds = (await objects.list(prefix))
+  // Only this part's shards are listed, not the whole run's.
+  const shardIds = (await objects.list(`${prefix}${part}-`))
     .flatMap((key) => {
       const relative = key.slice(prefix.length);
       const [shardId, file, ...rest] = relative.split("/");
@@ -241,6 +245,12 @@ export const readBulkLoadPart = async ({
     (sum, { manifest }) => sum + manifest.quarantined,
     0,
   );
+  const extractManifest = await readExtractManifest(claim.value.input);
+  if (extractManifest === null) {
+    return refused(
+      `Part ${extract}/${part}'s extract manifest version ${claim.value.input.manifestVersionId} is gone`,
+    );
+  }
   const expected = extractPartClusters(claim.value, extractManifest);
   if (expected.isErr()) {
     return refused(`Part ${extract}/${part}: ${expected.error}`);

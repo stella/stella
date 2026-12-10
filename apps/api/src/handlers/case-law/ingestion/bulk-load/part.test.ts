@@ -8,6 +8,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import {
   mapObjects,
+  pinnedExtractManifest,
   planRecordedClusters,
   quarantinedCluster,
   TEST_EXTRACT,
@@ -51,7 +52,7 @@ const readPart = async (
     outputPrefix: TEST_OUTPUT_PREFIX,
     extract: TEST_EXTRACT,
     part: TEST_PART,
-    extractManifest,
+    readExtractManifest: pinnedExtractManifest(extractManifest),
   });
 
 const refusalOf = async (
@@ -70,8 +71,20 @@ const without = (
 
 test("a part whose claim is done admits every shard of its run, in ordinal order, with their totals", async () => {
   const { store } = await writeTestPart({ shards });
-  const part = (await readPart(store)).unwrap("the part is loadable");
+  const listed: string[] = [];
+  const part = (
+    await readPart({
+      read: store.read,
+      list: async (prefix) => {
+        listed.push(prefix);
+        return await store.list(prefix);
+      },
+    })
+  ).unwrap("the part is loadable");
 
+  // One listing, of this part's shards only, not of the whole run.
+  expect(listed).toHaveLength(1);
+  expect(listed[0]?.endsWith(`/${TEST_PART}-`)).toBe(true);
   expect(part.shards.map(({ shardId }) => shardId)).toEqual([
     `${TEST_PART}-00000`,
     `${TEST_PART}-00001`,
@@ -157,6 +170,21 @@ test("the record count is read only from the extract part manifest the claim pin
   );
   expect(await refusalOf(store, unpinned)).toContain(
     "not the one its claim pins",
+  );
+  // The pinned version is gone from the extract store.
+  const gone = await readBulkLoadPart({
+    objects: store,
+    outputPrefix: TEST_OUTPUT_PREFIX,
+    extract: TEST_EXTRACT,
+    part: TEST_PART,
+    readExtractManifest: async ({ manifestVersionId }) =>
+      await pinnedExtractManifest(testExtractManifest(RECORDS()))({
+        ...TEST_PART_INPUT,
+        manifestVersionId: `${manifestVersionId}-older`,
+      }),
+  });
+  expect(gone.isErr() ? gone.error.message : "admitted").toBe(
+    `Part ${TEST_EXTRACT}/${TEST_PART}'s extract manifest version ${TEST_PART_INPUT.manifestVersionId} is gone`,
   );
 
   // The extract holds one cluster more than the shards account for.

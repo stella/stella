@@ -180,7 +180,7 @@ const decodedPayload = async (
   };
 };
 
-type BulkChunkInput = {
+export type BulkChunkInput = {
   /** The shard's member file, as `readAdmittedBulkShard` read it. */
   members: Uint8Array;
   /** Exactly the lines `fromRecord` to `toRecord`, in line order. */
@@ -412,7 +412,7 @@ const writeDependentsTx = async (
 };
 
 /** What a committed chunk wrote, and how long it held the graph. */
-type LoadedBulkChunk = {
+export type LoadedBulkChunk = {
   progress: BulkLoadShardProgress;
   inserted: number;
   /** In line order: the pre-check's and the writer's. */

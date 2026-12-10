@@ -78,7 +78,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = transactionScopedDb(db);
-  const { store, extractManifest } = await writeTestPart({
+  const { store, readExtractManifest } = await writeTestPart({
     shards: [await planRecordedClusters(SOURCE_ID)],
   });
   const part = (
@@ -87,7 +87,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
-      extractManifest,
+      readExtractManifest,
     })
   ).unwrap("the recorded part is loadable");
   shard = part.shards.at(0) ?? expect.unreachable();
