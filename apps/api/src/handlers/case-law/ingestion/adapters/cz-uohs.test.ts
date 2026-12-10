@@ -51,7 +51,7 @@ import {
   type CzUohsListedNumbers,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-letterhead";
 import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";

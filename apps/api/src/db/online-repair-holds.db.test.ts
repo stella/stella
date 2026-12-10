@@ -1001,6 +1001,45 @@ describe.skipIf(!enabled)(
       });
     });
 
+    test("a run that reads no new repair complete leaves the record's text as the first run wrote it", async () => {
+      await withRepairRunner(async ({ client, run }) => {
+        const readText = async (): Promise<unknown> =>
+          (
+            await client.unsafe<{ cursor: unknown }[]>(
+              "SELECT cursor FROM database_backfill_states WHERE name = $1",
+              [SETTLED_REPAIRS_STATE],
+            )
+          ).at(0)?.cursor;
+        // Mixed case: byte order and a linguistic collation disagree.
+        const names = ["b-repair", "B-repair", "a-repair"];
+        const repairs = () => names.map((name) => fixture(name, []));
+        expect(await run(repairs(), { settlement: "tracked" })).toEqual({
+          type: "complete",
+        });
+        const first = await readText();
+        expect(await readSettled(client)).toEqual(names.toSorted());
+        expect(await run(repairs(), { settlement: "tracked" })).toEqual({
+          type: "complete",
+        });
+        expect(await readText()).toBe(first);
+        // A later name joins in the same text form a first write uses.
+        expect(
+          await run([fixture("c-repair", [])], { settlement: "tracked" }),
+        ).toEqual({ type: "complete" });
+        const merged = await readText();
+        await client.unsafe(
+          "DELETE FROM database_backfill_states WHERE name = $1",
+          [SETTLED_REPAIRS_STATE],
+        );
+        expect(
+          await run([...repairs(), fixture("c-repair", [])], {
+            settlement: "tracked",
+          }),
+        ).toEqual({ type: "complete" });
+        expect(await readText()).toBe(merged);
+      });
+    });
+
     test("a record that is not a JSON list of names is read as empty and replaced", async () => {
       await withRepairRunner(async ({ client, run, events }) => {
         for (const stored of ['{"earlier-repair":true}', "not json", null]) {

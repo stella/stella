@@ -1080,9 +1080,16 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
     /const rows = projected\.value/u,
     /\.values\(settled\)/u,
   ]);
+  // The insert takes a new row's observation columns from their one owner,
+  // which carries the planned docket columns: both links are held.
   requireProducer(`${pipeline}decision-row.ts`, "insertedRowValues", [
-    /\.\.\.docketColumns/u,
+    /\.\.\.newDecisionRowColumns\(write\)/u,
   ]);
+  requireProducer(
+    `${pipeline}decision-row-columns.ts`,
+    "newDecisionRowColumns",
+    [/\.\.\.docketColumns/u],
+  );
   requireProducer(
     "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts",
     "settledRowValues",
@@ -1093,9 +1100,11 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(`${pipeline}decision-plan.ts`, "planDecisionWrite", [
     /planDecisionProjection\(/u,
   ]);
-  requireProducer(`${pipeline}decision-plan.ts`, "planDecisionProjection", [
-    /decisionDocketColumns\(/u,
-  ]);
+  requireProducer(
+    `${pipeline}decision-projection.ts`,
+    "planDecisionProjection",
+    [/decisionDocketColumns\(/u],
+  );
   requireProducer(
     "src/scripts/backfill-citation-keys.ts",
     "readKeyedDecision",
@@ -1120,6 +1129,7 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   );
   for (const [file, name] of [
     [`${pipeline}decision-row.ts`, "insertedRowValues"],
+    [`${pipeline}decision-row-columns.ts`, "newDecisionRowColumns"],
     [`${pipeline}decision-row-update.ts`, "describeRowUpdateTx"],
   ] as const) {
     const body = producerText(input.get(file) ?? "", name);

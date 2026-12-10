@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import type { Signal } from "@stll/db-load-gate/health";
+
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type { OnlineTableGate } from "./online-ddl";
@@ -75,6 +77,8 @@ export type OnlineRepairCompletion =
       cursor: string | null;
       holdUntil: number | null;
       heldSince: number | null;
+      /** The admission signals that held the walk, when a verdict held it. */
+      heldBy?: readonly Signal[];
     }
   | { type: "complete" };
 

@@ -24,9 +24,9 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
-  fulltextBytesOf,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";

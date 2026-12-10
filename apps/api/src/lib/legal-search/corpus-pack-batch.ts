@@ -33,9 +33,11 @@ import type {
   PackedMemberLocations,
 } from "@/api/lib/legal-search/corpus-pack-writer";
 import {
-  corpusKeys,
   corpusPayloadFrames,
   fulltextBytesOf,
+} from "@/api/lib/legal-search/corpus-payload-frames";
+import {
+  corpusKeys,
   planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";

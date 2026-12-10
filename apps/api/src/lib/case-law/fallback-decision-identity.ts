@@ -1,6 +1,7 @@
 // parser-output-unchanged: fallback storage identity is derived after parsing; adapter output is unchanged.
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { splitStoredDecisionTextMetadata } from "@stll/case-law-ingestion-core/decision-text";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -762,6 +763,21 @@ export const decisionFallbackState = ({
     aliases: [...aliases],
   };
 };
+
+type FallbackColumn = keyof ReturnType<typeof decisionFallbackState>["columns"];
+
+/**
+ * The fallback columns of a row named by the publisher's id, as a schema for
+ * rows that cross a file: every one is null, as decisionFallbackState writes
+ * them. Typed against its columns, so a column it adds must be named here.
+ */
+export const publisherIdentifiedFallbackColumnsSchema = {
+  fallbackIdentityKey: v.null(),
+  fallbackCohortKey: v.null(),
+  fallbackPublicationHash: v.null(),
+  fallbackContentHash: v.null(),
+  fallbackDocumentHash: v.null(),
+} satisfies Record<FallbackColumn, v.NullSchema<undefined>>;
 
 /** Exact indexed identity, with content proof for rows predating the new columns. */
 export const decisionStorageIdentityMatch = (

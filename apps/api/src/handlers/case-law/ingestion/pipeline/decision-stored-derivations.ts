@@ -14,11 +14,11 @@ import type { Transaction } from "@/api/db/types";
 import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { decisionIdentifiersFromMetadata } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { withoutSelfCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
+import { planDecisionDerivations } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import {
-  planDecisionDerivations,
   plannedIdentifiers,
   readDocumentCitations,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { rewriteStoredDecisionCitationsTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { DerivedOutputVersions } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";

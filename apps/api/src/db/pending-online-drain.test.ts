@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import type { PendingOnlineUnitOutcome } from "./online-migrations";
+import type { PendingOnlineUnitOwnerStopped } from "./admission-signal-owners";
+import type {
+  PendingOnlineUnitHeld,
+  PendingOnlineUnitOutcome,
+} from "./online-migrations";
 import {
   drainPendingOnlineUnits,
   PENDING_ONLINE_HELD_RETRY_MS,
@@ -29,10 +33,15 @@ const ran = (
   proven,
 });
 
-const drain = async (outcomes: readonly PendingOnlineUnitOutcome[]) => {
+const drain = async (
+  outcomes: readonly PendingOnlineUnitOutcome[],
+  stoppedOwners: readonly (PendingOnlineUnitOwnerStopped | undefined)[] = [],
+) => {
   const queue = [...outcomes];
+  const owners = [...stoppedOwners];
   const sleeps: number[] = [];
   const skips: string[][] = [];
+  const ownerReads: PendingOnlineUnitHeld[] = [];
   const { units, blocked } = await drainPendingOnlineUnits({
     runUnit: async (skip) => {
       skips.push([...skip]);
@@ -47,9 +56,38 @@ const drain = async (outcomes: readonly PendingOnlineUnitOutcome[]) => {
       await Promise.resolve();
     },
     emit: () => undefined,
+    ownerStopped: async (held) => {
+      ownerReads.push(held);
+      return await Promise.resolve(owners.shift());
+    },
   });
-  return { units, blocked, sleeps, skips };
+  return { units, blocked, sleeps, skips, ownerReads };
 };
+
+const BACKLOG = {
+  indicator: "population_backlog",
+  kind: "stop",
+  value: 8193,
+  threshold: 8192,
+  observedAt: "2026-12-10T00:00:00.000Z",
+  reason: "Population backlog exceeds maintenance high water",
+} as const;
+
+const HELD_BY_BACKLOG = {
+  type: "held",
+  reason: "decisions await their columns",
+  heldBy: [BACKLOG],
+} as const;
+
+const OWNER_STOPPED = {
+  type: "owner_stopped",
+  reason:
+    "held by admission signal population_backlog (8193 over 8192), which only scheduler job caseLaw.foldPopulationCounts.minutely lowers, and that job has not started a run for 400 s and holds no lease",
+  indicator: "population_backlog",
+  value: 8193,
+  threshold: 8192,
+  schedulerJob: "caseLaw.foldPopulationCounts.minutely",
+} as const;
 
 const BLOCKED = {
   type: "blocked",
@@ -68,6 +106,7 @@ describe("pending online drain", () => {
       blocked: [],
       sleeps: [],
       skips: [[]],
+      ownerReads: [],
     });
   });
 
@@ -101,7 +140,7 @@ describe("pending online drain", () => {
 
   test("sets a held repair aside, builds the rest, then retries it", async () => {
     const result = await drain([
-      ran("a", { type: "held", reason: "database under pressure" }),
+      ran("a", { type: "held", reason: "database under pressure", heldBy: [] }),
       ran("b", COMPLETE),
       IDLE,
       ran("a", COMPLETE),
@@ -121,9 +160,11 @@ describe("pending online drain", () => {
   // included, so a slow completion read costs the drain once.
   test("passes over the repairs a call read complete for the rest of the run", async () => {
     const result = await drain([
-      ran("b", { type: "held", reason: "database under pressure" }, [
-        "repair:a",
-      ]),
+      ran(
+        "b",
+        { type: "held", reason: "database under pressure", heldBy: [] },
+        ["repair:a"],
+      ),
       IDLE,
       ran("b", COMPLETE),
       { type: "idle", proven: ["repair:b"] },
@@ -167,7 +208,7 @@ describe("pending online drain", () => {
   test("sets a blocked repair aside for the run and builds the rest", async () => {
     const result = await drain([
       ran("a", BLOCKED),
-      ran("b", { type: "held", reason: "database under pressure" }),
+      ran("b", { type: "held", reason: "database under pressure", heldBy: [] }),
       ran("c", COMPLETE),
       IDLE,
       ran("b", COMPLETE),
@@ -204,5 +245,64 @@ describe("pending online drain", () => {
     expect(result.units).toBe(2);
     expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
     expect(result.blocked).toEqual([{ step: step("a"), outcome: unread }]);
+  });
+});
+
+describe("pending online drain, held by a signal whose owner stopped", () => {
+  // Nothing lowers the signal until its owner runs again, so retrying the
+  // unit would only repeat the hold until an outer deadline: it is set aside
+  // for the run, named, and the units after it still build.
+  test("sets the unit aside for the run, naming the signal and its owner", async () => {
+    const result = await drain(
+      [ran("a", HELD_BY_BACKLOG), ran("b", COMPLETE), IDLE],
+      [OWNER_STOPPED],
+    );
+    expect(result.units).toBe(2);
+    expect(result.ownerReads).toEqual([HELD_BY_BACKLOG]);
+    expect(result.blocked).toEqual([
+      { step: step("a"), outcome: OWNER_STOPPED },
+    ]);
+    expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
+    // No held retry: the drain ends once the rest are built.
+    expect(result.sleeps).not.toContain(PENDING_ONLINE_HELD_RETRY_MS);
+  });
+
+  test("keeps a unit whose owner runs held, and retries it", async () => {
+    const result = await drain(
+      [
+        ran("a", HELD_BY_BACKLOG),
+        IDLE,
+        ran("a", HELD_BY_BACKLOG),
+        IDLE,
+        ran("a", COMPLETE),
+        IDLE,
+      ],
+      [undefined, undefined],
+    );
+    expect(result.blocked).toEqual([]);
+    expect(result.ownerReads).toHaveLength(2);
+    expect(result.sleeps).toEqual([
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_HELD_RETRY_MS,
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_HELD_RETRY_MS,
+      PENDING_ONLINE_YIELD_MS,
+    ]);
+  });
+
+  // An owner that stops while a unit waits is found on the unit's next hold.
+  test("sets a retried unit aside once its owner stops", async () => {
+    const result = await drain(
+      [ran("a", HELD_BY_BACKLOG), IDLE, ran("a", HELD_BY_BACKLOG), IDLE],
+      [undefined, OWNER_STOPPED],
+    );
+    expect(result.blocked).toEqual([
+      { step: step("a"), outcome: OWNER_STOPPED },
+    ]);
+    expect(result.sleeps).toEqual([
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_HELD_RETRY_MS,
+      PENDING_ONLINE_YIELD_MS,
+    ]);
   });
 });
