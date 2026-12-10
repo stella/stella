@@ -12,8 +12,16 @@ export const SUGGESTED_NARRATIVE_NAME_MAX_GRAPHEMES = 60;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 // A name cut at a word boundary should not end on the clause punctuation that
-// followed that word.
-const TRAILING_SEPARATORS = /[\s,;:–—-]+$/u;
+// followed that word. Trimmed by a backwards scan: an end-anchored character
+// class run backtracks quadratically on a long separator run mid-string.
+const SEPARATOR = /^[\s,;:–—-]$/u;
+const trimTrailingSeparators = (text: string) => {
+  let end = text.length;
+  while (end > 0 && SEPARATOR.test(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
 
 /** The narrative on one line, whitespace runs folded to a single space. */
 export const narrativeOneLine = (narrative: string) =>
@@ -77,7 +85,7 @@ export const suggestNarrativeName = (narrative: string) => {
   // fallback is never blank.
   return (
     [wordCut, hardCut]
-      .map((cut) => cut.replace(TRAILING_SEPARATORS, ""))
+      .map(trimTrailingSeparators)
       .find((cut) => cut.length > 0) ?? hardCut.trimEnd()
   );
 };
