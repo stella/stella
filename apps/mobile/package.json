@@ -32,7 +32,7 @@
     "@expo-google-fonts/dm-sans": "0.4.2",
     "@expo/ui": "58.1.0",
     "@expo/vector-icons": "15.1.1",
-    "@formatjs/intl-pluralrules": "7.1.2",
+    "@formatjs/intl-pluralrules": "7.2.0",
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
     "@stll/brand": "workspace:*",
