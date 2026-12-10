@@ -1701,7 +1701,9 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
     continuation: caseLawContinuationFor(context),
     args: searchArgs,
     continuationToken,
-    visibilityRevision: caseLawVisibilityRevision,
+    ...(caseLawVisibilityRevision === undefined
+      ? {}
+      : { visibilityRevision: caseLawVisibilityRevision }),
     context,
     // One record per run of the work, which a continuation token reattaches
     // to rather than repeats.

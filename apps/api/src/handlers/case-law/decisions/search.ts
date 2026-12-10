@@ -556,7 +556,7 @@ export const caseLawSearchCoalescingKey = (
     ...request
   }: SearchDecisionsBody,
   serving: ServingCorpusIndexGeneration,
-  admission?: { revision: string; cursorTarget: string },
+  admission?: { revision: string; cursorTarget: string | null },
 ): string =>
   sha256Hex(
     canonicalCorpusJson({

@@ -492,7 +492,7 @@ const compatCorpusWorkArgs = v.strictObject({
   }),
   query: v.string(),
   readingLanguages: v.array(v.string()),
-  nonce: v.uuid(),
+  nonce: v.pipe(v.string(), v.uuid()),
   callerKey: v.string(),
 });
 
