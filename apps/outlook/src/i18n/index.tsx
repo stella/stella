@@ -57,7 +57,7 @@ const messages = {
     copiedToClipboard: "Copied to clipboard.",
     copy: "Copy",
     dialogOriginUnsupported:
-      "Update Outlook to sign in securely, then reopen the add-in.",
+      "This version of Outlook cannot open stella's secure sign-in window. Update Outlook, then reopen the add-in.",
     draftDates: "Dates in the draft",
     draftDefaultIntent: "Write a reply that answers everything the email asks.",
     draftLabel: "Draft",
@@ -72,7 +72,12 @@ const messages = {
     enterQuestion: "Type a question about this email.",
     emailTooLarge: "This email is too large to save to stella.",
     externalRecipients: "External recipients",
+    fileAttachmentsUnreadable:
+      "Outlook could not give stella this email's attachments, so it cannot be saved yet. Reopen the add-in and try again.",
     fileEmail: "File email",
+    fileNeedsNewerOutlook:
+      "This version of Outlook cannot give stella the email's attachments, so stella cannot save it from here. Upload the email to the matter in stella instead. Summaries and drafts still work.",
+    fileUnavailable: "Cannot save this email here",
     filedDescription: "Filed with its attachments",
     filedWithoutSomeAttachments: "Filed without some of its attachments",
     finishSaving: "Finish saving",
@@ -114,6 +119,7 @@ const messages = {
     signInFailedDescription:
       "stella could not complete sign-in. Try again in a moment.",
     signInHeadline: "Clarity for every case.",
+    signInOutsideOutlook: "Open stella from Outlook to sign in.",
     signInSubtitle:
       "Documents, case law, and review under control. Powered by AI.",
     signInTerms:

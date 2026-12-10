@@ -14,7 +14,6 @@ import type {
   DecisionDateRowLock,
 } from "@/api/scripts/repair-decision-dates-plan";
 import {
-  applyDecisionDateRepairsStatement,
   decideDecisionDateRepair,
   DECISION_DATE_REPAIR_OUTCOMES,
   DECISION_DATE_ROW_LOCKS,
@@ -23,6 +22,7 @@ import {
   parseCorruptDecisionDateRow,
   repairDecisionDateBatch,
   selectCorruptDecisionDatesStatement,
+  writeDecisionDateRepairsTx,
 } from "@/api/scripts/repair-decision-dates-plan";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -392,11 +392,11 @@ test("applying writes the decisions, re-enqueues them, and converges", async () 
     .set({ decisionDate: "2020-02-02" })
     .where(inArray(caseLawDecisions.id, [raced.id]));
 
-  const written = new Set(
-    executedRows(await db.execute(applyDecisionDateRepairsStatement(repairs)))
-      .filter(isRecord)
-      .map((row) => String(row["id"])),
-  );
+  const written: ReadonlySet<string> =
+    await runExclusiveCitationGraphTransaction(
+      async (run) => await db.transaction(run),
+      async (graphTx) => await writeDecisionDateRepairsTx(graphTx, repairs),
+    );
   expect(written.has(raced.id)).toBe(false);
   expect(written.size).toBe(repairs.length - 1);
 

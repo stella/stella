@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/db/better-auth-oauth-policy-census.ts",
+    "from": "152d61c1ca27f476baec8fa419dfd9adea89eae21f223f93f93ea1a04580e7b1",
+    "to": "bd5a090768bcad2c776ca3ba9a1566d4c123574a10d51c92879f880d735dad7b",
+    "reason": "The same root transaction that seeds a pristine auth database under its table locks; it records whether it seeded, so a failure after the seed reports a seed that rolled back, not a census verdict."
+  }
+]

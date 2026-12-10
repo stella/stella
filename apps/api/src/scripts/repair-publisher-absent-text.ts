@@ -65,6 +65,11 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import {
   absentTextComparisonsFor,
   ADAPTERS_DECLARING_ABSENT_TEXT,
@@ -199,40 +204,53 @@ await runScriptWithErrorOutput(async () => {
    * decision the crawl re-observed in between already carries whatever the write
    * path allowed, and this run must not undo that. A row that changed under the
    * run is reported as superseded rather than repaired.
+   *
+   * The metadata rewrite is a resolution write (resolution reads a metadata
+   * field), taken after the graph admission and the projection source lock.
    */
   const repairRow = async (
     source: MarkedSource,
     entityId: SafeId<"caseLawDecision">,
   ): Promise<boolean> =>
-    await rootDb.transaction(async (tx) => {
-      const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
-        family: "case_law",
-        sourceId: source.sourceId,
-      });
-      // audit: skip — operator repair of public case-law metadata; no user action
-      const repaired = await tx
-        .update(caseLawDecisions)
-        .set({
-          metadata: publisherPlaceholderMetadata(source.markers),
-        })
-        .where(
-          and(
-            eq(caseLawDecisions.id, entityId),
-            carriesAbsentPublisherText(source.markers),
-          ),
-        )
-        .returning({ id: caseLawDecisions.id });
-      if (repaired.length === 0) {
-        return false;
-      }
-      if (lock !== null) {
-        await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-          lock,
-          subject: { family: "case_law", entityId },
+    await runCitationGraphTransaction(
+      rootDb.transaction.bind(rootDb),
+      async (tx) => {
+        const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
+          family: "case_law",
+          sourceId: source.sourceId,
         });
-      }
-      return true;
-    });
+        const { value: repaired } = await writeDecisionResolution(
+          tx,
+          [entityId],
+          async (rowTx) => {
+            // audit: skip — operator repair of public case-law metadata; no user action
+            const rows = await rowTx
+              .update(caseLawDecisions)
+              .set({
+                metadata: publisherPlaceholderMetadata(source.markers),
+              })
+              .where(
+                and(
+                  eq(caseLawDecisions.id, entityId),
+                  carriesAbsentPublisherText(source.markers),
+                ),
+              )
+              .returning({ id: caseLawDecisions.id });
+            return { value: rows, written: writtenDecisions(rows) };
+          },
+        );
+        if (repaired.length === 0) {
+          return false;
+        }
+        if (lock !== null) {
+          await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+            lock,
+            subject: { family: "case_law", entityId },
+          });
+        }
+        return true;
+      },
+    );
 
   let scanned = 0;
   /**

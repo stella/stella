@@ -5918,6 +5918,7 @@ const EXPECTED_NAMED_FIXTURE_SUPPRESSIONS = {
   "require-exhaustive-panic/require-exhaustive-panic": 0,
   "no-vacuous-throw-assertion/no-vacuous-throw-assertion": 0,
   "no-internal-module-mock/no-internal-module-mock": 0,
+  "no-asserted-transaction/no-asserted-transaction": 0,
 } as const satisfies Record<TrackedRule, number>;
 
 const TS_SUPPRESSION_FIXTURE_LINES = [

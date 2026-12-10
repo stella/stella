@@ -9,7 +9,8 @@ import * as v from "valibot";
 // measured 5 min 23 s on a hosted runner (10-19), with headroom, plus the
 // preparation cap and each API boot's own bound.
 const SETUP_ALLOWANCE_MINUTES = 20;
-// Checkout, install and image pulls before the rehearsal step.
+// Checkout and install before the rehearsal step, which have no deadline of
+// their own; the setup steps that do add theirs.
 const JOB_SETUP_ALLOWANCE_MINUTES = 4;
 
 const script = readFileSync(
@@ -57,15 +58,21 @@ test("the rehearsal step and job timeouts derive from the script's own budget", 
   );
 
   const job = workflow.jobs["migration-upgrade-rehearsal"];
-  const step = job.steps.find(
+  const stepIndex = job.steps.findIndex(
     ({ name }) =>
       name === "Rehearse the upgrade from the promoted release at scale",
   );
+  expect(stepIndex).toBeGreaterThan(0);
   const stepMinutes =
     SETUP_ALLOWANCE_MINUTES + Math.ceil((2 * budgetSeconds) / 60);
-  expect(step?.["timeout-minutes"]).toBe(stepMinutes);
+  expect(job.steps[stepIndex]?.["timeout-minutes"]).toBe(stepMinutes);
+  // Each setup step before the rehearsal may run to its own deadline (its
+  // image pulls retry within it), so the job holds all of them in turn.
+  const setupMinutes = job.steps
+    .slice(0, stepIndex)
+    .reduce((total, setup) => total + (setup["timeout-minutes"] ?? 0), 0);
   expect(job["timeout-minutes"]).toBe(
-    stepMinutes + JOB_SETUP_ALLOWANCE_MINUTES,
+    stepMinutes + setupMinutes + JOB_SETUP_ALLOWANCE_MINUTES,
   );
 });
 

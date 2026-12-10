@@ -4,10 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { compareCodeUnit } from "@stll/collation";
 
 import { DEFAULT_STATEMENT_CEILING } from "@/api/lib/db/statement-ceiling";
-import {
-  BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
-  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
-} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 import { withQueryPerfFixture } from "./fixture";
 import {

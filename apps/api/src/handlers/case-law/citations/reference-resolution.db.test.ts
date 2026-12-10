@@ -10,7 +10,7 @@ import { panic } from "better-result";
  * outcome, the rule and the target must agree across all three, and so must
  * the walk's cross-border count.
  *
- * The holders are read by `readReferenceHolders`, unfiltered; jurisdiction,
+ * The holders are read by `readReferenceHolders`, resolvable ones only; jurisdiction,
  * time, self, language grouping, the cap and every rule are left to the
  * function.
  */
@@ -117,6 +117,8 @@ type HolderSpec = {
    * source declares no such register.
    */
   retypedSourceParser?: "unstamped" | "before-retype" | "since-retype";
+  /** Removed by its publisher: the row stays as a tombstone, its text gone. */
+  removed?: true;
 };
 
 type ReferenceSpec = {
@@ -175,6 +177,29 @@ const cases: Case[] = [
   {
     name: "no holder",
     holders: [],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a holder its publisher removed, beside one that remains",
+    holders: [
+      { name: "removed", removed: true },
+      { name: "remaining", decisionDate: "2019-02-01" },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "remaining" },
+  },
+  {
+    name: "a removed holder still holding its typed identifier",
+    holders: [
+      {
+        removed: true,
+        identifiers: [
+          {
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            normalizedValue: "$key",
+          },
+        ],
+      },
+    ],
     expect: { status: "unmatched", blocked: false },
   },
   {
@@ -1075,7 +1100,9 @@ const writeCase = async (
         holder.decisionType === undefined ? "rozsudek" : holder.decisionType,
       ecli: holder.ecli ?? null,
       languageGroupKey: holder.group ?? id,
-      fulltext: "text",
+      ...(holder.removed === true
+        ? { fulltext: null, redactedAt: new Date("2026-11-02T10:00:00.000Z") }
+        : { fulltext: "text" }),
     });
     if (holder.identifiers !== undefined) {
       await db.insert(caseLawDecisionIdentifiers).values(

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { recoverChatSecretSubmission } from "./chat-secret-retry";
 
@@ -19,8 +19,7 @@ const scriptedTransaction = (selects: unknown[][]) => {
     return chain;
   };
   const handle = { execute: async () => [{ id: "locked" }], select };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- scripted handle answers only the calls recovery makes
-  return handle as unknown as Transaction;
+  return transactionDouble(handle);
 };
 
 describe("chat secret retry lock order", () => {

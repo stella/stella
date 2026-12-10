@@ -20,7 +20,10 @@ import {
   type ExclusiveCitationGraphTransaction,
   tryCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
-import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -251,19 +254,27 @@ const withdrawWithheldSourceDeclarationsTx = async (
       ),
     );
   // The mirror run records the reopened count in its own audit record. The
-  // hosts' identifiers are gone, so the citations reopened inline are
-  // decided now; hosts past the write's budget wait, hidden, for the drain.
-  const withdrawal = await withdrawHostAttachmentIdentifiersTx(
+  // hosts' identifiers go under their resolution write, which decides the
+  // citations reopened inline now; hosts past the write's budget wait,
+  // hidden, for the drain.
+  const withdrawal = await writeDecisionResolution(
     tx,
-    declared.flatMap(({ hostDecisionId, declaredIdentifiers }) =>
-      hostDecisionId === null
-        ? []
-        : declaredIdentifiers.map((identifier) => ({
-            decisionId: hostDecisionId,
-            ...identifier,
-          })),
-    ),
-    { recordReopened: () => undefined, settle: settleReopenedCitations },
+    hosts,
+    async (hostTx) => {
+      const removed = await withdrawHostAttachmentIdentifiersTx(
+        hostTx,
+        declared.flatMap(({ hostDecisionId, declaredIdentifiers }) =>
+          hostDecisionId === null
+            ? []
+            : declaredIdentifiers.map((identifier) => ({
+                decisionId: hostDecisionId,
+                ...identifier,
+              })),
+        ),
+      );
+      return { value: removed.length, written: writtenDecisions(removed) };
+    },
+    { recordReopened: () => undefined },
   );
   // The search document is built from the host's identifiers.
   if (projectionLock !== null) {
@@ -275,7 +286,7 @@ const withdrawWithheldSourceDeclarationsTx = async (
   }
   return {
     attachments: declared.length,
-    identifiers: withdrawal.identifiers,
+    identifiers: withdrawal.value,
     reopenedCitations: withdrawal.reopened.reopened,
     queuedHosts: withdrawal.reopened.queuedHosts,
   };

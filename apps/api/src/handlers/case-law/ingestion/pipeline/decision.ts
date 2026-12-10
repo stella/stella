@@ -16,7 +16,11 @@ import {
   absorbComposedSupplementRows,
   SUPPLEMENT_ABSORB_FAILED,
 } from "@/api/handlers/case-law/ingestion/pipeline/composed-supplements";
-import { enqueueCorpusMirror } from "@/api/handlers/case-law/ingestion/pipeline/decision-corpus";
+import {
+  enqueueCorpusMirror,
+  releaseUnclaimedCorpusStage,
+  stageCorpusBeforeRow,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-corpus";
 import {
   classifyObservation,
   resolveExistingDecisionPolicy,
@@ -325,6 +329,42 @@ const writeRowInTurn = async (
       : outcome;
   });
 
+/**
+ * Write the row once the batch's stage has made a new decision's payloads
+ * durable, so the insert lands settled (`stageCorpusBeforeRow`). Whatever
+ * the row write did with a staged reservation other than claim it in a
+ * committed insert, the reservation goes to cleanup here.
+ */
+const writeStagedRowInTurn = async (
+  graphTurn: GraphTurn,
+  scopedDb: ScopedDb,
+  write: DecisionRowWrite,
+  {
+    corpusBatch,
+    corpus,
+  }: Pick<ProcessDecisionAttemptOptions, "corpusBatch" | "corpus">,
+): Promise<Result<DecisionRowWriteStatus, unknown>> => {
+  write.signal?.throwIfAborted();
+  const claim = await stageCorpusBeforeRow({ ...write, corpusBatch, corpus });
+  write.stagedCorpus = claim;
+  const rowWrite = await Result.tryPromise({
+    try: async () => await writeRowInTurn(graphTurn, scopedDb, write),
+    catch: (cause) => cause,
+  }).then((attempt) => attempt.andThen((outcome) => outcome));
+  if (
+    claim !== undefined &&
+    !(
+      Result.isOk(rowWrite) &&
+      rowWrite.value === DECISION_ROW_WRITE_STATUS.APPLIED
+    )
+  ) {
+    // The insert that claimed it did not commit, so neither did the claim.
+    claim.settledAtInsert = false;
+  }
+  await releaseUnclaimedCorpusStage(scopedDb, claim);
+  return rowWrite;
+};
+
 const provenanceDecisionId = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
 ) => {
@@ -466,7 +506,7 @@ const stageOwnPartForAttempt = async ({
 
 type FinishAppliedDecisionOptions = Pick<
   ProcessDecisionAttemptOptions,
-  "scopedDb" | "retention" | "corpus" | "corpusBatch" | "signal"
+  "scopedDb" | "retention" | "corpus" | "corpusBatch" | "corpusDb" | "signal"
 > & {
   write: DecisionRowWrite;
   writeStatus: DecisionRowWriteStatus;
@@ -478,6 +518,7 @@ const finishAppliedDecision = async ({
   retention,
   corpus,
   corpusBatch,
+  corpusDb,
   signal,
   write,
   observation,
@@ -523,6 +564,7 @@ const finishAppliedDecision = async ({
   signal?.throwIfAborted();
   return await enqueueCorpusMirror({
     scopedDb,
+    corpusDb: corpusDb ?? scopedDb,
     write,
     corpus,
     corpusBatch,
@@ -756,6 +798,7 @@ const runDecisionAttempt = async (
     sourceFingerprintFromStoredRaw,
     corpus,
     corpusBatch,
+    corpusDb,
     polarityRules,
     graphTurn = takeGraphTurnAlone,
     signal,
@@ -823,7 +866,10 @@ const runDecisionAttempt = async (
   const rawArtifact = sourceRawArtifact.artifact;
   if (rawArtifact.s3UploadFailed) {
     // Do not pair newly derived output with a retained older raw object.
-    return Result.ok(RETRY_SOURCE_RAW_WRITE);
+    return Result.ok({
+      ...RETRY_SOURCE_RAW_WRITE,
+      rawWriteFailure: rawArtifact.failure,
+    });
   }
 
   const attempted = await Result.tryPromise({
@@ -899,7 +945,10 @@ const runDecisionAttempt = async (
         rawWrites,
         judges,
       };
-      const rowWrite = await writeRowInTurn(graphTurn, scopedDb, write);
+      const rowWrite = await writeStagedRowInTurn(graphTurn, scopedDb, write, {
+        corpusBatch,
+        corpus,
+      });
       return rowWrite.map((writeStatus) => ({ write, writeStatus }));
     },
     catch: (cause) => cause,
@@ -930,6 +979,7 @@ const runDecisionAttempt = async (
     retention,
     corpus,
     ...(corpusBatch === undefined ? {} : { corpusBatch }),
+    ...(corpusDb === undefined ? {} : { corpusDb }),
     ...(signal === undefined ? {} : { signal }),
     write,
     observation: prepared.observation,

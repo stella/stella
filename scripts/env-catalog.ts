@@ -1505,7 +1505,6 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
   "BUILDPLATFORM",
   "GOTENBERG_API_BASIC_AUTH_PASSWORD",
   "GOTENBERG_API_BASIC_AUTH_USERNAME",
-  "POSTHOG_SOURCEMAP_PROJECT_ID",
   "POSTHOG_SOURCEMAP_PUBLISH",
   "PUBLIC_API_URL",
   "PUBLIC_APPLE_LOGIN_ENABLED",
@@ -1687,6 +1686,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "SCOPE_UNKNOWN",
   // CI image resolution and smoke tooling; product defaults remain upstream.
   "CI_IMAGE_MIRROR_ENABLED",
+  "CI_IMAGE_PULL_WAIT_SCALE",
   "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
   "POSTGRES_IMAGE",
@@ -1763,9 +1763,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "STAGING_WAKE_START_POLL_SECONDS",
   "STAGING_WAKE_READY_MINUTES",
   "STAGING_WAKE_READY_POLL_SECONDS",
-  // Run-artifact downloads: the bound of one attempt and the pause before the retry.
+  // Run-artifact downloads: the bound of one attempt and the pauses between attempts.
   "ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS",
-  "ARTIFACT_DOWNLOAD_RETRY_PAUSE_SECONDS",
+  "ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS",
   // The staging proof gate shares its monitor state across workflow steps.
   "STAGING_PROOF_STATE_PATH",
   "STAGING_PROOF_PREFLIGHT",

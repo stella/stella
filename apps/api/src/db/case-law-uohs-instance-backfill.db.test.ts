@@ -28,6 +28,7 @@ import {
 
 import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import { createCaseLawUohsInstanceBackfill } from "./case-law-uohs-instance-backfill";
+import { pendingRowWalkCheckpointName } from "./pending-row-backfill";
 
 let database: TestDatabase;
 beforeAll(async () => {
@@ -345,7 +346,69 @@ test("a decision written owed after a completed pass is owed again", async () =>
   });
 });
 
-test("after a completed pass, the boot probe seeks the content-changed index on its bound", async () => {
+test("before a pass completes, completion probes every owed decision", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    const probes: string[] = [];
+    const recording: Connection = {
+      ...connection,
+      query: async (query, params = []) => {
+        if (query.startsWith("SELECT 1 FROM public.case_law_decisions")) {
+          probes.push(query);
+        }
+        return await connection.query(query, params);
+      },
+    };
+    // Owed decisions exist and no watermark bounds the probe yet, so it
+    // reads them unbounded and finds the repair incomplete.
+    expect((await backfill().readCompletion(recording)).type).toBe(
+      "incomplete",
+    );
+    expect(probes).toHaveLength(1);
+    expect(probes.at(0)).not.toContain("content_changed_at");
+  });
+});
+
+test("the walk keeps its cursor apart from a cursor an earlier pick left", async () => {
+  await withFixture(async (transaction) => {
+    // An earlier release's pass, stopped past every fixture row: its bare
+    // id under the repair's own name is not this walk's, which starts over.
+    // The walk's own row is one that release never reads, so a rollback
+    // starts that release's pass over too.
+    await transaction.execute(
+      sql`INSERT INTO database_backfill_states (name, cursor, batch)
+          VALUES ('case-law-uohs-instance', 'ffffffff-ffff-4fff-bfff-ffffffffffff', '{}'::jsonb)`,
+    );
+    const owed = FIXTURES.filter(({ typed }) => typed !== null);
+    const connection = onlineConnection(transaction);
+    expect(await backfill().repair(connection)).toEqual({ type: "complete" });
+    expect(owed.length).toBeGreaterThan(2);
+    const after = await snapshot(transaction);
+    for (const { name, typed } of owed) {
+      expect(after.find((row) => row.name === name)?.instance, name).toBe(
+        typed,
+      );
+    }
+    const rows = (
+      await transaction.execute(
+        sql`SELECT name, cursor FROM database_backfill_states
+            WHERE name LIKE 'case-law-uohs-instance%' ORDER BY name`,
+      )
+    ).rows.map((row) =>
+      asTestRaw<{ name: string; cursor: string | null }>(row),
+    );
+    expect(rows).toContainEqual({
+      name: "case-law-uohs-instance",
+      cursor: "ffffffff-ffff-4fff-bfff-ffffffffffff",
+    });
+    expect(rows).toContainEqual({
+      name: pendingRowWalkCheckpointName("case-law-uohs-instance"),
+      cursor: null,
+    });
+  });
+});
+
+test("after a completed pass, the completion probe seeks the content-changed index on its bound", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
     expect(await backfill().repair(connection)).toEqual({ type: "complete" });

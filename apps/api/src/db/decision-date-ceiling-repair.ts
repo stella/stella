@@ -83,12 +83,12 @@ const bindTo = (connection: Pick<OnlineMigrationConnection, "query">) => ({
 
 // The migrate task's log is its stderr; there is no app logger in that
 // minimal environment. Loud rather than defaulted, as the pipeline is about
-// a country with no resolution policy, and not fatal: the date is repaired,
-// only the key re-announcement is owed.
+// a country with no resolution policy, and not fatal: the date is repaired
+// and the graph invalidated, only its identifier arrivals are owed.
 const reportUnannounced = (rows: readonly CorruptDecisionDateRow[]): void => {
   for (const row of rows) {
     process.stderr.write(
-      `[migrate] ${REPAIR_NAME}: ${row.id} stores country ${row.country}, which declares no resolution policy; its citation key was not re-announced\n`,
+      `[migrate] ${REPAIR_NAME}: ${row.id} stores country ${row.country}, which declares no resolution policy; its identifier arrivals were not queued\n`,
     );
   }
 };

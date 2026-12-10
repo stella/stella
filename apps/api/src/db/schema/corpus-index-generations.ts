@@ -4,6 +4,7 @@ import {
   CORPUS_FAMILIES,
   CORPUS_INDEX_GENERATION_MAX_LENGTH,
   CORPUS_INDEX_GENERATION_STATUSES,
+  CORPUS_INDEX_ROUTE_MODES,
   QUICKWIT_CLUSTERS,
 } from "@/api/lib/legal-search/corpus-generation-contract";
 import { corpusIndexGenerationFlipReceiptDigest } from "@/api/lib/legal-search/corpus-index-generation-flip-receipt";
@@ -389,6 +390,79 @@ export const corpusIndexJurisdictionServing = p.pgTable(
     }),
     ...globalCaseLawPolicies(),
     ...publicLawReaderPolicies(),
+  ],
+);
+
+const routeModesOwnerAccess = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.corpus_index_generation_route_modes'::regclass)`;
+
+/**
+ * What one generation is told about one jurisdiction it covers, when it is
+ * not the manifest's default (`upsert`): `erase-only` keeps the copies the
+ * generation already holds until an erasure removes them and adds nothing
+ * new. No row means the default; the manifest and its digest never change.
+ * Written only by `setCorpusIndexRouteModeTx`
+ * (`corpus-index-projected-generations.ts`), read with the registry by every
+ * desired writer; cascades with the generation.
+ */
+export const corpusIndexGenerationRouteModes = p.pgTable(
+  "corpus_index_generation_route_modes",
+  {
+    family: p.text({ enum: CORPUS_FAMILIES }).notNull(),
+    generation: p
+      .varchar({ length: CORPUS_INDEX_GENERATION_MAX_LENGTH })
+      .notNull(),
+    jurisdiction: p.varchar({ length: 3 }).notNull(),
+    mode: p.text({ enum: CORPUS_INDEX_ROUTE_MODES }).notNull(),
+    /** Who set the mode (the operator id the command was given). */
+    actor: p.varchar({ length: 128 }).notNull(),
+    /** Why the mode was set (the go it rests on). */
+    reason: p.varchar({ length: 2048 }).notNull(),
+    setAt: timestamptz("set_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "corpus_index_generation_route_modes_pkey",
+      columns: [t.family, t.generation, t.jurisdiction],
+    }),
+    p
+      .foreignKey({
+        name: "corpus_index_generation_route_modes_generation_fk",
+        columns: [t.family, t.generation],
+        foreignColumns: [
+          corpusIndexGenerations.family,
+          corpusIndexGenerations.generation,
+        ],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "corpus_index_generation_route_modes_family_values",
+      sql`${t.family} IN (${sqlValues(CORPUS_FAMILIES)})`,
+    ),
+    p.check(
+      "corpus_index_generation_route_modes_jurisdiction_shape",
+      sql`${t.jurisdiction} ~ '^[A-Z]{2,3}$'`,
+    ),
+    p.check(
+      "corpus_index_generation_route_modes_mode_values",
+      sql`${t.mode} IN (${sqlValues(CORPUS_INDEX_ROUTE_MODES)})`,
+    ),
+    p.check(
+      "corpus_index_generation_route_modes_actor_shape",
+      sql`${t.actor} ~ '^[a-z0-9][a-z0-9:._@/-]*$'`,
+    ),
+    p.check(
+      "corpus_index_generation_route_modes_reason_present",
+      sql`length(btrim(${t.reason})) > 0`,
+    ),
+    // Row security is forced, so the owner-run operator transaction needs a
+    // policy too; grants still decide what each other role may do.
+    p.pgPolicy("corpus_index_generation_route_modes_owner_access", {
+      for: "all",
+      to: "public",
+      using: routeModesOwnerAccess,
+      withCheck: routeModesOwnerAccess,
+    }),
+    ...globalCaseLawPolicies(),
   ],
 );
 

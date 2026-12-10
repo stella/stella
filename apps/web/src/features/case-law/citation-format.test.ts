@@ -189,6 +189,21 @@ describe("a USA citation follows what the primary reference is", () => {
     ).toBe("Brown v. Board of Education, 347 U.S. 483, 495 (1954)");
   });
 
+  test("a neutral citation states its year once", () => {
+    expect(
+      formatDecisionCitation({
+        ...supremeCourt,
+        court: "Supreme Court of Arkansas",
+        caseNumber: "2024 Ark. 74",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
+        decisionDate: "2024-04-25",
+        name: "Smith v. Jones",
+        paragraph: null,
+        pincite: null,
+      }),
+    ).toBe("Smith v. Jones, 2024 Ark. 74");
+  });
+
   test("a docket is cited as a slip opinion, never as a reporter", () => {
     expect(
       formatDecisionCitation({

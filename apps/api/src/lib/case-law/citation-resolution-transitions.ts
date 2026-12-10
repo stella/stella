@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] keep-links requeues go through the resolution transition; extracted citations are unchanged.
 /**
  * A citation's resolution lifecycle, owned by the transitions owner: the
  * resolver answers a pending row, and a change to what a decision is puts
@@ -20,6 +21,7 @@ import {
 } from "@/api/lib/db/transitions";
 import { brandPersistedCaseLawCitationId } from "@/api/lib/safe-id-boundaries";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
+import { isRecord } from "@/api/lib/type-guards";
 
 export const CASE_LAW_CITATION_RESOLUTION_TRANSITIONS = defineScopedTransitions(
   {
@@ -61,15 +63,6 @@ export type ReopenedCitations = {
   queuedHosts: number;
 };
 
-/**
- * Decides reopened citations in the caller's transaction: the resolver's
- * `settleReopenedCitations`, passed in by callers outside the handlers.
- */
-export type SettleReopenedCitations = (
-  tx: CitationGraphTransaction,
-  reopened: readonly ReopenedCitations[],
-) => Promise<unknown>;
-
 /** The resolved citations of one host after a cursor, in id order. */
 const hostPageSql = (host: SQL, after: SQL, limit: number): SQL => sql`
   SELECT c.id FROM ${caseLawCitations} c
@@ -105,6 +98,41 @@ const reopenSelected = async <TTx extends CitationGraphTransaction>(
     count,
     citationIds: sampled.map((id) => brandPersistedCaseLawCitationId(id)),
   };
+};
+
+/**
+ * Put every resolved citation of the holders back into the pending queue,
+ * each keeping its link until the walk answers again. For a write that
+ * changes a page of holders at once: most of those links still hold, and
+ * hiding them would empty the decisions they point at until the walk returns.
+ * Returns how many it requeued, recorded once through `recordReopened`.
+ */
+export const requeueCitationsResolvedTo = async <
+  TTx extends CitationGraphTransaction,
+>(
+  tx: TTx,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  recordReopened: (tx: TTx, count: number) => void | Promise<void>,
+): Promise<number> => {
+  if (decisionIds.length === 0) {
+    return 0;
+  }
+  // One scalar parameter, as for `reopenCitationsResolvedTo`.
+  const { count } = await transitionScopedSample({
+    tx,
+    spec: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
+    where: sql`${caseLawCitations.citedDecisionId} = ANY (string_to_array(${[
+      ...new Set(decisionIds),
+    ].join(",")}, ',')::uuid[])`,
+    sample: 0,
+    options: {
+      from: ["resolved"],
+      to: "pending",
+      set: { resolutionRuleId: null, resolutionAttemptedAt: null },
+    },
+    recordTransitionAuditEvent: recordReopened,
+  });
+  return count;
 };
 
 /**
@@ -213,6 +241,93 @@ export const reopenCitationsResolvedTo = async <
     reopened: count,
     citationIds,
     queuedHosts: executedRows(queued).length,
+  };
+};
+
+/**
+ * Take back every edge drawn to decisions that answer no citation any more
+ * (a decision its publisher removed, which keeps its row): each resolved
+ * citation goes back to pending without its link, so no reader follows it
+ * to the tombstone while the resolver answers it again among the decisions
+ * that remain. The citations are another decision's references and stay.
+ *
+ * Returns up to `CITATION_ARRIVAL_SETTLE_CAP` of them, with the pending rows
+ * an earlier reopen left linked (unlinked here too), for the caller to
+ * settle. The rest go to no host queue: `case_law_citation_host_reopens`
+ * pages a host's resolved citations by their link, which these rows no longer
+ * have. None needs one. Every row is pending and unlinked once this returns,
+ * so no reader reaches the tombstone through it; a keyed one is exactly what
+ * the walk reads (`unsettledCitationSql`), and an unkeyed one no resolver
+ * could answer by any queue.
+ */
+export const withdrawCitationsResolvedTo = async <
+  TTx extends CitationGraphTransaction,
+>(
+  tx: TTx,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  recordReopened: (tx: TTx, count: number) => void | Promise<void>,
+): Promise<ReopenedCitations> => {
+  if (decisionIds.length === 0) {
+    return { reopened: 0, citationIds: [], queuedHosts: 0 };
+  }
+  // One scalar parameter, as for `reopenCitationsResolvedTo`.
+  const targets = sql`ANY (string_to_array(${[...new Set(decisionIds)].join(
+    ",",
+  )}, ',')::uuid[])`;
+  const budget = CITATION_ARRIVAL_SETTLE_CAP;
+  const { count, sampled } = await transitionScopedSample({
+    tx,
+    spec: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
+    where: sql`${caseLawCitations.citedDecisionId} = ${targets}`,
+    sample: budget,
+    options: {
+      from: ["resolved"],
+      to: "pending",
+      set: {
+        citedDecisionId: null,
+        resolutionRuleId: null,
+        resolutionAttemptedAt: null,
+      },
+    },
+    recordTransitionAuditEvent: recordReopened,
+  });
+  // A pending row keeps the link it had before an earlier reopen, and the
+  // resolver rewrites it only once it can answer the row: an unkeyed one it
+  // never answers. The link goes here, whatever the row's state.
+  const unlink = replayRawWrite({
+    table: caseLawCitations,
+    values: { citedDecisionId: null },
+    predicate: sql`cited_decision_id = ${targets}`,
+    operation: { kind: "update" },
+    result: {
+      kind: "query",
+      columns: sql`id`,
+      name: "unlinked",
+      query: sql`
+        SELECT id::text AS id FROM unlinked
+         ORDER BY id
+         LIMIT ${Math.max(budget - sampled.length, 0)}`,
+    },
+  });
+  const unlinked = executedRows(
+    await unlink.execute({
+      kind: "drizzle",
+      connection: {
+        execute: async (query) => await tx.execute(query.getSQL()),
+      },
+    }),
+  ).map((row) =>
+    isRecord(row) && typeof row["id"] === "string"
+      ? brandPersistedCaseLawCitationId(row["id"])
+      : panic("Invalid unlinked citation row"),
+  );
+  return {
+    reopened: count,
+    citationIds: [
+      ...sampled.map((id) => brandPersistedCaseLawCitationId(id)),
+      ...unlinked,
+    ],
+    queuedHosts: 0,
   };
 };
 

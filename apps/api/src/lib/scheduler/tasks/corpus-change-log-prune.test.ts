@@ -6,6 +6,7 @@ import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { CorpusChangeLogPrunePage } from "@/api/lib/legal-search/corpus-change-log";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import { createPruneCorpusChangeLogTask } from "./corpus-change-log-prune";
 
@@ -79,7 +80,7 @@ test("the prune never reports its pass done: the stored position is the xid prun
     { horizon: "50", deleted: PAGE_SIZE, prunedThrough: "41" },
     { horizon: "50", deleted: 2, prunedThrough: "45" },
   ];
-  const ingestionDb = asTestRaw<IngestionScopedDb>(
+  const ingestionDb = scopedDbDouble(
     async () => pages.shift() ?? Promise.reject(new Error("no page left")),
   );
   const { runtime, offered, returned } = recordingRuntime();
@@ -107,7 +108,7 @@ test("the prune never reports its pass done: the stored position is the xid prun
 test("a page without a horizon keeps the stored position and ends the run", async () => {
   // The page reports the position it was given, as the page query does when
   // it deletes nothing.
-  const ingestionDb = asTestRaw<IngestionScopedDb>(
+  const ingestionDb = scopedDbDouble(
     async (): Promise<CorpusChangeLogPrunePage> => ({
       horizon: null,
       deleted: 0,
@@ -136,7 +137,7 @@ test("a page without a horizon keeps the stored position and ends the run", asyn
 
 test("a page refused the corpus schema lane ends the run as yielded", async () => {
   const laneBudgets: (number | undefined)[] = [];
-  const ingestionDb = asTestRaw<IngestionScopedDb>(
+  const ingestionDb = scopedDbDouble(
     async (_work: unknown, options?: { laneWaitMs?: number }) => {
       laneBudgets.push(options?.laneWaitMs);
       return await Promise.reject(

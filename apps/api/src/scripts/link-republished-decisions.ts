@@ -18,6 +18,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -57,6 +58,12 @@ await runScriptWithErrorOutput(async () => {
     ? await openCaseLawReadOnlySession()
     : await enterCaseLawMaintenanceLane();
 
+  // The page's one transaction: the graph is admitted in it before the
+  // republication lock and any row lock.
+  const aggregateTransaction = async <T>(
+    run: (tx: Transaction) => Promise<T>,
+  ): Promise<T> => await withAggregateTransaction(rootDb, run);
+
   const reconcile =
     (tx: Transaction) =>
     async (
@@ -90,8 +97,8 @@ await runScriptWithErrorOutput(async () => {
     };
 
   if (reverse) {
-    const outcomes = await withAggregateTransaction(
-      rootDb,
+    const outcomes = await runExclusiveCitationGraphTransaction(
+      aggregateTransaction,
       async (tx) =>
         await reverseRepublishedDecisionBatch(tx, limit, reconcile(tx)),
     );
@@ -154,8 +161,8 @@ await runScriptWithErrorOutput(async () => {
     }
     return;
   }
-  const outcomes = await withAggregateTransaction(
-    rootDb,
+  const outcomes = await runExclusiveCitationGraphTransaction(
+    aggregateTransaction,
     async (tx) =>
       await applyRepublishedDecisionBatch(tx, candidates, reconcile(tx)),
   );

@@ -1,30 +1,35 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import { readMessageFile } from "@/lib/message-file";
+import { OutlookError } from "@/lib/outlook-error";
 import type { MailSnapshot } from "@/types";
 
 const snapshot: MailSnapshot = {
-  attachments: [
-    {
-      contentType: "application/pdf",
-      id: "attachment-1",
-      isInline: false,
-      name: "draft.pdf",
-      size: 4,
-    },
-    {
-      contentType: "image/png",
-      id: "attachment-2",
-      isInline: true,
-      name: "logo.png",
-      size: 4,
-    },
-  ],
+  attachments: {
+    items: [
+      {
+        contentType: "application/pdf",
+        id: "attachment-1",
+        isInline: false,
+        name: "draft.pdf",
+        size: 4,
+      },
+      {
+        contentType: "image/png",
+        id: "attachment-2",
+        isInline: true,
+        name: "logo.png",
+        size: 4,
+      },
+    ],
+    status: "available",
+  },
   bcc: [],
   bodyHtml: "",
   bodyText: "Please review the attached draft.",
   cc: [],
   conversationId: null,
+  fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: "<msg-1@example.com>",
   itemId: "item-1",
@@ -90,4 +95,29 @@ describe("readMessageFile", () => {
     expect(raw).toContain("Message-ID: <msg-1@example.com>");
     expect(raw).toContain('filename="draft.pdf"');
   });
+
+  test.each([
+    ["requirement-unsupported", "attachment-requirement-unsupported"],
+    ["api-unavailable", "attachment-read-unavailable"],
+    ["read-failed", "attachment-read-unavailable"],
+  ] as const)(
+    "refuses, reading nothing, when Outlook cannot provide every attachment (%s)",
+    async (reason, code) => {
+      const readMime = mock(async () => await Promise.resolve(null));
+      const downloadAttachment = mock(async () => {
+        throw new Error("not reached");
+      });
+
+      const filing = readMessageFile(
+        { ...snapshot, fileSupport: { reason, status: "unavailable" } },
+        { downloadAttachment, readMime },
+      );
+
+      const error: unknown = await filing.catch((error_: unknown) => error_);
+      expect(error).toBeInstanceOf(OutlookError);
+      expect(error).toMatchObject({ code });
+      expect(readMime).not.toHaveBeenCalled();
+      expect(downloadAttachment).not.toHaveBeenCalled();
+    },
+  );
 });
