@@ -162,10 +162,19 @@ type ReferencePlan = {
   readonly docketAliases: readonly DocketListItem[];
 };
 
+/** The reference type a primary identifier is stored under; a docket entry is a case number. */
+const primaryReferenceTypeOf = (
+  type: DecisionIdentifier["type"],
+): DecisionPrimaryReferenceType =>
+  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION ||
+  type === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION
+    ? type
+    : DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+
 /**
  * The primary reference and every identifier the publisher states. A U.S.
- * Reports tuple wins, then another complete reporter tuple, then the docket;
- * a neutral citation is listed but never primary.
+ * Reports tuple wins, then another complete reporter tuple, then the docket,
+ * then a neutral citation: a decision that states one of them is stored.
  */
 const planReferences = (
   admitted: AdmittedCourtListenerRecord,
@@ -212,12 +221,17 @@ const planReferences = (
     ({ canonical, reporter }) => canonical && reporter === US_REPORTS_EDITION,
   );
   const primary =
-    [...usReports, ...reporters].at(0)?.identifier ?? docket.at(0);
+    [...usReports, ...reporters].at(0)?.identifier ??
+    docket.at(0) ??
+    neutrals.at(0)?.identifier;
   if (primary === undefined) {
     return Result.err({
       reason: COURTLISTENER_REJECTION_REASON.MISSING_PRIMARY_REFERENCE,
       diagnostics: [
-        { path: "citations", detail: "no reporter tuple or docket" },
+        {
+          path: "citations",
+          detail: "no reporter tuple, docket or neutral citation",
+        },
       ],
     });
   }
@@ -265,10 +279,7 @@ const planReferences = (
   }
   return Result.ok({
     caseNumber: primary.value,
-    caseNumberType:
-      primary.type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
-        ? primary.type
-        : DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    caseNumberType: primaryReferenceTypeOf(primary.type),
     identifiers: [primary, ...distinct.slice(1)],
     docketRemarks: remarks,
     docketAliases: items.filter(

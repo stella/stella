@@ -344,6 +344,10 @@ const usCitation = (input: CitationInput): string => {
       ? input.caseNumber
       : `${input.caseNumber}, ${input.pincite}`;
   const named = input.name === null ? cite : `${input.name}, ${cite}`;
+  // A neutral citation states its year already; it takes no parenthetical.
+  if (input.caseNumberType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION) {
+    return named;
+  }
   const date = parseDecisionDate(input.decisionDate);
   return date === null ? named : `${named} (${String(date.year)})`;
 };
