@@ -116,7 +116,7 @@ const admit = async (
     sourceId: typeof SOURCE_ID;
     reading: RdsFreeStorageReading;
   }> = {},
-) => {
+): Promise<unknown> => {
   const admitted = await admitBulkLoad({
     transact,
     sourceId: overrides.sourceId ?? SOURCE_ID,
