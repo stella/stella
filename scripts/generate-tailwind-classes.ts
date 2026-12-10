@@ -543,7 +543,17 @@ const lockValue = (value: unknown) => {
   return { createdAt: value.createdAt, pid: value.pid, token: value.token };
 };
 
-const acquireLock = async (cacheLock: string, token: string) => {
+/**
+ * Takes the writer lock. Returns the writers this call waited behind that
+ * took the lock after `requestedAt`: each generated from sources at least as
+ * new as this call's.
+ */
+const acquireLock = async (
+  cacheLock: string,
+  token: string,
+  requestedAt: number,
+): Promise<ReadonlySet<string>> => {
+  const waitedBehind = new Set<string>();
   while (true) {
     try {
       const lock = await open(cacheLock, "wx");
@@ -568,6 +578,9 @@ const acquireLock = async (cacheLock: string, token: string) => {
         } else if (value) {
           try {
             process.kill(value.pid, 0);
+            if (value.createdAt >= requestedAt) {
+              waitedBehind.add(value.token);
+            }
           } catch {
             staleToken = value.token;
           }
@@ -587,13 +600,21 @@ const acquireLock = async (cacheLock: string, token: string) => {
       }
     }
   }
+  return waitedBehind;
 };
 
-export const writeCache = async (cacheDirectory = generatedCache) => {
-  const cacheLock = `${cacheDirectory}.lock`;
-  const token = `${process.pid}:${crypto.randomUUID()}`;
-  await acquireLock(cacheLock, token);
+/**
+ * Not a cache artifact: names the writer whose generation the cache holds,
+ * so a writer that waited behind it can tell that generation succeeded.
+ */
+const lastWriterFile = (cacheDirectory: string) =>
+  path.join(cacheDirectory, ".last-writer");
 
+const lastWriter = async (cacheDirectory: string) =>
+  readFile(lastWriterFile(cacheDirectory), "utf-8").catch(() => undefined);
+
+/** Generates the cache and publishes what changed, one artifact at a time. */
+const generateAndPublish = async (cacheDirectory: string) => {
   const temporaryRoot = await mkdtemp(
     path.join(path.dirname(cacheDirectory), ".tailwind-cache-build-"),
   );
@@ -621,6 +642,26 @@ export const writeCache = async (cacheDirectory = generatedCache) => {
     }
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
+  }
+};
+
+export const writeCache = async (cacheDirectory = generatedCache) => {
+  const cacheLock = `${cacheDirectory}.lock`;
+  const token = `${process.pid}:${crypto.randomUUID()}`;
+  const requestedAt = Date.now();
+  const waitedBehind = await acquireLock(cacheLock, token, requestedAt);
+  try {
+    // A writer that took the lock after this call asked for it read sources
+    // at least as new as this call's; once it succeeded, its cache serves
+    // this call, and compiling again would only repeat its work.
+    const previous = await lastWriter(cacheDirectory);
+    if (previous !== undefined && waitedBehind.has(previous)) {
+      return;
+    }
+    await generateAndPublish(cacheDirectory);
+    await mkdir(cacheDirectory, { recursive: true });
+    await Bun.write(lastWriterFile(cacheDirectory), token);
+  } finally {
     try {
       const current: unknown = JSON.parse(await readFile(cacheLock, "utf-8"));
       if (
