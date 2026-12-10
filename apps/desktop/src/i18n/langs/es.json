@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Acciones de la transcripción",
       "cancel": "Cancelar",
+      "closeAnyway": "Cerrar de todos modos",
+      "closeDescription": "Tus últimos cambios aún no se han guardado en este equipo. Deja la ventana abierta para volver a intentarlo o copiar el texto, o ciérrala de todos modos.",
+      "closeTitle": "Algunos cambios aún no se han guardado",
       "delete": "Eliminar",
       "deleteDescription": "{name} y su texto depurado se eliminan de este ordenador. Las copias que guardó en otro lugar se conservan.",
       "deleteFailed": "No se pudo eliminar la transcripción. Inténtelo de nuevo.",
@@ -1590,6 +1593,7 @@
       "gone": "Esta transcripción ya no se conserva. Copia el texto para no perder tus cambios.",
       "goneDescription": "Esta transcripción ya no se conserva en este equipo, así que tus últimos cambios no se pueden guardar. Copia primero el texto o descarta los cambios y continúa.",
       "keepFailed": "No se pudieron guardar sus cambios en este ordenador.",
+      "keepOpen": "Dejar abierta",
       "loadFailed": "No se pudieron cargar las transcripciones.",
       "new": "Nueva transcripción",
       "notCleaned": "Esta transcripción no se depuró.",
