@@ -160,6 +160,39 @@ describe.serial("case-law graph write owner", () => {
     ).toEqual([1]);
   });
 
+  test("a table sql.raw or sql.identifier names is read, and a computed one is guarded", async () => {
+    expect(
+      await lint([
+        `const a = async (tx: Transaction, name: string) => await tx.execute(sql\`DELETE FROM \${sql.identifier(name)} WHERE id = 1\`);`,
+        `const b = async (tx: Transaction) => await tx.execute(sql\`DELETE FROM \${sql.identifier("case_law_citations")} WHERE id = 1\`);`,
+        `const c = async (tx: Transaction) => { const table = "case_law_citation_arrivals"; await tx.execute(sql\`DELETE FROM \${sql.raw(table)}\`); };`,
+        `const d = async (tx: Transaction, name: string) => await tx.execute(sql\`UPDATE \${sql.raw(\`\${name}\`)} SET fulltext = NULL\`);`,
+        // Named, and not guarded.
+        `const e = async (tx: Transaction) => await tx.execute(sql\`DELETE FROM \${sql.identifier("organization_notes")} WHERE id = 1\`);`,
+        `const f = async (tx: Transaction) => { const table = \`audit_log\`; await tx.execute(sql\`DELETE FROM \${sql.raw(table)}\`); };`,
+      ]),
+    ).toEqual([1, 2, 3, 4]);
+  });
+
+  test("a computed table name is guarded only where the module reaches case law", async () => {
+    const statement = `export const a = async (tx: { execute: (query: unknown) => Promise<unknown> }, name: string) => await tx.execute(sql\`DELETE FROM \${sql.identifier(name)} WHERE id = 1\`);`;
+    const source = ['import { sql } from "drizzle-orm";', statement, ""].join(
+      "\n",
+    );
+    expect(
+      await lintSingleRule("case-law-graph-write-owner", source, {
+        sourcePath: "apps/api/src/lib/review-organization/example.ts",
+        cwd: "scratch",
+      }),
+    ).toEqual([]);
+    expect(
+      await lintSingleRule("case-law-graph-write-owner", source, {
+        sourcePath: "apps/api/src/lib/legal-search/example.ts",
+        cwd: "scratch",
+      }),
+    ).toEqual([2]);
+  });
+
   test("leaves tests alone", async () => {
     expect(
       await lint(

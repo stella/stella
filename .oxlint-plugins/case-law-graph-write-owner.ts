@@ -13,6 +13,7 @@ import {
   isAstNode,
   isIdentifier,
   isIdentifierReference,
+  isStringLiteral,
   isTestFile,
   memberPropertyName,
   repoRelativeFilename,
@@ -125,6 +126,8 @@ const SQL_NAMES: ReadonlyMap<string, string> = new Map([
 const TABLES_BY_SQL_NAME: ReadonlyMap<string, string> = new Map(
   [...SQL_NAMES].map(([table, name]) => [name, table]),
 );
+/** The schema exports of every table this rule guards. */
+const GUARDED_TABLES: ReadonlySet<string> = new Set(SQL_NAMES.keys());
 
 /** Decision columns a write may not set outside the resolution write. */
 const RESOLUTION_COLUMNS: ReadonlySet<string> = new Set([
@@ -173,6 +176,44 @@ const programOf = (node: AstNode): AstNode | null => {
     current = current.parent;
   }
   return isAstNode(current) ? current : null;
+};
+
+/** Module paths that hold the case-law graph's writers and readers. */
+const CASE_LAW_PATH = /(?:^|[/@])(?:case-law|legal-search)(?:[/-]|$)/u;
+
+const reachingPrograms = new WeakMap<AstNode, boolean>();
+
+/**
+ * Whether a module can write the case-law graph: it sits on a case-law or
+ * legal-search path, imports from one, or imports a guarded table.
+ */
+const reachesCaseLawGraph = (filename: string, program: AstNode): boolean => {
+  const known = reachingPrograms.get(program);
+  if (known !== undefined) {
+    return known;
+  }
+  const body: readonly unknown[] = Array.isArray(program.body)
+    ? program.body
+    : [];
+  const reaches =
+    CASE_LAW_PATH.test(filename) ||
+    body.some(
+      (statement) =>
+        isAstNode(statement) &&
+        statement.type === "ImportDeclaration" &&
+        isAstNode(statement.source) &&
+        typeof statement.source.value === "string" &&
+        (CASE_LAW_PATH.test(statement.source.value) ||
+          (Array.isArray(statement.specifiers) &&
+            statement.specifiers.some(
+              (specifier: unknown) =>
+                isAstNode(specifier) &&
+                specifier.type === "ImportSpecifier" &&
+                GUARDED_TABLES.has(getPropertyName(specifier.imported) ?? ""),
+            ))),
+    );
+  reachingPrograms.set(program, reaches);
+  return reaches;
 };
 
 /** The module and exported name a top-level import binds to `local`. */
@@ -933,7 +974,7 @@ const rawReplayWrite = (
 
 /** A write's head: its verb and the table it writes. */
 const SQL_WRITE_HEAD =
-  /\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE(?:\s+ONLY)?)\s+(?:"?public"?\.)?"?(\w+)"?/giu;
+  /\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE(?:\s+ONLY)?)\s+(?:"?public"?\.)?"?(\w+|¿)"?/giu;
 /** Where a write's body ends: the next write verb, or the end of the text. */
 const SQL_WRITE_VERB = /\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\b/giu;
 const SQL_SET = /\bSET\b/iu;
@@ -946,6 +987,16 @@ const SQL_SET_ITEM = /^\s*"?(\w+)"?\s*=(?!=)/u;
  * reads as a table or a column name: a SET item it heads cannot be read.
  */
 const SQL_PLACEHOLDER = " ? ";
+/**
+ * A name `sql.raw` or `sql.identifier` computes. Unlike a placeholder (a
+ * schema object a caller hands a generic writer, or a fragment), it names a
+ * table the text cannot read, so a write to it counts as a guarded one in a
+ * module that reaches the case-law graph.
+ */
+const SQL_UNREAD_NAME = " ¿ ";
+/** How a report names a written table the text does not spell. */
+const UNREADABLE_TABLE =
+  "a table named by a computed sql.raw or sql.identifier";
 const SQL_WORD = /\w/u;
 
 /**
@@ -1078,8 +1129,17 @@ const CITATION_LABEL_SQL_COLUMNS: ReadonlySet<string> = new Set(
  * comments are read as nothing; an UPDATE whose SET list cannot be read
  * counts as setting every column, as a builder update does.
  */
-const sqlWrites = (text: string): { level: Level; table: string }[] =>
+const sqlWrites = (
+  text: string,
+  reachesGraph: boolean,
+): { level: Level; table: string }[] =>
   sqlWriteStatements(withoutLiteralsAndComments(text)).flatMap((statement) => {
+    // A computed name could be any guarded table.
+    if (statement.table === SQL_UNREAD_NAME.trim()) {
+      return reachesGraph
+        ? [{ level: "resolution" as const, table: UNREADABLE_TABLE }]
+        : [];
+    }
     const table = TABLES_BY_SQL_NAME.get(statement.table.toLowerCase());
     if (table === undefined) {
       return [];
@@ -1148,7 +1208,11 @@ const templateText = (context: RuleContext, template: AstNode): string => {
           ? `${raw}${SQL_PLACEHOLDER}`
           : `${raw} ${snakeCase(column)} `;
       }
-      return `${raw}${SQL_PLACEHOLDER}`;
+      const spelled =
+        expression === null ? null : sqlNameCall(context, expression);
+      return spelled === null
+        ? `${raw}${SQL_PLACEHOLDER}`
+        : `${raw} ${spelled} `;
     })
     .join("");
 };
@@ -1160,6 +1224,76 @@ const isSqlTag = (context: RuleContext, tag: unknown): boolean => {
     (imported.moduleId === "drizzle-orm" ||
       imported.moduleId.startsWith("drizzle-orm/"))
   );
+};
+
+/** A string a literal, a constant or a template without holes spells. */
+const constantString = (
+  context: RuleContext,
+  value: unknown,
+): string | null => {
+  const expression = unwrapExpression(value);
+  if (isStringLiteral(expression)) {
+    return expression.value;
+  }
+  if (isIdentifierReference(expression)) {
+    const bound = boundValue(context, expression);
+    return isIdentifierReference(unwrapExpression(bound))
+      ? null
+      : constantString(context, bound);
+  }
+  if (
+    expression?.type === "TemplateLiteral" &&
+    Array.isArray(expression.expressions) &&
+    expression.expressions.length === 0 &&
+    Array.isArray(expression.quasis)
+  ) {
+    const quasi: unknown = expression.quasis.at(0);
+    const cooked =
+      isAstNode(quasi) &&
+      typeof quasi.value === "object" &&
+      quasi.value !== null &&
+      "cooked" in quasi.value
+        ? quasi.value.cooked
+        : null;
+    return typeof cooked === "string" ? cooked : null;
+  }
+  return null;
+};
+
+/**
+ * The SQL a `sql.raw(…)` or `sql.identifier(…)` call spells: its constant
+ * name, or `SQL_UNREAD_NAME` when the name is computed; null for any other
+ * expression.
+ */
+const sqlNameCall = (
+  context: RuleContext,
+  expression: AstNode,
+): string | null => {
+  if (
+    expression.type !== "CallExpression" ||
+    !Array.isArray(expression.arguments)
+  ) {
+    return null;
+  }
+  const callee = unwrapExpression(expression.callee);
+  if (
+    callee?.type !== "MemberExpression" ||
+    !isSqlTag(context, callee.object)
+  ) {
+    return null;
+  }
+  const method = memberPropertyName(callee);
+  if (method !== "raw" && method !== "identifier") {
+    return null;
+  }
+  const name =
+    expression.arguments.length === 1
+      ? constantString(context, expression.arguments.at(0))
+      : null;
+  if (name === null) {
+    return SQL_UNREAD_NAME.trim();
+  }
+  return method === "raw" ? name : `"${name.replaceAll('"', '""')}"`;
 };
 
 /** The `.execute(value)` receiver `value` is passed to directly. */
@@ -1365,9 +1499,13 @@ export default eslintCompatPlugin({
             if (!isAstNode(node) || !isSqlTag(ruleContext, node.tag)) {
               return;
             }
-            const writes = sqlWrites(templateText(ruleContext, node));
-            const needed = neededLevel(writes);
             const program = programOf(node);
+            const writes = sqlWrites(
+              templateText(ruleContext, node),
+              program !== null &&
+                reachesCaseLawGraph(filenameForContext(context), program),
+            );
+            const needed = neededLevel(writes);
             if (needed === null || program === null) {
               return;
             }

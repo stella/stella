@@ -126,3 +126,17 @@ export const rawReadsAndLabels = async (tx: Transaction) => {
     sql`UPDATE case_law_citations SET polarity = NULL, polarity_rule_id = NULL WHERE id = ${id}::uuid`,
   );
 };
+
+// MUST flag: a table a computed sql.identifier names could be a guarded one.
+export const computedTableWrite = async (tx: Transaction, table: string) =>
+  await tx.execute(
+    // oxlint-disable-next-line case-law-graph-write-owner/case-law-graph-write-owner -- fixture: a computed table name
+    sql`DELETE FROM ${sql.identifier(table)} WHERE id = ${id}::uuid`,
+  );
+
+// Allowed: a table sql.identifier names that the rule does not guard.
+export const namedUnguardedTableWrite = async (tx: Transaction) =>
+  await tx.execute(
+    // expect-clean: case-law-graph-write-owner/case-law-graph-write-owner
+    sql`DELETE FROM ${sql.identifier("organization_notes")} WHERE id = ${id}::uuid`,
+  );
