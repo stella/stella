@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "A bulk load chunk reserves its new public case-law decisions' publisher documents and writes their identifiers and judges, as the online insert does for one decision: background ingestion of public data with no member action."
+}

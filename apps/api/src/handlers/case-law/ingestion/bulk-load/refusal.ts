@@ -1,0 +1,45 @@
+import { TaggedError } from "better-result";
+
+/**
+ * Why a bulk load stopped before writing what it was about to write. Each
+ * names what an operator corrects, or waits for, before running it again;
+ * nothing of the refused step committed.
+ */
+export type BulkLoadRefusal =
+  /** The part's claim or shards do not make a loadable part (or shard). */
+  | { type: "part-unloadable" }
+  /** The source id is not the one source of the shards' adapter. */
+  | { type: "source-mismatch" }
+  /** The adapter identifies decisions beyond what the pre-check reads. */
+  | { type: "identity-unsupported" }
+  /** Free storage could not be read fresh; read it again. */
+  | {
+      type: "storage-unread";
+      reason: "request-failed" | "invalid-sample" | "stale-sample";
+    }
+  /** Free storage is below the margin over what the load projects. */
+  | { type: "storage-short"; freeBytes: number; requiredBytes: number }
+  /** An active whole generation would take every loaded row. */
+  | { type: "whole-generation-upserts"; generations: readonly string[] }
+  /** The registry lists a generation this release cannot project. */
+  | { type: "generation-unknown" }
+  /** A chunk's records break the contract the loader writes under. */
+  | { type: "chunk-invalid" }
+  /** The ledger holds this shard from another manifest, part or extract. */
+  | { type: "ledger-mismatch" }
+  /** Another load moved the shard's ledger since this chunk read it. */
+  | { type: "ledger-moved" }
+  /**
+   * A raw envelope cannot ride in its decision's pack: packs take no raw
+   * member yet, or the decision has no document for a pack to hold.
+   */
+  | { type: "raw-unpackable"; reason: "kind-undefined" | "no-document" }
+  /** Some payloads of the chunk did not land in a pack; load it again. */
+  | { type: "payloads-unstaged"; decisions: number }
+  /** An online write reserved a publisher document the chunk was writing. */
+  | { type: "identity-raced"; sourceDocumentIds: readonly string[] };
+
+export class BulkLoadRefusedError extends TaggedError("BulkLoadRefusedError")<{
+  message: string;
+  refusal: BulkLoadRefusal;
+}> {}

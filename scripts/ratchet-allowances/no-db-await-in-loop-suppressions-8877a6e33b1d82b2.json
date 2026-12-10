@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/bulk-load/chunk.ts",
+  "delta": 1,
+  "reason": "A bulk load chunk writes each new decision's judges through the judge owner, which keys them against that decision's court roster, as the online insert does: one decision at a time, bounded by the settled writer's chunk limit."
+}
