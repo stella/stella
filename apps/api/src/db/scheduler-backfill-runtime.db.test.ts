@@ -596,6 +596,10 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
           expect(counts.batches).toBe(batches);
           expect(counts.yielded).toBeGreaterThan(yielded);
         });
+        // The backfill stops here: an operator's single try below would
+        // otherwise race the batch in flight.
+        loop.stopped = true;
+        await looping;
 
         // Index, repair and operator sessions keep their intents registered
         // for their whole life, hours for an index build, so an intent alone

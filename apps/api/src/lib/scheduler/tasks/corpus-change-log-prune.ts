@@ -209,6 +209,7 @@ const runPruneCorpusChangeLog = async (
   const yielded = new Error("Corpus change log prune yielded");
   const runtime = createRuntime({
     db,
+    slotPriority: { kind: "backfill" },
     name: SCHEDULER_BACKFILL_IDS.changeLogPrune,
     tableName: "corpus_change_log",
     initialSize: INITIAL_BATCH_SIZE,

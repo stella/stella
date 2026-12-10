@@ -1013,7 +1013,7 @@ const sizedRuntimeConfig = ({
  * that does not ask again within that wait holds that one run; the next run
  * registers again.
  */
-export type ScriptSlotPriority =
+type ScriptSlotPriority =
   { kind: "backfill" } | { kind: "refresh"; waitMs: number };
 
 /** How often a refresh tries the work lock while a backfill batch ends. */
@@ -1101,9 +1101,9 @@ export const createScriptBackfillRuntime = (options: ScriptRuntimeOptions) => {
   const clock =
     options.clock ?? (() => Temporal.Now.instant().epochMilliseconds);
   const slot: InjectedSlot =
-    options.slot === undefined
-      ? sharedScriptSlot(options.slotPriority, clock)
-      : options.slot;
+    options.slotPriority === undefined
+      ? options.slot
+      : sharedScriptSlot(options.slotPriority, clock);
   return createRuntime({
     ...options,
     transactionQuery: (tx: Transaction) => drizzleQuery(tx),

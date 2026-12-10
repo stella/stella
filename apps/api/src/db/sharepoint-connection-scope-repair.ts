@@ -207,6 +207,7 @@ const moveUntilEmpty = async (
 ) => {
   const report = log ?? writeEvent;
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: REPAIR_NAME,
     tableName: TABLE_NAME,
     initialSize: BATCH,

@@ -119,7 +119,9 @@ test("a backfill yields to a registered refresh, and a refresh to index, repair 
     return probes.at(0) ?? [];
   };
   expect(
-    (await probedKeys(tryAcquireBackfillTransactionSlot)).toSorted(),
+    (await probedKeys(tryAcquireBackfillTransactionSlot)).toSorted(
+      (a, b) => a - b,
+    ),
   ).toEqual([1, 2, 4, REFRESH_INTENT_KEY]);
   expect(
     (
@@ -132,7 +134,7 @@ test("a backfill yields to a registered refresh, and a refresh to index, repair 
             clock: () => 0,
           }),
       )
-    ).toSorted(),
+    ).toSorted((a, b) => a - b),
   ).toEqual([1, 2, 4]);
 });
 
