@@ -681,6 +681,9 @@ describe("isMissingS3ObjectError", () => {
       name: "NoSuchKey",
     }),
     Object.assign(new Error("Not Found"), { name: "NotFound" }),
+    Object.assign(new Error("The specified version does not exist."), {
+      name: "NoSuchVersion",
+    }),
   ];
 
   const unanswered = [

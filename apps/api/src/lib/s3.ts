@@ -4,9 +4,11 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  GetObjectTaggingCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
+  PutObjectTaggingCommand,
   S3Client as AwsS3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
@@ -1143,7 +1145,8 @@ export const isMissingS3ObjectError = (error: unknown): boolean => {
     return false;
   }
   const name = error["name"];
-  if (name === "NoSuchKey" || name === "NotFound") {
+  // A read of a version the object no longer has answers NoSuchVersion.
+  if (name === "NoSuchKey" || name === "NotFound" || name === "NoSuchVersion") {
     return true;
   }
   return false;
@@ -1602,6 +1605,8 @@ type BoundedS3ReadOptions = {
   s3Policy?: S3CredentialRefreshOptions;
   bucket: string;
   key: string;
+  /** One version of a versioned object, rather than its current one. */
+  versionId?: string;
   maxBytes: number;
   signal: AbortSignal;
 };
@@ -1614,6 +1619,7 @@ type BoundedS3ReadOptions = {
 export const readS3ObjectBounded = async ({
   bucket,
   key,
+  versionId,
   maxBytes,
   signal,
   s3Policy,
@@ -1622,7 +1628,11 @@ export const readS3ObjectBounded = async ({
     const operation = new AbortController();
     try {
       const response = await getAbortableS3().send(
-        new GetObjectCommand({ Bucket: bucket, Key: key }),
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          ...(versionId === undefined ? {} : { VersionId: versionId }),
+        }),
         { abortSignal: AbortSignal.any([signal, operation.signal]) },
       );
       const declared = response.ContentLength;
@@ -1645,6 +1655,15 @@ export const readS3ObjectBounded = async ({
   }, s3Policy);
 
 /**
+ * {@link readS3ObjectBounded}, or `null` when the store confirms it holds no
+ * such key (or no such version of it).
+ */
+export const readBucketObjectBoundedIfPresent = async (
+  options: BoundedS3ReadOptions,
+): Promise<Uint8Array | null> =>
+  await presentOrNull(async () => await readS3ObjectBounded(options));
+
+/**
  * {@link readS3ObjectBounded} from the documents bucket, or `null` when the
  * store confirms it holds no such key.
  */
@@ -1654,16 +1673,49 @@ export const readS3ObjectBoundedIfPresent = async ({
   signal,
   s3Policy,
 }: Omit<BoundedS3ReadOptions, "bucket">): Promise<Uint8Array | null> =>
-  await presentOrNull(
-    async () =>
-      await readS3ObjectBounded({
-        bucket: envBase.S3_BUCKET,
-        key,
-        maxBytes,
-        signal,
-        ...(s3Policy === undefined ? {} : { s3Policy }),
+  await readBucketObjectBoundedIfPresent({
+    bucket: envBase.S3_BUCKET,
+    key,
+    maxBytes,
+    signal,
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+  });
+
+/**
+ * Give an object one tag, keeping the tags it has: tagging replaces an
+ * object's whole tag set, so the set is read first and the tag merged in.
+ */
+export const addS3ObjectTag = async ({
+  bucket,
+  key,
+  tag,
+  signal,
+}: {
+  bucket: string;
+  key: string;
+  tag: { Key: string; Value: string };
+  signal: AbortSignal;
+}): Promise<void> =>
+  await documentsCredentials.run(async () => {
+    const client = getAbortableS3();
+    const held = await client.send(
+      new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: signal },
+    );
+    await client.send(
+      new PutObjectTaggingCommand({
+        Bucket: bucket,
+        Key: key,
+        Tagging: {
+          TagSet: [
+            ...(held.TagSet ?? []).filter(({ Key }) => Key !== tag.Key),
+            tag,
+          ],
+        },
       }),
-  );
+      { abortSignal: signal },
+    );
+  });
 
 // The signed URL is consumed by the very next statement, so it only has to
 // outlive one read.
