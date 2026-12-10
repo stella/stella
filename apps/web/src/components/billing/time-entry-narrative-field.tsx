@@ -4,8 +4,6 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
-import { compareByLocale } from "@stll/collation";
-import { displayLanguageName, LANGUAGES, toLanguageCode } from "@stll/locales";
 import {
   Combobox,
   ComboboxEmpty,
@@ -28,9 +26,12 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
+import {
+  languagePickerOptions,
+  selectedLanguagePickerOption,
+} from "@/lib/language-picker-options.logic";
 import { polishTimeEntryNarrative } from "@/lib/workspaces/time-entries-api";
-
-type LanguagePick = { code: string; label: string };
 
 type TimeEntryNarrativeFieldProps = {
   id: string;
@@ -65,22 +66,14 @@ export const TimeEntryNarrativeField = ({
   // did; cleared once the member edits it.
   const [polishedOn, setPolishedOn] = useState<AgentHarness | null>(null);
   const getLatestValue = useLatestCallback(() => value);
-  const compareLanguageLabel = compareByLocale(locale);
-  const languageOptions: LanguagePick[] = LANGUAGES.map((language) => ({
-    code: language.code,
-    label: displayLanguageName(language.code, { displayLocale: locale }),
-  })).toSorted((a, b) => compareLanguageLabel(a.label, b.label));
-  const selectedLanguage =
-    narrativeLanguage === null
-      ? null
-      : (languageOptions.find(
-          (option) => option.code === toLanguageCode(narrativeLanguage),
-        ) ?? {
-          code: narrativeLanguage,
-          label: displayLanguageName(narrativeLanguage, {
-            displayLocale: locale,
-          }),
-        });
+  const languageOptions = languagePickerOptions({
+    displayLocale: locale,
+    keep: [narrativeLanguage],
+  });
+  const selectedLanguage = selectedLanguagePickerOption(
+    languageOptions,
+    narrativeLanguage,
+  );
 
   const polishNarrative = async (instruction: string) => {
     const baseline = getLatestValue();
@@ -172,7 +165,7 @@ export const TimeEntryNarrativeField = ({
       )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-language`}>{tCommon("language")}</Label>
-        <Combobox<LanguagePick>
+        <Combobox<LanguagePickerOption>
           autoHighlight
           filter={matchesComboboxItem}
           isItemEqualToValue={(a, b) => a.code === b.code}
@@ -190,7 +183,7 @@ export const TimeEntryNarrativeField = ({
           />
           <ComboboxPopup>
             <ComboboxList>
-              {(item: LanguagePick) => (
+              {(item: LanguagePickerOption) => (
                 <ComboboxItem key={item.code} value={item}>
                   {item.label}
                   <span className="text-muted-foreground ms-2 uppercase">

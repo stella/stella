@@ -3,8 +3,7 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { compareByLocale } from "@stll/collation";
-import { LANGUAGES, toLanguageCode } from "@stll/locales";
+import { toLanguageCode } from "@stll/locales";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -74,6 +73,8 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
+import { languagePickerOptions } from "@/lib/language-picker-options.logic";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import { CategoryMobileFilterBar } from "@/routes/knowledge/-components/category-sidebar";
@@ -799,16 +800,11 @@ const TemplateGuidanceDialogBody = ({
   );
 };
 
-// ── Languages field (searchable multi-select over ISO 639-1) ─
+// ── Languages field (searchable multi-select over the shipped languages) ─
 
 type TemplateLanguagesFieldProps = {
   languages: string[];
   onChange: (languages: string[]) => void;
-};
-
-type LanguagePick = {
-  code: string;
-  label: string;
 };
 
 const TemplateLanguagesField = ({
@@ -819,23 +815,17 @@ const TemplateLanguagesField = ({
   const lang = useI18nStore(selectLang);
 
   const selectedCodes = new Set(languages);
-  // Offer the full ISO 639-1 living-language list, minus already-picked codes,
-  // sorted by the localized label so search and scanning are predictable.
-  const compareLabel = compareByLocale(lang);
-  const options: LanguagePick[] = LANGUAGES.flatMap((language) =>
-    selectedCodes.has(language.code)
-      ? []
-      : [
-          {
-            code: language.code,
-            label: languageDisplayName(language.code, lang),
-          },
-        ],
-  ).toSorted((a, b) => compareLabel(a.label, b.label));
+  // Offer the short list of languages stella ships, minus already-picked
+  // codes, sorted by the localized label so search and scanning are
+  // predictable.
+  const options = languagePickerOptions({
+    displayLocale: lang,
+    exclude: selectedCodes,
+  });
 
   const atLimit = languages.length >= MAX_TEMPLATE_LANGUAGES;
 
-  const addLanguage = (pick: LanguagePick | null) => {
+  const addLanguage = (pick: LanguagePickerOption | null) => {
     if (!pick || atLimit) {
       return;
     }
@@ -878,7 +868,7 @@ const TemplateLanguagesField = ({
       )}
 
       {!atLimit && (
-        <Combobox<LanguagePick>
+        <Combobox<LanguagePickerOption>
           autoHighlight
           filter={matchesComboboxItem}
           isItemEqualToValue={(a, b) => a.code === b.code}
@@ -894,7 +884,7 @@ const TemplateLanguagesField = ({
           />
           <ComboboxPopup>
             <ComboboxList>
-              {(item: LanguagePick) => (
+              {(item: LanguagePickerOption) => (
                 <ComboboxItem key={item.code} value={item}>
                   {item.label}
                   <span className="text-muted-foreground ms-2 uppercase">

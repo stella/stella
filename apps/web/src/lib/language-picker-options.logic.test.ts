@@ -1,0 +1,66 @@
+import { describe, expect, test } from "bun:test";
+
+import { compareByLocale } from "@stll/collation";
+import { LANGUAGES, UI_LANGUAGES } from "@stll/locales";
+
+import {
+  languagePickerOptions,
+  selectedLanguagePickerOption,
+} from "@/lib/language-picker-options.logic";
+
+const codes = (options: readonly { code: string }[]) =>
+  options.map(({ code }) => code).toSorted();
+
+describe("languagePickerOptions", () => {
+  test("offers exactly the shipped languages, far fewer than the full list", () => {
+    const options = languagePickerOptions({ displayLocale: "en" });
+    expect(codes(options)).toEqual(
+      UI_LANGUAGES.map(({ code }) => code).toSorted(),
+    );
+    expect(options.length).toBeLessThan(LANGUAGES.length / 4);
+    const labels = options.map(({ label }) => label);
+    expect(labels).toContain("Czech");
+    expect(labels).toContain("English");
+    expect(labels).not.toContain("Afar");
+  });
+
+  test("names and orders the languages as the interface speaks", () => {
+    const options = languagePickerOptions({ displayLocale: "cs" });
+    const labels = options.map(({ label }) => label);
+    expect(labels).toContain("Čeština");
+    expect(labels).toContain("Angličtina");
+    expect(labels).toEqual(labels.toSorted(compareByLocale("cs")));
+  });
+
+  test("keeps a stored language outside the list so the field still shows it", () => {
+    const options = languagePickerOptions({
+      displayLocale: "en",
+      keep: ["it", null],
+    });
+    expect(options).toHaveLength(UI_LANGUAGES.length + 1);
+    expect(selectedLanguagePickerOption(options, "it")).toEqual({
+      code: "it",
+      label: "Italian",
+    });
+  });
+
+  test("a regional stored tag selects its shipped base language without a duplicate", () => {
+    const options = languagePickerOptions({
+      displayLocale: "en",
+      keep: ["pt-BR"],
+    });
+    expect(options).toHaveLength(UI_LANGUAGES.length);
+    expect(selectedLanguagePickerOption(options, "pt-BR")?.code).toBe("pt");
+    expect(selectedLanguagePickerOption(options, null)).toBeNull();
+  });
+
+  test("leaves out codes the field has already picked", () => {
+    const options = languagePickerOptions({
+      displayLocale: "en",
+      exclude: new Set(["cs", "en"]),
+    });
+    expect(codes(options)).not.toContain("cs");
+    expect(codes(options)).not.toContain("en");
+    expect(options).toHaveLength(UI_LANGUAGES.length - 2);
+  });
+});

@@ -7,8 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
-import { compareByLocale } from "@stll/collation";
-import { displayLanguageName, LANGUAGES, toLanguageCode } from "@stll/locales";
+import { toLanguageCode } from "@stll/locales";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -88,6 +87,11 @@ import {
   invalidateClauses,
   invalidateTemplateClauseSources,
 } from "@/lib/knowledge/queries";
+import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
+import {
+  languagePickerOptions,
+  selectedLanguagePickerOption,
+} from "@/lib/language-picker-options.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { ClauseEditorReviewStatus } from "@/routes/knowledge/-components/clause-ai-tracked-changes";
@@ -1063,19 +1067,14 @@ const ClauseInlineTextField = ({
   );
 };
 
-// ── Language field (searchable single-select over ISO 639-1) ─
+// ── Language field (searchable single-select over the shipped languages) ─
 
-type LanguagePick = {
-  code: string;
-  label: string;
-};
-
-/** Single nullable clause language, picked from the canonical
- *  {@link LANGUAGES} list via a searchable combobox and autosaved as the
- *  base ISO 639-1 code (region tags canonicalized through `toLanguageCode`).
- *  Clearing the selection saves `null`. Legacy free-text values outside the
- *  enum still render (via `displayLanguageName`) and stay selected until the
- *  user re-picks. */
+/** Single nullable clause language, picked from the short list of languages
+ *  stella ships via a searchable combobox and autosaved as the base ISO 639-1
+ *  code (region tags canonicalized through `toLanguageCode`). Clearing the
+ *  selection saves `null`. A stored value outside that list (another language
+ *  or legacy free text) is still offered and stays selected until the user
+ *  re-picks. */
 const ClauseLanguageField = ({
   value,
   clauseId,
@@ -1090,20 +1089,8 @@ const ClauseLanguageField = ({
   const t = useTranslations();
   const lang = useI18nStore(selectLang);
 
-  const compareLabel = compareByLocale(lang);
-  const options: LanguagePick[] = LANGUAGES.map((language) => ({
-    code: language.code,
-    label: displayLanguageName(language.code, { displayLocale: lang }),
-  })).toSorted((a, b) => compareLabel(a.label, b.label));
-
-  // Keep a legacy/out-of-enum stored value selectable rather than dropping it.
-  const selected: LanguagePick | null =
-    value === null
-      ? null
-      : (options.find((option) => option.code === toLanguageCode(value)) ?? {
-          code: value,
-          label: displayLanguageName(value, { displayLocale: lang }),
-        });
+  const options = languagePickerOptions({ displayLocale: lang, keep: [value] });
+  const selected = selectedLanguagePickerOption(options, value);
 
   const save = async (next: string | null) => {
     const response = await api.clauses({ clauseId }).post({ language: next });
@@ -1121,8 +1108,10 @@ const ClauseLanguageField = ({
     onRefresh();
   };
 
-  const handleChange = (pick: LanguagePick | null) => {
-    const next = pick === null ? null : (toLanguageCode(pick.code) ?? null);
+  const handleChange = (pick: LanguagePickerOption | null) => {
+    // A kept legacy value has no base code; re-picking it keeps it as stored.
+    const next =
+      pick === null ? null : (toLanguageCode(pick.code) ?? pick.code);
     if (next === value) {
       return;
     }
@@ -1146,7 +1135,7 @@ const ClauseLanguageField = ({
   return (
     <div className="grid gap-1.5">
       <Label htmlFor="clause-language">{t("common.language")}</Label>
-      <Combobox<LanguagePick>
+      <Combobox<LanguagePickerOption>
         autoHighlight
         filter={matchesComboboxItem}
         isItemEqualToValue={(a, b) => a.code === b.code}
@@ -1165,7 +1154,7 @@ const ClauseLanguageField = ({
         />
         <ComboboxPopup>
           <ComboboxList>
-            {(item: LanguagePick) => (
+            {(item: LanguagePickerOption) => (
               <ComboboxItem key={item.code} value={item}>
                 {item.label}
                 <span className="text-muted-foreground ms-2 uppercase">
