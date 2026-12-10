@@ -7,8 +7,8 @@ export default {
   owner: ["apps/api/src/lib/billing/invoice-removal.ts"],
   summary:
     "`readInvoiceRemoval` decides whether an invoice is deleted outright, " +
-    "deleted with a reason (never delivered, or delivered by a seller that " +
-    "is not a VAT payer), only corrected by a credit note and a linked " +
+    "deleted with a reason (no delivery recorded, or delivered and issued " +
+    "as a non-VAT payer's document), only corrected by a credit note and a linked " +
     "replacement, or blocked with the step that clears it. The invoice " +
     "detail, delete and correction handlers read that one result, so the " +
     "web app, MCP and the CLI agree. Releasing an issued number (and " +

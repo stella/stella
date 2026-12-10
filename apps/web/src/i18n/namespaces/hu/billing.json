@@ -298,7 +298,7 @@
         "deleteInvoice": "Számla törlése",
         "deleteSentDescription": "A(z) {number} számlát már elküldték az ügyfélnek. A törlés nem veszi vissza tőle, ezért értesítse, hogy a számlát visszavonta. Időbejegyzései és költségei újra számlázatlanok lesznek.",
         "deleteSentTitle": "Töröl egy számlát, amelyet az ügyfél már megkapott?",
-        "deleteUnsentDescription": "Ezt a számlát soha nem küldték el. A tételeivel együtt törlődik, időbejegyzései és költségei pedig újra számlázatlanok lesznek.",
+        "deleteUnsentDescription": "A stella alkalmazásban nincs rögzítve, hogy ezt a számlát elküldték; ha más módon elküldte, az ügyfélnél továbbra is megvan. A tételeivel együtt törlődik, időbejegyzései és költségei pedig újra számlázatlanok lesznek.",
         "deleteUnsentTitle": "Törli a(z) {number} számlát?",
         "numberGap": "A(z) {number} számot nem adjuk ki újra, ezért a sorozatban hézag marad.",
         "numberManual": "A(z) {number} számot kézzel adták meg, ezért a sorozatból nem szabadul fel szám.",

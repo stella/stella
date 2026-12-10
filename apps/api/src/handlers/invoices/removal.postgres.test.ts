@@ -16,6 +16,7 @@ import {
   invoiceLines,
   invoicePayments,
   invoices,
+  invoiceSends,
   numberSeries,
   numberSeriesAllocations,
   numberSeriesCounters,
@@ -30,6 +31,10 @@ import readInvoiceById from "@/api/handlers/invoices/get";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
+import {
+  createInvoiceLinkToken,
+  hashInvoiceLinkToken,
+} from "@/api/lib/billing/invoice-links";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
@@ -195,11 +200,15 @@ if (!databaseUrl || !runPostgres) {
         scenario.userId,
       );
 
-    /** A draft with one 100.00 line at 21 % VAT, issued by `seller`. */
+    /**
+     * A draft with one 100.00 line issued by `seller`: at 21 % VAT, or
+     * without VAT from the seller that is not a VAT payer.
+     */
     const seedDraft = async (
       scenario: Scenario,
       seller: SafeId<"sellerProfile">,
       documentType: "invoice" | "advance" = "invoice",
+      currency = "EUR",
     ) => {
       const id = createSafeId<"invoice">();
       await db.insert(invoices).values({
@@ -212,7 +221,7 @@ if (!databaseUrl || !runPostgres) {
         invoiceDate: "2026-12-01",
         taxableSupplyDate: "2026-11-30",
         dueDate: "2026-12-15",
-        currency: "EUR",
+        currency,
         ...ISSUABLE_BUYER_PARTICULARS,
       });
       await scoped(scenario)(async (tx) => {
@@ -225,12 +234,21 @@ if (!databaseUrl || !runPostgres) {
           quantity: "2",
           unit: "h",
           unitPrice: cents(5000),
-          vatRateBps: 2100,
-          vatTreatment: "domestic_vat",
           netAmount: cents(10_000),
-          vatAmount: cents(2100),
-          grossAmount: cents(12_100),
           source: "manual",
+          ...(seller === scenario.plainSeller
+            ? {
+                vatRateBps: 0,
+                vatTreatment: "not_vat_payer" as const,
+                vatAmount: cents(0),
+                grossAmount: cents(10_000),
+              }
+            : {
+                vatRateBps: 2100,
+                vatTreatment: "domestic_vat" as const,
+                vatAmount: cents(2100),
+                grossAmount: cents(12_100),
+              }),
         });
       });
       return id;
@@ -850,6 +868,213 @@ if (!databaseUrl || !runPostgres) {
         await transition(scenario, corrected.replacementInvoiceId, "finalize"),
       ).toEqual({ id: corrected.replacementInvoiceId });
       expect(await numberOf(corrected.replacementInvoiceId)).toBe("INV-002");
+    });
+
+    const recordSend = async (
+      scenario: Scenario,
+      invoiceId: SafeId<"invoice">,
+      deliveryStatus: "pending" | "partial" | "failed",
+    ) => {
+      const sendId = createSafeId<"invoiceSend">();
+      const recipients = ["client@example.test", "office@example.test"];
+      await scoped(scenario)(async (tx) => {
+        // A send is recorded pending before any email leaves, then completed.
+        await tx.insert(invoiceSends).values({
+          id: sendId,
+          organizationId: scenario.orgId,
+          invoiceId,
+          sentByUserId: scenario.userId,
+          recipients,
+          language: "en",
+          replyTo: `${scenario.userId}@example.test`,
+          tokenHash: hashInvoiceLinkToken(createInvoiceLinkToken()),
+          deliveryStatus: "pending",
+        });
+        switch (deliveryStatus) {
+          case "pending":
+            break;
+          case "partial":
+            await tx
+              .update(invoiceSends)
+              .set({
+                deliveryStatus,
+                failedRecipients: ["office@example.test"],
+              })
+              .where(eq(invoiceSends.id, sendId));
+            break;
+          case "failed":
+            // A failed send's link is revoked in the write that records it.
+            await tx
+              .update(invoiceSends)
+              .set({
+                deliveryStatus,
+                failedRecipients: recipients,
+                revokedAt: new Date(testClock.now()),
+              })
+              .where(eq(invoiceSends.id, sendId));
+            break;
+          default:
+            deliveryStatus satisfies never;
+        }
+      });
+    };
+
+    test("an email every recipient refused is no delivery; a pending or partial one is", async () => {
+      const scenario = await seedScenario();
+      const refused = await issue(scenario, scenario.vatSeller);
+      await recordSend(scenario, refused, "failed");
+      expect(await removalOf(scenario, refused)).toEqual({
+        type: "deletable-unsent",
+        invoiceNumber: "INV-001",
+        numberRelease: "next_reuses",
+      });
+
+      // A pending send may have left before its outcome was recorded.
+      const pending = await issue(scenario, scenario.vatSeller);
+      await recordSend(scenario, pending, "failed");
+      await recordSend(scenario, pending, "pending");
+      expect(await removalOf(scenario, pending)).toEqual({
+        type: "correct-only",
+      });
+
+      const partial = await issue(scenario, scenario.vatSeller);
+      await recordSend(scenario, partial, "partial");
+      expect(await removalOf(scenario, partial)).toEqual({
+        type: "correct-only",
+      });
+    });
+
+    test("the VAT status the invoice was issued with decides, not the seller's current profile", async () => {
+      const scenario = await seedScenario();
+      const vatInvoice = await issue(scenario, scenario.vatSeller);
+      expect(await transition(scenario, vatInvoice, "send")).toEqual({
+        id: vatInvoice,
+      });
+      const plainInvoice = await issue(scenario, scenario.plainSeller);
+      expect(await transition(scenario, plainInvoice, "send")).toEqual({
+        id: plainInvoice,
+      });
+      // Both sellers change their VAT registration after issue.
+      await scoped(scenario)(async (tx) => {
+        await tx
+          .update(sellerProfiles)
+          .set({ vatPayer: false })
+          .where(eq(sellerProfiles.id, scenario.vatSeller));
+        await tx
+          .update(sellerProfiles)
+          .set({ vatPayer: true, vatId: "DE987654321" })
+          .where(eq(sellerProfiles.id, scenario.plainSeller));
+      });
+      expect(await removalOf(scenario, vatInvoice)).toEqual({
+        type: "correct-only",
+      });
+      expect(
+        await remove(scenario, vatInvoice, {
+          reason: "Deregistered",
+          confirm: "deletable-sent-non-vat",
+        }),
+      ).toMatchObject({
+        code: 409,
+        response: { code: "invoice_correction_required" },
+      });
+      expect(await numberOf(vatInvoice)).toBe("INV-001");
+      expect(await removalOf(scenario, plainInvoice)).toEqual({
+        type: "deletable-sent-non-vat",
+        invoiceNumber: "INV-002",
+        numberRelease: "next_reuses",
+      });
+    });
+
+    test("a VAT invoice in a foreign currency is not corrected into a credit note that cannot be issued", async () => {
+      const scenario = await seedScenario();
+      const czechSeller = createSafeId<"sellerProfile">();
+      await scoped(scenario)(async (tx) => {
+        await tx.insert(sellerProfiles).values({
+          id: czechSeller,
+          organizationId: scenario.orgId,
+          legalName: "Czech VAT payer",
+          ...ISSUABLE_SELLER_PARTICULARS,
+          country: "CZ",
+          defaultCurrency: "CZK",
+          vatPayer: true,
+          vatId: "CZ12345678",
+        });
+      });
+      // Issued and delivered as stored rows: issuing in EUR needs the
+      // official exchange rate, which this suite does not fetch.
+      const delivered = async (currency: string, invoiceNumber: string) => {
+        const id = await seedDraft(scenario, czechSeller, "invoice", currency);
+        await db
+          .update(invoices)
+          .set({
+            invoiceNumber,
+            status: INVOICE_STATUS.SENT,
+            finalizedAt: new Date(testClock.now()),
+            sentAt: new Date(testClock.now()),
+          })
+          .where(eq(invoices.id, id));
+        return id;
+      };
+      const inEuro = await delivered("EUR", "CZ-001");
+      expect(await removalOf(scenario, inEuro)).toMatchObject({
+        type: "blocked",
+        reason: "foreign_currency_credit_note",
+      });
+      expect(await correct(scenario, inEuro)).toMatchObject({
+        code: 409,
+        response: { code: "invoice_removal_blocked" },
+      });
+      expect(
+        await db
+          .select({ id: invoices.id })
+          .from(invoices)
+          .where(eq(invoices.originalInvoiceId, inEuro)),
+      ).toEqual([]);
+
+      const inCrowns = await delivered("CZK", "CZ-002");
+      expect(await removalOf(scenario, inCrowns)).toEqual({
+        type: "correct-only",
+      });
+    });
+
+    test("a correction retried after deleting only its draft credit note keeps the one replacement", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.vatSeller);
+      expect(await transition(scenario, id, "send")).toEqual({ id });
+      const first = await correct(scenario, id);
+      if (!("creditNoteId" in first)) {
+        return panic(`Expected a correction, got ${JSON.stringify(first)}`);
+      }
+      expect(await remove(scenario, first.creditNoteId, {})).toMatchObject({
+        deleted: true,
+        removal: "deletable-draft",
+      });
+      expect(await removalOf(scenario, id)).toEqual({ type: "correct-only" });
+
+      const events: AuditEvent[] = [];
+      const retried = await correct(scenario, id, events);
+      if (!("creditNoteId" in retried)) {
+        return panic(`Expected a correction, got ${JSON.stringify(retried)}`);
+      }
+      expect(retried.replacementInvoiceId).toBe(first.replacementInvoiceId);
+      expect(retried.creditNoteId).not.toBe(first.creditNoteId);
+      expect(
+        await db
+          .select({ id: invoices.id })
+          .from(invoices)
+          .where(eq(invoices.correctsInvoiceId, id)),
+      ).toEqual([{ id: first.replacementInvoiceId }]);
+      expect(
+        events.some(
+          (event) =>
+            event.action === AUDIT_ACTION.CREATE &&
+            event.resourceId === first.replacementInvoiceId,
+        ),
+      ).toBe(false);
+      expect(await removalOf(scenario, id)).toMatchObject({
+        type: "blocked",
+        reason: "draft_credit_note",
+      });
     });
 
     test("an advance deducted by a final invoice is blocked", async () => {

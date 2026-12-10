@@ -298,7 +298,7 @@
         "deleteInvoice": "Delete invoice",
         "deleteSentDescription": "Invoice {number} was already sent to the client. Deleting it does not take it back from them, so let the client know it is withdrawn. Its time entries and expenses return to unbilled.",
         "deleteSentTitle": "Delete an invoice the client already has?",
-        "deleteUnsentDescription": "This invoice was never sent. It is deleted with its lines, and its time entries and expenses return to unbilled.",
+        "deleteUnsentDescription": "No delivery of this invoice is recorded in stella; if you sent it another way, the client still has it. It is deleted with its lines, and its time entries and expenses return to unbilled.",
         "deleteUnsentTitle": "Delete invoice {number}?",
         "numberGap": "Number {number} will not be issued again, so the series keeps a gap.",
         "numberManual": "Number {number} was entered by hand, so no series number is released.",

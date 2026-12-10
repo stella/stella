@@ -298,7 +298,7 @@
         "deleteInvoice": "Dzēst rēķinu",
         "deleteSentDescription": "Rēķins {number} jau ir nosūtīts klientam. Dzēšana to klientam neatņem, tāpēc paziņojiet klientam, ka rēķins ir atsaukts. Tā laika ieraksti un izdevumi atkal kļūst neizrakstīti.",
         "deleteSentTitle": "Vai dzēst rēķinu, kas klientam jau ir?",
-        "deleteUnsentDescription": "Šis rēķins nekad nav nosūtīts. Tas tiek dzēsts kopā ar rindām, un tā laika ieraksti un izdevumi atkal kļūst neizrakstīti.",
+        "deleteUnsentDescription": "Lietotnē stella nav reģistrēta šī rēķina nosūtīšana; ja to nosūtījāt citā veidā, klientam tas joprojām ir. Tas tiek dzēsts kopā ar rindām, un tā laika ieraksti un izdevumi atkal kļūst neizrakstīti.",
         "deleteUnsentTitle": "Vai dzēst rēķinu {number}?",
         "numberGap": "Numurs {number} netiks izsniegts vēlreiz, tāpēc sērijā paliks robs.",
         "numberManual": "Numurs {number} tika ievadīts manuāli, tāpēc neviens sērijas numurs netiek atbrīvots.",

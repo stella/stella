@@ -298,7 +298,7 @@
         "deleteInvoice": "Excluir fatura",
         "deleteSentDescription": "A fatura {number} já foi enviada ao cliente. Excluí-la não a retira dele, então avise o cliente de que ela foi cancelada. Seus lançamentos de tempo e despesas voltam a ficar não faturados.",
         "deleteSentTitle": "Excluir uma fatura que o cliente já tem?",
-        "deleteUnsentDescription": "Esta fatura nunca foi enviada. Ela é excluída com suas linhas, e seus lançamentos de tempo e despesas voltam a ficar não faturados.",
+        "deleteUnsentDescription": "Nenhum envio desta fatura está registrado no stella; se você a enviou de outra forma, o cliente ainda a tem. Ela é excluída com suas linhas, e seus lançamentos de tempo e despesas voltam a ficar não faturados.",
         "deleteUnsentTitle": "Excluir a fatura {number}?",
         "numberGap": "O número {number} não será emitido novamente, então a série fica com uma lacuna.",
         "numberManual": "O número {number} foi digitado manualmente, então nenhum número da série é liberado.",

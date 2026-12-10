@@ -298,7 +298,7 @@
         "deleteInvoice": "Rechnung löschen",
         "deleteSentDescription": "Rechnung {number} wurde dem Mandanten bereits zugestellt. Durch das Löschen erhält er sie nicht zurück, teilen Sie ihm daher mit, dass sie zurückgezogen ist. Ihre Zeiteinträge und Auslagen werden wieder unabgerechnet.",
         "deleteSentTitle": "Eine Rechnung löschen, die der Mandant bereits hat?",
-        "deleteUnsentDescription": "Diese Rechnung wurde nie versendet. Sie wird mit ihren Positionen gelöscht, und ihre Zeiteinträge und Auslagen werden wieder unabgerechnet.",
+        "deleteUnsentDescription": "In stella ist kein Versand dieser Rechnung erfasst; wenn Sie sie auf anderem Weg verschickt haben, liegt sie dem Mandanten weiterhin vor. Sie wird mit ihren Positionen gelöscht, und ihre Zeiteinträge und Auslagen werden wieder unabgerechnet.",
         "deleteUnsentTitle": "Rechnung {number} löschen?",
         "numberGap": "Die Nummer {number} wird nicht erneut vergeben, im Nummernkreis bleibt daher eine Lücke.",
         "numberManual": "Die Nummer {number} wurde manuell eingegeben, daher wird keine Nummer aus dem Nummernkreis frei.",

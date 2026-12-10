@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import type {
@@ -8,6 +8,7 @@ import type {
   InvoiceRemoval,
   InvoiceRemovalBlocker,
 } from "@stll/api-contract";
+import { issuerVatStatusOf } from "@stll/invoicing";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -36,11 +37,13 @@ import {
 } from "@/api/lib/billing/invoice-lines";
 import { hasActiveInvoicePayments } from "@/api/lib/billing/invoice-payments";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
+import { INVOICE_SEND_REACHING_STATUSES } from "@/api/lib/billing/invoice-send-delivery";
 import {
   previewNumberRelease,
   releaseInvoiceNumber,
 } from "@/api/lib/billing/number-series";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
+import { creditNoteIssuable } from "@/api/lib/billing/vat-conversion";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockInvoiceInStatus } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -63,6 +66,7 @@ type RemovalSubject = Pick<
   | "invoiceNumber"
   | "sellerProfileId"
   | "workspaceId"
+  | "currency"
 > & { organizationId: SafeId<"organization"> };
 
 const NEXT_STEPS = {
@@ -86,6 +90,8 @@ const NEXT_STEPS = {
     "A negative line (a discount) cannot be credited automatically. Issue a credit note with invoices.create choosing the amounts to credit, then create the corrected invoice.",
   nothing_to_correct:
     "No line of this invoice still bills an amount; bill any change on a new invoice.",
+  foreign_currency_credit_note:
+    "A credit note matches its original's currency, and one stating VAT in a currency other than the seller's home VAT currency cannot be issued in stella. Correct this invoice outside stella.",
 } as const satisfies Record<InvoiceRemovalBlocker, string>;
 
 const blocked = (reason: InvoiceRemovalBlocker): InvoiceRemoval => ({
@@ -98,8 +104,9 @@ const exists = async (query: PromiseLike<readonly unknown[]>) =>
   (await query).length > 0;
 
 /**
- * Whether the client has the invoice: it was marked sent or paid, delivered
- * by email, or a payment on it still stands.
+ * Whether stella records that the client has the invoice: it was marked sent
+ * or paid, an email send may have reached a recipient, or a payment on it
+ * still stands. A send that every recipient refused is no delivery.
  */
 const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
   invoice.status === INVOICE_STATUS.SENT ||
@@ -113,6 +120,9 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
         and(
           eq(invoiceSends.organizationId, invoice.organizationId),
           eq(invoiceSends.invoiceId, invoice.id),
+          inArray(invoiceSends.deliveryStatus, [
+            ...INVOICE_SEND_REACHING_STATUSES,
+          ]),
         ),
       )
       .limit(1),
@@ -120,17 +130,55 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
   (await hasActiveInvoicePayments(tx, invoice.id));
 
 /**
- * A seller that is not recorded as a VAT payer may withdraw a delivered
- * invoice. An invoice without a seller profile is treated as a VAT payer's,
- * so an unknown seller never loses a tax document.
+ * Whether the invoice was issued as the document of a seller that is not a
+ * VAT payer, read from its own lines as they print (released lines too: a
+ * void keeps what was issued). The seller profile can change after issue, so
+ * it is never read here. An invoice whose lines say nothing counts as a VAT
+ * payer's, so an unknown status never loses a tax document.
  */
-const sellerIsVatPayer = async (tx: Transaction, invoice: RemovalSubject) => {
-  if (invoice.sellerProfileId === null) {
+const issuedAsNonVatPayer = async (
+  tx: Transaction,
+  invoice: RemovalSubject,
+) => {
+  // An invoice holds at most the line limit, so an overflow is a broken invariant.
+  const read = await readBounded(
+    tx
+      .select({ vatTreatment: invoiceLines.vatTreatment })
+      .from(invoiceLines)
+      .where(
+        and(
+          eq(invoiceLines.organizationId, invoice.organizationId),
+          eq(invoiceLines.invoiceId, invoice.id),
+        ),
+      )
+      .orderBy(asc(invoiceLines.position), asc(invoiceLines.id)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  const lines =
+    read.type === "overflow"
+      ? panic("An invoice holds more lines than the line limit")
+      : read.rows;
+  return (
+    issuerVatStatusOf(lines.map((line) => line.vatTreatment)) === "non_payer"
+  );
+};
+
+/**
+ * Whether the credit note a correction creates could be issued: it takes the
+ * original's currency and seller, and states VAT when a credited line does.
+ */
+const correctionCreditNoteIssuable = async (
+  tx: Transaction,
+  invoice: RemovalSubject,
+  creditedLines: readonly { vatAmount: number }[],
+) => {
+  const statesVat = creditedLines.some((line) => line.vatAmount !== 0);
+  if (!statesVat || invoice.sellerProfileId === null) {
     return true;
   }
   const seller = (
     await tx
-      .select({ vatPayer: sellerProfiles.vatPayer })
+      .select({ country: sellerProfiles.country, vatId: sellerProfiles.vatId })
       .from(sellerProfiles)
       .where(
         and(
@@ -140,7 +188,14 @@ const sellerIsVatPayer = async (tx: Transaction, invoice: RemovalSubject) => {
       )
       .limit(1)
   ).at(0);
-  return seller?.vatPayer ?? true;
+  return seller === undefined
+    ? true
+    : creditNoteIssuable({
+        country: seller.country,
+        vatId: seller.vatId,
+        currency: invoice.currency,
+        statesVat,
+      });
 };
 
 /** Credit notes naming this invoice: any one issued, else any draft. */
@@ -202,6 +257,7 @@ const correctableLines = async (
         unit: invoiceLines.unit,
         unitPrice: invoiceLines.unitPrice,
         netAmount: invoiceLines.netAmount,
+        vatAmount: invoiceLines.vatAmount,
         vatRateBps: invoiceLines.vatRateBps,
         vatTreatment: invoiceLines.vatTreatment,
         exemptionReason: invoiceLines.exemptionReason,
@@ -222,6 +278,12 @@ const correctableLines = async (
     ? panic("An invoice holds more lines than the line limit")
     : read.rows;
 };
+
+type CorrectableLine = Awaited<ReturnType<typeof correctableLines>>[number];
+
+/** The lines the correction's credit note credits: those that bill an amount. */
+const creditedLines = (lines: readonly CorrectableLine[]) =>
+  lines.filter((line) => line.netAmount > 0);
 
 /** Why a VAT payer's delivered invoice cannot take the correction, if anything. */
 const correctionBlocker = async (
@@ -264,7 +326,13 @@ const correctionBlocker = async (
   if (lines.some((line) => line.netAmount < 0)) {
     return "negative_lines";
   }
-  return lines.some((line) => line.netAmount > 0) ? null : "nothing_to_correct";
+  const credited = creditedLines(lines);
+  if (credited.length === 0) {
+    return "nothing_to_correct";
+  }
+  return (await correctionCreditNoteIssuable(tx, invoice, credited))
+    ? null
+    : "foreign_currency_credit_note";
 };
 
 /**
@@ -272,11 +340,12 @@ const correctionBlocker = async (
  * surface (the invoice detail, delete, correct; so the web app, MCP and the
  * CLI) reads it here and nowhere else.
  *
- * Never issued: delete. Issued and never delivered: delete with a reason;
- * the number is released. Delivered: a seller that is not a VAT payer may
- * still delete it with a reason once its payments are voided; a VAT payer's
- * delivered tax document changes only through a corrective document (CZ
- * § 45 ZDPH, EU VAT Directive art. 219), so it can only be corrected.
+ * Never issued: delete. Issued with no delivery recorded in stella: delete
+ * with a reason; the number is released. Delivered: an invoice issued as a
+ * non-VAT payer's document may still be deleted with a reason once its
+ * payments are voided; a VAT payer's delivered tax document changes only
+ * through a corrective document (CZ § 45 ZDPH, EU VAT Directive art. 219),
+ * so it can only be corrected.
  */
 export const readInvoiceRemoval = async (
   tx: Transaction,
@@ -313,7 +382,7 @@ export const readInvoiceRemoval = async (
   if (!(await invoiceReachedClient(tx, invoice))) {
     return await removableNumber(tx, invoice, "deletable-unsent");
   }
-  if (!(await sellerIsVatPayer(tx, invoice))) {
+  if (await issuedAsNonVatPayer(tx, invoice)) {
     return (await hasActiveInvoicePayments(tx, invoice.id))
       ? blocked("active_payments")
       : await removableNumber(tx, invoice, "deletable-sent-non-vat");
@@ -535,9 +604,7 @@ export type CorrectedInvoice = {
 };
 
 /** A copy of an issued line for the replacement draft, free to edit. */
-const replacementLineDraft = (
-  line: Awaited<ReturnType<typeof correctableLines>>[number],
-): InvoiceLineDraft => ({
+const replacementLineDraft = (line: CorrectableLine): InvoiceLineDraft => ({
   description: line.description,
   ...(line.recordedDescription === null
     ? {}
@@ -558,6 +625,145 @@ const replacementLineDraft = (
   expenseId: null,
   creditedLineId: null,
 });
+
+/**
+ * The replacement a correction already made for this invoice. A correction
+ * is two documents; when only its draft credit note was deleted, a retry
+ * credits the invoice again and keeps this replacement. `createReplacement`
+ * is the only writer of `correctsInvoiceId` and runs only when this finds
+ * none under the original's lock, so an invoice never has two.
+ */
+const existingReplacement = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  invoiceId: SafeId<"invoice">,
+) =>
+  (
+    await tx
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.organizationId, organizationId),
+          eq(invoices.correctsInvoiceId, invoiceId),
+        ),
+      )
+      .limit(1)
+  ).at(0)?.id ?? null;
+
+type CreateReplacementOptions = {
+  organizationId: SafeId<"organization">;
+  matterId: SafeId<"workspace">;
+  invoice: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
+  lines: readonly CorrectableLine[];
+  creditNoteId: SafeId<"invoice">;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** A draft with the original's buyer, dates and lines, linked to it. */
+const createReplacement = async (
+  tx: Transaction,
+  {
+    organizationId,
+    matterId,
+    invoice,
+    lines,
+    creditNoteId,
+    now,
+    recordAuditEvent,
+  }: CreateReplacementOptions,
+): Promise<Result<SafeId<"invoice">, HandlerError>> => {
+  if ((await matterInvoiceCount(tx, matterId)) >= LIMITS.invoicesPerWorkspace) {
+    return Result.err(matterInvoiceLimitRefusal());
+  }
+  const original = await tx.query.invoices.findFirst({
+    where: { id: { eq: invoice.id }, organizationId: { eq: organizationId } },
+    columns: {
+      clientId: true,
+      billingMode: true,
+      flatFeeAmount: true,
+      reference: true,
+      notes: true,
+      buyerName: true,
+      buyerRegistrationId: true,
+      buyerTaxId: true,
+      buyerVatId: true,
+      buyerAddressLine1: true,
+      buyerAddressLine2: true,
+      buyerCity: true,
+      buyerPostalCode: true,
+      buyerCountry: true,
+    },
+  });
+  if (!original) {
+    return panic("The locked invoice disappeared before its correction");
+  }
+  const [replacement] = await tx
+    .insert(invoices)
+    .values({
+      ...original,
+      organizationId,
+      workspaceId: matterId,
+      documentType: invoice.documentType,
+      correctsInvoiceId: invoice.id,
+      invoiceNumber: null,
+      invoiceDate: invoice.invoiceDate,
+      taxableSupplyDate: invoice.taxableSupplyDate,
+      dueDate: invoice.dueDate,
+      currency: invoice.currency,
+      language: invoice.language,
+      sellerProfileId: invoice.sellerProfileId,
+      status: INVOICE_STATUS.DRAFT,
+    })
+    .returning({ id: invoices.id });
+  if (!replacement) {
+    return panic("Invoice insert returned no row");
+  }
+  const scope = { invoiceId: replacement.id, workspaceId: matterId };
+  const inserted = await insertInvoiceLines(
+    tx,
+    { ...scope, organizationId },
+    lines.map(replacementLineDraft),
+    { recordAuditEvent },
+  );
+  if (inserted.isErr()) {
+    return Result.err(inserted.error);
+  }
+  const totals = await recalculateInvoiceTotals(
+    tx,
+    scope,
+    now,
+    recordAuditEvent,
+  );
+  if (totals.isErr()) {
+    return Result.err(totals.error);
+  }
+  await recordAuditEvent(tx, [
+    {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
+      resourceId: replacement.id,
+      metadata: {
+        documentType: invoice.documentType,
+        correctsInvoiceId: invoice.id,
+        creditNoteId,
+      },
+      changes: {
+        created: {
+          old: null,
+          new: {
+            invoiceNumber: null,
+            invoiceDate: invoice.invoiceDate,
+            currency: invoice.currency,
+            status: INVOICE_STATUS.DRAFT,
+          },
+        },
+      },
+    },
+  ]);
+  return Result.ok(replacement.id);
+};
 
 /**
  * Corrects a VAT payer's delivered invoice the only lawful way: a draft
@@ -651,13 +857,11 @@ export const correctInvoiceAsAllowed = async (
       currency: invoice.currency,
       language: invoice.language,
       timeEntryIds: [],
-      creditLines: lines
-        .filter((line) => line.netAmount > 0)
-        .map((line) => ({
-          type: "amount" as const,
-          lineId: line.id,
-          netAmountMinor: line.netAmount,
-        })),
+      creditLines: creditedLines(lines).map((line) => ({
+        type: "amount" as const,
+        lineId: line.id,
+        netAmountMinor: line.netAmount,
+      })),
     }),
     now,
     recordAuditEvent,
@@ -665,97 +869,27 @@ export const correctInvoiceAsAllowed = async (
   if (creditNote.isErr()) {
     return Result.err(creditNote.error);
   }
-  if ((await matterInvoiceCount(tx, matterId)) >= LIMITS.invoicesPerWorkspace) {
-    return Result.err(matterInvoiceLimitRefusal());
-  }
-  const original = await tx.query.invoices.findFirst({
-    where: { id: { eq: invoiceId }, organizationId: { eq: organizationId } },
-    columns: {
-      clientId: true,
-      billingMode: true,
-      flatFeeAmount: true,
-      reference: true,
-      notes: true,
-      buyerName: true,
-      buyerRegistrationId: true,
-      buyerTaxId: true,
-      buyerVatId: true,
-      buyerAddressLine1: true,
-      buyerAddressLine2: true,
-      buyerCity: true,
-      buyerPostalCode: true,
-      buyerCountry: true,
-    },
-  });
-  if (!original) {
-    return panic("The locked invoice disappeared before its correction");
-  }
-  const [replacement] = await tx
-    .insert(invoices)
-    .values({
-      ...original,
-      organizationId,
-      workspaceId: matterId,
-      documentType: invoice.documentType,
-      correctsInvoiceId: invoiceId,
-      invoiceNumber: null,
-      invoiceDate: invoice.invoiceDate,
-      taxableSupplyDate: invoice.taxableSupplyDate,
-      dueDate: invoice.dueDate,
-      currency: invoice.currency,
-      language: invoice.language,
-      sellerProfileId: invoice.sellerProfileId,
-      status: INVOICE_STATUS.DRAFT,
-    })
-    .returning({ id: invoices.id });
-  if (!replacement) {
-    return panic("Invoice insert returned no row");
-  }
-  const scope = { invoiceId: replacement.id, workspaceId: matterId };
-  const inserted = await insertInvoiceLines(
-    tx,
-    { ...scope, organizationId },
-    lines.map(replacementLineDraft),
-    { recordAuditEvent },
-  );
-  if (inserted.isErr()) {
-    return Result.err(inserted.error);
-  }
-  const totals = await recalculateInvoiceTotals(
-    tx,
-    scope,
-    now,
-    recordAuditEvent,
-  );
-  if (totals.isErr()) {
-    return Result.err(totals.error);
+  // Under the original's lock, so two corrections cannot both create one.
+  const kept = await existingReplacement(tx, organizationId, invoiceId);
+  const replacement: Result<SafeId<"invoice">, HandlerError> = kept === null
+    ? await createReplacement(tx, {
+        organizationId,
+        matterId,
+        invoice,
+        lines,
+        creditNoteId: creditNote.value.id,
+        now,
+        recordAuditEvent,
+      })
+    : Result.ok(kept);
+  if (replacement.isErr()) {
+    return Result.err(replacement.error);
   }
   const corrected = {
     creditNoteId: creditNote.value.id,
-    replacementInvoiceId: replacement.id,
+    replacementInvoiceId: replacement.value,
   };
   await recordAuditEvent(tx, [
-    {
-      action: AUDIT_ACTION.CREATE,
-      resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
-      resourceId: replacement.id,
-      metadata: {
-        documentType: invoice.documentType,
-        correctsInvoiceId: invoiceId,
-        creditNoteId: creditNote.value.id,
-      },
-      changes: {
-        created: {
-          old: null,
-          new: {
-            invoiceNumber: null,
-            invoiceDate: invoice.invoiceDate,
-            currency: invoice.currency,
-            status: INVOICE_STATUS.DRAFT,
-          },
-        },
-      },
-    },
     {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.INVOICE,

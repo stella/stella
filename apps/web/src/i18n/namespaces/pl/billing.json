@@ -298,7 +298,7 @@
         "deleteInvoice": "Usuń fakturę",
         "deleteSentDescription": "Faktura {number} została już wysłana do klienta. Usunięcie jej nie odbiera klientowi, więc poinformuj go, że jest wycofana. Jej wpisy czasu i wydatki wrócą do niezafakturowanych.",
         "deleteSentTitle": "Usunąć fakturę, którą klient już ma?",
-        "deleteUnsentDescription": "Ta faktura nigdy nie została wysłana. Zostanie usunięta wraz z pozycjami, a jej wpisy czasu i wydatki wrócą do niezafakturowanych.",
+        "deleteUnsentDescription": "W stella nie odnotowano wysłania tej faktury; jeśli została wysłana w inny sposób, klient nadal ją ma. Zostanie usunięta wraz z pozycjami, a jej wpisy czasu i wydatki wrócą do niezafakturowanych.",
         "deleteUnsentTitle": "Usunąć fakturę {number}?",
         "numberGap": "Numer {number} nie zostanie ponownie wydany, więc w serii pozostanie luka.",
         "numberManual": "Numer {number} wpisano ręcznie, więc żaden numer z serii nie zostanie zwolniony.",

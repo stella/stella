@@ -298,7 +298,7 @@
         "deleteInvoice": "Eliminar factura",
         "deleteSentDescription": "La factura {number} ya se envió al cliente. Eliminarla no la retira de su poder, así que comuníquele que queda anulada. Sus registros de tiempo y gastos vuelven a quedar sin facturar.",
         "deleteSentTitle": "¿Eliminar una factura que el cliente ya tiene?",
-        "deleteUnsentDescription": "Esta factura nunca se envió. Se elimina con sus líneas, y sus registros de tiempo y gastos vuelven a quedar sin facturar.",
+        "deleteUnsentDescription": "En stella no consta ningún envío de esta factura; si la envió por otra vía, el cliente aún la tiene. Se elimina con sus líneas, y sus registros de tiempo y gastos vuelven a quedar sin facturar.",
         "deleteUnsentTitle": "¿Eliminar la factura {number}?",
         "numberGap": "El número {number} no se volverá a emitir, así que la serie conserva un hueco.",
         "numberManual": "El número {number} se introdujo a mano, así que no se libera ningún número de la serie.",

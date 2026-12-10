@@ -298,7 +298,7 @@
         "deleteInvoice": "Ištrinti sąskaitą",
         "deleteSentDescription": "Sąskaita {number} jau išsiųsta klientui. Ją ištrynus klientas jos neneteks, todėl praneškite jam, kad sąskaita atšaukta. Jos laiko įrašai ir išlaidos vėl tampa neišrašyti.",
         "deleteSentTitle": "Ištrinti sąskaitą, kurią klientas jau turi?",
-        "deleteUnsentDescription": "Ši sąskaita niekada nebuvo išsiųsta. Ji ištrinama kartu su eilutėmis, o jos laiko įrašai ir išlaidos vėl tampa neišrašyti.",
+        "deleteUnsentDescription": "Programoje stella neužfiksuota, kad ši sąskaita buvo išsiųsta; jei ją išsiuntėte kitu būdu, klientas ją vis dar turi. Ji ištrinama kartu su eilutėmis, o jos laiko įrašai ir išlaidos vėl tampa neišrašyti.",
         "deleteUnsentTitle": "Ištrinti sąskaitą {number}?",
         "numberGap": "Numeris {number} nebus išduotas dar kartą, todėl serijoje liks tarpas.",
         "numberManual": "Numeris {number} įvestas ranka, todėl joks serijos numeris neatlaisvinamas.",

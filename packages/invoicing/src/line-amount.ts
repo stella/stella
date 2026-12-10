@@ -20,6 +20,25 @@ true satisfies Exclude<
   ? true
   : never;
 
+/**
+ * What an issued document's own lines say about its seller's VAT status. A
+ * seller that is not a VAT payer bills every line as `not_vat_payer`; any
+ * other treatment prints the document as a VAT payer's tax document. A
+ * document without lines says nothing, so its status is unknown.
+ */
+export type IssuerVatStatus = "vat_payer" | "non_payer" | "unknown";
+
+export const issuerVatStatusOf = (
+  treatments: readonly VatTreatment[],
+): IssuerVatStatus => {
+  if (treatments.length === 0) {
+    return "unknown";
+  }
+  return treatments.every((treatment) => treatment === "not_vat_payer")
+    ? "non_payer"
+    : "vat_payer";
+};
+
 const QUANTITY_PATTERN = /^(?<whole>0|[1-9]\d*)(?:\.(?<fraction>\d+))?$/u;
 const MAX_MINOR_AMOUNT = BigInt(Number.MAX_SAFE_INTEGER);
 

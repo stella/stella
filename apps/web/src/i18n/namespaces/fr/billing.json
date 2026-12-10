@@ -298,7 +298,7 @@
         "deleteInvoice": "Supprimer la facture",
         "deleteSentDescription": "La facture {number} a déjà été envoyée au client. La supprimer ne la lui reprend pas : informez-le qu'elle est retirée. Ses saisies de temps et frais redeviennent non facturés.",
         "deleteSentTitle": "Supprimer une facture que le client a déjà reçue ?",
-        "deleteUnsentDescription": "Cette facture n'a jamais été envoyée. Elle est supprimée avec ses lignes, et ses saisies de temps et frais redeviennent non facturés.",
+        "deleteUnsentDescription": "Aucun envoi de cette facture n'est enregistré dans stella ; si vous l'avez envoyée autrement, le client l'a toujours. Elle est supprimée avec ses lignes, et ses saisies de temps et frais redeviennent non facturés.",
         "deleteUnsentTitle": "Supprimer la facture {number} ?",
         "numberGap": "Le numéro {number} ne sera pas réattribué : la série garde donc un trou.",
         "numberManual": "Le numéro {number} a été saisi manuellement : aucun numéro de la série n'est libéré.",

@@ -298,7 +298,7 @@
         "deleteInvoice": "Smazat fakturu",
         "deleteSentDescription": "Faktura {number} už byla klientovi odeslána. Smazáním ji klientovi nevezmete, dejte mu proto vědět, že ji rušíte. Její časové záznamy a výdaje se vrátí mezi nevyfakturované.",
         "deleteSentTitle": "Smazat fakturu, kterou klient už má?",
-        "deleteUnsentDescription": "Faktura nebyla odeslána. Smaže se i s položkami a její časové záznamy a výdaje se vrátí mezi nevyfakturované.",
+        "deleteUnsentDescription": "Odeslání této faktury není ve stella zaznamenáno; pokud jste ji poslali jinak, klient ji stále má. Smaže se i s položkami a její časové záznamy a výdaje se vrátí mezi nevyfakturované.",
         "deleteUnsentTitle": "Smazat fakturu {number}?",
         "numberGap": "Číslo {number} se znovu nevydá, v řadě proto zůstane mezera.",
         "numberManual": "Číslo {number} bylo zadáno ručně, žádné číslo z řady se proto neuvolní.",

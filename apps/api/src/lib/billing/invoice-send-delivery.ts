@@ -16,6 +16,25 @@ export type InvoiceSendDeliveryOutcome = Exclude<
   "pending"
 >;
 
+/**
+ * The sends that may have put an invoice in a recipient's hands. A pending
+ * send may have left before its outcome was recorded; a failed one reached
+ * no recipient and its link is revoked with it.
+ */
+export const INVOICE_SEND_REACHING_STATUSES = [
+  "pending",
+  "delivered",
+  "partial",
+] as const satisfies readonly InvoiceSendDeliveryStatus[];
+
+// A new delivery status must be classified as reaching a recipient or not.
+true satisfies Exclude<
+  InvoiceSendDeliveryStatus,
+  (typeof INVOICE_SEND_REACHING_STATUSES)[number] | "failed"
+> extends never
+  ? true
+  : never;
+
 type CompleteInvoiceSendDeliveryOptions = {
   sendId: SafeId<"invoiceSend">;
   invoiceId: SafeId<"invoice">;

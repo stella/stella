@@ -50,8 +50,9 @@ const deleteInvoice = createSafeHandler(
       "returning every time entry and expense on it to approved, unbilled " +
       "status. A never-issued draft is deleted outright. An issued invoice " +
       "needs reason and confirm set to its removal.type: deletable-unsent " +
-      "(never delivered) or deletable-sent-non-vat (the client has it; the " +
-      "seller is not a VAT payer, and its payments must be voided first). " +
+      "(no delivery recorded in stella) or deletable-sent-non-vat (the " +
+      "client has it; it was issued as a non-VAT payer's invoice, and its " +
+      "payments must be voided first). " +
       "Its number is released: numberRelease next_reuses means the next " +
       "finalize reuses it, gap that later numbers exist. A VAT payer's " +
       "delivered invoice is refused with invoice_correction_required: use " +

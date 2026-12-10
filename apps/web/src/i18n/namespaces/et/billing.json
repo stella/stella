@@ -298,7 +298,7 @@
         "deleteInvoice": "Kustuta arve",
         "deleteSentDescription": "Arve {number} on kliendile juba saadetud. Kustutamine ei võta seda kliendilt ära, seega teatage kliendile, et arve on tühistatud. Selle ajakanded ja kulud muutuvad uuesti arveldamata.",
         "deleteSentTitle": "Kas kustutada arve, mis kliendil juba on?",
-        "deleteUnsentDescription": "Seda arvet pole kunagi saadetud. See kustutatakse koos ridadega ning selle ajakanded ja kulud muutuvad uuesti arveldamata.",
+        "deleteUnsentDescription": "Rakenduses stella pole selle arve saatmist registreeritud; kui saatsite selle muul viisil, on see kliendil endiselt olemas. See kustutatakse koos ridadega ning selle ajakanded ja kulud muutuvad uuesti arveldamata.",
         "deleteUnsentTitle": "Kas kustutada arve {number}?",
         "numberGap": "Numbrit {number} uuesti ei väljastata, seega jääb seeriasse lünk.",
         "numberManual": "Number {number} sisestati käsitsi, seega seeriast numbrit ei vabane.",

@@ -65,9 +65,9 @@ type DeletableRemoval = Extract<
 
 /**
  * Delete or Correct, exactly as the API's removal allows: a never-issued
- * draft is deleted after a plain confirmation; an issued invoice that never
- * reached the client (or did, from a seller that is not a VAT payer) is
- * deleted with a reason; a VAT payer's delivered invoice is corrected by a
+ * draft is deleted after a plain confirmation; an issued invoice with no
+ * delivery recorded in stella (or a delivered one issued as a non-VAT
+ * payer's document) is deleted with a reason; a VAT payer's delivered invoice is corrected by a
  * credit note and a new draft. A blocked invoice offers neither; its next
  * step is the action the rest of the page already shows.
  */

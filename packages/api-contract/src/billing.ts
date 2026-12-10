@@ -334,6 +334,7 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "voided_tax_document",
   "negative_lines",
   "nothing_to_correct",
+  "foreign_currency_credit_note",
 ] as const;
 
 export type InvoiceRemovalBlocker = (typeof INVOICE_REMOVAL_BLOCKERS)[number];
@@ -355,9 +356,11 @@ export type InvoiceNumberRelease = (typeof INVOICE_NUMBER_RELEASES)[number];
  * What a user may do to take an invoice back, decided in one place for the
  * API, the web app, MCP and the CLI:
  * - `deletable-draft`: never issued; delete it outright.
- * - `deletable-unsent`: issued but never delivered; delete it with a reason.
- * - `deletable-sent-non-vat`: delivered by a seller that is not a VAT payer;
- *   delete it with a reason, knowing the client already has it.
+ * - `deletable-unsent`: issued with no delivery recorded in stella; delete
+ *   it with a reason.
+ * - `deletable-sent-non-vat`: delivered, and issued as the document of a
+ *   seller that is not a VAT payer; delete it with a reason, knowing the
+ *   client already has it.
  * - `correct-only`: a delivered tax document of a VAT payer; only a credit
  *   note and a new invoice can change it.
  * - `blocked`: neither, until `nextStep` is done.

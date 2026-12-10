@@ -63,6 +63,10 @@ import {
 } from "@/api/lib/billing/number-series";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import {
+  creditNoteIssuable,
+  vatConversionCurrency,
+} from "@/api/lib/billing/vat-conversion";
+import {
   fetchVatExchangeRate,
   officialRateTransport,
   type VatExchangeRate,
@@ -413,26 +417,24 @@ const resolveVatRate = async (
   rateSource: VatRateSource,
 ): Promise<Result<ResolvedVatRate | null, HandlerError>> => {
   // An issued invoice keeps the rate it was first issued with.
-  if (!invoice?.country || !invoice.statesVat || invoice.finalizedAt !== null) {
-    return Result.ok(null);
-  }
-  const country = invoiceCountryOf(invoice);
-  const vatCurrency = INVOICE_COUNTRY_PROFILES[country].vatCurrency;
   if (
-    country === "EU" ||
-    vatCurrency === null ||
-    vatCurrency === invoice.currency
+    invoice === undefined ||
+    invoice.finalizedAt !== null ||
+    vatConversionCurrency(invoice) === null
   ) {
     return Result.ok(null);
   }
-  // CZ § 42 and PL art. 31b prescribe correction-specific rates; foreign-currency credit notes are deliberately refused in this PR.
-  if (invoice.documentType === "credit_note") {
+  const country = invoiceCountryOf(invoice);
+  if (country === "EU") {
+    return panic("Only a VAT-rate country converts VAT");
+  }
+  if (invoice.documentType === "credit_note" && !creditNoteIssuable(invoice)) {
     return Result.err(
       new HandlerError({
         status: 409,
         message:
           "Foreign-currency credit notes cannot be finalized because correction exchange-rate rules differ",
-        hint: "Issue the credit note in the seller's home VAT currency.",
+        hint: "A credit note matches its original's currency, so correct this invoice outside stella.",
       }),
     );
   }
