@@ -61,9 +61,13 @@ struct TrayArt {
 }
 
 /// macOS tints a template image to match the menu bar, so the art and its
-/// badge stay monochrome and the ring is a transparent cut-out.
+/// badge stay monochrome and the ring is a transparent cut-out. Tauri hands
+/// the bitmap over at one pixel per point and the status item caps it at the
+/// 22 pt bar height, so a 44 px canvas is drawn at 22 pt with two pixels per
+/// point: sharp on Retina. The glyph fills the middle 30 px (15 pt), the
+/// weight of the system's own menu bar items.
 const TEMPLATE_TRAY_ART: TrayArt = TrayArt {
-  png: include_bytes!("../icons/tray-icon-32-template.png"),
+  png: include_bytes!("../icons/tray-icon-44-template.png"),
   recording_dot: image::Rgba([0, 0, 0, 255]),
   recording_ring: image::Rgba([0, 0, 0, 0]),
 };
@@ -1319,6 +1323,14 @@ mod tests {
       TILE_TRAY_ART.png
     };
     assert_eq!(TRAY_ART.png, expected);
+  }
+
+  #[test]
+  fn template_art_fills_the_menu_bar_at_two_pixels_per_point() {
+    // Tauri passes one pixel per point and the status item caps the image at
+    // 22 pt, so only a 44 px canvas keeps two device pixels per point.
+    let icon = recording_icon_for(&TEMPLATE_TRAY_ART, false).unwrap();
+    assert_eq!((icon.width(), icon.height()), (44, 44));
   }
 
   #[test]
