@@ -3,10 +3,18 @@ import { panic, Result, TaggedError } from "better-result";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { Temporal } from "@stll/time";
 
+import type { Signal } from "./health";
+
 export class BackfillHeldError extends TaggedError("BackfillHeldError")<{
   message: string;
   holdUntil: number | null;
   heldSince: number | null;
+  /**
+   * The signals of the batch's load verdict that would not let it run (kind
+   * `stop` or `unknown`), so a caller can name them, and the worker that
+   * owns one, rather than only "held".
+   */
+  heldBy?: readonly Signal[];
 }> {}
 
 /** A batch failed; a persisted hold or retry adjustment does not undo its failure. */

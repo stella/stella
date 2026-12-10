@@ -58,7 +58,10 @@ import type {
 import { runAdaptiveBackfillBatch } from "./adaptive-backfill";
 import { createBoundedIndicatorQuery } from "./indicator-query";
 import type { IndicatorQuery } from "./indicator-query";
-import type { OnlineMigrationConnection } from "./online-migration-connection";
+import type {
+  OnlineMigrationConnection,
+  OnlineMigrationParam,
+} from "./online-migration-connection";
 import type { Transaction } from "./root";
 import type { CreateIngestionDbOptions } from "./scoped";
 import { setSharedQueryTimeouts } from "./shared-pool-timeouts";
@@ -483,6 +486,9 @@ const throwIfBackfillDeferred = ({
       message: `Backfill ${name} deferred (${result.status})`,
       holdUntil: result.checkpoint.batch.holdUntil,
       heldSince: result.checkpoint.batch.heldSince,
+      heldBy: result.verdict.signals.filter(
+        ({ kind }) => kind === "stop" || kind === "unknown",
+      ),
     });
   }
 };
@@ -758,9 +764,17 @@ const createRuntime = <BatchTransaction>({
   };
 };
 
-const drizzleQuery =
-  (tx: { execute: (statement: SQL) => PromiseLike<unknown> }): Query =>
-  async (statement, parameters = []) => {
+/**
+ * A Drizzle transaction as a raw-statement connection, its `$n` placeholders
+ * bound as parameters: what a walk written for a migrate connection reads
+ * and writes through inside a scheduler batch.
+ */
+export const drizzleQuery =
+  (tx: { execute: (statement: SQL) => PromiseLike<unknown> }) =>
+  async (
+    statement: string,
+    parameters: readonly OnlineMigrationParam[] = [],
+  ): Promise<readonly unknown[]> => {
     // PgDialect emits the same numbered scalar parameters as the raw repair connections.
     const fragments = statement.split(/\$(\d+)/u);
     const parts = fragments.map((fragment, index) =>

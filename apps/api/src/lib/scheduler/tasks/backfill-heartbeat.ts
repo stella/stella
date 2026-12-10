@@ -69,6 +69,7 @@ export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   decisionIdentifiers: { kind: "own", read: readDecisionIdentifierCheckpoint },
   provisionState: SHARED,
   parsedInputState: SHARED,
+  listingOnly: SHARED,
   expressionIds: SHARED,
   projectionRevisions: SHARED,
   changeLogPrune: SHARED,

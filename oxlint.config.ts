@@ -6708,6 +6708,9 @@ const config = defineConfig({
               "apps/api/src/env-db-load-gate.ts",
               "apps/api/src/env-online-index.ts",
               "apps/api/src/env-db-timeouts.ts",
+              // Log export and analytics settings only, so planners that
+              // log stay importable without database or storage settings.
+              "apps/api/src/env-telemetry.ts",
               "apps/api/src/env-public-corpus.ts",
               "apps/api/src/env-replay.ts",
               "apps/api/src/env-eu-completion.ts",

@@ -5,7 +5,6 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
-import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   findIdentityRowTx,
   persistedSourceDocumentIdOf,
@@ -13,12 +12,13 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   planDecisionPayload,
-  planDecisionProjection,
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { insertedIdentifierRows } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import { describeDecisionRow } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";

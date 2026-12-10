@@ -45,8 +45,10 @@ const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
 const { createTestPglite, withPublicLawReaderRole } =
   await import("@/api/tests/pglite-test-db");
 const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
-const { corpusPayloadFrames, corpusKeys, corpusContentHash } =
+const { corpusKeys, corpusContentHash } =
   await import("@/api/lib/legal-search/corpus-storage");
+const { corpusPayloadFrames } =
+  await import("@/api/lib/legal-search/corpus-payload-frames");
 const { encodeCollectionDocumentBody, COLLECTION_DOCUMENT_BODY_CONTENT_TYPE } =
   await import("@/api/lib/legal-search/collection-document-part");
 const { rawDocumentPayloadKey, RAW_SOURCE_FAMILY } =

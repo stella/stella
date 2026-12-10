@@ -42,7 +42,6 @@ import {
   runDecisionIdentifierBackfill,
 } from "./decision-identifier-backfill";
 import { processDecision } from "./pipeline/decision";
-import { classifyObservation } from "./pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
@@ -55,6 +54,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "./pipeline/dependencies";
+import { classifyObservation } from "./pipeline/observation-shape";
 import {
   languageIdentityForAdapter,
   sourceContractForAdapter,
