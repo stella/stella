@@ -6,7 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
-import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-read-admission";
+import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import { zstdCompress } from "@/api/lib/compression";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 

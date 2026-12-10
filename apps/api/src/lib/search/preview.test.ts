@@ -291,6 +291,9 @@ describe("case-law preview without a search projection row", () => {
     fulltext: null,
     text_s3_key: "case-law/text/abc",
     content_hash: "a".repeat(64),
+    payload_generation: "2026-03-01 12:00:00+00",
+    redacted_at: null,
+    text_withdrawn_at: null,
   };
 
   beforeEach(() => {
@@ -321,12 +324,15 @@ describe("case-law preview without a search projection row", () => {
     });
 
     expect(reads).toEqual([
-      {
-        id: resultId,
+      expect.objectContaining({
+        owner: expect.objectContaining({
+          decisionId: resultId,
+          generation: decisionRow.payload_generation,
+        }),
         fulltext: null,
         textS3Key: "case-law/text/abc",
         contentHash: "a".repeat(64),
-      },
+      }),
     ]);
     const value = preview.unwrap();
     expect(value?.type).toBe("plain-text");
@@ -347,21 +353,29 @@ describe("case-law preview without a search projection row", () => {
     });
   });
 
-  test("a pointer masked by text visibility never reaches storage", async () => {
-    answering({ ...decisionRow, text_s3_key: null });
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async (source) =>
-        await readCaseLawDecisionText(source, {
-          storageMode: "dual-write",
-          readStoredText: async () => panic("A masked pointer reached storage"),
-        }),
-    });
+  test.each(["off", "dual-write"] as const)(
+    "withdrawn text is withheld in %s mode even if an old pointer or copy remains",
+    async (storageMode) => {
+      answering({
+        ...decisionRow,
+        fulltext: "Retained Postgres text.",
+        text_withdrawn_at: "2026-03-02 12:00:00+00",
+      });
+      const preview = await readSearchPreview(query, scopedDb, {
+        readCaseLawText: async (source) =>
+          await readCaseLawDecisionText(source, {
+            storageMode,
+            readStoredText: async () =>
+              panic("A denied pointer reached storage"),
+          }),
+      });
 
-    expect(preview.unwrap()).toEqual({
-      type: "plain-text",
-      content: "25 Cdo 1234/2024 - Nejvyšší soud",
-    });
-  });
+      expect(preview.unwrap()).toEqual({
+        type: "plain-text",
+        content: "25 Cdo 1234/2024 - Nejvyšší soud",
+      });
+    },
+  );
 
   test("a stored member the store does not serve previews the title alone", async () => {
     answering({ ...decisionRow, fulltext: "Synthetic row text." });

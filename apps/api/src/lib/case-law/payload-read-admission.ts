@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { Result } from "better-result";
 
 import {
   decodeSourceRawEnvelope,
@@ -9,6 +9,7 @@ import {
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 
+import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import {
   PACKED_LOCATION_PREFIX,
   parseCorpusLocation,
@@ -19,14 +20,13 @@ import {
   readCorpusText,
   readSizedCorpusAst,
 } from "@/api/lib/legal-search/corpus-reads";
+import { readCorpusBytesAt } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   readStoredRawBytes,
   readStoredRawFromS3,
 } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
-
-export { readCorpusBytesAt as readVerifiedCaseLawPayloadBytes } from "@/api/lib/legal-search/corpus-storage";
 
 /** Payload authority from the row that selected the stored address. */
 const payloadOwner: unique symbol = Symbol("case law payload owner");
@@ -39,6 +39,11 @@ type CaseLawPayloadGeneration = {
 export type CaseLawPayloadOwner = CaseLawPayloadGeneration & {
   readonly [payloadOwner]: "admitted" | "denied";
 };
+
+export type CaseLawPayloadRawReader = (
+  key: string,
+  owner: CaseLawPayloadOwner,
+) => Promise<Uint8Array | null>;
 
 type CaseLawPayloadRow = CaseLawPayloadGeneration & {
   readonly redactedAt: Date | string | null;
@@ -71,16 +76,10 @@ export const caseLawPayloadOwnerFromSelection = ({
   [payloadOwner]: "admitted",
 });
 
-export class CaseLawPayloadDeniedError extends TaggedError(
-  "CaseLawPayloadDeniedError",
-)<{
-  message: string;
-  decisionId: string;
-}> {}
-
 type TombstoneOverride = { readTombstones?: CorpusTombstoneReader };
 
 export type AdmittedPayloadReaders = {
+  readCorpusBytesAt: typeof readCorpusBytesAt;
   readCorpusAst: (
     key: string,
     options?: Parameters<typeof readCorpusAst>[1] & TombstoneOverride,
@@ -99,6 +98,7 @@ export type AdmittedPayloadReaders = {
 };
 
 const admittedReaders = (): AdmittedPayloadReaders => ({
+  readCorpusBytesAt,
   readCorpusAst,
   readCorpusSections,
   readCorpusText,

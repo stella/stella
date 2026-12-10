@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  CaseLawPayloadDeniedError,
-  type CaseLawPayloadOwner,
-} from "@/api/lib/case-law/payload-read-admission";
+import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
+import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
 import {
   hasNoUsableDocuments,

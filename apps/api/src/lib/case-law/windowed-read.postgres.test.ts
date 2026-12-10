@@ -50,10 +50,18 @@ const STORED_VERSION = "2026-01-01T00:00:00.123456Z";
 const NEXT_STORED_VERSION = "2026-01-01T00:00:00.123457Z";
 const testState = createTestState({ file: import.meta.path, config: envBase });
 
-// Warm reads include one transaction isolation statement. Cold reads add
-// the court registry and lazy inline AST; a new generation adds only the AST.
-const WARM_READER_STATEMENTS = 8;
-const COLD_READER_STATEMENTS = 10;
+// Includes one isolation statement per fixture transaction.
+const PROFILE_STATEMENTS = {
+  // Cold adds the court registry and lazy inline AST.
+  "case-law-reader": { cold: 10, warm: 8 },
+  // Cold adds a transaction each for the AST and section index.
+  "citation-passages": { cold: 16, warm: 12 },
+  // Two reader calls, a candidate lookup, and the target's docket lookup.
+  "reader-answer": { cold: 24, warm: 21 },
+  // The AST miss opens its own version-qualified read transaction.
+  "analysis-input": { cold: 4, warm: 2 },
+} satisfies Record<CaseLawWindowProfile, { cold: number; warm: number }>;
+
 const NEW_GENERATION_READER_STATEMENTS = 9;
 
 const prepareFixture = async (db: GatedTestDb, scale: number) => {
@@ -583,6 +591,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           .toSorted(),
       );
       for (const [profile, read] of Object.entries(productionReads)) {
+        const [, statements] =
+          Object.entries(PROFILE_STATEMENTS).find(
+            ([name]) => name === profile,
+          ) ?? panic(`Missing statement budget for ${profile}`);
         const measurements = [];
         for (const scale of SCALES) {
           const measurement = await withGatedTestClients(
@@ -598,14 +610,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 const warm = await measuredRead(
                   async () => await read(fixture),
                 );
-                expect(cold.statements).toBeGreaterThan(0);
+                expect(cold.statements).toBe(statements.cold);
                 expect(cold.transactionRoundTrips).toBeGreaterThan(0);
                 expect(cold.dbResultBytes).toBeGreaterThan(
                   fixture.payloadBytes,
                 );
                 expect(cold.astParses).toBeGreaterThan(0);
-                expect(warm.statements).toBeGreaterThan(0);
-                expect(warm.statements).toBeLessThan(cold.statements);
+                expect(warm.statements).toBe(statements.warm);
                 expect(warm.transactionRoundTrips).toBeGreaterThan(0);
                 expect(warm.dbResultBytes).toBeLessThan(
                   fixture.payloadBytes / 2,
@@ -630,12 +641,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   );
                   expect(changed.astParses).toBeGreaterThan(0);
                   expect(rewarmed.astParses).toBe(0);
-                  expect(cold.statements).toBe(COLD_READER_STATEMENTS);
-                  expect(warm.statements).toBe(WARM_READER_STATEMENTS);
                   expect(changed.statements).toBe(
                     NEW_GENERATION_READER_STATEMENTS,
                   );
-                  expect(rewarmed.statements).toBe(WARM_READER_STATEMENTS);
+                  expect(rewarmed.statements).toBe(statements.warm);
                   expect(changed.transactionRoundTrips).toBe(
                     warm.transactionRoundTrips,
                   );

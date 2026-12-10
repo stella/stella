@@ -17,9 +17,9 @@ import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
+  type AdmittedPayloadReaders,
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
-  readVerifiedCaseLawPayloadBytes,
 } from "@/api/lib/case-law/payload-read-admission";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -153,13 +153,18 @@ export const censusTombstoneReader =
     });
 
 // Read the bounded raw payload: readCorpusAst already rejects the values being counted.
-export const readCorpusAstCensusPayload = async (
-  storedKey: string,
-  readTombstones: CorpusTombstoneReader,
-): Promise<unknown> =>
+const readCorpusAstCensusPayload = async ({
+  storedKey,
+  readTombstones,
+  readCorpusBytesAt,
+}: {
+  storedKey: string;
+  readTombstones: CorpusTombstoneReader;
+  readCorpusBytesAt: AdmittedPayloadReaders["readCorpusBytesAt"];
+}): Promise<unknown> =>
   await withTimeout(
     async (signal) => {
-      const bytes = await readVerifiedCaseLawPayloadBytes({
+      const bytes = await readCorpusBytesAt({
         location: parseCorpusLocation(storedKey),
         maxBytes: CORPUS_TRANSFER_MAX_BYTES,
         signal,
@@ -177,7 +182,7 @@ export const readCorpusAstCensusPayload = async (
 
 type CorpusAstCensusOptions = {
   readBatch: (after: string | undefined) => Promise<CorpusAstCensusRow[]>;
-  readPayload: (
+  readPayload?: (
     storedKey: string,
     readTombstones: CorpusTombstoneReader,
   ) => Promise<unknown>;
@@ -231,20 +236,24 @@ export const corpusAstCensus = async ({
         counts.set(key, count);
       }
       count.published++;
+      const { astS3Key } = row;
       const payload = await Result.tryPromise({
         try: async () =>
-          row.astS3Key === null
+          astS3Key === null
             ? row.documentAst
             : await readAdmittedCaseLawPayload(
                 caseLawPayloadOwnerFromSelection({
                   decisionId: row.id,
-                  generation: row.astS3Key,
+                  generation: astS3Key,
                 }),
-                async () =>
-                  await readPayload(
-                    row.astS3Key ?? panic("Census AST pointer lost"),
-                    batchTombstones,
-                  ),
+                async ({ readCorpusBytesAt }) =>
+                  readPayload === undefined
+                    ? await readCorpusAstCensusPayload({
+                        storedKey: astS3Key,
+                        readTombstones: batchTombstones,
+                        readCorpusBytesAt,
+                      })
+                    : await readPayload(astS3Key, batchTombstones),
               ),
         catch: (cause) =>
           new CorpusAstCensusPayloadError({

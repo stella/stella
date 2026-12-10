@@ -764,13 +764,23 @@ test("case-law payload readers use the admitted byte transport", async () => {
     'import { readCorpusText } from "@/api/lib/legal-search/corpus-reads";';
   const raw =
     'import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";';
+  const bypasses = [
+    'import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";',
+    'import { createStoredRawBytesReader } from "@/api/lib/legal-search/stored-raw";',
+    'import { readCorpusS3Bytes } from "@/api/lib/s3";',
+    'import { readCorpusS3ObjectBounded } from "@/api/lib/s3";',
+    'import { withReadableCorpusMember } from "@/api/lib/legal-search/corpus-storage";',
+  ];
   expect(
     await lintRuleAcrossFiles(
       "confine-owner",
-      { [planted]: `${direct}\n${range}\n${text}\n${raw}`, [owner]: direct },
+      {
+        [planted]: [direct, range, text, raw, ...bypasses].join("\n"),
+        [owner]: direct,
+      },
       { ruleOptions: { entries } },
     ),
-  ).toEqual({ [planted]: [1, 2, 3, 4], [owner]: [] });
+  ).toEqual({ [planted]: [1, 2, 3, 4, 5, 6, 7, 8, 9], [owner]: [] });
 });
 
 test("translation availability is consumed by the dialog owner", async () => {

@@ -2,12 +2,44 @@ import { expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
+import {
+  classifyCorpusReadFailure,
+  readCorpusPayloadOrFallback,
+} from "@/api/lib/legal-search/corpus-storage";
+
 import {
   caseLawPayloadCacheKey,
-  CaseLawPayloadDeniedError,
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "./payload-read-admission";
+
+test("a denied owner cannot fall back to a retained Postgres copy", async () => {
+  const owner = caseLawPayloadOwnerFromRow({
+    decisionId: "4 As 52/2022",
+    generation: "1",
+    redactedAt: new Date(0),
+    textWithdrawnAt: null,
+  });
+  let fallbackReads = 0;
+  const options = {
+    documentId: owner.decisionId,
+    key: "case-law/text/fixture",
+    step: "payloadAdmission.test",
+    read: async () =>
+      await readAdmittedCaseLawPayload(owner, async () => "stored copy"),
+    fallback: () => {
+      fallbackReads += 1;
+      return "Postgres copy";
+    },
+  };
+  expect(
+    await readCorpusPayloadOrFallback({ ...options, whenUnserved: "absent" }),
+  ).toBeNull();
+  const error = await rejectionOf(readCorpusPayloadOrFallback(options));
+  expect(classifyCorpusReadFailure(error).kind).toBe("unserved");
+  expect(fallbackReads).toBe(0);
+});
 
 test("the owner fence denies a legacy address without denying its other owner", async () => {
   const location = "case-law/raw/court-appeals/7966cfcd";

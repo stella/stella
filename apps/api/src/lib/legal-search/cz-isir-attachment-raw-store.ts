@@ -5,10 +5,15 @@ import type { PublisherProceedingKey } from "@stll/case-law-ingestion-core/inges
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { caseLawIsirAttachmentRaw as ownership } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawIsirAttachmentRaw as ownership,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { rawSweepSettleAfter } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import {
   isirProceedingWriteDb,
@@ -28,6 +33,42 @@ type IsirRawAttachment = PublisherProceedingKey & {
 };
 
 export type IsirAttachmentRawKey = IsirRawAttachment & { rawKey: string };
+
+/** Snapshot all candidate hosts and identity reservations in one bounded page read. */
+export const readHistoricalIsirAttachmentHosts = async (
+  scopedDb: ScopedDb,
+  ids: ReadonlySet<SafeId<"caseLawDecision">>,
+) => {
+  const listedId = sql<SafeId<"caseLawDecision">>`listed.id`;
+  const listed = sql`(
+    SELECT unnest(ARRAY[${sql.join(
+      [...ids].map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )}]::uuid[]) AS id
+  ) AS listed`;
+  const hosts =
+    ids.size === 0
+      ? []
+      : await scopedDb(
+          async (tx) =>
+            await tx
+              .select({
+                id: listedId,
+                decisionId: caseLawDecisions.id,
+                sourceId: caseLawDecisions.sourceId,
+                redactedAt: caseLawDecisions.redactedAt,
+                textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+                generation: timestampCasToken(caseLawDecisions.updatedAt),
+                reserved: sql<boolean>`EXISTS (
+                  SELECT 1 FROM ${caseLawDecisionSourceIdentities}
+                  WHERE ${caseLawDecisionSourceIdentities.decisionId} = ${listedId}
+                )`,
+              })
+              .from(listed)
+              .leftJoin(caseLawDecisions, eq(caseLawDecisions.id, listedId)),
+        );
+  return new Map(hosts.map((host) => [host.id, host]));
+};
 
 export const recordIsirAttachmentRawTx = async (
   tx: Transaction,

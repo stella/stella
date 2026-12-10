@@ -13,6 +13,8 @@ import {
   decisionTextShownSql,
   whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
+import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
+import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
@@ -572,7 +574,7 @@ const isSearchPreviewRow = (value: unknown): value is SearchPreviewRow =>
   typeof value.useUnaccent === "boolean";
 
 type CaseLawDecisionTextSource = {
-  id: string;
+  owner: CaseLawPayloadOwner;
   fulltext: string | null;
   textS3Key: string | null;
   contentHash: string | null;
@@ -586,7 +588,7 @@ type CaseLawDecisionTextSource = {
  * pull the object-storage graph in for every other result type.
  */
 export const readCaseLawDecisionText = async (
-  { id, fulltext, textS3Key, contentHash }: CaseLawDecisionTextSource,
+  { owner, fulltext, textS3Key, contentHash }: CaseLawDecisionTextSource,
   {
     storageMode = corpusStorageMode(),
     readStoredText,
@@ -596,22 +598,26 @@ export const readCaseLawDecisionText = async (
     readStoredText?: (textS3Key: string) => Promise<string>;
   } = {},
 ): Promise<string | null> => {
+  const { readAdmittedCaseLawPayload } =
+    await import("@/api/lib/case-law/payload-read-admission");
   if (storageMode === "off" || textS3Key === null || contentHash === null) {
-    return fulltext;
+    const inline = await Result.tryPromise({
+      try: async () =>
+        await readAdmittedCaseLawPayload(owner, async () => fulltext),
+      catch: (cause) => cause,
+    });
+    if (Result.isOk(inline)) {
+      return inline.value;
+    }
+    if (CaseLawPayloadDeniedError.is(inline.error)) {
+      return null;
+    }
+    throw inline.error;
   }
-  const [
-    { caseLawPayloadOwnerFromSelection, readAdmittedCaseLawPayload },
-    { readCorpusPayloadOrFallback },
-  ] = await Promise.all([
-    import("@/api/lib/case-law/payload-read-admission"),
-    import("@/api/lib/legal-search/corpus-storage"),
-  ]);
-  const owner = caseLawPayloadOwnerFromSelection({
-    decisionId: id,
-    generation: contentHash,
-  });
+  const { readCorpusPayloadOrFallback } =
+    await import("@/api/lib/legal-search/corpus-storage");
   return await readCorpusPayloadOrFallback({
-    documentId: id,
+    documentId: owner.decisionId,
     key: textS3Key,
     step: "searchPreview.decisionText",
     read: async () =>
@@ -638,7 +644,10 @@ export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
     -- No text is previewed while the decision's text is not shown.
     ${whileDecisionTextShownSql(previewDecision, sql<string>`left(d.fulltext, ${SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT})`)} AS fulltext,
     ${whileDecisionTextShownSql(previewDecision, sql<string>`d.text_s3_key`)} AS text_s3_key,
-    d.content_hash
+    d.content_hash,
+    d.updated_at::text AS payload_generation,
+    d.redacted_at::text AS redacted_at,
+    d.text_withdrawn_at::text AS text_withdrawn_at
   FROM case_law_published_decisions d
   ${publicCaseLawDecisionJoin}
   WHERE d.id = ${resultId}
@@ -647,6 +656,9 @@ export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
 
 const nullableText = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
+
+const isNullableText = (value: unknown): value is string | null =>
+  value === null || typeof value === "string";
 
 type SearchPreviewDependencies = {
   readCaseLawText?: (
@@ -678,8 +690,25 @@ const readCaseLawDecisionPreview = async (
   if (row === undefined || id === null || title === null) {
     return null;
   }
+  const generation = row["payload_generation"];
+  const redactedAt = row["redacted_at"];
+  const textWithdrawnAt = row["text_withdrawn_at"];
+  if (
+    typeof generation !== "string" ||
+    !isNullableText(redactedAt) ||
+    !isNullableText(textWithdrawnAt)
+  ) {
+    return panic("Case-law preview is missing its selected visibility state");
+  }
+  const { caseLawPayloadOwnerFromRow } =
+    await import("@/api/lib/case-law/payload-read-admission");
   const text = await readCaseLawText({
-    id,
+    owner: caseLawPayloadOwnerFromRow({
+      decisionId: id,
+      generation,
+      redactedAt,
+      textWithdrawnAt,
+    }),
     fulltext: nullableText(row["fulltext"]),
     textS3Key: nullableText(row["text_s3_key"]),
     contentHash: nullableText(row["content_hash"]),

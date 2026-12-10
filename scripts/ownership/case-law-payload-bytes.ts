@@ -8,8 +8,11 @@ const transportFixtures = [
   "apps/api/src/lib/legal-search/corpus-ast-recovery.test.ts",
   "apps/api/src/lib/legal-search/corpus-storage.test.ts",
   "apps/api/src/lib/legal-search/stored-ast-outcome.test.ts",
+  "apps/api/src/lib/legal-search/stored-raw.postgres.test.ts",
+  "apps/api/src/lib/s3.test.ts",
   "apps/api/src/scripts/complete-sk-us-raw-plan.test.ts",
   "apps/api/src/scripts/eu-ecj-maintenance/quarantine.db.test.ts",
+  "apps/api/src/scripts/stored-raw-cli.test.ts",
 ];
 
 export default {
@@ -28,9 +31,10 @@ export default {
       "@/api/lib/s3",
     ],
     names: [
-      "readVerifiedCaseLawPayloadBytes",
       "readCorpusBytesAt",
+      "readCorpusS3Bytes",
       "readCorpusS3BytesBounded",
+      "readCorpusS3ObjectBounded",
       "readCorpusS3Range",
       "readCorpusText",
       "readCorpusAst",
@@ -38,6 +42,9 @@ export default {
       "readSizedCorpusAst",
       "readStoredRawFromS3",
       "readStoredRawBytes",
+      "createStoredRawS3Reader",
+      "createStoredRawBytesReader",
+      "withReadableCorpusMember",
     ],
     within: ["apps/api/"],
     rollout: id,
@@ -75,8 +82,18 @@ export default {
         reason: "Transfers packed raw frames through the case-law transport.",
       },
       {
-        path: "apps/api/src/lib/case-law/corpus-ast-census.ts",
-        reason: "Examines verified bytes of ASTs the published row supplied.",
+        path: "apps/api/src/lib/legal-search/corpus-ast-cache.ts",
+        reason: "Checks packed member denial before reusing a parsed AST.",
+      },
+      {
+        path: "apps/api/src/handlers/case-law/judges/portrait.ts",
+        reason:
+          "Reads bounded judge portrait images after the portrait-specific row check.",
+      },
+      {
+        path: "apps/api/src/scripts/stored-raw-cli.ts",
+        reason:
+          "Binds operator-specific storage options to a required case-law owner and gated runner.",
       },
     ],
   },

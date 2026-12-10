@@ -35,7 +35,6 @@ import {
 import type {
   IngestionResult,
   SourceAdapter,
-  StoredRawReader,
   StoredRawReparseInput,
   StoredRawReparseOutcome,
   StoredRawReparseRejection,
@@ -151,6 +150,7 @@ import {
   bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadOwnerFromRow,
   caseLawPayloadOwnerFromSelection,
+  type CaseLawPayloadRawReader,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import {
@@ -4156,7 +4156,7 @@ type ReplayOneRowOptions = {
   resolveSourceContract: SourceContractResolver;
   metadataUrlSchema?: unknown;
   capability: Extract<ReplayCapability, { type: "supported" }>;
-  readStoredRaw: StoredRawReader;
+  readStoredRaw: CaseLawPayloadRawReader;
   expectedRawS3Key?: string;
   row: ReplayDecisionRow;
   rejectionPolicy: ReplayRejectionPolicy;
@@ -4218,7 +4218,7 @@ const replayOneRow = async ({
     try: async () =>
       await readAdmittedCaseLawPayload(
         owner,
-        async () => await readStoredRaw(row.sourceRawS3Key),
+        async () => await readStoredRaw(row.sourceRawS3Key, owner),
       ),
     catch: (cause) => {
       const classified = classifyReplayFailure(cause);
@@ -4254,7 +4254,9 @@ const replayOneRow = async ({
         readObject: bindAdmittedCaseLawEnvelopeObjects({
           owner,
           envelope: raw,
-          read: storedRawResultReader(readStoredRaw),
+          read: storedRawResultReader(
+            async (key) => await readStoredRaw(key, owner),
+          ),
         }),
       }),
     catch: (cause) =>
@@ -4516,7 +4518,7 @@ export type ReplayCaseLawSourceOptions = {
   adapter: SourceAdapter;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
-  readStoredRaw: StoredRawReader;
+  readStoredRaw: CaseLawPayloadRawReader;
   /** A reserved run refuses a newer input before reading or parsing it. */
   expectedRawS3Key?: string;
   /** Held for a writing run; null for a dry run, which writes nothing. */

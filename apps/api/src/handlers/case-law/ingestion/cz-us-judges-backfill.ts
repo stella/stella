@@ -31,10 +31,7 @@ import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type {
-  StoredRawReader,
-  StoredRawReparseOutcome,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { StoredRawReparseOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
@@ -57,6 +54,7 @@ import {
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   caseLawPayloadOwnerFromRow,
+  type CaseLawPayloadRawReader,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -153,7 +151,7 @@ export type CzUsJudgesBackfillOptions = {
    */
   sourceLease: CaseLawSourceIngestionLease;
   /** Reads a stored payload out of object storage. */
-  readStoredRaw: StoredRawReader;
+  readStoredRaw: CaseLawPayloadRawReader;
   /** Opens the court session the card requires. */
   openSession?: (signal?: AbortSignal) => Promise<NalusSession>;
   requestBudget?: number;
@@ -386,14 +384,15 @@ export const runCzUsJudgesBackfill = async ({
     row: BackfillRow,
     cardHtml: string,
   ): Promise<void> => {
+    const owner = caseLawPayloadOwnerFromRow({
+      decisionId: row.id,
+      generation: row.updateToken,
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
     const stored = await readAdmittedCaseLawPayload(
-      caseLawPayloadOwnerFromRow({
-        decisionId: row.id,
-        generation: row.updateToken,
-        redactedAt: row.redactedAt,
-        textWithdrawnAt: row.textWithdrawnAt,
-      }),
-      async () => await readStoredRaw(row.sourceRawS3Key),
+      owner,
+      async () => await readStoredRaw(row.sourceRawS3Key, owner),
     );
     const raw = stored === null ? null : withRecordCard(row, stored, cardHtml);
     if (raw === null) {
