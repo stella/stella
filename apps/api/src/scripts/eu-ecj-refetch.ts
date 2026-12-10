@@ -21,14 +21,14 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import {
-  enterCaseLawMaintenanceLane,
-  openCaseLawReadOnlySession,
-} from "@/api/lib/case-law/maintenance-lane";
+import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
-import { runEcjFormexRefresh } from "@/api/scripts/eu-ecj-formex-refresh";
+import {
+  openEcjFormexRefreshSource,
+  runEcjFormexRefresh,
+} from "@/api/scripts/eu-ecj-formex-refresh";
 import { runEuEcjLanguageBackfill } from "@/api/scripts/eu-ecj-language-backfill";
 import { fenceCaseLawSourceTransactions } from "@/api/scripts/eu-ecj-maintenance/journal";
 import { operatorFlags } from "@/api/scripts/operator-flags";
@@ -134,20 +134,11 @@ const runStoredFormexRefresh = async ({
   after,
   resultsOut,
 }: StoredFormexRefreshOptions) => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
   await refreshS3();
   if (apply) {
     await refreshCorpusS3();
   }
-  const source = (
-    await ingestionDb((tx) =>
-      tx
-        .select({ id: caseLawSources.id })
-        .from(caseLawSources)
-        .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.EU_ECJ))
-        .limit(1),
-    )
-  ).at(0);
+  const { ingestionDb, source } = await openEcjFormexRefreshSource();
   if (source === undefined) {
     console.error("No case-law source configured for adapter eu-ecj");
     return null;
