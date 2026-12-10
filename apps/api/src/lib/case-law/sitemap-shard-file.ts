@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
+import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
+
 import { caseLawSitemapChanges } from "@/api/db/schema";
 import { SITEMAP_WHOLE_COUNTRY } from "@/api/lib/case-law/sitemap-shard-sql";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -28,7 +30,12 @@ const sitemapDecision = {
   country: boundedText(3),
   court: boundedText(512),
   language: boundedText(8),
-  updatedAt: v.pipe(v.string(), v.maxLength(32), v.isoTimestamp()),
+  updatedAt: v.pipe(
+    v.string(),
+    v.maxLength(32),
+    v.isoTimestamp(),
+    API_STORABLE_INSTANT_CHECK,
+  ),
 };
 
 const sitemapShardBodySchema = v.strictObject({
