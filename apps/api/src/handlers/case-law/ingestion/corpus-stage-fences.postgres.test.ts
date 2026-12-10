@@ -22,6 +22,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
+import { settledWithin } from "@stll/test-kit";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -255,21 +256,28 @@ if (!databaseUrl || !enabled) {
 
   /**
    * Waits for a barrier the work is to reach. Work that settles without
-   * reaching it fails the wait with how it settled, so the test ends in its
-   * `finally` instead of hanging there until its timeout.
+   * reaching it, or that neither reaches it nor settles within
+   * `STATE_WAIT_MS`, fails the wait with how it ended, so the test ends in
+   * its `finally` instead of hanging there until its timeout.
    */
   const reachedBefore = async <T>(
     barrier: Promise<T>,
     work: Promise<unknown>,
     description: string,
   ): Promise<T> => {
-    const first = await Promise.race([
-      barrier.then((value) => ({ type: "reached" as const, value })),
-      work.then(
-        (value) => ({ type: "fulfilled" as const, value }),
-        (error: unknown) => ({ type: "rejected" as const, value: error }),
-      ),
-    ]);
+    const first = await settledWithin(
+      Promise.race([
+        barrier.then((value) => ({ type: "reached" as const, value })),
+        work.then(
+          (value) => ({ type: "fulfilled" as const, value }),
+          (error: unknown) => ({ type: "rejected" as const, value: error }),
+        ),
+      ]),
+      {
+        description: `${description}, or the work to settle`,
+        timeoutMs: STATE_WAIT_MS,
+      },
+    );
     return first.type === "reached"
       ? first.value
       : panic(
