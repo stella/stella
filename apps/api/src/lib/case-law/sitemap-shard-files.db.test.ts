@@ -22,6 +22,7 @@ import {
   databaseBackfillStates,
   publishedCaseLawDecisions,
   schedulerJobs,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import {
   listedShardFileQuery,
@@ -828,6 +829,7 @@ const runTask = async ({
   batchMs = 0,
   stepFailure = () => undefined,
   cancelSavepointInStep,
+  auditWriteFails = false,
 }: {
   readVerdict?: TaskRuntimeOptions["readVerdict"];
   laneRefused?: boolean;
@@ -839,6 +841,8 @@ const runTask = async ({
    * statement timeout cancels it; embedded PostgreSQL enforces no timeout.
    */
   cancelSavepointInStep?: number;
+  /** The run's system audit row fails to insert, as with the database gone. */
+  auditWriteFails?: boolean;
 } = {}) => {
   const job =
     (await db.select().from(schedulerJobs)).find(({ id }) => id === JOB_ID) ??
@@ -879,6 +883,21 @@ const runTask = async ({
         );
     },
   });
+  // Every write but the run's audit row reaches the database.
+  const auditFailingDb = new Proxy(schedulerDb, {
+    get: (target, property, receiver) => {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (property !== "insert") {
+        return value;
+      }
+      return (table: Parameters<SchedulerDb["insert"]>[0]) => {
+        if (table === systemAuditRuns) {
+          throw new Error("The audit store is unavailable");
+        }
+        return target.insert(table);
+      };
+    },
+  });
   const info = spyOn(logger, "info");
   const error = spyOn(logger, "error");
   let steps = 0;
@@ -916,8 +935,14 @@ const runTask = async ({
         };
       },
     });
+    let taskDb = schedulerDb;
+    if (laneRefused) {
+      taskDb = refusingDb;
+    } else if (auditWriteFails) {
+      taskDb = auditFailingDb;
+    }
     const outcome = await task({
-      db: laneRefused ? refusingDb : schedulerDb,
+      db: taskDb,
       job,
       dueAt: DueSlot.of(job),
       payload: null,
@@ -999,6 +1024,25 @@ test(
       "caseLawSitemap.fileRenderStop": "drained",
     });
     expect(await fileCount()).toBe(SHARDS_NEEDING_FILES);
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: the scheduled run paces governed batches against embedded PostgreSQL.
+test(
+  "a run whose audit row cannot be written is reported, then fails naming the audit write",
+  async () => {
+    await listShardsWithoutFiles();
+    const run = await runTask({ auditWriteFails: true });
+    expect(run.logged).toMatchObject({
+      "caseLawSitemap.fileRenderStop": "drained",
+      "caseLawSitemap.filesMissing": SHARDS_NEEDING_FILES,
+    });
+    expect(await fileCount()).toBe(SHARDS_NEEDING_FILES);
+    expect(run.outcome?.isErr()).toBe(true);
+    expect(run.outcome?.isErr() ? run.outcome.error.message : "").toContain(
+      "audit write failed",
+    );
   },
   DB_TEST_TIMEOUT_MS,
 );

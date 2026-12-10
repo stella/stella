@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -53,16 +53,22 @@ type SitemapDecisionAlternate = {
 
 type SitemapDecisionAlternateRow = SitemapDecisionAlternate & {
   languageGroupKey: string;
+  /** `language` as a URL segment (`normalizeLanguageSegmentSql`). */
+  languageSegment: string;
 };
 
-const normalizeLanguageSegment = (language: string): string | null => {
-  const normalized = language.trim().toLowerCase().replace(/_/gu, "-");
-  if (!normalized || !LANGUAGE_SEGMENT_REGEX.test(normalized)) {
-    return null;
-  }
+/**
+ * A version's language as a sitemap URL segment: trimmed, lower case, `_`
+ * as `-`. The one normalization: the alternates read keeps one version per
+ * segment with it, and the body lists a version only when the segment is a
+ * language tag (`LANGUAGE_SEGMENT_REGEX`).
+ */
+const normalizeLanguageSegmentSql = (language: SQLWrapper) =>
+  sql<string>`replace(lower(regexp_replace(${language}, '^[[:space:]]+|[[:space:]]+$', '', 'g')), '_', '-')`;
 
-  return normalized;
-};
+const publishedLanguageSegment = normalizeLanguageSegmentSql(
+  publishedCaseLawDecisions.language,
+);
 
 // The half-open [start, end) day range covered by one dated month, or `null`
 // when `year` and `month` do not name one.
@@ -129,6 +135,9 @@ export const getShardConditions = ({
 /** The group keys the alternates read probes, one row each. */
 const SITEMAP_ALTERNATE_GROUP = sql.identifier("sitemap_group");
 
+/** One group's versions, before each language segment keeps its first. */
+const SITEMAP_GROUP_VERSIONS = "sitemap_group_versions";
+
 /**
  * One language group's versions in `country`, the shard's own: the same
  * country as the probes that decide whether a listed decision has alternates
@@ -137,15 +146,17 @@ const SITEMAP_ALTERNATE_GROUP = sql.identifier("sitemap_group");
  * logging, so what a file lists, what it is read for and what invalidates it
  * agree. Correlated with the group key of `sitemapDecisionAlternatesOfGroups`
  * and read on `case_law_decisions_language_group_published_idx`, whose key
- * leads with the country and the group. Read in
- * `SITEMAP_DECISION_ALTERNATES_ORDER` under the per-group cap
- * (`readSitemapDecisionAlternates`).
+ * leads with the country and the group. One version per language segment,
+ * the first by stored language and id, so the per-group cap
+ * (`readSitemapDecisionAlternates`) counts languages, not versions. A segment
+ * that is no language tag is dropped afterwards, so such rows take cap slots
+ * only in a group holding more segments than the cap.
  */
 export const sitemapDecisionAlternatesOfGroup = (
   tx: CaseLawPublicReadTransaction,
   country: string,
-) =>
-  tx
+) => {
+  const versions = tx
     .select({
       id: publishedCaseLawDecisions.id,
       caseNumber: publishedCaseLawDecisions.caseNumber,
@@ -153,7 +164,14 @@ export const sitemapDecisionAlternatesOfGroup = (
       country: publishedCaseLawDecisions.country,
       court: publishedCaseLawDecisions.court,
       language: publishedCaseLawDecisions.language,
+      languageSegment: publishedLanguageSegment.as("language_segment"),
       updatedAt: publishedCaseLawDecisions.updatedAt,
+      // The version's place among its segment's, first by stored language
+      // and id: the one version a segment keeps.
+      segmentRank: sql<number>`row_number() OVER (
+        PARTITION BY ${publishedLanguageSegment}
+        ORDER BY ${publishedCaseLawDecisions.language}, ${publishedCaseLawDecisions.id}
+      )`.as("segment_rank"),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -169,12 +187,35 @@ export const sitemapDecisionAlternatesOfGroup = (
         ),
         redistributableCaseLawSource,
       ),
-    );
+    )
+    .as(SITEMAP_GROUP_VERSIONS);
+  return tx
+    .select({
+      id: versions.id,
+      caseNumber: versions.caseNumber,
+      slug: versions.slug,
+      country: versions.country,
+      court: versions.court,
+      language: versions.language,
+      languageSegment: versions.languageSegment,
+      updatedAt: versions.updatedAt,
+    })
+    .from(versions)
+    .where(eq(versions.segmentRank, 1));
+};
 
-/** The order a group's versions are read and kept in: language, then id. */
+/** A column of the group's versions (`sitemapDecisionAlternatesOfGroup`). */
+const groupVersionColumn = (name: string) =>
+  sql`${sql.identifier(SITEMAP_GROUP_VERSIONS)}.${sql.identifier(name)}`;
+
+/**
+ * The order a group's kept versions are read in: language segment, then the
+ * stored language and id.
+ */
 export const SITEMAP_DECISION_ALTERNATES_ORDER = [
-  asc(publishedCaseLawDecisions.language),
-  asc(publishedCaseLawDecisions.id),
+  asc(groupVersionColumn("language_segment")),
+  asc(groupVersionColumn("language")),
+  asc(groupVersionColumn("id")),
 ] as const;
 
 type SitemapAlternatesOfGroup = ReturnType<
@@ -210,6 +251,7 @@ export const sitemapDecisionAlternatesOfGroups = (
       country: alternates.country,
       court: alternates.court,
       language: alternates.language,
+      languageSegment: alternates.languageSegment,
       languageGroupKey: sql<string>`${SITEMAP_ALTERNATE_GROUP}.key`,
       updatedAt: alternates.updatedAt,
     })
@@ -383,9 +425,9 @@ export const renderSitemapShardBody = async (
   }
 
   const alternatesByGroupKey = new Map<string, SitemapDecisionAlternate[]>();
+  // The read holds one version per language segment already.
   for (const alternate of alternateRows) {
-    const normalizedLanguage = normalizeLanguageSegment(alternate.language);
-    if (normalizedLanguage === null) {
+    if (!LANGUAGE_SEGMENT_REGEX.test(alternate.languageSegment)) {
       continue;
     }
 
@@ -393,16 +435,6 @@ export const renderSitemapShardBody = async (
       alternate.languageGroupKey,
     );
     const groupedAlternates = arrayOrEmpty(storedAlternates);
-    if (
-      groupedAlternates.some(
-        (groupedAlternate) =>
-          normalizeLanguageSegment(groupedAlternate.language) ===
-          normalizedLanguage,
-      )
-    ) {
-      continue;
-    }
-
     groupedAlternates.push({
       id: alternate.id,
       caseNumber: alternate.caseNumber,

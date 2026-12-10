@@ -61,7 +61,8 @@ export const SITEMAP_SHARD_RENDER_REVISION = 1;
 
 /**
  * The modules whose code decides a body's content, relative to `apps/api`:
- * the shard read with `renderSitemapShardBody`, the SQL it builds on, and
+ * the shard read with `renderSitemapShardBody`, the SQL it builds on, the
+ * read helpers that decide which rows it keeps (`read-bounded.ts`), and
  * the predicates that decide which decisions are published and from a
  * source that allows redistribution (`case_law_published_decisions` is
  * defined by the first). Whole files, so nothing a body depends on in them
@@ -75,11 +76,12 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
   "src/lib/case-law/redistribution.ts",
   "src/lib/case-law/redistribution-sql.ts",
   "src/lib/case-law/sitemap-shard-sql.ts",
+  "src/lib/db/read-bounded.ts",
 ] as const;
 
 /** SHA-256 of `SITEMAP_SHARD_RENDER_SOURCES` at this revision. */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
-  "7299341677fbd9cbfe36a66ae0378de7dde91112bc1e8a99a2d6ba1d0790246d";
+  "88803583e5ad4a68072c3b2a9f4a32303b006ac80221987642f925c59452f727";
 
 /**
  * The stored encoding: the render revision and a hash of the body's schema,

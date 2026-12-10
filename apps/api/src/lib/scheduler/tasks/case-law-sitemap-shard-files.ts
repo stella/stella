@@ -14,6 +14,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { loadGateHealthConfig } from "@/api/env-online-index";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   planCaseLawSitemapShardFileRenders,
   renderCaseLawSitemapShardFile,
@@ -326,6 +327,74 @@ const logRenderFailure = (
 };
 
 /**
+ * Record the run's system audit row: what it wrote and deleted, however it
+ * ended. The failure it answers, or `null`: a quiet stop (`quietStop`) is
+ * none, as it is none for the run.
+ */
+const recordRunAudit = async ({
+  db,
+  runId,
+  written,
+  deleted,
+  stops,
+}: {
+  db: SchedulerDb;
+  runId: SafeId<"schedulerJobRun">;
+  written: ReadonlyMap<SitemapShardFileCandidate["reason"], number>;
+  deleted: number;
+  stops: { signal: AbortSignal; boundedSignal: AbortSignal };
+}): Promise<unknown> => {
+  const audited = await Result.tryPromise({
+    try: async () =>
+      await recordSystemAudit(db, "system:case-law-sitemap-files", {
+        subject: runId,
+        counts: {
+          written: [...written.values()].reduce(
+            (total, count) => total + count,
+            0,
+          ),
+          deleted,
+        },
+      }),
+    catch: (cause: unknown) => cause,
+  });
+  return audited.isErr() && quietStop(audited.error, stops) === null
+    ? audited.error
+    : null;
+};
+
+/**
+ * The run's own outcome wins over a failed audit write, which is logged; a
+ * run that otherwise succeeded fails naming the audit write.
+ */
+const settleRunAudit = ({
+  logger,
+  ran,
+  auditFailure,
+}: {
+  logger: TaskLogger;
+  ran: Result<void, SchedulerTaskFailure>;
+  auditFailure: unknown;
+}): Result<void, SchedulerTaskFailure> => {
+  if (auditFailure === null) {
+    return ran;
+  }
+  logger.warn("scheduler.case_law_sitemap_files_audit_failed", {
+    "error.type": errorTag(auditFailure),
+    ...pgErrorFields(auditFailure),
+  });
+  return ran.isErr()
+    ? ran
+    : Result.err(
+        new SchedulerTaskFailure({
+          message:
+            "Case-law sitemap file run audit write failed; the run's files are stored",
+          cause: auditFailure,
+        }),
+      );
+};
+
+/**
  * Render the public case-law sitemap files for at most
  * `SITEMAP_SHARD_FILE_RUN_BUDGET_MS` (`lib/case-law/sitemap-shard-files.ts`):
  * shards with no file first, then files rendered for another state of their
@@ -528,37 +597,33 @@ export const createCaseLawSitemapShardFilesTask =
         catch: (cause: unknown) => cause,
       })
     ).andThen((ran) => ran);
-    const filesWritten = [...written.values()].reduce(
-      (total, count) => total + count,
-      0,
-    );
-    await recordSystemAudit(db, "system:case-law-sitemap-files", {
-      subject: runId,
-      counts: { written: filesWritten, deleted: totals.deleted },
-    });
-    let stop: RunStop;
-    if (outcome.isOk()) {
-      stop = outcome.value;
-    } else {
-      const quiet = quietStop(outcome.error, stops);
-      if (quiet === null) {
-        return Result.err(
-          new SchedulerTaskFailure({
-            message: "Case-law sitemap file render failed",
-            cause: outcome.error,
-          }),
-        );
-      }
-      stop = quiet;
-    }
-    return reportRun({
-      logger,
-      totals,
+    const auditFailure = await recordRunAudit({
+      db,
+      runId,
       written,
-      failed,
-      deferredCount: deferred.count(),
-      stop,
+      deleted: totals.deleted,
+      stops,
     });
+    const stop = outcome.isOk()
+      ? outcome.value
+      : quietStop(outcome.error, stops);
+    const ran =
+      stop === null
+        ? Result.err(
+            new SchedulerTaskFailure({
+              message: "Case-law sitemap file render failed",
+              cause: outcome.isErr() ? outcome.error : null,
+            }),
+          )
+        : reportRun({
+            logger,
+            totals,
+            written,
+            failed,
+            deferredCount: deferred.count(),
+            stop,
+          });
+    return settleRunAudit({ logger, ran, auditFailure });
   };
 
 export const renderCaseLawSitemapShardFilesTask =

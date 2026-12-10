@@ -311,9 +311,25 @@ test("each language group reads its own capped versions, however large another g
          DATE '2020-03-01', TIMESTAMPTZ '2026-01-01 00:00:00+00', '{}'::jsonb)
     `);
 
+    // Two versions of each of as many languages as a group may list: more
+    // versions than the cap, but no more languages.
+    const duplicated = "group-duplicated";
+    await db.execute(sql`
+      INSERT INTO case_law_decisions
+        (id, source_id, case_number, court, country, language, language_group_key,
+         decision_date, updated_at, metadata)
+      SELECT
+        gen_random_uuid(), ${SOURCE_ID}::uuid, 'R/' || n, 'Court', ${COUNTRY},
+        CASE WHEN n % 2 = 0 THEN 'r' ELSE ' R' END
+          || chr(97 + (n / 2) / 26) || chr(97 + (n / 2) % 26),
+        ${duplicated},
+        DATE '2020-03-01', TIMESTAMPTZ '2026-01-01 00:00:00+00', '{}'::jsonb
+      FROM generate_series(0, ${ALTERNATES_PER_GROUP * 2 - 1}) AS n
+    `);
+
     const read = await readSitemapDecisionAlternates(
       asTestRaw<CaseLawPublicReadTransaction>(db),
-      { country: COUNTRY, languageGroupKeys: [crowded, small] },
+      { country: COUNTRY, languageGroupKeys: [crowded, small, duplicated] },
     );
     const languagesOf = (groupKey: string) =>
       read.rows
@@ -329,6 +345,16 @@ test("each language group reads its own capped versions, however large another g
       crowdedLanguages.toSorted(compareCodeUnit),
     );
     expect([...read.overflowed]).toEqual([crowded]);
+    // The duplicated group: one version per language segment, every
+    // language listed, and the group not cut.
+    const duplicatedSegments = read.rows
+      .filter((row) => row.languageGroupKey === duplicated)
+      .map(({ languageSegment }) => languageSegment);
+    expect(duplicatedSegments).toHaveLength(ALTERNATES_PER_GROUP);
+    expect(new Set(duplicatedSegments).size).toBe(ALTERNATES_PER_GROUP);
+    expect(
+      duplicatedSegments.every((segment) => /^r[a-z]{2}$/u.test(segment)),
+    ).toBe(true);
   } finally {
     await client.close();
   }

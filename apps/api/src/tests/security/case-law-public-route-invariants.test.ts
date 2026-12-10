@@ -1007,7 +1007,7 @@ describe("public case-law route boundary", () => {
     expect(source).toContain("updatedAt: publishedCaseLawDecisions.updatedAt");
     expect(source).toContain("sitemapRangeConditionsFor");
     expect(source).toContain("SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE");
-    expect(source).toContain("normalizeLanguageSegment");
+    expect(source).toContain("normalizeLanguageSegmentSql");
     expect(source).toContain("LIMITS.caseLawSitemapShardUrlLimit");
     // The index lists the refreshed snapshot's own columns, never a count.
     expect(source).toContain(".from(caseLawSitemapShards)");
