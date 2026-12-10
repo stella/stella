@@ -265,12 +265,15 @@ const rule = createTestDeterminismRule({
       }
       const dateArguments = storedDateArguments(callablePaths, node);
       if (dateArguments !== null) {
-        // A date built from a clock read is that clock read.
-        return dateArguments.some(
-          (argument) => timing(argument, new Set(seen)) === "instant",
-        )
-          ? "instant"
-          : "date";
+        // A date built from a clock read is that clock read, and one built
+        // from a deadline is that deadline.
+        const built = dateArguments.map((argument) =>
+          timing(argument, new Set(seen)),
+        );
+        if (built.includes("instant")) {
+          return "instant";
+        }
+        return built.includes("deadline") ? "deadline" : "date";
       }
       if (isIdentifierReference(node)) {
         const variable = resolveVariable(context, node);

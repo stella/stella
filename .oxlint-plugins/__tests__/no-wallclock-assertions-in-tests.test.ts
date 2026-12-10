@@ -596,6 +596,20 @@ test("rejects a stored date's deadline against the clock and Temporal date reads
   ).toEqual([5, 6, 8]);
 });
 
+test("reads a date built from a deadline as that deadline", async () => {
+  expect(
+    await lint(
+      [
+        'import { expect } from "bun:test";',
+        "declare const data: { expiresAt: string };",
+        "const deadline = Date.parse(data.expiresAt) + 1000;",
+        "expect(Date.now()).toBeLessThan(deadline);",
+        "expect(Date.now()).toBeLessThan(new Date(deadline).getTime());",
+      ].join("\n"),
+    ),
+  ).toEqual([4, 5]);
+});
+
 test("reads a date built from a clock read as that clock read", async () => {
   expect(
     await lint(
