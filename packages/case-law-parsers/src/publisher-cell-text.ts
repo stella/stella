@@ -1,0 +1,153 @@
+// parser-output-unchanged: the break handling its callers spelled by hand, moved to one owner; each caller reads the text it read before.
+import type * as cheerio from "@stll/html";
+import { type AnyNode, hasChildren, isTag, isText } from "@stll/html/nodes";
+
+import { isExcludedHtmlTag } from "./visible-html-text";
+
+/**
+ * What a publisher's `<br>` becomes once its markup is read as text.
+ *
+ * `LINE` keeps it as a line break, for a cell whose lines the caller splits
+ * or reflows. `SPACE` keeps it as a word boundary, for a paragraph whose
+ * printed lines are one run of prose.
+ */
+export const PUBLISHER_BREAK = {
+  LINE: "\n",
+  SPACE: " ",
+} as const;
+
+export type PublisherBreak =
+  (typeof PUBLISHER_BREAK)[keyof typeof PUBLISHER_BREAK];
+
+export type PublisherCellTextOptions = {
+  /**
+   * Elements whose end also ends a line (`p`, `div`, `li` in a field cell),
+   * matched by tag name on the selection's descendants only: the selection's
+   * own elements end where the caller's text ends.
+   */
+  lineEndingTags?: readonly string[];
+};
+
+/**
+ * Read a publisher cell to text without losing its line breaks.
+ *
+ * Cheerio's `.text()` drops a `<br>` outright, so the words on either side of
+ * one run together (`věta<br>Osoba` reads `větaOsoba`), and a break with
+ * spaces around it leaves a double space. This reads every `<br>` as a line
+ * break, ends a line after each `lineEndingTags` element, and skips `script`
+ * and `style` the way `visibleHtmlText` does. It never mutates the DOM it
+ * reads, so a caller can walk the same cell again afterwards.
+ *
+ * Every ingestion reader that turns publisher markup into text goes through
+ * this or `replacePublisherBreaks`; `publisher-cell-text-census.test.ts`
+ * fails on a hand-written `<br>` replacement anywhere else. Retention
+ * projections keep their own reading: they are the independent check on
+ * this one.
+ */
+export const publisherCellText = (
+  el: cheerio.Cheerio<AnyNode>,
+  options: PublisherCellTextOptions = {},
+): string => {
+  const lineEnding = new Set(options.lineEndingTags);
+  const roots = new Set(el.toArray());
+  let text = "";
+  // A pending entry is a node to read, or the line end its element owes once
+  // its children have been read.
+  const pending: (AnyNode | typeof PUBLISHER_BREAK.LINE)[] = el
+    .toArray()
+    .toReversed();
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (next === PUBLISHER_BREAK.LINE) {
+      text += PUBLISHER_BREAK.LINE;
+      continue;
+    }
+    if (isText(next)) {
+      text += next.data;
+      continue;
+    }
+    if (isTag(next) && next.name === "br") {
+      text += PUBLISHER_BREAK.LINE;
+      continue;
+    }
+    if (!hasChildren(next) || (isTag(next) && isExcludedHtmlTag(next.name))) {
+      continue;
+    }
+    if (isTag(next) && !roots.has(next) && lineEnding.has(next.name)) {
+      pending.push(PUBLISHER_BREAK.LINE);
+    }
+    for (const child of next.children.toReversed()) {
+      pending.push(child);
+    }
+  }
+  return text;
+};
+
+/** Two words a publisher prints on either side of a break, with nothing else. */
+const BREAK_BETWEEN_WORDS =
+  /(\p{L}[\p{L}\p{M}]*)(?:<br\s*\/?>)+(?=(\p{L}[\p{L}\p{M}]*))/giu;
+const ANY_BREAK = /<br\s*\/?>/giu;
+
+type StoredTextField = {
+  field: string;
+  value: string;
+};
+
+/** A word stored text holds that only exists by dropping a source break. */
+export type DroppedBreak = {
+  field: string;
+  /** The joined word, as the stored text prints it. */
+  joined: string;
+};
+
+const escapeRegExp = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/**
+ * The dropped-break family, language-blind: every place stored text prints
+ * as one word the two words a source separated with only a `<br>`
+ * (`věta<br>Osoba` stored as `větaOsoba`). A joined word the source also
+ * prints somewhere without a break is not evidence and is skipped, so a
+ * finding is a break some reader lost, never the publisher's own spelling.
+ */
+export const droppedBreaksIn = (
+  sources: readonly string[],
+  fields: readonly StoredTextField[],
+): DroppedBreak[] => {
+  const joined = new Set<string>();
+  for (const source of sources) {
+    const unbroken = source.replaceAll(ANY_BREAK, "\u0000");
+    for (const match of source.matchAll(BREAK_BETWEEN_WORDS)) {
+      const word = `${match[1] ?? ""}${match[2] ?? ""}`;
+      if (!unbroken.includes(word)) {
+        joined.add(word);
+      }
+    }
+  }
+  if (joined.size === 0) {
+    return [];
+  }
+  const patterns = [...joined].map((word) => ({
+    word,
+    pattern: new RegExp(
+      `(?<![\\p{L}\\p{M}])${escapeRegExp(word)}(?![\\p{L}\\p{M}])`,
+      "u",
+    ),
+  }));
+  return fields.flatMap(({ field, value }) =>
+    patterns
+      .filter(({ pattern }) => pattern.test(value))
+      .map(({ word }) => ({ field, joined: word })),
+  );
+};
+
+/**
+ * Replace every `<br>` inside a selection, in place, for a reader that walks
+ * the DOM afterwards (an inline walker, a reference-text extractor) rather
+ * than reading it to text here. Pass `$.root()` for a whole document.
+ */
+export const replacePublisherBreaks = (
+  selection: cheerio.Cheerio<AnyNode>,
+  replacement: PublisherBreak,
+): void => {
+  selection.find("br").replaceWith(replacement);
+};

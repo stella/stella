@@ -159,6 +159,22 @@ describe("a justice's own page", () => {
     expect(parsed.value.termStart).toBe("2020-02-01");
   });
 
+  test("reads each office the court breaks onto its own line", () => {
+    // Read as one line, the second office's dates would close the first:
+    // the term would start at the presidency and end with the earlier term.
+    const parsed = parseJusticePage({
+      html: '<h1 class="judges_name">JUDr. Jana Nováková</h1><p class="perex">předsedkyně Ústavního soudu (od 7. 8. 2023)<br>soudkyně Ústavního soudu (od 17. 12. 2015 do 17. 12. 2025)</p>',
+      sourceUrl: SITTING_JUSTICE_URL,
+    });
+
+    expect(Result.isOk(parsed)).toBe(true);
+    if (Result.isError(parsed)) {
+      return;
+    }
+    expect(parsed.value.termStart).toBe("2015-12-17");
+    expect(parsed.value.termEnd).toBeUndefined();
+  });
+
   test("is refused when it names nobody", () => {
     const parsed = parseJusticePage({
       html: "<div id='judges_detail'></div>",
