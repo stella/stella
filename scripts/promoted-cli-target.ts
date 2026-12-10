@@ -42,11 +42,17 @@ export const linkedPage = (
   rel: "last" | "next",
 ): number | null => {
   for (const part of link?.split(",") ?? []) {
-    const match = /<([^>]+)>\s*;\s*rel="([^"]+)"/u.exec(part.trim());
-    if (match?.[2] !== rel || match[1] === undefined) {
+    const [target = "", ...params] = part
+      .split(";")
+      .map((segment) => segment.trim());
+    if (
+      !params.includes(`rel="${rel}"`) ||
+      !target.startsWith("<") ||
+      !target.endsWith(">")
+    ) {
       continue;
     }
-    const page = Number(new URL(match[1]).searchParams.get("page"));
+    const page = Number(new URL(target.slice(1, -1)).searchParams.get("page"));
     return Number.isSafeInteger(page) && page > 0 ? page : null;
   }
   return null;
