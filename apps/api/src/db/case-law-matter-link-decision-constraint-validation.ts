@@ -5,7 +5,7 @@ import type { MigrationOwnedOnlineRepair } from "./online-migration-connection";
 
 /**
  * The restricting decision key migration
- * 20261210125250_case_law_matter_link_decision_restrict puts in place of the
+ * 20261210161031_case_law_matter_link_decision_restrict puts in place of the
  * cascading one, NOT VALID. Every stored link already names an existing
  * decision, since the cascading key it replaces held, so validation has no
  * data work.
@@ -17,7 +17,7 @@ export const CASE_LAW_MATTER_LINK_DECISION_CONSTRAINT = {
 } as const satisfies OnlineConstraintValidation;
 
 export const CASE_LAW_MATTER_LINK_DECISION_CONSTRAINT_VALIDATION = {
-  introducedBy: "20261210125250_case_law_matter_link_decision_restrict",
+  introducedBy: "20261210161031_case_law_matter_link_decision_restrict",
   name: CASE_LAW_MATTER_LINK_DECISION_CONSTRAINT.constraintName,
   readCompletion: async (connection) =>
     await readConstraintCompletion({

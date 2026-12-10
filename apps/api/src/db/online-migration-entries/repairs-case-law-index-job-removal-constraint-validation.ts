@@ -6,7 +6,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "repairs-case-law-index-job-removal-constraint-validation",
-  introducedBy: "20261210143728_case_law_index_job_removal_record",
+  introducedBy: "20261210161033_case_law_index_job_removal_record",
   lifecycle: "pending",
   type: "repairs",
   values: [

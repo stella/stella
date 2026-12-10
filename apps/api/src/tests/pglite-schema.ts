@@ -2745,7 +2745,7 @@ export const installPgliteCaseLawMatterLinkExists = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261210125250_case_law_matter_link_decision_restrict",
+      "20261210161031_case_law_matter_link_decision_restrict",
       "migration.sql",
     ),
   ).filter((statement) =>

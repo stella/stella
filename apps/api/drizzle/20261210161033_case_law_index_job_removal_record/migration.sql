@@ -1,4 +1,4 @@
--- requires: 20261210131702_case_law_removed_decisions
+-- requires: 20261210161032_case_law_removed_decisions
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '5s';--> statement-breakpoint
 
