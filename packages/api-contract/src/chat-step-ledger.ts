@@ -139,7 +139,9 @@ const chatStepRefSchema = v.variant("type", [
  *   requested item there.
  * - `running`: it was still running when the step went on, so a later call
  *   collects its answer; `found` names what had finished by then.
- * - `error`: it did not go through.
+ * - `error`: it did not go through, or its answer answered nothing that was
+ *   asked: a country whose law is not served here, a batch none of whose
+ *   entries could be read.
  */
 const CHAT_STEP_CALL_OUTCOMES = [
   "ok",

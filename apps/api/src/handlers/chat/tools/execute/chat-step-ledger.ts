@@ -23,7 +23,10 @@ import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adap
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
-import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import {
+  PROVISION_STATUS,
+  PROVISION_UNCOVERED_DATE_REASON,
+} from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -133,10 +136,12 @@ type StepReading =
   /** Still running when the step went on: what had finished by then. */
   | { type: "running"; items: readonly FoundItem[] }
   /**
-   * An answer that declines the read (a country whose law is not served
-   * here): it names nothing and states nothing about what would match.
+   * An answer that answers nothing that was asked: a search declined for a
+   * country whose law is not served here, or a batch none of whose entries
+   * could be answered. It names nothing and states nothing about what would
+   * match, so the read is recorded as not through.
    */
-  | { type: "declined" };
+  | { type: "unanswered" };
 
 const clip = (value: string): string =>
   value.length <= CHAT_STEP_LEDGER_LIMITS.textLength
@@ -294,10 +299,16 @@ const stepReader = <TProjection extends v.GenericSchema>(
   },
 });
 
+const isAbsent = (value: unknown): boolean =>
+  value === undefined || value === null;
+
 /**
  * What a page of a paged answer found. Only a first page with nothing
  * after it, read to the end, is the whole answer, so only there does an
- * empty page state that nothing matched.
+ * empty page state that nothing matched. A call that carries a
+ * continuation token collects the work stored under it, which may be a
+ * later page whatever this call's own arguments say, so it is never taken
+ * for a first page.
  */
 const pageReading = (
   args: RegistryReadAnswer["args"],
@@ -307,7 +318,8 @@ const pageReading = (
   },
   items: readonly FoundItem[],
 ): StepReading => {
-  const firstPage = args["cursor"] === undefined || args["cursor"] === null;
+  const firstPage =
+    isAbsent(args["cursor"]) && isAbsent(args["continuation_token"]);
   const readToTheEnd =
     page.paginationOutcome === undefined ||
     page.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
@@ -315,6 +327,48 @@ const pageReading = (
     ? { type: "complete", items }
     : { type: "part", items };
 };
+
+/**
+ * What a batch read found, from whether each of its entries was answered:
+ * every entry answered is the whole answer, some is a part of it, and none
+ * is a read that answered nothing asked. An answered entry may find
+ * nothing; an unanswered one (never looked up, or not readable) states
+ * nothing either way.
+ */
+const batchReading = (
+  answered: readonly boolean[],
+  items: readonly FoundItem[],
+): StepReading => {
+  if (answered.every(Boolean)) {
+    return { type: "complete", items };
+  }
+  return answered.some(Boolean)
+    ? { type: "part", items }
+    : { type: "unanswered" };
+};
+
+/** Whether a batch decision read answered an entry with each status. */
+const DECISION_ENTRY_ANSWERED = {
+  [DECISION_READ_STATUS.found]: true,
+  // The answer that no decision the public may read has the id.
+  [DECISION_READ_STATUS.notFound]: true,
+  [DECISION_READ_STATUS.pending]: false,
+  [DECISION_READ_STATUS.readFailed]: false,
+} as const satisfies Record<
+  (typeof DECISION_READ_STATUS)[keyof typeof DECISION_READ_STATUS],
+  boolean
+>;
+
+/** Whether an `uncovered_date` provision entry with each reason answered. */
+const UNCOVERED_DATE_ANSWERED = {
+  // The work has no text on that date.
+  [PROVISION_UNCOVERED_DATE_REASON.noVersionInForce]: true,
+  // Whether a version applies could not be said.
+  [PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent]: false,
+} as const satisfies Record<
+  (typeof PROVISION_UNCOVERED_DATE_REASON)[keyof typeof PROVISION_UNCOVERED_DATE_REASON],
+  boolean
+>;
 
 type ProjectedReadName = ChatProjectableToolName<
   typeof READ_TOOL_REF_FIELD_MAP
@@ -364,7 +418,7 @@ export const STEP_RECORD_READERS = {
             ),
           };
         case "unavailable":
-          return { type: "declined" };
+          return { type: "unanswered" };
         default:
           data satisfies never;
           return panic("Unhandled case-law search answer");
@@ -373,37 +427,32 @@ export const STEP_RECORD_READERS = {
   ),
   read_case_law_decision: stepReader(
     READ_TOOL_REF_FIELD_MAP.read_case_law_decision.projection,
-    ({ data }) => ({
-      // A decision not fetched yet, or whose read failed, is not an answer
-      // that it holds nothing.
-      type: data.items.every(
-        ({ status }) =>
-          status === DECISION_READ_STATUS.found ||
-          status === DECISION_READ_STATUS.notFound,
-      )
-        ? "complete"
-        : "part",
-      items: data.items.flatMap((item) => {
-        if (item.status !== DECISION_READ_STATUS.found) {
-          return [];
-        }
-        const { decision } = item;
-        const identity = decisionIdentity(decision);
-        // A read with `query` answers the passages that hold its words.
-        if (decision.matches !== undefined) {
-          return decision.matches.hitCount > 0
-            ? [foundPassages(identity, decision.matches.hitCount)]
-            : [];
-        }
-        return [
-          foundDecision(
-            identity,
-            popularNameOf(decision.metadata) ??
-              textOrNull(decision.textFields?.headnote),
-          ),
-        ];
-      }),
-    }),
+    ({ data }) =>
+      batchReading(
+        // A decision not fetched yet, or whose read failed, is not an
+        // answer that it holds nothing.
+        data.items.map(({ status }) => DECISION_ENTRY_ANSWERED[status]),
+        data.items.flatMap((item) => {
+          if (item.status !== DECISION_READ_STATUS.found) {
+            return [];
+          }
+          const { decision } = item;
+          const identity = decisionIdentity(decision);
+          // A read with `query` answers the passages that hold its words.
+          if (decision.matches !== undefined) {
+            return decision.matches.hitCount > 0
+              ? [foundPassages(identity, decision.matches.hitCount)]
+              : [];
+          }
+          return [
+            foundDecision(
+              identity,
+              popularNameOf(decision.metadata) ??
+                textOrNull(decision.textFields?.headnote),
+            ),
+          ];
+        }),
+      ),
   ),
   search_legislation: stepReader(
     READ_TOOL_REF_FIELD_MAP.search_legislation.projection,
@@ -415,7 +464,7 @@ export const STEP_RECORD_READERS = {
         case "running":
           return { type: "running", items: [] };
         case "unavailable":
-          return { type: "declined" };
+          return { type: "unanswered" };
         default:
           data satisfies never;
           return panic("Unhandled legislation search answer");
@@ -435,36 +484,49 @@ export const STEP_RECORD_READERS = {
   ),
   read_statute_provisions: stepReader(
     READ_TOOL_REF_FIELD_MAP.read_statute_provisions.projection,
-    ({ data }) => ({
-      // An entry its input refused was never looked up.
-      type: data.items.some(({ status }) => status === PROVISION_STATUS.invalid)
-        ? "part"
-        : "complete",
-      items: data.items.flatMap((item) => {
-        switch (item.status) {
-          case PROVISION_STATUS.found:
-            return [foundStatute(item)];
-          // The provision is there; only its wording does not travel.
-          case PROVISION_STATUS.textWithheld:
-            return [
-              foundStatute({
-                ...item,
-                url: item.url ?? null,
-                versionValidFrom: null,
-                versionValidTo: null,
-              }),
-            ];
-          case PROVISION_STATUS.notFound:
-          case PROVISION_STATUS.uncoveredDate:
-          case PROVISION_STATUS.provisionNotFound:
-          case PROVISION_STATUS.invalid:
-            return [];
-          default:
-            item satisfies never;
-            return panic("Unhandled provision read entry");
-        }
-      }),
-    }),
+    ({ data }) => {
+      const entries = data.items.map(
+        (item): { answered: boolean; found: readonly FoundItem[] } => {
+          switch (item.status) {
+            case PROVISION_STATUS.found:
+              return { answered: true, found: [foundStatute(item)] };
+            // The provision is there; only its wording does not travel.
+            case PROVISION_STATUS.textWithheld:
+              return {
+                answered: true,
+                found: [
+                  foundStatute({
+                    ...item,
+                    url: item.url ?? null,
+                    versionValidFrom: null,
+                    versionValidTo: null,
+                  }),
+                ],
+              };
+            case PROVISION_STATUS.notFound:
+            case PROVISION_STATUS.provisionNotFound:
+              return { answered: true, found: [] };
+            // A date no version covers is an answer; publisher dates that
+            // leave the version undecided are not.
+            case PROVISION_STATUS.uncoveredDate:
+              return {
+                answered: UNCOVERED_DATE_ANSWERED[item.reason],
+                found: [],
+              };
+            // An entry its input refused was never looked up.
+            case PROVISION_STATUS.invalid:
+              return { answered: false, found: [] };
+            default:
+              item satisfies never;
+              return panic("Unhandled provision read entry");
+          }
+        },
+      );
+      return batchReading(
+        entries.map(({ answered }) => answered),
+        entries.flatMap(({ found }) => found),
+      );
+    },
   ),
   search_across_matters: stepReader(
     READ_TOOL_REF_FIELD_MAP.search_across_matters.projection,
@@ -659,8 +721,10 @@ const outcomeOf = (
   }
   switch (reading?.type) {
     case undefined:
-    case "declined":
       return "ok";
+    // The read went through but answered nothing that was asked.
+    case "unanswered":
+      return "error";
     case "part":
       return "ok";
     case "complete":
@@ -705,7 +769,7 @@ export const createChatStepLedgerRecorder = (
           : null;
       const seen = new Set<string>();
       const named =
-        reading === null || reading.type === "declined"
+        reading === null || reading.type === "unanswered"
           ? []
           : reading.items.filter((item) => {
               if (!isInScope(item, scope) || seen.has(item.key)) {

@@ -87,13 +87,13 @@ const StepDigestCountsLine = ({ counts }: { counts: StepDigestCounts }) => {
 
 /**
  * Whether a call that searched for nothing and named nothing (a list of
- * tasks, a usage figure, a decision read by an id that is not there) has
- * nothing a person would read here: true unless its outcome itself says
- * something.
+ * tasks, a usage figure) has nothing a person would read here: true unless
+ * its outcome itself says something. An empty first page of a list, or a
+ * decision read by an id that is not there, says that nothing was there.
  */
 const QUIET_WHEN_EMPTY = {
   ok: true,
-  nothingFound: true,
+  nothingFound: false,
   running: false,
   error: false,
 } as const satisfies Record<StepDigestCall["outcome"], boolean>;

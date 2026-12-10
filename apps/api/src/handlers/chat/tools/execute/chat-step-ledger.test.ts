@@ -16,8 +16,12 @@ import {
   getSelectedProjectionBranch,
 } from "@/api/lib/chat/projection-fields";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import {
+  PROVISION_STATUS,
+  PROVISION_UNCOVERED_DATE_REASONS,
+} from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import { isRecord } from "@/api/lib/type-guards";
+import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 
 import {
   caseLawHit,
@@ -38,6 +42,17 @@ import {
   STEP_RECORD_READERS,
   stepCallSink,
 } from "./chat-step-ledger";
+
+/** Whether the provision read's handler accepts `item` as an entry. */
+const acceptsProvisionEntry = (item: unknown): boolean => {
+  const definition = DEFAULT_MCP_TOOL_DEFINITIONS.find(
+    ({ name }) => name === "read_statute_provisions",
+  );
+  if (definition === undefined || !("inputSchemaSource" in definition)) {
+    throw new Error("read_statute_provisions has no input schema");
+  }
+  return v.safeParse(definition.inputSchemaSource, { items: [item] }).success;
+};
 
 const FOREIGN_MATTER_ID = "7a1f0f7e-2c3b-5d4e-8f90-112233445566";
 const FOREIGN_DOCUMENT_ID = "22222222-2222-5222-8222-222222222222";
@@ -132,15 +147,33 @@ describe("every answer a recorded read can give", () => {
     expect(entryStatuses("read_statute_provisions")).toEqual(
       new Set(Object.values(PROVISION_STATUS)),
     );
+    const uncoveredReasons = new Set(
+      shapesOf("read_statute_provisions").flatMap((shape) => {
+        const { items } = answerOf(shape);
+        return Array.isArray(items)
+          ? items.flatMap((item: unknown) =>
+              isRecord(item) &&
+              item["status"] === PROVISION_STATUS.uncoveredDate
+                ? [item["reason"]]
+                : [],
+            )
+          : [];
+      }),
+    );
+    expect(uncoveredReasons).toEqual(new Set(PROVISION_UNCOVERED_DATE_REASONS));
     // A read with `query` answers passages, one without it the decision.
     const searchedInside = shapesOf("read_case_law_decision").map(
       ({ args }) => "query" in args,
     );
     expect(new Set(searchedInside)).toEqual(new Set([true, false]));
-    // A first page read to the end, one cut short and a later page.
+    // A first page read to the end, one cut short, a later page and one
+    // collected by a continuation token, which may be either.
     const pageKind = (shape: StepAnswerShape<RecordedReadName>) => {
       if ("cursor" in shape.args) {
         return "later";
+      }
+      if ("continuation_token" in shape.args) {
+        return "collected";
       }
       return answerOf(shape)["paginationOutcome"] === undefined
         ? "whole"
@@ -149,10 +182,54 @@ describe("every answer a recorded read can give", () => {
     const pages = shapesOf("search_case_law")
       .filter((shape) => !("status" in answerOf(shape)))
       .map(pageKind);
-    expect(new Set(pages)).toEqual(new Set(["whole", "cut", "later"]));
+    expect(new Set(pages)).toEqual(
+      new Set(["whole", "cut", "later", "collected"]),
+    );
+  });
+
+  test("a batch shape answers one entry per requested item, in input order", () => {
+    for (const shape of STEP_ANSWER_SHAPES.read_statute_provisions) {
+      const requested = shape.args["items"];
+      if (!Array.isArray(requested)) {
+        throw new TypeError(`${shape.shape} requests no items`);
+      }
+      expect({ shape: shape.shape, count: shape.data.items.length }).toEqual({
+        shape: shape.shape,
+        count: requested.length,
+      });
+      for (const [index, item] of shape.data.items.entries()) {
+        const request: unknown = requested[index];
+        // The handler answers an entry its parser refuses with `invalid`,
+        // at that entry's position, and looks up every entry it accepts.
+        expect({
+          shape: shape.shape,
+          index,
+          refused: item.status === PROVISION_STATUS.invalid,
+        }).toEqual({
+          shape: shape.shape,
+          index,
+          refused: !acceptsProvisionEntry(request),
+        });
+        if (item.status === PROVISION_STATUS.invalid) {
+          expect(item.index).toBe(index);
+          continue;
+        }
+        expect(request).toMatchObject({ eli: item.eli, anchor: item.anchor });
+      }
+    }
+    for (const shape of STEP_ANSWER_SHAPES.read_case_law_decision) {
+      expect({
+        shape: shape.shape,
+        ids: shape.data.items.map(({ decisionId }) => decisionId),
+      }).toEqual({ shape: shape.shape, ids: shape.args["decision_ids"] });
+    }
   });
 
   test("a step names everything each answer names, and says nothing matched only where the answer says so", async () => {
+    // Every shape's record, then one comparison, so a fault shows each
+    // shape it reaches rather than the first.
+    const recorded: unknown[] = [];
+    const expected: unknown[] = [];
     for (const tool of recordedTools()) {
       if (!isRecordedReadName(tool)) {
         throw new Error(`${tool} has no answer shapes`);
@@ -168,20 +245,23 @@ describe("every answer a recorded read can give", () => {
         await recordAnswer(recorder, tool, shape);
         const ledger = recorder.ledger();
         const [call] = ledger.calls;
-        expect({
+        recorded.push({
           tool,
           shape: shape.shape,
           named: (call?.found.length ?? 0) + (call?.foundOmitted ?? 0),
           outcome: call?.outcome,
-        }).toEqual({
+          valid: v.safeParse(chatStepLedgerSchema, ledger).success,
+        });
+        expected.push({
           tool,
           shape: shape.shape,
           named: shape.names,
           outcome: shape.outcome,
+          valid: true,
         });
-        expect(v.safeParse(chatStepLedgerSchema, ledger).success).toBe(true);
       }
     }
+    expect(recorded).toEqual(expected);
   });
 });
 

@@ -1,4 +1,4 @@
-import { EventType, maxIterations } from "@tanstack/ai";
+import { maxIterations } from "@tanstack/ai";
 import type { ModelMessage, StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -111,24 +111,23 @@ const toolResultsOf = (messages: readonly ModelMessage[]): unknown[] =>
   });
 
 /**
- * The stream as the run produced it, keeping each tool result it carried:
- * what the page receives live for the step.
- *
- * @yields Every chunk of `source`, unchanged.
+ * What the page shows live for each step: the outputs of the tool calls of
+ * the message its stream processor folds from the chunks the server sent.
  */
-const tapToolResults = async function* <TChunk extends StreamChunk>(
-  source: AsyncIterable<TChunk>,
-  results: unknown[],
-): AsyncIterable<TChunk> {
-  for await (const chunk of source) {
-    if (chunk.type === EventType.TOOL_CALL_RESULT) {
-      const { content } = chunk;
-      const parsed: unknown =
-        typeof content === "string" ? JSON.parse(content) : content;
-      results.push(parsed);
-    }
-    yield chunk;
+const browserToolOutputs = (emitted: readonly StreamChunk[]): unknown[] => {
+  const { processor } = createStreamMessageCapture({
+    initialMessages: [],
+    capture: (message) => message,
+  });
+  for (const chunk of emitted) {
+    processor.processChunk(chunk);
   }
+  return processor
+    .getMessages()
+    .filter(({ role }) => role === "assistant")
+    .flatMap(({ parts }) =>
+      parts.flatMap((part) => (part.type === "tool-call" ? [part.output] : [])),
+    );
 };
 
 const runAndStore = async ({
@@ -141,7 +140,7 @@ const runAndStore = async ({
   turns: readonly ScriptedTurn[];
 }) => {
   const requests: (readonly ModelMessage[])[] = [];
-  const toolResults: unknown[] = [];
+  const emitted: StreamChunk[] = [];
   const adapter = withProviderStreamContract({
     ...scriptedAdapterBase,
     async *chatStream({ messages, model, runId, threadId }) {
@@ -168,7 +167,7 @@ const runAndStore = async ({
   });
   const deadline = new AbortController();
   const finished: { message: ChatMessage | null } = { message: null };
-  for await (const _chunk of processServerChatStream({
+  for await (const chunk of processServerChatStream({
     abortSignal: deadline.signal,
     deadlineSignal: deadline.signal,
     getResponseMessage: message,
@@ -178,25 +177,24 @@ const runAndStore = async ({
       finished.message = responseMessage;
     },
     processor,
-    source: tapToolResults(
-      streamChatChunks({
-        threadId: "step-ledger-thread",
-        adapter,
-        agentLoopStrategy: maxIterations(4),
-        messages: guardProviderHistory({
-          messages: initialMessages,
-          workspaceIds: [],
-        }),
-        tools: [tool],
+    source: streamChatChunks({
+      threadId: "step-ledger-thread",
+      adapter,
+      agentLoopStrategy: maxIterations(4),
+      messages: guardProviderHistory({
+        messages: initialMessages,
+        workspaceIds: [],
       }),
-      toolResults,
-    ),
+      tools: [tool],
+    }),
   })) {
-    // Drained so the turn settles and stores its message.
+    // What the server sends the page; drained so the turn settles and
+    // stores its message.
+    emitted.push(chunk);
   }
   return {
     requests,
-    toolResults,
+    live: browserToolOutputs(emitted),
     stored: finished.message ?? panic("The request stored no message"),
   };
 };
@@ -221,7 +219,7 @@ describe("a code step's ledger", () => {
   test(
     "is on the live result and the stored step alike, survives a reload, and never reaches the model",
     async () => {
-      const { requests, toolResults, stored } = await runAndStore({
+      const { requests, live, stored } = await runAndStore({
         history: [question],
         turns: [
           codeCall(SCRIPT),
@@ -267,8 +265,8 @@ describe("a code step's ledger", () => {
         ],
         callsOmitted: 0,
       } satisfies ChatStepLedger;
-      // Live: the result the stream carried for the step.
-      expect(toolResults.map(readChatStepLedger)).toEqual([expected]);
+      // Live: the step as the page's stream processor builds it.
+      expect(live.map(readChatStepLedger)).toEqual([expected]);
       // Stored: the step the turn persisted.
       expect(readChatStepLedger(storedCallOutput(stored))).toEqual(expected);
       // Reload: the same step read back from its stored content.
@@ -360,7 +358,7 @@ describe("a code step's ledger", () => {
   test(
     "says a search was still running, live, stored and reloaded alike, never that it found nothing",
     async () => {
-      const { toolResults, stored } = await runAndStore({
+      const { live: liveOutputs, stored } = await runAndStore({
         history: [question],
         tool: surface(runningCaseLawSearch).tool,
         turns: [
@@ -374,7 +372,7 @@ describe("a code step's ledger", () => {
         ],
       });
 
-      const [live] = toolResults.map(readChatStepLedger);
+      const [live] = liveOutputs.map(readChatStepLedger);
       expect(live?.calls).toEqual([
         {
           tool: "search_case_law",
@@ -545,7 +543,7 @@ describe("a code step's matter items", () => {
     "are named by the turn's chat refs, which the stored message binds, resolve alike live and after a reload, and replay with no tenant id",
     async () => {
       const refRegistry = createChatRefRegistry();
-      const { toolResults, stored } = await runAndStore({
+      const { live: liveOutputs, stored } = await runAndStore({
         history: [question],
         tool: matterReadSurface(refRegistry).tool,
         turns: [
@@ -554,7 +552,7 @@ describe("a code step's matter items", () => {
         ],
       });
 
-      const [live] = toolResults.map(readChatStepLedger);
+      const [live] = liveOutputs.map(readChatStepLedger);
       expect(live?.calls.map((call) => call.found)).toEqual([
         [{ type: "matter", ref: "mat_1", title: "Harbrook acquisition" }],
         [
@@ -570,7 +568,7 @@ describe("a code step's matter items", () => {
       expect(storedLedger).toEqual(live ?? null);
       // The step names its items by refs alone, live and stored.
       for (const id of TENANT_IDS) {
-        expect(JSON.stringify(toolResults)).not.toContain(id);
+        expect(JSON.stringify(liveOutputs)).not.toContain(id);
         expect(JSON.stringify(stored.parts)).not.toContain(id);
       }
 

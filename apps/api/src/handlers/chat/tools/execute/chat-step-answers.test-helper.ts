@@ -32,6 +32,7 @@ const READER_URL =
   "https://app.example.test/law/cze/cases/ustavni-soud/iii-us-2429-24";
 const PUBLISHER_URL = "https://publisher.example.test/decision/2429-24";
 const ELI = "https://www.e-sbirka.cz/eli/cz/sb/1963/99";
+const UNKNOWN_ELI = "https://www.e-sbirka.cz/eli/cz/sb/1900/1";
 const STATUTE_URL = "https://app.example.test/law/cze/statutes/99-1963";
 
 type ProjectedReadName = ChatProjectableToolName<
@@ -295,12 +296,21 @@ export const STEP_ANSWER_SHAPES = {
       outcome: "running",
     },
     {
+      // The token's work may be a later page whatever this call states.
+      shape: "an empty page collected by a continuation token alone",
+      args: { continuation_token: RUNNING_FIELDS.continuationToken },
+      data: caseLawSearchPage([]),
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 0,
+      outcome: "ok",
+    },
+    {
       shape: "a country whose case law is not served",
       args: { queries: ["Revision"], country: "AUT" },
       data: countryUnavailable("caseLaw"),
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
-      outcome: "ok",
+      outcome: "error",
     },
   ],
   read_case_law_decision: [
@@ -460,6 +470,43 @@ export const STEP_ANSWER_SHAPES = {
       },
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
+      outcome: "error",
+    },
+    {
+      shape: "a read of one decision that failed",
+      args: { decision_ids: [OTHER_DECISION_ID] },
+      data: {
+        items: [
+          {
+            status: "read_failed",
+            decisionId: OTHER_DECISION_ID,
+            message: "This decision could not be read.",
+          },
+        ],
+      },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 0,
+      outcome: "error",
+    },
+    {
+      shape: "a found decision beside one whose read failed",
+      args: { decision_ids: [DECISION_ID, OTHER_DECISION_ID], include: [] },
+      data: {
+        items: [
+          {
+            status: "found",
+            decisionId: DECISION_ID,
+            decision: decisionWithoutDetails,
+          },
+          {
+            status: "read_failed",
+            decisionId: OTHER_DECISION_ID,
+            message: "This decision could not be read.",
+          },
+        ],
+      },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 1,
       outcome: "ok",
     },
   ],
@@ -520,7 +567,7 @@ export const STEP_ANSWER_SHAPES = {
       data: countryUnavailable("legislation"),
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
-      outcome: "ok",
+      outcome: "error",
     },
   ],
   read_statute: [
@@ -551,7 +598,14 @@ export const STEP_ANSWER_SHAPES = {
   read_statute_provisions: [
     {
       shape: "a found provision beside a missing and a refused one",
-      args: { items: [{ eli: ELI, anchor: "par_243f" }] },
+      args: {
+        items: [
+          { eli: ELI, anchor: "par_243f" },
+          { eli: ELI, anchor: "par_9999" },
+          // An empty ELI: the entry parser refuses it.
+          { eli: "", anchor: "par_1" },
+        ],
+      },
       data: {
         items: [
           foundProvision,
@@ -593,7 +647,13 @@ export const STEP_ANSWER_SHAPES = {
     {
       shape:
         "a provision whose wording does not travel, beside a date no version covers",
-      args: { items: [{ eli: ELI, anchor: "par_243f" }] },
+      args: {
+        items: [
+          { eli: ELI, anchor: "par_243f" },
+          { eli: ELI, anchor: "par_243f", as_of: "1960-01-01" },
+          { eli: UNKNOWN_ELI, anchor: "par_1" },
+        ],
+      },
       data: {
         items: [
           {
@@ -608,13 +668,79 @@ export const STEP_ANSWER_SHAPES = {
             status: "uncovered_date",
             eli: ELI,
             anchor: "par_243f",
-            message: "No version of the act covers this date.",
+            message:
+              "No version of this legislation was in force on 1960-01-01.",
+            reason: "no_version_in_force",
           },
           {
             status: "not_found",
-            eli: "/eli/cz/sb/1900/1/",
+            eli: UNKNOWN_ELI,
             anchor: "par_1",
-            message: "No act has this ELI.",
+            message: "No legislation with this ELI is in the corpus.",
+          },
+        ],
+      },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 1,
+      outcome: "ok",
+    },
+    {
+      shape: "a date no version covers, alone",
+      args: { items: [{ eli: ELI, anchor: "par_243f", as_of: "1960-01-01" }] },
+      data: {
+        items: [
+          {
+            status: "uncovered_date",
+            eli: ELI,
+            anchor: "par_243f",
+            message:
+              "No version of this legislation was in force on 1960-01-01.",
+            reason: "no_version_in_force",
+          },
+        ],
+      },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 0,
+      outcome: "nothingFound",
+    },
+    {
+      shape: "a date whose publisher dates leave the version undecided, alone",
+      args: { items: [{ eli: ELI, anchor: "par_243f", as_of: "2018-06-01" }] },
+      data: {
+        items: [
+          {
+            status: "uncovered_date",
+            eli: ELI,
+            anchor: "par_243f",
+            message:
+              "No in-force reading for this date: publisher data inconsistent.",
+            reason: "publisher_window_inconsistent",
+          },
+        ],
+      },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 0,
+      outcome: "error",
+    },
+    {
+      shape:
+        "a found provision beside a date whose publisher dates leave the version undecided",
+      args: {
+        items: [
+          { eli: ELI, anchor: "par_243f" },
+          { eli: ELI, anchor: "par_243f", as_of: "2018-06-01" },
+        ],
+      },
+      data: {
+        items: [
+          foundProvision,
+          {
+            status: "uncovered_date",
+            eli: ELI,
+            anchor: "par_243f",
+            message:
+              "No in-force reading for this date: publisher data inconsistent.",
+            reason: "publisher_window_inconsistent",
           },
         ],
       },
@@ -637,7 +763,7 @@ export const STEP_ANSWER_SHAPES = {
       },
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
-      outcome: "ok",
+      outcome: "error",
     },
   ],
   search_across_matters: [

@@ -60,7 +60,10 @@ import {
   SEARCH_LEGISLATION_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
-import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import {
+  PROVISION_STATUS,
+  PROVISION_UNCOVERED_DATE_REASON,
+} from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -1116,17 +1119,19 @@ const provisionItemResult = ({
             item.as_of === undefined
               ? "No version of this legislation is in force today."
               : `No version of this legislation was in force on ${item.as_of}.`,
+          reason: PROVISION_UNCOVERED_DATE_REASON.noVersionInForce,
           status: PROVISION_STATUS.uncoveredDate,
         },
       };
     // The same next step as an uncovered date (another date, or the
-    // history), so the same status; the message says why.
+    // history), so the same status; the reason says it could not tell.
     case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT:
       return {
         type: "item",
         item: {
           ...subject,
           message: `${LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE}. ${describeInconsistentVersions(resolution.versions)}`,
+          reason: PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent,
           status: PROVISION_STATUS.uncoveredDate,
         },
       };

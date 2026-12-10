@@ -527,6 +527,50 @@ describe("what a lookup found, as its own answer says it", () => {
     );
     expect(nothing?.closest("li")?.textContent).toContain("rozhodčí doložka");
   });
+
+  test("says nothing was there for a lookup without a query, and stays quiet for one that answered with nothing citable", async () => {
+    const view = await renderCard({
+      locale: "cs",
+      card: (
+        <ToolCallCard
+          activeOrganizationId="test-org"
+          failureOutcome="recovered"
+          part={codeStep({
+            calls: [
+              // An empty first page of a matter's documents.
+              {
+                tool: "list_documents",
+                queries: [],
+                filters: [],
+                outcome: "nothingFound",
+                found: [],
+                foundOmitted: 0,
+              },
+              // A list of tasks: nothing a person would read here.
+              {
+                tool: "list_tasks",
+                queries: [],
+                filters: [],
+                outcome: "ok",
+                found: [],
+                foundOmitted: 0,
+              },
+            ],
+            callsOmitted: 0,
+          })}
+        />
+      ),
+    });
+    await openStep("cs");
+
+    const lookups = view.container.querySelectorAll(
+      "[data-step-digest] > ul > li",
+    );
+    expect(lookups).toHaveLength(1);
+    expect(lookups[0]?.textContent).toBe(
+      csMessages.chat.stepDigest.nothingFound,
+    );
+  });
 });
 
 describe("the technical details setting", () => {

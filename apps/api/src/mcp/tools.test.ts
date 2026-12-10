@@ -6862,6 +6862,60 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(readPublicLegislationHandlerMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute_provisions tells a date whose publisher dates leave the version undecided from one no version covers", async () => {
+    resolveStatuteExpressionMock.mockImplementation(
+      async ({ asOf }: { asOf?: string }) =>
+        await Promise.resolve(
+          asOf === "2018-06-01"
+            ? {
+                type: "publisher-data-inconsistent",
+                versions: [
+                  {
+                    basis: "reversed",
+                    id: STATUTE_PRIOR_ID,
+                    language: "cs",
+                    versionValidFrom: "2017-01-01",
+                    versionValidTo: "2016-12-31",
+                  },
+                ],
+              }
+            : { type: "uncovered-date" },
+        ),
+    );
+    readLegislationProvisionVersionsMock.mockResolvedValue([]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: PROVISION_ANCHOR, as_of: "2018-06-01", eli: STATUTE_ELI },
+            { anchor: PROVISION_ANCHOR, as_of: "1990-01-01", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    expect(payload).toEqual({
+      items: [
+        {
+          anchor: PROVISION_ANCHOR,
+          eli: STATUTE_ELI,
+          message: `No in-force reading for this date: publisher data inconsistent. Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated window 2017-01-01 to 2016-12-31, reversed).`,
+          reason: "publisher_window_inconsistent",
+          status: "uncovered_date",
+        },
+        {
+          anchor: PROVISION_ANCHOR,
+          eli: STATUTE_ELI,
+          message: "No version of this legislation was in force on 1990-01-01.",
+          reason: "no_version_in_force",
+          status: "uncovered_date",
+        },
+      ],
+    });
+  });
+
   test("read_statute withholds the text but not the metadata when AI use is barred", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
@@ -7189,7 +7243,11 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidTo: null,
         },
         { anchor: "par_9999", status: "provision_not_found" },
-        { anchor: PROVISION_ANCHOR, status: "uncovered_date" },
+        {
+          anchor: PROVISION_ANCHOR,
+          reason: "no_version_in_force",
+          status: "uncovered_date",
+        },
         { anchor: "par_1", status: "not_found" },
         { anchor: PROVISION_ANCHOR, status: "found" },
       ],
