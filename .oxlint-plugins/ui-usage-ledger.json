@@ -2,6 +2,7 @@
   "plain-button": {
     "apps/desktop/src/clipboard/ClipboardApp.tsx": 5,
     "apps/desktop/src/registry/RegistrySearch.tsx": 1,
+    "apps/desktop/src/transcribe/TranscribeSidebar.tsx": 2,
     "apps/web/src/components/ai-suggestions/host.tsx": 1,
     "apps/web/src/components/ai-suggestions/review-bar.tsx": 1,
     "apps/web/src/components/ai-suggestions/review-margin-notes.tsx": 2,

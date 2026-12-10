@@ -25,7 +25,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { READ_COMMITTED_BEGIN } from "@/api/lib/db/read-committed-unit";
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 import { recountLibraryUsageItems } from "@/api/lib/templates/library-usage/recount";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";

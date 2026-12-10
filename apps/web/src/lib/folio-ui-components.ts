@@ -109,6 +109,24 @@ const FolioOutlineRail = ({
   });
 };
 
+type FolioButtonProps = ComponentProps<FolioUIComponents["Button"]>;
+
+// A reason-gated folio Button is aria-disabled but keeps its presses: the
+// press is how folio unlocks editing or reports the edit attempt. The design
+// system shows the reason as the tooltip and accessible description, and
+// `pressableWhenDisabled` lets the press through to folio's handlers.
+// Both branches carry the `disabledReason` key: the design-system Button keeps
+// its tooltip trigger mounted while that key exists, so the press that lifts
+// the gate does not remount the focused DOM button.
+const FolioButton = (props: FolioButtonProps) =>
+  props.disabledReason === undefined
+    ? createElement(Button, { ...props, disabledReason: undefined })
+    : createElement(Button, {
+        ...props,
+        disabled: true,
+        pressableWhenDisabled: true,
+      });
+
 const FolioDialogPopup = (props: DialogPrimitive.Popup.Props) =>
   createElement(DialogPrimitive.Popup, props);
 
@@ -124,7 +142,7 @@ const FolioDialogPopup = (props: DialogPrimitive.Popup.Props) =>
  * exports onto the part shape.
  */
 export const folioUIComponents: Partial<FolioUIComponents> = {
-  Button,
+  Button: FolioButton,
   Checkbox,
   Input: FolioInput,
   ColorPicker: LocalizedColorPicker,

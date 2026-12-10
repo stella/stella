@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Skomentuj akapit} other {Skomentuj akapit {label}}}",
       "commentOnSelection": "Skomentuj zaznaczony tekst",
+      "deleteNote": "{kind, select, endnote {Usuń przypis końcowy} other {Usuń przypis dolny}}",
       "deleteParagraph": "{label, select, none {Usuń akapit} other {Usuń akapit {label}}}",
       "deleteParagraphRange": "Usuń akapity {first}–{last}",
       "deleteParagraphs": "{count, plural, one {Usuń # akapit} few {Usuń # akapity} many {Usuń # akapitów} other {Usuń # akapitu}}",

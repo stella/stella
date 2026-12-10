@@ -69,6 +69,7 @@ const retainingRedaction = async ({
   lockSource?: typeof lockActiveCorpusProjectionSourceTx;
 }) =>
   await redactCaseLawDecision({
+    reason: "takedown",
     decisionId,
     scopedDb,
     sweepRaw,

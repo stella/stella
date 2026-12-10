@@ -1,3 +1,4 @@
+import createInvoiceCorrection from "@/api/handlers/invoices/corrections/create";
 import createInvoice from "@/api/handlers/invoices/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
 import addEntries from "@/api/handlers/invoices/entries/add";
@@ -32,6 +33,7 @@ const gatedInvoicesRoute = routes(
       DELETE: deleteInvoice,
     },
     "/:invoiceId/transition": { POST: transitionInvoice },
+    "/:invoiceId/corrections": { POST: createInvoiceCorrection },
     "/:invoiceId/entries": { POST: addEntries, DELETE: removeEntries },
     "/:invoiceId/lines": { POST: createInvoiceLine },
     "/:invoiceId/lines/:lineId": {

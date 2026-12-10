@@ -13,6 +13,7 @@ import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -23,7 +24,6 @@ import {
   type TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
-import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import {
   caseLawDecisionRetirementBatch,
   createCaseLawDecisionRetirementBackfill,

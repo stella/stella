@@ -1,6 +1,24 @@
 import { Result, TaggedError } from "better-result";
-import { Job, Queue, UnrecoverableError, Worker } from "bullmq";
-import type { JobProgress, QueueOptions, WorkerListener } from "bullmq";
+import {
+  getDefaultBackendFactory,
+  Job,
+  Queue,
+  UnrecoverableError,
+  Worker,
+} from "bullmq";
+import type {
+  BackendFactory,
+  JobJson,
+  JobProgress,
+  Processor,
+  QueueOptions,
+  RedisQueueBackend,
+  WorkerListener,
+  WorkerOptions,
+} from "bullmq";
+
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
+import { Temporal } from "@stll/time";
 
 import { BULLMQ_QUEUE_HOSTS } from "@/api/bullmq-queue-hosts";
 import type {
@@ -13,10 +31,16 @@ import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { requireCommittedWrites } from "@/api/lib/idempotency/committed-side-effect";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
+import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   createBullMqConnection,
   type RedisClientOverrides,
 } from "@/api/lib/redis-client";
+import {
+  isRedisServerReplyError,
+  REDIS_REPLY_BACKOFF_MAX_MS,
+  redisReplyBackoffMs,
+} from "@/api/lib/redis-error-classification";
 
 export { BULLMQ_QUEUE_HOSTS };
 export type { BullMqQueueName, BullMqWorkerHost };
@@ -69,15 +93,196 @@ class QueueFailureJob<
   }
 }
 
+const nowMs = (): number => Temporal.Now.instant().epochMilliseconds;
+
+/** How a worker's `error` events are logged. */
+export type BullMqWorkerErrorLog = {
+  /** The record every error is logged under, e.g. `flow.worker_error`. */
+  readonly event: string;
+  readonly fields?: Record<string, string>;
+  /**
+   * Errors the worker logs under an event of its own: returning true keeps
+   * the error out of the shared logger.
+   */
+  readonly claim?: (error: Error) => boolean;
+};
+
+export type BullMqWorkerOptions = WorkerOptions & {
+  readonly errorLog: BullMqWorkerErrorLog;
+};
+
 /**
  * Job failure records carry a fixed message and no stack. Worker events retain
  * the original error, so failure observation and finalization keep their evidence.
+ *
+ * BullMQ's fetch loop waits before retrying only when the connection failed.
+ * When the server answers a fetch with an error reply instead (NOPERM for a
+ * missing ACL grant, LOADING while a host reads its dataset) it emits the
+ * error and fetches again at once. This class paces those retries for every
+ * worker: an error reply to a fetch or to the blocking wait for new jobs
+ * defers the next fetch by an exponential backoff (`redisReplyBackoffMs`), and
+ * a fetch that succeeds clears it. Only the fetch path counts and only
+ * the fetch path waits: errors from lock renewal, the stalled check or job
+ * completion never defer a fetch, and their own retries keep BullMQ's timing.
+ *
+ * A job handed over when another job completes or fails proves the fetch
+ * path answers again, so it clears the backoff and ends a pending wait: the
+ * fetch loop goes on to start that job instead of holding it while its lock
+ * is not renewed. Pausing or closing also ends a pending wait, and the worker
+ * then fetches nothing.
+ *
+ * These overrides follow BullMQ's internal fetch loop, which is why bullmq is
+ * pinned exactly: `bullmq-queue.test.ts` drives the real loop and is the check
+ * a version bump has to pass.
+ *
+ * It also attaches every worker's `error` logger, so no worker exists without
+ * the per-interval tally of `createQueueWorkerErrorLogger`.
  */
 export class BullMqWorker<
   DataType = unknown,
   ResultType = void,
   NameType extends string = string,
 > extends Worker<DataType, ResultType, NameType> {
+  #consecutiveReplies = 0;
+  #nextFetchAtMs = 0;
+  // One controller per pending wait, so a handover, a pause or a close ends
+  // every wait in flight and only those.
+  readonly #waits = new Set<AbortController>();
+
+  constructor(
+    name: string,
+    processor: Processor<DataType, ResultType, NameType>,
+    { errorLog, ...options }: BullMqWorkerOptions,
+    backendFactory: BackendFactory<RedisQueueBackend> = getDefaultBackendFactory<RedisQueueBackend>(),
+  ) {
+    super(name, processor, options, backendFactory);
+    const logError = createQueueWorkerErrorLogger(
+      errorLog.event,
+      errorLog.fields,
+    );
+    const { claim } = errorLog;
+    this.on("error", (error) => {
+      if (claim?.(error) === true) {
+        return;
+      }
+      logError(error);
+    });
+    // BullMQ catches a failed wait for new jobs inside a private method and
+    // only emits it, among errors from every other path, then waits again
+    // after a fixed pause. The backend call is the one place that error is
+    // still tied to the fetch path, and the one place to pace the next wait.
+    const { backend } = this;
+    const waitForJob = backend.waitForJob.bind(backend);
+    backend.waitForJob = async (blockTimeout) => {
+      await this.#waitOutBackoff();
+      if (this.#stopping()) {
+        // No marker: the fetch loop goes on to fetch, which a stopping worker
+        // answers with no job.
+        return null;
+      }
+      try {
+        return await waitForJob(blockTimeout);
+      } catch (error) {
+        this.#noteFetchError(error);
+        throw error;
+      }
+    };
+  }
+
+  #noteFetchError(error: unknown): void {
+    if (!isRedisServerReplyError(error)) {
+      return;
+    }
+    const nowAtMs = nowMs();
+    // A reply that comes more than a cap after the previous window ended is
+    // not part of the same run, so it starts the ladder over.
+    if (nowAtMs - this.#nextFetchAtMs > REDIS_REPLY_BACKOFF_MAX_MS) {
+      this.#consecutiveReplies = 0;
+    }
+    this.#consecutiveReplies += 1;
+    this.#nextFetchAtMs =
+      nowAtMs + redisReplyBackoffMs(this.#consecutiveReplies);
+  }
+
+  #clearBackoff(): void {
+    this.#consecutiveReplies = 0;
+    this.#nextFetchAtMs = 0;
+  }
+
+  #stopping(): boolean {
+    return this.closing !== undefined || this.paused;
+  }
+
+  #endWaits(): void {
+    for (const wait of this.#waits) {
+      wait.abort();
+    }
+  }
+
+  /** Wait out the pending backoff unless a handover, pause or close ends it. */
+  async #waitOutBackoff(): Promise<void> {
+    const remainingMs = this.#nextFetchAtMs - nowMs();
+    if (remainingMs <= 0 || this.#stopping()) {
+      return;
+    }
+    const wait = new AbortController();
+    this.#waits.add(wait);
+    await sleepUntilAborted(remainingMs, wait.signal);
+    this.#waits.delete(wait);
+  }
+
+  // Both fetch paths end here: the non-blocking fetch directly, the blocking
+  // one once its wait for new jobs returns.
+  protected override async moveToActive(
+    token: string,
+    name?: string,
+  ): Promise<Job<DataType, ResultType, NameType>> {
+    await this.#waitOutBackoff();
+    if (this.#stopping()) {
+      // SAFETY: BullMQ types a fetch as always returning a job, but an empty
+      // queue returns undefined too and its fetch loop reads that as "no job".
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
+      return undefined as unknown as Job<DataType, ResultType, NameType>;
+    }
+    try {
+      const job = await super.moveToActive(token, name);
+      this.#clearBackoff();
+      return job;
+    } catch (error) {
+      this.#noteFetchError(error);
+      throw error;
+    }
+  }
+
+  // Completing or failing a job fetches the next one in the same command and
+  // hands it over here.
+  protected override async nextJobFromJobData(
+    jobData?: JobJson,
+    jobId?: string,
+    token?: string,
+  ): Promise<Job<DataType, ResultType, NameType>> {
+    if (jobData !== undefined) {
+      this.#clearBackoff();
+      this.#endWaits();
+    }
+    return super.nextJobFromJobData(jobData, jobId, token);
+  }
+
+  override async pause(doNotWaitActive?: boolean): Promise<void> {
+    // `pause` marks the worker paused before its first await, so a wait ended
+    // here already sees it and fetches nothing.
+    const pausing = super.pause(doNotWaitActive);
+    this.#endWaits();
+    await pausing;
+  }
+
+  override async close(force?: boolean): Promise<void> {
+    // Shutdown never waits out a window.
+    const closing = super.close(force);
+    this.#endWaits();
+    await closing;
+  }
+
   protected override async callProcessJob(
     job: Job<DataType, ResultType, NameType>,
     token: string,

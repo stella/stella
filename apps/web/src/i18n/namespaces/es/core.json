@@ -877,6 +877,11 @@
       "continueWithSso": "Continuar con SSO",
       "signInRequiredDescription": "Esta organización requiere iniciar sesión mediante el proveedor de identidad correspondiente. Tus sesiones en otras organizaciones siguen activas.",
       "signInRequiredTitle": "Se requiere inicio de sesión con SSO"
+    },
+    "twoFactor": {
+      "setUp": "Configurar la autenticación en dos pasos",
+      "setupRequiredDescription": "Esta organización requiere autenticación en dos pasos. Configura una aplicación de autenticación para continuar. Tus otras organizaciones no se ven afectadas.",
+      "setupRequiredTitle": "Se requiere autenticación en dos pasos"
     }
   },
   "success": {

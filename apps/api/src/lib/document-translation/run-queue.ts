@@ -115,7 +115,6 @@ import {
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -1555,6 +1554,7 @@ export const initDocumentTranslationRunWorker = ({
       });
     },
     {
+      errorLog: { event: "document_translation.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -1586,10 +1586,6 @@ export const initDocumentTranslationRunWorker = ({
       ),
     );
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("document_translation.worker_error"),
-  );
 
   const closeReconcile = startNonOverlappingInterval({
     intervalMs: ORPHAN_RECONCILE_INTERVAL_MS,

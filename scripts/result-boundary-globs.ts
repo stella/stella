@@ -39,6 +39,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/render-probe/src/**/*.{ts,tsx}",
   "apps/web/src/features/law-search-history/**/*.ts",
   "apps/web/src/features/sso/**/*.ts",
+  "apps/web/src/features/two-factor/**/*.ts",
   "apps/web/src/features/auto-connect/**/*.ts",
   "apps/desktop/src/activity/**/*.ts",
   "apps/desktop/src/activity/**/*.tsx",
@@ -222,6 +223,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/sidebar/**/*.{ts,tsx}",
   "apps/web/src/components/viewer/**/*.{ts,tsx}",
   "apps/web/src/features/avt/**/*.{ts,tsx}",
+  "apps/web/src/features/billing/**/*.{ts,tsx}",
   "apps/web/src/features/command-palette/**/*.{ts,tsx}",
   "apps/web/src/features/correspondence/**/*.{ts,tsx}",
   "apps/web/src/features/organization/**/*.{ts,tsx}",
@@ -392,6 +394,8 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/recording-transcription/run-queue.ts",
   "apps/api/src/lib/entity-deletion-cleanup-queue.ts",
   "apps/api/src/lib/file-derivative-queue.ts",
+  // BullMQ's worker fetch loop consumes the errors its fetch overrides rethrow.
+  "apps/api/src/lib/bullmq-queue.ts",
   // BullMQ retries an attempt only when its processor rejects.
   "apps/api/src/lib/push/push-delivery-worker.ts",
   "apps/api/src/lib/push/timer-activity-worker.ts",

@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Always file windows containing “{value}” under {matter}?",
     "ruleTitleContains": "Window title contains “{value}”",
     "ruleTitleStartsWith": "Window title starts with “{value}”",
-    "savingCapturePreference": "Saving your recording preference…",
     "scopedExclusionAdd": "Add title rule",
     "scopedExclusionKeyword": "Words in the title",
     "scopedExclusionKeywordRequired": "Enter words to match in the window title.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → navigate",
     "link": "Link",
     "loadingAutostart": "Checking whether the clipboard starts at sign-in…",
+    "loadingClips": "Loading clips…",
     "local": "Local",
     "memoryOnly": "Encrypted storage is unavailable. Clipboard history and excluded-app settings will be kept only until stella desktop quits.",
     "moreItemActions": "More actions for item {number}",
@@ -878,7 +878,7 @@
     "failureKeptInHistory": "The text is in clipboard history.",
     "fix": {
       "description": "Select the words a dictation got wrong in any app and press {shortcut} to write how they are spelled. stella reads the selection only when you press it.",
-      "taken": "Another app is using {shortcut}. The Dictation menu of the stella icon offers the same.",
+      "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut to fix a dictation"
     },
     "fixPanel": {
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Learned fixes",
       "title": "Fixes learned from your corrections",
-      "unreadable": "What stella learned could not be read.",
-      "working": "Saving the change…"
+      "unreadable": "What stella learned could not be read."
     },
     "lede": "Hold <key>{shortcut}</key> and speak. The text appears where you are typing.",
     "managed": "Your organization has turned off dictation and recording transcription on this computer.",
@@ -1036,7 +1035,7 @@
     "removeModel": "Remove",
     "retype": {
       "description": "Press {shortcut} to type your last dictation again at the cursor. It is kept only in memory, while it is in clipboard history.",
-      "taken": "Another app is using {shortcut}. The Dictation menu of the stella icon offers the same.",
+      "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut for the last dictation"
     },
     "shortcutTaken": "Another app is using {shortcut}.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Checkpoint, finalize, or handoff needs attention.",
     "notifications": "Notifications",
     "openStellaWeb": "Open stella web",
-    "openingRecoveryFolder": "Opening the recovery folder…",
     "pageEmpty": "Nothing to set up here on this computer.",
     "pages": {
       "about": "About",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Edits were set aside for their account. Reconnect that account to open its folder.",
     "recoveryTitle": "Set-aside edits",
     "recoveryUnassigned": "Some edits have no recorded account. Open their folder to recover them manually.",
-    "refreshingRecovery": "Checking edits in recovery…",
     "revealAppData": "Reveal app data",
     "sendCrashReports": "Send crash and error reports",
     "sendCrashReportsDescription": "Technical errors, timings and crash summaries; no documents, clipboard or activity data.",
@@ -1580,6 +1577,31 @@
       "tooLong": "The recording is longer than 4 hours. The text so far is kept.",
       "unreadable": "The recording could not be read to the end. The text so far is kept."
     },
+    "history": {
+      "actions": "Transcript actions",
+      "cancel": "Cancel",
+      "closeAnyway": "Close anyway",
+      "closeDescription": "Your latest changes are not kept on this computer yet. Keep the window open to try again or copy the text, or close it anyway.",
+      "closeTitle": "Some edits are not saved yet",
+      "delete": "Delete",
+      "deleteDescription": "{name} and its cleaned-up text are deleted from this computer. Copies you saved elsewhere stay.",
+      "deleteFailed": "The transcript could not be deleted. Try again.",
+      "deleteTitle": "Delete this transcript?",
+      "deleting": "Deleting…",
+      "discardChanges": "Discard changes",
+      "empty": "Choose a recording to make your first transcript.",
+      "gone": "This transcript is no longer kept. Copy the text to keep your changes.",
+      "goneDescription": "This transcript is no longer kept on this computer, so your latest changes cannot be kept. Copy the text first, or discard the changes and go on.",
+      "keepFailed": "Your changes could not be kept on this computer.",
+      "keepOpen": "Keep open",
+      "loadFailed": "Transcripts could not be loaded.",
+      "new": "New transcription",
+      "notCleaned": "This transcript was not cleaned up.",
+      "openFailed": "This transcript could not be opened. Try again.",
+      "title": "Transcripts",
+      "unsavedDescription": "Your latest changes could not be kept on this computer. Try again, or discard them and go on.",
+      "unsavedTitle": "Your changes are not kept yet"
+    },
     "kept": {
       "ready": "{name} is ready. Check how it will be transcribed above, then start.",
       "start": "Start transcribing"
@@ -1669,7 +1691,7 @@
     "activityStoppedStoreKey": "Activity: Stopped · History key unavailable",
     "activityStoppedStoreUnreadable": "Activity: Stopped · Saved activity unreadable",
     "checkForUpdates": "Check for updates",
-    "dictation": "Dictation",
+    "dictate": "Dictate",
     "dictationCancel": "Cancel dictation",
     "dictationFix": "Fix last dictation…",
     "dictationHint": "Hold {key} to dictate",
@@ -1698,7 +1720,7 @@
     "settings": "Settings",
     "showTranscription": "Show transcription",
     "temporaryWorkingCopies": "Temporary working copies",
-    "transcribeRecording": "Transcribe a recording…",
+    "transcribe": "Transcribe",
     "transcriptionProgress": "Transcription in progress: {done} of {total} min",
     "transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
     "transcriptionReady": "Transcription ready",

@@ -36,8 +36,8 @@ const t = defaultMessages.dictation.customWords.transfer;
 const renderTransfer = ({
   opened,
   words = [
-    { word: "Novák", misheard: [] },
-    { word: "KPMG", misheard: [] },
+    { word: "Nájem", misheard: [] },
+    { word: "DPH", misheard: [] },
   ],
   stores = true,
 }: {
@@ -84,7 +84,7 @@ test("an import is reviewed first and merged only on confirmation", async () => 
     opened: () => ({
       status: "picked",
       name: "firm.csv",
-      text: '﻿term\r\nkpmg\r\n"Smith, Jones & Co"\r\nDeloitte\r\nDeloitte\r\n',
+      text: '﻿term\r\ndph\r\n"Rent, deposit & fees"\r\nEscrow\r\nEscrow\r\n',
     }),
   });
 
@@ -97,7 +97,7 @@ test("an import is reviewed first and merged only on confirmation", async () => 
 
   await click(getByRole("button", { name: t.confirm }));
 
-  expect(stored).toEqual([["Novák", "KPMG", "Smith, Jones & Co", "Deloitte"]]);
+  expect(stored).toEqual([["Nájem", "DPH", "Rent, deposit & fees", "Escrow"]]);
   expect(queryByRole("button", { name: t.confirm })).toBeNull();
 });
 
@@ -106,11 +106,11 @@ test("misheard forms in a file join their words, past the limit counted", async 
     opened: () => ({
       status: "picked",
       name: "words.txt",
-      text: "novák\tnowak\tnovak|z\nDvořák\tvorzak\n",
+      text: "nájem\tnajam\tnajem|z\nVěřitel\tverzitel\n",
     }),
     words: [
-      { word: "Novák", misheard: ["novacek"] },
-      { word: "KPMG", misheard: [] },
+      { word: "Nájem", misheard: ["naem"] },
+      { word: "DPH", misheard: [] },
     ],
   });
 
@@ -122,16 +122,16 @@ test("misheard forms in a file join their words, past the limit counted", async 
   await click(getByRole("button", { name: t.confirm }));
   expect(storedWords).toEqual([
     [
-      { word: "Novák", misheard: ["novacek", "nowak"] },
-      { word: "KPMG", misheard: [] },
-      { word: "Dvořák", misheard: ["vorzak"] },
+      { word: "Nájem", misheard: ["naem", "najam"] },
+      { word: "DPH", misheard: [] },
+      { word: "Věřitel", misheard: ["verzitel"] },
     ],
   ]);
 });
 
 test("replacing is an explicit choice that says what leaves the list", async () => {
   const { findByText, getByRole, stored } = renderTransfer({
-    opened: () => ({ status: "picked", name: "words.txt", text: "EY\nKPMG\n" }),
+    opened: () => ({ status: "picked", name: "words.txt", text: "OZ\nDPH\n" }),
   });
 
   await click(getByRole("button", { name: t.import }));
@@ -139,12 +139,12 @@ test("replacing is an explicit choice that says what leaves the list", async () 
 
   expect(await findByText("Leaving the list: 1")).toBeTruthy();
   await click(getByRole("button", { name: t.confirm }));
-  expect(stored).toEqual([["EY", "KPMG"]]);
+  expect(stored).toEqual([["OZ", "DPH"]]);
 });
 
 test("cancelling the review leaves the list alone", async () => {
   const { getByRole, stored } = renderTransfer({
-    opened: () => ({ status: "picked", name: "words.txt", text: "EY\n" }),
+    opened: () => ({ status: "picked", name: "words.txt", text: "OZ\n" }),
   });
 
   await click(getByRole("button", { name: t.import }));

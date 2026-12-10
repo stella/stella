@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Okomentovat odstavec} other {Okomentovat odstavec {label}}}",
       "commentOnSelection": "Okomentovat vybraný text",
+      "deleteNote": "{kind, select, endnote {Smazat vysvětlivku} other {Smazat poznámku pod čarou}}",
       "deleteParagraph": "{label, select, none {Smazat odstavec} other {Smazat odstavec {label}}}",
       "deleteParagraphRange": "Smazat odstavce {first}–{last}",
       "deleteParagraphs": "{count, plural, one {Smazat # odstavec} few {Smazat # odstavce} many {Smazat # odstavce} other {Smazat # odstavců}}",

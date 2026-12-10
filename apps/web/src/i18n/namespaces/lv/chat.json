@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, zero {Vēl # vaicājumi nav parādīti} one {Vēl # vaicājums nav parādīts} other {Vēl # vaicājumi nav parādīti}}",
       "notRecorded": "Šis solis tika veikts, pirms stella sāka saglabāt, ko meklē katrs solis.",
       "nothingFound": "Nekas neatbilst.",
+      "passagesMatched": "{count, plural, zero {# atbilstošu fragmentu} one {# atbilstošs fragments} other {# atbilstoši fragmenti}}",
+      "stillRunning": "Vēl notiek. Rezultātus saņems vēlāks vaicājums.",
       "technicalDetails": "Tehniskā informācija",
       "usedInAnswer": "Izmantots atbildē",
       "versionFrom": "Redakcija no {date}"

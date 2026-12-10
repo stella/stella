@@ -6012,7 +6012,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-plan.outputs.api_image_platforms) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    # The smoke step's 10 min backstop plus the image build before it.
+    timeout-minutes: 16
     permissions:
       contents: read
       packages: read
@@ -6087,8 +6088,10 @@ jobs:
 
       - *logout_ghcr
 
+      # The smoke bounds each migrate run by its progress; this deadline is
+      # only the backstop.
       - name: Rehearse migrations and boot packaged entrypoints
-        timeout-minutes: 2
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           bash scripts/smoke-api-image.sh stella-api-release:ci 2>&1 | tee "$RUNNER_TEMP/api-image-smoke.log"

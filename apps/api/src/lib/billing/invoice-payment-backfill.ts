@@ -1,14 +1,17 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { COUNTRY_CODES } from "@stll/country-codes";
 import { parseTimeZoneId, Temporal, todayFor } from "@stll/time";
 
-import { setDedicatedStatementTimeout } from "@/api/db/dedicated-connection-timeouts";
 import type { OnlineRepair } from "@/api/db/online-migration-connection";
 import { INVOICE_PAYMENT_ORIGIN } from "@/api/db/schema";
-import { lockInvoiceRepairBatch } from "@/api/lib/db/aggregate-lock";
-import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import {
+  lockedBackfillBatch,
+  pendingWhileAny,
+  untilEmpty,
+} from "@/api/lib/billing/invoice-repair-batch";
+import type { RepairConnection } from "@/api/lib/billing/invoice-repair-batch";
 import { effectiveOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
 /**
@@ -31,9 +34,6 @@ import { effectiveOrganizationTimeZone } from "@/api/lib/organization-time-zone"
  * run changes nothing.
  */
 
-const BATCH_SIZE = 500;
-const BATCH_STATEMENT_TIMEOUT_MS = 60_000;
-
 export const LEGACY_PAYMENT_NOTE = "Recorded before payment records existed";
 
 // Only provenance distinguishes a legacy paid invoice from one settled by a
@@ -47,78 +47,13 @@ const UNMARKED_SENT_INVOICES = `SELECT i.id FROM public.invoices i WHERE ${UNMAR
 const UNSETTLED_PAID_PREDICATE = `(${LEGACY_PAID_INVOICE}) AND i.total_amount <> 0 AND NOT EXISTS (SELECT 1 FROM public.invoice_payments p WHERE p.invoice_id = i.id)`;
 const UNSETTLED_PAID_INVOICES = `SELECT i.id FROM public.invoices i WHERE ${UNSETTLED_PAID_PREDICATE}`;
 
-const pending = (query: string, reason: string) =>
-  ({
-    readCompletion: async (connection) =>
-      (await connection.query(`${query} LIMIT 1`, [])).length === 0
-        ? { type: "complete" }
-        : { type: "incomplete", reason },
-  }) satisfies Pick<OnlineRepair, "readCompletion">;
-
-type RepairConnection = Parameters<OnlineRepair["repair"]>[0];
-
-type LockedBackfillBatchOptions = {
-  predicate: string;
-  repair: (lockedIds: string) => Promise<void>;
-};
-
-/**
- * The online phase supplies a reserved physical session. Lock first, then
- * repair in a separate READ COMMITTED statement: an UPDATE's row recheck
- * alone cannot see payment rows committed after its statement snapshot.
- */
-const lockedBackfillBatch = async (
-  connection: RepairConnection,
-  { predicate, repair }: LockedBackfillBatchOptions,
-) => {
-  await connection.execute("BEGIN ISOLATION LEVEL READ COMMITTED");
-  const outcome = await Result.tryPromise({
-    try: async () => {
-      await setDedicatedStatementTimeout(
-        connection.execute,
-        BATCH_STATEMENT_TIMEOUT_MS,
-      );
-      const candidates = v.parse(
-        v.array(v.object({ id: v.string() })),
-        await lockInvoiceRepairBatch({
-          connection,
-          predicate,
-          limit: BATCH_SIZE,
-        }),
-      );
-      if (candidates.length > 0) {
-        await repair(candidates.map(({ id }) => id).join(","));
-      }
-      await connection.execute("COMMIT");
-      // Candidates invalidated while waiting on their locks still require a
-      // fresh pending read, even when this batch changed nothing.
-      return candidates;
-    },
-    catch: (cause: unknown) => cause,
-  });
-  if (outcome.isOk()) {
-    return outcome.value;
-  }
-  await connection.execute("ROLLBACK");
-  return abortTransaction(outcome.error);
-};
-
-/** Repeats bounded, separately committed batches until no candidate remains. */
-const untilEmpty = async (
-  batch: () => ReturnType<typeof lockedBackfillBatch>,
-) => {
-  for (;;) {
-    const rows = await batch();
-    if (rows.length === 0) {
-      return { type: "complete" } as const;
-    }
-  }
-};
-
 export const INVOICE_SENT_AT_BACKFILL = {
   introducedBy: "20261029000100_invoice_payments",
   name: "invoice-sent-at",
-  ...pending(UNMARKED_SENT_INVOICES, "Sent invoices lack their sent marker"),
+  ...pendingWhileAny(
+    UNMARKED_SENT_INVOICES,
+    "Sent invoices lack their sent marker",
+  ),
   repair: async (connection) =>
     await untilEmpty(
       async () =>
@@ -215,7 +150,7 @@ const legacyPaymentBatch = async (
 export const INVOICE_LEGACY_PAYMENT_BACKFILL = {
   introducedBy: "20261029000100_invoice_payments",
   name: "invoice-legacy-payments",
-  ...pending(
+  ...pendingWhileAny(
     UNSETTLED_PAID_INVOICES,
     "Paid invoices lack their settling payment",
   ),

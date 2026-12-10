@@ -1295,7 +1295,11 @@ pub fn notify(app: &tauri::AppHandle) {
       crate::session_manager::SessionManager::attach_pending_listeners(&sessions).await;
     });
   }
-  crate::feature_access::account_changed(app, crate::activity::unload_account);
+  crate::feature_access::account_changed(app, |app, previous_namespace| {
+    crate::activity::unload_account(app, previous_namespace);
+    // Transcripts shown or held for the previous account leave with it.
+    crate::transcribe_window::close(app);
+  });
   // Linking, switching and ending the link all read the picture again.
   crate::account_avatar::refresh(app);
   if let Err(error) = app.emit(CHANGED_EVENT, ()) {

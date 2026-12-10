@@ -115,6 +115,7 @@ import {
   fadeScrollEdges,
   SCROLL_EDGE_FADE_CLASS,
 } from "@stll/ui/scroll-edge-fade";
+import { Skeleton } from "@stll/ui/skeleton";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -626,6 +627,80 @@ const ClipboardKindIcon = ({ item }: { item: ClipboardItem }) => {
     return <ImageIcon aria-hidden="true" className={className} />;
   }
   return <FileTextIcon aria-hidden="true" className={className} />;
+};
+
+const CLIPBOARD_SKELETON_CARDS = ["first", "second", "third", "fourth"];
+
+/** Placeholder cards in the rail's own layout while history loads. */
+const ClipboardRailSkeleton = ({ label }: { label: string }) => (
+  <div
+    aria-busy="true"
+    aria-label={label}
+    className="absolute inset-0 flex items-stretch gap-3 overflow-hidden px-5 py-1"
+    data-clipboard-loading=""
+    role="status"
+  >
+    {CLIPBOARD_SKELETON_CARDS.map((key) => (
+      <Skeleton
+        aria-hidden="true"
+        className="w-[246px] shrink-0 self-stretch rounded-3xl"
+        key={key}
+      />
+    ))}
+  </div>
+);
+
+/**
+ * The clips list with nothing to show: placeholders until history first
+ * loads (history is empty until then), otherwise what is empty and, for a
+ * search, a way to search the registries instead. `title` is null for the
+ * whole history, which then says what gets kept.
+ */
+const ClipsEmptyState = ({
+  filterQuery,
+  loading,
+  onSearchRegistries,
+  title,
+}: {
+  filterQuery: string;
+  loading: boolean;
+  onSearchRegistries: () => void;
+  title: string | null;
+}) => {
+  const t = useTranslations("clipboard");
+  if (loading) {
+    return <ClipboardRailSkeleton label={t("loadingClips")} />;
+  }
+  return (
+    <div className="text-foreground absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+      <span className="bg-foreground/6 text-foreground-ghost grid size-11 place-items-center rounded-2xl shadow-sm/5">
+        {filterQuery ? (
+          <SearchIcon aria-hidden="true" className="size-5" />
+        ) : (
+          <ClipboardIcon aria-hidden="true" className="size-5" />
+        )}
+      </span>
+      <p className="text-foreground/82 max-w-sm text-sm font-medium text-balance">
+        {title ??
+          t(
+            IMAGE_CLIPBOARD_CAPTURE_SUPPORTED
+              ? "emptyDescription"
+              : "emptyDescriptionTextOnly",
+          )}
+      </p>
+      {filterQuery ? (
+        <Button
+          className="h-auto min-h-11 max-w-sm rounded-xl px-4 py-2 text-wrap"
+          onClick={onSearchRegistries}
+        >
+          <BusinessRegistryIcon aria-hidden="true" className="size-4" />
+          <span className="min-w-0 wrap-break-word">
+            {t("noResultsSearchRegistries", { query: filterQuery })}
+          </span>
+        </Button>
+      ) : null}
+    </div>
+  );
 };
 
 const ClipboardCard = ({
@@ -1718,6 +1793,8 @@ const ClipboardApp = () => {
   const captureUpdatesRef = useRef<ClipboardCaptureUpdate[]>([]);
   const snapshotPendingRef = useRef(false);
   const appliedRevisionRef = useRef(0);
+  // Whether any snapshot was applied; captures need one to apply to.
+  const snapshotAppliedRef = useRef(false);
   const [ageReferenceTime, setAgeReferenceTime] = useState(
     () => Temporal.Now.instant().epochMilliseconds,
   );
@@ -1731,13 +1808,12 @@ const ClipboardApp = () => {
     useState<ClipboardSearchScope>("clips");
   const [searchComposing, setSearchComposing] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [{ snapshot, selection }, dispatchClipboard] = useReducer(
-    clipboardHistory,
-    {
+  const [{ snapshot, selection, read: historyRead }, dispatchClipboard] =
+    useReducer(clipboardHistory, {
+      read: "reading",
       snapshot: EMPTY_SNAPSHOT,
       selection: { ids: [], session: 0, copy: "idle" },
-    },
-  );
+    });
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [appError, setError] = useState<ClipboardAppError | null>(null);
   const copyFailed = useClipsCopyFailed();
@@ -1758,11 +1834,11 @@ const ClipboardApp = () => {
     (snapshot.welcomeStatus === "pending" && !welcomeDismissed);
 
   useExternalSyncEffect(() => {
-    if (snapshot === EMPTY_SNAPSHOT) {
+    if (historyRead !== "read") {
       return;
     }
     markClipboardSnapshotApplied(snapshot);
-  }, [snapshot]);
+  }, [historyRead, snapshot]);
 
   useExternalSyncEffect(() => {
     markClipboardShellCommit();
@@ -1789,10 +1865,12 @@ const ClipboardApp = () => {
               operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryRead,
               window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
             });
+            dispatchClipboard({ type: "snapshotFailed" });
             setError({ message: errorReadHistory, source: "read" });
             return undefined;
           }
           dispatchClipboard({ type: "snapshotReceived", snapshot: value });
+          snapshotAppliedRef.current = true;
           appliedRevisionRef.current = Math.max(
             appliedRevisionRef.current,
             value.revision,
@@ -1834,6 +1912,7 @@ const ClipboardApp = () => {
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryRead,
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
+          dispatchClipboard({ type: "snapshotFailed" });
           setError({ message: errorReadHistory, source: "read" });
         });
     };
@@ -1898,7 +1977,12 @@ const ClipboardApp = () => {
               captureUpdatesRef.current.push(update);
               return undefined;
             }
-            if (update.revision !== appliedRevisionRef.current + 1) {
+            // A gap, or no snapshot yet to apply it to (the first read
+            // failed): the full snapshot brings it.
+            if (
+              !snapshotAppliedRef.current ||
+              update.revision !== appliedRevisionRef.current + 1
+            ) {
               readSnapshot();
               captureUpdatesRef.current.push(update);
               return undefined;
@@ -2145,6 +2229,9 @@ const ClipboardApp = () => {
   }, [activeItemId, snapshot.items, welcomeOpen]);
 
   const nextGroupColor = nextClipboardGroupColor(snapshot.groups);
+  // Until the first history read lands an empty list means nothing yet; a
+  // failed first read shows its error instead of placeholders.
+  const historyLoading = historyRead === "reading";
   let emptyStateTitle = t("emptyTitle");
   if (filterQuery) {
     emptyStateTitle = t("noResults");
@@ -2168,6 +2255,7 @@ const ClipboardApp = () => {
               value.revision,
             );
             dispatchClipboard({ type: "snapshotReceived", snapshot: value });
+            snapshotAppliedRef.current = true;
             onSuccess?.();
             return undefined;
           }
@@ -3144,42 +3232,16 @@ const ClipboardApp = () => {
             {searchSource === "clips" ? (
               <main className="relative min-h-0 flex-1">
                 {filteredItems.length === 0 ? (
-                  <div className="text-foreground absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                    <span className="bg-foreground/6 text-foreground-ghost grid size-11 place-items-center rounded-2xl shadow-sm/5">
-                      {filterQuery ? (
-                        <SearchIcon aria-hidden="true" className="size-5" />
-                      ) : (
-                        <ClipboardIcon aria-hidden="true" className="size-5" />
-                      )}
-                    </span>
-                    <p className="text-foreground/82 max-w-sm text-sm font-medium text-balance">
-                      {filterQuery || activeGroupId
-                        ? emptyStateTitle
-                        : t(
-                            IMAGE_CLIPBOARD_CAPTURE_SUPPORTED
-                              ? "emptyDescription"
-                              : "emptyDescriptionTextOnly",
-                          )}
-                    </p>
-                    {filterQuery ? (
-                      <Button
-                        className="h-auto min-h-11 max-w-sm rounded-xl px-4 py-2 text-wrap"
-                        onClick={() =>
-                          applyScope({ next: "registry", focusSearch: true })
-                        }
-                      >
-                        <BusinessRegistryIcon
-                          aria-hidden="true"
-                          className="size-4"
-                        />
-                        <span className="min-w-0 wrap-break-word">
-                          {t("noResultsSearchRegistries", {
-                            query: filterQuery,
-                          })}
-                        </span>
-                      </Button>
-                    ) : null}
-                  </div>
+                  <ClipsEmptyState
+                    filterQuery={filterQuery}
+                    loading={historyLoading}
+                    onSearchRegistries={() =>
+                      applyScope({ next: "registry", focusSearch: true })
+                    }
+                    title={
+                      filterQuery || activeGroupId ? emptyStateTitle : null
+                    }
+                  />
                 ) : (
                   <div
                     aria-label={t("timeline")}

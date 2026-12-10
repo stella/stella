@@ -3702,6 +3702,13 @@
               "message": {
                 "type": "string"
               },
+              "reason": {
+                "examples": [
+                  "no_version_in_force",
+                  "publisher_window_inconsistent"
+                ],
+                "type": "string"
+              },
               "index": {
                 "type": "number"
               },

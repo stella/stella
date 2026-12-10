@@ -15,6 +15,7 @@ import {
   caseLawCitationResolutionCensus,
   caseLawDecisionIdentifiers,
   caseLawIndexJobs,
+  caseLawMatterLinks,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -438,6 +439,17 @@ const withLinkParents = async (client: SQL) => {
   await withoutFixtureGuards(client, ["legislation_documents"], async () => {
     await client.unsafe(FIXTURE_LEGISLATION_DOCUMENT);
   });
+};
+
+/** A matter, its member and the decision a case-law link names. */
+const withCaseLawLinkParents = async (client: SQL) => {
+  await exec(client, [
+    FIXTURE_ORGANIZATION,
+    FIXTURE_USER,
+    FIXTURE_WORKSPACE,
+    FIXTURE_CASE_LAW_SOURCE,
+    FIXTURE_CASE_LAW_DECISION,
+  ]);
 };
 
 const legislationLinkSeed = (constraint: string) =>
@@ -1433,6 +1445,40 @@ const SEEDS = {
     "invoices_language_check",
     `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${ID_2}', 'INV-1', '2026-09-30', 'EUR', 'draft')`,
   ),
+  invoices_corrects_invoice_fk: noRowSeed(
+    "invoices",
+    "invoices_corrects_invoice_fk",
+    `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${ID_2}', 'INV-1', '2026-09-30', 'EUR', 'draft')`,
+  ),
+  number_series_allocations_invoice_fk: noRowSeed(
+    "number_series_allocations",
+    "number_series_allocations_invoice_fk",
+    `INSERT INTO number_series_allocations (organization_id, series_id, document_type, number, issued_at) VALUES ('org', '${ID_2}', 'invoice', 'INV-1', '2026-09-30T00:00:00Z')`,
+    { scoped: true },
+  ),
+  "number-allocation-owner": {
+    kind: "row-work",
+    ...repairedWhen(
+      "number-allocation-owner",
+      "SELECT a.invoice_id IS NOT DISTINCT FROM $1::uuid AS repaired FROM number_series_allocations a JOIN invoices i ON i.invoice_number = a.number WHERE i.id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'INV-1', '2026-09-30', 'EUR', 'finalized', now()), ('${ID_2}', 'org', '${WORKSPACE_ID}', 'INV-2', '2026-09-30', 'EUR', 'finalized', now())`,
+      );
+      // Both series tables force row security on their owner.
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO number_series (id, organization_id, document_type, name, pattern, padding) VALUES ('${ID_3}', 'org', 'invoice', 'Invoices', 'INV-{SEQ}', 1)`,
+        );
+        await scoped.unsafe(
+          `INSERT INTO number_series_allocations (organization_id, series_id, document_type, number, issued_at) VALUES ('org', '${ID_3}', 'invoice', 'INV-1', '2026-09-30T00:00:00Z'), ('org', '${ID_3}', 'invoice', 'INV-2', '2026-09-30T00:00:00Z')`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
   contacts_invoice_language_check: contactNoRowSeed(
     "contacts_invoice_language_check",
   ),
@@ -1747,6 +1793,41 @@ const SEEDS = {
   ),
   expenses_workspace_organization_fk: expenseFkSeed(
     "expenses_workspace_organization_fk",
+  ),
+  case_law_matter_links_decision_id_case_law_decisions_id_fkey: typedNoRowSeed(
+    caseLawMatterLinks,
+    "case_law_matter_links_decision_id_case_law_decisions_id_fkey",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      workspaceId: toSafeId(WORKSPACE_ID),
+      note: "Cited in the appeal",
+      linkedBy: "user",
+    },
+    { parents: withCaseLawLinkParents },
+  ),
+  case_law_index_jobs_erasure_reason_values: typedNoRowSeed(
+    caseLawIndexJobs,
+    "case_law_index_jobs_erasure_reason_values",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "redact",
+      status: "succeeded",
+      erasureReason: "import_rollback",
+    },
+  ),
+  case_law_index_jobs_removal_shape: typedNoRowSeed(
+    caseLawIndexJobs,
+    "case_law_index_jobs_removal_shape",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "remove",
+      status: "succeeded",
+      runId: toSafeId(ID_3),
+      erasureJobId: toSafeId(ID_3),
+    },
   ),
   case_law_identifier_retry_shape: noRowSeed(
     "case_law_decision_identifier_backfills",

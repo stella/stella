@@ -199,6 +199,7 @@ if (!databaseUrl || !runPostgresTests) {
         .where(eq(caseLawDecisions.id, holderId));
       let withdrawals = 0;
       const result = await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
         scopedDb,
         decisionId: id,
         evidence: {

@@ -328,6 +328,21 @@ export type InvoiceBuyerSnapshot = {
   buyerCountry: string | null;
 };
 
+/** The buyer an invoice row carries, without the row's other columns. */
+export const buyerSnapshotOf = (
+  row: InvoiceBuyerSnapshot,
+): InvoiceBuyerSnapshot => ({
+  buyerName: row.buyerName,
+  buyerRegistrationId: row.buyerRegistrationId,
+  buyerTaxId: row.buyerTaxId,
+  buyerVatId: row.buyerVatId,
+  buyerAddressLine1: row.buyerAddressLine1,
+  buyerAddressLine2: row.buyerAddressLine2,
+  buyerCity: row.buyerCity,
+  buyerPostalCode: row.buyerPostalCode,
+  buyerCountry: row.buyerCountry,
+});
+
 export const EMPTY_BUYER_SNAPSHOT = {
   buyerName: null,
   buyerRegistrationId: null,
