@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import * as v from "valibot";
 
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
@@ -33,9 +34,14 @@ const { values } = parseArgs({
 const rawDir = values["raw-dir"] ?? panic("--raw-dir is required");
 const out = values.out ?? panic("--out is required");
 const runId = values["run-id"] ?? panic("--run-id is required");
-const sourceId = toSafeId<"caseLawSource">(
+// The planner writes the source id into language group keys.
+const sourceIdArgument = v.safeParse(
+  v.pipe(v.string(), v.uuid()),
   values["source-id"] ?? panic("--source-id is required"),
 );
+const sourceId = sourceIdArgument.success
+  ? toSafeId<"caseLawSource">(sourceIdArgument.output)
+  : panic("--source-id must be the case-law source's UUID");
 const shardSize = Number(values["shard-size"]);
 if (!Number.isInteger(shardSize) || shardSize < 1) {
   panic("--shard-size must be a positive integer");
