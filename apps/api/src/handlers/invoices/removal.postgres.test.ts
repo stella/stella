@@ -1043,7 +1043,7 @@ if (!databaseUrl || !runPostgres) {
       expect(await transition(scenario, id, "send")).toEqual({ id });
       const first = await correct(scenario, id);
       if (!("creditNoteId" in first)) {
-        return panic(`Expected a correction, got ${JSON.stringify(first)}`);
+        panic(`Expected a correction, got ${JSON.stringify(first)}`);
       }
       expect(await remove(scenario, first.creditNoteId, {})).toMatchObject({
         deleted: true,
@@ -1054,7 +1054,7 @@ if (!databaseUrl || !runPostgres) {
       const events: AuditEvent[] = [];
       const retried = await correct(scenario, id, events);
       if (!("creditNoteId" in retried)) {
-        return panic(`Expected a correction, got ${JSON.stringify(retried)}`);
+        panic(`Expected a correction, got ${JSON.stringify(retried)}`);
       }
       expect(retried.replacementInvoiceId).toBe(first.replacementInvoiceId);
       expect(retried.creditNoteId).not.toBe(first.creditNoteId);

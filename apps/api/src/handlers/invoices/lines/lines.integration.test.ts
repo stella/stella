@@ -26,7 +26,6 @@ import {
   timeEntries,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import deleteExpense from "@/api/handlers/expenses/delete";
 import updateExpense from "@/api/handlers/expenses/update";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -65,6 +64,7 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -1326,7 +1326,7 @@ describe("invoice lines", () => {
         ids.userA1,
       )(
         async (tx) =>
-          await releaseInvoiceExpenses(asTestRaw<Transaction>(tx), {
+          await releaseInvoiceExpenses(testTransaction(tx), {
             invoiceId,
             selection: { type: "invoice" },
             now: new Date("2026-12-08T09:00:00Z"),

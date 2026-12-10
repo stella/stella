@@ -64,7 +64,7 @@ import {
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import {
   creditNoteIssuable,
-  vatConversionCurrency,
+  vatConversionOf,
 } from "@/api/lib/billing/vat-conversion";
 import {
   fetchVatExchangeRate,
@@ -417,17 +417,14 @@ const resolveVatRate = async (
   rateSource: VatRateSource,
 ): Promise<Result<ResolvedVatRate | null, HandlerError>> => {
   // An issued invoice keeps the rate it was first issued with.
-  if (
-    invoice === undefined ||
-    invoice.finalizedAt !== null ||
-    vatConversionCurrency(invoice) === null
-  ) {
+  if (invoice === undefined || invoice.finalizedAt !== null) {
     return Result.ok(null);
   }
-  const country = invoiceCountryOf(invoice);
-  if (country === "EU") {
-    return panic("Only a VAT-rate country converts VAT");
+  const conversion = vatConversionOf(invoice);
+  if (conversion === null) {
+    return Result.ok(null);
   }
+  const { country, sellerCountry } = conversion;
   if (invoice.documentType === "credit_note" && !creditNoteIssuable(invoice)) {
     return Result.err(
       new HandlerError({
@@ -458,7 +455,7 @@ const resolveVatRate = async (
       currency: invoice.currency,
       documentType: invoice.documentType,
       invoiceDate: invoice.invoiceDate,
-      sellerCountry: invoice.country,
+      sellerCountry,
       taxableSupplyDate: invoice.taxableSupplyDate,
       taxPointDate,
       hasVat: true,

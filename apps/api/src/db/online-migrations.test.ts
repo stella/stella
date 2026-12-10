@@ -3575,6 +3575,17 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.case_law_index_jobs",
 ] as const;
 
+/** Billing repairs this harness starts with already done: their selections are empty. */
+const COMPLETED_BILLING_REPAIR_QUERIES = [
+  // Invoice clients are backfilled.
+  "FROM public.invoices i JOIN public.workspaces w",
+  // Invoices carry their sent markers and settling payments.
+  "i.sent_at IS NULL",
+  "FROM public.invoice_payments p",
+  // Every allocated number is linked to its invoice.
+  "public.number_series_allocations a",
+] as const;
+
 const createHarness = ({
   newestAppliedMigration = "99999999999999_later_release",
   artifacts = {},
@@ -3940,21 +3951,11 @@ const createHarness = ({
             }
             return [{ isValidated: !pendingConstraints.has(constraintName) }];
           }
-          // This harness starts with invoice clients already backfilled.
           if (
-            query.includes("FROM public.invoices i JOIN public.workspaces w")
+            COMPLETED_BILLING_REPAIR_QUERIES.some((marker) =>
+              query.includes(marker),
+            )
           ) {
-            return [];
-          }
-          // ...and with its invoices' sent markers and settling payments.
-          if (
-            query.includes("i.sent_at IS NULL") ||
-            query.includes("FROM public.invoice_payments p")
-          ) {
-            return [];
-          }
-          // ...and with every allocated number linked to its invoice.
-          if (query.includes("public.number_series_allocations a")) {
             return [];
           }
           // The decision-date repair's selection: nothing left to repair.

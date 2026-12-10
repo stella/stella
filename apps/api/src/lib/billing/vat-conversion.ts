@@ -1,4 +1,8 @@
-import { INVOICE_COUNTRY_PROFILES, invoiceCountryOf } from "@stll/invoicing";
+import {
+  INVOICE_COUNTRY_PROFILES,
+  invoiceCountryOf,
+  type VatRateCountry,
+} from "@stll/invoicing";
 
 type VatConversionInput = {
   /** The seller profile's country; a seller without one converts nothing. */
@@ -9,23 +13,34 @@ type VatConversionInput = {
   statesVat: boolean;
 };
 
+/** A document that states VAT in a currency other than its seller's home VAT currency. */
+type VatConversion = {
+  sellerCountry: string;
+  country: VatRateCountry;
+  vatCurrency: string;
+};
+
 /**
- * The seller's home VAT currency when a document states VAT in another
- * currency, so issuing it needs the official exchange rate; null when it
- * needs none.
+ * The conversion issuing a document needs: the official exchange rate from
+ * its currency to the seller's home VAT currency. Null when it needs none.
  */
-export const vatConversionCurrency = ({
-  country,
+export const vatConversionOf = ({
+  country: sellerCountry,
   vatId,
   currency,
   statesVat,
-}: VatConversionInput) => {
-  if (!country || !statesVat) {
+}: VatConversionInput): VatConversion | null => {
+  if (!sellerCountry || !statesVat) {
     return null;
   }
-  const { vatCurrency } =
-    INVOICE_COUNTRY_PROFILES[invoiceCountryOf({ country, vatId })];
-  return vatCurrency === null || vatCurrency === currency ? null : vatCurrency;
+  const country = invoiceCountryOf({ country: sellerCountry, vatId });
+  if (country === "EU") {
+    return null;
+  }
+  const { vatCurrency } = INVOICE_COUNTRY_PROFILES[country];
+  return vatCurrency === null || vatCurrency === currency
+    ? null
+    : { sellerCountry, country, vatCurrency };
 };
 
 /**
@@ -35,4 +50,4 @@ export const vatConversionCurrency = ({
  * reads the same rule before it creates one.
  */
 export const creditNoteIssuable = (input: VatConversionInput) =>
-  vatConversionCurrency(input) === null;
+  vatConversionOf(input) === null;
