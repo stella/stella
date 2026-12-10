@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { compareCodeUnit } from "@stll/collation";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -177,9 +178,7 @@ const load = async (
     mode: "canonical",
   });
 
-const refusalOf = (
-  outcome: Awaited<ReturnType<typeof load>>,
-): string | "loaded" =>
+const refusalOf = (outcome: Awaited<ReturnType<typeof load>>): string =>
   outcome.isErr() ? outcome.error.refusal.type : "loaded";
 
 const ledger = async () =>
@@ -200,7 +199,7 @@ const storedDocuments = async () =>
       .from(caseLawDecisions)
   )
     .map(({ sourceDocumentId }) => sourceDocumentId)
-    .toSorted();
+    .toSorted((left, right) => compareCodeUnit(left ?? "", right ?? ""));
 
 test("a chunk is refused whole while packs take no raw member, before any write", async () => {
   const prepared = await prepareBulkChunk({
