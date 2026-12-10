@@ -67,7 +67,7 @@ const chipTexts = (ui: ReturnType<typeof testing.render>) => {
   if (row?.querySelector("input") !== null) {
     return [];
   }
-  return [...row.children].map((chip) => chip.textContent ?? "");
+  return [...row.children].map((chip) => chip.textContent);
 };
 
 describe("template languages field", () => {
