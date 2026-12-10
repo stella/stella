@@ -231,10 +231,23 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
       .filter((objectKey) => objectKey.includes("/shards/"))
       .toSorted(),
   );
-  // A run of a loaded, tagged part writes and tags nothing more.
-  const again = runOptions();
+  // A run of a loaded, tagged part writes and tags nothing more, and reads
+  // no loaded shard's decisions again.
+  const read: string[] = [];
+  const again = runOptions({
+    objects: {
+      read: async (objectKey) => {
+        read.push(objectKey);
+        return await part.store.read(objectKey);
+      },
+      list: part.store.list,
+    },
+  });
   expect((await runBulkLoadPart(again)).type).toBe("loaded");
   expect(again.tagged).toEqual([]);
+  expect(read.filter((objectKey) => objectKey.endsWith(".jsonl.zst"))).toEqual(
+    [],
+  );
 });
 
 test("a chunk whose reservations lapse after the lease is halved until it fits, and one that overruns at the floor stops the run", async () => {
@@ -319,6 +332,31 @@ test("the shared load governor's stop stops the run before any decision is writt
   });
   expect(await storedDocuments()).toEqual([]);
   expect(await db.select().from(caseLawCorpusUploadIntents)).toEqual([]);
+});
+
+test("a stopped task ends the governor's hold instead of waiting it out", async () => {
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  let verdicts = 0;
+  const { governor } = runOptions();
+  const held = runOptions({
+    governor: {
+      ...governor,
+      readVerdict: async () => {
+        verdicts += 1;
+        return await Promise.resolve<Verdict>({ kind: "stop", signals: [] });
+      },
+      // The task is stopped during the first hold's wait.
+      sleep: async (milliseconds) => {
+        stop.abort(reason);
+        await governor.sleep(milliseconds);
+      },
+    },
+    signal: stop.signal,
+  });
+  expect(await rejectionOf(runBulkLoadPart(held))).toBe(reason);
+  expect(verdicts).toBe(1);
+  expect(await storedDocuments()).toEqual([]);
 });
 
 test("a dry run checks and surveys the part and writes nothing", async () => {
@@ -453,5 +491,11 @@ test("a chunk refused at the same position on every try stops the run after its 
     fromRecord: 0,
     last: "payloads-unstaged",
   });
+  // Each refused try is counted in the summary, apart from committed chunks.
+  expect(
+    outcome.type === "stopped"
+      ? [outcome.summary.refusedTries, outcome.summary.chunks]
+      : null,
+  ).toEqual([3, 0]);
   expect(await storedDocuments()).toEqual([]);
 });

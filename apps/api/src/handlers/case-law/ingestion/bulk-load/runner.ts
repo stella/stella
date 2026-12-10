@@ -68,7 +68,11 @@ type BulkLoadChunking = {
   initial: number;
   /** The smallest chunk: one that still overruns at this size stops the load. */
   floor: number;
-  /** Tries of one chunk position before the load stops. */
+  /**
+   * Same-size tries of one chunk position before the load stops. A chunk
+   * that overruns is halved instead, which the floor bounds: at most
+   * log2(initial / floor) halvings, then the load stops.
+   */
   attempts: number;
   /**
    * How long staging plus the wait for the graph may take before the
@@ -125,6 +129,11 @@ type BulkLoadRunSummary = {
   chunkMsP95: number | null;
   gateHoldMsP50: number | null;
   gateHoldMsP95: number | null;
+  /** Tries refused before they committed, and what they wrote all the same. */
+  refusedTries: number;
+  refusedWalBytes: number;
+  refusedTuplesInserted: number;
+  refusedTuplesUpdated: number;
   shardsMarked: number;
 };
 
@@ -216,13 +225,19 @@ const emptySummary = (): BulkLoadRunSummary => ({
   chunkMsP95: null,
   gateHoldMsP50: null,
   gateHoldMsP95: null,
+  refusedTries: 0,
+  refusedWalBytes: 0,
+  refusedTuplesInserted: 0,
+  refusedTuplesUpdated: 0,
   shardsMarked: 0,
 });
 
 const summaryOf = (
-  measures: readonly ChunkMeasure[],
+  { measures, refusedWrites }: Pick<RunContext, "measures" | "refusedWrites">,
   shardsMarked: number,
 ): BulkLoadRunSummary => {
+  const refused = (pick: (delta: WriteDelta) => number) =>
+    refusedWrites.reduce((total, delta) => total + pick(delta), 0);
   const sum = (pick: (measure: ChunkMeasure) => number) =>
     measures.reduce((total, measure) => total + pick(measure), 0);
   const decisions = sum(({ decisions: count }) => count);
@@ -249,6 +264,10 @@ const summaryOf = (
     chunkMsP95: percentile(chunkMs, 0.95),
     gateHoldMsP50: percentile(gateHoldMs, 0.5),
     gateHoldMsP95: percentile(gateHoldMs, 0.95),
+    refusedTries: refusedWrites.length,
+    refusedWalBytes: refused(({ walBytes: bytes }) => bytes),
+    refusedTuplesInserted: refused(({ tuplesInserted: count }) => count),
+    refusedTuplesUpdated: refused(({ tuplesUpdated: count }) => count),
     shardsMarked,
   };
 };
@@ -261,6 +280,8 @@ type RunContext = BulkLoadRunOptions & {
   /** The largest chunk the lease allows, halved by each overrun. */
   leaseCap: { size: number };
   measures: ChunkMeasure[];
+  /** What each refused try wrote before it was refused. */
+  refusedWrites: WriteDelta[];
 };
 
 /** Where the shard's ledger stands after a chunk, or why the load stopped. */
@@ -399,10 +420,11 @@ const loadNextChunk = async (
       fromRecord,
       toRecord,
     });
+    // A refused try writes too (its upload reservations, at least): its
+    // writes count toward the run's, apart from the committed chunks'.
+    // db-await-in-loop: the write counters are read again after every try.
+    const delta = writeDelta(before, await readWriteCounters(context.read));
     if (tried.type === "committed") {
-      // db-await-in-loop: the write counters are read again after the chunk commits.
-      const after = await readWriteCounters(context.read);
-      const delta = writeDelta(before, after);
       context.chunks.committed(tried.loaded.timings.gateHoldMs);
       const decisions = toRecord - fromRecord;
       context.measures.push({
@@ -429,6 +451,7 @@ const loadNextChunk = async (
       return { type: "advanced", nextRecord: tried.loaded.progress.nextRecord };
     }
     context.chunks.refused();
+    context.refusedWrites.push(delta);
     if (tried.type === "stopped") {
       return tried;
     }
@@ -450,6 +473,7 @@ const loadNextChunk = async (
         fromRecord,
         size,
         nextSize: context.leaseCap.size,
+        ...delta,
       });
       continue;
     }
@@ -460,6 +484,7 @@ const loadNextChunk = async (
       size,
       attempt,
       reason: tried.reason,
+      ...delta,
     });
     if (attempt >= chunking.attempts) {
       return {
@@ -756,20 +781,30 @@ export const runBulkLoadPart = async (
       governor: options.governor,
       initialSize: chunking.initial,
       minSize: chunking.floor,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     }),
     leaseCap: { size: chunking.initial },
     measures: [],
+    refusedWrites: [],
   };
+  const loadedShards = new Set(
+    progress.flatMap(({ shardId, loaded }) => (loaded ? [shardId] : [])),
+  );
   for (const shard of admitted.value.shards) {
+    // A shard the ledger holds loaded is not read again: a resumed run
+    // starts at the first shard still loading.
+    if (loadedShards.has(shard.shardId)) {
+      continue;
+    }
     // db-await-in-loop: shards load one after another, in ordinal order.
     const stop = await loadShard(context, shard);
     if (stop !== null) {
-      const summary = summaryOf(context.measures, 0);
+      const summary = summaryOf(context, 0);
       options.log("case_law.bulk_load.part_stopped", { ...stop, ...summary });
       return { type: "stopped", stop, summary };
     }
   }
-  const summary = summaryOf(context.measures, await tagLoadedPart(context));
+  const summary = summaryOf(context, await tagLoadedPart(context));
   options.log("case_law.bulk_load.part_loaded", {
     extract: options.extract,
     part: options.part,

@@ -35,6 +35,18 @@ const BULK_LISTING_KEYS_MAX =
   BULK_PART_SHARDS_MAX * Object.keys(BULK_SHARD_FILES).length;
 
 /**
+ * How long one store operation may take before the load stops on it: a read
+ * of the largest object at a few megabytes a second, a listing of the
+ * largest part page by page, one object's tag. A stalled store stops the
+ * load rather than holding it, and a rerun resumes from the ledger.
+ */
+const BULK_OBJECT_DEADLINE_MS = {
+  read: 15 * 60_000,
+  list: 10 * 60_000,
+  tag: 60_000,
+} as const;
+
+/**
  * The transform's output and its extract in one bucket, read and tagged
  * through the S3 owner (`lib/s3`). A missing object, or a missing version of
  * one, reads as null; every other failure throws, and stops the load.
@@ -43,58 +55,64 @@ export const s3BulkPartObjects = ({
   bucket,
   extractPrefix,
   signal,
+  deadlinesMs = BULK_OBJECT_DEADLINE_MS,
 }: {
   bucket: string;
   /** Where the extract's parts are: `<extractPrefix><part>/manifest.json`. */
   extractPrefix: string;
   signal: AbortSignal;
+  deadlinesMs?: Record<keyof typeof BULK_OBJECT_DEADLINE_MS, number>;
 }): {
   objects: BulkPartObjects;
   readExtractManifest: (
     input: BulkPartClaim["input"],
   ) => Promise<Uint8Array | null>;
   tagLoaded: (keys: readonly string[]) => Promise<void>;
-} => ({
-  objects: {
-    read: async (key) =>
+} => {
+  const within = (operation: keyof typeof BULK_OBJECT_DEADLINE_MS) =>
+    AbortSignal.any([signal, AbortSignal.timeout(deadlinesMs[operation])]);
+  return {
+    objects: {
+      read: async (key) =>
+        await readBucketObjectBoundedIfPresent({
+          bucket,
+          key,
+          maxBytes: BULK_OBJECT_MAX_BYTES,
+          signal: within("read"),
+        }),
+      list: async (prefix) => {
+        const keys = await listS3ObjectKeys({
+          bucket,
+          prefix,
+          maxKeys: BULK_LISTING_KEYS_MAX,
+          signal: within("list"),
+        });
+        return keys.length > BULK_LISTING_KEYS_MAX
+          ? panic(`${prefix} holds more than ${BULK_LISTING_KEYS_MAX} objects`)
+          : keys;
+      },
+    },
+    readExtractManifest: async ({ part, manifestVersionId }) =>
       await readBucketObjectBoundedIfPresent({
         bucket,
-        key,
+        key: `${extractPrefix}${part}/manifest.json`,
+        versionId: manifestVersionId,
         maxBytes: BULK_OBJECT_MAX_BYTES,
-        signal,
+        signal: within("read"),
       }),
-    list: async (prefix) => {
-      const keys = await listS3ObjectKeys({
-        bucket,
-        prefix,
-        maxKeys: BULK_LISTING_KEYS_MAX,
-        signal,
-      });
-      return keys.length > BULK_LISTING_KEYS_MAX
-        ? panic(`${prefix} holds more than ${BULK_LISTING_KEYS_MAX} objects`)
-        : keys;
+    // A shard has a handful of objects: tagged side by side.
+    tagLoaded: async (keys) => {
+      await Promise.all(
+        keys.map(
+          async (key) =>
+            await addS3ObjectTag({
+              bucket,
+              key,
+              tag: BULK_LOAD_LOADED_TAG,
+              signal: within("tag"),
+            }),
+        ),
+      );
     },
-  },
-  readExtractManifest: async ({ part, manifestVersionId }) =>
-    await readBucketObjectBoundedIfPresent({
-      bucket,
-      key: `${extractPrefix}${part}/manifest.json`,
-      versionId: manifestVersionId,
-      maxBytes: BULK_OBJECT_MAX_BYTES,
-      signal,
-    }),
-  // A shard has a handful of objects: tagged side by side.
-  tagLoaded: async (keys) => {
-    await Promise.all(
-      keys.map(
-        async (key) =>
-          await addS3ObjectTag({
-            bucket,
-            key,
-            tag: BULK_LOAD_LOADED_TAG,
-            signal,
-          }),
-      ),
-    );
-  },
-});
+  };
+};

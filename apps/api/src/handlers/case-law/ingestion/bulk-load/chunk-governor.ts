@@ -49,8 +49,11 @@ export const createChunkGovernor = ({
   governor,
   initialSize,
   minSize,
+  signal,
 }: {
   governor: BulkLoadGovernor;
+  /** A stopped run ends a hold rather than waiting it out. */
+  signal?: AbortSignal;
   /** The first chunk's size, and the largest any chunk takes. */
   initialSize: number;
   /** The smallest chunk the governor shrinks to. */
@@ -79,6 +82,7 @@ export const createChunkGovernor = ({
   return {
     admit: async (): Promise<ChunkAdmission> => {
       for (;;) {
+        signal?.throwIfAborted();
         const verdict = await governor.readVerdict();
         const decision = nextBatch({
           state,

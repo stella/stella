@@ -16,6 +16,7 @@
  */
 import { panic } from "better-result";
 
+import { sleep } from "@stll/concurrency/sleep";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
@@ -153,7 +154,9 @@ await runScriptWithErrorOutput(async () => {
       readVerdict: async () => await readVerdict(),
       config: { ...config, targetDurationMs: targetGateHoldMs },
       clock,
-      sleep: async (milliseconds) => await Bun.sleep(milliseconds),
+      // A stopped task ends a hold or a backoff at once.
+      sleep: async (milliseconds) =>
+        await sleep(milliseconds, { signal: stop.signal }),
     },
     chunking: {
       initial,
