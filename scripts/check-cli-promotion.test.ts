@@ -138,7 +138,11 @@ describe("promoted release listing", () => {
   const pagedListing =
     ({ pages, statedLast = pages }: { pages: number; statedLast?: number }) =>
     async (input: string | URL | Request) => {
-      const page = Number(new URL(String(input)).searchParams.get("page"));
+      const page = Number(
+        new URL(input instanceof Request ? input.url : input).searchParams.get(
+          "page",
+        ),
+      );
       const entries: ReturnType<typeof packageRelease>[] = Array.from(
         { length: 100 },
         (_, index) => packageRelease(page * 100 + index),
