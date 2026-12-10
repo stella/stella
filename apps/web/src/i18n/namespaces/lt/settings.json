@@ -274,6 +274,8 @@
       "tokenHelp": "Galimos žymos: '{'SEQ'}' (eilės numeris), '{'YYYY'}' (metai), '{'YY'}' (2 skaitmenų metai), '{'MM'}' (mėnuo)"
     },
     "members": {
+      "aiClientAccess": "Leisti {memberName} prijungti DI asistentus",
+      "aiClients": "DI asistentai",
       "billingAccess": "Prieiga prie atsiskaitymo duomenų",
       "billingAccessDescription": "Leidžia peržiūrėti įkainius, sumas ir sąskaitas bylose, prie kurių šis narys turi prieigą. Savininkai ir administratoriai šią prieigą turi visada.",
       "billingAccessIncludedInRole": "Įtraukta į vaidmenį",
@@ -575,6 +577,17 @@
     "organization": {
       "activeMembers": "Aktyvūs nariai",
       "ai": "DI konfigūracija",
+      "aiClientsAllMembers": "Visi nariai",
+      "aiClientsAllMembersHint": "Nariai, kuriems leisite stulpelyje DI asistentai lentelėje aukščiau, apribojus prieigą išsaugos savo ryšius.",
+      "aiClientsAllowedMembers": "Tik nariai, kuriems leidžiate",
+      "aiClientsAllowedMembersHint": "Leiskite nariams stulpelyje DI asistentai lentelėje aukščiau. Nariai be leidimo netenka savo prijungtų DI asistentų.",
+      "aiClientsDisconnected": "{count, plural, one {Atjungtas # DI asistento ryšys.} few {Atjungti # DI asistentų ryšiai.} many {Atjungta # DI asistentų ryšio.} other {Atjungta # DI asistentų ryšių.}}",
+      "aiClientsLimitConfirm": "Apriboti prieigą",
+      "aiClientsLimitDescription": "{count, plural, =0 {Joks narys nepraras DI asistento ryšio.} one {# narys be leidimo neteks savo prijungtų DI asistentų.} few {# nariai be leidimo neteks savo prijungtų DI asistentų.} many {# nario be leidimo neteks savo prijungtų DI asistentų.} other {# narių be leidimo neteks savo prijungtų DI asistentų.}} Nauji nariai neturi leidimo, kol jo nesuteiksite.",
+      "aiClientsLimitGoBack": "Grįžti ir leisti nariams",
+      "aiClientsLimitTitle": "Apriboti, kas gali prijungti DI asistentus?",
+      "aiClientsPolicy": "Kas gali prijungti DI asistentus",
+      "aiClientsPolicyDescription": "Pasirinkite, kas gali prie šios organizacijos duomenų prijungti DI asistentus: „Claude“, „ChatGPT“, „Claude Code“, „Codex“, stella CLI ir API raktus. Tai neliečia pačios stella programėlių. Savininkai ir administratoriai visada gali juos prijungti.",
       "aiDescription": "Pasirinkite, kaip DI veikia šioje organizacijoje.",
       "anonymization": {
         "addPlaceholder": "Visada maskuotinas terminas (pvz., komandos pavadinimas)",
@@ -627,6 +640,14 @@
       "auditLogsResourceTypePlaceholder": "pvz., byla",
       "auditLogsSentenceAccess": "{resource} atidarytas.",
       "auditLogsSentenceActivity": "Įrašyta {resource} veikla.",
+      "auditLogsSentenceAiClientAccessRefused": "Užblokuotas DI asistentas, kurio narys negali prijungti.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Pakeista, ar narys gali prijungti DI asistentus.",
+      "auditLogsSentenceAiClientPolicyChanged": "Pakeista, kas gali prijungti DI asistentus.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Paskyra sukurta automatiniu prijungimu.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organizacija nebėra patikima automatiniam prijungimui.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organizacija pažymėta kaip patikima automatiniam prijungimui.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Narys pridėtas automatiniu prijungimu.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude prijungtas automatiniu prijungimu.",
       "auditLogsSentenceCancel": "{resource} atšauktas.",
       "auditLogsSentenceConfirmationShown": "Parodytas {resource} patvirtinimas.",
       "auditLogsSentenceCreate": "{resource} sukurtas.",
@@ -737,6 +758,21 @@
         "work_obligation": "darbo prievolė",
         "workspace_contact": "bylos kontaktas",
         "workspace_member": "bylos narys"
+      },
+      "autoConnect": {
+        "add": "Pasitikėti",
+        "added": "Claude organizacija pažymėta kaip patikima",
+        "addedByOn": "Pridėjo {name}, {date}",
+        "addedOn": "Pridėta {date}",
+        "description": "Jūsų Claude organizacijos nariai prijungia Claude prie programos stella neprisijungę. Claude administratoriaus nustatymuose įveskite nuomininko ID, tada įklijuokite čia išdavėjo URL, kurį rodo Claude.",
+        "issuerLabel": "Išdavėjo URL",
+        "listTitle": "Patikimos Claude organizacijos",
+        "removeDescription": "Jos nariai nebegalės prijungti Claude prie programos stella neprisijungę. Atviri ryšiai baigsis ne vėliau kaip per 15 minučių.",
+        "removeTitle": "Nebepasitikėti šia Claude organizacija?",
+        "removed": "Claude organizacija nebėra patikima",
+        "tenantId": "Nuomininko ID",
+        "title": "Automatinis Claude prijungimas",
+        "warning": "Jei pasitikite Claude organizacija, jos nariai patenka į programą stella be programos stella SSO ir dviejų veiksnių autentifikavimo patikrų. Claude tikrina tik tai, ar jie priklauso jūsų Claude organizacijai."
       },
       "billingDrafts": {
         "description": "Kurkite darbo aprašymus iš pasirinktų veiklų ir kontoros arba kliento žinių failų. Kiekvienas naudotojas taip pat duoda savo sutikimą. Pridėjus kontoros gaires, juodraščiai tikrinami pagal jas.",

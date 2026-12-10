@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Sprawdź powołanie",
-    "alternatives": "{count, plural, one {Temu oznaczeniu odpowiada jeszcze # orzeczenie} few {Temu oznaczeniu odpowiadają jeszcze # orzeczenia} many {Temu oznaczeniu odpowiada jeszcze # orzeczeń} other {Temu oznaczeniu odpowiada jeszcze # orzeczenia}}",
+    "ambiguous": "{citation} może oznaczać więcej niż jedno orzeczenie. Wybierz to, o które chodzi:",
+    "ambiguousTruncated": "Pasuje więcej orzeczeń, niż wymieniono tutaj.",
+    "checkThisOne": "Sprawdź to",
     "checking": "Sprawdzam {citation} …",
     "contradicts": "Przeczy",
     "doesNotAddress": "Nie odnosi się",
     "earlier": "Wcześniejsze sprawdzenia",
     "failed": "Sprawdzenie powołania nie powiodło się. Spróbuj ponownie.",
     "goToParagraph": "Przejdź do akapitu",
+    "heldAsOtherKind": "Baza orzecznictwa zawiera {citation} wyłącznie jako:",
     "noPassage": "Żaden pojedynczy fragment orzeczenia nie zawiera tego wniosku.",
     "notFound": "W bazie orzecznictwa nie ma orzeczenia odpowiadającego {citation}",
     "probability": "prawdopodobieństwo {probability, number, percent}",

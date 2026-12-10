@@ -30,6 +30,7 @@ import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /** Same budget as the schema push: an embedded Postgres is not fast. */
@@ -51,10 +52,13 @@ const LATE_ARRIVAL = "Radomír Čapek";
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 
-// The pglite handle stands in for a transaction, matching the pattern the
-// other case-law database tests use for their fakes.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
-const asTx = () => db as unknown as Transaction;
+/** Run one write in its own transaction, as its production caller does. */
+const inTx =
+  <TInput, TResult>(
+    write: (tx: Transaction, input: TInput) => Promise<TResult>,
+  ) =>
+  async (input: TInput): Promise<TResult> =>
+    await transactionScopedDb(db)(async (tx) => await write(tx, input));
 
 const insertJudge = async (
   fullName: string,
@@ -132,7 +136,7 @@ test(
   async () => {
     const rapporteurId = await insertJudge(RAPPORTEUR);
 
-    await replaceDecisionJudges(asTx(), {
+    await inTx(replaceDecisionJudges)({
       decisionId,
       judges: [
         { role: DECISION_JUDGE_ROLE.RAPPORTEUR, nameAsPrinted: RAPPORTEUR },
@@ -163,7 +167,7 @@ test(
 test(
   "a second write replaces the decision's judges rather than adding to them",
   async () => {
-    await replaceDecisionJudges(asTx(), {
+    await inTx(replaceDecisionJudges)({
       decisionId,
       judges: [
         { role: DECISION_JUDGE_ROLE.DISSENTING, nameAsPrinted: DISSENTING },
@@ -197,13 +201,13 @@ test(
 test(
   "a roster import links the names that were waiting for it, and only its own court's",
   async () => {
-    await replaceDecisionJudges(asTx(), {
+    await inTx(replaceDecisionJudges)({
       decisionId,
       judges: [
         { role: DECISION_JUDGE_ROLE.RAPPORTEUR, nameAsPrinted: LATE_ARRIVAL },
       ],
     });
-    await replaceDecisionJudges(asTx(), {
+    await inTx(replaceDecisionJudges)({
       decisionId: otherCourtDecisionId,
       judges: [
         { role: DECISION_JUDGE_ROLE.RAPPORTEUR, nameAsPrinted: LATE_ARRIVAL },
@@ -216,7 +220,7 @@ test(
     await insertJudge(LATE_ARRIVAL, OTHER_COURT);
 
     expect(
-      await relinkUnmatchedDecisionJudgesPage(asTx(), {
+      await inTx(relinkUnmatchedDecisionJudgesPage)({
         country: COUNTRY,
         court: COURT,
         after: null,
@@ -232,7 +236,7 @@ test(
     // Nothing is left to link, so a second walk covers nothing and keeps the
     // cursor it was given.
     expect(
-      await relinkUnmatchedDecisionJudgesPage(asTx(), {
+      await inTx(relinkUnmatchedDecisionJudgesPage)({
         country: COUNTRY,
         court: COURT,
         after: null,
@@ -264,7 +268,7 @@ test(
       })),
     );
     for (const id of pagedIds) {
-      await replaceDecisionJudges(asTx(), {
+      await inTx(replaceDecisionJudges)({
         decisionId: id,
         judges: [
           { role: DECISION_JUDGE_ROLE.RAPPORTEUR, nameAsPrinted: PAGED },
@@ -279,7 +283,7 @@ test(
     const pages: RelinkUnmatchedDecisionJudgesPage[] = [];
     let after: SafeId<"caseLawDecision"> | null = null;
     while (true) {
-      const page = await relinkUnmatchedDecisionJudgesPage(asTx(), {
+      const page = await inTx(relinkUnmatchedDecisionJudgesPage)({
         country: COUNTRY,
         court: COURT,
         after,
@@ -314,7 +318,7 @@ test("a declined bench is stored under the roster's names, and a name it cannot 
   await insertJudge("Jan Zeman");
   await insertJudge("Jana Zemanová");
 
-  await replaceDecisionJudges(asTx(), {
+  await inTx(replaceDecisionJudges)({
     decisionId: benchDecisionId,
     judges: [
       // The opening sentence: "z předsedy Jana Svatoně (soudce

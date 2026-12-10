@@ -25,6 +25,9 @@ import {
 const root = path.resolve(import.meta.dir, "../..");
 
 setDefaultTimeout(30_000);
+// The census parses every module the replay writers import and lints each
+// candidate: 7 s alone, 22-30 s beside the other rule suites on CI runners.
+const CENSUS_TIMEOUT_MS = 90_000;
 
 const key = ({ file, owner }: { file: string; owner: string }) =>
   `${file}::${owner}`;
@@ -32,22 +35,26 @@ const key = ({ file, owner }: { file: string; owner: string }) =>
 const registered: readonly ReplayWriterOwner[] = REPLAY_WRITER_REGISTRY;
 
 describe.serial("replay writer classifications", () => {
-  test("every unguarded replay owner has exactly one current classification", async () => {
-    const actual = await auditReplayWriters(root);
-    // Sorted like the census: a missing, extra or miscounted owner shows up
-    // as one differing row.
-    expect(
-      registered.map(({ file, owner, sites }) => ({
-        file,
-        owner,
-        sites: sites ?? 1,
-      })),
-    ).toEqual(actual);
-    expect(new Set(registered.map(key)).size).toBe(registered.length);
-    for (const { sites } of registered) {
-      expect(sites === undefined || sites > 1).toBe(true);
-    }
-  });
+  test(
+    "every unguarded replay owner has exactly one current classification",
+    async () => {
+      const actual = await auditReplayWriters(root);
+      // Sorted like the census: a missing, extra or miscounted owner shows up
+      // as one differing row.
+      expect(
+        registered.map(({ file, owner, sites }) => ({
+          file,
+          owner,
+          sites: sites ?? 1,
+        })),
+      ).toEqual(actual);
+      expect(new Set(registered.map(key)).size).toBe(registered.length);
+      for (const { sites } of registered) {
+        expect(sites === undefined || sites > 1).toBe(true);
+      }
+    },
+    CENSUS_TIMEOUT_MS,
+  );
   test("pending owners cannot be added against the merge base", () => {
     const relative = ".oxlint-plugins/case-law-replay-writer-registry.ts";
     const base = treeBaseRevision({ repoRoot: root });

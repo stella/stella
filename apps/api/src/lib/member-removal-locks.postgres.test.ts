@@ -609,8 +609,8 @@ describeLocks("matter creation against organization removal (postgres)", () => {
                   trigger: { type: "system", source: "fixture" },
                 },
               }),
+              workspaceId: newWorkspaceId,
               body: {
-                id: newWorkspaceId,
                 name: "Concurrent matter",
                 filePropertyName: "Files",
                 clientId,

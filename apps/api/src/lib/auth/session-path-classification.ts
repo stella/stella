@@ -82,6 +82,10 @@ const EXACT_AUTH_SESSION_PATHS = new Map<string, AuthSessionPathClassification>(
     ],
     ["/account-info", noSession("OAuth account information")],
     ["/agent-identity/create-user", noSession("agent account provisioning")],
+    [
+      "/auto-connect/create-user",
+      noSession("Claude auto-connect account provisioning"),
+    ],
     ["/change-password", noSession("authenticated credential update")],
     ["/delete-user", noSession("authenticated account removal")],
     ["/delete-user/callback", noSession("account removal callback")],

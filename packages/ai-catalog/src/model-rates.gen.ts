@@ -33,22 +33,8 @@ export const MODEL_RATES = {
     outputPerMTok: 2_000_000,
     cachedInputPerMTok: 20_000,
   },
-  // models.dev: google:gemini-4-argon
-  "gemini-4-argon": {
-    kind: "flat",
-    inputPerMTok: 400_000,
-    outputPerMTok: 2_000_000,
-    cachedInputPerMTok: 20_000,
-  },
   // models.dev: google:gemini-3.8-flash
   "gemini-3.8-flash": {
-    kind: "flat",
-    inputPerMTok: 75_000,
-    outputPerMTok: 375_000,
-    cachedInputPerMTok: 7500,
-  },
-  // models.dev: google:gemini-3.7-flash
-  "gemini-3.7-flash": {
     kind: "flat",
     inputPerMTok: 75_000,
     outputPerMTok: 375_000,
@@ -82,20 +68,6 @@ export const MODEL_RATES = {
       outputPerMTok: 1_800_000,
       cachedInputPerMTok: 40_000,
     },
-  },
-  // models.dev: google:gemini-3.5-flash
-  "gemini-3.5-flash": {
-    kind: "flat",
-    inputPerMTok: 150_000,
-    outputPerMTok: 900_000,
-    cachedInputPerMTok: 15_000,
-  },
-  // models.dev: google:gemini-3.1-flash-lite
-  "gemini-3.1-flash-lite": {
-    kind: "flat",
-    inputPerMTok: 25_000,
-    outputPerMTok: 150_000,
-    cachedInputPerMTok: 2500,
   },
   // models.dev: openai:gpt-6.2-astra
   "gpt-6.2-astra": {
@@ -304,13 +276,6 @@ export const MODEL_RATES = {
     outputPerMTok: 450_000,
     cachedInputPerMTok: 7500,
   },
-  // models.dev: openai:gpt-5.4-nano
-  "gpt-5.4-nano": {
-    kind: "flat",
-    inputPerMTok: 20_000,
-    outputPerMTok: 125_000,
-    cachedInputPerMTok: 2000,
-  },
   // models.dev: openai:gpt-5.2
   "gpt-5.2": {
     kind: "flat",
@@ -514,13 +479,6 @@ export const MODEL_RATES = {
     inputPerMTok: 70_000,
     outputPerMTok: 210_000,
     cachedInputPerMTok: 7000,
-  },
-  // models.dev: mistral:mistral-medium-latest
-  "mistral-medium-latest": {
-    kind: "flat",
-    inputPerMTok: 150_000,
-    outputPerMTok: 750_000,
-    cachedInputPerMTok: 15_000,
   },
   // models.dev: mistral:mistral-small-latest
   "mistral-small-latest": {

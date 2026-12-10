@@ -721,7 +721,7 @@ const fenceRedactionTx = async (
           settleAfter: rawSweepSettleAfter(),
         });
         const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
-          decisionId: decision.id,
+          decisionIds: [decision.id],
           tx,
         });
         if (sourceLock !== null) {

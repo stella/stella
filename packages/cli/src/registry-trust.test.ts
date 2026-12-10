@@ -9,7 +9,8 @@ import {
   MCP_TOOL_NAME_MAX_LENGTH as SHARED_MCP_TOOL_NAME_MAX_LENGTH,
   MCP_TOOL_NAME_PATTERN,
 } from "../../api-contract/src/mcp-tool-name.ts";
-import { loadBakedCapabilityCatalog } from "./capability-catalog-load.js";
+import { readCapabilityCatalog } from "./capability-catalog-data.js";
+import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import { buildCliRouteTree } from "./generate-capability-tree.js";
 import { CLI_SUPPORTED_API_PROTOCOLS } from "./generated/api-contract.js";
 import {
@@ -566,7 +567,7 @@ test("every curated command binding matches the current server registry and prot
       ),
     ).toBe(true);
     const liveTools = new Map(result.listings.map((tool) => [tool.name, tool]));
-    const entries = loadBakedCapabilityCatalog();
+    const entries = parseCapabilityCatalog(readCapabilityCatalog());
     if (entries === null) {
       throw new TypeError("Expected capability catalogue");
     }

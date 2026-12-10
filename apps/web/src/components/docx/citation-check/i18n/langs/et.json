@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Kontrolli viidet",
-    "alternatives": "{count, plural, one {Sellele viitele vastab veel # lahend} other {Sellele viitele vastab veel # lahendit}}",
+    "ambiguous": "{citation} võib viidata rohkem kui ühele lahendile. Valige see, mida mõtlete:",
+    "ambiguousTruncated": "Vastavaid lahendeid on rohkem, kui siin on loetletud.",
+    "checkThisOne": "Kontrolli seda",
     "checking": "Kontrollin viidet {citation} …",
     "contradicts": "Räägib vastu",
     "doesNotAddress": "Ei käsitle",
     "earlier": "Varasemad kontrollid",
     "failed": "Viite kontroll ei lõppenud. Proovige uuesti.",
     "goToParagraph": "Mine lõigu juurde",
+    "heldAsOtherKind": "Kohtupraktika andmebaasis on {citation} ainult järgmisena:",
     "noPassage": "Ükski lahendi üksik lõik seda järeldust ei kanna.",
     "notFound": "Kohtupraktika andmebaasis ei ole lahendit {citation}",
     "probability": "{probability, number, percent} tõenäosus",

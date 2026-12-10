@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { DECISION_TYPE_KINDS } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
 
 const legalResolveCandidateSchema = v.strictObject({
@@ -20,6 +21,17 @@ const otherCourtCandidateSchema = v.strictObject({
 const otherCourtCandidatesSchema = v.optional(
   v.array(otherCourtCandidateSchema),
 );
+
+/**
+ * A decision the number holds that is another kind than the one the
+ * identifier names (an Advocate General's opinion under a bare number). It is
+ * never the answer; the caller can resolve it by naming its kind or ECLI.
+ */
+const heldDecisionSchema = v.strictObject({
+  ...legalResolveCandidateSchema.entries,
+  kind: v.nullable(v.picklist(DECISION_TYPE_KINDS)),
+  decisionDate: v.nullable(v.string()),
+});
 
 const legalResolveDecisionTextSchema = v.variant("status", [
   v.strictObject({
@@ -151,8 +163,11 @@ export const legalResolveResponseSchema = v.variant("status", [
       "no_exact_identity",
       "not_at_this_court",
       "court_unrecognized",
+      "other_kind_held",
     ]),
     otherCourtCandidates: otherCourtCandidatesSchema,
+    /** Set on `other_kind_held`: what the number holds instead. */
+    heldDecisions: v.optional(v.array(heldDecisionSchema)),
     /** Set on a decision's `no_exact_identity`. */
     coverage: v.optional(decisionAbsenceCoverageSchema),
   }),

@@ -9,6 +9,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   BackfillHeldError,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import {
   caseLawPopulationCounts,
@@ -160,9 +161,11 @@ const runFoldTask = async (
     ...(clock === undefined ? {} : { clock }),
     createRuntime: (options) =>
       createScriptBackfillRuntime({
-        ...options,
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
         readVerdict: async () => ({ kind: "normal", signals: [] }),
-        slot: { tryAcquire: async () => true, release: () => {} },
       }),
   });
   const outcome = await task({

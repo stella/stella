@@ -10,11 +10,9 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
-import {
-  classifyObservation,
-  resolveExistingDecisionPolicy,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {

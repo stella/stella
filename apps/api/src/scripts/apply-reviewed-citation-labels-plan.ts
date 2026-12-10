@@ -15,7 +15,10 @@ import { reviewTextEligibleSql } from "@/api/handlers/case-law/polarity/reviews"
 import { citationTextRevisionFingerprintFence } from "@/api/handlers/case-law/polarity/text-revision";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   assertCitationStorageField,
   fitsCitationStorageField,
@@ -912,11 +915,17 @@ const writtenReviewRowSchema = v.object({
   citation_key: v.string(),
 });
 
-/** Give the current citation rows of the accepted labels their stored review. */
-const relabelCitationsStatement = (
+/**
+ * Give the current citation rows of the accepted labels their stored review,
+ * in the apply's graph admission. Returns the ids relabelled.
+ */
+const relabelCitationsTx = async (
+  tx: CitationGraphTransaction<ExecutingTransaction>,
   labels: readonly ReviewedCitationLabel[],
   domain: CitationLabelDomain,
-): SQL => sql`
+): Promise<unknown> =>
+  // audit: skip — operator pass over global case-law labels
+  await tx.execute(sql`
   UPDATE case_law_citations AS c
      SET ${domain.type === "doctrine" ? sql`doctrinal_treatment = r.doctrinal_treatment` : sql`polarity = r.polarity, polarity_rule_id = NULL, polarity_source = 'review', polarity_classifier_version = NULL, polarity_evidence_windows = NULL, polarity_confidence = NULL`}
     FROM ${labelValues(labels, domain)}
@@ -928,7 +937,7 @@ const relabelCitationsStatement = (
      AND ${incomingReviewEligibleSql}
      AND (${domain.type === "doctrine" ? sql`c.doctrinal_treatment IS DISTINCT FROM r.doctrinal_treatment` : sql`c.polarity IS DISTINCT FROM r.polarity OR c.polarity_rule_id IS NOT NULL OR c.polarity_source IS DISTINCT FROM 'review'`})
   RETURNING c.id
-`;
+`);
 
 const REVIEWED_LABEL_RUN_MODES = ["plan", "apply"] as const;
 
@@ -1124,10 +1133,9 @@ const applyReviewedLabelsTx = async ({
   tx,
   input,
   domain,
-}: Omit<
-  DecideReviewedLabelsOptions,
-  "lock"
->): Promise<ReviewedLabelApplication> => {
+}: Omit<DecideReviewedLabelsOptions, "lock" | "tx"> & {
+  tx: CitationGraphTransaction<ExecutingTransaction>;
+}): Promise<ReviewedLabelApplication> => {
   const { settled, planned } = await decideReviewedLabels({
     tx,
     input,
@@ -1187,11 +1195,8 @@ const applyReviewedLabelsTx = async ({
     if (labels.length === 0) {
       continue;
     }
-    // audit: skip — operator pass over global case-law labels
     // db-await-in-loop: one batched relabel per label domain (stance and doctrine), never per entry
-    const executed = await tx.execute(
-      relabelCitationsStatement(labels, currentDomain),
-    );
+    const executed = await relabelCitationsTx(tx, labels, currentDomain);
     relabelled += executedRows(executed).length;
   }
   return { type: "applied", rows, summary, relabelled };

@@ -23,6 +23,7 @@ import { isTaggedError, panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
+import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import type { HandlerExceptionScope } from "@stll/errors";
 
@@ -65,9 +66,11 @@ import {
 import type { McpAuthenticationFailure } from "@/api/mcp/auth";
 import {
   accessibleFeatureCapabilityIds,
+  callerCapabilityCatalogDigest,
   disabledFeatureCapabilityIds,
   featureOmittedCapabilityIds,
   invokedCapabilityConsumesServices,
+  isLocalCliRequest,
 } from "@/api/mcp/capability-tools";
 import type { RecordMcpSessionInitialized } from "@/api/mcp/client-identity";
 import { compatFetchConsumesServices } from "@/api/mcp/compat-tools";
@@ -89,6 +92,7 @@ import {
   McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
+  type McpOrganizationRefusal,
 } from "@/api/mcp/errors";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
@@ -226,6 +230,8 @@ type McpServerDependencies = {
   chargeReadBytes?: typeof chargeMcpReadBytes;
   actionSizePolicy?: typeof getActionSizePolicy;
   decorateToolResult?: typeof withWebHandoffLinks;
+  /** The caller's capability catalog digest, advertised on `tools/list`. */
+  capabilityCatalogDigest?: typeof callerCapabilityCatalogDigest;
   /**
    * Whether the member an open stream's credential acts as is still
    * admitted; a refusal ends the stream, a rejection is an outage.
@@ -456,7 +462,16 @@ const MCP_ACCESS_DENIALS = {
     message: "Forbidden",
     status: 403,
   },
-} as const;
+  // A member the organization does not allow to connect AI assistants: an
+  // owner or admin can allow them, so the refusal's own message, which says
+  // whom to ask, is sent. A new token does not help, so no error is stated.
+  ai_client_access_not_allowed: {
+    challengeError: "none",
+    message: "Forbidden",
+    status: 403,
+  },
+} as const satisfies Record<McpOrganizationRefusal, unknown> &
+  Record<string, unknown>;
 
 type McpAccessDenial = keyof typeof MCP_ACCESS_DENIALS;
 
@@ -482,11 +497,8 @@ const accessRefusalDenial = (
   if (!isTaggedError(error) || !isMcpAccessRefusalTag(error._tag)) {
     return undefined;
   }
-  if (
-    McpOrganizationAccessError.is(error) &&
-    error.refusal === "two_factor_setup_required"
-  ) {
-    return { denial: "two_factor_setup_required", message: error.message };
+  if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
+    return { denial: error.refusal, message: error.message };
   }
   return { denial: MCP_DENIAL_BY_REFUSAL[error._tag] };
 };
@@ -1087,6 +1099,7 @@ export const createMcpHttpRequestHandler = ({
   chargeReadBytes = chargeMcpReadBytes,
   actionSizePolicy = getActionSizePolicy,
   decorateToolResult = withWebHandoffLinks,
+  capabilityCatalogDigest = callerCapabilityCatalogDigest,
   admitStreamMember,
   authenticateMcpRequest,
   captureError,
@@ -1395,6 +1408,17 @@ export const createMcpHttpRequestHandler = ({
               .filter((tool) => typeof tool._meta?.["featureId"] === "string")
               .map(({ name }) => name),
           },
+          // For the command-line client, which builds capability commands from
+          // the caller's catalog, its digest: the client rereads the catalog
+          // only when it changes, and every capability call carries it.
+          ...(isLocalCliRequest(context.request) &&
+          tools.some(({ name }) => name === "describe_capability")
+            ? {
+                [MCP_CAPABILITY_CATALOG.toolsListMetaKey]: {
+                  digest: await capabilityCatalogDigest(context),
+                },
+              }
+            : {}),
         },
       };
     });

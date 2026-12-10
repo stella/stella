@@ -348,6 +348,10 @@ export const TABLE_RETENTION = {
   oauth_consent: {
     boundedBy: "Authenticated account-owned consent and revocation.",
   },
+  oauth_grant_revocations: {
+    boundedBy:
+      "One row per ended OAuth grant, so at most the grants an account made; an account's rows older than an access token's lifetime are pruned when it next disconnects an app, and rows are cascade-deleted with the account or organization.",
+  },
   scim_connection_binding: {
     boundedBy:
       "Organization-owned SCIM directory provisioning state managed by @better-auth/scim.",

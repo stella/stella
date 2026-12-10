@@ -222,6 +222,26 @@ export const scaleViolations = ({
     : [];
 };
 
+/**
+ * A job's statements per run are work too, and they may not grow with the
+ * corpus at all: a run that issues more statements at the larger size loops
+ * over the corpus, whatever each statement reads. Counted, not timed, so a
+ * loaded runner cannot move it (the measured runs do not stop on their own
+ * time budgets).
+ */
+export const statementScaleViolations = ({
+  size,
+  double,
+}: {
+  size: number;
+  double: number;
+}) =>
+  double > size
+    ? [
+        `statements grow with the corpus: ${String(size)} per run at one size, ${String(double)} at the larger size`,
+      ]
+    : [];
+
 type ScheduledWriteMeasurement = {
   writeMetrics: QueryPerfMetrics;
   writtenRows: number;

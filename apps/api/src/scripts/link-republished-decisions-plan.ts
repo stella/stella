@@ -7,6 +7,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { republishedRulingCourtPredicate } from "@/api/lib/case-law/ruling-identity-match";
 import { lockCaseLawRepublication } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -379,9 +380,13 @@ const decisionIdArray = (
     sql`, `,
   )}]::uuid[]`;
 
-/** Apply one selected page atomically. No decision or identity row is inserted. */
+/**
+ * Apply one selected page atomically. No decision or identity row is
+ * inserted. An alias moves what resolution reads, so the page runs under an
+ * exclusive graph admission, taken before the republication lock.
+ */
 export const applyRepublishedDecisionBatch = async (
-  tx: PlanTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   candidates: readonly RepublishedDecisionCandidate[],
   reconcile: Reconcile,
 ): Promise<ApplyRepublishedDecisionOutcome[]> => {
@@ -478,9 +483,12 @@ export const applyRepublishedDecisionBatch = async (
   return outcomes;
 };
 
-/** Undo aliases in a bounded page and restore identities to their stored owner. */
+/**
+ * Undo aliases in a bounded page and restore identities to their stored
+ * owner, under an exclusive graph admission like apply.
+ */
 export const reverseRepublishedDecisionBatch = async (
-  tx: PlanTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   limit: number,
   reconcile: Reconcile,
 ): Promise<ReverseRepublishedDecisionOutcome[]> => {

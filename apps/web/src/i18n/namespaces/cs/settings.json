@@ -274,6 +274,8 @@
       "tokenHelp": "Dostupné tokeny: '{'SEQ'}' (pořadí), '{'YYYY'}' (rok), '{'YY'}' (dvouciferný rok), '{'MM'}' (měsíc)"
     },
     "members": {
+      "aiClientAccess": "Povolit uživateli {memberName} připojovat AI asistenty",
+      "aiClients": "AI asistenti",
       "billingAccess": "Přístup k fakturačním údajům",
       "billingAccessDescription": "Umožňuje zobrazit sazby, částky a faktury u spisů, ke kterým má člen přístup. Vlastníci a administrátoři mají tento přístup vždy.",
       "billingAccessIncludedInRole": "Zahrnuto v roli",
@@ -575,6 +577,17 @@
     "organization": {
       "activeMembers": "Aktivní členové",
       "ai": "Nastavení AI",
+      "aiClientsAllMembers": "Všichni členové",
+      "aiClientsAllMembersHint": "Členové, kterým to povolíte ve sloupci AI asistenti v tabulce výše, si připojení ponechají, až přístup omezíte.",
+      "aiClientsAllowedMembers": "Jen členové, kterým to povolíte",
+      "aiClientsAllowedMembersHint": "Členům to povolíte ve sloupci AI asistenti v tabulce výše. Členové bez povolení přijdou o AI asistenty, které připojili.",
+      "aiClientsDisconnected": "{count, plural, one {Odpojeno # připojení AI asistenta.} few {Odpojena # připojení AI asistentů.} many {Odpojeno # připojení AI asistentů.} other {Odpojeno # připojení AI asistentů.}}",
+      "aiClientsLimitConfirm": "Omezit přístup",
+      "aiClientsLimitDescription": "{count, plural, =0 {Žádný člen nepřijde o připojení AI asistenta.} one {# člen bez povolení přijde o AI asistenty, které připojil.} few {# členové bez povolení přijdou o AI asistenty, které připojili.} many {# člena bez povolení přijde o AI asistenty, které připojil.} other {# členů bez povolení přijde o AI asistenty, které připojili.}} Noví členové povolení nemají, dokud jim ho nedáte.",
+      "aiClientsLimitGoBack": "Zpět a povolit členy",
+      "aiClientsLimitTitle": "Omezit, kdo může připojovat AI asistenty?",
+      "aiClientsPolicy": "Kdo může připojovat AI asistenty",
+      "aiClientsPolicyDescription": "Vyberte, kdo může k datům této organizace připojit AI asistenty: Claude, ChatGPT, Claude Code, Codex, stella CLI a API klíče. Vlastní aplikace stella se to netýká. Vlastníci a administrátoři je mohou připojit vždy.",
       "aiDescription": "Nastavte, jak v této organizaci funguje AI.",
       "anonymization": {
         "addPlaceholder": "Pojem, který se má vždy maskovat (např. název týmu)",
@@ -627,6 +640,14 @@
       "auditLogsResourceTypePlaceholder": "např. spis",
       "auditLogsSentenceAccess": "Otevřeno: {resource}.",
       "auditLogsSentenceActivity": "Zaznamenána aktivita pro {resource}.",
+      "auditLogsSentenceAiClientAccessRefused": "Zablokován AI asistent, kterého člen nesmí připojit.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Změněno, zda člen může připojovat AI asistenty.",
+      "auditLogsSentenceAiClientPolicyChanged": "Změněno, kdo může připojovat AI asistenty.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Účet vytvořen přes automatické připojení.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Odebrána důvěryhodná organizace v Claude pro automatické připojení.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Přidána důvěryhodná organizace v Claude pro automatické připojení.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Člen přidán přes automatické připojení.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude připojen přes automatické připojení.",
       "auditLogsSentenceCancel": "Zrušeno: {resource}.",
       "auditLogsSentenceConfirmationShown": "Zobrazeno potvrzení pro {resource}.",
       "auditLogsSentenceCreate": "Vytvořeno: {resource}.",
@@ -737,6 +758,21 @@
         "work_obligation": "pracovní povinnost",
         "workspace_contact": "kontakt spisu",
         "workspace_member": "člen spisu"
+      },
+      "autoConnect": {
+        "add": "Důvěřovat",
+        "added": "Organizaci v Claude nyní důvěřujete",
+        "addedByOn": "Přidáno: {name}, {date}",
+        "addedOn": "Přidáno: {date}",
+        "description": "Členové vaší organizace v Claude připojí Claude k aplikaci stella bez přihlašování. V nastavení správce v Claude zadejte ID tenanta a pak sem vložte URL vydavatele, kterou Claude zobrazí.",
+        "issuerLabel": "URL vydavatele",
+        "listTitle": "Důvěryhodné organizace v Claude",
+        "removeDescription": "Její členové už nepřipojí Claude k aplikaci stella bez přihlašování. Otevřená připojení skončí nejpozději do 15 minut.",
+        "removeTitle": "Přestat důvěřovat této organizaci v Claude?",
+        "removed": "Organizaci v Claude už nedůvěřujete",
+        "tenantId": "ID tenanta",
+        "title": "Automatické připojení Claude",
+        "warning": "Když organizaci v Claude důvěřujete, její členové se do aplikace stella dostanou bez kontroly SSO a dvoufaktorového ověřování. Claude ověřuje jen to, že patří do vaší organizace v Claude."
       },
       "billingDrafts": {
         "description": "Navrhujte popisy práce z vybrané aktivity a znalostních souborů kanceláře nebo klienta. Každý uživatel také uděluje souhlas. Po připojení pravidel kanceláře se návrhy kontrolují podle nich.",

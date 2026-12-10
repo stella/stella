@@ -148,6 +148,9 @@ describe("extractCitations", () => {
     ]);
     const stored = plUokikDecisionIdentifiers("DOK-1/2020").at(0);
     expect(citation?.citationText).toBe("DOK-1/2020");
+    expect(citation?.identifierType).toBe(
+      DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    );
     expect(citation?.identifierType).toBe(stored?.type);
     expect(
       extractCitations([{ index: 0, text: "znak sprawy DKN.5131.6.2024" }]).at(
@@ -2738,6 +2741,68 @@ describe("extractCitations", () => {
         extractCitations([{ index: 0, text }]).map((c) => c.citationText),
         text,
       ).toEqual(expected);
+    }
+  });
+
+  test("a competition authority decision number after a docket label is cited once, as its number", () => {
+    for (const text of [
+      "decyzja Prezesa UOKiK, sygn. RKR 51/2006",
+      "decyzji Prezesa UOKiK sygn. akt DOK-1/2020",
+    ]) {
+      expect(
+        extractCitations([{ index: 0, text }]).map(
+          ({ identifierType }) => identifierType,
+        ),
+        text,
+      ).toEqual([DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]);
+    }
+  });
+
+  test("a docket reading apart from the authority's cue stays a citation of its own", () => {
+    const sections = [
+      {
+        index: 0,
+        text: "decyzja Prezesa UOKiK z dnia 12 kwietnia 2006 r., sygn. RKR 51/2006",
+      },
+      {
+        index: 1,
+        text: "wyrok Sądu Okręgowego z dnia 10 maja 2007 r., sygn. akt RKR 51/2006",
+      },
+    ];
+    const types = (input: typeof sections) =>
+      extractCitations(input)
+        .map(({ identifierType }) => identifierType)
+        .toSorted();
+    // The docket reading is one only where nothing cues it otherwise.
+    const docketAlone = types([sections[1]!]);
+    expect(types(sections)).toEqual(
+      [
+        DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+        ...docketAlone,
+      ].toSorted(),
+    );
+    // The docket keeps its own reading: the cued one, before or after it,
+    // lends it neither its place nor its hints.
+    const docketOnly = extractCitations([sections[1]!]).find(
+      ({ identifierType }) =>
+        identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    );
+    expect(docketOnly?.citedDecisionDate).toBeDefined();
+    for (const order of [sections, sections.toReversed()]) {
+      const reindexed = order.map((section, index) => ({ ...section, index }));
+      const docketIndex = reindexed.findIndex(({ text }) =>
+        text.startsWith("wyrok"),
+      );
+      expect(
+        extractCitations(reindexed).filter(
+          ({ identifierType }) =>
+            identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ),
+      ).toEqual(
+        docketOnly === undefined
+          ? []
+          : [{ ...docketOnly, sectionIndex: docketIndex }],
+      );
     }
   });
 

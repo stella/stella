@@ -30,6 +30,7 @@ import {
 } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveUploadMime } from "@/api/lib/files/upload-mime";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
@@ -697,15 +698,17 @@ const entityCreateTree = createSafeHandler(
       );
     }
 
-    detached(
-      async () =>
-        flushEntitySearchRepairs(writeResult.indexedDirectoryIds).catch(
-          createErrorCapture(
-            handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
+    afterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs(writeResult.indexedDirectoryIds).catch(
+            createErrorCapture(
+              handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
+            ),
           ),
-        ),
-      "entity-create-tree.flush-entity-search-repairs",
-    );
+        "entity-create-tree.flush-entity-search-repairs",
+      );
+    });
 
     return Result.ok({
       directories: writeResult.directories,

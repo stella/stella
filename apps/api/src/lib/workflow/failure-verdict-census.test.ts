@@ -33,7 +33,7 @@ const apiRoot = path.resolve(import.meta.dir, "../../..");
 const repoRoot = path.resolve(apiRoot, "../..");
 const CENSUS_FILE = "apps/api/src/lib/workflow/failure-verdict-census.test.ts";
 const GOVERNED_DIRECTORIES = ["src/lib/workflow", "src/lib/document-review"];
-// Registered in scripts/guard-rollouts: enforced on changed lines first.
+// Registered in scripts/guard-rollouts and enforced on every line.
 const FAILURE_VERDICT_GUARD = "failure-verdict-census";
 
 // Reviewed sites, keyed `file::owner::shape#n`. Remove an entry when its site

@@ -17,7 +17,7 @@ import type {
   ChatSend,
 } from "@/components/chat-editor-provider";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
-import { ChatComposerDictateButton } from "@/components/chat/chat-composer-dictate-button";
+import { ChatComposerDictation } from "@/components/chat/chat-composer-dictation";
 import { ChatComposerSendWhileWorkingButton } from "@/components/chat/chat-composer-send-while-working-button";
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
@@ -419,7 +419,7 @@ export const ChatInputSurface = ({
               {/* The primary affordance morphs in place: the button itself
                   resolves send vs. stop from the state it is fed. The send
                   above joins it only while a turn runs. */}
-              <ChatComposerDictateButton
+              <ChatComposerDictation
                 key={dictationThreadKey(context)}
                 blank={isBlank}
                 context={context}
@@ -437,7 +437,7 @@ export const ChatInputSurface = ({
                   onStop={onStop}
                   stopping={stopping}
                 />
-              </ChatComposerDictateButton>
+              </ChatComposerDictation>
             </>
           }
         />

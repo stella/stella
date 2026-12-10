@@ -1062,9 +1062,19 @@ describe("a row that cannot become projection input", () => {
         sql`ALTER TABLE case_law_decision_identifiers_away RENAME TO case_law_decision_identifiers`,
       );
     }
+    // The thrown cycle hands its reservations back: each waits a short
+    // backoff, never charged toward a quarantine.
     expect(
-      (await statesOf()).map(({ lastFailureKind }) => lastFailureKind),
-    ).toEqual([null, null, null]);
+      (await statesOf()).map(({ lastFailureKind, failureAttempts }) => ({
+        lastFailureKind,
+        failureAttempts,
+      })),
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        lastFailureKind: "handed_back",
+        failureAttempts: 0,
+      })),
+    );
   });
 });
 
@@ -1702,6 +1712,41 @@ const stallServedCopy = async (entityId: SafeId<"caseLawDecision">) => {
   return served;
 };
 
+/** A second building generation, holding a desired state for `entityId`. */
+const addBuildingGeneration = async (
+  entityId: SafeId<"caseLawDecision">,
+  generation: string,
+) => {
+  const manifest =
+    Object.values(CORPUS_INDEX_MANIFESTS).find(
+      (candidate) => candidate.generation === generation,
+    ) ?? panic(`No manifest for ${generation}`);
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(manifest),
+    status: "building",
+  });
+  await runInTransaction(
+    async (tx) =>
+      await ensureCorpusProjectionDesiredStateTx(
+        tx,
+        { family: "case_law", entityId },
+        generation,
+      ),
+  );
+};
+
+/** The decision row's canonical projection epoch. */
+const projectionEpochOf = async (entityId: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({ projectionEpoch: caseLawDecisions.projectionEpoch })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, entityId))
+  ).at(0)?.projectionEpoch ?? panic(`No decision ${entityId}`);
+
 /** The census of the generation's stalled cleanups. */
 const stalledCleanupCensus = async () =>
   await runInTransaction(
@@ -1797,6 +1842,74 @@ describe("a canonical write to a state that names a stalled copy", () => {
         mateBefore.desiredFingerprint,
       );
       expect(await stateIn(held, GENERATION)).toEqual(heldBefore);
+    });
+  });
+
+  test("a held state's drift does not move the decision's other generations on each later write", async () => {
+    await underStateGuard(async () => {
+      const held = decisionId(1);
+      await stallServedCopy(held);
+      const sibling = CORPUS_INDEX_MANIFESTS.case_law_v7.generation;
+      await addBuildingGeneration(held, sibling);
+      // A real change: the held state keeps its tuple, so it drifts from the
+      // row from here on, and the sibling follows the change once.
+      const siblingBefore = await stateIn(held, sibling);
+      await setContentHash(held, "8".repeat(64));
+      await synchronize(held);
+      const heldState = await stateIn(held, GENERATION);
+      const siblingState = await stateIn(held, sibling);
+      expect(siblingState.desiredEpoch).toBe(siblingBefore.desiredEpoch + 1n);
+      const epoch = await projectionEpochOf(held);
+
+      // Each later write without a change finds the held state's drift; it
+      // must not move the canonical epoch, and with it every other state.
+      for (let write = 0; write < 3; write += 1) {
+        // db-await-in-loop: each write follows the one before it
+        await synchronize(held);
+        // db-await-in-loop: the batch writer follows the subject writer
+        await runInTransaction(async (tx) => {
+          const lock =
+            (await lockActiveCorpusProjectionSourceByIdTx(tx, {
+              family: "case_law",
+              sourceId: SOURCE_ID,
+            })) ?? panic("No active case-law projection");
+          await projectCaseLawDecisionsTx(tx, lock, [held]);
+        });
+      }
+      expect(await projectionEpochOf(held)).toBe(epoch);
+      expect(await stateIn(held, sibling)).toEqual(siblingState);
+      expect(await stateIn(held, GENERATION)).toEqual(heldState);
+    });
+  });
+
+  test("a write moves each generation's state once per change, and not at all without one", async () => {
+    await underStateGuard(async () => {
+      const entityId = decisionId(1);
+      const sibling = CORPUS_INDEX_MANIFESTS.case_law_v7.generation;
+      await addBuildingGeneration(entityId, sibling);
+      const before = [
+        await stateIn(entityId, GENERATION),
+        await stateIn(entityId, sibling),
+      ];
+      const epoch = await projectionEpochOf(entityId);
+
+      await synchronize(entityId);
+      expect(await projectionEpochOf(entityId)).toBe(epoch);
+      expect([
+        await stateIn(entityId, GENERATION),
+        await stateIn(entityId, sibling),
+      ]).toEqual(before);
+
+      await setContentHash(entityId, "8".repeat(64));
+      await synchronize(entityId);
+      await synchronize(entityId);
+      expect(await projectionEpochOf(entityId)).toBe(epoch + 1n);
+      expect(
+        [
+          await stateIn(entityId, GENERATION),
+          await stateIn(entityId, sibling),
+        ].map(({ desiredEpoch }) => desiredEpoch),
+      ).toEqual(before.map(({ desiredEpoch }) => desiredEpoch + 1n));
     });
   });
 

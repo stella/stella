@@ -11,7 +11,6 @@ import { eq, inArray } from "drizzle-orm";
 
 import { AUDIT_PERFORMER_FILTER } from "@stll/api-contract/audit-log";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { auditLogs, entities, workspaces } from "@/api/db/schema";
 import { createMembershipSafeDb, createSafeDb } from "@/api/db/scoped";
@@ -20,11 +19,12 @@ import {
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -54,6 +54,10 @@ let rowWithForeignActor: SafeId<"auditLog">;
 
 const noopAuditRecorder: AuditRecorder = async () => undefined;
 
+/** Records `event` in a real transaction on the fixture database, as writers do. */
+const record = async (recorder: AuditRecorder, event: AuditEvent) =>
+  await transactionScopedDb(testDb)(async (tx) => await recorder(tx, event));
+
 type SeedAuditEntryOptions = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace"> | null;
@@ -76,7 +80,7 @@ const seedAuditEntry = async ({
       trigger: { type: "direct" },
     },
   });
-  await recorder(asTestRaw<Transaction>(testDb), {
+  await record(recorder, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
     resourceId,
@@ -291,7 +295,7 @@ describe("audit log compliance filter", () => {
   test("the performer filter separates people from background services, and services read by name", async () => {
     const actor = TENANT_SYSTEM_ACTOR.sanctionsMonitoringBackfill;
     const resourceId = Bun.randomUUIDv7();
-    await createBackgroundAuditRecorder({
+    const serviceRecorder = createBackgroundAuditRecorder({
       organizationId: ids.orgA,
       workspaceId: null,
       userId: actor,
@@ -303,7 +307,8 @@ describe("audit log compliance filter", () => {
         },
         trigger: { type: "system", source: actor },
       },
-    })(asTestRaw<Transaction>(testDb), {
+    });
+    await record(serviceRecorder, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.CONTACT_DIRECTORY,
       resourceId,
@@ -376,7 +381,7 @@ describe("audit log compliance filter", () => {
       },
     });
     for (const resourceId of [readable, hidden]) {
-      await recorder(asTestRaw<Transaction>(testDb), {
+      await record(recorder, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
         resourceId,
@@ -421,7 +426,7 @@ describe("audit log compliance filter", () => {
       },
     });
     for (const resourceId of [ids.wsA2, ids.wsB1]) {
-      await recorder(asTestRaw<Transaction>(testDb), {
+      await record(recorder, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
         resourceId,

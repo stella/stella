@@ -10,7 +10,12 @@ import type {
   SKILL_SOURCE_UNREACHABLE_CODE,
   SkillProposalReviewRefusal,
 } from "./agent-skills";
+import type {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AiClientSettingsRefusalCode,
+} from "./ai-client-access";
 import type { AIFailureCode } from "./ai-errors";
+import type { AutoConnectSettingsRefusalCode } from "./auto-connect";
 import type { InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money";
 import type { BrowserControlErrorCode } from "./browser-control";
@@ -135,6 +140,7 @@ type AssertStringUnion<T extends string> = T;
  */
 export type DomainApiRefusalCode =
   | ActionAdmissionCode
+  | AiClientSettingsRefusalCode
   | ValueOf<typeof FOLIO_COLLAB_RECORD_REFUSAL>
   | AIFailureCode
   | BrowserControlErrorCode
@@ -168,6 +174,7 @@ export type DomainApiRefusalCode =
   | TimeReturnRefusal
   | TimeSubmitRefusal
   | TwoFactorSettingsRefusalCode
+  | AutoConnectSettingsRefusalCode
   | VerificationScopeRefusal
   | ValueOf<typeof BROWSER_DOWNLOAD_REFUSAL_CODE>
   | ValueOf<typeof BROWSER_SITE_GRANT_REFUSAL_CODE>
@@ -187,6 +194,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof SKILL_PACKAGE_REFUSAL_CODE>
   | SkillProposalReviewRefusal
   | ValueOf<typeof SKILL_RESOURCE_REFUSAL_CODE>
+  | typeof AI_CLIENT_ACCESS_NOT_ALLOWED_CODE
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
   | typeof API_FILE_SECURITY_REJECTED_ERROR_CODE
   | typeof API_VALIDATION_ERROR_CODE

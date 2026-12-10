@@ -6,7 +6,7 @@ import type { rootDb } from "@/api/db/root";
 import { captureError } from "@/api/lib/analytics/capture";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member-authorization";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -226,6 +226,8 @@ export const startAutomatedFlowRun = async (
         organizationId,
         userId: brandPersistedUserId(createdByUserId),
         workspaceId,
+        // A flow the server runs for its author, not an assistant.
+        aiClient: "not_ai_client",
       }),
     catch: (cause) => cause,
   });

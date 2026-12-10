@@ -24,12 +24,15 @@ import {
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { retireCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-retire";
-import { purgeRetiredCorpusIndexGenerationPageTx } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { advanceCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  purgeRetiredEntityPageTx,
+  type RetiredEntityKeyset,
+} from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import {
   type GatedTestDb,
   withGatedTestClients,
@@ -145,18 +148,20 @@ const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
         .update(corpusIndexGenerations)
         .set({ status: "retired" })
         .where(and(target, eq(corpusIndexGenerations.status, "building")));
+      let keyset: RetiredEntityKeyset = { state: null, intent: null };
       for (;;) {
+        const current = keyset;
         const page = await writerDb.transaction(
           async (tx) =>
-            await purgeRetiredCorpusIndexGenerationPageTx(
-              asTestRaw<Transaction>(tx),
-              TARGET,
-              { after: null, limit: 1000 },
-            ),
+            await purgeRetiredEntityPageTx(asTestRaw<Transaction>(tx), TARGET, {
+              keyset: current,
+              limit: 1000,
+            }),
         );
-        if (page.last === null) {
+        if (page.cleared) {
           break;
         }
+        keyset = page.keyset;
       }
       await writerDb.delete(corpusIndexGenerations).where(target);
       await writerDb
@@ -329,16 +334,19 @@ if (!databaseUrl || !runPostgresTests) {
 
         const page = await writerDb.transaction(
           async (tx) =>
-            await purgeRetiredCorpusIndexGenerationPageTx(
-              asTestRaw<Transaction>(tx),
-              TARGET,
-              { after: null, limit: 1 },
-            ),
+            await purgeRetiredEntityPageTx(asTestRaw<Transaction>(tx), TARGET, {
+              keyset: { state: null, intent: null },
+              limit: 1,
+            }),
         );
-        expect(page).toEqual({
+        expect(page).toMatchObject({
           deletedStates: 1,
           deletedIntents: 1,
-          last: subject.entityId,
+          cleared: false,
+          keyset: {
+            state: subject.entityId,
+            intent: { entityId: subject.entityId },
+          },
         });
         expect(await stateOf(writerDb, subject.entityId)).toBeUndefined();
       });

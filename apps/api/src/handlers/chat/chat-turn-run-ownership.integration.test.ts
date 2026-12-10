@@ -753,13 +753,14 @@ describe("a producing run", () => {
   });
 
   test("gives a turn still in preflight the short lease, and cuts short the run it starts", async () => {
+    const claimedAfter = Date.now();
     const { execution, threadId } = await seedRunningTurn();
     const ownership = new ChatTurnOwnership();
     const releaseClaim = ownership.holdClaim({ execution, safeDb });
     // The claim's lease covers preflight: well past the run lease.
     const claimedLease = (await readTurn(execution.id)).leaseExpiresAt;
     expect(claimedLease?.getTime() ?? 0).toBeGreaterThan(
-      Date.now() + CHAT_TURN_RUN_LEASE_MS * 2,
+      claimedAfter + CHAT_TURN_RUN_LEASE_MS * 2,
     );
 
     const relinquished = ownership.relinquish({ type: "end" });

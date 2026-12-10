@@ -125,8 +125,9 @@ export const SIZE_LINT_POLICY_OVERRIDES =
  * still breaks. A rule with no offenders is not listed: it is an error across
  * its whole scope.
  */
+// No backlog for no-native-button: it cannot be waived
+// (UNWAIVABLE_RULES in .oxlint-plugins/suppression-hygiene.ts).
 const NO_NATIVE_UI_BACKLOG_RULES = [
-  "no-native-ui/no-native-button",
   "no-native-ui/no-native-dialog",
   "no-native-ui/no-native-select",
   "no-native-ui/no-native-table",

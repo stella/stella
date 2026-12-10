@@ -400,6 +400,7 @@ type PendingTextMessageKey =
   | "organization.matterNumber.showInTitle"
   | "organization.matterNumber.showInTitleDescription"
   | "organization.members.billingAccess"
+  | "organization.members.aiClients"
   | "organization.members.joined"
   | "organization.roles.member"
   | "publicTools.addSkill"

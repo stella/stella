@@ -28,6 +28,7 @@ import {
   recordUsageEvent,
 } from "@/api/lib/usage/usage-ledger";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -113,16 +114,7 @@ const withRolledBackTx = async (
 ): Promise<void> => {
   try {
     await testDb.transaction(async (rawTx) => {
-      // SAFETY: PGlite's drizzle transaction is structurally
-      // identical to the prod BunSQL transaction for the
-      // INSERT / SELECT operations we use here. The only
-      // difference is the driver-result HKT, which has no
-      // observable effect on these tests. Casting once at the
-      // boundary keeps the usage module honest to its prod
-      // Transaction type without importing test-only types.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite vs BunSQL driver-result HKT only; importing test-only types is disallowed
-      const tx = rawTx as unknown as Transaction;
-      await fn(tx);
+      await fn(testTransaction(rawTx));
       rawTx.rollback();
     });
   } catch (error) {

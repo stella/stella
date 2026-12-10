@@ -4,7 +4,7 @@ import { Result } from "better-result";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { isAttachmentReadError, OutlookError } from "@/lib/outlook-error";
+import { OutlookError } from "@/lib/outlook-error";
 import {
   loadMailSnapshot,
   subscribeComposeFieldChanges,
@@ -25,30 +25,18 @@ type UseMailSnapshot = {
 };
 
 type UseMailSnapshotOptions = {
-  attachmentErrorFallback: string;
   errorFallback: string;
 };
 
 const snapshotErrorMessage = ({
-  attachmentErrorFallback,
   error,
   errorFallback,
 }: {
-  attachmentErrorFallback: string;
   error: unknown;
   errorFallback: string;
-}): string => {
-  if (isAttachmentReadError(error)) {
-    return attachmentErrorFallback;
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return errorFallback;
-};
+}): string => (error instanceof Error ? error.message : errorFallback);
 
 export const useMailSnapshot = ({
-  attachmentErrorFallback,
   errorFallback,
 }: UseMailSnapshotOptions): UseMailSnapshot => {
   const [state, setState] = useState<MailSnapshotState>({ type: "loading" });
@@ -68,18 +56,14 @@ export const useMailSnapshot = ({
       if (Result.isError(result)) {
         const { error } = result;
         setState({
-          message: snapshotErrorMessage({
-            attachmentErrorFallback,
-            error,
-            errorFallback,
-          }),
+          message: snapshotErrorMessage({ error, errorFallback }),
           type: "error",
         });
         return;
       }
       setState({ snapshot: result.value, type: "ready" });
     },
-    [attachmentErrorFallback, errorFallback],
+    [errorFallback],
   );
 
   useExternalSyncEffect(() => {

@@ -18,7 +18,10 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { waitFor } from "@stll/test-kit";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawDecisions,
   caseLawSitemapChanges,
@@ -671,11 +674,13 @@ if (!databaseUrl || !runPostgresTests) {
           // Batches of at most two: five touches need three of them.
           createRuntime: (options) =>
             createScriptBackfillRuntime({
-              ...options,
+              ...onSuppliedSlot(options, {
+                tryAcquire: async () => true,
+                release: () => {},
+              }),
               initialSize: 2,
               config: { ...loadGateHealthConfig(), minSize: 1, maxSize: 2 },
               readVerdict: async () => ({ kind: "normal", signals: [] }),
-              slot: { tryAcquire: async () => true, release: () => {} },
             }),
         });
         const outcome = await task(

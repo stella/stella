@@ -6,6 +6,9 @@ import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-ma
 export const CORPUS_FAMILIES = ["case_law", "legislation"] as const;
 export type CorpusFamily = (typeof CORPUS_FAMILIES)[number];
 
+/** What one change-log row asks a projection to do with its decision. */
+export const CORPUS_CHANGE_LOG_OPS = ["upsert", "erase", "scrub"] as const;
+
 export const QUICKWIT_CLUSTERS = ["q09"] as const;
 export type QuickwitCluster = (typeof QUICKWIT_CLUSTERS)[number];
 
@@ -39,6 +42,21 @@ export const isActiveCorpusIndexGenerationStatus = (
 ): boolean =>
   CORPUS_INDEX_ACTIVE_GENERATION_STATUSES.some((active) => active === status);
 
+/**
+ * What an active generation is told about one jurisdiction it covers.
+ * `upsert` (the manifest's default, and what no recorded mode means): every
+ * change. `erase-only`: erasures only, so a copy it already holds stays as it
+ * is until an erasure removes it, and nothing new is added. Erase-only is
+ * final: a route never goes back to upsert (`planCorpusIndexRouteModeTx`).
+ */
+export const CORPUS_INDEX_ROUTE_MODES = ["upsert", "erase-only"] as const;
+export type CorpusIndexRouteMode = (typeof CORPUS_INDEX_ROUTE_MODES)[number];
+
+export const parseCorpusIndexRouteMode = (
+  value: unknown,
+): CorpusIndexRouteMode | null =>
+  CORPUS_INDEX_ROUTE_MODES.find((mode) => mode === value) ?? null;
+
 const memberOf = <T extends string>(
   values: readonly T[],
   value: unknown,
@@ -67,6 +85,7 @@ const CORPUS_GENERATIONS = {
     "case_law_v10",
     "case_law_v11",
     "case_law_v12",
+    "case_law_v13",
   ],
   legislation: ["legislation_v2", "legislation_v3"],
 } as const satisfies {

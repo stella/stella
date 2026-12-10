@@ -9,8 +9,7 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { auditLogs, chatThreads, workspaces } from "@/api/db/schema";
 import { createMembershipSafeDb, createSafeDb } from "@/api/db/scoped";
 import renameThread from "@/api/handlers/chat/threads/rename";
@@ -28,6 +27,7 @@ import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -50,6 +50,10 @@ const seededThreadIds: SafeId<"chatThread">[] = [];
 const seededResourceIds: string[] = [];
 
 const unwrittenAuditRecorder: AuditRecorder = auditRecorderDouble();
+
+/** Runs `fn` in a real transaction on the fixture database, as writers do. */
+const inTransaction: ScopedDb = async (fn) =>
+  await transactionScopedDb(testDb)(fn);
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -252,12 +256,15 @@ describe("audit entries for chat titles follow thread visibility", () => {
         trigger: { type: "direct" },
       },
     });
-    await recorder(asTestRaw<Transaction>(testDb), {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-      resourceId: threadId,
-      changes: { chatModel: { old: "model-a", new: "model-b" } },
-    });
+    await inTransaction(
+      async (tx) =>
+        await recorder(tx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+          resourceId: threadId,
+          changes: { chatModel: { old: "model-a", new: "model-b" } },
+        }),
+    );
     // An entry written before the projection existed keeps its raw payload.
     await testDb
       .update(auditLogs)
@@ -296,7 +303,7 @@ const ownerRecorder = () =>
 /** Records one event the way its writer does, then reads it back both ways. */
 const recordAndRead = async (event: AuditEvent, reader: SafeDb) => {
   seededResourceIds.push(event.resourceId);
-  await ownerRecorder()(asTestRaw<Transaction>(testDb), event);
+  await inTransaction(async (tx) => await ownerRecorder()(tx, event));
   const resourceType = asTestRaw<ChatAuditResourceType>(event.resourceType);
   const entries = await readEntries(reader, event.resourceId, resourceType);
   const csv = await exportEntries(reader, event.resourceId, resourceType);
@@ -306,13 +313,16 @@ const recordAndRead = async (event: AuditEvent, reader: SafeDb) => {
 describe("chat setting entries keep their listed fields", () => {
   test("a data scope change keeps its matter ids", async () => {
     const threadId = await seedOrganizationThread([]);
-    await expandThreadDataScopeOnTx({
-      newWorkspaceIds: [matterId],
-      recordAuditEvent: ownerRecorder(),
-      threadId,
-      threadWorkspaceId: null,
-      tx: asTestRaw<Transaction>(testDb),
-    });
+    await inTransaction(
+      async (tx) =>
+        await expandThreadDataScopeOnTx({
+          newWorkspaceIds: [matterId],
+          recordAuditEvent: ownerRecorder(),
+          threadId,
+          threadWorkspaceId: null,
+          tx,
+        }),
+    );
 
     const entries = await readEntries(organizationReaderDb(), threadId);
     expect(entries.map((entry) => entry.changes)).toEqual([

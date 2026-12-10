@@ -46,6 +46,11 @@ import {
   renderHtmlWhiteSpace,
 } from "@stll/case-law-parsers/html-whitespace";
 import { inlineStyleValue } from "@stll/case-law-parsers/inline-style";
+// parser-output-unchanged: publisher breaks go through the shared break owner, which yields the text or DOM the hand-written copy did.
+import {
+  PUBLISHER_BREAK,
+  replacePublisherBreaks,
+} from "@stll/case-law-parsers/publisher-cell-text";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   appendTextInline,
@@ -1272,7 +1277,7 @@ const parseParagraphElement = (
   const paragraphNode =
     state.markup === PL_DECISION_MARKUP.PRINTED_LINES ? node.clone() : node;
   if (state.markup === PL_DECISION_MARKUP.PRINTED_LINES) {
-    paragraphNode.find("br").replaceWith(" ");
+    replacePublisherBreaks(paragraphNode, PUBLISHER_BREAK.SPACE);
   }
   const inlines = walkInlines($, paragraphNode, state);
   const plainText = normalizeWhitespace(inlinesToPlainText(inlines));
@@ -1738,7 +1743,7 @@ const parsePrintedLineChildren = (
       return;
     }
     const wrapper = $("<span></span>").append($(run).clone());
-    wrapper.find("br").replaceWith(" ");
+    replacePublisherBreaks(wrapper, PUBLISHER_BREAK.SPACE);
     // Reparse to coalesce text nodes inserted for adjacent breaks, then apply
     // the export's rendered-whitespace rules without consuming `&nbsp;`.
     const normalizedWrapper = $("<span></span>").html(wrapper.html() ?? "");

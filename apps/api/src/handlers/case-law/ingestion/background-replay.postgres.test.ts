@@ -14,10 +14,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { compareCodeUnit } from "@stll/collation";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
-import {
-  createHeavyWorkSlot,
-  type HeavyWorkKind,
-} from "@stll/db-load-gate/slot";
+import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
@@ -430,8 +427,10 @@ if (!databaseUrl || !enabled) {
         },
       });
     };
+    /** The kinds that hold a session slot; refresh reads never do. */
+    type SessionSlotKind = Parameters<typeof createHeavyWorkSlot>[0]["kind"];
     type SlotTestOptions = {
-      contenderKind?: HeavyWorkKind;
+      contenderKind?: SessionSlotKind;
       run: (
         slots: readonly [
           ReturnType<typeof createHeavyWorkSlot>,
@@ -446,7 +445,7 @@ if (!databaseUrl || !enabled) {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const first = await openClient().sql.reserve();
         const second = await openClient().sql.reserve();
-        const makeSlot = (session: typeof first, kind: HeavyWorkKind) =>
+        const makeSlot = (session: typeof first, kind: SessionSlotKind) =>
           createHeavyWorkSlot({
             kind,
             session: {

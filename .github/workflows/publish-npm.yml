@@ -810,7 +810,7 @@ jobs:
           cd packages/cli
           bash ../../scripts/retry.sh bun build src/cli.ts --compile \
             --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" \
-            --asset capabilities --asset src/generated/registry-snapshot.json \
+            --asset src/generated/registry-snapshot.json \
             --no-compile-autoload-dotenv --no-compile-autoload-bunfig
 
       - name: Smoke test standalone CLI
@@ -992,7 +992,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download standalone CLI binaries
-        timeout-minutes: 5
+        timeout-minutes: 6
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/download-run-artifact.sh --pattern 'cli-native-release-*' --merge --path native-cli

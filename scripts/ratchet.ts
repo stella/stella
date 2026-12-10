@@ -1210,6 +1210,20 @@ const countLegacyRealtimeInvalidationProducers: FileCounter = (
     required: /invalidate|REALTIME_EVENT_TYPE|broadcast/u,
   });
 
+// The listing-only marker read inside SQL text, spelled out or through the
+// field constant. `case_law_decisions.listing_only` is derived from it by a
+// trigger, so a new SQL reader of the marker would be a second copy that can
+// drift; readers move to the column instead.
+const LISTING_ONLY_MARKER_SQL_READ = /'isListingOnly'|\bIS_LISTING_ONLY\}'/gu;
+
+const countListingOnlyMarkerSqlReads: FileCounter = (content, { file }) =>
+  countCodeMatches({
+    content,
+    file,
+    pattern: LISTING_ONLY_MARKER_SQL_READ,
+    required: /isListingOnly|IS_LISTING_ONLY/u,
+  });
+
 // Preserve strings, templates, and regex literals because some shared-helper
 // metrics inspect import sources and SQL literals. Only parser-recognized
 // comment trivia is blanked, with line breaks retained so tokens cannot join.
@@ -3794,6 +3808,15 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
   },
   {
     scope: "file",
+    id: "listing-only-marker-sql-reads",
+    description:
+      "SQL reads of the listing-only metadata marker in API source; the derived `listing_only` column replaces them",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedSource,
+    count: countListingOnlyMarkerSqlReads,
+  },
+  {
+    scope: "file",
     id: "nullish-array-fallback",
     description:
       "`?? []` fallbacks in app source (structural invariants should panic() instead)",
@@ -5895,6 +5918,7 @@ const EXPECTED_NAMED_FIXTURE_SUPPRESSIONS = {
   "require-exhaustive-panic/require-exhaustive-panic": 0,
   "no-vacuous-throw-assertion/no-vacuous-throw-assertion": 0,
   "no-internal-module-mock/no-internal-module-mock": 0,
+  "no-asserted-transaction/no-asserted-transaction": 0,
 } as const satisfies Record<TrackedRule, number>;
 
 const TS_SUPPRESSION_FIXTURE_LINES = [

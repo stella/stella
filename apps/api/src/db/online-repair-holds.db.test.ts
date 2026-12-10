@@ -12,7 +12,10 @@ import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { Temporal } from "@stll/time";
 
-import { readOnlineIndexConfig } from "../env-online-index";
+import {
+  loadGateHealthConfig,
+  readOnlineIndexConfig,
+} from "../env-online-index";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "../lib/decision-date-bounds-sql";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
@@ -22,6 +25,8 @@ import { createDecisionDateCeilingRepair } from "./decision-date-ceiling-repair"
 import type {
   MigrationOwnedOnlineRepair,
   OnlineMigrationConnection,
+  OnlineRepair,
+  OnlineRepairCompletion,
 } from "./online-migration-connection";
 import {
   ONLINE_MIGRATION_INDEX_CUTOVERS,
@@ -29,11 +34,14 @@ import {
   type OnlineRepairOptions,
   reportOnlineMigrations as reportOnlineMigrationsWithOwnership,
   runOnlineMigrations,
+  SETTLED_REPAIRS_STATE,
 } from "./online-migrations";
 import { APPLICATION_RLS_ROLE_NAME, INGESTION_ROLE_NAME } from "./role-names";
 import {
+  caseLawCitationArrivals,
   caseLawCitationHostReopens,
   caseLawCitations,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   corpusIndexProjectionIntents,
@@ -162,21 +170,27 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       caseLawSources.id,
       caseLawSources.adapterKey,
     ]);
-    await createTable(getTableName(caseLawDecisions), [
-      caseLawDecisions.id,
-      caseLawDecisions.sourceId,
-      caseLawDecisions.decisionDate,
-      caseLawDecisions.country,
-      caseLawDecisions.citationKey,
-      caseLawDecisions.metadata,
-    ]);
-    await createTable(getTableName(caseLawCitations), [
-      caseLawCitations.id,
-      caseLawCitations.citingDecisionId,
-      caseLawCitations.citedDecisionId,
-      caseLawCitations.resolutionRuleId,
-      caseLawCitations.resolutionStatus,
-    ]);
+    // The repair writes through the resolution owner, which reads every
+    // input resolution reads about a decision, requeues and reopens the
+    // citations it answers differently, and queues arrivals: the decision,
+    // identifier, citation and arrival tables carry all their columns. The
+    // sources table carries what the snapshot's retype read joins on.
+    await createTable(
+      getTableName(caseLawDecisions),
+      getTableConfig(caseLawDecisions).columns,
+    );
+    await createTable(
+      getTableName(caseLawDecisionIdentifiers),
+      getTableConfig(caseLawDecisionIdentifiers).columns,
+    );
+    await createTable(
+      getTableName(caseLawCitationArrivals),
+      getTableConfig(caseLawCitationArrivals).columns,
+    );
+    await createTable(
+      getTableName(caseLawCitations),
+      getTableConfig(caseLawCitations).columns,
+    );
     // The repair reopens citations as the ingestion role, as in production,
     // and queues each host cited past the write's budget.
     const hostReopens = getTableName(caseLawCitationHostReopens);
@@ -188,7 +202,7 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       `CREATE UNIQUE INDEX ON "${hostReopens}" ("${caseLawCitationHostReopens.hostDecisionId.name}")`,
     );
     await client.unsafe(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}" TO "${INGESTION_ROLE_NAME}"`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}", "${getTableName(caseLawDecisionIdentifiers)}", "${getTableName(caseLawCitationArrivals)}" TO "${INGESTION_ROLE_NAME}"`,
     );
     await client.unsafe(
       "INSERT INTO case_law_sources (id, adapter_key) VALUES ('00000000-0000-0000-0000-000000000001', 'cz-regional')",
@@ -540,14 +554,8 @@ describe.skipIf(!enabled)(
             ).at(0)?.count;
             expect(cursorCount).toBe(fixture.firstBatch);
           }
-          const startup = await reportOnlineMigrations(pool, runnerOptions);
-          expect(startup.pending).toEqual([
-            {
-              kind: "repair",
-              name: repair.name,
-              introducedBy: repair.introducedBy,
-            },
-          ]);
+          // Startup reads no repair; the held one is the migrate run's.
+          expect((await reportOnlineMigrations(pool)).pending).toEqual([]);
           expect(events).toHaveLength(1);
           for (const event of events) {
             expect(structuredClone(event)).toMatchObject({
@@ -562,7 +570,7 @@ describe.skipIf(!enabled)(
           resume = true;
           now = pending.holdUntil;
           await runOnlineMigrations(pool, runnerOptions);
-          await reportOnlineMigrations(pool, runnerOptions);
+          await reportOnlineMigrations(pool);
           await runOnlineMigrations(pool, runnerOptions);
           const counts = (
             await client.unsafe<{ count: number; once: number }[]>(
@@ -781,6 +789,289 @@ describe.skipIf(!enabled)(
           expect(events).toEqual([]);
         },
       );
+    });
+  },
+);
+
+/** The newest migration the ledger adapter reports applied. */
+const LEDGER_NEWEST = "20261201000000_ledger_newest";
+
+/** Runs the real runner over `repairs` on a scratch database's sessions. */
+const withRepairRunner = async (
+  work: (context: {
+    client: SQL;
+    run: (
+      repairs: OnlineRepairOptions["repairs"],
+      options?: Partial<OnlineRepairOptions>,
+    ) => Promise<unknown>;
+    events: unknown[];
+  }) => Promise<void>,
+) => {
+  await withScratch(async (client, openClient) => {
+    const events: unknown[] = [];
+    const pool = {
+      reserve: async () =>
+        repairConnection(await client.reserve(), LEDGER_NEWEST),
+    };
+    await work({
+      client,
+      events,
+      run: async (repairs, options = {}) =>
+        await runOnlineMigrations(pool, {
+          repairs,
+          indexGate: {
+            ebs: { type: "disabled" },
+            config: {
+              ...readOnlineIndexConfig({}),
+              health: { ...defaultConfig, busyWindows: [] },
+            },
+          },
+          reserveObserver: async () => {
+            const observer = await openClient().reserve();
+            return {
+              execute: async (statement, parameters = []) => {
+                await observer.unsafe(statement, [...parameters]);
+              },
+              query: async (statement, parameters = []) =>
+                await observer.unsafe(statement, [...parameters]),
+              release: async () => {
+                await observer.release();
+              },
+            };
+          },
+          log: (record: unknown) => {
+            events.push(record);
+          },
+          ...options,
+        }),
+    });
+  });
+};
+
+describe.skipIf(!enabled)("a repair probe on PostgreSQL 18", () => {
+  test("a probe past the online gate's reading budget is cancelled, and the read after it runs under the walk's budget", async () => {
+    await withRepairRunner(async ({ run, events }) => {
+      const budgetMs = loadGateHealthConfig().readTimeoutMs;
+      const budgets: unknown[] = [];
+      let reads = 0;
+      const repair = {
+        name: "probe-budget-fixture",
+        introducedBy: LEDGER_NEWEST,
+        readCompletion: async (connection) => {
+          reads += 1;
+          budgets.push(
+            (await connection.query("SHOW statement_timeout")).at(0),
+          );
+          if (reads === 1) {
+            await connection.query("SELECT pg_sleep($1::float8)", [
+              budgetMs / 1000 + 1,
+            ]);
+          }
+          return { type: "complete" };
+        },
+        repair: async () =>
+          await Promise.reject(new Error("A complete repair is not walked")),
+      } satisfies OnlineRepair;
+      expect(await run([repair])).toEqual({ type: "complete" });
+      expect(reads).toBe(2);
+      expect(budgets).toEqual([
+        { statement_timeout: `${String(budgetMs / 1000)}s` },
+        { statement_timeout: "0" },
+      ]);
+      expect(events).toEqual([
+        {
+          event: "migrate.online_repair_probe_timed_out",
+          repair: repair.name,
+          budgetMs,
+        },
+      ]);
+    });
+  });
+});
+
+describe.skipIf(!enabled)(
+  "the repairs migrate runs read complete, on PostgreSQL 18",
+  () => {
+    const readSettled = async (client: SQL): Promise<unknown> =>
+      (
+        await client.unsafe<{ names: unknown }[]>(
+          "SELECT cursor::jsonb AS names FROM database_backfill_states WHERE name = $1",
+          [SETTLED_REPAIRS_STATE],
+        )
+      ).at(0)?.names;
+    const fixture = (
+      name: string,
+      completions: OnlineRepairCompletion[],
+      repair: OnlineRepair["repair"] = async () =>
+        await Promise.resolve({ type: "complete" }),
+    ) =>
+      ({
+        name,
+        // Older than every migration the other repairs name: merged late.
+        introducedBy: "20200101000000_merged_late",
+        readCompletion: async () =>
+          await Promise.resolve(completions.shift() ?? { type: "complete" }),
+        repair,
+      }) satisfies OnlineRepair;
+    const regressions = (events: readonly unknown[]) =>
+      events.filter(
+        (event) =>
+          isRecord(event) &&
+          event["event"] === "migrate.online_repair_regressed",
+      );
+    const rowsRemain = {
+      type: "incomplete",
+      reason: "fixture rows remain",
+    } as const;
+
+    test("a late-merged repair is not reported until a run reads it complete, an overlapping run never drops a name, and a real regression is reported", async () => {
+      await withRepairRunner(async ({ client, run, events }) => {
+        await client.unsafe(
+          "INSERT INTO database_backfill_states (name, cursor, batch) VALUES ($1, $2, '{}'::jsonb)",
+          [SETTLED_REPAIRS_STATE, JSON.stringify(["earlier-repair"])],
+        );
+        // A repair merged with an older migration than the earlier runs saw
+        // defers on its first run, and reads incomplete again after a
+        // restart: no run read it complete, so neither reports it.
+        const deferring = fixture(
+          "late-repair",
+          [rowsRemain],
+          async () =>
+            await Promise.resolve({
+              type: "deferred",
+              step: "late-repair",
+              retryAfterMs: 1,
+            }),
+        );
+        expect(await run([deferring], { settlement: "tracked" })).toMatchObject(
+          { type: "deferred" },
+        );
+        expect(await readSettled(client)).toEqual(["earlier-repair"]);
+        expect(
+          await run([fixture("late-repair", [rowsRemain])], {
+            settlement: "tracked",
+          }),
+        ).toEqual({ type: "complete" });
+        expect(regressions(events)).toEqual([]);
+        expect(await readSettled(client)).toEqual([
+          "earlier-repair",
+          "late-repair",
+        ]);
+        // An overlapping run of an older bundle knows only its own repairs:
+        // its write adds to the record and drops nothing.
+        expect(
+          await run([fixture("older-bundle-repair", [])], {
+            settlement: "tracked",
+          }),
+        ).toEqual({ type: "complete" });
+        expect(await readSettled(client)).toEqual([
+          "earlier-repair",
+          "late-repair",
+          "older-bundle-repair",
+        ]);
+        expect(regressions(events)).toEqual([]);
+        // A repair a run read complete that reads incomplete again is one.
+        expect(
+          await run([fixture("late-repair", [rowsRemain])], {
+            settlement: "tracked",
+          }),
+        ).toEqual({ type: "complete" });
+        expect(regressions(events)).toEqual([
+          {
+            event: "migrate.online_repair_regressed",
+            severity: "ERROR",
+            repairs: [
+              {
+                name: "late-repair",
+                introducedBy: "20200101000000_merged_late",
+                reason: "fixture rows remain",
+              },
+            ],
+          },
+        ]);
+        // A run outside the migrator neither reads nor adds to the record.
+        expect(await run([fixture("outside-repair", [])])).toEqual({
+          type: "complete",
+        });
+        expect(await readSettled(client)).toEqual([
+          "earlier-repair",
+          "late-repair",
+          "older-bundle-repair",
+        ]);
+      });
+    });
+
+    test("a run that reads no new repair complete leaves the record's text as the first run wrote it", async () => {
+      await withRepairRunner(async ({ client, run }) => {
+        const readText = async (): Promise<unknown> =>
+          (
+            await client.unsafe<{ cursor: unknown }[]>(
+              "SELECT cursor FROM database_backfill_states WHERE name = $1",
+              [SETTLED_REPAIRS_STATE],
+            )
+          ).at(0)?.cursor;
+        // Mixed case: byte order and a linguistic collation disagree.
+        const names = ["b-repair", "B-repair", "a-repair"];
+        const repairs = () => names.map((name) => fixture(name, []));
+        expect(await run(repairs(), { settlement: "tracked" })).toEqual({
+          type: "complete",
+        });
+        const first = await readText();
+        expect(await readSettled(client)).toEqual(names.toSorted());
+        expect(await run(repairs(), { settlement: "tracked" })).toEqual({
+          type: "complete",
+        });
+        expect(await readText()).toBe(first);
+        // A later name joins in the same text form a first write uses.
+        expect(
+          await run([fixture("c-repair", [])], { settlement: "tracked" }),
+        ).toEqual({ type: "complete" });
+        const merged = await readText();
+        await client.unsafe(
+          "DELETE FROM database_backfill_states WHERE name = $1",
+          [SETTLED_REPAIRS_STATE],
+        );
+        expect(
+          await run([...repairs(), fixture("c-repair", [])], {
+            settlement: "tracked",
+          }),
+        ).toEqual({ type: "complete" });
+        expect(await readText()).toBe(merged);
+      });
+    });
+
+    test("a record that is not a JSON list of names is read as empty and replaced", async () => {
+      await withRepairRunner(async ({ client, run, events }) => {
+        for (const stored of ['{"earlier-repair":true}', "not json", null]) {
+          await client.unsafe(
+            `INSERT INTO database_backfill_states (name, cursor, batch)
+             VALUES ($1, $2, '{}'::jsonb)
+             ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor`,
+            [SETTLED_REPAIRS_STATE, stored],
+          );
+          events.length = 0;
+          expect(
+            await run([fixture("fresh-repair", [])], { settlement: "tracked" }),
+          ).toEqual({ type: "complete" });
+          expect(events).toContainEqual({
+            event: "migrate.online_repair_settled_record_unreadable",
+            severity: "WARN",
+          });
+          expect(await readSettled(client)).toEqual(["fresh-repair"]);
+        }
+        // Entries that are not names do not carry over into the union.
+        await client.unsafe(
+          "UPDATE database_backfill_states SET cursor = $2 WHERE name = $1",
+          [SETTLED_REPAIRS_STATE, JSON.stringify(["earlier-repair", 7])],
+        );
+        expect(
+          await run([fixture("fresh-repair", [])], { settlement: "tracked" }),
+        ).toEqual({ type: "complete" });
+        expect(await readSettled(client)).toEqual([
+          "earlier-repair",
+          "fresh-repair",
+        ]);
+      });
     });
   },
 );

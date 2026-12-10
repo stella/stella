@@ -123,11 +123,13 @@ export const librarySortFromSearch = (search: {
 };
 
 /** An item's use over the last 90 days: how often, by how many people, and
- *  per week, oldest week first. */
+ *  per week, oldest week first; and its use whatever the age: how often, and
+ *  when last. */
 export type LibraryUsage = {
   uses: number;
   people: number;
   weekly: readonly number[];
+  allTime: { uses: number; lastUsedAt: string | null };
 };
 
 /** The member who last changed an item, as the list endpoints summarize

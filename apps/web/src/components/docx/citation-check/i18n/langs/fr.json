@@ -1,13 +1,16 @@
 {
   "docxCitationCheck": {
     "action": "Vérifier la citation",
-    "alternatives": "{count, plural, one {# autre décision porte cette référence} many {# autres décisions portent cette référence} other {# autres décisions portent cette référence}}",
+    "ambiguous": "{citation} peut désigner plusieurs décisions. Choisissez celle que vous visez :",
+    "ambiguousTruncated": "D’autres décisions correspondent, au-delà de cette liste.",
+    "checkThisOne": "Vérifier celle-ci",
     "checking": "Vérification de {citation} …",
     "contradicts": "Contredit",
     "doesNotAddress": "Ne traite pas",
     "earlier": "Vérifications précédentes",
     "failed": "La vérification de la citation n’a pas abouti. Réessayez.",
     "goToParagraph": "Aller au paragraphe",
+    "heldAsOtherKind": "La base de jurisprudence ne contient {citation} que sous la forme suivante :",
     "noPassage": "Aucun passage isolé de la décision ne porte cette lecture.",
     "notFound": "Aucune décision correspondant à {citation} dans la base de jurisprudence",
     "probability": "probabilité de {probability, number, percent}",

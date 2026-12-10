@@ -6,12 +6,17 @@ import { sql } from "drizzle-orm";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createDatabase } from "@/api/db/sql-client";
+import { detached } from "@/api/lib/analytics/capture";
 import {
   instrumentSqlTransactionCounts,
   queryCountLogger,
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
 import { runTransactionsInCallerContext } from "@/api/lib/db/caller-async-context";
+import {
+  afterCommit,
+  withDeferredCommitEffects,
+} from "@/api/lib/idempotency/commit-effects";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
 // The native begin boundary is faked; no connection is opened. Drizzle still
@@ -105,6 +110,88 @@ describe("native transaction statement accounting", () => {
         expect(counter.transactions).toBe(2);
         expect(counter.count + counter.transactions).toBe(4);
       });
+    });
+  });
+});
+
+describe("transaction commit effects", () => {
+  test("an effect requested through a handed-on transaction waits for its commit", async () => {
+    await withTransactionClient(async (client) => {
+      const db = createDatabase({ client });
+      const ran: string[] = [];
+      // A helper elsewhere that receives only the open transaction.
+      const writeAndAnnounce = async (tx: Pick<typeof db, "execute">) => {
+        await tx.execute(sql`SELECT 1`);
+        afterCommit(() => {
+          ran.push("announce");
+        });
+      };
+      await db.transaction(async (tx) => {
+        await writeAndAnnounce(tx);
+        await tx.transaction(async (savepoint) => {
+          await writeAndAnnounce(savepoint);
+        });
+        expect(ran).toEqual([]);
+      });
+      expect(ran).toEqual(["announce", "announce"]);
+    });
+  });
+
+  test("a rolled-back transaction drops its effects", async () => {
+    await withTransactionClient(async (client) => {
+      const ran: string[] = [];
+      expect(
+        await rejectionOf(
+          client.begin(async () => {
+            afterCommit(() => {
+              ran.push("announce");
+            });
+            panic("transaction rejected");
+          }),
+        ),
+      ).toMatchObject({ message: "transaction rejected" });
+      expect(ran).toEqual([]);
+    });
+  });
+
+  test("a transaction inside a request receipt hands its effects to the receipt", async () => {
+    await withTransactionClient(async (client) => {
+      const ran: string[] = [];
+      await withDeferredCommitEffects(
+        async () => {
+          await client.begin(async () => {
+            afterCommit(() => {
+              ran.push("announce");
+            });
+          });
+          expect(ran).toEqual([]);
+        },
+        () => true,
+      );
+      expect(ran).toEqual(["announce"]);
+    });
+  });
+
+  test("detached work requested in a transaction starts once it ends", async () => {
+    await withTransactionClient(async (client) => {
+      const started: string[] = [];
+      await client.begin(async () => {
+        detached(() => {
+          started.push("work");
+        }, "test.detached-in-transaction");
+        await Promise.resolve();
+        expect(started).toEqual([]);
+      });
+      expect(started).toEqual(["work"]);
+      await rejectionOf(
+        client.begin(async () => {
+          detached(() => {
+            started.push("after rollback");
+          }, "test.detached-in-rolled-back-transaction");
+          panic("transaction rejected");
+        }),
+      );
+      expect(started).toEqual(["work", "after rollback"]);
     });
   });
 });

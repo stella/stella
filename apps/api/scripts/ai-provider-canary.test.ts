@@ -348,7 +348,7 @@ describe("AI provider PDF canary contract", () => {
     }
 
     expect(pdfCanarySelection("mistral")).toEqual({
-      modelId: "mistral-medium-latest",
+      modelId: "mistral-large-4",
       task: "chat",
     });
   });

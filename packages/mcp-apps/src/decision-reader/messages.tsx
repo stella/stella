@@ -18,6 +18,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
       provisionEffectiveFrom: messages["statutes.provisionEffectiveFrom"],
       provisionPartTextUnavailable:
         messages["statutes.provisionPartTextUnavailable"],
+      openWithQuote: messages["legalReader.annotations.openWithQuote"],
     },
   });
   return {
@@ -30,6 +31,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
         bdi: (children) => <bdi>{children}</bdi>,
       }),
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),
+    openWithQuote: (label, quote) => t("openWithQuote", { label, quote }),
     provisionPartTextUnavailable: (provisionLabel) =>
       t("provisionPartTextUnavailable", { provisionLabel }),
     provisionActText: ({ statuteTitle }) => statuteTitle,

@@ -12,7 +12,10 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
-import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  createCorpusIndexClientForTesting,
+  getCorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
 import { CORPUS_INDEX_CONFIG_VERSION } from "@/api/lib/legal-search/corpus-index-config";
 import { CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -97,6 +100,25 @@ const SETTLE_TIMEOUT_MS = 360_000;
 const TEST_TIMEOUT_MS = 600_000;
 
 const client = getCorpusIndexClient("q09");
+
+/**
+ * The client that sends the refused batch. Its fault answers at once, so the
+ * refusal arrives inside the engine's persist timeout by construction; on the
+ * process clock a loaded runner could stretch that answer past the timeout
+ * and the client would read it as a failure. On this virtual clock only the
+ * refusal retry's own waits move time, and they move it instead of sleeping.
+ */
+const refusingClient = (() => {
+  let virtualMs = 0;
+  return createCorpusIndexClientForTesting("q09", {
+    nowMs: () => virtualMs,
+    sleep: async (milliseconds) => {
+      virtualMs += milliseconds;
+      await Promise.resolve();
+    },
+    random: () => 0.5,
+  });
+})();
 const mutationBase = () =>
   envBase.CORPUS_INDEX_Q09_ENDPOINT ?? panic("engine endpoint is not set");
 
@@ -296,7 +318,7 @@ describe.skipIf(!runEngineTests)(
         await startAppend(stray);
         await persistStray();
         const fault = refuseStray();
-        const refused = await client
+        const refused = await refusingClient
           .ingestQueuedBatch({
             indexId: INDEX_ID,
             ndjson: ndjsonOf(STRAY),

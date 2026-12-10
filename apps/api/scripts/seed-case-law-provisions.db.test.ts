@@ -143,6 +143,7 @@ const grantProvisionStatusReads = async () => {
   }
   for (const [relation, columns] of columnsByRelation) {
     await db.execute(
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- the reader's migrated provision link status columns
       sql`GRANT SELECT (${sql.join(
         columns.map((column) => sql.identifier(column)),
         sql`, `,

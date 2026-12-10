@@ -11273,7 +11273,7 @@
       },
       "amazon/ergo-1.0:tee": {
         "cost": {
-          "cache_read": 0.025628,
+          "cache_read": 0.029453,
           "input": 0.765,
           "output": 2.385
         },
@@ -12477,9 +12477,9 @@
       },
       "deepseek/deepseek-v4-flash-0731": {
         "cost": {
-          "cache_read": 0.035,
-          "input": 0.0458,
-          "output": 0.27
+          "cache_read": 0.015,
+          "input": 0.06,
+          "output": 0.18
         },
         "limit": {
           "output": 384000
@@ -12538,9 +12538,9 @@
       },
       "deepseek/deepseek-v4-pro": {
         "cost": {
-          "cache_read": 0.2,
-          "input": 0.89,
-          "output": 1.5069
+          "cache_read": 0.22,
+          "input": 0.58488,
+          "output": 1.5286
         },
         "limit": {
           "output": 393216
@@ -12567,8 +12567,8 @@
       },
       "deepseek/deepseek-v4-pro-0813": {
         "cost": {
-          "cache_read": 0.3,
-          "input": 0.3,
+          "cache_read": 0.13,
+          "input": 0.1294,
           "output": 4.4
         },
         "limit": {
@@ -12628,9 +12628,9 @@
       },
       "deepseek/deepseek-v4.1-flash-1017": {
         "cost": {
-          "cache_read": 0.001,
-          "input": 0.02,
-          "output": 0.2
+          "cache_read": 0.0025,
+          "input": 0.045,
+          "output": 0.25
         },
         "limit": {
           "output": 384000
@@ -13702,12 +13702,11 @@
       },
       "google/gemma-3-4b-it": {
         "cost": {
-          "cache_read": 0.02,
-          "input": 0.04,
-          "output": 0.05
+          "input": 0.05,
+          "output": 0.1
         },
         "limit": {
-          "output": 131072
+          "output": 16384
         },
         "modalities": {
           "input": [
@@ -13722,9 +13721,9 @@
       },
       "google/gemma-4-26b-a4b-it": {
         "cost": {
-          "cache_read": 0.03825,
-          "input": 0.0765,
-          "output": 0.2295
+          "cache_read": 0.0125,
+          "input": 0.04455,
+          "output": 0.16335
         },
         "limit": {
           "output": 32768
@@ -13773,8 +13772,8 @@
       },
       "google/gemma-4-26b-a4b-it:tee": {
         "cost": {
-          "cache_read": 0.00433,
-          "input": 0.0433,
+          "cache_read": 0.013446,
+          "input": 0.0498,
           "output": 0.159
         },
         "limit": {
@@ -13799,11 +13798,12 @@
       },
       "google/gemma-4-31b-it": {
         "cost": {
-          "input": 0.2,
-          "output": 0.4
+          "cache_read": 0.1,
+          "input": 0.1,
+          "output": 0.34
         },
         "limit": {
-          "output": 16384
+          "output": 65024
         },
         "modalities": {
           "input": [
@@ -13849,8 +13849,8 @@
       },
       "google/gemma-4-31b-it:tee": {
         "cost": {
-          "cache_read": 0.0096,
-          "input": 0.096,
+          "cache_read": 0.065136,
+          "input": 0.1104,
           "output": 0.296
         },
         "limit": {
@@ -15462,12 +15462,12 @@
       },
       "nvidia/nemotron-3-ultra-550b-a55b": {
         "cost": {
-          "cache_read": 0.1,
-          "input": 0.5,
-          "output": 2.2
+          "cache_read": 0.06,
+          "input": 0.3,
+          "output": 1.2
         },
         "limit": {
-          "output": 16384
+          "output": 128000
         },
         "modalities": {
           "input": [
@@ -15525,12 +15525,12 @@
       },
       "nvidia/nemotron-3.5-lightning": {
         "cost": {
-          "cache_read": 0.03,
-          "input": 0.06,
-          "output": 0.16
+          "cache_read": 0.005,
+          "input": 0.025,
+          "output": 0.1
         },
         "limit": {
-          "output": 32768
+          "output": 262144
         },
         "modalities": {
           "input": [
@@ -18213,9 +18213,8 @@
       },
       "qwen/qwen3-235b-a22b-2507": {
         "cost": {
-          "cache_read": 0.05,
-          "input": 0.14,
-          "output": 0.8
+          "input": 0.09,
+          "output": 0.55
         },
         "limit": {
           "output": 16384
@@ -18525,7 +18524,7 @@
         "cost": {
           "cache_read": 0.018,
           "input": 0.18,
-          "output": 1.5
+          "output": 1.725
         },
         "limit": {
           "output": 65536
@@ -18601,9 +18600,9 @@
       },
       "qwen/qwen3.5-9b": {
         "cost": {
-          "cache_read": 0.0765,
-          "input": 0.085,
-          "output": 0.125
+          "cache_read": 0.073,
+          "input": 0.081,
+          "output": 0.119
         },
         "limit": {
           "output": 40960
@@ -18733,7 +18732,7 @@
       },
       "qwen/qwen3.6-27b": {
         "cost": {
-          "cache_read": 0.0249,
+          "cache_read": 0.09462,
           "input": 0.249,
           "output": 2.43
         },
@@ -18759,7 +18758,7 @@
       },
       "qwen/qwen3.6-27b:tee": {
         "cost": {
-          "cache_read": 0.0249,
+          "cache_read": 0.09462,
           "input": 0.249,
           "output": 2.43
         },
@@ -18785,8 +18784,8 @@
       },
       "qwen/qwen3.6-35b-a3b": {
         "cost": {
-          "cache_read": 0.05,
-          "input": 0.1,
+          "cache_read": 0.108,
+          "input": 0.12,
           "output": 0.9
         },
         "limit": {
@@ -19077,9 +19076,9 @@
       },
       "qwen/qwen3.8-27b:tee": {
         "cost": {
-          "cache_read": 0.0034,
+          "cache_read": 0.01632,
           "input": 0.034,
-          "output": 1.25
+          "output": 1.44
         },
         "limit": {
           "output": 65536
@@ -19235,9 +19234,9 @@
       },
       "qwen/qwen4-35b-a3b": {
         "cost": {
-          "cache_read": 0.003,
-          "input": 0.06,
-          "output": 0.36
+          "cache_read": 0.0012,
+          "input": 0.024,
+          "output": 0.144
         },
         "limit": {
           "output": 65536
@@ -19942,35 +19941,6 @@
         "temperature": true,
         "tool_call": true
       },
-      "tencent/hy4-preview": {
-        "cost": {
-          "cache_read": 0.042,
-          "input": 0.834,
-          "output": 2.501
-        },
-        "limit": {
-          "output": 262144
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ]
-        },
-        "reasoning": true,
-        "reasoning_options": [
-          {
-            "type": "effort",
-            "values": [
-              "none",
-              "low",
-              "high"
-            ]
-          }
-        ],
-        "release_date": "2026-08-28",
-        "temperature": true,
-        "tool_call": true
-      },
       "thedrummer/cydonia-24b-v4.1": {
         "cost": {
           "cache_read": 0.15,
@@ -20029,9 +19999,9 @@
       },
       "thinkingmachines/inkling": {
         "cost": {
-          "cache_read": 0.17,
-          "input": 1,
-          "output": 4.05
+          "cache_read": 0.2125,
+          "input": 1.25,
+          "output": 5.0625
         },
         "limit": {
           "output": 524288
@@ -20096,7 +20066,7 @@
       },
       "thinkingmachines/inkling-2-mini:tee": {
         "cost": {
-          "cache_read": 0.00241,
+          "cache_read": 0.006989,
           "input": 0.0241,
           "output": 0.0965
         },
@@ -20939,9 +20909,9 @@
       },
       "z-ai/glm-5.1": {
         "cost": {
-          "cache_read": 0.26,
-          "input": 1.4,
-          "output": 4.4
+          "cache_read": 0.17446,
+          "input": 0.9394,
+          "output": 2.9524
         },
         "limit": {
           "output": 131072
@@ -20963,9 +20933,9 @@
       },
       "z-ai/glm-5.1:tee": {
         "cost": {
-          "cache_read": 0.085,
-          "input": 0.85,
-          "output": 2.75
+          "cache_read": 0.141,
+          "input": 0.94,
+          "output": 2.95
         },
         "limit": {
           "output": 65535
@@ -21466,8 +21436,8 @@
       },
       "~deepseek/deepseek-pro-latest": {
         "cost": {
-          "cache_read": 0.3,
-          "input": 0.3,
+          "cache_read": 0.13,
+          "input": 0.1294,
           "output": 4.4
         },
         "limit": {
@@ -22084,7 +22054,7 @@
       "~z-ai/glm-flash-latest": {
         "cost": {
           "cache_read": 0.03,
-          "input": 0.0399,
+          "input": 0.0356,
           "output": 0.0784
         },
         "limit": {
@@ -22150,7 +22120,7 @@
           "output": 4
         },
         "limit": {
-          "output": 131072
+          "output": 943718
         },
         "modalities": {
           "input": [

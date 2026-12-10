@@ -24,6 +24,7 @@ import {
   findSortUnstableNames,
   validateRequires,
 } from "../apps/api/src/lib/db/migration-ledger";
+import { gitRunner, resolveMigrationOrderRefs } from "./migration-order-refs";
 import {
   findFutureMigrationStamps,
   MIGRATION_FILE,
@@ -449,10 +450,24 @@ const readOrderViolations = async ({
 };
 
 if (import.meta.main) {
-  const baseRef = Bun.argv.at(2);
-  if (baseRef === undefined) {
+  const requestedBaseRef = Bun.argv.at(2);
+  if (requestedBaseRef === undefined) {
     panic("Usage: bun scripts/check-migration-order.ts <base-ref>");
   }
+  const refs = resolveMigrationOrderRefs({
+    baseRef: requestedBaseRef,
+    env: Bun.env,
+    git: gitRunner(REPO_ROOT),
+  });
+  if (!refs.ok) {
+    panic(
+      `Cannot check migration order: ${refs.reason}. A merge group run needs its entry base in the checkout.`,
+    );
+  }
+  const { baseRef, startRef } = refs;
+  console.log(
+    `Migration order: base ${baseRef}, branch start ${startRef} (${refs.source}${refs.reason === undefined ? "" : `: ${refs.reason}`}).`,
+  );
 
   const {
     mergeBase,
@@ -464,6 +479,7 @@ if (import.meta.main) {
   } = readMigrationBaseSnapshot({
     baseRef,
     cwd: REPO_ROOT,
+    startRef,
   });
   const violation = findMigrationIdentityViolation(changes);
   if (violation?.type === "invalid-name") {

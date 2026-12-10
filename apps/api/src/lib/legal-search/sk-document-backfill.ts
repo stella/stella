@@ -43,6 +43,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { DeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -78,7 +79,12 @@ import type { Transaction } from "@/api/db/types";
 import { corpusStorageMode } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import {
   replayWrite,
@@ -86,8 +92,10 @@ import {
 } from "@/api/lib/case-law/replay-write";
 import { storedInlineTextIsPresentFor } from "@/api/lib/case-law/stored-payload";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  lockCaseLawDecisionRows,
+  tryLockCaseLawKey,
+} from "@/api/lib/db/aggregate-lock";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
@@ -101,18 +109,15 @@ import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  deployedCorpusTransfer,
-  openCorpusPackBatch,
-} from "@/api/lib/legal-search/corpus-pack-batch";
+import { deployedCorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatchOutcome,
   CorpusTransfer,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
   corpusPayloadDisposition,
-  fulltextBytesOf,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
 import type {
@@ -158,7 +163,6 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
-import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
@@ -1146,6 +1150,38 @@ const lockOwnedDecision = async ({ tx, id, where }: OwnedDecisionOptions) => {
     .where(and(eq(caseLawDecisions.id, id), where));
 };
 
+/**
+ * Write a stored payload under its fence. The parser version is a resolution
+ * input (identifier retypes read it), so the write is a resolution write of
+ * its one decision. Returns the fence's rows and the rows written.
+ */
+const writeOwnedPayloadTx = async ({
+  tx,
+  id,
+  where,
+  values,
+}: Omit<OwnedDecisionOptions, "tx"> & {
+  tx: CitationGraphTransaction<Transaction>;
+  values: PgUpdateSetSource<typeof caseLawDecisions>;
+}) =>
+  (
+    await writeDecisionResolution(tx, [id], async (rowTx) => {
+      // A row that already holds this payload is still stored under the fence.
+      const matched = await lockOwnedDecision({ tx: rowTx, id, where });
+      const write = replayWrite(caseLawDecisions, values);
+      // audit: skip — queue backfill of public case-law text; no user action
+      const updated = await rowTx
+        .update(caseLawDecisions)
+        .set(write.set)
+        .where(and(eq(caseLawDecisions.id, id), where, write.setWhere))
+        .returning({ id: caseLawDecisions.id });
+      return {
+        value: { matched, updated },
+        written: writtenDecisions(updated),
+      };
+    })
+  ).value;
+
 /** The fence a stored payload is written under: the claimed, still empty row. */
 const storedPayloadOwner = ({
   decision,
@@ -1205,7 +1241,7 @@ const storeBackfilledDocumentOwned = async ({
   } satisfies CorpusPayloadColumns;
 
   const applyStoredPayload = async (
-    tx: Transaction,
+    tx: CitationGraphTransaction<Transaction>,
     written: WriteCorpusResult | null,
     projectionLock: ActiveCorpusProjectionSourceLock | null,
   ): Promise<boolean> => {
@@ -1219,13 +1255,7 @@ const storeBackfilledDocumentOwned = async ({
       corpusPayloadDisposition({ mode, written }) === "trim"
         ? TRIMMED_CORPUS_PAYLOAD_COLUMNS
         : storedPayloadColumns;
-    // A row that already holds this payload is still stored under the fence.
-    const matched = await lockOwnedDecision({
-      tx,
-      id: decision.id,
-      where: ownerPredicate,
-    });
-    const write = replayWrite(caseLawDecisions, {
+    const values = {
       ...payloadColumns,
       ...capturedRaw,
       parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.SK_COURTS],
@@ -1235,19 +1265,13 @@ const storeBackfilledDocumentOwned = async ({
         written,
         fulltextBytes: fulltextBytesOf(document.fulltext),
       }),
+    } satisfies PgUpdateSetSource<typeof caseLawDecisions>;
+    const { matched, updated } = await writeOwnedPayloadTx({
+      tx,
+      id: decision.id,
+      where: ownerPredicate,
+      values,
     });
-    // audit: skip — queue backfill of public case-law text; no user action
-    const updated = await tx
-      .update(caseLawDecisions)
-      .set(write.set)
-      .where(
-        and(
-          eq(caseLawDecisions.id, decision.id),
-          ownerPredicate,
-          write.setWhere,
-        ),
-      )
-      .returning({ id: caseLawDecisions.id });
     const applied =
       replayWriteOutcome(updated, matched).status !== "ownership-lost";
     if (applied && projectionLock !== null) {
@@ -1264,7 +1288,8 @@ const storeBackfilledDocumentOwned = async ({
 
   let stored: boolean;
   if (transfer === null) {
-    stored = await scopedDb(async (tx) => {
+    // The graph gate before the source, the projection lock and the row.
+    stored = await fence.graphDb(async (tx) => {
       const projectionLock = await lockActiveCorpusProjectionSourceTx(tx, {
         family: "case_law",
         entityId: decision.id,
@@ -1290,8 +1315,10 @@ const storeBackfilledDocumentOwned = async ({
                 async () => await transfer.writeObjects(...args),
               ),
           };
-    const batch = openCorpusPackBatch({
-      scopedDb,
+    // The fence's own batch: its reservations lock the upload's addresses,
+    // which rank before the source; settlement checks ownership through the
+    // graph runner.
+    const batch = fence.openCorpusPackBatch({
       transfer: fencedTransfer,
       signal: fence.signal,
     });
@@ -1308,7 +1335,9 @@ const storeBackfilledDocumentOwned = async ({
       // fetched document's payload; there is nothing to compare.
       stored: null,
       settle: async ({ intentId, written: packed }) => {
-        const outcome = await settleReservedCaseLawCorpusUpload({
+        const outcome = await settleReservedCaseLawCorpusUpload<
+          CitationGraphTransaction<Transaction>
+        >({
           apply: async ({ projectionLock, tx, written }) => ({
             type: (await applyStoredPayload(tx, written, projectionLock))
               ? "applied"
@@ -1326,7 +1355,9 @@ const storeBackfilledDocumentOwned = async ({
                   .limit(1)
               ).at(0),
             ),
-          scopedDb,
+          // The graph gate before the source, the settlement's projection
+          // lock and row.
+          scopedDb: fence.graphDb,
           written: packed,
         });
         switch (outcome.type) {
@@ -1517,11 +1548,13 @@ const claimDocumentFetchOwned = async ({
 }): Promise<DocumentFetchClaim> => {
   const rawWriteWindow = openRawSourceWriteWindow();
   return await fence.scopedDb(async (tx) => {
-    const lockResult: unknown = await tx.execute(
-      sql`SELECT pg_try_advisory_xact_lock(hashtext('case_law'), hashtext(${decisionId})) AS locked`,
-    );
-    const lockRow = executedRows(lockResult).at(0);
-    if (!isRecord(lockRow) || lockRow["locked"] !== true) {
+    if (
+      !(await tryLockCaseLawKey({
+        tx,
+        namespace: "documentFetch",
+        key: decisionId,
+      }))
+    ) {
       return { status: "held" };
     }
 

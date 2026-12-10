@@ -20,9 +20,17 @@ import {
   readHttpActionAdmissionRefusal,
 } from "./action-admission-refusal.js";
 import { apiFetch } from "./api-fetch.js";
+import {
+  boundCapabilityCatalog,
+  capabilityCatalogMissingMessage,
+} from "./capability-catalog-session.js";
 import { CLI_LATEST_HEADER, CLI_MINIMUM_HEADER } from "./cli-version-nudge.js";
 import { CLI_VERSION } from "./generated/cli-version.js";
-import { MCP_API_CONTRACT_HEADER } from "./generated/mcp-contract.js";
+import {
+  MCP_API_CONTRACT_HEADER,
+  MCP_CAPABILITY_CATALOG,
+  MCP_CAPABILITY_EXECUTORS,
+} from "./generated/mcp-contract.js";
 import { MCP_HTTP_PATH } from "./mcp-constants.js";
 import { timingEnd } from "./timing.js";
 
@@ -134,6 +142,77 @@ const toolCallMetadata = (
   };
 };
 
+const CAPABILITY_EXECUTOR_NAMES: ReadonlySet<string> = new Set(
+  Object.values(MCP_CAPABILITY_EXECUTORS),
+);
+
+/** The catalog digest a `tools/call` of a capability executor carries. */
+const capabilityCallDigest = (
+  init: RequestInit | undefined,
+): string | undefined => {
+  const catalog = boundCapabilityCatalog();
+  if (catalog.status !== "bound" || typeof init?.body !== "string") {
+    return undefined;
+  }
+  const body = init.body;
+  const parsed = Result.try((): unknown => JSON.parse(body));
+  if (Result.isError(parsed) || !isRecord(parsed.value)) {
+    return undefined;
+  }
+  const params = parsed.value["params"];
+  return parsed.value["method"] === "tools/call" &&
+    isRecord(params) &&
+    typeof params["name"] === "string" &&
+    CAPABILITY_EXECUTOR_NAMES.has(params["name"])
+    ? catalog.digest
+    : undefined;
+};
+
+/**
+ * A capability call needs the catalog its digest names. Without one it is
+ * refused here, before the network: the server would refuse it anyway.
+ */
+const capabilityCallRefusal = (name: string): McpClientError | undefined => {
+  if (!CAPABILITY_EXECUTOR_NAMES.has(name)) {
+    return undefined;
+  }
+  const catalog = boundCapabilityCatalog();
+  return catalog.status === "bound"
+    ? undefined
+    : new McpClientError({
+        kind: "transport",
+        message: capabilityCatalogMissingMessage(catalog.reason),
+      });
+};
+
+/**
+ * A refused stale digest means the cached projection that named it is stale
+ * too: forget it, so the next command reads the current catalog.
+ */
+const discardStaleCapabilityCatalog = async (
+  name: string,
+  result: CallToolResult,
+): Promise<void> => {
+  const catalog = boundCapabilityCatalog();
+  if (
+    catalog.status !== "bound" ||
+    !CAPABILITY_EXECUTOR_NAMES.has(name) ||
+    result.isError !== true
+  ) {
+    return;
+  }
+  const text = result.content.at(0)?.text ?? "";
+  const payload = Result.try((): unknown => JSON.parse(text));
+  if (
+    Result.isOk(payload) &&
+    isRecord(payload.value) &&
+    isRecord(payload.value["error"]) &&
+    payload.value["error"]["code"] === "capability_catalog_stale"
+  ) {
+    await catalog.discard();
+  }
+};
+
 const toClientError = (
   cause: unknown,
   admission?: CliActionAdmissionRefusal,
@@ -206,6 +285,10 @@ const runMcpOperation = async <T>({
     const headers = new Headers(init?.headers);
     if (metadata?.idempotencyKey !== undefined) {
       headers.set("Idempotency-Key", metadata.idempotencyKey);
+    }
+    const catalogDigest = capabilityCallDigest(init);
+    if (catalogDigest !== undefined) {
+      headers.set(MCP_CAPABILITY_CATALOG.digestHeader, catalogDigest);
     }
     const response = await apiFetch(input, { ...init, headers });
     if (response.status === 429) {
@@ -284,6 +367,10 @@ export const callTool = async ({
   args: Record<string, unknown>;
   timeoutMs?: number;
 }): Promise<Result<CallToolResult, McpClientError>> => {
+  const refusal = capabilityCallRefusal(name);
+  if (refusal !== undefined) {
+    return Result.err(refusal);
+  }
   const started = performance.now();
   const result = await runMcpOperation({
     serverUrl,
@@ -304,6 +391,7 @@ export const callTool = async ({
       }),
     );
   }
+  await discardStaleCapabilityCatalog(name, result.value.value);
   return Result.ok(result.value.value);
 };
 
@@ -345,6 +433,10 @@ export const withBatchToolClient = async <T>({
     },
     operation: async (client, timeout) =>
       await operation(async ({ name, args, idempotencyKey, timeoutMs }) => {
+        const refusal = capabilityCallRefusal(name);
+        if (refusal !== undefined) {
+          return Result.err(refusal);
+        }
         const callId = String(nextCallId++);
         const call = await Result.tryPromise({
           try: async () =>
@@ -378,6 +470,7 @@ export const withBatchToolClient = async <T>({
             }),
           );
         }
+        await discardStaleCapabilityCatalog(name, call.value);
         return Result.ok(call.value);
       }),
   });

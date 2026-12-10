@@ -274,6 +274,8 @@
       "tokenHelp": "Tokens disponibles: '{'SEQ'}' (secuencia), '{'YYYY'}' (año), '{'YY'}' (año de 2 dígitos), '{'MM'}' (mes)"
     },
     "members": {
+      "aiClientAccess": "Permitir que {memberName} conecte asistentes de IA",
+      "aiClients": "Asistentes de IA",
       "billingAccess": "Acceso a datos de facturación",
       "billingAccessDescription": "Permite ver tarifas, importes y facturas en los asuntos a los que tiene acceso este miembro. Los propietarios y administradores siempre tienen este acceso.",
       "billingAccessIncludedInRole": "Incluido en el rol",
@@ -575,6 +577,17 @@
     "organization": {
       "activeMembers": "Miembros activos",
       "ai": "Configuración de IA",
+      "aiClientsAllMembers": "Todos los miembros",
+      "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
+      "aiClientsAllowedMembers": "Solo los miembros que permitas",
+      "aiClientsAllowedMembersHint": "Permite a los miembros en la columna Asistentes de IA de la tabla de arriba. Los miembros sin permiso pierden los asistentes de IA que conectaron.",
+      "aiClientsDisconnected": "{count, plural, one {Se desconectó # conexión de asistente de IA.} other {Se desconectaron # conexiones de asistentes de IA.} many {Se desconectaron # conexiones de asistentes de IA.}}",
+      "aiClientsLimitConfirm": "Limitar el acceso",
+      "aiClientsLimitDescription": "{count, plural, =0 {Ningún miembro pierde una conexión de asistente de IA.} one {# miembro sin permiso pierde los asistentes de IA que conectó.} many {# miembros sin permiso pierden los asistentes de IA que conectaron.} other {# miembros sin permiso pierden los asistentes de IA que conectaron.}} Los miembros nuevos no tienen permiso hasta que se lo des.",
+      "aiClientsLimitGoBack": "Volver y permitir miembros",
+      "aiClientsLimitTitle": "¿Limitar quién puede conectar asistentes de IA?",
+      "aiClientsPolicy": "Quién puede conectar asistentes de IA",
+      "aiClientsPolicyDescription": "Elige quién puede conectar asistentes de IA a los datos de esta organización: Claude, ChatGPT, Claude Code, Codex, la CLI de stella y las claves de API. Las aplicaciones de stella no se ven afectadas. Los propietarios y administradores siempre pueden hacerlo.",
       "aiDescription": "Elige cómo funciona la IA en esta organización.",
       "anonymization": {
         "addPlaceholder": "Término que siempre se enmascarará (p. ej. nombre del equipo)",
@@ -627,6 +640,14 @@
       "auditLogsResourceTypePlaceholder": "p. ej., asunto",
       "auditLogsSentenceAccess": "Se abrió {resource}.",
       "auditLogsSentenceActivity": "Se registró actividad de {resource}.",
+      "auditLogsSentenceAiClientAccessRefused": "Se bloqueó un asistente de IA que el miembro no puede conectar.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Se cambió si un miembro puede conectar asistentes de IA.",
+      "auditLogsSentenceAiClientPolicyChanged": "Se cambió quién puede conectar asistentes de IA.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Se creó una cuenta mediante la conexión automática.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Se dejó de confiar en una organización de Claude para la conexión automática.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Se marcó una organización de Claude como de confianza para la conexión automática.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Se añadió un miembro mediante la conexión automática.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Se conectó Claude mediante la conexión automática.",
       "auditLogsSentenceCancel": "Se canceló {resource}.",
       "auditLogsSentenceConfirmationShown": "Se mostró la confirmación de {resource}.",
       "auditLogsSentenceCreate": "Se creó {resource}.",
@@ -737,6 +758,21 @@
         "work_obligation": "obligación laboral",
         "workspace_contact": "contacto del asunto",
         "workspace_member": "miembro del asunto"
+      },
+      "autoConnect": {
+        "add": "Confiar",
+        "added": "Ahora confía en la organización de Claude",
+        "addedByOn": "Añadida por {name} el {date}",
+        "addedOn": "Añadida el {date}",
+        "description": "Los miembros de su organización de Claude conectan Claude a stella sin iniciar sesión. Introduzca el ID de inquilino en la configuración de administración de Claude y, después, pegue aquí la URL del emisor que muestra Claude.",
+        "issuerLabel": "URL del emisor",
+        "listTitle": "Organizaciones de Claude de confianza",
+        "removeDescription": "Sus miembros ya no podrán conectar Claude a stella sin iniciar sesión. Las conexiones abiertas terminarán en un máximo de 15 minutos.",
+        "removeTitle": "¿Dejar de confiar en esta organización de Claude?",
+        "removed": "Ya no confía en la organización de Claude",
+        "tenantId": "ID de inquilino",
+        "title": "Conexión automática de Claude",
+        "warning": "Si confía en una organización de Claude, sus miembros acceden a stella sin las comprobaciones de SSO y de autenticación en dos pasos de stella. Claude solo comprueba que pertenecen a su organización de Claude."
       },
       "billingDrafts": {
         "description": "Redacte descripciones a partir de las actividades seleccionadas y los archivos de conocimiento del despacho o del cliente. Cada usuario también da su consentimiento. Una vez adjuntas las directrices del despacho, los borradores se comprueban con ellas.",

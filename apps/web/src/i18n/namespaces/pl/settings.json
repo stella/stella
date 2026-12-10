@@ -274,6 +274,8 @@
       "tokenHelp": "Dostępne tokeny: '{'SEQ'}' (sekwencja), '{'YYYY'}' (rok), '{'YY'}' (rok 2-cyfrowy), '{'MM'}' (miesiąc)"
     },
     "members": {
+      "aiClientAccess": "Pozwól użytkownikowi {memberName} łączyć asystentów AI",
+      "aiClients": "Asystenci AI",
       "billingAccess": "Dostęp do danych rozliczeniowych",
       "billingAccessDescription": "Pozwala przeglądać stawki, kwoty i faktury w sprawach, do których ten członek ma dostęp. Właściciele i administratorzy zawsze mają ten dostęp.",
       "billingAccessIncludedInRole": "Zawarte w roli",
@@ -575,6 +577,17 @@
     "organization": {
       "activeMembers": "Aktywni członkowie",
       "ai": "Konfiguracja AI",
+      "aiClientsAllMembers": "Wszyscy członkowie",
+      "aiClientsAllMembersHint": "Członkowie, którym zezwolisz w kolumnie Asystenci AI w tabeli powyżej, zachowają połączenia po ograniczeniu dostępu.",
+      "aiClientsAllowedMembers": "Tylko członkowie, którym na to pozwolisz",
+      "aiClientsAllowedMembersHint": "Zezwól członkom w kolumnie Asystenci AI w tabeli powyżej. Członkowie bez zgody tracą połączonych przez siebie asystentów AI.",
+      "aiClientsDisconnected": "{count, plural, one {Odłączono # połączenie asystenta AI.} few {Odłączono # połączenia asystentów AI.} many {Odłączono # połączeń asystentów AI.} other {Odłączono # połączenia asystentów AI.}}",
+      "aiClientsLimitConfirm": "Ogranicz dostęp",
+      "aiClientsLimitDescription": "{count, plural, =0 {Żaden członek nie straci połączenia asystenta AI.} one {# członek bez zgody straci połączonych przez siebie asystentów AI.} few {# członków bez zgody straci połączonych przez siebie asystentów AI.} many {# członków bez zgody straci połączonych przez siebie asystentów AI.} other {# członka bez zgody straci połączonych przez siebie asystentów AI.}} Nowi członkowie nie mają zgody, dopóki jej nie udzielisz.",
+      "aiClientsLimitGoBack": "Wróć i zezwól członkom",
+      "aiClientsLimitTitle": "Ograniczyć, kto może łączyć asystentów AI?",
+      "aiClientsPolicy": "Kto może łączyć asystentów AI",
+      "aiClientsPolicyDescription": "Wybierz, kto może połączyć asystentów AI z danymi tej organizacji: Claude, ChatGPT, Claude Code, Codex, stella CLI i klucze API. Nie dotyczy to aplikacji stella. Właściciele i administratorzy mogą to robić zawsze.",
       "aiDescription": "Wybierz, jak działa AI w tej organizacji.",
       "anonymization": {
         "addPlaceholder": "Termin, który ma być zawsze maskowany (np. nazwa zespołu)",
@@ -627,6 +640,14 @@
       "auditLogsResourceTypePlaceholder": "np. sprawa",
       "auditLogsSentenceAccess": "Otwarto: {resource}.",
       "auditLogsSentenceActivity": "Zarejestrowano aktywność dla {resource}.",
+      "auditLogsSentenceAiClientAccessRefused": "Zablokowano asystenta AI, którego członek nie może połączyć.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Zmieniono, czy członek może łączyć asystentów AI.",
+      "auditLogsSentenceAiClientPolicyChanged": "Zmieniono, kto może łączyć asystentów AI.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Utworzono konto przez automatyczne połączenie.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Usunięto zaufaną organizację w Claude z automatycznego połączenia.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Dodano zaufaną organizację w Claude do automatycznego połączenia.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Dodano członka przez automatyczne połączenie.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Połączono Claude przez automatyczne połączenie.",
       "auditLogsSentenceCancel": "Anulowano: {resource}.",
       "auditLogsSentenceConfirmationShown": "Wyświetlono potwierdzenie dla {resource}.",
       "auditLogsSentenceCreate": "Utworzono: {resource}.",
@@ -737,6 +758,21 @@
         "work_obligation": "obowiązek pracy",
         "workspace_contact": "kontakt w sprawie",
         "workspace_member": "członek sprawy"
+      },
+      "autoConnect": {
+        "add": "Zaufaj",
+        "added": "Dodano zaufaną organizację w Claude",
+        "addedByOn": "Dodano: {name}, {date}",
+        "addedOn": "Dodano: {date}",
+        "description": "Członkowie Twojej organizacji w Claude łączą Claude z aplikacją stella bez logowania. Wpisz identyfikator dzierżawy w ustawieniach administratora Claude, a następnie wklej tutaj adres URL wystawcy, który pokazuje Claude.",
+        "issuerLabel": "Adres URL wystawcy",
+        "listTitle": "Zaufane organizacje w Claude",
+        "removeDescription": "Jej członkowie nie połączą już Claude z aplikacją stella bez logowania. Otwarte połączenia zakończą się w ciągu 15 minut.",
+        "removeTitle": "Przestać ufać tej organizacji w Claude?",
+        "removed": "Usunięto zaufaną organizację w Claude",
+        "tenantId": "Identyfikator dzierżawy",
+        "title": "Automatyczne połączenie z Claude",
+        "warning": "Jeśli zaufasz organizacji w Claude, jej członkowie wejdą do aplikacji stella bez kontroli SSO i uwierzytelniania dwuskładnikowego. Claude sprawdza tylko, czy należą do Twojej organizacji w Claude."
       },
       "billingDrafts": {
         "description": "Twórz opisy pracy na podstawie wybranych aktywności i plików wiedzy kancelarii lub klienta. Każdy użytkownik wyraża również zgodę. Po dołączeniu wytycznych kancelarii projekty są sprawdzane pod ich kątem.",

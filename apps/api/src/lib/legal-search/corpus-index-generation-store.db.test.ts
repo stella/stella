@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import { CORPUS_FAMILIES } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
@@ -22,7 +21,10 @@ import {
   corpusIndexManifestDigest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const CASE_LAW_TARGET = {
@@ -45,16 +47,18 @@ let db: ReturnType<typeof drizzle>;
 const register = async (target: CorpusIndexGenerationTarget) =>
   await db.transaction(
     async (tx) =>
-      await registerCorpusIndexGenerationTx(asTestRaw<Transaction>(tx), target),
+      await registerCorpusIndexGenerationTx(testTransaction(tx), target),
   );
 
 const setServing = async (target: CorpusIndexGenerationTarget) =>
   await db.transaction(
     async (tx) =>
-      await setServingCorpusIndexGenerationTx(
-        asTestRaw<Transaction>(tx),
-        target,
-      ),
+      await setServingCorpusIndexGenerationTx(testTransaction(tx), target),
+  );
+
+const readServing = async (family: CorpusIndexGenerationTarget["family"]) =>
+  await transactionScopedDb(db)(
+    async (tx) => await readServingCorpusIndexGenerationTx(tx, family),
   );
 
 beforeAll(async () => {
@@ -70,10 +74,7 @@ test("the ingestion role can fence every corpus source family", async () => {
   await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
     for (const family of CORPUS_FAMILIES) {
-      await lockCorpusIndexGenerationActivationTx(
-        asTestRaw<Transaction>(tx),
-        family,
-      );
+      await lockCorpusIndexGenerationActivationTx(testTransaction(tx), family);
     }
   });
 });
@@ -124,7 +125,7 @@ test("generation registration fails closed on a drifted binding", async () => {
     .transaction(
       async (tx) =>
         await registerCorpusIndexGenerationTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           LEGISLATION_TARGET,
         ),
     )
@@ -150,10 +151,7 @@ test("generation registration fails closed on a drifted binding", async () => {
 
 test("a family nothing has been promoted in reads as absent, not as a defect", async () => {
   for (const family of CORPUS_FAMILIES) {
-    const read = await readServingCorpusIndexGenerationTx(
-      asTestRaw<Transaction>(db),
-      family,
-    );
+    const read = await readServing(family);
     expect(Result.isError(read) ? read.error : null).toBeInstanceOf(
       CorpusServingGenerationAbsentError,
     );
@@ -166,11 +164,11 @@ test("two serving generations of one family break the activation invariant", asy
   const rejection: unknown = await db
     .transaction(async (tx) => {
       await registerCorpusIndexGenerationTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         CASE_LAW_TARGET,
       );
       await registerCorpusIndexGenerationTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         CASE_LAW_PREVIOUS_TARGET,
       );
       await tx.execute(
@@ -181,7 +179,7 @@ test("two serving generations of one family break the activation invariant", asy
         .set({ status: "serving" })
         .where(eq(corpusIndexGenerations.family, "case_law"));
       return await readServingCorpusIndexGenerationTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         "case_law",
       );
     })
@@ -201,12 +199,7 @@ test("serving generation reads and flips are family-independent", async () => {
   await setServing(CASE_LAW_PREVIOUS_TARGET);
   await setServing(LEGISLATION_TARGET);
 
-  expect(
-    await readServingCorpusIndexGenerationTx(
-      asTestRaw<Transaction>(db),
-      "case_law",
-    ),
-  ).toEqual(
+  expect(await readServing("case_law")).toEqual(
     Result.ok({
       ...CASE_LAW_PREVIOUS_TARGET,
       cluster: "q09",
@@ -238,7 +231,7 @@ test("serving generation reads and flips are family-independent", async () => {
   await db.transaction(
     async (tx) =>
       await beginCorpusIndexGenerationRebuildTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         CASE_LAW_TARGET,
       ),
   );
@@ -249,7 +242,7 @@ test("serving generation reads and flips are family-independent", async () => {
   await db.transaction(
     async (tx) =>
       await completeCorpusIndexGenerationRebuildTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         CASE_LAW_TARGET,
       ),
   );
@@ -257,12 +250,7 @@ test("serving generation reads and flips are family-independent", async () => {
     ...CASE_LAW_TARGET,
     cluster: "q09",
   });
-  expect(
-    await readServingCorpusIndexGenerationTx(
-      asTestRaw<Transaction>(db),
-      "legislation",
-    ),
-  ).toEqual(
+  expect(await readServing("legislation")).toEqual(
     Result.ok({
       ...LEGISLATION_TARGET,
       cluster: "q09",

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "The settled decision writer inserts a chunk of new public case-law decisions in one statement, and a declined row's claimed reservation goes to cleanup from the claiming transaction through the reservations owner's one release statement: background ingestion bookkeeping on public data with no member action."
+}

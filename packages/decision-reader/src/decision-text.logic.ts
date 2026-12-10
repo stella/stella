@@ -10,7 +10,7 @@ import type {
   CaptionForms,
   DecisionCaption,
 } from "@stll/legal-ast/decision-caption";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { isPrintedPrimaryReference } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { isHeadMatterBlock } from "@stll/legal-ast/document-ast";
 import type {
@@ -115,9 +115,10 @@ export const decisionCaseName = ({
 };
 
 /**
- * The reference the reader's reference line shows. For a docket primary, the
- * document's own case-number header wins, since it keeps the court's printed
- * spelling. Any other primary (a reporter or neutral citation) is shown as
+ * The reference the reader's reference line shows. For a primary the
+ * decision prints (a docket, an authority's reference number), the document's
+ * own case-number header wins, since it keeps the printed spelling. Any other
+ * primary (a reporter or neutral citation) is shown as
  * stored: the document's header is then the docket, which stays visible in
  * the text itself and must not displace the citation.
  */
@@ -130,7 +131,7 @@ export const decisionDisplayReference = ({
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
 }): string => {
-  if (caseNumberType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+  if (!isPrintedPrimaryReference(caseNumberType)) {
     return caseNumber;
   }
   const caseNumberBlock = ast?.blocks.find(

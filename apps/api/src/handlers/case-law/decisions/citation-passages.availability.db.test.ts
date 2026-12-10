@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -116,7 +117,9 @@ const readTestTombstones: CorpusTombstoneReader = async (locations) => {
   const packed = packedAddresses(locations);
   return packed.length === 0
     ? new Set()
-    : await selectCorpusTombstones(asTestRaw(testDb), packed);
+    : await transactionScopedDb(testDb)(
+        async (tx) => await selectCorpusTombstones(tx, packed),
+      );
 };
 
 const testReader = Object.assign(
@@ -137,10 +140,7 @@ const withdrawUntilObjectDeleteFails = async (
     decisionId,
     removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
-    scopedDb: asTestRaw(
-      async <T>(run: (tx: unknown) => Promise<T>) =>
-        await testDb.transaction(async (tx) => await run(tx)),
-    ),
+    scopedDb: transactionScopedDb(testDb),
     deleteCorpus: async (keys, options) =>
       await deleteCorpusDocument(keys, {
         ...options,
@@ -208,10 +208,7 @@ test("citation text after a completed withdrawal", async () => {
     decisionId,
     removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
-    scopedDb: asTestRaw(
-      async <T>(run: (tx: unknown) => Promise<T>) =>
-        await testDb.transaction(async (tx) => await run(tx)),
-    ),
+    scopedDb: transactionScopedDb(testDb),
   });
   expect(outcome.isOk() && outcome.value).toEqual({ type: "withdrawn" });
 

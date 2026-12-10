@@ -4,14 +4,18 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "enum": ["api-key"],
+          "enum": [
+            "api-key"
+          ],
           "type": "string"
         },
         "value": {
           "type": "string"
         }
       },
-      "required": ["value"],
+      "required": [
+        "value"
+      ],
       "type": "object"
     },
     "AssistantMessage": {
@@ -65,7 +69,7 @@
               "type": "string"
             },
             {
-              "format": "binary",
+              "contentMediaType": "application/octet-stream",
               "type": "string"
             }
           ]
@@ -75,7 +79,9 @@
           "type": "string"
         }
       },
-      "required": ["input_audio"],
+      "required": [
+        "input_audio"
+      ],
       "type": "object"
     },
     "BuiltInConnectors": {
@@ -244,6 +250,7 @@
         "random_seed": {
           "anyOf": [
             {
+              "maximum": 9223372036854776000,
               "minimum": 0,
               "type": "integer"
             },
@@ -324,10 +331,10 @@
         "tool_choice": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ToolChoice"
+              "$ref": "#/$defs/ToolChoiceEnum"
             },
             {
-              "$ref": "#/$defs/ToolChoiceEnum"
+              "$ref": "#/$defs/NamedToolChoice"
             }
           ]
         },
@@ -399,9 +406,22 @@
               "type": "null"
             }
           ]
+        },
+        "watermarking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
-      "required": ["messages", "model"],
+      "required": [
+        "messages",
+        "model"
+      ],
       "type": "object"
     },
     "ContentChunk": {
@@ -469,11 +489,15 @@
           ]
         },
         "type": {
-          "enum": ["connector"],
+          "enum": [
+            "connector"
+          ],
           "type": "string"
         }
       },
-      "required": ["connector_id"],
+      "required": [
+        "connector_id"
+      ],
       "type": "object"
     },
     "DocumentLibraryTool": {
@@ -497,11 +521,15 @@
           ]
         },
         "type": {
-          "enum": ["document_library"],
+          "enum": [
+            "document_library"
+          ],
           "type": "string"
         }
       },
-      "required": ["library_ids"],
+      "required": [
+        "library_ids"
+      ],
       "type": "object"
     },
     "DocumentURLChunk": {
@@ -525,7 +553,9 @@
           "type": "string"
         }
       },
-      "required": ["document_url"],
+      "required": [
+        "document_url"
+      ],
       "type": "object"
     },
     "FileChunk": {
@@ -540,7 +570,9 @@
           "type": "string"
         }
       },
-      "required": ["file_id"],
+      "required": [
+        "file_id"
+      ],
       "type": "object"
     },
     "Function": {
@@ -560,7 +592,10 @@
           "type": "boolean"
         }
       },
-      "required": ["name", "parameters"],
+      "required": [
+        "name",
+        "parameters"
+      ],
       "type": "object"
     },
     "FunctionCall": {
@@ -581,7 +616,10 @@
           "type": "string"
         }
       },
-      "required": ["name", "arguments"],
+      "required": [
+        "name",
+        "arguments"
+      ],
       "type": "object"
     },
     "FunctionName": {
@@ -591,7 +629,9 @@
           "type": "string"
         }
       },
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "GuardrailConfig": {
@@ -623,7 +663,11 @@
       "type": "object"
     },
     "ImageDetail": {
-      "enum": ["low", "auto", "high"],
+      "enum": [
+        "low",
+        "auto",
+        "high"
+      ],
       "type": "string"
     },
     "ImageGenerationTool": {
@@ -640,7 +684,9 @@
           ]
         },
         "type": {
-          "enum": ["image_generation"],
+          "enum": [
+            "image_generation"
+          ],
           "type": "string"
         }
       },
@@ -663,7 +709,9 @@
           "type": "string"
         }
       },
-      "required": ["url"],
+      "required": [
+        "url"
+      ],
       "type": "object"
     },
     "ImageURLChunk": {
@@ -684,7 +732,9 @@
           "type": "string"
         }
       },
-      "required": ["image_url"],
+      "required": [
+        "image_url"
+      ],
       "type": "object"
     },
     "JsonSchema": {
@@ -711,15 +761,23 @@
           "type": "boolean"
         }
       },
-      "required": ["name", "schema"],
+      "required": [
+        "name",
+        "schema"
+      ],
       "type": "object"
     },
     "MistralPromptMode": {
-      "enum": ["reasoning"],
+      "enum": [
+        "reasoning"
+      ],
       "type": "string"
     },
     "ModerationLLMAction": {
-      "enum": ["none", "block"],
+      "enum": [
+        "none",
+        "block"
+      ],
       "type": "string"
     },
     "ModerationLLMV1CategoryThresholds": {
@@ -980,18 +1038,37 @@
       },
       "type": "object"
     },
+    "NamedToolChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "function": {
+          "$ref": "#/$defs/FunctionName"
+        },
+        "type": {
+          "$ref": "#/$defs/ToolTypes"
+        }
+      },
+      "required": [
+        "function"
+      ],
+      "type": "object"
+    },
     "OAuth2TokenAuth": {
       "additionalProperties": false,
       "properties": {
         "type": {
-          "enum": ["oauth2-token"],
+          "enum": [
+            "oauth2-token"
+          ],
           "type": "string"
         },
         "value": {
           "type": "string"
         }
       },
-      "required": ["value"],
+      "required": [
+        "value"
+      ],
       "type": "object"
     },
     "Prediction": {
@@ -1008,7 +1085,15 @@
       "type": "object"
     },
     "ReasoningEffort": {
-      "enum": ["none", "minimal", "low", "medium", "high", "xhigh"],
+      "enum": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "type": "string"
     },
     "ReferenceChunk": {
@@ -1032,11 +1117,18 @@
           "type": "string"
         }
       },
-      "required": ["reference_ids"],
+      "required": [
+        "reference_ids"
+      ],
       "type": "object"
     },
     "RequestedServiceTier": {
-      "enum": ["auto", "standard_only"],
+      "enum": [
+        "auto",
+        "priority",
+        "fast",
+        "standard_only"
+      ],
       "type": "string"
     },
     "ResourceChunk": {
@@ -1060,7 +1152,10 @@
           "type": "string"
         }
       },
-      "required": ["uri", "content"],
+      "required": [
+        "uri",
+        "content"
+      ],
       "type": "object"
     },
     "ResourceLinkChunk": {
@@ -1100,7 +1195,9 @@
           "type": "string"
         }
       },
-      "required": ["uri"],
+      "required": [
+        "uri"
+      ],
       "type": "object"
     },
     "ResponseFormat": {
@@ -1123,7 +1220,11 @@
       "type": "object"
     },
     "ResponseFormats": {
-      "enum": ["text", "json_object", "json_schema"],
+      "enum": [
+        "text",
+        "json_object",
+        "json_schema"
+      ],
       "type": "string"
     },
     "SystemMessage": {
@@ -1147,7 +1248,9 @@
           "type": "string"
         }
       },
-      "required": ["content"],
+      "required": [
+        "content"
+      ],
       "type": "object"
     },
     "SystemMessageContentChunks": {
@@ -1171,7 +1274,9 @@
           "type": "string"
         }
       },
-      "required": ["text"],
+      "required": [
+        "text"
+      ],
       "type": "object"
     },
     "ThinkChunk": {
@@ -1211,7 +1316,9 @@
           "type": "string"
         }
       },
-      "required": ["thinking"],
+      "required": [
+        "thinking"
+      ],
       "type": "object"
     },
     "Tool": {
@@ -1224,7 +1331,9 @@
           "$ref": "#/$defs/ToolTypes"
         }
       },
-      "required": ["function"],
+      "required": [
+        "function"
+      ],
       "type": "object"
     },
     "ToolCall": {
@@ -1243,24 +1352,18 @@
           "$ref": "#/$defs/ToolTypes"
         }
       },
-      "required": ["function"],
-      "type": "object"
-    },
-    "ToolChoice": {
-      "additionalProperties": false,
-      "properties": {
-        "function": {
-          "$ref": "#/$defs/FunctionName"
-        },
-        "type": {
-          "$ref": "#/$defs/ToolTypes"
-        }
-      },
-      "required": ["function"],
+      "required": [
+        "function"
+      ],
       "type": "object"
     },
     "ToolChoiceEnum": {
-      "enum": ["auto", "none", "any", "required"],
+      "enum": [
+        "auto",
+        "none",
+        "any",
+        "required"
+      ],
       "type": "string"
     },
     "ToolConfiguration": {
@@ -1352,7 +1455,9 @@
           ]
         }
       },
-      "required": ["content"],
+      "required": [
+        "content"
+      ],
       "type": "object"
     },
     "ToolReferenceChunk": {
@@ -1406,11 +1511,16 @@
           ]
         }
       },
-      "required": ["tool", "title"],
+      "required": [
+        "tool",
+        "title"
+      ],
       "type": "object"
     },
     "ToolTypes": {
-      "enum": ["function"],
+      "enum": [
+        "function"
+      ],
       "type": "string"
     },
     "UserMessage": {
@@ -1437,7 +1547,9 @@
           "type": "string"
         }
       },
-      "required": ["content"],
+      "required": [
+        "content"
+      ],
       "type": "object"
     }
   },

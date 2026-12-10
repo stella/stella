@@ -21,7 +21,7 @@ import { caseLawCitationHostReopens } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
-import { tryCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { queueCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-consts";
 import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import { reopenHostPage } from "@/api/lib/case-law/citation-resolution-transitions";
@@ -159,7 +159,7 @@ export const drainHostReopenPage = async (
     courtWeightEntries,
   }: { size: number; courtWeightEntries: readonly CourtWeightEntry[] },
 ): Promise<HostReopenPageStep> => {
-  const step = await tryCitationGraphTransaction<
+  const step = await queueCitationGraphTransaction<
     Transaction,
     HostReopenPageStep
   >(

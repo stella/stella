@@ -1,0 +1,219 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
+
+const apiRoot = path.resolve(import.meta.dir, "../../..");
+
+// Work another reader or process acts on once a write commits, by any of its
+// names: search flushes and activity syncs, file-derivative jobs, cross-user
+// notification fan-out, tool-projection announcements, and the realtime
+// publishes inside the broadcast primitives. Dependency fields that carry one
+// keep its name.
+const SIDE_EFFECT_CALLEE = new RegExp(
+  `^(?:${[
+    String.raw`flush\w*SearchRepairs`,
+    String.raw`sync\w*SearchActivity`,
+    String.raw`enqueue\w*OrMarkFailed`,
+    "fanOutCrossUserNotifications",
+    "publishMcpToolProjectionChange",
+    "publish(?:Workspace|User|Organization|Session)Event",
+    "publishWorkspace",
+    "publishChatTurnHandover",
+  ].join("|")})$`,
+  "u",
+);
+// Every database transaction and request receipt opens a commit-effect scope,
+// so an effect requested through `afterCommit` waits for the COMMIT wherever
+// the call sits, in whatever module the transaction handle reached.
+const OWNER = "afterCommit";
+
+// Files that define a side effect, or run it as part of one that has already
+// started after the commit.
+const DEFINITIONS = new Set([
+  "src/lib/file-derivative-queue.ts",
+  "src/lib/notifications.ts",
+  "src/lib/search/index-entity.ts",
+  "src/lib/search/index-global.ts",
+  "src/lib/search/pg-fts-provider.ts",
+  "src/lib/search/projection-repair-flush.ts",
+  "src/lib/search/projection-repair-queue.ts",
+  "src/lib/sse-broadcast.ts",
+  "src/mcp/tool-freshness.ts",
+]);
+
+// Side effects started outside the owner, keyed by file and top-level
+// function, each after that function's writes have committed.
+const STARTED_AFTER_OWN_COMMIT: Readonly<Record<string, string>> = {
+  "src/lib/workspace-deletion.ts#executeAuthorizedWorkspaceDeletion":
+    "Matter deletion is never replayed; it awaits the flush after its transaction commits so search drops the matter before the response.",
+  "src/lib/sse.ts#publishMcpToolProjectionAttempt":
+    "The retry loop of publishMcpToolProjectionChange, which every caller starts after commit.",
+  "src/lib/scheduler/tasks/desktop-edit-session-expiry-notifications.ts#publishDesktopEditSessionExpiryNotifications":
+    "A scheduler outbox: it publishes sessions whose expiry has committed, then marks them published.",
+  "scripts/backfill-image-thumbnails.ts#backfillEntityFields":
+    "A backfill over committed rows that opens no transaction.",
+};
+
+const calleeName = (node: Node): string | undefined => {
+  if (node.type !== "CallExpression") {
+    return undefined;
+  }
+  const { callee } = node;
+  if (callee.type === "Identifier") {
+    return callee.name;
+  }
+  if (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property.type === "Identifier"
+  ) {
+    return callee.property.name;
+  }
+  return undefined;
+};
+
+/** The name of the top-level declaration `ancestors` sit in, if any. */
+const topLevelName = (ancestors: readonly Node[]): string | undefined => {
+  for (const ancestor of ancestors) {
+    if (
+      ancestor.type === "VariableDeclarator" &&
+      ancestor.id.type === "Identifier"
+    ) {
+      return ancestor.id.name;
+    }
+    if (ancestor.type === "FunctionDeclaration" && ancestor.id !== null) {
+      return ancestor.id.name;
+    }
+  }
+  return undefined;
+};
+
+/** The local name a destructured side-effect dependency is bound to. */
+const boundName = (value: Node): string | undefined => {
+  if (value.type === "Identifier") {
+    return value.name;
+  }
+  if (value.type === "AssignmentPattern" && value.left.type === "Identifier") {
+    return value.left.name;
+  }
+  return undefined;
+};
+
+type Offender = { file: string; line: number; reason: string };
+
+/** Every side effect in `sourceText` that does not wait for the commit. */
+export const earlySideEffects = (
+  file: string,
+  sourceText: string,
+): Offender[] => {
+  const parsed = parseSource(file, sourceText);
+  const offenders: Offender[] = [];
+  const report = (node: Node, reason: string) => {
+    offenders.push({ file, line: parsed.locate(node.start).line, reason });
+  };
+  walk(parsed.program, (node, ancestors) => {
+    // A dependency renamed on the way in would hide its calls from this census.
+    if (
+      node.type === "Property" &&
+      ancestors.at(-1)?.type === "ObjectPattern" &&
+      node.key.type === "Identifier" &&
+      SIDE_EFFECT_CALLEE.test(node.key.name)
+    ) {
+      const local = boundName(node.value);
+      if (local !== undefined && !SIDE_EFFECT_CALLEE.test(local)) {
+        report(
+          node,
+          `${node.key.name} is renamed to ${local}; keep its side-effect name`,
+        );
+      }
+    }
+    const name = calleeName(node);
+    if (name === undefined || !SIDE_EFFECT_CALLEE.test(name)) {
+      return;
+    }
+    const exempt = `${file}#${topLevelName(ancestors) ?? ""}`;
+    if (
+      !ancestors.map(calleeName).includes(OWNER) &&
+      !(exempt in STARTED_AFTER_OWN_COMMIT)
+    ) {
+      report(node, `${name} is called outside ${OWNER}`);
+    }
+  });
+  return offenders;
+};
+
+const sourceFiles = (): string[] =>
+  [
+    ...new Bun.Glob("src/**/*.ts").scanSync({ cwd: apiRoot }),
+    ...new Bun.Glob("scripts/**/*.ts").scanSync({ cwd: apiRoot }),
+  ]
+    .filter(
+      (file) =>
+        !file.endsWith(".test.ts") &&
+        !file.endsWith(".d.ts") &&
+        !file.includes("/tests/") &&
+        !DEFINITIONS.has(file),
+    )
+    .toSorted();
+
+const reasons = (sourceText: string) =>
+  earlySideEffects("fixture.ts", sourceText).map(({ reason }) => reason);
+
+describe("post-commit side effect census", () => {
+  test("fixtures prove an early side effect fails the census", () => {
+    expect(
+      reasons(`detached(async () => flushContactSearchRepairs([id]), "a.b");`),
+    ).toEqual([`flushContactSearchRepairs is called outside ${OWNER}`]);
+    expect(
+      reasons(
+        `detached(async () => enqueuePdfDerivativeOrMarkFailed(file), "a.b");`,
+      ),
+    ).toEqual([`enqueuePdfDerivativeOrMarkFailed is called outside ${OWNER}`]);
+    expect(
+      reasons(
+        `detached(async () => fanOutCrossUserNotifications(rows), "a.b");`,
+      ),
+    ).toEqual([`fanOutCrossUserNotifications is called outside ${OWNER}`]);
+    expect(
+      reasons(
+        `const run = ({ flushEntitySearchRepairs: flush }) => flush([id]);`,
+      ),
+    ).toEqual([
+      "flushEntitySearchRepairs is renamed to flush; keep its side-effect name",
+    ]);
+    expect(
+      reasons(
+        `const run = ({ syncSearchActivity: sync = syncWorkspaceSearchActivity }) => 0;`,
+      ),
+    ).toEqual([
+      "syncSearchActivity is renamed to sync; keep its side-effect name",
+    ]);
+    // Inside a transaction callback the owner still waits: the transaction
+    // carries its own scope.
+    expect(
+      reasons(
+        `await safeDb(async (tx) => {
+          afterCommit(() => {
+            detached(async () => deps.flushEntitySearchRepairs([id]), "a.b");
+          });
+        });`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("every side effect starts after its writes commit", () => {
+    const offenders = sourceFiles().flatMap((file) => {
+      const sourceText = readFileSync(path.join(apiRoot, file), "utf-8");
+      return /SearchRepairs|SearchActivity|OrMarkFailed|Notifications|publish/u.test(
+        sourceText,
+      )
+        ? earlySideEffects(file, sourceText)
+        : [];
+    });
+    expect(
+      offenders.map(({ file, line, reason }) => `${file}:${line} ${reason}`),
+    ).toEqual([]);
+  });
+});

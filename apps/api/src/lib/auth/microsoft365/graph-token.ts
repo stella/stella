@@ -179,7 +179,9 @@ const refreshStoredSharepointAccessToken = async (
     });
 
     if (Result.isError(refreshed)) {
-      if (signal?.aborted) {
+      // Only Microsoft refusing the grant needs the member to reconnect; an
+      // outage or throttling leaves the connection for a later try.
+      if (signal?.aborted || refreshed.error.status !== 409) {
         return Result.err(refreshed.error);
       }
       yield* Result.await(

@@ -522,6 +522,37 @@ type CreateOnlineIndexGateOptions = OnlineIndexGateOptions & {
 };
 
 /** The observer must be a different physical session: CIC monopolizes its session. */
+/**
+ * Whether the disk balance admits one read now. It leaves out the busy
+ * window, which paces work that keeps going (a walk, a build), not a single
+ * read; every walk still passes the whole gate. `retryAfterMs` is the gate's
+ * retry delay for a step it holds.
+ */
+export const readOnlineGateAdmission = async ({
+  ebs,
+  config = readOnlineIndexConfig(),
+  clock = () => Temporal.Now.instant().epochMilliseconds,
+}: Pick<OnlineIndexGateOptions, "ebs" | "config" | "clock">): Promise<
+  { admitted: true } | { admitted: false; retryAfterMs: number }
+> => {
+  const readBalance =
+    ebs.type === "reader"
+      ? ebs.read
+      : createEbsSignalReader({
+          configuration: ebs,
+          clock,
+          config: config.health,
+        });
+  const start = decideStart(
+    combine([await readBalance()]),
+    "backfill_batch",
+    config.health,
+  );
+  return start.decision === "start"
+    ? { admitted: true }
+    : { admitted: false, retryAfterMs: config.retryMs };
+};
+
 export const createOnlineIndexGate = ({
   connection,
   observer,

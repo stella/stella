@@ -6,9 +6,14 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import {
   BackfillFailedError,
   BackfillHeldError,
+  BackfillStoppedError,
 } from "@stll/db-load-gate/backfill-pass";
 import type { Signal, Verdict } from "@stll/db-load-gate/health";
-import { defaultConfig, initialBatchState } from "@stll/db-load-gate/health";
+import {
+  defaultConfig,
+  initialBatchState,
+  STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
+} from "@stll/db-load-gate/health";
 import {
   AUTOVACUUM_SQL,
   LONG_TRANSACTION_SQL,
@@ -23,6 +28,7 @@ import {
   createBackfillRuntime,
   createScriptBackfillRuntime,
   decodeCheckpoint,
+  onSuppliedSlot,
 } from "./backfill-runtime";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import type { Transaction } from "./root";
@@ -50,6 +56,7 @@ test.each([
     let now = 0;
     let workCalls = 0;
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       name: "decision-reparse",
       tableName: "case_law_decisions",
       tableContention,
@@ -132,7 +139,7 @@ test.each([undefined, {}, 4, false])(
   },
 );
 
-test.each(["load", "other"] as const)(
+test.each(["load", "other", "statement_timeout"] as const)(
   "a recognized checkpoint cause %s is preserved",
   (holdCause) => {
     expect(
@@ -142,12 +149,25 @@ test.each(["load", "other"] as const)(
           ...initialBatchState(defaultConfig),
           heldSince: 10,
           holdCause,
+          minSizeTimeouts: 3,
         },
       }),
     ).toMatchObject({
       cursor: "cursor",
-      batch: { holdCause },
+      batch: { holdCause, minSizeTimeouts: 3 },
     });
+  },
+);
+
+test.each([-1, 1.5, "2", null, Number.NaN])(
+  "an invalid minimum-size timeout count %p is rejected at the boundary",
+  (minSizeTimeouts) => {
+    expect(() =>
+      decodeCheckpoint({
+        cursor: "cursor",
+        batch: { ...initialBatchState(defaultConfig), minSizeTimeouts },
+      }),
+    ).toThrow("Invalid backfill batch state");
   },
 );
 
@@ -188,6 +208,7 @@ test.each([
       },
     };
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       connection,
       name: "resume-bounds",
       tableName: "rows",
@@ -243,6 +264,7 @@ test("observed completion clears a durable hold without reading load or running 
   let persisted: unknown;
   const records: unknown[] = [];
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: "completed",
     reporting: "changes",
     tableName: "rows",
@@ -314,7 +336,7 @@ test("a legacy checkpoint without a hold cause decodes without inventing a load 
   expect(legacy).not.toHaveProperty("holdCause");
   expect(decodeCheckpoint({ cursor: "legacy", batch: legacy })).toEqual({
     cursor: "legacy",
-    batch: { ...legacy, holdCause: "other" },
+    batch: { ...legacy, holdCause: "other", minSizeTimeouts: 0 },
   });
   expect(
     decodeCheckpoint({
@@ -342,6 +364,7 @@ test.each(["default", "changes"] as const)(
     const decisions: unknown[] = [];
     const summaries: unknown[] = [];
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       name: "changing-policy",
       ...(reporting === "changes" ? { reporting } : {}),
       tableName: "rows",
@@ -452,6 +475,7 @@ test("a quiet multi-unit run retains its first resume transition in the final st
   });
   const summaries: unknown[] = [];
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: "resuming-pass",
     tableName: "rows",
     initialSize: 1,
@@ -513,6 +537,7 @@ for (const mode of ["database", "script"] as const) {
         maxSize: 1,
         busyWindows: [],
       };
+      let now = 0;
       let checkpoint: unknown;
       const query = async (
         statement: string,
@@ -521,8 +546,10 @@ for (const mode of ["database", "script"] as const) {
         if (statement.includes("transaction_isolation")) {
           return [{ isolation: "read committed" }];
         }
+        // The seed inserts only a missing row (ON CONFLICT DO NOTHING).
         if (
-          statement.startsWith("INSERT INTO database_backfill_states") ||
+          (statement.startsWith("INSERT INTO database_backfill_states") &&
+            checkpoint === undefined) ||
           statement.startsWith("UPDATE database_backfill_states")
         ) {
           const batchParameter = statement.startsWith(
@@ -552,12 +579,13 @@ for (const mode of ["database", "script"] as const) {
         return [{ acquired: true }];
       };
       const options = {
+        slotPriority: { kind: "backfill" as const },
         name: `timeout-contract-${mode}`,
         tableName: "rows",
         initialSize: 1,
         initialCursor: "saved",
         config,
-        clock: () => 0,
+        clock: () => now,
         readVerdict: async () => ({ kind: "normal" as const, signals: [] }),
         log: () => undefined,
         ...(statementTimeoutPolicy === undefined
@@ -580,12 +608,14 @@ for (const mode of ["database", "script"] as const) {
               connection: { query, execute: async () => {} },
             })
           : createScriptBackfillRuntime({
-              ...options,
+              ...onSuppliedSlot(options, {
+                tryAcquire: async () => true,
+                release: () => undefined,
+              }),
               db: {
                 transaction: async (work) => await work(transaction),
                 execute: transaction.execute,
               },
-              slot: { tryAcquire: async () => true, release: () => undefined },
             });
       const cause = new SQL.PostgresError("batch statement timeout", {
         code: "ERR_POSTGRES_SERVER_ERROR",
@@ -594,30 +624,70 @@ for (const mode of ["database", "script"] as const) {
         hint: "",
         severity: "ERROR",
       });
-      try {
+      const timeOut = async () => {
+        let ran = 0;
         const outcome = await Result.tryPromise({
           try: async () =>
             await runtime.step(async () => {
+              ran += 1;
               throw cause;
             }),
           catch: (error: unknown) => error,
         });
-        expect(outcome.isErr()).toBe(true);
-        if (outcome.isErr()) {
-          expect(outcome.error).toBeInstanceOf(
+        expect(ran).toBe(1);
+        return outcome.isErr() ? outcome.error : panic("A timed-out step ran");
+      };
+      try {
+        // At the minimum size every timeout holds with a doubling backoff.
+        for (
+          let timeout = 1;
+          timeout <= STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP;
+          timeout++
+        ) {
+          const error = await timeOut();
+          expect(error).toBeInstanceOf(
             statementTimeoutPolicy === "fail"
               ? BackfillFailedError
               : BackfillHeldError,
           );
-          expect(outcome.error).toMatchObject({
-            holdUntil: null,
-            heldSince: null,
+          const backoff = config.holdBackoffMs * 2 ** (timeout - 1);
+          expect(error).toMatchObject({
+            holdUntil: now + backoff,
+            heldSince: 0,
           });
-          if (outcome.error instanceof BackfillFailedError) {
-            expect(outcome.error.cause).toBe(cause);
+          if (error instanceof BackfillFailedError) {
+            expect(error.cause).toBe(cause);
           }
+          now += backoff;
         }
-        expect(checkpoint).toMatchObject({ cursor: "saved" });
+        // Past the holds the governor stops, whatever the policy.
+        const stopped = await timeOut();
+        expect(stopped).toBeInstanceOf(BackfillStoppedError);
+        // The stop quarantines the checkpoint durably for the backoff cap.
+        const quarantineEnd = now + config.holdBackoffCapMs;
+        expect(stopped).toMatchObject({
+          reason: "statement_timeout_at_min_size",
+          timeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+          holdUntil: quarantineEnd,
+          cause,
+        });
+        expect(checkpoint).toMatchObject({
+          cursor: "saved",
+          batch: {
+            holdCause: "statement_timeout",
+            holdUntil: quarantineEnd,
+            minSizeTimeouts: STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP + 1,
+          },
+        });
+        // Nothing runs until the quarantine ends.
+        const quarantined = await Result.tryPromise({
+          try: async () =>
+            await runtime.step(async () => panic("A quarantined step ran")),
+          catch: (error: unknown) => error,
+        });
+        expect(quarantined.isErr() && quarantined.error).toBeInstanceOf(
+          BackfillHeldError,
+        );
       } finally {
         await runtime.close();
       }

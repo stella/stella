@@ -9,6 +9,16 @@
       "count": 1,
       "reason": "tenant-wide repair job, not a request path: it selects only the ids of threads whose projection row is missing or stale and returns no projection content to any caller",
       "evidence": "apps/api/src/lib/search/index-chat.test.ts"
+    },
+    {
+      "id": "SW-0008",
+      "kind": "permanent",
+      "rule": "security-guards/no-unscoped-user-query",
+      "file": "apps/api/src/lib/db/auto-connect-member.ts",
+      "symbol": "readAccount",
+      "count": 1,
+      "reason": "the account an assertion's address names, looked up only once its domain is one this organization verified; membership in the organization is decided next, by the SSO provisioning owner",
+      "evidence": "apps/api/src/lib/auth/auto-connect-grant.db.test.ts"
     }
   ]
 }

@@ -8,6 +8,7 @@ import {
   caseNumberKeyAmongSql,
   caseNumberKeysMatchSql,
 } from "@/api/lib/case-law/case-number-match-key";
+import { resolvableHolderSql } from "@/api/lib/case-law/citation-resolution";
 import {
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
@@ -70,6 +71,7 @@ beforeAll(
         SELECT gen_random_uuid(), n || 'cdo/' || n || '/' || (2000 + n % 20),
                'CZE', date '2010-01-01' + (n % 3000), '{}'::jsonb, NULL
           FROM generate_series(1, ${String(ROWS)}) AS n;
+      CREATE UNIQUE INDEX case_law_decisions_pkey ON case_law_decisions (id);
       INSERT INTO case_law_decision_identifiers
         SELECT id, 'case-number', citation_key FROM case_law_decisions;
       INSERT INTO case_law_citations
@@ -157,11 +159,30 @@ test("identifier lookups and holder joins read the identifier match-key index", 
   ).toEqual(["case_law_decision_identifiers_match_key_idx"]);
 });
 
+test("the resolver's identifier join probes the holder by its key", async () => {
+  // The resolvable-holder filter rides on the primary-key probe of each
+  // identifier's holder; it never selects an index or a scan of its own.
+  expect(
+    await indexesRead(sql`
+      SELECT h.id FROM case_law_decision_identifiers i
+        JOIN case_law_decisions h ON h.id = i.decision_id
+       WHERE ${resolvableHolderSql(sql.raw("h"))}
+         AND i.type = 'case-number'
+         AND ${caseNumberKeysMatchSql(sql.raw("i.normalized_value"), sql`${PRINTED}::varchar`)}
+    `),
+  ).toEqual([
+    "case_law_decision_identifiers_match_key_idx",
+    "case_law_decisions_pkey",
+  ]);
+});
+
 test("the resolver's holder join reads the decisions match-key index", async () => {
+  // The resolvable-holder filter rides on the probe; it never selects an index.
   expect(
     await indexesRead(sql`
       SELECT h.id FROM case_law_decisions h
        WHERE ${caseNumberKeysMatchSql(sql.raw("h.citation_key"), sql`${PRINTED}::varchar`)}
+         AND ${resolvableHolderSql(sql.raw("h"))}
          AND h.country = 'CZE'
     `),
   ).toEqual(["case_law_decisions_citation_match_key_all_idx"]);

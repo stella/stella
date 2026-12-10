@@ -34,11 +34,24 @@ const requestCitationCheck = async (body: CitationCheckRequest) =>
 /** The endpoint's answer, so the card cannot drift from what the API sends. */
 type CitationCheckAnswer = Awaited<ReturnType<typeof requestCitationCheck>>;
 type CheckedAnswer = Extract<CitationCheckAnswer, { status: "checked" }>;
+type AmbiguousAnswer = Extract<CitationCheckAnswer, { status: "ambiguous" }>;
+type NotFoundAnswer = Extract<CitationCheckAnswer, { status: "not_found" }>;
 
-/** What the card shows for one finished check. `key` is also its list key. */
+/**
+ * What the card shows for one finished check. `key` is also its list key.
+ * An answer that lists decisions to choose from keeps the sentence it was
+ * asked about, so choosing one checks that sentence against it.
+ */
 export type CitationCheckResult = { key: string; blockId: string | null } & (
   | { status: "failed"; citation: string }
-  | { status: "not_found"; citation: string }
+  | ({ status: "not_found"; citation: string; claim: string } & Pick<
+      NotFoundAnswer,
+      "heldDecisions"
+    >)
+  | ({ status: "ambiguous"; citation: string; claim: string } & Pick<
+      AmbiguousAnswer,
+      "candidates" | "candidateSet"
+    >)
   | {
       status: "unavailable";
       citation: string;
@@ -46,7 +59,7 @@ export type CitationCheckResult = { key: string; blockId: string | null } & (
     }
   | ({ status: "checked"; citation: string } & Pick<
       CheckedAnswer,
-      "decision" | "alternatives" | "relation" | "probability" | "passage"
+      "decision" | "relation" | "probability" | "passage"
     >)
 );
 
@@ -74,6 +87,14 @@ export type CitationCheckController = {
     claim: string;
     /** The paragraph the selection sits in, so the answer stays keyed to it. */
     blockId: string | null;
+  }) => Promise<void>;
+  /**
+   * Check a listed answer's sentence against the decision the writer chose
+   * from it. The answer is replaced by what that decision reads.
+   */
+  runChosen: (request: {
+    result: Extract<CitationCheckResult, { claim: string }>;
+    decisionId: string;
   }) => Promise<void>;
   /** Check the paragraph the caret settled in, if it asks a new question. */
   runSettledParagraph: (request: {
@@ -111,12 +132,15 @@ export const useCitationCheck = (): CitationCheckController => {
     blockId,
     citation,
     claim,
+    decisionId,
     key,
     origin,
   }: {
     blockId: string | null;
     citation: string;
     claim: string;
+    /** The decision the writer chose among those an answer listed. */
+    decisionId?: string;
     key: string;
     origin: CitationCheckOrigin;
   }) => {
@@ -157,7 +181,12 @@ export const useCitationCheck = (): CitationCheckController => {
     // enough that guessing would be worse than the decision's own language,
     // which is what the endpoint falls back to.
     const checked = await Result.tryPromise(
-      async () => await requestCitationCheck({ citation, claim }),
+      async () =>
+        await requestCitationCheck({
+          citation,
+          claim,
+          ...(decisionId === undefined ? {} : { decisionId }),
+        }),
     );
     if (Result.isError(checked)) {
       getAnalytics().captureError(checked.error, {
@@ -181,7 +210,29 @@ export const useCitationCheck = (): CitationCheckController => {
     const answer = checked.value;
     switch (answer.status) {
       case "not_found":
-        settle({ key, blockId, status: "not_found", citation });
+        settle({
+          key,
+          blockId,
+          status: "not_found",
+          citation,
+          claim,
+          ...(answer.heldDecisions === undefined
+            ? {}
+            : { heldDecisions: answer.heldDecisions }),
+        });
+        return;
+      case "ambiguous":
+        settle({
+          key,
+          blockId,
+          status: "ambiguous",
+          citation,
+          claim,
+          candidates: answer.candidates,
+          ...(answer.candidateSet === undefined
+            ? {}
+            : { candidateSet: answer.candidateSet }),
+        });
         return;
       case "unavailable":
         settle({
@@ -199,7 +250,6 @@ export const useCitationCheck = (): CitationCheckController => {
           status: "checked",
           citation,
           decision: answer.decision,
-          alternatives: answer.alternatives,
           relation: answer.relation,
           probability: answer.probability,
           passage: answer.passage,
@@ -219,6 +269,17 @@ export const useCitationCheck = (): CitationCheckController => {
         citation,
         claim,
         key: citationCheckKey({ citation, claim }),
+        origin: "manual",
+      });
+    },
+    runChosen: async ({ decisionId, result }) => {
+      // Same key: the choice's answer replaces the list it was made from.
+      await run({
+        blockId: result.blockId,
+        citation: result.citation,
+        claim: result.claim,
+        decisionId,
+        key: result.key,
         origin: "manual",
       });
     },

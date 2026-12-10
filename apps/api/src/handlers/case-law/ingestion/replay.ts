@@ -83,10 +83,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import {
-  classifyObservation,
-  partialObservationMetadata,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { partialObservationMetadata } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   findIdentityRowTx,
   persistedSourceDocumentIdOf,
@@ -94,10 +91,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   planDecisionPayload,
-  planDecisionProjection,
   readPreservedPayload,
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   describeDecisionRow,
@@ -112,6 +109,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-stored-derivations";
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   type DerivedOutputVersions,
   PROCESS_DECISION_KEPT,
@@ -424,6 +422,14 @@ const replayableRows = (
     isNotNull(caseLawDecisions.sourceRawS3Key),
     decisionTextShownSql(caseLawDecisions),
   );
+
+/** The rows an operator walk visits after `after`, in its `(created_at, id)` order. */
+const operatorAfter = (
+  after: SafeId<"caseLawDecision"> | null,
+): SQL | undefined =>
+  after === null
+    ? undefined
+    : sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) > (select b.created_at, b.id from case_law_decisions b where b.id = ${after})`;
 
 /**
  * The comparison of a row's stored parse with its current input, made by the
@@ -935,7 +941,7 @@ export const buildReplayPageQuery = (
     if (selection.type === "background") {
       return gt(caseLawDecisions.id, after);
     }
-    return sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) > (select b.created_at, b.id from case_law_decisions b where b.id = ${after})`;
+    return operatorAfter(after);
   };
   return tx
     .select({
@@ -1102,48 +1108,106 @@ export const buildBackgroundReplayProbe = (
 };
 
 export type ReplayabilitySplit = {
-  /** Rows whose stored payload can be re-parsed locally. */
+  /** Rows the run's walk will re-parse from their stored payload. */
   storedLocally: number;
-  /** Rows with no stored payload; only a re-fetch can re-parse them. */
+  /**
+   * Rows with no stored payload between the walked ones, which the walk
+   * steps over; only a re-fetch can re-parse them.
+   */
   needsRefetch: number;
+  /** The run walks past what was counted: `storedLocally` is a lower bound. */
+  storedAtLeast: boolean;
+  /** `needsRefetch` is a lower bound: its read or the walk's was cut off. */
+  refetchAtLeast: boolean;
 };
+
+/** The most rows each preflight read takes, whatever the run's bound. */
+const REPLAY_PREFLIGHT_MAX_ROWS = 10_000;
 
 type CountReplayabilityOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   scope: CaseLawReplayScope;
+  after: SafeId<"caseLawDecision"> | null;
+  bound: ReplayVisitBound;
 };
 
 /**
- * How much of a scope can be replayed without the publisher. Redacted rows
+ * How much of what the run will walk can be replayed without the publisher,
+ * read over exactly the stretch the walk covers: its first rows after
+ * `after`, in its order, then the payload-less rows between `after` and the
+ * last of them. Each read takes at most
+ * `min(bound, REPLAY_PREFLIGHT_MAX_ROWS)` rows of its own range, so a
+ * preflight never reads more of a source than its run will. Redacted rows
  * are in neither count: they are not re-parsed by any path.
+ *
+ * A boundary outside the scope is refused, as the run itself refuses it.
  */
 export const countReplayability = async ({
   scopedDb,
   sourceId,
   scope,
-}: CountReplayabilityOptions): Promise<ReplayabilitySplit> => {
-  const [counts] = await scopedDb(
-    async (tx) =>
-      // sql-perf-allow: bounded by one explicit operator replay preflight
-      await tx
-        .select({
-          storedLocally: sql<number>`count(*) filter (where ${caseLawDecisions.sourceRawS3Key} is not null)::int`,
-          needsRefetch: sql<number>`count(*) filter (where ${caseLawDecisions.sourceRawS3Key} is null)::int`,
-        })
-        .from(caseLawDecisions)
-        .where(
-          and(
-            eq(caseLawDecisions.sourceId, sourceId),
-            replayScopePredicate(scope),
-            decisionTextShownSql(caseLawDecisions),
-          ),
+  after,
+  bound,
+}: CountReplayabilityOptions): Promise<
+  | ({ type: "split" } & ReplayabilitySplit)
+  | { type: "unknown-boundary"; after: SafeId<"caseLawDecision"> }
+> => {
+  if (
+    after !== null &&
+    !(await boundaryBelongsToScope({ after, scopedDb, sourceId, scope }))
+  ) {
+    return { type: "unknown-boundary", after };
+  }
+  const rows =
+    bound.type === "all"
+      ? REPLAY_PREFLIGHT_MAX_ROWS
+      : Math.min(bound.limit, REPLAY_PREFLIGHT_MAX_ROWS);
+  const { walked, skipped } = await scopedDb(async (tx) => {
+    const walkedRows = await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(and(replayableRows(sourceId, scope), operatorAfter(after)))
+      .orderBy(asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id))
+      .limit(rows);
+    // The walk ends on its last row, so the stretch does too: a payload-less
+    // tail past it is never read, and counting it would read up to the
+    // scope's end for a handful of matches. The end is a key bound of its
+    // own, so this read stays inside the range the walk itself reads.
+    const last = walkedRows.at(-1)?.id;
+    if (last === undefined) {
+      return { walked: 0, skipped: 0 };
+    }
+    const skippedRows = tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, sourceId),
+          replayScopePredicate(scope),
+          isNull(caseLawDecisions.sourceRawS3Key),
+          decisionTextShownSql(caseLawDecisions),
+          operatorAfter(after),
+          sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) < (select e.created_at, e.id from case_law_decisions e where e.id = ${last})`,
         ),
-  );
+      )
+      .orderBy(asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id))
+      .limit(rows)
+      .as("skipped_rows");
+    const [counted] = await tx
+      .select({ rows: sql<number>`count(*)::int` })
+      .from(skippedRows);
+    return { walked: walkedRows.length, skipped: counted?.rows ?? 0 };
+  });
+  const storedAtLeast =
+    walked === rows && (bound.type === "all" || bound.limit > rows);
 
   return {
-    storedLocally: counts?.storedLocally ?? 0,
-    needsRefetch: counts?.needsRefetch ?? 0,
+    type: "split",
+    storedLocally: walked,
+    needsRefetch: skipped,
+    storedAtLeast,
+    refetchAtLeast: storedAtLeast || skipped === rows,
   };
 };
 

@@ -108,7 +108,6 @@ test("a diagnostic code maps to its tracked rule for both plugin kinds", () => {
       "require-polite-publisher-fetch(require-polite-publisher-fetch)",
       "require-polite-publisher-fetch/require-polite-publisher-fetch",
     ],
-    ["no-native-ui(no-native-button)", "no-native-ui/no-native-button"],
     ["no-native-ui(no-native-dialog)", "no-native-ui/no-native-dialog"],
     ["no-native-ui(no-native-select)", "no-native-ui/no-native-select"],
     ["no-native-ui(no-native-table)", "no-native-ui/no-native-table"],

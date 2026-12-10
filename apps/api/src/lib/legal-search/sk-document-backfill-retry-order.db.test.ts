@@ -23,7 +23,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { loadRemainingDocuments } from "@/api/lib/legal-search/sk-document-backfill";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -109,10 +109,7 @@ const idFor = (label: string): SafeId<"caseLawDecision"> => {
 
 beforeAll(async () => {
   testDb = await getTestDb();
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: TestDatabase) => Promise<unknown>) =>
-      await callback(testDb),
-  );
+  scopedDb = transactionScopedDb(testDb);
 
   const [source] = await testDb
     .insert(caseLawSources)

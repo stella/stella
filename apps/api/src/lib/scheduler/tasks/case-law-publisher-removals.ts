@@ -90,6 +90,7 @@ export const createReconcileClaimedErasuresTask =
       return panic("Erasure source cursor requires a source UUID");
     }
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.claimedErasures,
       tableName: "case_law_removal_reconciliation_items",

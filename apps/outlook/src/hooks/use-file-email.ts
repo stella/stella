@@ -15,7 +15,11 @@ import {
   OutlookAPIError,
   outlookUserErrorMessage,
 } from "@/lib/outlook-api-error";
-import { isAttachmentReadError, OutlookError } from "@/lib/outlook-error";
+import {
+  isAttachmentReadError,
+  isAttachmentRequirementError,
+  OutlookError,
+} from "@/lib/outlook-error";
 import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 type FiledMessage = {
@@ -41,6 +45,7 @@ export type FileEmailState =
 
 export type FileEmailMessages = {
   attachmentError: string;
+  attachmentRequirement: string;
   errorFallback: string;
   itemChanged: string;
   noFileColumn: string;
@@ -66,6 +71,9 @@ const errorMessage = (error: unknown, messages: FileEmailMessages): string => {
   }
   if (isAttachmentReadError(error)) {
     return messages.attachmentError;
+  }
+  if (isAttachmentRequirementError(error)) {
+    return messages.attachmentRequirement;
   }
   if (error instanceof OutlookAPIError) {
     return outlookUserErrorMessage(error, messages.errorFallback);

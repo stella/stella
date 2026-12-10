@@ -30,6 +30,7 @@ import type {
 } from "@stll/case-law-ingestion-core/judges-consts";
 import { PORTRAIT_SOURCE } from "@stll/case-law-ingestion-core/judges-consts";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
 import { load } from "@stll/html";
@@ -244,14 +245,11 @@ const parseJusticeTerm = (
 };
 
 /** The office lines of one entry, as the court breaks them. */
-const officeLines = (paragraph: cheerio.Cheerio<AnyNode>): string[] => {
-  paragraph.find("br").replaceWith("\n");
-  return paragraph
-    .text()
+const officeLines = (paragraph: cheerio.Cheerio<AnyNode>): string[] =>
+  publisherCellText(paragraph)
     .split("\n")
     .map(normalizeSpace)
     .filter((line) => line.length > 0);
-};
 
 export type RosterListingEntry = {
   name: string;

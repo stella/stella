@@ -1,3 +1,4 @@
+import { markPublisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
@@ -10,6 +11,9 @@ import {
   parserParityOutput,
   replayParserFingerprint,
 } from "@/api/tests/helpers/case-law-parity";
+
+// Adapter fixtures answer over HTTP without a corpus row, as under bun test.
+markPublisherGateTestRunner();
 
 for (const entry of PARSER_PARITY_MANIFEST) {
   const output = await parserParityOutput(entry);

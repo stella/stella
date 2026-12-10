@@ -880,7 +880,10 @@
       "newLabel": "Uus üksus",
       "searchPlaceholder": "Otsi teegist",
       "usage": "Viimase 90 päeva jooksul {uses, plural, one {# kasutus} other {# kasutust}}, {people, plural, one {# kasutaja} other {# kasutajat}}",
+      "usageAllTime": "kokku {uses, plural, one {# kasutus} other {# kasutust}}",
+      "usageAllTimeLast": "kokku {uses, plural, one {# kasutus} other {# kasutust}}, viimati {date}",
       "usageNone": "Viimase 90 päeva jooksul kasutamata",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Kuva kõik ({count})"
     },
     "mcp": {
@@ -1255,6 +1258,7 @@
         "undoShortcut": "Võta esiletõstu või kommentaari muudatus tagasi",
         "visibilityRestored": "Jagamine taastatud"
       },
+      "openWithQuote": "{label}: „{quote}“",
       "orphaned": {
         "description": "Selle dokumendi teksti on pärast nende loomist uuendatud: märgitud lõike ei õnnestunud selles uuesti leida või esinevad need nüüd mitmes kohas. Neid tekstis ei kuvata.",
         "summary": "{count, plural, one {# esiletõst või kommentaar ei vasta enam tekstile} other {# esiletõstu ja kommentaari ei vasta enam tekstile}}"
