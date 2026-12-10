@@ -4,10 +4,16 @@ import {
   SHAREPOINT_FILE_LINK_FAILURE,
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_SYNC_CONFLICT_REASON,
+  SHAREPOINT_SYNC_CONFLICT_RESOLUTION,
+  SHAREPOINT_SYNC_CONFLICT_STATUS,
   SHAREPOINT_WRITE_REFUSAL,
   type SharepointFileLinkFailure,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
+  type SharepointSyncConflictReason,
+  type SharepointSyncConflictResolution,
+  type SharepointSyncConflictStatus,
   type SharepointWriteRefusalKind,
 } from "@stll/api-contract/sharepoint";
 
@@ -538,6 +544,184 @@ export const sharepointPushAttempts = p.pgTable(
         ],
         [
           table.entityVersionId,
+          { target: "entity_versions", kind: "owned-content" },
+        ],
+      ]),
+    }),
+  ],
+);
+
+const SHAREPOINT_SYNC_CONFLICT_REASONS = [
+  SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged,
+  SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked,
+] as const;
+const SHAREPOINT_SYNC_CONFLICT_STATUSES = [
+  SHAREPOINT_SYNC_CONFLICT_STATUS.open,
+  SHAREPOINT_SYNC_CONFLICT_STATUS.resolved,
+] as const;
+const SHAREPOINT_SYNC_CONFLICT_RESOLUTIONS = [
+  SHAREPOINT_SYNC_CONFLICT_RESOLUTION.compared,
+  SHAREPOINT_SYNC_CONFLICT_RESOLUTION.keptBoth,
+  SHAREPOINT_SYNC_CONFLICT_RESOLUTION.dismissed,
+  SHAREPOINT_SYNC_CONFLICT_RESOLUTION.pushed,
+] as const;
+
+// A document version SharePoint did not take, kept for a person's decision:
+// the file changed there first (SharePoint's version then replaces it as the
+// current version, and both stay in the history), or it was locked. A pull
+// that lands on a version never written to SharePoint records one too.
+export const sharepointSyncConflicts = p.pgTable(
+  "sharepoint_sync_conflicts",
+  {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
+    ...entityFeatureOrganizationGateColumns(),
+    id: pUuid<"sharepointSyncConflict">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    linkId: safeUuid<"sharepointFileLink">("link_id")
+      .notNull()
+      .references(() => sharepointFileLinks.id, { onDelete: "cascade" }),
+    entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** The version SharePoint did not take, or that a pull landed on. */
+    localVersionId: safeUuid<"entityVersion">("local_version_id").notNull(),
+    /**
+     * The version holding SharePoint's file that replaced the local one as
+     * current. Null until it is pulled; never set on a locked file.
+     */
+    remoteVersionId: safeUuid<"entityVersion">("remote_version_id"),
+    /** Member whose version SharePoint did not take. */
+    userId: p
+      .text("user_id")
+      .references(() => user.id, { onDelete: "set null" }),
+    reason: p
+      .text("reason", { enum: SHAREPOINT_SYNC_CONFLICT_REASONS })
+      .notNull()
+      .$type<SharepointSyncConflictReason>(),
+    status: p
+      .text("status", { enum: SHAREPOINT_SYNC_CONFLICT_STATUSES })
+      .notNull()
+      .default(SHAREPOINT_SYNC_CONFLICT_STATUS.open)
+      .$type<SharepointSyncConflictStatus>(),
+    /** `resolved`: how the conflict was closed. */
+    resolution: p
+      .text("resolution", { enum: SHAREPOINT_SYNC_CONFLICT_RESOLUTIONS })
+      .$type<SharepointSyncConflictResolution>(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    ...entityFeatureGateChecks(table),
+    // One open conflict per link and local version: a refusal or pull that
+    // meets the same version again updates it.
+    p
+      .uniqueIndex("sharepoint_sync_conflicts_open_link_version_uidx")
+      .on(table.linkId, table.localVersionId)
+      .where(sql`${table.status} = 'open'`),
+    p
+      .index("sharepoint_sync_conflicts_link_status_idx")
+      .on(table.linkId, table.status),
+    p
+      .index("sharepoint_sync_conflicts_workspace_entity_status_idx")
+      .on(table.workspaceId, table.entityId, table.status),
+    p
+      .index("sharepoint_sync_conflicts_workspace_organization_idx")
+      .on(table.workspaceId, table.organizationId),
+    p
+      .index("sharepoint_sync_conflicts_local_version_idx")
+      .on(table.localVersionId),
+    p
+      .index("sharepoint_sync_conflicts_remote_version_idx")
+      .on(table.remoteVersionId),
+    p.index("sharepoint_sync_conflicts_user_idx").on(table.userId),
+    p
+      .foreignKey({
+        columns: [table.entityId, table.workspaceId],
+        foreignColumns: [entities.id, entities.workspaceId],
+        name: "sharepoint_sync_conflicts_entity_workspace_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+        name: "sharepoint_sync_conflicts_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
+    // A conflict between versions that no longer exist has nothing to decide.
+    p
+      .foreignKey({
+        columns: [table.localVersionId],
+        foreignColumns: [entityVersions.id],
+        name: "sharepoint_sync_conflicts_local_version_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.remoteVersionId],
+        foreignColumns: [entityVersions.id],
+        name: "sharepoint_sync_conflicts_remote_version_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "sharepoint_sync_conflicts_reason_check",
+      sql`${table.reason} IN (${sql.join(
+        SHAREPOINT_SYNC_CONFLICT_REASONS.map((reason) => sql`${reason}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_sync_conflicts_status_check",
+      sql`${table.status} IN (${sql.join(
+        SHAREPOINT_SYNC_CONFLICT_STATUSES.map((status) => sql`${status}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_sync_conflicts_resolution_check",
+      sql`${table.resolution} IN (${sql.join(
+        SHAREPOINT_SYNC_CONFLICT_RESOLUTIONS.map(
+          (resolution) => sql`${resolution}`,
+        ),
+        sql`, `,
+      )})`,
+    ),
+    stateFieldsCheck({
+      name: "sharepoint_sync_conflicts_status_fields_check",
+      state: table.status,
+      rules: {
+        open: { absent: [table.resolution] },
+        resolved: { required: [table.resolution] },
+      },
+    }),
+    // A locked file was not changed, so nothing was pulled over the version.
+    stateFieldsCheck({
+      name: "sharepoint_sync_conflicts_reason_fields_check",
+      state: table.reason,
+      rules: {
+        remote_changed: {},
+        remote_locked: { absent: [table.remoteVersionId] },
+      },
+    }),
+    ...wsOrganizationPolicies("sharepoint_sync_conflicts", {
+      columns: table,
+      references: new Map([
+        [
+          table.linkId,
+          { kind: "owned-by-parent", parent: sharepointFileLinks },
+        ],
+        [table.entityId, { target: "entities", kind: "owned-content" }],
+        [
+          table.localVersionId,
+          { target: "entity_versions", kind: "owned-content" },
+        ],
+        [
+          table.remoteVersionId,
           { target: "entity_versions", kind: "owned-content" },
         ],
       ]),

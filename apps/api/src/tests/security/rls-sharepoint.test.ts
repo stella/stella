@@ -15,6 +15,7 @@ import {
   sharepointFileLinks,
   sharepointOAuthState,
   sharepointPushAttempts,
+  sharepointSyncConflicts,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -58,6 +59,8 @@ const linkA1 = createSafeId<"sharepointFileLink">();
 const linkB1 = createSafeId<"sharepointFileLink">();
 const attemptA1 = createSafeId<"sharepointPushAttempt">();
 const attemptB1 = createSafeId<"sharepointPushAttempt">();
+const conflictA1 = createSafeId<"sharepointSyncConflict">();
+const conflictB1 = createSafeId<"sharepointSyncConflict">();
 /** A document of matter A1 no link names yet. */
 const unlinkedEntityA1 = createSafeId<"entity">();
 
@@ -181,6 +184,28 @@ beforeAll(async () => {
       entityVersionId: ids.entityVersionB1,
       baseEtag: '"{6B0F2C1D-3E4A-4B5C-8D9E-0F1A2B3C4D5E},1"',
       actorUserId: ids.userB1,
+    },
+  ]);
+  await testDb.insert(sharepointSyncConflicts).values([
+    {
+      id: conflictA1,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      linkId: linkA1,
+      entityId: ids.entityA1,
+      localVersionId: ids.entityVersionA1,
+      userId: ids.userA1,
+      reason: "remote_changed",
+    },
+    {
+      id: conflictB1,
+      organizationId: ids.orgB,
+      workspaceId: ids.wsB1,
+      linkId: linkB1,
+      entityId: ids.entityB1,
+      localVersionId: ids.entityVersionB1,
+      userId: ids.userB1,
+      reason: "remote_changed",
     },
   ]);
 });
@@ -554,5 +579,136 @@ describe("sharepoint_push_attempts RLS", () => {
         .from(sharepointPushAttempts)
         .where(eq(sharepointPushAttempts.linkId, linkB1)),
     ).toEqual([{ id: attemptB1 }]);
+  });
+});
+
+describe("sharepoint_sync_conflicts RLS", () => {
+  const selectConflicts = async (tx: TestDatabaseTransaction) =>
+    await tx
+      .select({ id: sharepointSyncConflicts.id })
+      .from(sharepointSyncConflicts);
+
+  test("a member of the matter reads its document's conflicts and no other organization's", async () => {
+    const rows = await scopedQuery(
+      [ids.wsA1, ids.wsB1],
+      ids.orgA,
+      selectConflicts,
+      ids.userA1,
+    );
+    expect(rows).toEqual([{ id: conflictA1 }]);
+  });
+
+  test("a member of another matter in the organization sees no conflict", async () => {
+    const rows = await scopedQuery(
+      [ids.wsA2],
+      ids.orgA,
+      selectConflicts,
+      ids.userA2,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  test("another organization cannot resolve or delete a conflict, even naming its matter", async () => {
+    const resolved = await scopedQuery(
+      [ids.wsB1],
+      ids.orgA,
+      async (tx) =>
+        await tx
+          .update(sharepointSyncConflicts)
+          .set({ status: "resolved", resolution: "dismissed" })
+          .where(eq(sharepointSyncConflicts.id, conflictB1))
+          .returning({ id: sharepointSyncConflicts.id }),
+      ids.userA1,
+    );
+    const deleted = await scopedQuery(
+      [ids.wsB1],
+      ids.orgA,
+      async (tx) =>
+        await tx
+          .delete(sharepointSyncConflicts)
+          .where(eq(sharepointSyncConflicts.id, conflictB1))
+          .returning({ id: sharepointSyncConflicts.id }),
+      ids.userA1,
+    );
+    expect([resolved, deleted]).toEqual([[], []]);
+    expect(
+      await testDb
+        .select({ status: sharepointSyncConflicts.status })
+        .from(sharepointSyncConflicts)
+        .where(eq(sharepointSyncConflicts.id, conflictB1)),
+    ).toEqual([{ status: "open" }]);
+  });
+
+  test("a conflict cannot be written for another organization's link", async () => {
+    const forged = await refusalOf(
+      async () =>
+        await scopedQuery(
+          [ids.wsA1],
+          ids.orgA,
+          async (tx) =>
+            await tx.insert(sharepointSyncConflicts).values({
+              organizationId: ids.orgA,
+              workspaceId: ids.wsA1,
+              linkId: linkB1,
+              entityId: ids.entityA1,
+              localVersionId: ids.entityVersionA1,
+              userId: ids.userA1,
+              reason: "remote_locked",
+            }),
+          ids.userA1,
+        ),
+    );
+    expect(isPgError(forged, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(true);
+    expect(
+      await testDb
+        .select({ id: sharepointSyncConflicts.id })
+        .from(sharepointSyncConflicts)
+        .where(eq(sharepointSyncConflicts.linkId, linkB1)),
+    ).toEqual([{ id: conflictB1 }]);
+  });
+
+  test("the table stores no resolved conflict without a resolution, no open one with one, and one open row per link and version", async () => {
+    const refusals = await Promise.all([
+      refusalOf(
+        async () =>
+          await testDb
+            .update(sharepointSyncConflicts)
+            .set({ status: "resolved" })
+            .where(eq(sharepointSyncConflicts.id, conflictA1)),
+      ),
+      refusalOf(
+        async () =>
+          await testDb
+            .update(sharepointSyncConflicts)
+            .set({ resolution: "dismissed" })
+            .where(eq(sharepointSyncConflicts.id, conflictA1)),
+      ),
+      refusalOf(
+        async () =>
+          await testDb
+            .update(sharepointSyncConflicts)
+            .set({
+              reason: "remote_locked",
+              remoteVersionId: ids.entityVersionA1,
+            })
+            .where(eq(sharepointSyncConflicts.id, conflictA1)),
+      ),
+    ]);
+    expect(
+      refusals.map((refusal) => isPgError(refusal, PG_ERROR.CHECK_VIOLATION)),
+    ).toEqual([true, true, true]);
+    const duplicate = await refusalOf(
+      async () =>
+        await testDb.insert(sharepointSyncConflicts).values({
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA1,
+          linkId: linkA1,
+          entityId: ids.entityA1,
+          localVersionId: ids.entityVersionA1,
+          userId: ids.userA1,
+          reason: "remote_locked",
+        }),
+    );
+    expect(isPgError(duplicate, PG_ERROR.UNIQUE_VIOLATION)).toBe(true);
   });
 });

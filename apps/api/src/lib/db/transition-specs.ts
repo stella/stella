@@ -33,6 +33,7 @@ import {
   sharepointConnections,
   sharepointFileLinks,
   sharepointPushAttempts,
+  sharepointSyncConflicts,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -140,6 +141,14 @@ const SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS = defineTransitions(
   sharepointPushAttempts,
   { started: ["committed", "refused"], refused: ["started"], committed: [] },
   { terminal: ["committed"] },
+);
+
+// A refused or overtaken push awaiting a member's choice. Resolving is final; a
+// later refusal of the same version opens a new row.
+const SHAREPOINT_SYNC_CONFLICT_TRANSITIONS = defineTransitions(
+  sharepointSyncConflicts,
+  { open: ["resolved"], resolved: [] },
+  { terminal: ["resolved"] },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -744,6 +753,7 @@ export const TRANSITIONS = {
   sharepointConnections: SHAREPOINT_CONNECTION_TRANSITIONS,
   sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
   sharepointPushAttempts: SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS,
+  sharepointSyncConflicts: SHAREPOINT_SYNC_CONFLICT_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },

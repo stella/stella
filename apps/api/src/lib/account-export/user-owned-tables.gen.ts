@@ -133,6 +133,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "sharepoint_file_links",
   "sharepoint_oauth_state",
   "sharepoint_push_attempts",
+  "sharepoint_sync_conflicts",
   "signal_events",
   "signals",
   "sso_provider",

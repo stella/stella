@@ -1,0 +1,5 @@
+{
+  "add-constraint": "Both feature gate CHECKs are added NOT VALID, without a scan, to the SharePoint sync-conflict table created by the previous migration; the online gate repair validates them. Acquisition is bounded by 2s lock_timeout.",
+  "create-policy": "The feature gate policies are catalog-only additions to the new, still empty SharePoint sync-conflict table, under 2s lock_timeout.",
+  "create-trigger": "The two gate triggers are catalog-only creations on the new, empty sync-conflict table and read no rows; its gate parents already carry their propagation triggers. CREATE TRIGGER takes SHARE ROW EXCLUSIVE on that table only, bounded by the 2s lock_timeout."
+}
