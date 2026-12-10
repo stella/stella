@@ -47,6 +47,37 @@ export const negatedOwner = (holder: SQL): SQL =>
   // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner negated
   sql`SELECT 1 FROM ${caseLawDecisions} ${holder} WHERE NOT ${resolvableHolderSql(holder)}`;
 
+export const ownerInNegatedGroup = (holder: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner in a negated group
+  sql`SELECT 1 FROM ${caseLawDecisions} ${holder} WHERE NOT (${holder}.id IS NOT NULL AND ${resolvableHolderSql(holder)})`;
+
+export const ownerIsNotTrue = (holder: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner tested for falsehood
+  sql`SELECT 1 FROM ${caseLawDecisions} ${holder} WHERE ${resolvableHolderSql(holder)} IS NOT TRUE`;
+
+export const ownerUnderOr = (holder: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner as one side of an OR
+  sql`SELECT 1 FROM ${caseLawDecisions} ${holder} WHERE true OR ${resolvableHolderSql(holder)}`;
+
+export const ownerInNoClause = (holder: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner selected, not filtered on
+  sql`SELECT ${resolvableHolderSql(holder)} FROM ${caseLawDecisions} ${holder}`;
+
+export const bindingUnderOr = (): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a role binding as one side of an OR
+  sql`SELECT 1 FROM ${caseLawDecisions} citing WHERE citing.id = c.citing_decision_id OR true`;
+
+// oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the table named in raw SQL text
+export const rawTable = sql.raw("SELECT id FROM case_law_decisions");
+
+export const ownedInGroup = (holder: SQL): SQL =>
+  // expect-clean: citation-holder-read-owner/citation-holder-read-owner
+  sql`SELECT 1 FROM ${caseLawDecisions} ${holder} WHERE (${holder}.id IS NOT NULL AND ${resolvableHolderSql(holder)}) AND (${holder}.court = 'a' OR ${holder}.court = 'b')`;
+
+export const ownedOnJoin = (holder: SQL): SQL =>
+  // expect-clean: citation-holder-read-owner/citation-holder-read-owner
+  sql`SELECT 1 FROM identifiers identifier JOIN ${caseLawDecisions} ${holder} ON ${holder}.id = identifier.decision_id AND ${resolvableHolderSql(holder)} WHERE NOT EXISTS (SELECT 1 WHERE false OR true)`;
+
 export const owned = (holder: SQL): SQL =>
   // expect-clean: citation-holder-read-owner/citation-holder-read-owner
   sql`SELECT ${holder}.id FROM ${caseLawDecisions} ${holder} WHERE ${resolvableHolderSql(holder)}`;

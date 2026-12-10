@@ -16,7 +16,7 @@ test("candidate holder reads require the owner on their own alias", async () => 
     .flatMap((line, index) =>
       line.includes(`oxlint-disable-next-line ${RULE}/`) ? [index + 2] : [],
     );
-  expect(expected).toHaveLength(10);
+  expect(expected).toHaveLength(16);
   const source = fixture.replaceAll(/^.*oxlint-disable-next-line.*$/gmu, "");
   expect(
     await lintSingleRule(RULE, source, { sourcePath: CITATION_MODULE }),

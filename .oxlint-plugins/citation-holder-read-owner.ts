@@ -2,7 +2,10 @@
 // modules every read of `case_law_decisions` names its role by its alias. A
 // role alias holds only with the join that binds it to its role, and any
 // other alias is a candidate holder, which applies `resolvableHolderSql` to
-// it, never negated, in the same SQL template. A decision its publisher
+// it in the same SQL template. The owner call and a role binding each stand
+// as their own AND conjunct of a WHERE or JOIN ON: under NOT, OR or IS NOT,
+// or in a bracketed group of them, the rule reads them as absent, failing
+// closed. Text in `sql.raw` is SQL too. A decision its publisher
 // removed keeps its row, key, ECLI, court and date, so a candidate read
 // without the owner would let it answer citations again.
 import { eslintCompatPlugin } from "@oxlint/plugins";
@@ -36,7 +39,7 @@ const ROLE_BINDINGS: ReadonlyMap<string, RegExp> = new Map([
   // The decision whose text cites.
   [
     "citing",
-    /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(\d+)@@)/gu,
+    /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(\d+)@@(?:::uuid)?)/gu,
   ],
   // The decision an arrival came from, read for its own source.
   [
@@ -73,6 +76,86 @@ const SQL_KEYWORDS: ReadonlySet<string> = new Set([
   "using",
   "where",
 ]);
+
+/**
+ * The template's SQL with comments and string literals blanked to `#`, so
+ * neither a word nor a bracket inside them is read as SQL. Positions keep.
+ */
+const sanitizedSql = (text: string): string =>
+  text
+    .replaceAll(/--[^\n]*/gu, (comment) => "#".repeat(comment.length))
+    .replaceAll(/'(?:[^']|'')*'/gu, (literal) => "#".repeat(literal.length));
+
+/** The bracket depth at each position; a bracket has its outer depth. */
+const depthsOf = (text: string): number[] => {
+  const depths: number[] = [];
+  let depth = 0;
+  for (const character of text) {
+    if (character === ")") {
+      depth -= 1;
+    }
+    depths.push(depth);
+    if (character === "(") {
+      depth += 1;
+    }
+  }
+  return depths;
+};
+
+/** Words that end a conjunct on its right. */
+const CONJUNCT_END =
+  /^\s*(?:$|(?:AND|WHERE|ON|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ORDER|GROUP|HAVING|LIMIT|OFFSET|UNION|RETURNING|WINDOW)\b)/iu;
+/** What a conjunct may follow at its left, read back from the conjunct. */
+const CONJUNCT_START = /(?:^|\b(?:AND|WHERE|ON))$/iu;
+
+/**
+ * Whether `[start, end)` of `text` stands as its own AND conjunct of a WHERE
+ * or JOIN ON: alone between its delimiters, in a chain with no OR at its
+ * depth, and, inside brackets, with the bracketed group itself such a
+ * conjunct. A filter under NOT, OR or IS NOT, or a bracketed group of them,
+ * is not one; a filter in no WHERE or ON is not one either.
+ */
+const standsAsConjunct = (
+  text: string,
+  depths: readonly number[],
+  start: number,
+  end: number,
+): boolean => {
+  const depth = depths[start] ?? 0;
+  let open = start - 1;
+  while (open >= 0 && !(text[open] === "(" && depths[open] === depth - 1)) {
+    open -= 1;
+  }
+  let close = end;
+  while (
+    close < text.length &&
+    !(text[close] === ")" && depths[close] === depth - 1)
+  ) {
+    close += 1;
+  }
+  const level = (from: number, to: number): string =>
+    [...text.slice(from, to)]
+      .map((character, offset) =>
+        depths[from + offset] === depth ? character : "#",
+      )
+      .join("");
+  const before = level(open + 1, start);
+  const after = level(end, close);
+  if (
+    /\bOR\b/iu.test(`${before} ${after}`) ||
+    !CONJUNCT_START.test(before.trimEnd()) ||
+    !CONJUNCT_END.test(after)
+  ) {
+    return false;
+  }
+  if (/\b(?:WHERE|ON)\b/iu.test(before)) {
+    return true;
+  }
+  // A bracketed boolean group: the group must itself be a conjunct.
+  return depth > 0 && open >= 0
+    ? standsAsConjunct(text, depths, open, close + 1)
+    : false;
+};
 
 /** Table metadata reads, which read no row. */
 const METADATA_CALLS: ReadonlySet<string> = new Set([
@@ -165,8 +248,8 @@ export default eslintCompatPlugin({
         messages: {
           literalTable:
             "Interpolate the schema table (`caseLawDecisions`) instead of naming case_law_decisions in SQL text here, so the read is held to its role.",
-          negatedOwner:
-            "`resolvableHolderSql` is a filter on a candidate holder; negating it reads the decisions that may never answer a citation.",
+          ownerNotConjunct:
+            "`resolvableHolderSql` stands as its own AND conjunct of the WHERE or JOIN ON that reads the holder: under NOT, OR or IS NOT, or in a bracketed group of them, it no longer keeps a removed decision out.",
           missingOwner:
             "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked) and the join that binds it.",
           unnamedRole:
@@ -245,26 +328,42 @@ export default eslintCompatPlugin({
             }
             const { quasis, expressions } = quasi;
             const texts = quasis.map((part) => quasiText(part) ?? "");
-            const text = texts
+            const raw = texts
               .map((part, index) =>
                 index < expressions.length
                   ? `${part}@@${String(index)}@@`
                   : part,
               )
               .join("");
-            if (/\bcase_law_decisions\b/u.test(text)) {
+            const text = sanitizedSql(raw);
+            const depths = depthsOf(text);
+            if (
+              /\bcase_law_decisions\b/u.test(raw.replaceAll(/--[^\n]*/gu, ""))
+            ) {
               context.report({ node, messageId: "literalTable" });
             }
-            for (const [index, expression] of expressions.entries()) {
-              if (
-                isOwnerCall(expression) &&
-                isAstNode(expression) &&
-                /\bNOT\s*\(?$/iu.test((texts.at(index) ?? "").trimEnd())
-              ) {
-                context.report({ node: expression, messageId: "negatedOwner" });
+            /** Whether interpolation `index` stands as its own conjunct. */
+            const conjunct = (index: number): boolean => {
+              const marker = `@@${String(index)}@@`;
+              const start = text.indexOf(marker);
+              return (
+                start !== -1 &&
+                standsAsConjunct(text, depths, start, start + marker.length)
+              );
+            };
+            const ownerIndexes = expressions.flatMap((expression, index) =>
+              isOwnerCall(expression) ? [index] : [],
+            );
+            for (const index of ownerIndexes) {
+              const expression = expressions.at(index);
+              if (isAstNode(expression) && !conjunct(index)) {
+                context.report({
+                  node: expression,
+                  messageId: "ownerNotConjunct",
+                });
               }
             }
-            /** Whether the template binds `alias` to its role. */
+            /** Whether the template binds `alias` to its role, as a conjunct. */
             const bound = (alias: string): boolean => {
               const binding = ROLE_BINDINGS.get(alias);
               if (binding === undefined) {
@@ -272,15 +371,24 @@ export default eslintCompatPlugin({
               }
               return [...text.matchAll(binding)].some((match) => {
                 const marker = match[1];
-                if (marker === undefined) {
-                  return true;
+                if (
+                  marker !== undefined &&
+                  !isIdentifier(
+                    unwrapExpression(expressions.at(Number(marker))),
+                    CITING_DECISION_ID,
+                  )
+                ) {
+                  return false;
                 }
-                return isIdentifier(
-                  unwrapExpression(expressions.at(Number(marker))),
-                  CITING_DECISION_ID,
+                return standsAsConjunct(
+                  text,
+                  depths,
+                  match.index,
+                  match.index + match[0].length,
                 );
               });
             };
+            // An owner that is no conjunct is reported above, once.
             const owned = ownerAliases(expressions);
             for (const [index, expression] of expressions.entries()) {
               if (!isTable(expression) || !isAstNode(expression)) {
@@ -297,6 +405,31 @@ export default eslintCompatPlugin({
               if (!owned.some((candidate) => sameAlias(candidate, alias))) {
                 context.report({ node: expression, messageId: "missingOwner" });
               }
+            }
+          },
+          CallExpression(node) {
+            // `sql.raw("...")` text is SQL the template visitor never sees.
+            const callee = isAstNode(node)
+              ? unwrapExpression(node.callee)
+              : null;
+            if (
+              !isAstNode(node) ||
+              !isAstNode(callee) ||
+              callee.type !== "MemberExpression" ||
+              getPropertyName(callee.property) !== "raw" ||
+              !Array.isArray(node.arguments)
+            ) {
+              return;
+            }
+            const argument = unwrapExpression(node.arguments.at(0));
+            const text =
+              isAstNode(argument) &&
+              argument.type === "TemplateLiteral" &&
+              Array.isArray(argument.quasis)
+                ? argument.quasis.map((part) => quasiText(part) ?? "").join(" ")
+                : staticStringValue(argument);
+            if (text !== null && /\bcase_law_decisions\b/u.test(text)) {
+              context.report({ node, messageId: "literalTable" });
             }
           },
           Identifier(node) {
