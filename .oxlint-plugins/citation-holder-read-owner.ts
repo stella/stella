@@ -259,7 +259,7 @@ export default eslintCompatPlugin({
               if (
                 isOwnerCall(expression) &&
                 isAstNode(expression) &&
-                /\bNOT\s*\(?\s*$/iu.test(texts.at(index) ?? "")
+                /\bNOT\s*\(?$/iu.test((texts.at(index) ?? "").trimEnd())
               ) {
                 context.report({ node: expression, messageId: "negatedOwner" });
               }
