@@ -121,32 +121,34 @@ export const DOC_SOURCE_EXCLUSIONS = GROUP.map(fromGroup).concat(
 );
 `;
 
-const importOwner = async (
-  source: string,
-): Promise<readonly NoLlmsTxtExclusion[]> => {
+const importModule = async (source: string): Promise<unknown> => {
   const directory = mkdtempSync(path.join(tmpdir(), "doc-renewal-"));
   try {
     const file = path.join(directory, "doc-sources.ts");
     writeFileSync(file, source);
     const module: unknown = await import(file);
-    return v.parse(
-      v.object({
-        DOC_SOURCE_EXCLUSIONS: v.array(
-          v.object({
-            checkedAt: v.string(),
-            dependency: v.string(),
-            explanation: v.string(),
-            expiresAt: v.string(),
-            reason: v.literal("no-llms-txt"),
-          }),
-        ),
-      }),
-      module,
-    ).DOC_SOURCE_EXCLUSIONS;
+    return module;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 };
+const importOwner = async (
+  source: string,
+): Promise<readonly NoLlmsTxtExclusion[]> =>
+  v.parse(
+    v.object({
+      DOC_SOURCE_EXCLUSIONS: v.array(
+        v.object({
+          checkedAt: v.string(),
+          dependency: v.string(),
+          explanation: v.string(),
+          expiresAt: v.string(),
+          reason: v.literal("no-llms-txt"),
+        }),
+      ),
+    }),
+    await importModule(source),
+  ).DOC_SOURCE_EXCLUSIONS;
 const datesOf = (exclusions: readonly NoLlmsTxtExclusion[]) =>
   Object.fromEntries(
     exclusions.map(({ dependency, checkedAt, expiresAt }) => [
@@ -575,9 +577,23 @@ test("every real documentation waiver can be removed or renewed through the owne
   );
   for (const entry of entries) {
     const [change] = removeWaiver(entry, () => source);
-    expect(change?.after).toContain(
-      `${JSON.stringify(entry.id)}: { dependencies: [${JSON.stringify(entry.id)}]`,
+    const removed = v.parse(
+      v.object({
+        DOC_SOURCES: v.record(
+          v.string(),
+          v.object({ dependencies: v.array(v.string()), url: v.string() }),
+        ),
+        DOC_SOURCE_EXCLUSIONS: v.array(v.object({ dependency: v.string() })),
+      }),
+      await importModule(change?.after ?? ""),
     );
+    expect(removed.DOC_SOURCES[entry.id]).toEqual({
+      dependencies: [entry.id],
+      url: entry.probe.command.at(3) ?? "",
+    });
+    expect(
+      removed.DOC_SOURCE_EXCLUSIONS.map(({ dependency }) => dependency),
+    ).not.toContain(entry.id);
   }
   const now = new Date(
     Math.min(...entries.map(({ checkedAt }) => Date.parse(checkedAt ?? ""))),

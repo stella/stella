@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import {
+  AUTOMATIC_REMOVAL_ALLOWED,
   createProbeBudget,
   PROBE_PHASE_BUDGET_MS,
   PROBE_TIMEOUT_MS,
@@ -613,7 +614,7 @@ test("release-age exception removal requires an integral line within its owner",
   }
   expect(
     removeWaiver(entry, reader({ [entry.source]: contents })).at(0)?.after,
-  ).toBe("command: bun install");
+  ).toBe("command: bun install\n");
   expect(() =>
     removeWaiver(
       {
@@ -714,4 +715,193 @@ test("guard rollout healing rejects a changed deadline", () => {
   expect(() => removeWaiver(entry, reader({ [entry.source]: source }))).toThrow(
     "Guard rollout scope or expiry changed",
   );
+});
+
+const repositoryRoot = path.resolve(import.meta.dir, "..");
+// The repository formatter's own layout of `contents` committed as `file`,
+// spawned here rather than through the module under test.
+const repositoryFormatter = (file: string, contents: string) => {
+  const result = Bun.spawnSync(
+    [process.execPath, "fmt", "--stdin-filepath", file],
+    {
+      cwd: repositoryRoot,
+      stdin: Buffer.from(contents),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  };
+};
+
+test("a guard rollout removal is laid out as the repository formatter writes it", () => {
+  const entry = waiver(
+    "guard-rollout",
+    "scripts/guard-rollouts/fixture-guard.json",
+    "fixture-guard",
+  );
+  // Committed rollouts pass the format check, so the fixture starts as one.
+  const before = repositoryFormatter(
+    entry.source,
+    rolloutFile(
+      "fixture-guard",
+      '"type": "changed-lines", "expiresAt": "2026-10-05T00:00:00.000Z",',
+    ),
+  ).stdout;
+  const after =
+    removeWaiver(entry, reader({ [entry.source]: before })).at(0)?.after ?? "";
+  const formatted = repositoryFormatter(entry.source, after);
+  expect(formatted.exitCode).toBe(0);
+  expect(after).toBe(formatted.stdout);
+  expect(JSON.parse(after)).toEqual({
+    id: "fixture-guard",
+    type: "full",
+    check: ["bun", "scripts/check-fixture-guard.ts"],
+  });
+});
+
+test("every automatic removal kind writes files the formatter leaves unchanged", () => {
+  const quarantineSource =
+    '// test-quarantine-expires: 2026-10-05T00:00:00.000Z\ntest.skip("case", () => {});\ntest.skip("other", () => {});';
+  const quarantine = readTestQuarantines({ "a.test.ts": quarantineSource }).at(
+    0,
+  );
+  if (!quarantine) {
+    throw new TypeError("fixture quarantine missing");
+  }
+  const flaky = (id: string, expires: string): QuarantineEntry => ({
+    id,
+    owner: "octocat",
+    reason: "Fails intermittently.",
+    created: "2026-10-01",
+    expires,
+  });
+  const suppression = {
+    ...waiver(
+      "suppression-waiver",
+      "scripts/suppression-waivers.json",
+      "SW-0001",
+    ),
+    expiresAt: "2026-10-05",
+  };
+  // Fixtures start unformatted where the owner allows it, so the formatter
+  // has to lay out more than the edited span.
+  const fixtures: {
+    entry: DatedWaiver;
+    files: Readonly<Record<string, string>>;
+  }[] = [
+    {
+      entry: waiver(
+        "guard-rollout",
+        "scripts/guard-rollouts/fixture-guard.json",
+        "fixture-guard",
+      ),
+      files: {
+        "scripts/guard-rollouts/fixture-guard.json": rolloutFile(
+          "fixture-guard",
+          '"type": "changed-lines", "expiresAt": "2026-10-05T00:00:00.000Z",',
+        ),
+      },
+    },
+    {
+      entry: waiver("no-llms-txt", ".claude/mcp/doc-sources.ts"),
+      files: {
+        ".claude/mcp/doc-sources.ts":
+          'export const DOC_SOURCES = { existing: { dependencies: ["other"], url: "https://other.com/llms.txt" } } as const;\nexport const DOC_SOURCE_EXCLUSIONS = [{ dependency: "package", expiresAt: "2026-10-05T00:00:00.000Z" }, { dependency: "other", expiresAt: "2026-10-06T00:00:00.000Z" }];\n',
+      },
+    },
+    {
+      entry: waiver("release-age-exclusion", "bunfig.toml"),
+      files: {
+        "bunfig.toml":
+          '[install]\n "package", # quarantine-expires: 2026-10-05T00:00:00.000Z\n "other", # quarantine-expires: 2026-10-06T00:00:00.000Z\n',
+      },
+    },
+    {
+      entry: waiver(
+        "release-age-exception",
+        "docker-compose.yml",
+        "command: bun install --minimum-release-age 0",
+      ),
+      files: {
+        "docker-compose.yml":
+          "command: bun install --minimum-release-age 0\n# release-age-quarantine-exception: 2026-10-05T00:00:00.000Z\n",
+      },
+    },
+    {
+      entry: waiver(
+        "dependency-audit",
+        "scripts/dependency-audit-baseline.json",
+      ),
+      files: {
+        "scripts/dependency-audit-baseline.json":
+          '{"accepted":[{"id":"package","expiresOn":"2026-10-05"},{"id":"other","expiresOn":"2026-10-06"}]}\n',
+      },
+    },
+    { entry: quarantine, files: { "a.test.ts": quarantineSource } },
+    {
+      entry: {
+        ...waiver(
+          "flaky-test-quarantine",
+          "scripts/flaky-test-quarantine.json",
+          "packages/example/src/b.test.ts::probed",
+        ),
+        expiresAt: "2026-10-05",
+      },
+      files: {
+        "scripts/flaky-test-quarantine.json": serializeRegistry({
+          entries: [
+            flaky("packages/example/src/a.test.ts::kept", "2026-10-06"),
+            flaky("packages/example/src/b.test.ts::probed", "2026-10-05"),
+          ],
+        }),
+      },
+    },
+    {
+      entry: suppression,
+      files: {
+        [suppression.source]: JSON.stringify({
+          waivers: [
+            {
+              id: suppression.id,
+              kind: "temporary",
+              rule: "require-search-scope/require-search-scope",
+              file: "example.ts",
+              symbol: "example",
+              count: 1,
+              reason: "fixture",
+              evidence: "example.test.ts",
+              expires: suppression.expiresAt,
+            },
+          ],
+        }),
+        "example.ts":
+          "// eslint-disable-next-line require-search-scope/require-search-scope, other/rule -- retained reason\nexport const example = () => 1;\n",
+      },
+    },
+  ];
+  expect(new Set(fixtures.map(({ entry }) => entry.kind))).toEqual(
+    new Set(
+      Object.entries(AUTOMATIC_REMOVAL_ALLOWED).flatMap(([kind, allowed]) =>
+        allowed ? [kind] : [],
+      ),
+    ),
+  );
+  const unformattable: string[] = [];
+  for (const { entry, files } of fixtures) {
+    for (const change of removeWaiver(entry, reader(files))) {
+      const formatted = repositoryFormatter(change.source, change.after);
+      if (formatted.exitCode !== 0) {
+        // The format check skips a file type the formatter has no language for.
+        expect(formatted.stderr).toContain("No parser could be inferred");
+        unformattable.push(change.source);
+        continue;
+      }
+      expect(change.after).toBe(formatted.stdout);
+    }
+  }
+  expect(unformattable).toEqual(["bunfig.toml"]);
 });
