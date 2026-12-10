@@ -563,6 +563,8 @@ type PendingTextMessageKey =
   | "settings.organization.timePolicy.title"
   | "settings.organization.timeZone.description"
   | "settings.organization.timeZone.title"
+  | "settings.organization.twoFactor.intro"
+  | "settings.organization.twoFactor.title"
   | "settings.organization.uploadLogo"
   | "settings.organization.usage"
   | "settings.organization.usageDescription"

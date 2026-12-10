@@ -24,7 +24,7 @@ import { resourceQueryOptions } from "@/lib/workspace-realtime";
 export { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 
 /**
- * The shell blocks on these two, so their worst case is what a user stares
+ * The shell blocks on these, so their worst case is what a user stares
  * at before anything renders. The QueryClient sets no `retry`, i.e. the
  * TanStack default of 3 attempts with exponential backoff — which would turn
  * one stalled connection into roughly four auth-request budgets plus backoff
@@ -32,7 +32,7 @@ export { rootKeys, sessionOptions } from "@/lib/auth-query-options";
  * error boundary's bounded recovery beats a minute-long pending component.
  * Retries stay on for everything downstream of boot.
  */
-const BOOT_QUERY_RETRY = false;
+export const BOOT_QUERY_RETRY = false;
 
 type AuthClientResult<T> =
   | { data: T; error: null }

@@ -877,6 +877,11 @@
       "continueWithSso": "Folytatás SSO-val",
       "signInRequiredDescription": "Ez a szervezet megköveteli a saját identitásszolgáltatóján keresztüli bejelentkezést. Más szervezetekben lévő munkamenetei aktívak maradnak.",
       "signInRequiredTitle": "SSO bejelentkezés szükséges"
+    },
+    "twoFactor": {
+      "setUp": "Kétlépcsős hitelesítés beállítása",
+      "setupRequiredDescription": "Ez a szervezet kétlépcsős hitelesítést ír elő. A folytatáshoz állítson be egy hitelesítő alkalmazást. A többi szervezetét ez nem érinti.",
+      "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges"
     }
   },
   "success": {

@@ -39,6 +39,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/render-probe/src/**/*.{ts,tsx}",
   "apps/web/src/features/law-search-history/**/*.ts",
   "apps/web/src/features/sso/**/*.ts",
+  "apps/web/src/features/two-factor/**/*.ts",
   "apps/web/src/features/auto-connect/**/*.ts",
   "apps/desktop/src/activity/**/*.ts",
   "apps/desktop/src/activity/**/*.tsx",

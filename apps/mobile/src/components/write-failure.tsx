@@ -1,14 +1,17 @@
 import { useState, useTransition } from "react";
 
+import * as WebBrowser from "expo-web-browser";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { accountSecurityPageUrl } from "@/connection/account-page";
 import { useSession } from "@/connection/session-provider";
 import { needsConsent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import { needsTwoFactorSetup } from "@/state/two-factor-required";
 
 /**
  * Why a change did not save: a scope the sign-in never granted, or anything
@@ -16,11 +19,15 @@ import type { ApiError } from "@/state/api-request";
  */
 export type WriteFailure =
   | { readonly kind: "consent" }
+  | { readonly kind: "twoFactor" }
   | { readonly kind: "failed"; readonly detail: string | undefined };
 
 export const writeFailure = (error: ApiError): WriteFailure => {
   if (needsConsent(error)) {
     return { kind: "consent" };
+  }
+  if (needsTwoFactorSetup(error)) {
+    return { kind: "twoFactor" };
   }
   return {
     kind: "failed",
@@ -42,13 +49,35 @@ export const WriteFailureNotice = ({
   message: string;
 }) => {
   const t = useTranslations("writes");
+  const loads = useTranslations("loads");
   const settings = useTranslations("settings");
-  const { signOut } = useSession();
+  const { signOut, state } = useSession();
   const [leaving, startLeaving] = useTransition();
   const [signOutFailed, setSignOutFailed] = useState(false);
 
   if (failure === null) {
     return null;
+  }
+  if (failure.kind === "twoFactor") {
+    const issuer =
+      state.status === "signed-in"
+        ? (state.source.session()?.issuer ?? null)
+        : null;
+    return (
+      <View className="gap-3">
+        <Text variant="caption">{loads("twoFactor")}</Text>
+        {issuer === null ? null : (
+          <Button
+            onPress={() => {
+              void WebBrowser.openBrowserAsync(accountSecurityPageUrl(issuer));
+            }}
+            variant="outline"
+          >
+            {loads("twoFactorSetUp")}
+          </Button>
+        )}
+      </View>
+    );
   }
   if (failure.kind === "failed") {
     return (
