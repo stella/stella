@@ -83,16 +83,7 @@ const cellTree: fc.Arbitrary<string> = fc.letrec<{ node: string }>((tie) => ({
     fc.constant("<!-- note -->"),
     fc
       .tuple(
-        fc.constantFrom(
-          "div",
-          "p",
-          "li",
-          "tr",
-          "span",
-          "td",
-          "script",
-          "style",
-        ),
+        fc.constantFrom("div", "p", "li", "span", "script", "style"),
         fc.array(tie("node"), { maxLength: 4 }),
       )
       .map(([tag, children]) => `<${tag}>${children.join("")}</${tag}>`),
@@ -119,7 +110,7 @@ test("publisher cell text reads what the clone-and-replace copies read", () => {
     "publisher cell text reads what the clone-and-replace copies read",
     fc.property(
       fc.array(cellTree, { maxLength: 5 }),
-      fc.subarray(["p", "div", "li", "tr"]),
+      fc.subarray(["p", "div", "li"]),
       (children, lineEndingTags) => {
         const $ = load(`<div id="cell">${children.join("")}</div>`);
         const cell = $("#cell");
@@ -152,7 +143,7 @@ test("a word joined across a source break is found in any script", () => {
       word,
       fc.constantFrom("<br>", "<br/>", "<br><br>"),
       (left, right, br) => {
-        const source = `<td>${left}${br}${right}</td>`;
+        const source = `${left}${br}${right}`;
         expect(
           droppedBreaksIn(
             [source],
@@ -192,6 +183,20 @@ test("a join the publisher prints itself is not a dropped break", () => {
           value: "Analytická právní větaOsoba, jejíž žaloba",
         },
       ],
+    ),
+  ).toEqual([{ field: "abstract", joined: "větaOsoba" }]);
+  // Any part of the source may print the join as a word of its own.
+  expect(
+    droppedBreaksIn(
+      ["<p>McDonald<br>Corp</p>", "<p>McDonaldCorp holds the mark.</p>"],
+      [{ field: "summary", value: "McDonaldCorp" }],
+    ),
+  ).toEqual([]);
+  // A longer word in markup is not the join printed on its own.
+  expect(
+    droppedBreaksIn(
+      ["<a href='/větaOsobami'>věta<br>Osoba</a>"],
+      [{ field: "abstract", value: "větaOsoba" }],
     ),
   ).toEqual([{ field: "abstract", joined: "větaOsoba" }]);
 });

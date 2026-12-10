@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import nodePath from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { repoRelativePath } from "@stll/portable-path";
+
+import { isRecord } from "@/api/lib/type-guards";
 
 const repoRoot = nodePath.resolve(import.meta.dirname, "../../../../../..");
 const OWNER = "packages/case-law-parsers/src/publisher-cell-text.ts";
@@ -32,19 +35,35 @@ const RETENTION_BREAK_READERS = [
 ] as const;
 
 /**
- * Trees where `no-raw-parser-html` already rejects a raw Cheerio `.text()`;
- * the census below covers the rest of the scan. The oracle is outside that
- * rule on purpose, so it stays in the census.
+ * Where `no-raw-parser-html` already rejects a raw Cheerio `.text()`, read
+ * from the lint configuration itself so the census covers exactly the rest of
+ * the scan. Its test oracle is outside that rule on purpose, so it stays in
+ * the census.
  */
-const RAW_TEXT_LINTED_TREES = [
-  "apps/api/src/handlers/case-law/ingestion/parsers/",
-  "apps/api/src/handlers/case-law/ingestion/adapters/",
-  "packages/case-law-adapters/src/",
-  "packages/case-law-parsers/src/",
-] as const;
-const RAW_TEXT_LINT_EXCLUDED = [
-  "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
-] as const;
+const RAW_TEXT_RULE = "no-raw-parser-html/no-raw-parser-html";
+const stringsOf = (value: unknown): readonly string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+const lintConfig: unknown = await import(
+  pathToFileURL(nodePath.resolve(repoRoot, "oxlint.config.ts")).href
+);
+const lintOverrides = (() => {
+  const config = isRecord(lintConfig) ? lintConfig["default"] : undefined;
+  const overrides = isRecord(config) ? config["overrides"] : undefined;
+  return Array.isArray(overrides) ? overrides.filter(isRecord) : [];
+})();
+const RAW_TEXT_SCOPES = lintOverrides
+  .filter((override) => {
+    const rules = override["rules"];
+    return isRecord(rules) && rules[RAW_TEXT_RULE] === "error";
+  })
+  .map((override) => ({
+    files: stringsOf(override["files"]).map((glob) => new Bun.Glob(glob)),
+    excludeFiles: stringsOf(override["excludeFiles"]).map(
+      (glob) => new Bun.Glob(glob),
+    ),
+  }));
 
 /**
  * Cheerio's `.text()` drops a `<br>` outright and welds the words on either
@@ -93,7 +112,12 @@ const TEXT_CALL = /\.text\(\)/gu;
 /** `await response.text()`, `await archive.entry(path)?.text()`: a body, not markup. */
 const AWAITED_BODY_READ =
   /\bawait\s+[\w$]+(?:\??\.[\w$]+|\([^()]*\))*\??\.text\(\)/gu;
-/** `$("br").replaceWith(...)`, `.find("br").each(...)`: a hand-written break copy. */
+/**
+ * `$("br").replaceWith(...)`, `.find("br").each(...)`: a hand-written copy of
+ * the owner, as a Cheerio selector rewrite. String-level splits on `<br>`
+ * (`strip-html`, the cz-ns value splitter) read markup before any DOM exists
+ * and are out of its reach.
+ */
 const BREAK_REWRITE =
   /\(\s*["'`]br["'`]\s*\)\s*\.\s*(?:replaceWith|each|remove|after|before|text)\b/gu;
 
@@ -125,8 +149,11 @@ const modulesUnder = (tree: string): readonly string[] =>
 const scannedModules = SCANNED_TREES.flatMap(modulesUnder).toSorted();
 
 const rawTextLinted = (entry: string): boolean =>
-  !RAW_TEXT_LINT_EXCLUDED.some((excluded) => excluded === entry) &&
-  RAW_TEXT_LINTED_TREES.some((tree) => entry.startsWith(tree));
+  RAW_TEXT_SCOPES.some(
+    ({ files, excludeFiles }) =>
+      files.some((glob) => glob.match(entry)) &&
+      !excludeFiles.some((glob) => glob.match(entry)),
+  );
 
 const codeOf = async (entry: string): Promise<string> =>
   withoutComments(await Bun.file(nodePath.resolve(repoRoot, entry)).text());
@@ -165,7 +192,13 @@ describe("publisher markup is read with its line breaks", () => {
     ]) {
       expect(scannedModules).toContain(entry);
     }
+    expect(RAW_TEXT_SCOPES.length).toBeGreaterThan(0);
     expect(rawTextLinted("packages/case-law-parsers/src/cz-ns.ts")).toBe(true);
+    expect(
+      rawTextLinted(
+        "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts",
+      ),
+    ).toBe(false);
     expect(
       rawTextLinted(
         "apps/api/src/handlers/case-law/judges/import-cz-us-roster.ts",

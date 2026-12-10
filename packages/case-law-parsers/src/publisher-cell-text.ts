@@ -36,13 +36,13 @@ export type PublisherCellTextOptions = {
  * spaces around it leaves a double space. This reads every `<br>` as a line
  * break, ends a line after each `lineEndingTags` element, and skips `script`
  * and `style` the way `visibleHtmlText` does. It never mutates the DOM it
- * reads, so a caller can walk the same cell again afterwards.
+ * reads, so a caller can walk the same cell again afterwards. Pass one
+ * element per cell: line ends apply to its descendants, not to it.
  *
- * Every ingestion reader that turns publisher markup into text goes through
- * this or `replacePublisherBreaks`; `publisher-cell-text-census.test.ts`
- * fails on a hand-written `<br>` replacement anywhere else. Retention
- * projections keep their own reading: they are the independent check on
- * this one.
+ * Ingestion readers rewrite a `<br>` element through this or
+ * `replacePublisherBreaks`; `publisher-cell-text-census.test.ts` fails on a
+ * Cheerio `("br")` selector rewrite anywhere else. Retention projections keep
+ * their own reading: they are the independent check on this one.
  */
 export const publisherCellText = (
   el: cheerio.Cheerio<AnyNode>,
@@ -102,12 +102,20 @@ export type DroppedBreak = {
 const escapeRegExp = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
+/** A word on its own, not part of a longer one. */
+const wholeWordPattern = (word: string): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegExp(word)}(?![\\p{L}\\p{M}])`, "u");
+
 /**
  * The dropped-break family, language-blind: every place stored text prints
  * as one word the two words a source separated with only a `<br>`
- * (`věta<br>Osoba` stored as `větaOsoba`). A joined word the source also
- * prints somewhere without a break is not evidence and is skipped, so a
- * finding is a break some reader lost, never the publisher's own spelling.
+ * (`věta<br>Osoba` stored as `větaOsoba`). A joined word any source also
+ * prints as a word of its own is not evidence and is skipped, so a finding is
+ * a break some reader lost, never the publisher's own spelling.
+ *
+ * It reads literal `<br>`, `<br/>` and `<br />` between letters. A break the
+ * source writes as an entity or with attributes is out of its reach, and a
+ * publisher's own break inside a word (`Ústav<br>ní`) reads as a finding.
  */
 export const droppedBreaksIn = (
   sources: readonly string[],
@@ -115,24 +123,19 @@ export const droppedBreaksIn = (
 ): DroppedBreak[] => {
   const joined = new Set<string>();
   for (const source of sources) {
-    const unbroken = source.replaceAll(ANY_BREAK, "\u0000");
     for (const match of source.matchAll(BREAK_BETWEEN_WORDS)) {
-      const word = `${match[1] ?? ""}${match[2] ?? ""}`;
-      if (!unbroken.includes(word)) {
-        joined.add(word);
-      }
+      joined.add(`${match[1] ?? ""}${match[2] ?? ""}`);
     }
   }
   if (joined.size === 0) {
     return [];
   }
-  const patterns = [...joined].map((word) => ({
-    word,
-    pattern: new RegExp(
-      `(?<![\\p{L}\\p{M}])${escapeRegExp(word)}(?![\\p{L}\\p{M}])`,
-      "u",
-    ),
-  }));
+  const unbroken = sources.map((source) =>
+    source.replaceAll(ANY_BREAK, "\u0000"),
+  );
+  const patterns = [...joined]
+    .map((word) => ({ word, pattern: wholeWordPattern(word) }))
+    .filter(({ pattern }) => !unbroken.some((text) => pattern.test(text)));
   return fields.flatMap(({ field, value }) =>
     patterns
       .filter(({ pattern }) => pattern.test(value))
