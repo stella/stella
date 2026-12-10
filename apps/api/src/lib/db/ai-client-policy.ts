@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -41,6 +41,7 @@ import {
   memberRefusedAiClients,
 } from "@/api/lib/db/ai-client-access";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { lockPermittedActorRole } from "@/api/lib/db/two-factor-policy";
 import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
 import { LIMITS } from "@/api/lib/limits";
@@ -112,15 +113,21 @@ export const readOrganizationAiClientSettings = async (
     const mode =
       (await readMode(tx, organizationId)) ??
       DEFAULT_ORGANIZATION_AI_CLIENT_ACCESS_MODE;
-    const allowed = await tx
-      .select({ id: member.id })
-      .from(member)
-      .where(
-        and(eq(member.organizationId, organizationId), member.aiClientAccess),
-      )
-      .orderBy(asc(member.id))
-      // Every member of the organization at most.
-      .limit(LIMITS.organizationMembersCount);
+    // Every member of the organization at most: membership is capped there.
+    const allowedRead = await readBounded(
+      tx
+        .select({ id: member.id })
+        .from(member)
+        .where(
+          and(eq(member.organizationId, organizationId), member.aiClientAccess),
+        )
+        .orderBy(asc(member.id)),
+      LIMITS.organizationMembersCount,
+    );
+    const allowed =
+      allowedRead.type === "complete"
+        ? allowedRead.rows
+        : panic("An organization holds more members than its member limit");
     const spared = typedPgArray(exemptClientIds, "text");
     const [disconnected] = await tx
       .select({ count: sql<number>`count(*)::int` })

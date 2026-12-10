@@ -4823,6 +4823,56 @@ type ResolveValidateAuthOptions = {
 };
 
 /**
+ * The organization's refusals of a member it otherwise admits, recorded
+ * once per window: two-factor, which admits a member only once they have
+ * set it up or through its own identity provider (session and app token
+ * alike; the account's other organizations are unaffected, and the account
+ * security endpoints that set it up are not organization routes), and an
+ * app's token when the app is an AI assistant the organization does not
+ * allow this member to connect (a browser session is never one).
+ */
+const organizationMemberRefusal = async ({
+  authorization,
+  organizationId,
+  userId,
+  credential,
+  request,
+  server,
+}: {
+  authorization: Pick<
+    MemberAuthorization,
+    "twoFactorAccess" | "aiClientAccess"
+  >;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  credential: OrganizationRefusal["credential"];
+  request: Request;
+  server: ResolveRequestMemberOptions["server"];
+}): Promise<
+  | typeof TWO_FACTOR_SETUP_REJECTION_BODY
+  | typeof AI_CLIENT_ACCESS_REJECTION_BODY
+  | null
+> => {
+  const refusal = {
+    organizationId,
+    userId,
+    surface: "route",
+    credential,
+    request,
+    server,
+  } as const;
+  if (twoFactorRefuses(authorization.twoFactorAccess)) {
+    await recordTwoFactorRefusal(refusal);
+    return TWO_FACTOR_SETUP_REJECTION_BODY;
+  }
+  if (aiClientRefuses(authorization.aiClientAccess)) {
+    await recordAiClientRefusal(refusal);
+    return AI_CLIENT_ACCESS_REJECTION_BODY;
+  }
+  return null;
+};
+
+/**
  * The member context handlers read, from an identity a credential proved:
  * the professional-use gate, the role, feature access, organization
  * settings, the member's own scoped connections, matter access and the audit
@@ -4880,39 +4930,16 @@ export const resolveValidateAuth = async ({
       authorization.ssoAccess.status satisfies never;
       return panic("Unhandled SSO access state");
   }
-  // An organization that requires two-factor admits a member only once they
-  // have set it up, or through its own identity provider. Session and app
-  // token alike; the account's other organizations are unaffected, and the
-  // account security endpoints that set it up are not organization routes.
-  if (twoFactorRefuses(authorization.twoFactorAccess)) {
-    await recordTwoFactorRefusal({
-      organizationId: activeOrganizationId,
-      userId,
-      surface: "route",
-      credential: refusedCredentialOf({ execution, grantedScopes }),
-      request,
-      server,
-    });
-    return rejectValidateAuth({
-      statusCode: 403,
-      body: TWO_FACTOR_SETUP_REJECTION_BODY,
-    });
-  }
-  // An app's token, when the app is an AI assistant the organization does
-  // not allow this member to connect; a browser session is never one.
-  if (aiClientRefuses(authorization.aiClientAccess)) {
-    await recordAiClientRefusal({
-      organizationId: activeOrganizationId,
-      userId,
-      surface: "route",
-      credential: refusedCredentialOf({ execution, grantedScopes }),
-      request,
-      server,
-    });
-    return rejectValidateAuth({
-      statusCode: 403,
-      body: AI_CLIENT_ACCESS_REJECTION_BODY,
-    });
+  const memberRefusal = await organizationMemberRefusal({
+    authorization,
+    organizationId: activeOrganizationId,
+    userId,
+    credential: refusedCredentialOf({ execution, grantedScopes }),
+    request,
+    server,
+  });
+  if (memberRefusal !== null) {
+    return rejectValidateAuth({ statusCode: 403, body: memberRefusal });
   }
   const { role } = authorization;
   const memberRole = sessionMemberRole(role, authorization.billingAccess);
