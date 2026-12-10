@@ -55,11 +55,10 @@ jobs:
       # Main's selection code, never the pull request's; it reads pull
       # request commits as trees only.
       - name: Checkout selection
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@7d719a3632282d73b7b66d7e684abd3328879f87
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          filter: blob:none
           sparse-checkout: |
             package.json
             scripts/migration-restamp-targets.ts
