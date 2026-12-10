@@ -655,7 +655,7 @@ trait UpdaterHost: Sync {
   ) -> impl Future<Output = Option<crate::app_exit::ExitClearance>> + Send;
   /// Returns when it is worth asking `clearance::ask` again.
   fn blockers_may_have_changed(&self) -> impl Future<Output = ()> + Send;
-  fn install(
+  fn install_package(
     &self,
     update: &Self::Update,
     package: &Self::Package,
@@ -749,7 +749,7 @@ impl UpdaterHost for TauriHost<'_> {
     tokio::time::sleep(RELAUNCH_RECHECK).await;
   }
 
-  fn install(
+  fn install_package(
     &self,
     update: &Self::Update,
     package: &Self::Package,
@@ -1006,7 +1006,7 @@ impl UpdaterBoard {
         version: version.clone(),
       },
     );
-    if let Err(err) = host.install(&update, &package, &clearance) {
+    if let Err(err) = host.install_package(&update, &package, &clearance) {
       host.resume_after_failed_update();
       host.notify("stella update failed", &err);
       self.set(host, install_failed());
@@ -1356,7 +1356,7 @@ mod tests {
       self.recheck.notified().await;
     }
 
-    fn install(
+    fn install_package(
       &self,
       _update: &Self::Update,
       package: &Self::Package,
