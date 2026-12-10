@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
-  "delta": 6,
-  "reason": "Writes of public case-law decision rows move into the resolution write owner's callbacks: the ingestion row refresh and insert become their own functions, and five operator repair and backfill passes (citation keys, docket normalization, JSONB encoding, court identity, decision dates) write inside the owner's callback, plus the owner's batched state read. The arrival queue insert moves from the handler slice to lib with its directive (counted once on its new file). System passes over public corpus data with no member action; the citations they invalidate are recorded by the owner's reopen run."
+  "delta": 5,
+  "reason": "Writes of public case-law decision rows move into the resolution write owner's callbacks: the ingestion row refresh and insert become their own functions, and five operator repair and backfill passes (citation keys, docket normalization, JSONB encoding, court identity, decision dates) write inside the owner's callback, plus the owner's batched state read. The arrival queue insert moves from the handler slice to lib with its directive (counted once on its new file), and the key reopen's single-key and batched statements become one. System passes over public corpus data with no member action; the citations they invalidate are recorded by the owner's reopen run."
 }
