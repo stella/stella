@@ -3378,6 +3378,7 @@
   "docxReview.suggestionOutOfDate": "The text changed after this suggestion was made.",
   "docxReview.summary.commentOnParagraph": "{label, select, none {Comment on a paragraph} other {Comment on paragraph {label}}}",
   "docxReview.summary.commentOnSelection": "Comment on the selected text",
+  "docxReview.summary.deleteNote": "{kind, select, endnote {Delete an endnote} other {Delete a footnote}}",
   "docxReview.summary.deleteParagraph": "{label, select, none {Delete a paragraph} other {Delete paragraph {label}}}",
   "docxReview.summary.deleteParagraphRange": "Delete paragraphs {first}–{last}",
   "docxReview.summary.deleteParagraphs": "{count, plural, one {Delete # paragraph} other {Delete # paragraphs}}",
