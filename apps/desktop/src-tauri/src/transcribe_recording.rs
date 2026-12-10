@@ -1415,7 +1415,6 @@ pub async fn transcribe_save_text(
     return Err("the transcript is empty or too large to save".to_string());
   }
   let suggested = safe_file_name(&request.file_name);
-  let (picked, answer) = tokio::sync::oneshot::channel();
   let mut dialog = app
     .dialog()
     .file()
@@ -1424,23 +1423,19 @@ pub async fn transcribe_save_text(
   if let Some(parent) = app.get_webview_window(TRANSCRIBE_WINDOW_LABEL) {
     dialog = dialog.set_parent(&parent);
   }
-  dialog.save_file(move |file| {
-    if picked.send(file).is_err() {
-      tracing::debug!("transcript save finished after its command ended");
-    }
-  });
-  let Ok(Some(file)) = answer.await else {
+  let Some(destination) = crate::local_store::pick_save_path(dialog)
+    .await
+    .map_err(|_unusable| "the chosen place has no path".to_string())?
+  else {
     return Ok(false);
   };
-  let path = file
-    .into_path()
-    .map_err(|_unreadable| "the chosen place has no path".to_string())?;
   let bytes = request.text.into_bytes();
   tauri::async_runtime::spawn_blocking(move || {
-    crate::local_store::write_private_atomic(&path, &bytes)
+    crate::local_store::write_user_picked_atomic(&destination, &bytes)
   })
   .await
-  .map_err(|error| format!("the transcript could not be saved: {error}"))??;
+  .map_err(|error| format!("the transcript could not be saved: {error}"))?
+  .map_err(|error| format!("the transcript could not be saved: {error}"))?;
   Ok(true)
 }
 

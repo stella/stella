@@ -6,7 +6,8 @@
 //! that is never re-minted while encrypted data still depends on it.
 //!
 //! Harness files and staged directories are created and published through
-//! pinned parent handles. The Codex token channel's directory, socket and
+//! pinned parent handles. Files the user saves where they choose are the
+//! user's own documents and go through [`user_file`]. The Codex token channel's directory, socket and
 //! pipe operations are owned by [`token_broker`].
 
 #![allow(
@@ -29,6 +30,9 @@ use crate::keychain::{self, LocalDataKey, LocalDataKeyLookup};
 use crate::logging::log_json_error;
 
 pub(crate) mod token_broker;
+mod user_file;
+
+pub use user_file::{pick_save_path, write_user_picked_atomic};
 
 const ENVELOPE_VERSION: u8 = 1;
 const NONCE_BYTES: usize = 12;
@@ -540,6 +544,8 @@ pub(crate) fn local_file_creation_child(test_name: &str) -> bool {
 /// readable by the owner only; a failed write leaves no temporary behind.
 /// The new contents reach the disk before the rename, and the rename itself
 /// before this returns, so a crash keeps the old file or the new one whole.
+/// Only application roots are accepted; a place the user chose in a save
+/// dialog is written with [`write_user_picked_atomic`].
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
   write_private_atomic_with(path, bytes, fs::File::sync_all)
 }
