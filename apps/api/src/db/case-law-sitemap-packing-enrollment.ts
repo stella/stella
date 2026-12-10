@@ -5,6 +5,8 @@ import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { lockBackfillCheckpoint } from "@/api/lib/db/aggregate-lock";
+import { runRawTransaction } from "@/api/lib/db/raw-transaction";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
 import {
   setDedicatedLockTimeout,
@@ -69,9 +71,8 @@ const enrollBatch = async (
   connection: OnlineMigrationConnection,
   name: string,
 ): Promise<"pending" | "complete"> => {
-  await connection.execute("BEGIN");
-  // This raw-connection boundary owns rollback, including a cancelled statement.
-  try {
+  // The raw transaction owns rollback, including a cancelled statement.
+  const enrolled = await runRawTransaction(connection, "BEGIN", async () => {
     await setDedicatedLockTimeout(connection.execute, 1000);
     await setDedicatedStatementTimeout(connection.execute, 30_000);
     await connection.execute(
@@ -86,8 +87,7 @@ const enrollBatch = async (
       panic("Missing sitemap enrollment checkpoint");
     const { last_country: cursor } = v.parse(checkpointSchema, row);
     if (cursor === COMPLETE) {
-      await connection.execute("COMMIT");
-      return "complete";
+      return { end: "commit", value: "complete" } as const;
     }
     const countries = await countryPage(connection, cursor);
     if (countries.length > 0) {
@@ -114,12 +114,12 @@ const enrollBatch = async (
     `,
       [name, next],
     );
-    await connection.execute("COMMIT");
-    return next === COMPLETE ? "complete" : "pending";
-  } catch (error: unknown) {
-    await connection.execute("ROLLBACK");
-    throw error;
-  }
+    return {
+      end: "commit",
+      value: next === COMPLETE ? "complete" : "pending",
+    } as const;
+  });
+  return enrolled.isOk() ? enrolled.value : abortTransaction(enrolled.error);
 };
 
 /**

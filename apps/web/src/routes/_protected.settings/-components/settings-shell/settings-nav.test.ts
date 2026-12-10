@@ -38,6 +38,7 @@ describe("settingsNavSections", () => {
           "/settings/organization/general",
           "/settings/organization/members",
           "/settings/organization/sso",
+          "/settings/organization/two-factor",
           "/settings/organization/usage",
           "/settings/organization/audit-logs",
         ],

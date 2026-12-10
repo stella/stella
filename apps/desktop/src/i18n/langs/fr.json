@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Toujours classer les fenêtres contenant « {value} » dans le dossier {matter} ?",
     "ruleTitleContains": "Le titre de la fenêtre contient « {value} »",
     "ruleTitleStartsWith": "Le titre de la fenêtre commence par « {value} »",
-    "savingCapturePreference": "Enregistrement de votre préférence de suivi…",
     "scopedExclusionAdd": "Ajouter une règle de titre de fenêtre",
     "scopedExclusionKeyword": "Mots dans le titre",
     "scopedExclusionKeywordRequired": "Saisissez les mots à rechercher dans le titre de la fenêtre.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → naviguer",
     "link": "Lien",
     "loadingAutostart": "Vérification du démarrage du presse-papiers à la connexion…",
+    "loadingClips": "Chargement des extraits…",
     "local": "Local",
     "memoryOnly": "Le stockage chiffré est indisponible. L’historique du presse-papiers et les réglages des applications exclues seront conservés uniquement jusqu’à la fermeture de stella desktop.",
     "moreItemActions": "Plus d’actions pour l’élément {number}",
@@ -878,7 +878,7 @@
     "failureKeptInHistory": "Le texte se trouve dans l’historique du presse-papiers.",
     "fix": {
       "description": "Sélectionnez dans n’importe quelle app les mots qu’une dictée a mal écrits et appuyez sur {shortcut} pour indiquer leur orthographe. stella lit la sélection uniquement quand vous appuyez sur le raccourci.",
-      "taken": "Une autre app utilise {shortcut}. Le menu Dictée de l’icône stella propose la même chose.",
+      "taken": "Une autre app utilise {shortcut}. Le menu Dicter de l’icône stella propose la même chose.",
       "title": "Raccourci pour corriger une dictée"
     },
     "fixPanel": {
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Corrections apprises",
       "title": "Corrections apprises de vos modifications",
-      "unreadable": "Ce que stella a appris n’a pas pu être lu.",
-      "working": "Enregistrement de la modification…"
+      "unreadable": "Ce que stella a appris n’a pas pu être lu."
     },
     "lede": "Maintenez <key>{shortcut}</key> et parlez. Le texte apparaît là où vous écrivez.",
     "managed": "Votre organisation a désactivé la dictée et la transcription d’enregistrements sur cet ordinateur.",
@@ -1036,7 +1035,7 @@
     "removeModel": "Supprimer",
     "retype": {
       "description": "Appuyez sur {shortcut} pour retaper votre dernière dictée au curseur. Elle reste seulement en mémoire, tant qu’elle figure dans l’historique du presse-papiers.",
-      "taken": "Une autre app utilise {shortcut}. Le menu Dictée de l’icône stella propose la même chose.",
+      "taken": "Une autre app utilise {shortcut}. Le menu Dicter de l’icône stella propose la même chose.",
       "title": "Raccourci pour la dernière dictée"
     },
     "shortcutTaken": "Une autre application utilise {shortcut}.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Point de contrôle, finalisation ou transfert nécessite une attention.",
     "notifications": "Notifications",
     "openStellaWeb": "Ouvrir stella web",
-    "openingRecoveryFolder": "Ouverture du dossier de récupération…",
     "pageEmpty": "Rien à configurer ici sur cet ordinateur.",
     "pages": {
       "about": "À propos",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Les modifications ont été mises de côté pour ce compte. Reconnectez ce compte pour ouvrir son dossier.",
     "recoveryTitle": "Modifications mises de côté",
     "recoveryUnassigned": "Aucun compte n’est enregistré pour certaines modifications. Ouvrez leur dossier pour les récupérer manuellement.",
-    "refreshingRecovery": "Vérification des modifications à récupérer…",
     "revealAppData": "Afficher les données de l'app",
     "sendCrashReports": "Envoyer des rapports de plantage et d’erreur",
     "sendCrashReportsDescription": "Erreurs techniques, mesures de temps et résumés de plantages ; aucun document, contenu du presse-papiers ou donnée d’activité.",
@@ -1580,6 +1577,31 @@
       "tooLong": "L’enregistrement dure plus de 4 heures. Le texte obtenu jusqu’ici est conservé.",
       "unreadable": "L’enregistrement n’a pas pu être lu jusqu’au bout. Le texte obtenu jusqu’ici est conservé."
     },
+    "history": {
+      "actions": "Actions sur la transcription",
+      "cancel": "Annuler",
+      "closeAnyway": "Fermer quand même",
+      "closeDescription": "Vos dernières modifications ne sont pas encore conservées sur cet ordinateur. Laissez la fenêtre ouverte pour réessayer ou copier le texte, ou fermez-la quand même.",
+      "closeTitle": "Certaines modifications ne sont pas encore enregistrées",
+      "delete": "Supprimer",
+      "deleteDescription": "{name} et son texte nettoyé sont supprimés de cet ordinateur. Les copies que vous avez enregistrées ailleurs sont conservées.",
+      "deleteFailed": "La transcription n’a pas pu être supprimée. Réessayez.",
+      "deleteTitle": "Supprimer cette transcription ?",
+      "deleting": "Suppression…",
+      "discardChanges": "Abandonner les modifications",
+      "empty": "Choisissez un enregistrement pour créer votre première transcription.",
+      "gone": "Cette transcription n’est plus conservée. Copiez le texte pour garder vos modifications.",
+      "goneDescription": "Cette transcription n’est plus conservée sur cet ordinateur : vos dernières modifications ne peuvent donc pas être enregistrées. Copiez d’abord le texte, ou abandonnez les modifications et continuez.",
+      "keepFailed": "Vos modifications n’ont pas pu être enregistrées sur cet ordinateur.",
+      "keepOpen": "Laisser ouverte",
+      "loadFailed": "Les transcriptions n’ont pas pu être chargées.",
+      "new": "Nouvelle transcription",
+      "notCleaned": "Cette transcription n’a pas été nettoyée.",
+      "openFailed": "Cette transcription n’a pas pu être ouverte. Réessayez.",
+      "title": "Transcriptions",
+      "unsavedDescription": "Vos dernières modifications n’ont pas pu être enregistrées sur cet ordinateur. Réessayez, ou abandonnez-les et continuez.",
+      "unsavedTitle": "Vos modifications ne sont pas encore enregistrées"
+    },
     "kept": {
       "ready": "{name} est prêt. Vérifiez ci-dessus comment il sera transcrit, puis lancez.",
       "start": "Lancer la transcription"
@@ -1669,7 +1691,7 @@
     "activityStoppedStoreKey": "Activité : Arrêtée · Clé de l’activité enregistrée indisponible",
     "activityStoppedStoreUnreadable": "Activité : Arrêtée · Activité enregistrée illisible",
     "checkForUpdates": "Vérifier les mises à jour",
-    "dictation": "Dictée",
+    "dictate": "Dicter",
     "dictationCancel": "Annuler la dictée",
     "dictationFix": "Corriger la dernière dictée…",
     "dictationHint": "Maintenez {key} pour dicter",
@@ -1698,7 +1720,7 @@
     "settings": "Paramètres",
     "showTranscription": "Afficher la transcription",
     "temporaryWorkingCopies": "Copies de travail temporaires",
-    "transcribeRecording": "Transcrire un enregistrement…",
+    "transcribe": "Transcrire",
     "transcriptionProgress": "Transcription en cours : {done} sur {total} min",
     "transcriptionProgressSoFar": "Transcription en cours : {done} min jusqu’ici",
     "transcriptionReady": "Transcription prête",

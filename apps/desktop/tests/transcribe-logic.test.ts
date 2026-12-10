@@ -35,13 +35,13 @@ describe("paragraphs of a transcript", () => {
   test("pieces with short pauses between them continue one paragraph", () => {
     expect(
       paragraphsOf([
-        piece(0, 0, "Memo to file in Novák versus Stavby Praha."),
+        piece(0, 0, "Memo to file in the warehouse lease dispute."),
         piece(1, 20, " I spoke with opposing counsel. "),
       ]),
     ).toEqual([
       {
         startMs: 0,
-        text: "Memo to file in Novák versus Stavby Praha. I spoke with opposing counsel.",
+        text: "Memo to file in the warehouse lease dispute. I spoke with opposing counsel.",
       },
     ]);
   });

@@ -7757,6 +7757,9 @@ const config = defineConfig({
         // oxlint's reach (the `landing-inline-clipboard-writes` ratchet covers
         // those), but every module they import is linted here.
         "apps/landing/src/**/*.{ts,tsx}",
+        // The web app's browser suites and their helpers drive the same
+        // pickers, so the owned capabilities stay confined there too.
+        "apps/web/e2e/**/*.{ts,tsx}",
         ".oxlint-plugins/__fixtures__/confine-owner.fixture.ts",
       ],
       excludeFiles: [

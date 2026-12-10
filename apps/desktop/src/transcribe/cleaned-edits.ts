@@ -1,6 +1,7 @@
 /**
  * The speaker's edits to the cleaned-up text, and which text Copy and Save
- * as take. Edits live as long as the window's result and are never stored.
+ * as take. The window keeps the edits in the transcript history, beside
+ * the AI text they were made on.
  */
 
 /** The edited Markdown, with the AI text it was edited from. */

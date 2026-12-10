@@ -49,6 +49,8 @@ export const removePublisherDecision = async ({
   const redacted = await redact({
     scopedDb,
     decisionId,
+    // A publisher took the record down: final, never removable.
+    reason: "takedown",
     evidence,
     retryItem,
     leaseWaitMs: 0,

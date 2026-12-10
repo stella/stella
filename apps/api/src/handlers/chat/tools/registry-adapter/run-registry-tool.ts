@@ -204,13 +204,24 @@ export type RunRegistryReadToolProps = {
    */
   recordAppRead?: ((read: TurnAppRead) => string | undefined) | undefined;
   /**
-   * Hands the read's own answer (its normalized arguments and its payload
-   * after egress, real ids included) to the step ledger, which records what
-   * the read found for the person, never for the model.
+   * Hands the read's own answer to the step ledger, which records what the
+   * read found for the person, never for the model.
    */
-  onAnswered?:
-    | ((answer: { args: Record<string, unknown>; data: unknown }) => void)
-    | undefined;
+  onAnswered?: ((answer: RegistryReadAnswer) => void) | undefined;
+};
+
+/** One registry read's answer, as the server holds it before projection. */
+export type RegistryReadAnswer = {
+  /** The normalized arguments, real ids included. */
+  args: Record<string, unknown>;
+  /** The payload after egress, real ids included. */
+  data: unknown;
+  /**
+   * The matter each ref the call passed resolved to, by input path
+   * (`matter_id`, `document_id`): where a read that names a document by its
+   * input alone finds the matter it belongs to.
+   */
+  inputMatterIds: Readonly<Record<string, string>>;
 };
 
 /**
@@ -565,7 +576,14 @@ export const runRegistryReadTool = async ({
   if (finished.status === "error") {
     return Result.err(toRegistryChatToolError(finished.error));
   }
-  onAnswered?.({ args: outcome.args, data: finished.data });
+  onAnswered?.({
+    args: outcome.args,
+    data: finished.data,
+    inputMatterIds: {
+      ...dehydrated.value.resolvedMatterParams,
+      ...dehydrated.value.resolvedEntityParams,
+    },
+  });
 
   // One schema-driven pass: strict parse (an unknown key — a field nobody
   // classified — fails closed before it can reach the model), then strip,

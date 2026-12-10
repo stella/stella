@@ -380,6 +380,14 @@ describe("aggregate declaration sites", () => {
       body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: workspaceId, status: status, matterLocks: {type: 'acquire'}});",
     },
     {
+      imported: "lockInvoiceInStatus as acquire",
+      body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: workspaceId, status: status, matterLocks: guarded.value});",
+    },
+    {
+      imported: "lockInvoiceInStatus as acquire",
+      body: "await acquire(tx, {invoiceId, workspaceId, status, matterLocks: guarded.value});",
+    },
+    {
       imported: "withAggregateParentBatch as acquire",
       body: "await acquire({tx, organizationIds: [], workspaceIds: ids, mode: 'no key update'});",
     },
@@ -407,7 +415,12 @@ describe("aggregate declaration sites", () => {
     },
     {
       module: "@/api/lib/db/aggregate-lock",
-      body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: workspaceId, status: status, matterLocks: {type: 'acquired'}});",
+      body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: workspaceId, status: status});",
+      imported: "lockInvoiceInStatus as acquire",
+    },
+    {
+      module: "@/api/lib/db/aggregate-lock",
+      body: "await acquire(tx, {invoiceId: invoiceId, workspaceId: workspaceId, status: status, matterLocks: undefined});",
       imported: "lockInvoiceInStatus as acquire",
     },
     {

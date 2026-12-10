@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 
 import { renderMatterReference } from "@stll/api-contract";
+import type { InvoiceNumberRelease } from "@stll/api-contract";
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
 import {
@@ -10,14 +11,21 @@ import {
   numberSeriesCounters,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
+/**
+ * Gives out the series' next number. `invoiceId` is the invoice it goes to,
+ * the only one whose deletion releases it again.
+ */
 export const allocateNumber = async (
   tx: Transaction,
   seriesId: SafeId<"numberSeries">,
   issuedAt: Date,
+  invoiceId: SafeId<"invoice"> | null,
 ) => {
   const rows = await tx
     .select({
@@ -76,6 +84,7 @@ export const allocateNumber = async (
       documentType: series.documentType,
       number,
       issuedAt,
+      invoiceId,
     })
     .onConflictDoNothing()
     .returning({ number: numberSeriesAllocations.number });
@@ -118,4 +127,203 @@ export const findDefaultNumberSeries = async (
     .orderBy(desc(sql`${numberSeries.sellerProfileId} IS NOT NULL`))
     .limit(1);
   return rows.at(0);
+};
+
+type NumberReleaseSubject = {
+  organizationId: SafeId<"organization">;
+  invoiceId: SafeId<"invoice">;
+  documentType: InvoiceDocumentType;
+  invoiceNumber: string;
+};
+
+/**
+ * The series allocation of a number, with the counter that allocated it.
+ * A number typed by hand has none. `owned` says the series gave the number
+ * to this invoice; an allocation held by another invoice (this one typed
+ * the same number by hand) or by an owner that could not be told apart is
+ * never released. Nothing is locked: the release writes only on the rows it
+ * read, conditionally, so a concurrent finalize either sees the release or
+ * makes it keep a gap.
+ */
+const readNumberAllocation = async (
+  tx: Transaction,
+  {
+    organizationId,
+    invoiceId,
+    documentType,
+    invoiceNumber,
+  }: NumberReleaseSubject,
+) => {
+  const allocation = (
+    await tx
+      .select({
+        seriesId: numberSeriesAllocations.seriesId,
+        issuedAt: numberSeriesAllocations.issuedAt,
+        invoiceId: numberSeriesAllocations.invoiceId,
+      })
+      .from(numberSeriesAllocations)
+      .where(
+        and(
+          eq(numberSeriesAllocations.organizationId, organizationId),
+          eq(numberSeriesAllocations.documentType, documentType),
+          eq(numberSeriesAllocations.number, invoiceNumber),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (allocation === undefined) {
+    return undefined;
+  }
+  const series =
+    (
+      await tx
+        .select({
+          pattern: numberSeries.pattern,
+          padding: numberSeries.padding,
+        })
+        .from(numberSeries)
+        .where(
+          and(
+            eq(numberSeries.id, allocation.seriesId),
+            eq(numberSeries.organizationId, organizationId),
+          ),
+        )
+    ).at(0) ?? panic("A number allocation outlived its series");
+  const periodKey = toNumberPatternScopeKey({
+    pattern: series.pattern,
+    now: allocation.issuedAt,
+    timeZone: "UTC",
+  });
+  const counter = (
+    await tx
+      .select({ lastValue: numberSeriesCounters.lastValue })
+      .from(numberSeriesCounters)
+      .where(
+        and(
+          eq(numberSeriesCounters.organizationId, organizationId),
+          eq(numberSeriesCounters.seriesId, allocation.seriesId),
+          eq(numberSeriesCounters.periodKey, periodKey),
+        ),
+      )
+  ).at(0);
+  // The counter allocated this number last when it renders the same number
+  // now; a pattern edited since then renders differently and keeps the gap.
+  const owned = allocation.invoiceId === invoiceId;
+  const isLast =
+    owned &&
+    counter !== undefined &&
+    renderMatterReference({
+      now: allocation.issuedAt,
+      pattern: series.pattern,
+      padding: series.padding,
+      seq: counter.lastValue,
+      timeZone: "UTC",
+    }) === invoiceNumber;
+  return { seriesId: allocation.seriesId, owned, periodKey, counter, isLast };
+};
+
+/** What releasing a number would do, read without writing. */
+export const previewNumberRelease = async (
+  tx: Transaction,
+  subject: NumberReleaseSubject,
+): Promise<InvoiceNumberRelease> => {
+  const allocation = await readNumberAllocation(tx, subject);
+  if (allocation === undefined) {
+    return "manual";
+  }
+  return allocation.isLast ? "next_reuses" : "gap";
+};
+
+export type ReleasedNumber =
+  | { type: "manual" }
+  | { type: "gap"; seriesId: SafeId<"numberSeries">; periodKey: string }
+  | {
+      type: "next_reuses";
+      seriesId: SafeId<"numberSeries">;
+      periodKey: string;
+      lastValue: { old: number; new: number };
+    };
+
+/**
+ * Frees an issued number when its invoice is deleted: the reservation goes,
+ * and when it was the last number its series and period allocated, the
+ * counter steps back so the next finalize allocates it again. A number with
+ * later ones after it stays a gap. Only the invoice removal owner calls this,
+ * in the transaction that deletes the invoice.
+ */
+export const releaseInvoiceNumber = async (
+  tx: Transaction,
+  subject: NumberReleaseSubject,
+  recordAuditEvent: AuditRecorder,
+): Promise<ReleasedNumber> => {
+  const allocation = await readNumberAllocation(tx, subject);
+  if (allocation === undefined) {
+    return { type: "manual" };
+  }
+  const { seriesId, periodKey, counter } = allocation;
+  if (!allocation.owned) {
+    return { type: "gap", seriesId, periodKey };
+  }
+  await tx
+    .delete(numberSeriesAllocations)
+    .where(
+      and(
+        eq(numberSeriesAllocations.organizationId, subject.organizationId),
+        eq(numberSeriesAllocations.documentType, subject.documentType),
+        eq(numberSeriesAllocations.number, subject.invoiceNumber),
+        eq(numberSeriesAllocations.invoiceId, subject.invoiceId),
+      ),
+    );
+  let released: ReleasedNumber = { type: "gap", seriesId, periodKey };
+  if (allocation.isLast && counter !== undefined) {
+    // Conditional on the value read: a finalize that moved the counter since
+    // holds or held the row, and this write then matches nothing and keeps
+    // the gap. One that waits on this write allocates the released number.
+    const counterRow = and(
+      eq(numberSeriesCounters.organizationId, subject.organizationId),
+      eq(numberSeriesCounters.seriesId, seriesId),
+      eq(numberSeriesCounters.periodKey, periodKey),
+      eq(numberSeriesCounters.lastValue, counter.lastValue),
+    );
+    const lastValue = counter.lastValue - 1;
+    // The counter holds only positive values; a period with nothing left
+    // allocated starts again from its first number.
+    const stepped =
+      lastValue === 0
+        ? await tx
+            .delete(numberSeriesCounters)
+            .where(counterRow)
+            .returning({ seriesId: numberSeriesCounters.seriesId })
+        : await tx
+            .update(numberSeriesCounters)
+            .set({ lastValue })
+            .where(counterRow)
+            .returning({ seriesId: numberSeriesCounters.seriesId });
+    if (stepped.length > 0) {
+      released = {
+        type: "next_reuses",
+        seriesId,
+        periodKey,
+        lastValue: { old: counter.lastValue, new: lastValue },
+      };
+    }
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.NUMBER_SERIES,
+    resourceId: seriesId,
+    workspaceId: null,
+    changes: {
+      allocatedNumber: { old: subject.invoiceNumber, new: null },
+      ...(released.type === "next_reuses"
+        ? { lastValue: released.lastValue }
+        : {}),
+    },
+    metadata: {
+      invoiceId: subject.invoiceId,
+      periodKey,
+      numberRelease: released.type,
+    },
+  });
+  return released;
 };

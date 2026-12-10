@@ -21,7 +21,6 @@ import {
 } from "@/api/lib/flows/flow-run-queue";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { BACKGROUND_ACTION_KIND } from "@/api/lib/rate-limit/action-kinds";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -192,6 +191,7 @@ export const initFlowRunWorker = ({ db }: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "flow.worker_error" },
       connection: workerConnection,
       concurrency: FLOW_STEP_JOB_CONCURRENCY,
       lockDuration: LOCK_DURATION_MS,
@@ -222,8 +222,6 @@ export const initFlowRunWorker = ({ db }: BullMqWorkerContext) => {
       detached(finalize, "flow-run-worker.fail-flow-run-from-worker");
     }
   });
-
-  worker.on("error", createQueueWorkerErrorLogger("flow.worker_error"));
 
   logger.info("flow.worker_started", {
     concurrency: String(FLOW_STEP_JOB_CONCURRENCY),

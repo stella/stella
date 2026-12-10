@@ -53,13 +53,22 @@ export const corpusProjectionErasureIsRecorded = ({
   before,
 }: CorpusProjectionErasureWindow): SQL => {
   const evidence = {
-    case_law: sql`EXISTS (
-      SELECT 1 FROM ${caseLawIndexJobs}
-      WHERE ${caseLawIndexJobs.decisionId} = ${entityId}
-        AND ${caseLawIndexJobs.operation} = 'withdraw'
-        AND ${caseLawIndexJobs.status} = 'succeeded'
-        AND ${caseLawIndexJobs.createdAt} >= ${reservedAt}::timestamptz
-        ${before === null ? sql`` : sql`AND ${caseLawIndexJobs.createdAt} < ${before}::timestamptz`}
+    // The trail outlives a removed decision, so a record counts only while
+    // its decision row exists: a copy of a removed decision is not decided by
+    // its earlier withdrawal.
+    case_law: sql`(
+      EXISTS (
+        SELECT 1 FROM ${caseLawIndexJobs}
+        WHERE ${caseLawIndexJobs.decisionId} = ${entityId}
+          AND ${caseLawIndexJobs.operation} = 'withdraw'
+          AND ${caseLawIndexJobs.status} = 'succeeded'
+          AND ${caseLawIndexJobs.createdAt} >= ${reservedAt}::timestamptz
+          ${before === null ? sql`` : sql`AND ${caseLawIndexJobs.createdAt} < ${before}::timestamptz`}
+      )
+      AND (
+        SELECT true FROM ${caseLawDecisions}
+        WHERE ${caseLawDecisions.id} = ${entityId}
+      ) IS TRUE
     )`,
     legislation: sql`false`,
   } satisfies Record<CorpusFamily, SQL>;

@@ -86,10 +86,13 @@ jobs:
 
   # Proposes the measured table as a pull request that changes nothing else.
   # Main only: a dispatch from a feature branch measured that branch's tests.
+  # It also runs after a failed measure job: every receipt that job uploaded
+  # still refreshes the files it measured passing, and the failed job keeps
+  # the run red, which the scheduled-run alert reports.
   refresh:
     name: Propose the refreshed memory profile
     needs: measure
-    if: github.repository == 'stella/stella' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.repository == 'stella/stella' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -139,6 +142,11 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+          partial="$(jq -r '[.keptFiles, .failedFiles, .incompleteShards] | map(length) | select(add > 0) | "\(.[0]) files kept their previous peak; \(.[1]) failed; incomplete shards: \(.[2])."' "$RUNNER_TEMP/refresh-report.json")"
+          if [[ -n "$partial" ]]; then
+            echo "::warning title=Partial API test memory refresh::$partial"
+          fi
+
           # The pull request carries the table alone.
           unexpected="$(git status --porcelain --untracked-files=all -- . ":(exclude,literal)$PEAK_RSS_TABLE")"
           if [[ -n "$unexpected" ]]; then
@@ -156,7 +164,7 @@ jobs:
             echo "pr-body<<PR_BODY_EOF"
             echo "Replaces \`$PEAK_RSS_TABLE\` with the per-file peaks from [the weekly measurement run]($RUN_URL); no other file changes."
             echo
-            jq -r '"New files: \(.newFiles | length). Unmeasured files: \(.unmeasuredFiles | length). Removed files: \(.removedFiles | length)."
+            jq -r '"New files: \(.newFiles | length). Unmeasured files: \(.unmeasuredFiles | length). Removed files: \(.removedFiles | length). Files keeping their previous peak: \(.keptFiles | length); raised by a failed run: \(.raisedFiles | length) (failed tests: \(.failedFiles | length); incomplete shards: \(.incompleteShards | length))."
               + (if .biggestRelativeChange then " Largest relative change: `\(.biggestRelativeChange.file)` from \(.biggestRelativeChange.previousPeakMb) MB to \(.biggestRelativeChange.peakMb) MB." else "" end)' \
               "$RUNNER_TEMP/refresh-report.json"
             echo "PR_BODY_EOF"

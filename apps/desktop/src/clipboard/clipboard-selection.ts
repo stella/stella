@@ -107,14 +107,23 @@ export const clipboardDismissalCopy = (
   }
 };
 
+/**
+ * How far reading native history got: no snapshot yet (the snapshot is a
+ * placeholder, and an empty list means nothing yet), a read that failed
+ * before any snapshot landed, or a snapshot applied.
+ */
+type ClipboardHistoryRead = "reading" | "unreadable" | "read";
+
 type ClipboardHistoryState = {
   snapshot: ClipboardSnapshot;
   selection: ClipboardSelectionState;
+  read: ClipboardHistoryRead;
 };
 
 type ClipboardHistoryAction =
   | Exclude<ClipboardSelectionAction, { type: "historyChanged" }>
   | { type: "snapshotReceived"; snapshot: ClipboardSnapshot }
+  | { type: "snapshotFailed" }
   | { type: "settingsReceived"; settings: ClipboardSettingsSnapshot }
   | { type: "captureReceived"; update: ClipboardCaptureUpdate };
 
@@ -124,7 +133,12 @@ export const clipboardHistory = (
   action: ClipboardHistoryAction,
 ): ClipboardHistoryState => {
   if (action.type === "captureReceived") {
-    if (action.update.revision !== state.snapshot.revision + 1) {
+    // A capture is a change to a snapshot; without one there is nothing to
+    // apply it to.
+    if (
+      state.read !== "read" ||
+      action.update.revision !== state.snapshot.revision + 1
+    ) {
       return state;
     }
     const removedIds = new Set(action.update.removedItemIds);
@@ -162,6 +176,10 @@ export const clipboardHistory = (
       },
     });
   }
+  if (action.type === "snapshotFailed") {
+    // Once history is read, a failed re-read keeps what is shown.
+    return state.read === "reading" ? { ...state, read: "unreadable" } : state;
+  }
   if (action.type === "settingsReceived") {
     const snapshot = withClipboardSettings(state.snapshot, action.settings);
     return snapshot === state.snapshot ? state : { ...state, snapshot };
@@ -171,6 +189,7 @@ export const clipboardHistory = (
       return state;
     }
     return {
+      read: "read",
       snapshot: action.snapshot,
       selection: clipboardSelection(state.selection, {
         type: "historyChanged",
@@ -185,6 +204,7 @@ export const clipboardHistory = (
     return state;
   }
   return {
+    read: state.read,
     snapshot: state.snapshot,
     selection: clipboardSelection(state.selection, action),
   };

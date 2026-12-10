@@ -470,6 +470,31 @@ test("the recorder owns audit insertion while other writes still require an even
   ).toEqual([1]);
 });
 
+test("the corpus trail's writer owns its index-job inserts and nothing else", async () => {
+  const trailPath = "apps/api/src/lib/legal-search/corpus-index-job-audit.ts";
+  const trailInsert =
+    "export const record = (tx) => tx.insert(caseLawIndexJobs);";
+  expect(
+    await lintSingleRule(RULE, trailInsert, {
+      sourcePath: trailPath,
+      ruleOptionsForRoot: (root) => ({ root }),
+    }),
+  ).toEqual([]);
+  expect(
+    await lintSingleRule(RULE, trailInsert, {
+      sourcePath: SOURCE_PATH,
+      ruleOptionsForRoot: (root) => ({ root }),
+    }),
+  ).toEqual([1]);
+  expect(
+    await lintSingleRule(
+      RULE,
+      "export const record = (tx) => tx.delete(caseLawIndexJobs);",
+      { sourcePath: trailPath, ruleOptionsForRoot: (root) => ({ root }) },
+    ),
+  ).toEqual([1]);
+});
+
 describe("raw inserts owned by the canonical audit recorder", () => {
   const recorderPath = "apps/api/src/lib/db/audit-recording.ts";
   const lintRawInsert = async (

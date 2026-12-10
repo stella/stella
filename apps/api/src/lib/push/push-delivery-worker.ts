@@ -37,7 +37,6 @@ import {
 import type { DeliverableDevice } from "@/api/lib/push/push-devices";
 import { buildMobilePushPayload } from "@/api/lib/push/push-payload";
 import type { PushNotificationPointer } from "@/api/lib/push/push-payload";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
@@ -335,6 +334,7 @@ export const initPushDeliveryWorker = ({ db }: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "push_delivery.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -358,10 +358,6 @@ export const initPushDeliveryWorker = ({ db }: BullMqWorkerContext) => {
       ctx: { entityId: notificationId, queue: PUSH_DELIVERY_QUEUE_NAME },
     });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("push_delivery.worker_error"),
-  );
 
   logger.info("push_delivery.worker_started", {
     concurrency: String(WORKER_CONCURRENCY),

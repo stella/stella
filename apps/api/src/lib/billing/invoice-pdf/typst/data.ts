@@ -14,6 +14,7 @@ import {
   type InvoiceDocumentType,
   type InvoicePartyId,
   invoiceSellerCountryOf,
+  issuerVatStatusOf,
   isVatRateSource,
   legalNotesFor,
   normalizeIban,
@@ -494,8 +495,9 @@ type PdfLine = RenderInvoicePdfOptions["invoice"]["lines"][number];
  */
 const DOMESTIC_ACCOUNT_FIRST: ReadonlySet<string> = new Set(["cs", "sk"]);
 
+// The removal decision reads the same status from the issued lines.
 const vatLayoutOf = (lines: readonly PdfLine[]): VatLayout =>
-  lines.some((line) => line.vatTreatment !== "not_vat_payer")
+  issuerVatStatusOf(lines.map((line) => line.vatTreatment)) === "vat_payer"
     ? "vat_payer"
     : "non_payer";
 

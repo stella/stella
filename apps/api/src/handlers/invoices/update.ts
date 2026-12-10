@@ -303,6 +303,38 @@ const creditedLinesPinDocument = async (
       })
     : null;
 
+type IssuedIdentity = CreditNoteDocument & {
+  sellerProfileId: SafeId<"sellerProfile"> | null;
+};
+
+/**
+ * What an issued invoice reverted to draft keeps: its document type, the
+ * original it corrects, its seller (its first issue recorded the seller's VAT
+ * status) and its assigned number. One owner, so a reverted draft never
+ * reissues as another document.
+ */
+const issuedIdentityRefusal = (
+  existing: IssuedIdentity & {
+    finalizedAt: Date | null;
+    invoiceNumber: string | null;
+  },
+  next: IssuedIdentity & { invoiceNumber: string | null | undefined },
+) =>
+  existing.finalizedAt === null ||
+  (next.documentType === existing.documentType &&
+    next.originalInvoiceId === existing.originalInvoiceId &&
+    next.sellerProfileId === existing.sellerProfileId &&
+    (next.invoiceNumber === undefined ||
+      next.invoiceNumber === existing.invoiceNumber))
+    ? null
+    : new HandlerError({
+        status: 409,
+        code: "invoice_issued_identity_locked",
+        message:
+          "Document type, original invoice, seller, and assigned number cannot be cleared or changed after finalize",
+        hint: "Finalize the invoice again as it was issued, take it back as removal in invoices.get says (delete or correct it), then bill on a new invoice.",
+      });
+
 type SellerProfileAvailabilityOptions = {
   sellerProfileId: SafeId<"sellerProfile">;
   organizationId: SafeId<"organization">;
@@ -335,8 +367,10 @@ const updateInvoice = createSafeHandler(
       "profile, buyer details as they should read on the document, or the " +
       "advances it deducts. " +
       "Omitted fields stay unchanged; null clears an optional field. Only " +
-      "draft invoices can be edited. Type and original invoice become immutable " +
-      "after the first finalize, including after reverting to draft. Credit notes " +
+      "draft invoices can be edited. Type, original invoice, issuing seller " +
+      "profile, and assigned number become immutable after the first finalize, " +
+      "including after reverting to draft; changing one is refused with " +
+      "invoice_issued_identity_locked. Credit notes " +
       "require an eligible original in the same matter. Currency cannot change while " +
       "the invoice has lines or attached entries. advanceDeductions replaces the " +
       "paid advances a draft final invoice (documentType invoice) deducts: each " +
@@ -415,20 +449,17 @@ const updateInvoice = createSafeHandler(
             changedFields.originalInvoiceId === undefined
               ? existing.originalInvoiceId
               : changedFields.originalInvoiceId;
-          if (
-            existing.finalizedAt !== null &&
-            (documentType !== existing.documentType ||
-              originalInvoiceId !== existing.originalInvoiceId ||
-              (changedFields.invoiceNumber !== undefined &&
-                changedFields.invoiceNumber !== existing.invoiceNumber))
-          ) {
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                message:
-                  "Document type, original invoice, and assigned number cannot be cleared or changed after finalize",
-              }),
-            );
+          const issued = issuedIdentityRefusal(existing, {
+            documentType,
+            originalInvoiceId,
+            sellerProfileId:
+              changedFields.sellerProfileId === undefined
+                ? existing.sellerProfileId
+                : changedFields.sellerProfileId,
+            invoiceNumber: changedFields.invoiceNumber,
+          });
+          if (issued !== null) {
+            return Result.err(issued);
           }
           const pinned = await creditedLinesPinDocument(tx, existing, {
             documentType,

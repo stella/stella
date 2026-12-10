@@ -755,7 +755,9 @@
     "outdated": "Serveris atbildēja formātā, ko šī lietotnes versija nesaprot. Atjauniniet lietotni vai serveri, ja to pārvaldāt.",
     "refused": "Serveris noraidīja pieprasījumu (kļūdas kods {status}).",
     "server": "Serverī radās problēma (kļūdas kods {status}). Pēc brīža mēģiniet vēlreiz.",
-    "session": "Jūsu pieteikšanās ir beigusies. Piesakieties vēlreiz."
+    "session": "Jūsu pieteikšanās ir beigusies. Piesakieties vēlreiz.",
+    "twoFactor": "Šī organizācija pieprasa divu faktoru autentifikāciju. Konta drošības iestatījumos iestatiet autentifikācijas lietotni un mēģiniet vēlreiz.",
+    "twoFactorSetUp": "Iestatīt divu faktoru autentifikāciju"
   },
   "mailbox": {
     "back": "Atpakaļ uz e-pasta ziņojumiem",

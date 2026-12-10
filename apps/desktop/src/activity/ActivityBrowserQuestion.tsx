@@ -7,6 +7,7 @@ import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { CheckIcon, XIcon } from "@stll/ui/icons";
 
+import { useSettingChanges } from "../shared/use-setting-changes";
 import type {
   ActivityAppExclusion,
   ActivityDaySnapshot,
@@ -46,9 +47,11 @@ export const useBrowserQuestion = () => {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [pending, setPending] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<BrowserOutcome | null>(null);
+  // An answer being saved; a second press on the same browser is ignored.
+  const { act } = useSettingChanges<null, string>(null);
   return {
+    act,
     dismissed,
     dismiss: (browser: ActivityAppExclusion) =>
       setDismissed(
@@ -57,8 +60,6 @@ export const useBrowserQuestion = () => {
       ),
     outcome,
     setOutcome,
-    pending,
-    setPending,
   };
 };
 
@@ -92,7 +93,6 @@ export const BrowserQuestion = ({
   const answer = (choice: BrowserChoice) => {
     const [first, ...rest] = captureModeCommands(snapshot, browser, choice);
     const settle = () => {
-      state.setPending(null);
       state.dismiss(browser);
       state.setOutcome({ browser, choice });
     };
@@ -100,10 +100,10 @@ export const BrowserQuestion = ({
       settle();
       return;
     }
-    state.setPending(browser.identifier);
     const send = (
       next: CaptureModeCommand,
       remaining: CaptureModeCommand[],
+      done: (taken: boolean) => void,
     ) => {
       onCommand(
         next.command,
@@ -112,16 +112,22 @@ export const BrowserQuestion = ({
           const [following, ...after] = remaining;
           if (following === undefined) {
             settle();
+            done(true);
             return;
           }
-          send(following, after);
+          send(following, after, done);
         },
-        () => state.setPending(null),
+        () => done(false),
       );
     };
-    send(first, rest);
+    void state.act(
+      browser.identifier,
+      async () =>
+        await new Promise<boolean>((resolve) => {
+          send(first, rest, resolve);
+        }),
+    );
   };
-  const pending = state.pending === browser.identifier;
   const bdi = (chunks: ReactNode) => <bdi dir="auto">{chunks}</bdi>;
   return (
     <section
@@ -150,8 +156,6 @@ export const BrowserQuestion = ({
         <Button
           aria-label={t("browserQuestionLater")}
           className="-me-2 -mt-1"
-          disabled={pending}
-          disabledReason={t("savingCapturePreference")}
           onClick={() => state.dismiss(browser)}
           size="icon-sm"
           tooltip={t("browserQuestionLater")}
@@ -161,22 +165,10 @@ export const BrowserQuestion = ({
         </Button>
       </div>
       <div className="flex flex-wrap gap-2 ps-7">
-        <Button
-          disabled={pending}
-          disabledReason={t("savingCapturePreference")}
-          onClick={() => answer("titles")}
-          size="sm"
-          variant="outline"
-        >
+        <Button onClick={() => answer("titles")} size="sm" variant="outline">
           {t("browserQuestionRecordTitles")}
         </Button>
-        <Button
-          disabled={pending}
-          disabledReason={t("savingCapturePreference")}
-          onClick={() => answer("appOnly")}
-          size="sm"
-          variant="outline"
-        >
+        <Button onClick={() => answer("appOnly")} size="sm" variant="outline">
           {t("browserQuestionAppNameOnly")}
         </Button>
       </div>

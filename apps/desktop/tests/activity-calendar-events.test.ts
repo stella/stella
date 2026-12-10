@@ -64,7 +64,7 @@ const ready = (events: DesktopCalendarEvent[]): ActivityCalendarDay => ({
 describe("calendar events beside recorded time", () => {
   test("a recorded call takes the title of the event it overlaps", () => {
     const lane = calendarEventLane({
-      day: ready([timed("Hearing prep, Novák", at(10), at(11))]),
+      day: ready([timed("Hearing prep, lease", at(10), at(11))]),
       segments: [segment("teams", at(10, 5), at(10, 50), true)],
       dayRange,
     });
@@ -72,7 +72,7 @@ describe("calendar events beside recorded time", () => {
     expect(lane.timed[0]?.recordedMs).toBe(45 * MINUTE);
     expect(
       callEventTitle({ startMs: at(10, 5), endMs: at(10, 50) }, lane.timed),
-    ).toBe("Hearing prep, Novák");
+    ).toBe("Hearing prep, lease");
   });
 
   test("a call names the event it overlaps longest, the earlier on a tie", () => {

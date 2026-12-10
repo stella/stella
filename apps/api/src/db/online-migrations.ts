@@ -1236,7 +1236,10 @@ const probeRepair = async ({
 
 /**
  * A repair's completion under `budgetMs`, or undefined when the read runs
- * past it. The session goes back to the walk's budget either way.
+ * past it. The session goes back to the walk's budget either way. The walk's
+ * session holds no transaction here: it runs outside one between steps, and a
+ * read that opens one does so through `runRawTransaction`, which rolls it back
+ * when the timeout throws. So a timed-out read leaves nothing to end.
  */
 const readCompletionWithin = async (
   connection: OnlineMigrationConnection,
@@ -1255,8 +1258,6 @@ const readCompletionWithin = async (
     if (!isPgStatementTimeout(read.error)) {
       throw completionReadError(repair, read.error);
     }
-    // A read inside a transaction leaves it aborted; outside one this warns.
-    await connection.execute("ROLLBACK");
     return undefined;
   } finally {
     await connection.execute(WALK_STATEMENT_TIMEOUT_SQL);

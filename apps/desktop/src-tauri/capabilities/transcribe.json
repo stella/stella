@@ -29,6 +29,7 @@
     "allow-transcribe-history-put",
     "allow-transcribe-history-delete",
     "allow-transcribe-history-get-retention",
-    "allow-transcribe-history-set-retention"
+    "allow-transcribe-history-set-retention",
+    "allow-transcribe-close-answer"
   ]
 }

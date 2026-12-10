@@ -486,18 +486,6 @@
     "reason": "transaction-boundary in apps/api/scripts/seed-test-user.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/scripts/seed-usage-policies-runner.ts",
-    "fingerprint": "b968702d2dd6d8670a7af5e3d3af54c1596690560ed7aaad14621ae97636428a",
-    "count": 1,
-    "reason": "builder-for in apps/api/scripts/seed-usage-policies-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/scripts/seed-usage-policies-runner.ts",
-    "fingerprint": "e489d6822c95b1010baa451ee63165503f626c16b97678c18f7daf29986c928f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/scripts/seed-usage-policies-runner.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
     "file": "apps/api/src/agent-auth/credential-storage.ts",
     "fingerprint": "744f6760ce6f2d5b324ac88dfba6f9d20a682c566b1c618a2d4edc5ace582a4f",
     "count": 1,
@@ -1162,54 +1150,6 @@
     "fingerprint": "0c0f7023142465eeb37325ac607e8ed77bb7c779e77008d3379ab3f1682f77ae",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "2d9c39235b429e363555b6de084c5e4ac571c153e693d51e4ba29f92774efadf",
-    "count": 1,
-    "reason": "savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "50677caef12d3f45a4fedcd8be18b72a4fe995532d58a8f8387e26dc76c46c8b",
-    "count": 1,
-    "reason": "release savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5808fd64a8d24f3db65c5e7095bd02b497407fda4983431eb951f70cf896962f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5aaaa347fc639a59ceaaad409c540736b78c74a827d3160f7f28e85c0d18d3ea",
-    "count": 1,
-    "reason": "release savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "9d35849ec78c8340596ce604f59e75e2610907488ae028313aeded3e22695e14",
-    "count": 1,
-    "reason": "savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "c828828606d68979324005b5e9099d9282a9901b45be6e317e26b67de15607ad",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "d016c22b353065ac45fb8b033032ce035befc0806624509542a4b0f371c341eb",
-    "count": 1,
-    "reason": "rollback to savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "e5e375483d4c9d49926376f105f5a953bead82b605744d2160325ac0cb15981a",
-    "count": 1,
-    "reason": "rollback to savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
   },
   {
     "file": "apps/api/src/handlers/invoices/lines/create.ts",
@@ -3336,6 +3276,18 @@
     "fingerprint": "73b226624cc4c24efb82687a4728327000ede9429b4480c3c177fd20c887fe6f",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/usage/configured-access-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/usage/policy-seeds.ts",
+    "fingerprint": "b968702d2dd6d8670a7af5e3d3af54c1596690560ed7aaad14621ae97636428a",
+    "count": 1,
+    "reason": "Usage policy seeding moved from the operator script to lib/usage unchanged, so the scheduler can reconcile configured seeds; same retirement row lock, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/usage/policy-seeds.ts",
+    "fingerprint": "bf34dd9d1c9627e1f0c948fac34d28a6901d838c53c190ee74e235d83a6fc8cb",
+    "count": 1,
+    "reason": "Usage policy seeding moved from the operator script to lib/usage; the same single root transaction, now also running the caller's audit insert before commit; no additional lock acquisition."
   },
   {
     "file": "apps/api/src/lib/usage/renewing-hosted-subscription.ts",

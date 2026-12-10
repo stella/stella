@@ -132,7 +132,10 @@ export type TestRssFile = {
 };
 export type TestRssTable = {
   environment: TestRssEnvironment;
-  /** When the run's last shard finished measuring, as an ISO 8601 instant. */
+  /**
+   * When the run behind its oldest rows finished measuring, as an ISO 8601
+   * instant: a refresh that keeps a previous row keeps the previous time.
+   */
   measuredAt: string;
   baselineMb: number;
   files: Readonly<Record<string, TestRssFile>>;
@@ -497,7 +500,7 @@ type TestRssArtifactOptions = {
   baselineMb: number;
   environment: TestRssEnvironment;
   source: TestRssSource;
-  /** Shard and file count let a refresh prove the run measured every file it owned. */
+  /** Shard and file count let a refresh name a shard that stopped early or never reported. */
   shard: TestRssShard;
   plannedFiles: number;
 };

@@ -27,6 +27,26 @@ Windows clients retain identification-only security quality of service.
 These channel operations do not use application-data file opens, apart from
 the endpoint record.
 
+A place the user chose in a native save dialog is the user's own folder, not
+application data. `local_store::pick_save_path` shows the dialog and returns a
+`PickedSavePath`, whose path stays inside `local_store`; only
+`write_user_picked_atomic` writes it. That write goes through a temporary
+sibling in the chosen folder, flushed and renamed over the destination, with
+the user's default permissions and no application-root check. After the
+rename, Unix flushes the folder; Windows has no folder flush, so it reopens
+the file under its new name and flushes it (`FlushFileBuffers`), which also
+commits its metadata. Both flushes are best effort: the file is saved under
+its name already, and a flush that fails is logged at debug level. A failed
+save logs only the failed step and error kind and attempts to remove the
+temporary file; that removal can fail, and then a temporary file holding all
+or part of the document may remain next to the destination, with a warning
+logged. A folder that refuses the temporary file (a macOS privacy-protected
+folder grants only the picked file) gets a chosen name that does not exist
+yet created and written directly, and removed again if that write fails; an
+existing file there is never written in place, so the save fails and the
+file stays as it was. Clippy rejects the dialog's save methods outside
+`local_store`.
+
 The approved roots are Stella's platform data, local-data, cache and state
 directories, plus its macOS log directory. The macOS LaunchAgents directory
 is a shared per-user registration directory. Root handles are cached; a
