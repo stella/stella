@@ -2,8 +2,8 @@
  * One SharePoint file copied into a matter: a one-way, read-only snapshot.
  *
  * The bytes go through the same scan, encryption detection and document
- * write owners as an upload, so OCR, search indexing, permissions and audit
- * behave as for any uploaded file. Each stored version records the drive item,
+ * write owners as an upload (`store-drive-item.ts`), so OCR, search
+ * indexing, permissions and audit behave as for any uploaded file. Each stored version records the drive item,
  * its ETag and the SHA-256 of the copied bytes as a `sharepoint` document
  * source, and the item's link (`file-links.ts`) names the document and the
  * version holding those bytes, written in the same transaction. A later
@@ -13,7 +13,6 @@
  * provenance only: it also changes on a rename or a metadata edit.
  */
 import { panic, Result } from "better-result";
-import type { InferOk } from "better-result";
 import { and, desc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import {
@@ -36,44 +35,31 @@ import {
 } from "@/api/handlers/sharepoint/file-links";
 import {
   downloadSharepointFile,
+  endsSharepointBatch,
   getSharepointDriveItem,
-  type SharepointDriveItem,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
+import {
+  createDriveItemDocument,
+  driveItemStoreFailure,
+  inspectDriveItemBytes,
+  type InspectedDriveItemBytes,
+  STORE_THREW,
+  storeOrFail,
+  writeDriveItemVersion,
+} from "@/api/handlers/sharepoint/store-drive-item";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   authorizeDocumentWrite,
   authorizeDocumentWriteAccess,
-  documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
-import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
-import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
-import {
-  FileScanRejectedError,
-  scanUpload,
-} from "@/api/lib/file-scan/scan-upload";
-import {
-  detectFileEncryption,
-  uploadFileEncryption,
-} from "@/api/lib/files/detect-file-encryption";
-import {
-  OrganizationFileUsageError,
-  organizationFileUsageHandlerError,
-} from "@/api/lib/files/organization-file-usage";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { failureSink } from "@/api/lib/observability/failure";
-import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-
-const GENERIC_MIME_TYPE = "application/octet-stream";
 
 /** What an import does with one drive item, given what the matter holds. */
 export type SharepointImportPlan =
@@ -261,82 +247,6 @@ const failed = (
   message: error.message,
 });
 
-const ENTITY_VERSION_TARGET_HANDLER_CODES = {
-  "current-version-changed": "current_version_changed",
-  "current-version-not-found": "current_version_not_found",
-  "document-too-large": "document_too_large",
-  "edit-session-open": "edit_session_open",
-  "entity-not-found": "entity_not_found",
-  "entity-read-only": "entity_read_only",
-  "missing-file-field": "missing_file_field",
-  "source-version-not-found": "source_version_not_found",
-  "target-file-not-found": "target_file_not_found",
-  "workspace-not-active": "workspace_not_active",
-} as const satisfies Record<EntityVersionTargetErrorCode, HandlerErrorCode>;
-
-const storeFailure = (
-  error:
-    | { _tag: "DocumentTooLargeError" }
-    | { _tag: "EntityLimitError" }
-    | { _tag: "InvalidParentError" }
-    | { _tag: "MissingFilePropertyError" }
-    | {
-        _tag: "EntityVersionTargetError";
-        code: EntityVersionTargetErrorCode;
-        message: string;
-      }
-    | DocumentWriteRefusedError
-    | OrganizationFileUsageError,
-): HandlerError => {
-  if (error instanceof OrganizationFileUsageError) {
-    return organizationFileUsageHandlerError(error);
-  }
-  if (DocumentWriteRefusedError.is(error)) {
-    return documentWriteRefusalHandlerError(error);
-  }
-  switch (error._tag) {
-    case "DocumentTooLargeError":
-      return new HandlerError({
-        status: 413,
-        code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,
-        message: "The file exceeds the document size limit",
-      });
-    case "EntityLimitError":
-      return new HandlerError({
-        status: 409,
-        code: "entity_limit_reached",
-        message: "The matter has reached its document limit",
-      });
-    case "InvalidParentError":
-      return new HandlerError({
-        status: 404,
-        code: "folder_not_found",
-        message: "The target folder was not found",
-      });
-    case "MissingFilePropertyError":
-      return new HandlerError({
-        status: 422,
-        code: "matter_cannot_store_documents",
-        message: "The matter cannot store documents",
-      });
-    case "EntityVersionTargetError":
-      return new HandlerError({
-        status: 409,
-        code: ENTITY_VERSION_TARGET_HANDLER_CODES[error.code],
-        message: error.message,
-      });
-    default:
-      return panic("Unhandled SharePoint import store failure");
-  }
-};
-
-const storeThrewFailure = failureSink({
-  event: "sharepoint_import.store_threw",
-  expected: [],
-});
-
-const STORE_THREW = Symbol("store-threw");
-
 /**
  * Another import of the same item linked its document between this import's
  * lookup and its write, so this import's document was rolled back.
@@ -345,28 +255,6 @@ const ITEM_LINKED_CONCURRENTLY = Symbol("item-linked-concurrently");
 
 /** What a write's transaction hook recorded for the item's link. */
 type LinkWrite = { outcome: LinkRecordOutcome | null };
-
-/**
- * Runs one document write. A writer that throws (object storage, a lost
- * connection) has failed this file only: it is observed and reported for
- * this file, and the files after it are still imported. `recognize` names
- * the throws a caller expects, which are returned instead of observed.
- */
-const storeOrFail = async <T, Recognized = never>(
-  write: () => Promise<T>,
-  recognize?: (cause: unknown) => Recognized | undefined,
-): Promise<T | typeof STORE_THREW | Recognized> => {
-  const written = await Result.tryPromise(write);
-  if (Result.isError(written)) {
-    const recognized = recognize?.(written.error.cause);
-    if (recognized !== undefined) {
-      return recognized;
-    }
-    observeFailure(written.error, { sink: storeThrewFailure });
-    return STORE_THREW;
-  }
-  return written.value;
-};
 
 const storeThrew = ({
   driveId,
@@ -382,62 +270,6 @@ const storeThrew = ({
   message: "The document could not be stored; import the file again",
 });
 
-/** Bytes checked like an upload: scanned, then their encryption detected. */
-const inspectBytes = async ({
-  bytes,
-  item,
-}: {
-  bytes: Uint8Array;
-  item: SharepointDriveItem;
-}) => {
-  const mimeType = item.mimeType ?? GENERIC_MIME_TYPE;
-  const scanned = await scanUpload({
-    bytes,
-    ownership: "transfer",
-    declaredMimeType: mimeType,
-    fileName: item.name,
-  });
-  if (Result.isError(scanned)) {
-    return Result.err(
-      FileScanRejectedError.is(scanned.error)
-        ? new HandlerError({
-            ...scanned.error.rejection,
-            status: 422,
-            code: "file_rejected",
-          })
-        : new HandlerError({
-            status: 422,
-            code: "file_scan_failed",
-            message: "File security scan failed",
-          }),
-    );
-  }
-  const encryption = uploadFileEncryption(
-    await detectFileEncryption({ mimeType, scanned: scanned.value }),
-    handlerErrorContext("sharepointImport.detectEncryption", {
-      mimeType,
-      sizeBytes: String(scanned.value.bytes.byteLength),
-    }),
-  );
-  if (encryption === null) {
-    return Result.err(
-      new HandlerError({
-        status: 422,
-        code: "file_unreadable",
-        message: "The file appears corrupted",
-      }),
-    );
-  }
-  return Result.ok({ scanned: scanned.value, encryption, mimeType });
-};
-
-type InspectedBytes = InferOk<Awaited<ReturnType<typeof inspectBytes>>>;
-
-/** Graph failures that end the whole request rather than one item. */
-const endsRequest = (error: SharepointGraphError): boolean =>
-  error.code === SHAREPOINT_REFUSAL_CODE.reconnectRequired ||
-  error.code === SHAREPOINT_REFUSAL_CODE.throttled;
-
 type ImportFileOptions = {
   accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
   ref: { driveId: string; itemId: string };
@@ -449,7 +281,7 @@ type StoreItemOptions = {
   ref: { driveId: string; itemId: string };
   target: ImportTarget;
   name: string;
-  inspected: InspectedBytes;
+  inspected: InspectedDriveItemBytes;
   source: SharepointSource;
   remoteCtag: string | null;
 };
@@ -499,7 +331,7 @@ const storeItem = async ({
   ref,
   target,
   name,
-  inspected: { scanned, encryption, mimeType },
+  inspected,
   source,
   remoteCtag,
 }: StoreItemOptions): Promise<
@@ -527,19 +359,16 @@ const storeItem = async ({
       const linkWrite: LinkWrite = { outcome: null };
       const created = await storeOrFail(
         async () =>
-          createEntityFromBuffer({
+          createDriveItemDocument({
             authority: CALLER_AUTHORIZED,
             scopedDb: target.scopedDb,
             organizationId: target.organizationId,
             workspaceId: target.workspaceId,
             userId: target.userId,
             recordAuditEvent: target.recordAuditEvent,
-            buffer: scanned.bytes,
-            fileName: name,
-            mimeType,
-            encryption,
             parentId: target.parentId,
-            scanWarnings: scanned.scanWarnings ?? undefined,
+            name,
+            inspected,
             source,
             afterCreate: async (tx, { entityId, entityVersionId }) => {
               linkWrite.outcome = await recordLinkedVersion(tx, {
@@ -570,7 +399,7 @@ const storeItem = async ({
       }
       return Result.ok(
         Result.isError(created)
-          ? failed(ref, storeFailure(created.error))
+          ? failed(ref, driveItemStoreFailure(created.error))
           : {
               ...ref,
               status: "created",
@@ -591,7 +420,7 @@ const storeItem = async ({
         },
       });
       if (Result.isError(access)) {
-        return Result.ok(failed(ref, storeFailure(access.error)));
+        return Result.ok(failed(ref, driveItemStoreFailure(access.error)));
       }
       const authorized = await authorizeDocumentWrite({
         access: access.value,
@@ -599,11 +428,11 @@ const storeItem = async ({
       });
       if (Result.isError(authorized)) {
         return DocumentWriteRefusedError.is(authorized.error)
-          ? Result.ok(failed(ref, storeFailure(authorized.error)))
+          ? Result.ok(failed(ref, driveItemStoreFailure(authorized.error)))
           : Result.err(authorized.error);
       }
       const versioned = await storeOrFail(async () =>
-        createEntityVersionFromBuffer({
+        writeDriveItemVersion({
           authority: CALLER_AUTHORIZED,
           safeDb: target.safeDb,
           organizationId: target.organizationId,
@@ -611,13 +440,9 @@ const storeItem = async ({
           entityId: plan.entityId,
           userId: target.userId,
           recordAuditEvent: target.recordAuditEvent,
-          buffer: scanned.bytes,
-          fileName: name,
-          mimeType,
-          encryption,
+          name,
+          inspected,
           source,
-          writePolicy: { type: "replace-current-file" },
-          scanWarnings: scanned.scanWarnings ?? undefined,
           afterWrite: async (tx, { entityVersionId }) => {
             const recorded = await recordLinkedVersion(tx, {
               ...link,
@@ -638,7 +463,7 @@ const storeItem = async ({
       }
       return Result.ok(
         Result.isError(versioned)
-          ? failed(ref, storeFailure(versioned.error))
+          ? failed(ref, driveItemStoreFailure(versioned.error))
           : {
               ...ref,
               status: "versioned",
@@ -669,7 +494,9 @@ export const importSharepointFile = async ({
 > => {
   const item = await getSharepointDriveItem({ accessToken, ...ref });
   if (Result.isError(item)) {
-    return endsRequest(item.error) ? item : Result.ok(failed(ref, item.error));
+    return endsSharepointBatch(item.error)
+      ? item
+      : Result.ok(failed(ref, item.error));
   }
   const { eTag, webUrl, size, kind, name } = item.value;
   if (kind !== SHAREPOINT_ITEM_KIND.file) {
@@ -724,7 +551,7 @@ export const importSharepointFile = async ({
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
   });
   if (Result.isError(bytes)) {
-    return endsRequest(bytes.error)
+    return endsSharepointBatch(bytes.error)
       ? bytes
       : Result.ok(failed(ref, bytes.error));
   }
@@ -752,7 +579,7 @@ export const importSharepointFile = async ({
       name,
     });
   }
-  const inspected = await inspectBytes({
+  const inspected = await inspectDriveItemBytes({
     bytes: bytes.value,
     item: item.value,
   });

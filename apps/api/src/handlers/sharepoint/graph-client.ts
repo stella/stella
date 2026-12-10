@@ -712,6 +712,14 @@ const parseDriveFile = (
 const driveItemPathOf = ({ driveId, itemId }: DriveItemRequest): string =>
   `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`;
 
+/**
+ * Graph failures that end a batch of item reads rather than one item: a
+ * revoked grant, or throttling, which applies to every further request.
+ */
+export const endsSharepointBatch = (error: SharepointGraphError): boolean =>
+  error.code === SHAREPOINT_REFUSAL_CODE.reconnectRequired ||
+  error.code === SHAREPOINT_REFUSAL_CODE.throttled;
+
 /** One drive item's current metadata, as the caller may see it. */
 export const getSharepointDriveItem = async (
   request: DriveItemRequest,

@@ -52,7 +52,7 @@ const UPLOAD_PATHS = [
     writes: "        scanWarnings,\n",
   },
   {
-    path: "handlers/sharepoint/import-file.ts",
+    path: "handlers/sharepoint/store-drive-item.ts",
     surface: "SharePoint imports",
     reads: "scanWarnings: scanned.scanWarnings ?? undefined,",
     writes: "scanWarnings: scanned.scanWarnings ?? undefined,",
