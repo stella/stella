@@ -37,6 +37,10 @@ smoke_tmp=$(mktemp -d)
 cleanup() {
   status=$?
   trap - EXIT INT TERM
+  # A run cut short mid-migrate has not printed its log yet.
+  if [[ "$status" != 0 && -s "$smoke_tmp/migrate.log" ]]; then
+    cat "$smoke_tmp/migrate.log"
+  fi
   rm -rf "$smoke_tmp"
   for name in "$probe" "$api" "$redis" "$postgres" "$legacy_postgres"; do
     if [[ "$(docker inspect --format '{{ index .Config.Labels "stella.release-smoke.owner" }}' "$name" 2>/dev/null || true)" == "$run_id" ]]; then
@@ -123,6 +127,8 @@ run_probe() {
 # without new output. The longest quiet stretch of a passing run on a CI
 # runner is under 10 s.
 migrate_quiet_limit_seconds=90
+# A stopped run is a failure even where the caller expects migrate to refuse.
+migrate_stalled_exit=124
 migrate() {
   # Non-RDS database: online index builds must not wait on EBS metrics or a
   # wall-clock busy window.
@@ -141,14 +147,17 @@ migrate() {
       quiet=0
     elif (( ++quiet >= migrate_quiet_limit_seconds )); then
       cat "$log"
+      rm -f "$log"
       printf 'migrate wrote nothing for %s s; stopping it.\n' "$migrate_quiet_limit_seconds" >&2
       docker rm --force "$probe" >/dev/null 2>&1 || true
+      kill "$pid" 2>/dev/null || true
       wait "$pid" || true
-      return 1
+      return "$migrate_stalled_exit"
     fi
   done
   wait "$pid" || status=$?
   cat "$log"
+  rm -f "$log"
   return "$status"
 }
 
@@ -239,7 +248,7 @@ printf '%s\n' "$migration_output"
 migration_exit=0
 migration_output=$(migrate 2>&1) || migration_exit=$?
 printf '%s\n' "$migration_output"
-[[ "$migration_exit" != 0 && "$migration_output" == *'"event":"migrate.stale_bundle_refused"'* ]] || {
+[[ "$migration_exit" != 0 && "$migration_exit" != "$migrate_stalled_exit" && "$migration_output" == *'"event":"migrate.stale_bundle_refused"'* ]] || {
   echo 'Migration did not refuse inconsistent history with pending SQL.' >&2
   exit 1
 }
