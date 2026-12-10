@@ -101,19 +101,29 @@ const mount = (narrative: string) => {
     },
   });
   clients.push(client);
+  let outerSubmits = 0;
+  // The field sits inside the time entry's own form, as it does in the app.
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <QueryClientProvider client={client}>
         <AuthenticatedUserProvider user={me}>
-          <SavedTimeNarratives
-            narrative={narrative}
-            narrativeLanguage="en"
-            onSelect={() => undefined}
-          />
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              outerSubmits += 1;
+            }}
+          >
+            <SavedTimeNarratives
+              narrative={narrative}
+              narrativeLanguage="en"
+              onSelect={() => undefined}
+            />
+          </form>
         </AuthenticatedUserProvider>
       </QueryClientProvider>
     </IntlProvider>,
   );
+  return { outerSubmits: () => outerSubmits };
 };
 
 // happy-dom has no implicit submission; a browser submits the field's form when
@@ -153,8 +163,8 @@ describe("saving a narrative", () => {
     expect(name.getAttribute("aria-describedby")).toBe(preview.id);
   });
 
-  test("Enter saves the edited name with the narrative and closes", async () => {
-    mount(NARRATIVE);
+  test("Enter saves the edited name with the narrative and closes, leaving the time entry unsubmitted", async () => {
+    const { outerSubmits } = mount(NARRATIVE);
     const name = await openSave();
     fireEvent.change(name, { target: { value: "  Lease review  " } });
     answers.push(
@@ -181,6 +191,7 @@ describe("saving a narrative", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: SAVE }) === null).toBe(true),
     );
+    expect(outerSubmits()).toBe(0);
   });
 
   test("Escape cancels without saving, and reopening suggests again", async () => {

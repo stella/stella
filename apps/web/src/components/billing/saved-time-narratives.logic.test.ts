@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   narrativeOneLine,
+  SAVED_NARRATIVE_NAME_MAX_LENGTH,
   SUGGESTED_NARRATIVE_NAME_MAX_GRAPHEMES,
   suggestNarrativeName,
 } from "./saved-time-narratives.logic";
@@ -73,8 +74,11 @@ describe("suggestNarrativeName", () => {
     const accented = "é";
     const narrative = `${family}${flag}${accented}`.repeat(30);
     const name = suggestNarrativeName(narrative);
-    expect(graphemeCount(name)).toBe(SUGGESTED_NARRATIVE_NAME_MAX_GRAPHEMES);
-    expect(name).toBe(`${family}${flag}${accented}`.repeat(20));
+    // 14 code units a repeat: the API's limit is reached before the
+    // grapheme cap, and the cut still falls between whole graphemes.
+    expect(`${family}${flag}${accented}`.length).toBe(14);
+    expect(name).toBe(`${family}${flag}${accented}`.repeat(9));
+    expect(name.length).toBeLessThanOrEqual(SAVED_NARRATIVE_NAME_MAX_LENGTH);
     expect(name.isWellFormed()).toBe(true);
   });
 
@@ -88,6 +92,46 @@ describe("suggestNarrativeName", () => {
     expect(narrative.startsWith(name)).toBe(true);
     expect(narrative.charAt(name.length)).toBe(" ");
     expect(name.isWellFormed()).toBe(true);
+  });
+
+  test("stays within the API's code-unit limit for wide graphemes", () => {
+    // Each grapheme is 11 UTF-16 code units, so 60 of them would be 660.
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
+    expect(family.length).toBe(11);
+    const name = suggestNarrativeName(family.repeat(80));
+    expect(name.length).toBeLessThanOrEqual(SAVED_NARRATIVE_NAME_MAX_LENGTH);
+    expect(name).toBe(family.repeat(11));
+    expect(name.isWellFormed()).toBe(true);
+  });
+
+  test("cuts a short line of wide graphemes to the code-unit limit on a word", () => {
+    // Three graphemes of six code units each: few graphemes, many code units.
+    const word = "a\u0301\u0302\u0303\u0304\u0305".repeat(3);
+    const narrative = Array.from({ length: 10 }, () => word).join(" ");
+    expect(graphemeCount(narrative)).toBe(39);
+    expect(narrative.length).toBe(189);
+    const name = suggestNarrativeName(narrative);
+    expect(name).toBe(Array.from({ length: 6 }, () => word).join(" "));
+    expect(name.length).toBeLessThanOrEqual(SAVED_NARRATIVE_NAME_MAX_LENGTH);
+  });
+
+  test("a single grapheme longer than the limit still yields a well-formed name", () => {
+    const narrative = `a${"\u0301".repeat(300)}`;
+    const name = suggestNarrativeName(narrative);
+    expect(name.length).toBe(SAVED_NARRATIVE_NAME_MAX_LENGTH);
+    expect(name.isWellFormed()).toBe(true);
+  });
+
+  test("never suggests a blank name for a line of separators", () => {
+    const dashes = "-".repeat(80);
+    expect(suggestNarrativeName(`${dashes}\nBody`)).toBe(
+      "-".repeat(SUGGESTED_NARRATIVE_NAME_MAX_GRAPHEMES),
+    );
+    const mixed = "-- ".repeat(40);
+    const name = suggestNarrativeName(mixed);
+    expect(name.trim().length).toBeGreaterThan(0);
+    expect(mixed.startsWith(name)).toBe(true);
+    expect(suggestNarrativeName("---")).toBe("---");
   });
 });
 

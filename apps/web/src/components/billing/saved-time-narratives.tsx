@@ -37,11 +37,11 @@ import { stringCursorSeed } from "@/lib/infinite-query";
 
 import {
   narrativeOneLine,
+  SAVED_NARRATIVE_NAME_MAX_LENGTH,
   suggestNarrativeName,
 } from "./saved-time-narratives.logic";
 
 const PAGE_SIZE = 25;
-const NAME_MAX_LENGTH = 128;
 export const savedTimeNarrativesKeys = {
   list: (organizationId: string, userId: string) => [
     "saved-time-narratives",
@@ -352,14 +352,16 @@ const SaveNarrativePopover = ({
         className="w-80"
         side="bottom"
       >
+        {/* No `dirty`: a name is cheap to retype, and a dirty source here
+            would register with the time entry dialog's unsaved-changes
+            guard. */}
         <Form
           density="snug"
-          dirty={name.trim() !== "" && name !== suggestedName}
-          onDiscard={() => {
-            setIsSaveOpen(false);
-          }}
           onSubmit={(event) => {
             event.preventDefault();
+            // The popup is portalled, but React still bubbles the submit to
+            // the time entry form this field sits in.
+            event.stopPropagation();
             const trimmedName = name.trim();
             if (trimmedName !== "" && !create.isPending) {
               create.mutate(trimmedName);
@@ -373,7 +375,7 @@ const SaveNarrativePopover = ({
               autoComplete="off"
               autoFocus
               id={nameInputId}
-              maxLength={NAME_MAX_LENGTH}
+              maxLength={SAVED_NARRATIVE_NAME_MAX_LENGTH}
               onChange={(event) => setName(event.currentTarget.value)}
               ref={selectSuggestedName}
               required
