@@ -388,12 +388,10 @@ if (!databaseUrl || !enabled) {
             statementsPerFile.add(statements.length);
             expect(page.items.length).toBeLessThanOrEqual(SITEMAP_RANGE_ROWS);
             for (const item of page.items) {
-              expect(item.updatedAt.toISOString()).toBe(
-                stored.get(item.id) ?? "not stored",
-              );
+              expect(item.updatedAt).toBe(stored.get(item.id) ?? "not stored");
             }
             const newest = Math.max(
-              ...page.items.map(({ updatedAt }) => updatedAt.getTime()),
+              ...page.items.map(({ updatedAt }) => Date.parse(updatedAt)),
             );
             expect(file.lastmod).toBe(dayOf(new Date(newest)));
             expect(newest).toBeLessThanOrEqual(NEWEST_UPDATE.getTime());

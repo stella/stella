@@ -1,0 +1,4 @@
+{
+  "row-level-security": "Enabling and forcing RLS on case_law_sitemap_shard_files, created empty in this migration, acquires no lock on any pre-existing relation.",
+  "create-policy": "Creating policies on case_law_sitemap_shard_files, created empty in this migration, acquires no lock on any pre-existing relation; the one reader policy on case_law_sitemap_changes is a catalog-only addition under the migration's lock_timeout."
+}

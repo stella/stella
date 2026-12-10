@@ -1086,7 +1086,10 @@ describe("public-law reader role", () => {
     const shards = await listSitemapShardsHandler(caseLawDb);
     expect(shards).toMatchObject({ items: [] });
     await caseLawDb(async (tx) => {
-      await readSitemapDecisionAlternates(tx, ["reader-role-census"]);
+      await readSitemapDecisionAlternates(tx, {
+        country: "CZE",
+        languageGroupKeys: ["reader-role-census"],
+      });
     });
 
     // The read looks the file up as the reader before it reads a decision;

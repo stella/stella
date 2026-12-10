@@ -490,6 +490,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Public sitemap shard snapshot: written by the owner-run scheduler refresh
   // and read only by the public-law reader, never through the request role.
   "case_law_sitemap_shards",
+  // The files the owner-run renderer writes from those shards: read only by
+  // the public-law reader, and deleted by the ingestion role on a removal.
+  "case_law_sitemap_shard_files",
   "case_law_browse_facet_counts",
   "case_law_source_arrivals",
   "case_law_coverage_summaries",

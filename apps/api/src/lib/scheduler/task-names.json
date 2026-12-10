@@ -26,6 +26,7 @@
     "caseLaw.refreshCoverage",
     "caseLaw.refreshSitemapShards",
     "caseLaw.refreshSourceArrivals",
+    "caseLaw.renderSitemapShardFiles",
     "caseLaw.reportFreshness",
     "caseLaw.seedCalendarCounts",
     "caseLaw.seedPopulationCounts",

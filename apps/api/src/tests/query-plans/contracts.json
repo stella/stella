@@ -165,6 +165,12 @@
       }
     ]
   },
+  "case-law.sitemap-shard-file-read": {
+    "scans": []
+  },
+  "case-law.sitemap-shard-file-candidates": {
+    "scans": []
+  },
   "legislation.sitemap-shard-read": {
     "scans": [
       {

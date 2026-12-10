@@ -52,6 +52,8 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawProvisionExtractions: "case_law_provision_extractions",
   caseLawReconciliationItems: "case_law_reconciliation_items",
   caseLawSearchDocuments: "case_law_search_documents",
+  caseLawSitemapChanges: "case_law_sitemap_changes",
+  caseLawSitemapShardFiles: "case_law_sitemap_shard_files",
   caseLawSitemapShards: "case_law_sitemap_shards",
   caseLawSourceArrivals: "case_law_source_arrivals",
   caseLawStatuteCitationCounts: "case_law_statute_citation_counts",
@@ -80,8 +82,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
 
 export type PublicLawRelation =
   | (typeof PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT)[keyof typeof PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT]
-  | keyof typeof COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION
-  | keyof typeof SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION;
+  | keyof typeof COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION;
 
 /** How this release relates to a column's grant. */
 export type PublicLawColumnGrant = "required" | "permitted";
@@ -107,35 +108,6 @@ export const COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION = {
   },
   case_law_published_decisions: {
     normalized_s3_key: "permitted",
-  },
-} as const satisfies PublicLawColumnGrantsByRelation;
-
-/**
- * Expansion release for sitemap shard files rendered ahead of their read:
- * permit the reader's columns of the files, and the month key of the change
- * log whose pending rows keep a file from being served, before a later
- * release grants and reads them. This release neither grants these columns
- * nor reads them.
- */
-export const SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION = {
-  case_law_sitemap_shard_files: {
-    country: "permitted",
-    year: "permitted",
-    month: "permitted",
-    bucket: "permitted",
-    total: "permitted",
-    last_modified_at: "permitted",
-    range_start_date: "permitted",
-    range_start_id: "permitted",
-    range_end_date: "permitted",
-    range_end_id: "permitted",
-    body_format: "permitted",
-    body: "permitted",
-  },
-  case_law_sitemap_changes: {
-    country: "permitted",
-    year: "permitted",
-    month: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -515,7 +487,6 @@ export const caseLawDecisionViewGrantStatements = (
   );
 
 export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
-  ...SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
   case_law_withdrawal_status: {
     decision_id: "required",
     status: "required",
@@ -738,6 +709,31 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     range_start_id: "required",
     range_end_date: "required",
     range_end_id: "required",
+  },
+  // A shard's file rendered ahead of its read, served while the state it was
+  // rendered for is the listed shard's. When it was rendered stays on the
+  // owner's side.
+  case_law_sitemap_shard_files: {
+    country: "required",
+    year: "required",
+    month: "required",
+    bucket: "required",
+    total: "required",
+    last_modified_at: "required",
+    range_start_date: "required",
+    range_start_id: "required",
+    range_end_date: "required",
+    range_end_id: "required",
+    body_format: "required",
+    body: "required",
+  },
+  // The months a write changed that no recount has followed yet: a file of
+  // such a month is not served. Which transaction logged a row stays on the
+  // owner's side.
+  case_law_sitemap_changes: {
+    country: "required",
+    year: "required",
+    month: "required",
   },
   case_law_source_arrivals: {
     source_id: "required",

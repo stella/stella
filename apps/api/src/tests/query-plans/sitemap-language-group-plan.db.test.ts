@@ -20,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import {
   getShardConditions,
+  readSitemapDecisionAlternates,
   sitemapShardDecisionsQuery,
 } from "@/api/handlers/case-law/decisions/sitemap";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -27,7 +28,10 @@ import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/pu
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { explainRoot } from "@/api/tests/query-plans/plan-walker";
+import {
+  explainRoot,
+  indexedAccessPaths,
+} from "@/api/tests/query-plans/plan-walker";
 import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
 /**
@@ -218,6 +222,32 @@ test("a sitemap month count reads no heap, and a shard read only its own decisio
     // Each decision of the range is read once, a translation included; no
     // decision of another month, and no probe, reads the heap.
     expect(pageHeapRows).toBe(ROWS_IN_MONTH);
+
+    // The shard's language alternates: one probe of the group's index per
+    // group key, by the shard's country and the key.
+    const { sql: alternatesText, params: alternatesParams } =
+      new PgDialect().sqlToQuery(
+        readSitemapDecisionAlternates(
+          asTestRaw<CaseLawPublicReadTransaction>(db),
+          { country: COUNTRY, languageGroupKeys: ["group-5", "group-15"] },
+        ).getSQL(),
+      );
+    const { rows: alternatesPlan } = await client.query(
+      `EXPLAIN (FORMAT JSON) ${alternatesText}`,
+      alternatesParams,
+    );
+    const alternateReads = indexedAccessPaths(
+      explainRoot(alternatesPlan),
+      "case_law_decisions",
+    ).flatMap(({ branches }) => branches);
+    expect(alternateReads).toEqual([
+      {
+        indexName: SITEMAP_LANGUAGE_GROUP_INDEX.name,
+        indexCondition: expect.stringMatching(
+          /country.*=.*language_group_key/su,
+        ),
+      },
+    ]);
   } finally {
     await client.close();
   }

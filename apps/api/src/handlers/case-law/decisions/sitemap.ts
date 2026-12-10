@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
@@ -10,10 +11,16 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { classifyFailure } from "@stll/errors";
 
 import {
+  caseLawSitemapShardFiles,
   caseLawSitemapShards,
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import {
+  decodeSitemapShardBody,
+  sitemapShardFileFreshSql,
+} from "@/api/handlers/case-law/decisions/sitemap-shard-file";
+import type { SitemapShardBody } from "@/api/handlers/case-law/decisions/sitemap-shard-file";
 import { status } from "@/api/http/status";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -179,11 +186,23 @@ export const getShardConditions = ({
   return conditions;
 };
 
-export const readSitemapDecisionAlternates = async (
+/**
+ * The language versions of `languageGroupKeys` in `country`, the shard's own:
+ * the same country as the probes that decide whether a listed decision has
+ * alternates (`sitemapHasLanguageAlternatesFor`) and which version is listed
+ * (`sitemapDocumentRepresentativeFor`), and as the change trigger's sibling
+ * logging, so what a file lists, what it is read for and what invalidates it
+ * agree. Read on `case_law_decisions_language_group_published_idx`, whose key
+ * leads with the country and the group. Exported for its plan test.
+ */
+export const readSitemapDecisionAlternates = (
   tx: CaseLawPublicReadTransaction,
-  languageGroupKeys: string[],
+  {
+    country,
+    languageGroupKeys,
+  }: { country: string; languageGroupKeys: string[] },
 ) =>
-  await tx
+  tx
     .select({
       id: publishedCaseLawDecisions.id,
       caseNumber: publishedCaseLawDecisions.caseNumber,
@@ -201,10 +220,8 @@ export const readSitemapDecisionAlternates = async (
     )
     .where(
       and(
+        eq(publishedCaseLawDecisions.country, country),
         inArray(publishedCaseLawDecisions.languageGroupKey, languageGroupKeys),
-        inArray(publishedCaseLawDecisions.country, [
-          ...PUBLIC_CASE_LAW_PAGE_COUNTRIES,
-        ]),
         redistributableCaseLawSource,
       ),
     )
@@ -264,36 +281,204 @@ const rangeKey = (
 ): SitemapRange["start"] =>
   date === null || id === null ? null : { date, id };
 
-/** The listed shard a file names, with its range and size. */
-const readListedShard = async (
+/**
+ * A listed shard as its row states it: the state a file is rendered for.
+ * `country` is the stored, upper-case code.
+ */
+export type SitemapShardState = {
+  country: string;
+  year: string;
+  month: string;
+  bucket: string;
+  total: number;
+  range: SitemapRange;
+};
+
+type SitemapShardRender =
+  | { type: "invalidShard" }
+  | { type: "capacityExceeded" }
+  | { type: "body"; body: SitemapShardBody };
+
+/**
+ * The listed decisions of one shard with their language alternates: the one
+ * read that builds a shard's answer. The shard read calls it when it has no
+ * servable file, and the renderer (`lib/case-law/sitemap-shard-files.ts`)
+ * calls it to write one, so a served file and a live read answer alike.
+ */
+export const renderSitemapShardBody = async (
   tx: CaseLawPublicReadTransaction,
-  {
-    bucket,
-    country,
-    month,
-    year,
-  }: { bucket: string; country: string; month: string; year: string },
-) =>
-  (
-    await tx
-      .select({
-        total: caseLawSitemapShards.total,
-        rangeStartDate: caseLawSitemapShards.rangeStartDate,
-        rangeStartId: caseLawSitemapShards.rangeStartId,
-        rangeEndDate: caseLawSitemapShards.rangeEndDate,
-        rangeEndId: caseLawSitemapShards.rangeEndId,
-      })
-      .from(caseLawSitemapShards)
-      .where(
-        and(
-          eq(caseLawSitemapShards.country, country.toUpperCase()),
-          eq(caseLawSitemapShards.year, year),
-          eq(caseLawSitemapShards.month, month),
-          eq(caseLawSitemapShards.bucket, bucket),
-        ),
+  shard: SitemapShardState,
+): Promise<SitemapShardRender> => {
+  const conditions = getShardConditions(shard);
+  if ("error" in conditions) {
+    return { type: "invalidShard" };
+  }
+  // A range that grew past what one read may serve since its month was last
+  // cut is refused before it is read; its recount cuts it again.
+  if (shard.total > SITEMAP_RANGE_ROWS_CEILING) {
+    return { type: "capacityExceeded" };
+  }
+  const rows = await sitemapShardDecisionsQuery(tx, conditions, shard.range);
+  if (rows.length > SITEMAP_RANGE_ROWS_CEILING) {
+    return { type: "capacityExceeded" };
+  }
+
+  const languageGroupKeys = [
+    ...new Set(
+      rows
+        .filter((row) => row.hasLanguageAlternates)
+        .map((row) => row.languageGroupKey)
+        .filter((value): value is string => value !== null),
+    ),
+  ];
+  const alternateRows: SitemapDecisionRow[] = [];
+  // Bound rows per batch at the realistic max language variants for the up to
+  // SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE group keys in the batch (+1 to
+  // detect overflow). Without this, one languageGroupKey matching many rows
+  // would make the read unbounded. Hitting the cap is a data-integrity anomaly
+  // (a group exceeding the expected variant count), not a normal case: warn and
+  // proceed with what loaded rather than 500 the whole sitemap.
+  for (const groupKeyBatch of chunkItems(
+    languageGroupKeys,
+    SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE,
+  )) {
+    const batchRows = await readSitemapDecisionAlternates(tx, {
+      // As the shard's decisions are read (`getShardConditions`).
+      country: shard.country.toUpperCase(),
+      languageGroupKeys: groupKeyBatch,
+    });
+    if (batchRows.length === SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT) {
+      logger.warn("case_law.sitemap.language_alternate_overflow", {
+        country: shard.country,
+        year: shard.year,
+        month: shard.month,
+        bucket: shard.bucket,
+        groupKeys: groupKeyBatch.length,
+        limit: SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT,
+      });
+    }
+    alternateRows.push(...batchRows);
+  }
+
+  const alternatesByGroupKey = new Map<string, SitemapDecisionAlternate[]>();
+  const overflowedGroups = new Set<string>();
+  for (const alternate of alternateRows) {
+    if (alternate.languageGroupKey === null) {
+      continue;
+    }
+
+    const normalizedLanguage = normalizeLanguageSegment(alternate.language);
+    if (normalizedLanguage === null) {
+      continue;
+    }
+
+    const storedAlternates = alternatesByGroupKey.get(
+      alternate.languageGroupKey,
+    );
+    const groupedAlternates = arrayOrEmpty(storedAlternates);
+    if (
+      groupedAlternates.some(
+        (groupedAlternate) =>
+          normalizeLanguageSegment(groupedAlternate.language) ===
+          normalizedLanguage,
       )
-      .limit(1)
-  ).at(0);
+    ) {
+      continue;
+    }
+
+    if (groupedAlternates.length >= MAX_LANGUAGES_PER_ALTERNATE_GROUP) {
+      if (!overflowedGroups.has(alternate.languageGroupKey)) {
+        overflowedGroups.add(alternate.languageGroupKey);
+        logger.warn("case_law.sitemap.language_group_overflow", {
+          groupKey: alternate.languageGroupKey,
+          limit: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
+        });
+      }
+      continue;
+    }
+
+    groupedAlternates.push({
+      id: alternate.id,
+      caseNumber: alternate.caseNumber,
+      slug: alternate.slug,
+      country: alternate.country,
+      court: alternate.court,
+      language: alternate.language,
+      updatedAt: alternate.updatedAt,
+    });
+    alternatesByGroupKey.set(alternate.languageGroupKey, groupedAlternates);
+  }
+
+  const body = {
+    items: rows.map((row) => {
+      const storedAlternates =
+        row.languageGroupKey === null
+          ? undefined
+          : alternatesByGroupKey.get(row.languageGroupKey);
+      const alternates = arrayOrEmpty(storedAlternates);
+
+      return {
+        id: row.id,
+        caseNumber: row.caseNumber,
+        slug: row.slug,
+        country: row.country,
+        court: row.court,
+        language: row.language,
+        languageAlternates:
+          alternates.length > 1
+            ? alternates.map((alternate) => ({
+                ...alternate,
+                updatedAt: alternate.updatedAt.toISOString(),
+              }))
+            : [],
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    }),
+    limit: LIMITS.caseLawSitemapShardUrlLimit,
+    nextCursor: null,
+  } satisfies SitemapShardBody;
+  return { type: "body", body };
+};
+
+type SitemapShardKey = Pick<
+  SitemapShardState,
+  "bucket" | "country" | "month" | "year"
+>;
+
+/**
+ * The listed shard a request names, with its range and size, and the stored
+ * body of its file when that was rendered for the row as it is now and no
+ * change to its month waits for a recount (`sitemapShardFileFreshSql`): one
+ * primary-key probe of each snapshot and one of the change log's month key.
+ * Exported for the plan contract.
+ */
+export const listedShardFileQuery = (
+  tx: CaseLawPublicReadTransaction,
+  { bucket, country, month, year }: SitemapShardKey,
+) =>
+  tx
+    .select({
+      total: caseLawSitemapShards.total,
+      rangeStartDate: caseLawSitemapShards.rangeStartDate,
+      rangeStartId: caseLawSitemapShards.rangeStartId,
+      rangeEndDate: caseLawSitemapShards.rangeEndDate,
+      rangeEndId: caseLawSitemapShards.rangeEndId,
+      body: caseLawSitemapShardFiles.body,
+    })
+    .from(caseLawSitemapShards)
+    .leftJoin(
+      caseLawSitemapShardFiles,
+      sitemapShardFileFreshSql(caseLawSitemapShardFiles, caseLawSitemapShards),
+    )
+    .where(
+      and(
+        eq(caseLawSitemapShards.country, country),
+        eq(caseLawSitemapShards.year, year),
+        eq(caseLawSitemapShards.month, month),
+        eq(caseLawSitemapShards.bucket, bucket),
+      ),
+    )
+    .limit(1);
 
 /**
  * The public sitemap index, read from the snapshot the scheduled refresh
@@ -367,159 +552,64 @@ export const listSitemapShardDecisionsHandler = async (
     return status(404, { message: "Not Found" });
   }
   const scopedQuery = { ...query, country };
-  const conditions = getShardConditions(scopedQuery);
-  if ("error" in conditions) {
+  if ("error" in getShardConditions(scopedQuery)) {
     return status(400, { message: "Invalid sitemap shard" });
   }
+  const key = {
+    bucket: scopedQuery.bucket ?? SITEMAP_ALL_BUCKET,
+    country: country.toUpperCase(),
+    month: scopedQuery.month,
+    year: scopedQuery.year,
+  };
 
-  // A shard read can still take seconds on a cold cache, while crawlers keep
-  // one in flight almost always: it holds the corpus schema lane so a schema
-  // upgrade drains it rather than queueing its DDL behind it. While an
-  // upgrade holds the lane this rejects, and the route
-  // (`tryCaseLawPublicRead`) answers a retryable 503 and Retry-After.
-  const queryResult = await caseLawPublicReadUnderSchemaLane(
-    caseLawDb,
-    async (tx) => {
-      const shard = await readListedShard(tx, {
-        ...scopedQuery,
-        bucket: scopedQuery.bucket ?? SITEMAP_ALL_BUCKET,
-      });
-      if (shard === undefined) {
-        return { type: "notListed" as const };
-      }
-      // A range that grew past what one read may serve since its month was
-      // last cut is refused before it is read; its recount cuts it again.
-      if (shard.total > SITEMAP_RANGE_ROWS_CEILING) {
-        return { type: "capacityExceeded" as const };
-      }
-      const rows = await sitemapShardDecisionsQuery(tx, conditions, {
-        start: rangeKey(shard.rangeStartDate, shard.rangeStartId),
-        end: rangeKey(shard.rangeEndDate, shard.rangeEndId),
-      });
-      if (rows.length > SITEMAP_RANGE_ROWS_CEILING) {
-        return { type: "capacityExceeded" as const };
-      }
-
-      const languageGroupKeys = [
-        ...new Set(
-          rows
-            .filter((row) => row.hasLanguageAlternates)
-            .map((row) => row.languageGroupKey)
-            .filter((value): value is string => value !== null),
-        ),
-      ];
-      const alternateRows: SitemapDecisionRow[] = [];
-      // Bound rows per batch at the realistic max language variants for the up to
-      // SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE group keys in the batch (+1 to
-      // detect overflow). Without this, one languageGroupKey matching many rows
-      // would make the read unbounded. Hitting the cap is a data-integrity anomaly
-      // (a group exceeding the expected variant count), not a normal case: warn and
-      // proceed with what loaded rather than 500 the whole sitemap.
-      for (const groupKeyBatch of chunkItems(
-        languageGroupKeys,
-        SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE,
-      )) {
-        const batchRows = await readSitemapDecisionAlternates(
-          tx,
-          groupKeyBatch,
-        );
-        if (batchRows.length === SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT) {
-          logger.warn("case_law.sitemap.language_alternate_overflow", {
-            country: scopedQuery.country,
-            year: scopedQuery.year,
-            month: scopedQuery.month,
-            bucket: scopedQuery.bucket ?? SITEMAP_ALL_BUCKET,
-            groupKeys: groupKeyBatch.length,
-            limit: SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT,
-          });
-        }
-        alternateRows.push(...batchRows);
-      }
-
-      return { type: "rows" as const, rows, alternateRows };
-    },
-    lane,
-  );
-
-  if (queryResult.type === "notListed") {
+  // The file rendered for the listed shard answers in one short read, so it
+  // holds no schema lane, as no other short public read does.
+  const listed = (
+    await caseLawDb(async (tx) => await listedShardFileQuery(tx, key))
+  ).at(0);
+  if (listed === undefined) {
     return status(404, { message: "Not Found" });
   }
-  if (queryResult.type === "capacityExceeded") {
-    return capacityExceeded(
-      "Case-law sitemap shard exceeds sitemap URL capacity.",
-    );
-  }
-
-  const { alternateRows, rows } = queryResult;
-  const alternatesByGroupKey = new Map<string, SitemapDecisionAlternate[]>();
-  const overflowedGroups = new Set<string>();
-  for (const alternate of alternateRows) {
-    if (alternate.languageGroupKey === null) {
-      continue;
+  if (listed.body !== null) {
+    const stored = decodeSitemapShardBody(listed.body);
+    if (stored !== null) {
+      return stored;
     }
-
-    const normalizedLanguage = normalizeLanguageSegment(alternate.language);
-    if (normalizedLanguage === null) {
-      continue;
-    }
-
-    const storedAlternates = alternatesByGroupKey.get(
-      alternate.languageGroupKey,
-    );
-    const groupedAlternates = arrayOrEmpty(storedAlternates);
-    if (
-      groupedAlternates.some(
-        (groupedAlternate) =>
-          normalizeLanguageSegment(groupedAlternate.language) ===
-          normalizedLanguage,
-      )
-    ) {
-      continue;
-    }
-
-    if (groupedAlternates.length >= MAX_LANGUAGES_PER_ALTERNATE_GROUP) {
-      if (!overflowedGroups.has(alternate.languageGroupKey)) {
-        overflowedGroups.add(alternate.languageGroupKey);
-        logger.warn("case_law.sitemap.language_group_overflow", {
-          groupKey: alternate.languageGroupKey,
-          limit: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
-        });
-      }
-      continue;
-    }
-
-    groupedAlternates.push({
-      id: alternate.id,
-      caseNumber: alternate.caseNumber,
-      slug: alternate.slug,
-      country: alternate.country,
-      court: alternate.court,
-      language: alternate.language,
-      updatedAt: alternate.updatedAt,
+    logger.error("case_law.sitemap_shard_file_unreadable", {
+      "caseLawSitemap.shard": `${key.country}/${key.year}/${key.month}/${key.bucket}`,
     });
-    alternatesByGroupKey.set(alternate.languageGroupKey, groupedAlternates);
   }
 
-  return {
-    items: rows.map((row) => {
-      const storedAlternates =
-        row.languageGroupKey === null
-          ? undefined
-          : alternatesByGroupKey.get(row.languageGroupKey);
-      const alternates = arrayOrEmpty(storedAlternates);
-
-      return {
-        id: row.id,
-        caseNumber: row.caseNumber,
-        slug: row.slug,
-        country: row.country,
-        court: row.court,
-        language: row.language,
-        languageAlternates: alternates.length > 1 ? alternates : [],
-        updatedAt: row.updatedAt,
-      };
-    }),
-    limit: LIMITS.caseLawSitemapShardUrlLimit,
-    nextCursor: null,
-  };
+  // Without one the shard's decisions are read now. That read can still take
+  // seconds on a cold cache, while crawlers keep one in flight almost always:
+  // it holds the corpus schema lane so a schema upgrade drains it rather than
+  // queueing its DDL behind it. While an upgrade holds the lane this rejects,
+  // and the route (`tryCaseLawPublicRead`) answers a retryable 503 and
+  // Retry-After.
+  const rendered = await caseLawPublicReadUnderSchemaLane(
+    caseLawDb,
+    async (tx) =>
+      await renderSitemapShardBody(tx, {
+        ...key,
+        total: listed.total,
+        range: {
+          start: rangeKey(listed.rangeStartDate, listed.rangeStartId),
+          end: rangeKey(listed.rangeEndDate, listed.rangeEndId),
+        },
+      }),
+    lane,
+  );
+  switch (rendered.type) {
+    case "invalidShard":
+      return status(400, { message: "Invalid sitemap shard" });
+    case "capacityExceeded":
+      return capacityExceeded(
+        "Case-law sitemap shard exceeds sitemap URL capacity.",
+      );
+    case "body":
+      return rendered.body;
+    default:
+      rendered satisfies never;
+      return panic("Unknown sitemap shard render");
+  }
 };

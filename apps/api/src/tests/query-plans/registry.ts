@@ -34,6 +34,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import {
   getShardConditions,
+  listedShardFileQuery,
   sitemapShardDecisionsQuery,
 } from "@/api/handlers/case-law/decisions/sitemap";
 import {
@@ -69,6 +70,10 @@ import {
   SITEMAP_RANGE_ROWS,
   SITEMAP_RANGE_ROWS_CEILING,
 } from "@/api/lib/case-law/sitemap-shard-budget";
+import {
+  SITEMAP_SHARD_FILE_PLAN_LIMIT,
+  sitemapShardFileCandidatesSql,
+} from "@/api/lib/case-law/sitemap-shard-files";
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
@@ -401,6 +406,46 @@ export const QUERY_PLAN_REGISTRY = [
         "One range of one country-month, read as one range of the date index and stopped one decision past what a file may serve; each decision's language-group probes visit the heap only for pages not yet all-visible.",
     },
     contract: planContracts["case-law.sitemap-shard-read"],
+  },
+  {
+    // The served read: one shard row, its stored file and one probe of the
+    // change log's month key, never the decisions.
+    id: "case-law.sitemap-shard-file-read",
+    class: "point",
+    role: "public-law-reader",
+    build: (tx) =>
+      listedShardFileQuery(tx, {
+        country: QUERY_PLAN_SAMPLE.caseLaw.country,
+        year: "2010",
+        month: "02",
+        bucket: "all",
+      }),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "case_law_sitemap_shard_files",
+    },
+    contract: planContracts["case-law.sitemap-shard-file-read"],
+  },
+  {
+    // The renderer's plan: shard rows, their files and the change log's month
+    // key, never the decisions. One shard handed on by an earlier run.
+    id: "case-law.sitemap-shard-file-candidates",
+    class: "page",
+    role: "root",
+    build: () =>
+      sitemapShardFileCandidatesSql({
+        deferred: ["CZE|2010|01|all"],
+        limit: SITEMAP_SHARD_FILE_PLAN_LIMIT,
+        renderedBefore: new Date("2010-02-01T00:00:00.000Z"),
+        skipped: [],
+      }),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "case_law_sitemap_shard_files",
+    },
+    contract: planContracts["case-law.sitemap-shard-file-candidates"],
   },
   {
     id: "legislation.sitemap-shard-read",
