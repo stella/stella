@@ -26,6 +26,10 @@ import {
   CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
   reconcileCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  corpusContentHash,
+  type CorpusPayload,
+} from "@/api/lib/legal-search/corpus-content-hash";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   CorpusPackError,
@@ -1206,18 +1210,13 @@ const framedEntries = async (
   await Promise.all(
     decisionIds.map(async (decisionId, index) => {
       const text = `Rozsudek ${index} ve věci 6 Ads ${index}/2019.`;
-      const payload = {
+      const payload: CorpusPayload = {
         text,
         sections: [{ index: 0, type: "ruling", title: null, text }],
         ast: null,
       };
       const frames = await corpusPayloadFrames(payload);
-      const { contentHash } = planCorpusDocumentWrite({
-        ...payload,
-        documentId: decisionId,
-        jurisdiction: "CZE",
-        stored: null,
-      });
+      const contentHash = corpusContentHash(payload);
       return {
         decisionId,
         jurisdiction: "CZE",

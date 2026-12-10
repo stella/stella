@@ -67,7 +67,7 @@ const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
-  const { store } = await writeTestPart({
+  const { store, extractManifest } = await writeTestPart({
     shards: [await planRecordedClusters(SOURCE_ID)],
   });
   const part = (
@@ -76,6 +76,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      extractManifest,
     })
   ).unwrap("the recorded part is loadable");
   const shard = (
@@ -297,7 +298,7 @@ test("a chunk that breaks what the writer takes is refused whole", async () => {
 test("a survey reads every shard and counts what a load would start from, writing nothing", async () => {
   const planned = await planRecordedClusters(SOURCE_ID);
   const admitted = planned.filter(({ type }) => type === "admitted");
-  const { store } = await writeTestPart({
+  const { store, extractManifest } = await writeTestPart({
     shards: [
       planned.slice(0, 4),
       [...planned.slice(4), quarantinedCluster("9001234")],
@@ -309,6 +310,7 @@ test("a survey reads every shard and counts what a load would start from, writin
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      extractManifest,
     })
   ).unwrap("the part is loadable");
   const first = admitted.at(0) ?? expect.unreachable();
@@ -351,7 +353,7 @@ test("a survey reads every shard and counts what a load would start from, writin
 test("a survey refuses a part that names one publisher document in two shards", async () => {
   const planned = await planRecordedClusters(SOURCE_ID);
   const first = planned.find(({ type }) => type === "admitted");
-  const { store } = await writeTestPart({
+  const { store, extractManifest } = await writeTestPart({
     shards: [planned, [first ?? expect.unreachable()]],
   });
   const part = (
@@ -360,6 +362,7 @@ test("a survey refuses a part that names one publisher document in two shards", 
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      extractManifest,
     })
   ).unwrap("the part is loadable");
   const survey = await inTx(

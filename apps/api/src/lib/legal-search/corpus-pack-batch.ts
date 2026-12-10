@@ -168,7 +168,7 @@ type StagedPlan = {
 };
 
 /** A staged decision's write and every member address its pack gave it. */
-type LandedStage = {
+export type LandedStage = {
   write: StagedCorpusWrite;
   locations: PackedMemberLocations;
 };

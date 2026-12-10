@@ -161,6 +161,19 @@ export const bulkPackMemberBytes = (
   member: BulkPackMember,
 ): Uint8Array => memberRange(members, member);
 
+/**
+ * The raw envelope's travelling frame, which a pack keeps as it is, and the
+ * hash of the envelope it decodes to, which the pack's footer records: the
+ * frame's digest is checked before it is decoded.
+ */
+export const bulkRawMemberFrame = async (
+  members: Uint8Array,
+  member: BulkRawMember,
+): Promise<{ frame: Uint8Array; contentHash: string }> => ({
+  frame: memberRange(members, member),
+  contentHash: sha256Hex(await bulkRawMemberBytes(members, member)),
+});
+
 /** The raw envelope's stored bytes, decoded from its travelling frame. */
 export const bulkRawMemberBytes = async (
   members: Uint8Array,

@@ -110,19 +110,28 @@ const parseManifest = (bytes: Uint8Array) =>
  * named for the part must have been written by that run from the claimed
  * input (`bulkPartRefusal`, the contract's own decision). Shards make
  * themselves complete one by one, so their ordinals must also run from zero
- * with no gap: the claim is done only after the last one. Reads only the
- * claim and the shard manifests.
+ * with no gap: the claim is done only after the last one. A part that lost
+ * its last shards has no gap, so the shards' records must also add up to the
+ * clusters of the extract part the claim pins. Reads only the claim and the
+ * shard manifests.
  */
 export const readBulkLoadPart = async ({
   objects,
   outputPrefix,
   extract,
   part,
+  extractManifest,
 }: {
   objects: BulkPartObjects;
   outputPrefix: string;
   extract: string;
   part: string;
+  /**
+   * The extract part's manifest, the version the claim pins: the shards'
+   * records must add up to its clusters, so a part missing its last shards
+   * is refused though nothing between them is missing.
+   */
+  extractManifest: Uint8Array;
 }): Promise<Result<AdmittedBulkPart, BulkLoadRefusedError>> => {
   if (!v.is(OUTPUT_PREFIX, outputPrefix)) {
     return refused(
@@ -225,21 +234,110 @@ export const readBulkLoadPart = async ({
       `Part ${extract}/${part}'s shards name ${sourceKeys.size} sources, not one`,
     );
   }
+  const decisions = shards.reduce(
+    (sum, { manifest }) => sum + manifest.decisions,
+    0,
+  );
+  const quarantined = shards.reduce(
+    (sum, { manifest }) => sum + manifest.quarantined,
+    0,
+  );
+  const expected = extractPartClusters(claim.value, extractManifest);
+  if (expected.isErr()) {
+    return refused(`Part ${extract}/${part}: ${expected.error}`);
+  }
+  if (decisions + quarantined !== expected.value) {
+    return refused(
+      `Part ${extract}/${part}'s shards hold ${decisions + quarantined} records of the ${expected.value} clusters its extract part holds${missingOrdinalsNote(shards, expected.value)}`,
+    );
+  }
   return Result.ok({
     extract,
     part,
     claim: claim.value,
     shards,
     sourceKey,
-    decisions: shards.reduce(
-      (sum, { manifest }) => sum + manifest.decisions,
-      0,
-    ),
-    quarantined: shards.reduce(
-      (sum, { manifest }) => sum + manifest.quarantined,
-      0,
-    ),
+    decisions,
+    quarantined,
   });
+};
+
+/**
+ * The part of the scope extract's manifest the loader reads: each phase's
+ * shards and their row counts. The bytes are pinned by the claim's digest,
+ * so a loose read of the fields used is a read of the pinned manifest.
+ */
+const EXTRACT_PART_MANIFEST = v.looseObject({
+  phases: v.looseObject({
+    clusters: v.looseObject({
+      shards: v.array(
+        v.looseObject({
+          table: v.string(),
+          rows: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+        }),
+      ),
+      quarantineShards: v.array(v.unknown()),
+    }),
+  }),
+});
+
+/**
+ * How many clusters the claimed extract part holds: the rows of its cluster
+ * shards, every one of which the transform turns into a decision or a
+ * quarantined record. Read from the part manifest the claim pins by digest.
+ */
+const extractPartClusters = (
+  claim: BulkPartClaim,
+  bytes: Uint8Array,
+): Result<number, string> => {
+  if (sha256Hex(bytes) !== claim.input.manifestSha256) {
+    return Result.err(
+      "the extract part manifest given is not the one its claim pins",
+    );
+  }
+  const manifest = Result.try(() =>
+    v.parse(
+      EXTRACT_PART_MANIFEST,
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+    ),
+  );
+  if (manifest.isErr()) {
+    return Result.err("its extract part manifest is unreadable");
+  }
+  const { shards, quarantineShards } = manifest.value.phases.clusters;
+  // A cluster the extract set aside never reaches the transform; none is
+  // expected, and a manifest with one is not a count this check can use.
+  if (
+    quarantineShards.length > 0 ||
+    shards.some(({ table }) => table !== "clusters")
+  ) {
+    return Result.err(
+      "its extract part manifest holds cluster rows outside the cluster shards",
+    );
+  }
+  return Result.ok(shards.reduce((sum, { rows }) => sum + rows, 0));
+};
+
+/**
+ * The ordinals a part short of records lacks, read off its full first
+ * shard: every shard but the last holds that many records.
+ */
+const missingOrdinalsNote = (
+  shards: readonly AdmittedBulkShard[],
+  expected: number,
+): string => {
+  const first = shards.at(0)?.manifest;
+  const size = first === undefined ? 0 : first.decisions + first.quarantined;
+  if (size === 0) {
+    return "";
+  }
+  const missing = Array.from(
+    { length: Math.max(0, Math.ceil(expected / size) - shards.length) },
+    (_, index) => shards.length + index,
+  );
+  return missing.length === 0
+    ? ""
+    : `; missing shard ordinals ${missing.join(", ")}`;
 };
 
 /** A shard's records, every file checked against the manifest the part admitted. */

@@ -28,7 +28,16 @@ export type BulkLoadRefusal =
   /** The ledger holds this shard from another manifest, part or extract. */
   | { type: "ledger-mismatch" }
   /** Another load moved the shard's ledger since this chunk read it. */
-  | { type: "ledger-moved" };
+  | { type: "ledger-moved" }
+  /**
+   * A raw envelope cannot ride in its decision's pack: packs take no raw
+   * member yet, or the decision has no document for a pack to hold.
+   */
+  | { type: "raw-unpackable"; reason: "kind-undefined" | "no-document" }
+  /** Some payloads of the chunk did not land in a pack; load it again. */
+  | { type: "payloads-unstaged"; decisions: number }
+  /** An online write reserved a publisher document the chunk was writing. */
+  | { type: "identity-raced"; sourceDocumentIds: readonly string[] };
 
 export class BulkLoadRefusedError extends TaggedError("BulkLoadRefusedError")<{
   message: string;

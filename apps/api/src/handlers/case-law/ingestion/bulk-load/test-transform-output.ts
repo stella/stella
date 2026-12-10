@@ -2,6 +2,8 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
 import type { BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import {
@@ -82,17 +84,28 @@ export const quarantinedCluster = (clusterId: string): PlannedBulkDecision => ({
  */
 export const writeTestPart = async ({
   shards,
-  claim = testClaim(),
+  claim = {},
   runId = claim?.runId ?? TEST_RUN,
+  extractClusters = shards.reduce((sum, planned) => sum + planned.length, 0),
 }: {
   /** The planned decisions of each shard, in ordinal order. */
   shards: readonly (readonly PlannedBulkDecision[])[];
-  claim?: BulkPartClaim | null;
+  /** How the part's claim differs from a done one, or null for no claim. */
+  claim?: Partial<BulkPartClaim> | null;
   runId?: string;
+  /** The clusters the extract part holds: by default, every planned record. */
+  extractClusters?: number;
 }): Promise<{
   objects: Map<string, Uint8Array>;
   store: BulkPartObjects;
+  /** The extract part's manifest, the version the shards and claim pin. */
+  extractManifest: Uint8Array;
 }> => {
+  const extractManifest = testExtractManifest(extractClusters);
+  const input = {
+    ...TEST_PART_INPUT,
+    manifestSha256: sha256Hex(extractManifest),
+  };
   const objects = new Map<string, Uint8Array>();
   const root = await mkdtemp(path.join(tmpdir(), "bulk-load-part-"));
   try {
@@ -105,7 +118,7 @@ export const writeTestPart = async ({
         parserVersion: 0,
         sourceFingerprintVersion: 0,
         stellaSha: "test",
-        input: TEST_PART_INPUT,
+        input,
       });
       for (const decision of planned) {
         await shard.add(decision);
@@ -124,10 +137,36 @@ export const writeTestPart = async ({
   if (claim !== null) {
     objects.set(
       bulkPartClaimKey(TEST_OUTPUT_PREFIX, TEST_EXTRACT, TEST_PART),
-      encodeBulkPartClaim(claim),
+      encodeBulkPartClaim(testClaim({ input, ...claim })),
     );
   }
-  return { objects, store: mapObjects(objects) };
+  return { objects, store: mapObjects(objects), extractManifest };
+};
+
+/**
+ * An extract part's manifest as the scope extract writes one, holding the
+ * given number of clusters over two cluster shards.
+ */
+export const testExtractManifest = (clusters: number): Uint8Array => {
+  const first = Math.ceil(clusters / 2);
+  return new TextEncoder().encode(
+    JSON.stringify({
+      extract: TEST_EXTRACT,
+      part: TEST_PART,
+      phases: {
+        clusters: {
+          rowsScanned: clusters,
+          shards: [first, clusters - first].map((rows, index) => ({
+            path: `clusters/${index}.jsonl.zst`,
+            table: "clusters",
+            rows,
+            compressedBytes: 64 * (rows + 1),
+          })),
+          quarantineShards: [],
+        },
+      },
+    }),
+  );
 };
 
 /** The loader's view of an object map: what S3 would answer for it. */

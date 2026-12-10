@@ -15,7 +15,7 @@ import {
   TEST_PART,
   TEST_PART_INPUT,
   TEST_RUN,
-  testClaim,
+  testExtractManifest,
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { BULK_SHARD_FILES } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
@@ -39,16 +39,26 @@ beforeAll(async () => {
   ];
 });
 
-const readPart = async (store: BulkPartObjects) =>
+/** The shards' records, which a test part's extract holds as clusters. */
+const RECORDS = () => shards.flat().length;
+
+const readPart = async (
+  store: BulkPartObjects,
+  extractManifest = testExtractManifest(RECORDS()),
+) =>
   await readBulkLoadPart({
     objects: store,
     outputPrefix: TEST_OUTPUT_PREFIX,
     extract: TEST_EXTRACT,
     part: TEST_PART,
+    extractManifest,
   });
 
-const refusalOf = async (store: BulkPartObjects) => {
-  const read = await readPart(store);
+const refusalOf = async (
+  store: BulkPartObjects,
+  extractManifest?: Uint8Array,
+) => {
+  const read = await readPart(store, extractManifest);
   return read.isErr() ? read.error.message : "admitted";
 };
 
@@ -77,12 +87,10 @@ test("a part whose claim is done admits every shard of its run, in ordinal order
 test("a part is refused while its claim is not done, or names another part", async () => {
   const refusals = {
     running: await refusalOf(
-      (await writeTestPart({ shards, claim: testClaim({ state: "running" }) }))
-        .store,
+      (await writeTestPart({ shards, claim: { state: "running" } })).store,
     ),
     released: await refusalOf(
-      (await writeTestPart({ shards, claim: testClaim({ state: "released" }) }))
-        .store,
+      (await writeTestPart({ shards, claim: { state: "released" } })).store,
     ),
     missing: await refusalOf(
       (await writeTestPart({ shards, claim: null })).store,
@@ -91,9 +99,7 @@ test("a part is refused while its claim is not done, or names another part", asy
       (
         await writeTestPart({
           shards,
-          claim: testClaim({
-            input: { ...TEST_PART_INPUT, part: "federal-2" },
-          }),
+          claim: { input: { ...TEST_PART_INPUT, part: "federal-2" } },
         })
       ).store,
     ),
@@ -110,7 +116,7 @@ test("a shard of another run or another pinned input refuses its part", async ()
   // The shards sit under the claim's run directory but name another run.
   const otherRun = await writeTestPart({
     shards,
-    claim: testClaim(),
+    claim: { runId: TEST_RUN },
     runId: "run-federal-1-retry",
   });
   const moved = new Map(
@@ -125,11 +131,50 @@ test("a shard of another run or another pinned input refuses its part", async ()
 
   const otherInput = await writeTestPart({
     shards,
-    claim: testClaim({
-      input: { ...TEST_PART_INPUT, manifestSha256: "e".repeat(64) },
-    }),
+    claim: { input: { ...TEST_PART_INPUT, manifestSha256: "e".repeat(64) } },
   });
   expect(await refusalOf(otherInput.store)).toContain("from the claimed input");
+});
+
+test("a part that lost its last shard is refused with the ordinals it lacks, though no ordinal between its shards is missing", async () => {
+  const { objects, store } = await writeTestPart({ shards });
+  expect(await refusalOf(store)).toBe("admitted");
+  // Every file of the last shard gone: ordinals 0 and 1 still run unbroken.
+  const lastShard = `${TEST_PART}-00002`;
+  const dropped = mapObjects(
+    new Map([...objects].filter(([key]) => !key.includes(`/${lastShard}/`))),
+  );
+  expect(await refusalOf(dropped)).toBe(
+    `Part ${TEST_EXTRACT}/${TEST_PART}'s shards hold 5 records of the ${RECORDS()} clusters its extract part holds; missing shard ordinals 2`,
+  );
+});
+
+test("the record count is read only from the extract part manifest the claim pins, and must match it exactly", async () => {
+  const { store } = await writeTestPart({ shards });
+  // Another manifest than the pinned one, though it counts the same.
+  const unpinned = new TextEncoder().encode(
+    `${new TextDecoder().decode(testExtractManifest(RECORDS()))} `,
+  );
+  expect(await refusalOf(store, unpinned)).toContain(
+    "not the one its claim pins",
+  );
+
+  // The extract holds one cluster more than the shards account for.
+  const short = await writeTestPart({
+    shards,
+    extractClusters: RECORDS() + 1,
+  });
+  expect(await refusalOf(short.store, short.extractManifest)).toContain(
+    `hold ${RECORDS()} records of the ${RECORDS() + 1} clusters`,
+  );
+  // ...or one fewer: shards with records the extract never held.
+  const over = await writeTestPart({
+    shards,
+    extractClusters: RECORDS() - 1,
+  });
+  expect(await refusalOf(over.store, over.extractManifest)).toBe(
+    `Part ${TEST_EXTRACT}/${TEST_PART}'s shards hold ${RECORDS()} records of the ${RECORDS() - 1} clusters its extract part holds`,
+  );
 });
 
 test("a part missing a shard between others is refused though its claim is done", async () => {

@@ -17,6 +17,7 @@ import {
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
 /** Quarantine lines inserted per statement: 11 columns, far under the parameter bound. */
@@ -198,12 +199,12 @@ const ledgerMoved = (key: BulkLoadShardKey, fromRecord: number) =>
  * chunk's `fromRecord`, and abort the transaction whole (`ledger-moved`)
  * otherwise: a second load of the shard stops before any row work instead
  * of after it. A plain read: chunk transactions run one at a time inside the
- * exclusive graph gate, so the position read once the gate is held is the
- * last committed one. `recordBulkLoadChunkTx`'s conditional move stays the
- * guarantee.
+ * exclusive graph gate, which the transaction's type proves it holds, so the
+ * position read is the last committed one. `recordBulkLoadChunkTx`'s
+ * conditional move stays the guarantee.
  */
 export const claimBulkLoadChunkTx = async (
-  tx: Transaction,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   { key, fromRecord }: { key: BulkLoadShardKey; fromRecord: number },
 ): Promise<void> => {
   const [row] = await tx
@@ -228,7 +229,7 @@ export const claimBulkLoadChunkTx = async (
  * `claimBulkLoadChunkTx` makes the same check before the row work.
  */
 export const recordBulkLoadChunkTx = async (
-  tx: Transaction,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   {
     key,
     fromRecord,

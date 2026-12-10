@@ -45,6 +45,31 @@ const refused = (message: string, refusal: BulkLoadRefusedError["refusal"]) =>
   Result.err(new BulkLoadRefusedError({ message, refusal }));
 
 /**
+ * The refusal `refuseWholeCorpusGenerationUpsertsTx` aborted with, or null
+ * for any other failure. The admission and every chunk refuse alike.
+ */
+export const generationRefusalOf = (
+  cause: unknown,
+): BulkLoadRefusedError | null => {
+  if (CorpusIndexWholeGenerationUpsertsError.is(cause)) {
+    return new BulkLoadRefusedError({
+      message: cause.message,
+      refusal: {
+        type: "whole-generation-upserts",
+        generations: cause.generations,
+      },
+    });
+  }
+  if (CorpusIndexGenerationUnknownError.is(cause)) {
+    return new BulkLoadRefusedError({
+      message: cause.message,
+      refusal: { type: "generation-unknown" },
+    });
+  }
+  return null;
+};
+
+/**
  * Decide whether a bulk load of `decisions` new decisions of one source and
  * jurisdiction may start. Run before the first chunk of every part; each
  * check is one the chunk transaction relies on and cannot cheaply repair:
@@ -119,17 +144,11 @@ export const admitBulkLoad = async ({
     catch: (cause: unknown) => cause,
   });
   if (routes.isErr()) {
-    const cause = routes.error;
-    if (CorpusIndexWholeGenerationUpsertsError.is(cause)) {
-      return refused(cause.message, {
-        type: "whole-generation-upserts",
-        generations: cause.generations,
-      });
+    const refusal = generationRefusalOf(routes.error);
+    if (refusal === null) {
+      throw routes.error;
     }
-    if (CorpusIndexGenerationUnknownError.is(cause)) {
-      return refused(cause.message, { type: "generation-unknown" });
-    }
-    throw cause;
+    return Result.err(refusal);
   }
   const requiredBytes = Math.ceil(
     decisions *

@@ -37,6 +37,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  type CitationGraphTransaction,
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -62,11 +67,16 @@ let key: BulkLoadShardKey;
 const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
   await db.transaction(async (tx) => await work(testTransaction(tx)));
 
+/** A chunk's transaction: inside the exclusive graph gate, as only it may run. */
+const inGate = async <T>(
+  work: (tx: ExclusiveCitationGraphTransaction<Transaction>) => Promise<T>,
+): Promise<T> => await runExclusiveCitationGraphTransaction(inTx, work);
+
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   const planned = await planRecordedClusters(SOURCE_ID);
-  const { store } = await writeTestPart({
+  const { store, extractManifest } = await writeTestPart({
     shards: [
       [
         ...planned,
@@ -81,6 +91,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      extractManifest,
     })
   ).unwrap("the part is loadable");
   shard = part.shards.at(0) ?? expect.unreachable();
@@ -171,7 +182,7 @@ test("a shard opens once with its quarantined records, and reopens where it stoo
     quarantineStage: "map",
   });
 
-  await inTx(
+  await inGate(
     async (tx) =>
       await recordBulkLoadChunkTx(tx, {
         key,
@@ -218,7 +229,7 @@ test("a quarantined record naming an id no decision row stores keeps its line, n
     line: 0,
     sourceDocumentId: null,
     kind: "quarantined",
-    quarantineStage: first?.stage,
+    quarantineStage: first?.stage ?? null,
   });
 });
 
@@ -246,7 +257,7 @@ test("a shard written again, or admitted under another part, is refused rather t
 test("a chunk commits only from the position it started at, and its whole transaction aborts otherwise", async () => {
   (await open()).unwrap("the shard opens");
   const record = async (fromRecord: number, toRecord: number) =>
-    await inTx(async (tx) => {
+    await inGate(async (tx) => {
       // Something the chunk wrote before its ledger move: it must roll back with it.
       await tx
         .update(caseLawSources)
@@ -284,7 +295,7 @@ test("a chunk commits only from the position it started at, and its whole transa
 
 test("a chunk claimed from a position the shard has left aborts before its row work", async () => {
   (await open()).unwrap("the shard opens");
-  await inTx(
+  await inGate(
     async (tx) =>
       await recordBulkLoadChunkTx(tx, {
         key,
@@ -295,7 +306,7 @@ test("a chunk claimed from a position the shard has left aborts before its row w
       }),
   );
   const claim = async (fromRecord: number) =>
-    await inTx(async (tx) => {
+    await inGate(async (tx) => {
       await tx
         .update(caseLawSources)
         .set({ name: `CourtListener claim ${fromRecord}` })
@@ -318,10 +329,27 @@ test("a chunk claimed from a position the shard has left aborts before its row w
   expect(await nameOf()).toBe("CourtListener claim 2");
 });
 
+test("only a transaction inside the exclusive graph gate may claim or record a chunk", () => {
+  // Checked by the compiler: a plain transaction, or one admitted shared,
+  // is not the claim's or the record's.
+  const plainRefused: Transaction extends Parameters<
+    typeof claimBulkLoadChunkTx
+  >[0]
+    ? false
+    : true = true;
+  const sharedRefused: CitationGraphTransaction<
+    Transaction,
+    "shared"
+  > extends Parameters<typeof recordBulkLoadChunkTx>[0]
+    ? false
+    : true = true;
+  expect([plainRefused, sharedRefused]).toEqual([true, true]);
+});
+
 test("the last chunk marks the shard loaded, and nothing moves it past its decisions", async () => {
   (await open()).unwrap("the shard opens");
   const decisions = shard.manifest.decisions;
-  const last = await inTx(
+  const last = await inGate(
     async (tx) =>
       await recordBulkLoadChunkTx(tx, {
         key,
@@ -343,7 +371,7 @@ test("the last chunk marks the shard loaded, and nothing moves it past its decis
     excepted: 1,
   });
   const beyond = await Promise.allSettled([
-    inTx(
+    inGate(
       async (tx) =>
         await recordBulkLoadChunkTx(tx, {
           key,
@@ -363,7 +391,9 @@ test("a chunk whose counts or exception lines do not tile its lines is refused b
     options: Omit<Parameters<typeof recordBulkLoadChunkTx>[1], "key">,
   ) => {
     const settled = await Promise.allSettled([
-      inTx(async (tx) => await recordBulkLoadChunkTx(tx, { key, ...options })),
+      inGate(
+        async (tx) => await recordBulkLoadChunkTx(tx, { key, ...options }),
+      ),
     ]);
     return settled.at(0)?.status;
   };
