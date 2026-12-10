@@ -5,10 +5,10 @@ import { registryFormatHtml } from "../src/registry/registry-format";
 test("registry format HTML keeps emphasis and escapes the surrounding text", () => {
   expect(
     registryFormatHtml(
-      "společnost **ACME & Co. <s.r.o.>**, se sídlem *Praha*\nIČO: 27082440",
+      "společnost **ACME & Co. <s.r.o.>**, se sídlem *Praha*\nIČO: 99000008",
     ),
   ).toBe(
-    "společnost <strong>ACME &amp; Co. &lt;s.r.o.&gt;</strong>, se sídlem <em>Praha</em><br>IČO: 27082440",
+    "společnost <strong>ACME &amp; Co. &lt;s.r.o.&gt;</strong>, se sídlem <em>Praha</em><br>IČO: 99000008",
   );
 });
 

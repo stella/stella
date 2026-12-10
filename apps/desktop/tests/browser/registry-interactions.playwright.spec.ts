@@ -445,7 +445,7 @@ test("keeps typed queries local until the external action, including complete id
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   for (const query of [
     "Privileged",
-    "27082440",
+    "99000008",
     "12345678",
     "Stella Example",
   ]) {
@@ -800,7 +800,7 @@ test("coalesces edits after explicit activation and cancels cleared queries with
   await searchBox(page).fill("");
   await page.clock.fastForward(300);
   expect((await searches(page)).length).toBe(2);
-  await searchBox(page).fill("27082440");
+  await searchBox(page).fill("99000008");
   await page.clock.fastForward(600);
   expect((await searches(page)).length).toBe(2);
   await expect(searchBox(page)).toBeFocused();
@@ -1174,7 +1174,7 @@ for (const language of ["en", "ar"] as const) {
       await expect(searchBox(page)).toHaveValue("Privileged");
       await expect(searchBox(page)).toBeFocused();
       await expect(page.locator("[data-clipboard-card-trigger]")).toBeVisible();
-      await searchBox(page).fill("27082440");
+      await searchBox(page).fill("99000008");
       await page.clock.install();
       await page.clock.fastForward(600);
       expect(await searches(page)).toEqual(before);

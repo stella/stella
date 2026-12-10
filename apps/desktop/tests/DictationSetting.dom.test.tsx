@@ -703,8 +703,8 @@ test("turning the fix shortcut off asks the native side and shows its answer", a
 test("learned fixes that are on or off are listed with a switch, and all can be deleted", async () => {
   const learned = {
     fixes: [
-      { from: "novak", seen: 2, status: "on", to: "Novák" },
-      { from: "smith", seen: 1, status: "learning", to: "Smyth" },
+      { from: "najem", seen: 2, status: "on", to: "Nájem" },
+      { from: "zapis", seen: 1, status: "learning", to: "Zápis" },
     ],
   };
   const calls: [string, unknown][] = [];
@@ -725,10 +725,10 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
       return undefined;
     },
   );
-  const toggle = await findByLabelText("novak → Novák");
+  const toggle = await findByLabelText("najem → Nájem");
   expect(toggle.getAttribute("role")).toBe("switch");
   // A fix still being learned is not listed.
-  expect(queryByLabelText("smith → Smyth")).toBeNull();
+  expect(queryByLabelText("zapis → Zápis")).toBeNull();
 
   // Each change answers with the list it leaves; act waits for that answer.
   await act(async () => {
@@ -742,10 +742,10 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     fireEvent.click(getByText(defaultMessages.dictation.learned.delete));
   });
   await waitFor(() => {
-    expect(queryByLabelText("novak → Novák")).toBeNull();
+    expect(queryByLabelText("najem → Nájem")).toBeNull();
   });
   expect(calls).toEqual([
-    ["dictation_learned_switch", { from: "novak", status: "off" }],
+    ["dictation_learned_switch", { from: "najem", status: "off" }],
     ["dictation_learned_delete", {}],
   ]);
 });
@@ -1706,7 +1706,7 @@ test("a custom word's misheard forms are added and removed in place, and one alr
     {
       ...ENABLED_SNAPSHOT,
       customWords: [
-        { word: "Dvořák", misheard: [] },
+        { word: "Věřitel", misheard: [] },
         { word: "Libeňská", misheard: ["libenska"] },
       ],
     },
@@ -1718,7 +1718,7 @@ test("a custom word's misheard forms are added and removed in place, and one alr
       return { ...ENABLED_SNAPSHOT, customWords: sentWords(payload) };
     },
   );
-  const chip = getByRole("button", { name: "Dvořák, 0 misheard forms" });
+  const chip = getByRole("button", { name: "Věřitel, 0 misheard forms" });
   expect(chip.getAttribute("aria-expanded")).toBe("false");
   expect(
     getByRole("button", { name: "Libeňská, 1 misheard form" }),
@@ -1729,11 +1729,11 @@ test("a custom word's misheard forms are added and removed in place, and one alr
   });
   expect(chip.getAttribute("aria-expanded")).toBe("true");
   const editor = getByRole("region", {
-    name: misheard.title.replace("{word}", "Dvořák"),
+    name: misheard.title.replace("{word}", "Věřitel"),
   });
   expect(chip.getAttribute("aria-controls")).toBe(editor.id);
   const field = within(editor).getByRole("textbox", {
-    name: misheard.input.replace("{word}", "Dvořák"),
+    name: misheard.input.replace("{word}", "Věřitel"),
   });
   expect(document.activeElement).toBe(field);
 
@@ -1747,7 +1747,7 @@ test("a custom word's misheard forms are added and removed in place, and one alr
   expect((await findByRole("alert")).textContent).toBe(misheard.duplicate);
   expect(calls).toEqual([]);
 
-  fireEvent.change(field, { target: { value: " vorzak " } });
+  fireEvent.change(field, { target: { value: " verzitel " } });
   await act(async () => {
     fireEvent.click(
       within(editor).getByRole("button", { name: customWords.add }),
@@ -1756,25 +1756,25 @@ test("a custom word's misheard forms are added and removed in place, and one alr
   expect(calls).toEqual([
     {
       words: [
-        { word: "Dvořák", misheard: ["vorzak"] },
+        { word: "Věřitel", misheard: ["verzitel"] },
         { word: "Libeňská", misheard: ["libenska"] },
       ],
     },
   ]);
   expect(
-    await findByRole("button", { name: "Dvořák, 1 misheard form" }),
+    await findByRole("button", { name: "Věřitel, 1 misheard form" }),
   ).toBeTruthy();
 
   await act(async () => {
     fireEvent.click(
       getByRole("button", {
-        name: customWords.remove.replace("{word}", "vorzak"),
+        name: customWords.remove.replace("{word}", "verzitel"),
       }),
     );
   });
   expect(calls.at(-1)).toEqual({
     words: [
-      { word: "Dvořák", misheard: [] },
+      { word: "Věřitel", misheard: [] },
       { word: "Libeňská", misheard: ["libenska"] },
     ],
   });
@@ -1783,7 +1783,7 @@ test("a custom word's misheard forms are added and removed in place, and one alr
   fireEvent.keyDown(
     within(
       getByRole("region", {
-        name: misheard.title.replace("{word}", "Dvořák"),
+        name: misheard.title.replace("{word}", "Věřitel"),
       }),
     ).getByRole("textbox"),
     { key: "Escape" },
@@ -1792,10 +1792,12 @@ test("a custom word's misheard forms are added and removed in place, and one alr
     await Promise.resolve();
   });
   expect(
-    queryByRole("region", { name: misheard.title.replace("{word}", "Dvořák") }),
+    queryByRole("region", {
+      name: misheard.title.replace("{word}", "Věřitel"),
+    }),
   ).toBeNull();
   expect(document.activeElement?.getAttribute("aria-label")).toBe(
-    "Dvořák, 0 misheard forms",
+    "Věřitel, 0 misheard forms",
   );
 });
 
@@ -1803,7 +1805,7 @@ test("a second save of the custom words waits for the first to answer", async ()
   const calls: unknown[] = [];
   const answers: ((value: unknown) => void)[] = [];
   const { getByRole } = await renderSetting(
-    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Dvořák", misheard: [] }] },
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Věřitel", misheard: [] }] },
     // A native side that answers only when the test says.
     (command, payload): unknown => {
       if (command !== "dictation_set_custom_words") {
@@ -1841,7 +1843,7 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
   const answers: ((value: unknown) => void)[] = [];
   const transfer = customWords.transfer;
   const { findByText, getByRole } = await renderSetting(
-    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Dvořák", misheard: [] }] },
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Věřitel", misheard: [] }] },
     // A native side that answers a save only when the test says.
     (command, payload): unknown => {
       if (command === "dictation_words_open_file") {
@@ -1857,12 +1859,12 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
     },
   );
   await act(async () => {
-    fireEvent.click(getByRole("button", { name: "Dvořák, 0 misheard forms" }));
+    fireEvent.click(getByRole("button", { name: "Věřitel, 0 misheard forms" }));
   });
   const field = getByRole("textbox", {
-    name: misheard.input.replace("{word}", "Dvořák"),
+    name: misheard.input.replace("{word}", "Věřitel"),
   });
-  fireEvent.change(field, { target: { value: "vorzak" } });
+  fireEvent.change(field, { target: { value: "verzitel" } });
   await act(async () => {
     fireEvent.submit(field.closest("form") ?? field);
     await Promise.resolve();
@@ -1894,17 +1896,19 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
 test("a custom word with all its misheard forms takes no more", async () => {
   const { getByRole } = await renderSetting({
     ...ENABLED_SNAPSHOT,
-    customWords: [{ word: "Dvořák", misheard: ["a1", "b1", "c1", "d1", "e1"] }],
+    customWords: [
+      { word: "Věřitel", misheard: ["a1", "b1", "c1", "d1", "e1"] },
+    ],
   });
 
   await act(async () => {
-    fireEvent.click(getByRole("button", { name: "Dvořák, 5 misheard forms" }));
+    fireEvent.click(getByRole("button", { name: "Věřitel, 5 misheard forms" }));
   });
   const editor = getByRole("region", {
-    name: misheard.title.replace("{word}", "Dvořák"),
+    name: misheard.title.replace("{word}", "Věřitel"),
   });
   fireEvent.change(within(editor).getByRole("textbox"), {
-    target: { value: "vorzak" },
+    target: { value: "verzitel" },
   });
 
   expect(

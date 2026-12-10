@@ -21,9 +21,9 @@ describe("redactErrorMessage", () => {
         "undefined is not an object (evaluating 'item.sourceApp.name')",
       ),
     ).toBe("undefined is not an object (evaluating 'item.sourceApp.name')");
-    expect(redactErrorMessage("Cannot read 'Jan Novák' from `notes`")).toBe(
-      `Cannot read "…" from "…"`,
-    );
+    expect(
+      redactErrorMessage("Cannot read 'tajná poznámka' from `notes`"),
+    ).toBe(`Cannot read "…" from "…"`);
     expect(redactErrorMessage('unterminated "quote text')).toBe(
       'unterminated "…"',
     );
