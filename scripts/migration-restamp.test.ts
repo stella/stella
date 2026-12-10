@@ -30,7 +30,7 @@ import {
   StaleMigrationStampError,
   verifyRestampedMigrations,
 } from "./migration-restamp";
-import { MIGRATION_RESTAMP_COMMAND } from "./migration-stamps";
+import { assertGeneratedTree } from "./pr-regeneration";
 
 const git = (cwd: string, ...arguments_: string[]) => {
   const result = Bun.spawnSync(["git", ...arguments_], {
@@ -361,7 +361,7 @@ test("moves lock allowances of two migrations when one targets the other's name"
   }
 });
 
-test("refuses before renaming when a file named after the migration lies outside the generator outputs", () => {
+test("moves a file named after the migration wherever it lies", () => {
   const root = fixture();
   try {
     migration(root, "20260101010000_first");
@@ -369,14 +369,11 @@ test("refuses before renaming when a file named after the migration lies outside
     writeFileSync(path.join(root, "docs/20260101010000_first.md"), "notes\n");
     commitFeature(root);
     advanceBase(root);
-    expect(() =>
-      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
-    ).toThrow("docs/20260101010000_first.md");
-    expect(
-      existsSync(
-        path.join(root, "apps/api/drizzle/20260101010000_first/migration.sql"),
-      ),
-    ).toBe(true);
+    restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE });
+    expect(existsSync(path.join(root, "docs/20260101010000_first.md"))).toBe(
+      false,
+    );
+    expect(readRepoFile(root, "docs/20260101020001_first.md")).toBe("notes\n");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -437,7 +434,7 @@ test("rewrites a reference inside a moved migration to another moved one", () =>
   }
 });
 
-test("refuses before renaming when a reference lies outside the generator outputs", () => {
+test("rewrites a reference wherever it lies", () => {
   const root = fixture();
   try {
     migration(root, "20260101010000_first");
@@ -448,15 +445,10 @@ test("refuses before renaming when a reference lies outside the generator output
     );
     commitFeature(root);
     advanceBase(root);
-    expect(() =>
-      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
-    ).toThrow("docs/migrations.md");
-    expect(
-      readFileSync(
-        path.join(root, "apps/api/drizzle/20260101010000_first/migration.sql"),
-        "utf-8",
-      ),
-    ).toBe("select 1;\n");
+    restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE });
+    expect(readRepoFile(root, "docs/migrations.md")).toBe(
+      "See 20260101020001_first.\n",
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -504,35 +496,6 @@ const writeRepoFile = (root: string, file: string, contents: string) => {
 const readRepoFile = (root: string, file: string) =>
   readFileSync(path.join(root, file), "utf-8");
 
-test("refuses references outside the outputs without --update-references and names the command", () => {
-  const root = fixture();
-  try {
-    migration(root, "20260101010000_feature");
-    writeRepoFile(
-      root,
-      "apps/api/src/tests/pglite-schema.ts",
-      'export const names = ["20260101010000_feature"];\n',
-    );
-    commitFeature(root);
-    advanceBase(root);
-    expect(() =>
-      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
-    ).toThrow(
-      `move them with the migration: ${MIGRATION_RESTAMP_COMMAND}: apps/api/src/tests/pglite-schema.ts`,
-    );
-    expect(
-      existsSync(
-        path.join(
-          root,
-          "apps/api/drizzle/20260101010000_feature/migration.sql",
-        ),
-      ),
-    ).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("re-stamps a migration with its lock allowance and test references", () => {
   const root = fixture();
   try {
@@ -552,12 +515,7 @@ test("re-stamps a migration with its lock allowance and test references", () => 
     commitFeature(root);
     advanceBase(root);
     expect(
-      restampMigrations({
-        baseRef: "base",
-        cwd: root,
-        updateReferences: true,
-        now: BEHIND_BASE,
-      }),
+      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
     ).toEqual([{ oldName, newName: "20260101020001_feature" }]);
     expect(lockAllowanceExists(root, oldName)).toBe(false);
     expect(readLockAllowance(root, "20260101020001_feature")).toBe(
@@ -626,7 +584,7 @@ const referencedMigration = (root: string, oldName: string) => {
   writeRepoFile(root, `docs/migrations/${oldName}.md`, "Runbook.\n");
 };
 
-test("--update-references moves the lock allowance, source, test and named files with the migration", () => {
+test("moves the lock allowance, source, test and named files with the migration", () => {
   const root = fixture();
   try {
     const oldName = "20260101010000_feature";
@@ -636,12 +594,7 @@ test("--update-references moves the lock allowance, source, test and named files
     advanceBase(root);
     expect(fixtureLockErrors(root)).toEqual([]);
     expect(
-      restampMigrations({
-        baseRef: "base",
-        cwd: root,
-        updateReferences: true,
-        now: BEHIND_BASE,
-      }),
+      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
     ).toEqual([{ oldName, newName }]);
     expect(
       readRepoFile(root, `apps/api/drizzle/${newName}/migration.sql`),
@@ -674,24 +627,53 @@ test("--update-references moves the lock allowance, source, test and named files
   }
 });
 
-test("the CI regeneration still refuses a source reference outside its outputs", () => {
+// The CI regeneration runs this same re-stamp on a pull request head; its
+// trusted check must admit exactly what the re-stamp writes.
+test("the CI regeneration check admits the re-stamp it runs", () => {
   const root = fixture();
   try {
     referencedMigration(root, "20260101010000_feature");
+    migration(root, "20260101010100_second");
+    writeRepoFile(
+      root,
+      "apps/api/drizzle/20260101010100_second/requires.txt",
+      "requires: 20260101010000_feature\n",
+    );
     commitFeature(root);
     advanceBase(root);
-    expect(() =>
-      restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE }),
-    ).toThrow(MigrationRestampScopeError);
+    const head = git(root, "rev-parse", "HEAD");
+    restampMigrations({ baseRef: "base", cwd: root, now: BEHIND_BASE });
     expect(
-      existsSync(
-        path.join(
-          root,
-          "apps/api/drizzle/20260101010000_feature/migration.sql",
-        ),
-      ),
-    ).toBe(true);
-    expect(lockAllowanceExists(root, "20260101010000_feature")).toBe(true);
+      assertGeneratedTree({
+        root,
+        generator: "migration-restamp",
+        head,
+      }).toSorted(),
+    ).toEqual([
+      "apps/api/drizzle/20260101010000_feature/migration.sql",
+      "apps/api/drizzle/20260101010100_second/migration.sql",
+      "apps/api/drizzle/20260101010100_second/requires.txt",
+      "apps/api/drizzle/20260101020001_feature/migration.sql",
+      "apps/api/drizzle/20260101020002_second/migration.sql",
+      "apps/api/drizzle/20260101020002_second/requires.txt",
+      "apps/api/src/db/online-migration-entries/feature.ts",
+      "apps/api/src/tests/pglite-schema.ts",
+      "docs/migrations/20260101010000_feature.md",
+      "docs/migrations/20260101020001_feature.md",
+      "scripts/migration-lock-allowances/20260101010000_feature.json",
+      "scripts/migration-lock-allowances/20260101020001_feature.json",
+    ]);
+    // A hand edit beside the re-stamp is refused.
+    writeRepoFile(
+      root,
+      "apps/api/src/tests/pglite-schema.ts",
+      'export const names = ["20260101020001_feature", "extra"];\n',
+    );
+    expect(() =>
+      assertGeneratedTree({ root, generator: "migration-restamp", head }),
+    ).toThrow(
+      "Changes beyond a migration re-stamp: apps/api/src/tests/pglite-schema.ts",
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -983,36 +965,17 @@ test("parses re-stamp arguments", () => {
   expect(parseRestampArguments(["--write", "--base", "origin/main"])).toEqual({
     mode: "--write",
     baseRef: "origin/main",
-    updateReferences: false,
-  });
-  expect(
-    parseRestampArguments([
-      "--write",
-      "--base",
-      "origin/main",
-      "--update-references",
-    ]),
-  ).toEqual({
-    mode: "--write",
-    baseRef: "origin/main",
-    updateReferences: true,
   });
   for (const arguments_ of [
     [],
     ["--write"],
     ["--write", "--base"],
-    ["--write", "--base", "--update-references"],
+    ["--write", "--base", "--other"],
     // Stamping ahead of the clock is refused by the migration order check.
     ["--write", "--base", "origin/main", "--forward", "1"],
-    [
-      "--write",
-      "--base",
-      "origin/main",
-      "--update-references",
-      "--update-references",
-    ],
+    // References always move with the migration; the old flag is gone.
+    ["--write", "--base", "origin/main", "--update-references"],
     ["--write", "--base", "origin/main", "--unknown"],
-    ["--check", "--base", "origin/main", "--update-references"],
   ]) {
     expect(() => parseRestampArguments(arguments_)).toThrow(
       MigrationRestampUsageError,

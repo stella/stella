@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -114,19 +116,28 @@ const fixture = () => {
 
 describe("generator output boundary", () => {
   test("matches directory globs without admitting prefix siblings", () => {
+    const directory = "apps/web/src/components/chat/__fixtures__";
+    expect(() =>
+      assertOutputPaths("chat-transcripts", [
+        `${directory}/recorded-conversations/x.gen.json`,
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertOutputPaths("chat-transcripts", [
+        `${directory}/recorded-conversations-other/x.gen.json`,
+      ]),
+    ).toThrow(`${directory}/recorded-conversations-other/x.gen.json`);
+    expect(() =>
+      assertOutputPaths("chat-transcripts", [".github/workflows/x.yml"]),
+    ).toThrow(".github/workflows/x.yml");
+  });
+
+  test("the re-stamp has no fixed outputs to admit", () => {
     expect(() =>
       assertOutputPaths("migration-restamp", [
         "apps/api/drizzle/x/migration.sql",
       ]),
-    ).not.toThrow();
-    expect(() =>
-      assertOutputPaths("migration-restamp", [
-        "apps/api/drizzle-other/x/migration.sql",
-      ]),
-    ).toThrow("apps/api/drizzle-other/x/migration.sql");
-    expect(() =>
-      assertOutputPaths("migration-restamp", [".github/workflows/x.yml"]),
-    ).toThrow(".github/workflows/x.yml");
+    ).toThrow("migration-restamp has no fixed outputs");
   });
 
   test("exact outputs refuse sibling files", () => {
@@ -206,8 +217,6 @@ describe("generator output boundary", () => {
     ["chat-transcripts", `${recordings}/deny\n.gen.json`],
     ["chat-transcripts", `${recordings}/deny\\other.gen.json`],
     ["chat-transcripts", `/${recordings}/deny.gen.json`],
-    ["migration-restamp", "apps/api/drizzle/../../../README.md"],
-    ["migration-restamp", "apps/api/drizzle/.hidden"],
   ])("%s refuses the irregular path %j before matching", (id, file) => {
     expect(() => assertOutputPaths(id, [file])).toThrow(
       `Generated paths must be plain repository paths: ${JSON.stringify(file)}`,
@@ -230,7 +239,10 @@ describe("generator output boundary", () => {
       );
     }
   });
-  for (const [id, definition] of Object.entries(PR_GENERATORS)) {
+  for (const [id, definition] of Object.entries(PR_GENERATORS).flatMap(
+    ([name, entry]) =>
+      entry.verify === "outputs" ? [[name, entry] as const] : [],
+  )) {
     test(`${id} admits exactly its registered output paths`, () => {
       // One concrete file per output, as the registry's own glob witness.
       const files = definition.outputs.map((output) =>
@@ -304,10 +316,6 @@ describe("generator output boundary", () => {
     },
   );
   test.each([
-    [
-      "migration-restamp",
-      "apps/api/drizzle/20260101000000_fixture/migration.sql",
-    ],
     ["query-plan-contracts", "apps/api/src/tests/query-plans/contracts.json"],
   ])("%s may not delete a tracked output", (id, output) => {
     const tree = fixture();
@@ -342,7 +350,10 @@ describe("generator output boundary", () => {
   test("only chat-transcripts opts in to deleting outputs", () => {
     expect(
       Object.entries(PR_GENERATORS)
-        .filter(([, definition]) => definition.allowDeletions)
+        .filter(
+          ([, definition]) =>
+            definition.verify === "outputs" && definition.allowDeletions,
+        )
         .map(([id]) => id),
     ).toEqual(["chat-transcripts"]);
   });
@@ -406,6 +417,261 @@ describe("generator output boundary", () => {
           head: tree.head,
         }),
       ).toThrow("Generator moved the checked-out head");
+    } finally {
+      tree.cleanup();
+    }
+  });
+});
+
+describe("migration re-stamp check", () => {
+  const oldName = "20260101000000_feature";
+  const newName = "20260101020001_feature";
+  const sql = (name: string) => `apps/api/drizzle/${name}/migration.sql`;
+  const allowance = (name: string) =>
+    `scripts/migration-lock-allowances/${name}.json`;
+  const reference = "apps/api/src/db/online-migration-entries/feature.ts";
+  const referenceText = (name: string) =>
+    `export const entry = { introducedBy: "${name}", after: "${name}_backfill" };\n`;
+
+  /** A head adding one migration, its lock allowance and a reference. */
+  const featureHead = () => {
+    const tree = fixture();
+    tree.write(sql(oldName), "select 1;\n");
+    tree.write(allowance(oldName), '{"add-column":"reviewed"}\n');
+    tree.write(reference, referenceText(oldName));
+    tree.git("add", ".");
+    tree.git("commit", "--quiet", "-m", "feature");
+    return { ...tree, head: tree.git("rev-parse", "HEAD") };
+  };
+  const move = (root: string, from: string, to: string) => {
+    mkdirSync(path.dirname(path.join(root, to)), { recursive: true });
+    renameSync(path.join(root, from), path.join(root, to));
+  };
+  /** What the re-stamp writes: the moves and the rewritten reference. */
+  const restamp = (root: string, stampTo = newName) => {
+    move(root, `apps/api/drizzle/${oldName}`, `apps/api/drizzle/${stampTo}`);
+    move(root, allowance(oldName), allowance(stampTo));
+    writeFileSync(
+      path.join(root, reference),
+      referenceText(stampTo).replace(
+        `${stampTo}_backfill`,
+        () => `${oldName}_backfill`,
+      ),
+    );
+  };
+  const check = (tree: ReturnType<typeof featureHead>) =>
+    assertGeneratedTree({
+      root: tree.root,
+      generator: "migration-restamp",
+      head: tree.head,
+    });
+
+  test("admits the moves and name rewrites of a re-stamp", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      expect(check(tree).toSorted()).toEqual(
+        [
+          allowance(newName),
+          allowance(oldName),
+          reference,
+          sql(newName),
+          sql(oldName),
+        ].toSorted(),
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("admits an unchanged head", () => {
+    const tree = featureHead();
+    try {
+      expect(check(tree)).toEqual([]);
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("admits a move onto the name another migration is leaving", () => {
+    const tree = featureHead();
+    const second = "20260101010000_feature";
+    try {
+      tree.write(sql(second), "select 2;\n");
+      tree.git("add", ".");
+      tree.git("commit", "--quiet", "-m", "second");
+      const head = tree.git("rev-parse", "HEAD");
+      move(tree.root, sql(second), sql("20260101020002_feature"));
+      move(
+        tree.root,
+        `apps/api/drizzle/${oldName}`,
+        `apps/api/drizzle/${second}`,
+      );
+      move(tree.root, allowance(oldName), allowance(second));
+      writeFileSync(
+        path.join(tree.root, reference),
+        referenceText(second).replace(
+          `${second}_backfill`,
+          () => `${oldName}_backfill`,
+        ),
+      );
+      expect(() => check({ ...tree, head })).not.toThrow();
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses an edit beside a rewritten reference", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      writeFileSync(
+        path.join(tree.root, reference),
+        `${referenceText(newName)}export const extra = 1;\n`,
+      );
+      expect(() => check(tree)).toThrow(
+        `Changes beyond a migration re-stamp: ${reference}`,
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a file the re-stamp does not move", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      tree.write("apps/api/src/extra.ts", "export {};\n");
+      expect(() => check(tree)).toThrow(
+        "Changes beyond a migration re-stamp: apps/api/src/extra.ts",
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a deletion that is not a move", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      rmSync(path.join(tree.root, "README.md"));
+      expect(() => check(tree)).toThrow(
+        "Changes beyond a migration re-stamp: README.md",
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a move that changes the SQL", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      writeFileSync(path.join(tree.root, sql(newName)), "select 2;\n");
+      expect(() => check(tree)).toThrow(
+        `Re-stamp must move ${sql(oldName)} to a new stamp with the same SQL`,
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  // A far-future stamp is pulled back to the clock.
+  test("admits a move to an earlier stamp", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root, "20251231000000_feature");
+      expect(() => check(tree)).not.toThrow();
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a mode change on a rewritten or moved file", () => {
+    for (const file of [reference, allowance(newName)]) {
+      const tree = featureHead();
+      try {
+        restamp(tree.root);
+        chmodSync(path.join(tree.root, file), 0o755);
+        expect(() => check(tree)).toThrow(
+          `Changes beyond a migration re-stamp: ${file}`,
+        );
+      } finally {
+        tree.cleanup();
+      }
+    }
+  });
+
+  test("keeps a byte order mark in a rewritten reference", () => {
+    const tree = featureHead();
+    try {
+      writeFileSync(
+        path.join(tree.root, reference),
+        `\uFEFF${referenceText(oldName)}`,
+      );
+      tree.git("add", ".");
+      tree.git("commit", "--quiet", "-m", "byte order mark");
+      const head = tree.git("rev-parse", "HEAD");
+      restamp(tree.root);
+      writeFileSync(
+        path.join(tree.root, reference),
+        `\uFEFF${referenceText(newName).replace(`${newName}_backfill`, () => `${oldName}_backfill`)}`,
+      );
+      expect(() => check({ ...tree, head })).not.toThrow();
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a removed migration without a moved copy", () => {
+    const tree = featureHead();
+    try {
+      rmSync(path.join(tree.root, sql(oldName)));
+      expect(() => check(tree)).toThrow(
+        "Re-stamp did not move each migration to one new name",
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a rewrite without any move", () => {
+    const tree = featureHead();
+    try {
+      writeFileSync(path.join(tree.root, reference), referenceText(newName));
+      expect(() => check(tree)).toThrow(
+        "A re-stamp changes files only by moving a migration",
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses an irregular path before reading it", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      tree.write("apps/api/drizzle/.hidden", "x\n");
+      expect(() => check(tree)).toThrow(
+        'Generated paths must be plain repository paths: "apps/api/drizzle/.hidden"',
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a moved file replaced by a link", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      rmSync(path.join(tree.root, allowance(newName)));
+      symlinkSync(
+        path.join(tree.root, "README.md"),
+        path.join(tree.root, allowance(newName)),
+      );
+      expect(() => check(tree)).toThrow(
+        "Generated output must be a regular file",
+      );
     } finally {
       tree.cleanup();
     }

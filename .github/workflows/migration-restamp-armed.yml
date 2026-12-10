@@ -1,0 +1,159 @@
+name: Re-stamp armed migration pull requests
+
+defaults:
+  run:
+    shell: bash
+
+# A merge group judges a migration stamped at or before main's newest one
+# stale, so an armed pull request whose migration a newer main migration
+# passed would leave the queue on its first try. When main gains a migration,
+# or a pull request that adds one is armed, this run picks each armed
+# same-repository pull request whose added migration now sorts at or before
+# main's newest (scripts/migration-restamp-targets.ts) and dispatches the
+# migration-restamp regeneration (autofix.yml) on its branch. That run checks
+# its change is exactly a re-stamp, and its push keeps the arm
+# (disarm-auto-merge.yml). Queued pull requests are left alone: a push would
+# remove them from the queue, and a pull request queued before main moved was
+# already judged against main and every entry ahead.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/drizzle/**"
+  pull_request:
+    types: [auto_merge_enabled]
+    paths:
+      - "apps/api/drizzle/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Every run reads every open pull request afresh, so a newer one supersedes
+  # an older one, and a dispatch is safe to repeat: the regeneration refuses a
+  # head that moved.
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  dispatch:
+    # Read-only fork and Dependabot tokens cannot dispatch.
+    if: >-
+      github.repository == 'stella/stella'
+      && github.actor != 'dependabot[bot]'
+      && (github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Starting the autofix regeneration on each picked branch.
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      # Main's selection code, never the pull request's; it reads pull
+      # request commits as trees only.
+      - name: Checkout selection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            package.json
+            scripts/migration-restamp-targets.ts
+            scripts/migration-stamp-order.ts
+          sparse-checkout-cone-mode: false
+
+      - name: Setup selection tooling
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: package.json
+
+      - name: List armed pull requests
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          EVENT_PR: ${{ github.event.pull_request.number || '' }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const { owner, repo } = context.repo;
+            const query = `query($owner: String!, $repo: String!, $cursor: String) {
+              repository(owner: $owner, name: $repo) {
+                pullRequests(states: OPEN, baseRefName: "main", first: 50, after: $cursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes {
+                    number isDraft isCrossRepository headRefName headRefOid
+                    autoMergeRequest { enabledAt }
+                    mergeQueueEntry { state }
+                  }
+                }
+              }
+            }`;
+            const pulls = [];
+            let cursor = null;
+            do {
+              const page = await github.graphql(query, { owner, repo, cursor });
+              const listed = page.repository.pullRequests;
+              pulls.push(...listed.nodes);
+              cursor = listed.pageInfo.hasNextPage ? listed.pageInfo.endCursor : null;
+            } while (cursor);
+            const only = Number(process.env.EVENT_PR || 0);
+            const candidates = pulls
+              .filter(pull => only === 0 || pull.number === only)
+              .map(pull => ({
+                number: pull.number,
+                isDraft: pull.isDraft,
+                isCrossRepository: pull.isCrossRepository,
+                headRefName: pull.headRefName,
+                headRefOid: pull.headRefOid,
+                armed: pull.autoMergeRequest !== null,
+                queued: pull.mergeQueueEntry !== null,
+              }));
+            const { data: { workflow_runs: runs } } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'autofix.yml', event: 'workflow_dispatch', per_page: 100,
+            });
+            // A head counts as dispatched unless its run never got going, so
+            // one that was refused is not dispatched again on every run.
+            const dispatched = runs.filter(run => !(run.status === 'completed'
+              && ['cancelled', 'skipped', 'startup_failure'].includes(run.conclusion)));
+            const dir = process.env.RUNNER_TEMP;
+            fs.writeFileSync(path.join(dir, 'restamp-pulls.json'), JSON.stringify(candidates));
+            fs.writeFileSync(path.join(dir, 'restamp-dispatched.json'), JSON.stringify(dispatched.map(run => run.head_sha)));
+
+      - name: Pick stale armed pull requests
+        run: |
+          set -euo pipefail
+          bun --no-install --no-env-file scripts/migration-restamp-targets.ts \
+            "$RUNNER_TEMP/restamp-pulls.json" "$RUNNER_TEMP/restamp-dispatched.json" \
+            > "$RUNNER_TEMP/restamp-decisions.json"
+
+      - name: Dispatch one re-stamp per picked pull request
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const { owner, repo } = context.repo;
+            const decisions = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'restamp-decisions.json'), 'utf8'));
+            const MAX_DISPATCHES = 10;
+            const picked = decisions.filter(decision => decision.type === 'restamp');
+            const lines = decisions
+              .filter(decision => decision.type === 'skip' && decision.reason !== 'unarmed' && decision.reason !== 'draft')
+              .map(decision => `#${decision.number}: ${decision.reason}`);
+            for (const [index, target] of picked.entries()) {
+              if (index >= MAX_DISPATCHES) {
+                lines.push(`#${target.number}: not dispatched (at most ${MAX_DISPATCHES} per run)`);
+                continue;
+              }
+              await github.rest.actions.createWorkflowDispatch({
+                owner, repo, workflow_id: 'autofix.yml', ref: `refs/heads/${target.headRefName}`,
+                inputs: { pr: String(target.number), generator: 'migration-restamp' },
+              });
+              lines.push(`#${target.number}: re-stamp dispatched for ${target.stale.join(', ')}`);
+            }
+            for (const line of lines) core.info(line);
+            await core.summary.addRaw(`${lines.join('\n') || 'No armed pull request needs a re-stamp.'}\n`).write();

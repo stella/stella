@@ -1,16 +1,25 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-type GeneratorDefinition = {
+type GeneratorCommand = {
   command: readonly string[];
   environment: Readonly<Record<string, string>>;
   services: readonly string[];
   prerequisites: readonly string[];
-  outputs: readonly string[];
-  /** Whether the generator may remove a tracked output it no longer writes. */
-  allowDeletions: boolean;
 };
+
+type GeneratorDefinition =
+  | (GeneratorCommand & {
+      verify: "outputs";
+      outputs: readonly string[];
+      /** Whether the generator may remove a tracked output it no longer writes. */
+      allowDeletions: boolean;
+    })
+  // A re-stamp writes no fixed set of files: it moves migrations and every
+  // file named after them, and rewrites their names wherever they appear. Its
+  // check admits exactly those moves and rewrites (assertRestampTree).
+  | (GeneratorCommand & { verify: "migration-restamp" });
 
 export const PR_GENERATORS = {
   "migration-restamp": {
@@ -24,13 +33,7 @@ export const PR_GENERATORS = {
     environment: {},
     services: [],
     prerequisites: [],
-    outputs: [
-      "apps/api/drizzle/**",
-      "apps/api/src/lib/db/migration-alias-inventory.json",
-      "scripts/migration-lock-baseline.ts",
-      "scripts/migration-lock-allowances/**",
-    ],
-    allowDeletions: false,
+    verify: "migration-restamp",
   },
   "query-plan-contracts": {
     command: [
@@ -45,6 +48,7 @@ export const PR_GENERATORS = {
     environment: { STELLA_UPDATE_PLAN_CONTRACTS: "1" },
     services: [],
     prerequisites: ["cli-runtime", "capability-runtime"],
+    verify: "outputs",
     outputs: [
       "apps/api/src/tests/query-plans/contracts.json",
       "apps/api/src/tests/query-plans/workspace-rls-plan.fixture.json",
@@ -60,6 +64,7 @@ export const PR_GENERATORS = {
     environment: {},
     services: [],
     prerequisites: [],
+    verify: "outputs",
     outputs: [
       "apps/web/src/components/chat/__fixtures__/recorded-conversations/*.gen.json",
     ],
@@ -152,17 +157,31 @@ export const regenerationTarget = ({
 const PLAIN_PATH =
   /^(?:[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/u;
 
-export const assertOutputPaths = (
-  generator: string,
-  files: readonly string[],
-) => {
-  const selected = selectedGenerator(generator);
+const assertPlainPaths = (files: readonly string[]) => {
   const irregular = files.filter((file) => !PLAIN_PATH.test(file));
   if (irregular.length > 0) {
     throw new PrRegenerationRefusalError(
       `Generated paths must be plain repository paths: ${irregular.map((file) => JSON.stringify(file)).join(", ")}`,
     );
   }
+};
+
+const outputGenerator = (generator: string) => {
+  const selected = selectedGenerator(generator);
+  if (selected.verify !== "outputs") {
+    throw new PrRegenerationRefusalError(
+      `${generator} has no fixed outputs; its changes are checked as moves`,
+    );
+  }
+  return selected;
+};
+
+export const assertOutputPaths = (
+  generator: string,
+  files: readonly string[],
+) => {
+  const selected = outputGenerator(generator);
+  assertPlainPaths(files);
   // The same matcher as the generated-file registry, which owns these globs.
   const globs = selected.outputs.map((output) => new Bun.Glob(output));
   const unexpected = files.filter(
@@ -191,7 +210,7 @@ export const assertRequiredServices = (
   }
 };
 
-const gitRead = (root: string, args: readonly string[]) => {
+const gitBytes = (root: string, args: readonly string[]) => {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
@@ -205,7 +224,222 @@ const gitRead = (root: string, args: readonly string[]) => {
       `Git inspection failed: ${result.stderr.toString()}`,
     );
   }
-  return result.stdout.toString();
+  return result.stdout;
+};
+const gitRead = (root: string, args: readonly string[]) =>
+  gitBytes(root, args).toString();
+
+const MIGRATION_SQL =
+  /^apps\/api\/drizzle\/([0-9]{14})_([^/]+)\/migration\.sql$/u;
+
+const textOf = (bytes: Uint8Array) => {
+  if (bytes.includes(0)) {
+    return undefined;
+  }
+  try {
+    // The re-stamp keeps a byte order mark, so the comparison keeps it too.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Pairs each migration the re-stamp moved with its new name. Within one name
+ * suffix the re-stamp keeps the branch's order (a stale stamp moves later, a
+ * far-future one back to the clock), so the n-th name it left pairs with the
+ * n-th name it wrote, and the SQL moves byte for byte.
+ */
+const restampMoves = ({
+  changedSql,
+  headSql,
+  diskSql,
+}: {
+  changedSql: readonly string[];
+  headSql: (file: string) => Uint8Array | undefined;
+  diskSql: (file: string) => Uint8Array | undefined;
+}) => {
+  const bySuffix = new Map<string, { left: string[]; written: string[] }>();
+  for (const file of changedSql) {
+    const match = MIGRATION_SQL.exec(file);
+    if (match === null) {
+      continue;
+    }
+    const suffix = match[2] ?? "";
+    const entry = bySuffix.get(suffix) ?? { left: [], written: [] };
+    if (headSql(file) !== undefined) {
+      entry.left.push(file);
+    }
+    if (diskSql(file) !== undefined) {
+      entry.written.push(file);
+    }
+    bySuffix.set(suffix, entry);
+  }
+  const moves = new Map<string, string>();
+  for (const { left, written } of bySuffix.values()) {
+    const from = left.toSorted();
+    const to = written.toSorted();
+    if (from.length !== to.length) {
+      throw new PrRegenerationRefusalError(
+        `Re-stamp did not move each migration to one new name: ${[...from, ...to].join(", ")}`,
+      );
+    }
+    for (const [index, source] of from.entries()) {
+      const target = to[index] ?? "";
+      const oldName = path.posix.basename(path.posix.dirname(source));
+      const newName = path.posix.basename(path.posix.dirname(target));
+      const before = headSql(source);
+      const after = diskSql(target);
+      if (
+        newName === oldName ||
+        before === undefined ||
+        after === undefined ||
+        !Buffer.from(before).equals(after)
+      ) {
+        throw new PrRegenerationRefusalError(
+          `Re-stamp must move ${source} to a new stamp with the same SQL`,
+        );
+      }
+      moves.set(oldName, newName);
+    }
+  }
+  return moves;
+};
+
+/**
+ * A re-stamp's whole change, judged from the head alone: every migration it
+ * left reappears under a later stamp with the same SQL, every file named
+ * after a moved migration moves with it, and every other byte equals the
+ * head's with each old name replaced by its new one. Anything else, such as
+ * an edit beside a reference, is refused, so the push that keeps the arm
+ * carries a re-stamp and nothing more.
+ */
+const assertRestampTree = ({
+  root,
+  head,
+  changed,
+}: {
+  root: string;
+  head: string;
+  changed: readonly string[];
+}) => {
+  if (changed.length === 0) {
+    return;
+  }
+  const physicalRoot = realpathSync(root);
+  // Each tracked path with its mode, so a move keeps the executable bit and
+  // nothing changes a mode alone.
+  const modes = new Map(
+    gitRead(root, ["ls-tree", "-r", "-z", head])
+      .split("\0")
+      .filter(Boolean)
+      .map((entry) => {
+        const tab = entry.indexOf("\t");
+        return [entry.slice(tab + 1), entry.slice(0, entry.indexOf(" "))];
+      }),
+  );
+  const tracked = new Set(modes.keys());
+  const atHead = (file: string) =>
+    tracked.has(file)
+      ? gitBytes(root, ["cat-file", "blob", `${head}:${file}`])
+      : undefined;
+  const onDisk = (file: string) => {
+    const full = path.join(physicalRoot, file);
+    const entry = lstatSync(full, { throwIfNoEntry: false });
+    if (entry === undefined) {
+      return undefined;
+    }
+    if (!entry.isFile() || realpathSync(full) !== full) {
+      throw new PrRegenerationRefusalError(
+        `Generated output must be a regular file: ${file}`,
+      );
+    }
+    return {
+      bytes: readFileSync(full),
+      // The owner's execute bit, the one Git records as mode 100755.
+      executable: Math.floor(entry.mode / 0o100) % 2 === 1,
+    };
+  };
+  const moves = restampMoves({
+    changedSql: changed.filter((file) => MIGRATION_SQL.test(file)),
+    headSql: atHead,
+    diskSql: (file) => onDisk(file)?.bytes,
+  });
+  if (moves.size === 0) {
+    throw new PrRegenerationRefusalError(
+      `A re-stamp changes files only by moving a migration: ${changed.join(", ")}`,
+    );
+  }
+  const oldNames = new RegExp(
+    `(?<![\\w_-])(?:${[...moves.keys()]
+      .toSorted((left, right) => right.length - left.length)
+      .map((name) => name.replaceAll(/[.+]/gu, (character) => `\\${character}`))
+      .join("|")})(?![\\w_-])`,
+    "gu",
+  );
+  const movedPath = (file: string) =>
+    file
+      .split("/")
+      .map((segment) => {
+        const extension = path.posix.extname(segment);
+        const stem = segment.slice(0, segment.length - extension.length);
+        return (
+          moves.get(segment) ??
+          (moves.has(stem) ? `${moves.get(stem) ?? ""}${extension}` : segment)
+        );
+      })
+      .join("/");
+  const expected = new Map<
+    string,
+    { bytes: Uint8Array; executable: boolean }
+  >();
+  for (const file of changed) {
+    const before = atHead(file);
+    const mode = modes.get(file);
+    if (before === undefined) {
+      continue;
+    }
+    if (mode !== "100644" && mode !== "100755") {
+      throw new PrRegenerationRefusalError(
+        `A re-stamp changes only regular files: ${file}`,
+      );
+    }
+    const text = MIGRATION_SQL.test(file) ? undefined : textOf(before);
+    const target = movedPath(file);
+    if (expected.has(target)) {
+      throw new PrRegenerationRefusalError(
+        `Re-stamp moves two files onto ${target}`,
+      );
+    }
+    expected.set(target, {
+      bytes:
+        text === undefined
+          ? before
+          : Buffer.from(
+              text.replace(oldNames, (name) => moves.get(name) ?? name),
+            ),
+      executable: mode === "100755",
+    });
+  }
+  const written = changed.filter((file) => onDisk(file) !== undefined);
+  const unexplained = [
+    ...written.filter((file) => !expected.has(file)),
+    ...[...expected].flatMap(([file, { bytes, executable }]) => {
+      const actual = onDisk(file);
+      return actual !== undefined &&
+        actual.executable === executable &&
+        Buffer.from(bytes).equals(actual.bytes)
+        ? []
+        : [file];
+    }),
+  ];
+  if (unexplained.length > 0) {
+    throw new PrRegenerationRefusalError(
+      `Changes beyond a migration re-stamp: ${[...new Set(unexplained)].join(", ")}`,
+    );
+  }
 };
 
 type GeneratedTreeOptions = { root: string; generator: string; head: string };
@@ -259,8 +493,16 @@ export const assertGeneratedTree = ({
       ]).split("\0"),
     ].filter(Boolean),
   );
+  const selected = selectedGenerator(generator);
+  if (selected.verify === "migration-restamp") {
+    assertPlainPaths([...changed]);
+    // No whitespace check: every byte is the head's with names replaced, and
+    // a moved file would otherwise answer for whitespace it already had.
+    assertRestampTree({ root, head, changed: [...changed] });
+    return [...changed];
+  }
   assertOutputPaths(generator, [...changed]);
-  const { allowDeletions } = selectedGenerator(generator);
+  const { allowDeletions } = outputGenerator(generator);
   const physicalRoot = realpathSync(root);
   for (const file of changed) {
     const full = path.join(physicalRoot, file);

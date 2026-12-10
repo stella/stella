@@ -15,6 +15,12 @@ services and allowed output paths. Supported IDs:
 - `query-plan-contracts`: runs the complete owning query-plan test with
   `STELLA_UPDATE_PLAN_CONTRACTS=1`. It uses the existing PGlite fixture and updates
   both the contracts and workspace RLS plan fixture.
+- `migration-restamp`: runs `bun scripts/migration-restamp.ts --write --base origin/main`,
+  which moves each migration the branch adds past main's newest, with every
+  file named after it and every reference to it. Its check admits only those
+  moves and name rewrites. `.github/workflows/migration-restamp-armed.yml`
+  dispatches it for each armed pull request a newer main migration has passed,
+  so an armed pull request needs no hand re-stamp; the push keeps the arm.
 - `chat-transcripts`: runs `bun --cwd=apps/api run gen:chat-transcripts`, which
   records every recorded-conversation scenario again through the real send
   pipeline on the PGlite fixture. It rewrites only
@@ -22,7 +28,8 @@ services and allowed output paths. Supported IDs:
   and deletes a recording whose scenario is gone. Use it when a TanStack AI or
   provider SDK update changes the stream protocol.
 
-The workflow rejects changes outside the selected generator's outputs, verifies
+The workflow rejects changes outside the selected generator's outputs (for
+`migration-restamp`, anything beyond the moves and rewrites), verifies
 the head again before handoff, and uses the existing autofix App to sign and push
 the generated commit. These generators require no external services.
 

@@ -14,9 +14,9 @@ for example `introducedBy: "20261207220247_case_law_held_attachment_declaring_in
 When the change adds no migration, name the newest one in `apps/api/drizzle`.
 Entries run in migration folder order, two entries of one migration by id;
 array order inside an entry preserves its owner's order. The restamp tool
-gives a new migration a stamp after main's and moves `introducedBy` with it
-(`--update-references`), so no number is picked by hand and parallel branches
-cannot claim the same place. A migration an entry names always sorts after
+gives a new migration a stamp after main's and moves `introducedBy` with it,
+so no number is picked by hand and parallel branches cannot claim the same
+place; an armed pull request is re-stamped automatically when main passes it. A migration an entry names always sorts after
 every merged one: the migration identity check accepts an earlier stamp only
 for migrations no entry names.
 
