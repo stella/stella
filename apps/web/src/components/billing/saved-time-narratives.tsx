@@ -357,6 +357,10 @@ const SaveNarrativePopover = ({
             guard. */}
         <Form
           density="snug"
+          dirty={name.trim() !== "" && name !== suggestedName}
+          onDiscard={() => {
+            setIsSaveOpen(false);
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             // The popup is portalled, but React still bubbles the submit to
