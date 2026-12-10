@@ -7769,6 +7769,7 @@ const config = defineConfig({
         "apps/mobile/scripts/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         "apps/mobile/modules/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         "apps/desktop/src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/desktop/scripts/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         "apps/outlook/src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         "apps/outlook/scripts/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         ".oxlint-plugins/__fixtures__/confine-owner.fixture.ts",
@@ -7782,7 +7783,7 @@ const config = defineConfig({
         "packages/*/src/**/*.test.{ts,tsx}",
         "apps/landing/src/**/*.test.{ts,tsx}",
         "apps/mobile/{src,scripts,modules}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
-        "apps/desktop/src/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/desktop/{src,scripts}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
         "apps/outlook/{src,scripts}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
       ],
       rules: {
