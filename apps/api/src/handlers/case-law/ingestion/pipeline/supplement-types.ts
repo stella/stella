@@ -112,7 +112,7 @@ export type ProcessSupplementOptions = {
   nextObservationOrder: () => Promise<bigint>;
   /** Rebuilds the judgment from its stored payload: the adapter's replay. */
   reparseStoredRaw: NonNullable<SourceAdapter["reparseStoredRaw"]>;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw?: StoredRawResultReader | undefined;
   corpus?: CaseLawCorpusDependencies;
   polarityRules?: RuleCache | undefined;
   /** Test seam; production absorbs through the corpus stores. */

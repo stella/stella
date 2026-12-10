@@ -774,6 +774,16 @@ const fenceRedactionTx = async (
           decisionIds: [decision.id],
           tx,
         });
+        await writeCaseLawRedactionTombstonesTx(tx, {
+          decisionId: decision.id,
+          addresses: cancelledIntents.flatMap(
+            ({ textKey, sectionsKey, astKey }) => [
+              textKey,
+              sectionsKey,
+              astKey,
+            ],
+          ),
+        });
         if (sourceLock !== null) {
           await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
             lock: sourceLock,

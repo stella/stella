@@ -2,6 +2,16 @@ import type { OwnershipEntry } from "../ownership-types.ts";
 
 const id = "case-law-payload-bytes";
 
+const transportFixtures = [
+  "apps/api/src/handlers/case-law/ingestion/pipeline-unread-items.db.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/replay-preview.db.test.ts",
+  "apps/api/src/lib/legal-search/corpus-ast-recovery.test.ts",
+  "apps/api/src/lib/legal-search/corpus-storage.test.ts",
+  "apps/api/src/lib/legal-search/stored-ast-outcome.test.ts",
+  "apps/api/src/scripts/complete-sk-us-raw-plan.test.ts",
+  "apps/api/src/scripts/eu-ecj-maintenance/quarantine.db.test.ts",
+];
+
 export default {
   id,
   capability: "Reading stored case-law payload bytes",
@@ -12,7 +22,9 @@ export default {
     kind: "import",
     specifiers: [
       "@/api/lib/case-law/payload-read-admission",
+      "@/api/lib/legal-search/corpus-reads",
       "@/api/lib/legal-search/corpus-storage",
+      "@/api/lib/legal-search/stored-raw",
       "@/api/lib/s3",
     ],
     names: [
@@ -20,19 +32,39 @@ export default {
       "readCorpusBytesAt",
       "readCorpusS3BytesBounded",
       "readCorpusS3Range",
+      "readCorpusText",
+      "readCorpusAst",
+      "readCorpusSections",
+      "readSizedCorpusAst",
+      "readStoredRawFromS3",
+      "readStoredRawBytes",
     ],
-    within: [
-      "apps/api/src/handlers/case-law/",
-      "apps/api/src/lib/case-law/",
-      "apps/api/src/lib/legal-search/",
-      "apps/api/src/scripts/",
-      "apps/api/scripts/",
-    ],
+    within: ["apps/api/"],
     rollout: id,
     allowed: [
+      ...transportFixtures.map((path) => ({
+        path,
+        reason:
+          "Directly verifies the transport or inspects a synthetic stored object.",
+      })),
       {
         path: "apps/api/src/lib/legal-search/corpus-storage.ts",
         reason: "Implements the shared corpus storage transport.",
+      },
+      {
+        path: "apps/api/src/lib/legal-search/corpus-reads.ts",
+        reason:
+          "Binds the shared transport to the deployment's packed tombstone reader.",
+      },
+      {
+        path: "apps/api/src/lib/legal-search/legislation-version-blocks.ts",
+        reason:
+          "Reads legislation version payloads under their own version admission.",
+      },
+      {
+        path: "apps/api/src/handlers/legislation/search-index.ts",
+        reason:
+          "Reads stored legislation text for its matching search index version.",
       },
       {
         path: "apps/api/src/lib/legal-search/expansion.ts",

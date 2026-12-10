@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 
+import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import {
   type CorpusPayloadSource,
@@ -182,6 +183,10 @@ describe("readCorpusPassages", () => {
       })),
       pointers: documentIds.map((documentId) => ({
         documentId,
+        owner: caseLawPayloadOwnerFromSelection({
+          decisionId: documentId,
+          generation: "fixture",
+        }),
         textS3Key: TEXT_KEY,
         astS3Key: AST_KEY,
       })),
@@ -220,7 +225,13 @@ describe("readCorpusPassages", () => {
 
     const results = await readCorpusPassages({
       requests: [{ documentId: DECISION_ID, anchorId: null }],
-      pointers: packed,
+      pointers: packed.map((pointer) => ({
+        ...pointer,
+        owner: caseLawPayloadOwnerFromSelection({
+          decisionId: pointer.documentId,
+          generation: "fixture",
+        }),
+      })),
       readTombstones: async (locations) => {
         asked.push([...locations]);
         return await Promise.reject(new Error("the denial table is down"));

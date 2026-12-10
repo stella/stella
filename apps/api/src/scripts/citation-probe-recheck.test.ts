@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 
 import {
   MAX_RECHECK_TARGETS,
-  newestTextKey,
   parseRecheckTargets,
 } from "@/api/scripts/citation-probe-recheck";
 
@@ -50,32 +49,5 @@ describe("parseRecheckTargets", () => {
         parseRecheckTargets(entries.slice(0, MAX_RECHECK_TARGETS).join(",")),
       ),
     ).toBe(true);
-  });
-});
-
-describe("newestTextKey", () => {
-  const prefix = `legal-corpus/documents/jurisdiction=CZE/${ID_A}`;
-
-  test("picks the newest text object and ignores the others", () => {
-    expect(
-      newestTextKey([
-        { key: `${prefix}/a/text.zst`, lastModified: "2026-10-01T00:00:00Z" },
-        {
-          key: `${prefix}/b/ast.json.zst`,
-          lastModified: "2026-10-30T00:00:00Z",
-        },
-        { key: `${prefix}/c/text.zst`, lastModified: "2026-10-20T00:00:00Z" },
-      ]),
-    ).toBe(`${prefix}/c/text.zst`);
-  });
-
-  test("names no key for a listing without contents", () => {
-    expect(newestTextKey(undefined)).toBe(undefined);
-  });
-
-  test("names no key for a document without text", () => {
-    expect(newestTextKey([{ key: `${prefix}/b/ast.json.zst` }])).toBe(
-      undefined,
-    );
   });
 });

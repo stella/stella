@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { isUnreadBlock } from "@stll/legal-ast/document-ast";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
 import { zstdCompress } from "@/api/lib/compression";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
@@ -322,6 +323,10 @@ const materialOf = (entityId: string): CorpusProjectionMaterial => ({
   family: "case_law",
   manifest: CORPUS_INDEX_MANIFESTS.case_law_v5,
   input: { ...SK_INPUT, documentId: entityId },
+  payloadOwner: caseLawPayloadOwnerFromSelection({
+    decisionId: entityId,
+    generation: REVISION,
+  }),
   astS3Key: "legal-corpus/documents/jurisdiction=SVK/synthetic/ast.json.zst",
   textS3Key: "legal-corpus/documents/jurisdiction=SVK/synthetic/text.zst",
   lease: {

@@ -35,7 +35,12 @@ import {
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  type CaseLawPayloadOwner,
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawAst,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
 import type {
   ResearchAnswerCell,
   ResearchAnswerClaim,
@@ -76,10 +81,6 @@ import {
   corpusFreeTextClause,
   quoteCorpusValue,
 } from "@/api/lib/legal-search/corpus-query";
-import {
-  readCorpusAst,
-  readCorpusText,
-} from "@/api/lib/legal-search/corpus-reads";
 import {
   allowsDerivedAi,
   isRedistributable,
@@ -758,7 +759,7 @@ const readStoredPayload = async <T>({
   decision: ResearchDecisionRow;
   key: string | null;
   step: string;
-  read: (key: string) => Promise<T>;
+  read: (owner: CaseLawPayloadOwner, key: string) => Promise<T>;
   fallback: () => T | null;
 }): Promise<T | null> => {
   const stored = await Result.tryPromise(
@@ -774,13 +775,14 @@ const readStoredPayload = async <T>({
             key,
             step,
             read: async () =>
-              await readAdmittedCaseLawPayload(
-                {
+              await read(
+                caseLawPayloadOwnerFromRow({
                   decisionId: decision.id,
                   generation: decision.revision,
-                  available: decisionTextShown(decision),
-                },
-                async () => await read(key),
+                  redactedAt: decision.redactedAt,
+                  textWithdrawnAt: decision.textWithdrawnAt,
+                }),
+                key,
               ),
             fallback: async () => await Promise.resolve(fallback()),
           });
@@ -799,8 +801,10 @@ const readDecisionBlocks = async (
     decision,
     key: decision.astS3Key,
     step: "researchAnswers.corpusAst",
-    read: async (key) =>
-      await readCorpusAst(key, { report: { documentId: decision.id } }),
+    read: async (owner, key) =>
+      await readAdmittedCaseLawAst(owner, key, {
+        report: { documentId: decision.id },
+      }),
     fallback: () => parsePersistedCorpusAst(decision.documentAst),
   });
   const ast = stored === null ? null : parseCachedDecisionAst(stored);
@@ -814,7 +818,7 @@ const readDecisionFulltextPassage = async (
     decision,
     key: decision.textS3Key,
     step: "researchAnswers.corpusText",
-    read: readCorpusText,
+    read: readAdmittedCaseLawText,
     fallback: () => decision.fulltext,
   });
   const trimmed = text?.trim() ?? "";

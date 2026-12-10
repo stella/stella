@@ -56,10 +56,12 @@ import {
 } from "@/api/lib/case-law/citation-mode";
 import {
   decisionTextAvailabilitySelection,
-  decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
@@ -68,7 +70,6 @@ import {
   corpusMirrorColumns,
   corpusPayloadDisposition,
   planCorpusDocumentWrite,
-  readCorpusAst,
   storedCorpusWrite,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
@@ -123,12 +124,13 @@ const storedScopeState = async ({
   }
   const { astS3Key } = row;
   const ast = await readAdmittedCaseLawPayload(
-    {
+    caseLawPayloadOwnerFromRow({
       decisionId,
       generation: row.updateToken,
-      available: decisionTextShown(row),
-    },
-    async () =>
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    }),
+    async ({ readCorpusAst }) =>
       astS3Key
         ? await readCorpusAst(astS3Key, {
             report: { documentId: decisionId },

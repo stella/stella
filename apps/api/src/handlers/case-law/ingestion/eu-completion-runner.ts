@@ -40,7 +40,10 @@ import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestio
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   lockCaseLawCompletionDecision,
   lockCaseLawSourceRows,
@@ -51,17 +54,12 @@ import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-la
 import {
   type CorpusByteSourceSeams,
   parsePersistedCorpusAst,
-  readCorpusAst,
   readCorpusForRecovery,
-  readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
-import {
-  readStoredRawBytes,
-  StoredRawBudgetError,
-} from "@/api/lib/legal-search/stored-raw";
+import { StoredRawBudgetError } from "@/api/lib/legal-search/stored-raw";
 
 import {
   EU_COMPLETION_LIMITS,
@@ -220,11 +218,13 @@ type CompletionContext = CompletionRunnerOptions &
     state: CompletionPublisherState;
   };
 type CandidateContext = CompletionContext & DecisionSnapshot;
-const completionPayloadOwner = (row: DecisionSnapshot["row"]) => ({
-  decisionId: row.id,
-  generation: row.updatedAt.toISOString(),
-  available: row.redactedAt === null && row.textWithdrawnAt === null,
-});
+const completionPayloadOwner = (row: DecisionSnapshot["row"]) =>
+  caseLawPayloadOwnerFromRow({
+    decisionId: row.id,
+    generation: row.updatedAt.toISOString(),
+    redactedAt: row.redactedAt,
+    textWithdrawnAt: row.textWithdrawnAt,
+  });
 type CompletionCandidate =
   | { type: "candidate"; candidate: IngestionResult; target: "formex" | "full" }
   | { type: "unchanged" };
@@ -266,7 +266,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
       async () =>
         await readAdmittedCaseLawPayload(
           completionPayloadOwner(row),
-          async () => {
+          async ({ readStoredRawBytes }) => {
             if (row.sourceRawS3Key !== null) {
               return await readStoredRawBytes(
                 row.sourceRawS3Key,
@@ -1047,7 +1047,7 @@ const hydrateCompletionStatements = async ({
     const owner = completionPayloadOwner(row);
     const text = await legacyOperation(
       async () =>
-        await readAdmittedCaseLawPayload(owner, async () =>
+        await readAdmittedCaseLawPayload(owner, async ({ readCorpusText }) =>
           row.fulltext === null && row.textS3Key !== null
             ? await readCorpusText(row.textS3Key, readOptions)
             : row.fulltext,
@@ -1077,13 +1077,15 @@ const hydrateCompletionStatements = async ({
         await readCorpusForRecovery({
           documentId: row.id,
           read: async () =>
-            await readAdmittedCaseLawPayload(owner, async () =>
-              row.astS3Key !== null
-                ? await readCorpusAst(row.astS3Key, {
-                    ...readOptions,
-                    report: { documentId: row.id },
-                  })
-                : parsePersistedCorpusAst(row.documentAst, row.id),
+            await readAdmittedCaseLawPayload(
+              owner,
+              async ({ readCorpusAst }) =>
+                row.astS3Key !== null
+                  ? await readCorpusAst(row.astS3Key, {
+                      ...readOptions,
+                      report: { documentId: row.id },
+                    })
+                  : parsePersistedCorpusAst(row.documentAst, row.id),
             ),
         }),
     );

@@ -15,6 +15,7 @@ import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/sup
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
+  caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -25,7 +26,7 @@ type RebuildStoredJudgmentOptions = {
   judgmentId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
   reparseStoredRaw: ProcessSupplementOptions["reparseStoredRaw"];
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw?: StoredRawResultReader | undefined;
   /**
    * The erasure's end of the withdrawal it wrote on this judgment: only
    * with it is a withdrawn judgment rebuilt (`OwnWithdrawalEnd`).
@@ -85,15 +86,8 @@ export const rebuildStoredJudgment = async ({
   // A withdrawn judgment is rebuilt only by the owner of its withdrawal,
   // for the withdrawal it wrote; the write's guard repeats this.
   const end = withdrawalEndFor(endsWithdrawal, judgmentId);
-  const owner = {
-    decisionId: judgmentId,
-    generation: row.updateToken,
-    available:
-      row.redactedAt === null &&
-      (row.withdrawn === null ||
-        (end.type !== "none" && end.since === row.withdrawn)),
-  };
-  if (!owner.available) {
+  const ownsWithdrawal = end.type !== "none" && end.since === row.withdrawn;
+  if (row.redactedAt !== null || (row.withdrawn !== null && !ownsWithdrawal)) {
     return {
       type: "unreadable",
       detail:
@@ -110,10 +104,19 @@ export const rebuildStoredJudgment = async ({
     };
   }
   const { sourceRawS3Key } = row;
-  const read = await readAdmittedCaseLawPayload(
-    owner,
-    async () => await readStoredRaw(sourceRawS3Key),
-  );
+  const owner = caseLawPayloadOwnerFromRow({
+    decisionId: judgmentId,
+    generation: row.updateToken,
+    redactedAt: row.redactedAt,
+    textWithdrawnAt: ownsWithdrawal ? null : row.withdrawn,
+  });
+  const readRaw: StoredRawResultReader = async (key) =>
+    await readAdmittedCaseLawPayload(
+      owner,
+      async ({ readStoredRawFromS3 }) =>
+        await (readStoredRaw ?? readStoredRawFromS3)(key),
+    );
+  const read = await readRaw(sourceRawS3Key);
   if (Result.isError(read)) {
     return read.error.permanent
       ? {
@@ -136,7 +139,7 @@ export const rebuildStoredJudgment = async ({
     readObject: bindAdmittedCaseLawEnvelopeObjects({
       owner,
       envelope: raw,
-      read: readStoredRaw,
+      read: readRaw,
     }),
     contentType: row.sourceRawContentType,
     caseNumber: row.caseNumber,

@@ -6,9 +6,11 @@ import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import {
   caseLawCorpusPackRefs,
+  caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawDecisionSupplements,
+  caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -41,6 +43,7 @@ import {
   readCorpusBytesAt,
 } from "@/api/lib/legal-search/corpus-storage";
 import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
+import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
 import {
   createStoredRawS3Reader,
   StoredRawBudgetError,
@@ -78,6 +81,7 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
           const supplementId = createSafeId<"caseLawDecision">();
           const parsedId = createSafeId<"caseLawDecision">();
           const identityId = createSafeId<"caseLawDecision">();
+          const heldId = createSafeId<"caseLawDecision">();
           const decisionText = "Rozsudek soudu. ".repeat(256);
           const envelope = new TextEncoder().encode(decisionText);
           const empty = new Uint8Array();
@@ -96,23 +100,23 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
           };
           const frames = await corpusPayloadFrames(canonical);
           const contentHash = corpusContentHash(canonical);
+          const canonicalInputs = CORPUS_PAYLOAD_MEMBER_KINDS.map((kind) => ({
+            documentId: decisionId,
+            bytes: frames[kind],
+            contentHash,
+            kind,
+          }));
+          const held = member(heldId, envelope);
           const { packs, locations } = (
             await planCorpusPacks({
               jurisdiction: "CZE",
               documents: [
-                [
-                  raw,
-                  ...CORPUS_PAYLOAD_MEMBER_KINDS.map((kind) => ({
-                    documentId: decisionId,
-                    bytes: frames[kind],
-                    contentHash,
-                    kind,
-                  })),
-                ],
+                [raw, ...canonicalInputs],
                 [member(survivorId, empty)],
                 [member(supplementId, envelope)],
                 [member(parsedId, envelope)],
                 [member(identityId, envelope)],
+                [held, { ...held, kind: "text" }],
               ],
             })
           ).unwrap();
@@ -151,6 +155,31 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
             locations.get(parsedId)?.raw ?? panic("Missing parse member");
           const identity =
             locations.get(identityId)?.raw ?? panic("Missing identity member");
+          const heldRaw =
+            locations.get(heldId)?.raw ?? panic("Missing held raw member");
+          const heldBody =
+            locations.get(heldId)?.text ?? panic("Missing held body member");
+          // A separate pack is still reserved for this decision when redaction starts.
+          const pending = (
+            await planCorpusPacks({
+              jurisdiction: "CZE",
+              documents: [canonicalInputs],
+            })
+          ).unwrap();
+          const reservedPack =
+            pending.packs.at(0) ?? panic("Missing reserved pack");
+          const reservedMembers = CORPUS_PAYLOAD_MEMBER_KINDS.map((kind) => {
+            const location =
+              pending.locations.get(decisionId)?.[kind] ??
+              panic(`Missing reserved ${kind} member`);
+            return { location, frame: frames[kind] };
+          });
+          const fencedMembers = [
+            ...canonicalMembers,
+            ...reservedMembers,
+            { location: heldBody, frame: held.bytes },
+            { location: heldRaw, frame: held.bytes },
+          ];
           const address = formatCorpusLocation(packed);
           const survivorAddress = formatCorpusLocation(survivor);
           const supplementAddress = formatCorpusLocation(supplement);
@@ -173,7 +202,9 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
           expect(
             pack.bytes.slice(packed.offset, packed.offset + packed.length),
           ).toEqual(raw.bytes);
-          (await putCorpusPacks({ packs })).unwrap();
+          (
+            await putCorpusPacks({ packs: [...packs, ...pending.packs] })
+          ).unwrap();
           await insertIngestSource(scopedDb, sourceId);
           await scopedDb(async (tx) => {
             await tx.insert(caseLawDecisions).values(
@@ -226,6 +257,43 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
               observedAt: new Date("2022-10-17T10:00:00Z"),
               sourceRawS3Key: supplementAddress,
             });
+            await tx.insert(caseLawHeldDecisionAttachments).values({
+              sourceId,
+              sourceDocumentId: "4-as-52-2022-attachment",
+              hostDecisionId: decisionId,
+              matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+              matchEvidence: {
+                status: "matched",
+                basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+                ecliDiscrepancy: null,
+              },
+              documentPart: {
+                extent: "unclassified",
+                legalSentence: null,
+                keywords: [],
+              },
+              documentBodyS3Key: formatCorpusLocation(heldBody),
+              documentBodySha256: held.contentHash,
+              sourceRawS3Key: formatCorpusLocation(heldRaw),
+              sourceHash: held.contentHash,
+              observedAt: new Date("2022-10-17T10:00:00Z"),
+              observationOrder: 1n,
+            });
+            const reservedLocation = (
+              kind: (typeof CORPUS_PAYLOAD_MEMBER_KINDS)[number],
+            ) =>
+              formatCorpusLocation(
+                pending.locations.get(decisionId)?.[kind] ??
+                  panic(`Missing reserved ${kind} member`),
+              );
+            await tx.insert(caseLawCorpusUploadIntents).values({
+              decisionId,
+              textS3Key: reservedLocation("text"),
+              normalizedS3Key: reservedLocation("sections"),
+              astS3Key: reservedLocation("ast"),
+              packKey: reservedPack.packKey,
+              leaseExpiresAt: new Date("2099-01-01T00:00:00Z"),
+            });
             await tx.insert(caseLawCorpusPackRefs).values([
               {
                 decisionId,
@@ -264,7 +332,11 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
               signal: AbortSignal.timeout(10_000),
               readTombstones,
             });
-          for (const { location, frame } of canonicalMembers) {
+          const fencedAddresses = fencedMembers.map(({ location }) =>
+            formatCorpusLocation(location),
+          );
+          expect(new Set(fencedAddresses).size).toBe(fencedMembers.length);
+          for (const { location, frame } of fencedMembers) {
             expect(await readCanonical(location)).toEqual(frame);
           }
           expect((await read(address)).unwrap()).toEqual(envelope);
@@ -288,14 +360,19 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
           }
           const deniedBeforeSweep: string[] = [];
           const deniedBeforeDelete: string[] = [];
+          let cleanupStarted = false;
           const erasure = await redactCaseLawDecision({
             decisionId,
             scopedDb,
             reason: "takedown",
             prepareSupplementHolders: async () => Result.ok(undefined),
             deleteCorpus: async (keys, options) => {
+              if (cleanupStarted) {
+                return await deleteCorpusDocument(keys, options);
+              }
+              cleanupStarted = true;
               const requestsBeforeRefusal = store.requests.length;
-              for (const { location } of canonicalMembers) {
+              for (const { location } of fencedMembers) {
                 const denied = await Result.tryPromise({
                   try: async () => await readCanonical(location),
                   catch: (cause) => cause,
@@ -327,11 +404,7 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
               return await sweepCaseLawRawDecision(options);
             },
           });
-          expect(deniedBeforeDelete).toEqual(
-            canonicalMembers.map(({ location }) =>
-              formatCorpusLocation(location),
-            ),
-          );
+          expect(deniedBeforeDelete).toEqual(fencedAddresses);
           expect(deniedBeforeSweep).toEqual(erasedAddresses);
           expect(erasure.unwrap().type).toBe("redacted");
           expect(

@@ -599,16 +599,27 @@ export const readCaseLawDecisionText = async (
   if (storageMode === "off" || textS3Key === null || contentHash === null) {
     return fulltext;
   }
-  const [{ readCorpusText }, { readCorpusPayloadOrFallback }] =
-    await Promise.all([
-      import("@/api/lib/legal-search/corpus-reads"),
-      import("@/api/lib/legal-search/corpus-storage"),
-    ]);
+  const [
+    { caseLawPayloadOwnerFromSelection, readAdmittedCaseLawPayload },
+    { readCorpusPayloadOrFallback },
+  ] = await Promise.all([
+    import("@/api/lib/case-law/payload-read-admission"),
+    import("@/api/lib/legal-search/corpus-storage"),
+  ]);
+  const owner = caseLawPayloadOwnerFromSelection({
+    decisionId: id,
+    generation: contentHash,
+  });
   return await readCorpusPayloadOrFallback({
     documentId: id,
     key: textS3Key,
     step: "searchPreview.decisionText",
-    read: async () => await (readStoredText ?? readCorpusText)(textS3Key),
+    read: async () =>
+      await readAdmittedCaseLawPayload(
+        owner,
+        async ({ readCorpusText }) =>
+          await (readStoredText ?? readCorpusText)(textS3Key),
+      ),
     fallback: () => fulltext,
     // The hit's heading still previews when the store does not serve the text.
     whenUnserved: "absent",

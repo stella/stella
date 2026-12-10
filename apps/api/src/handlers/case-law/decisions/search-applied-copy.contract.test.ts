@@ -432,9 +432,11 @@ describe.skipIf(!runEngineTests)(
         expect(one.hits).toHaveLength(1);
         expect([...SERVED_IDS]).toContain(one.hits.at(0)?.decisionId);
         expect(page.hits.length).toBeGreaterThan(one.hits.length);
-        expect(oneStatementCount).toBeGreaterThan(0);
-        // The candidate and page SQL in this single-round fixture is batched.
-        expect(manyStatementCount).toBe(oneStatementCount);
+        // The candidate probe and page hydration each run one batched SELECT
+        // and one SET LOCAL ROLE.
+        const statementsPerSearch = 4;
+        expect(oneStatementCount).toBe(statementsPerSearch);
+        expect(manyStatementCount).toBe(statementsPerSearch);
         expect(new Set(page.hits.map(({ decisionId }) => decisionId))).toEqual(
           SERVED_IDS,
         );

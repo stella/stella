@@ -51,10 +51,12 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   type TimestampCasToken,
   timestampCasToken,
@@ -253,11 +255,12 @@ export const runCzRegionalChainBackfill = async ({
 
   const writeRow = async (row: BackfillRow, chainRaw: string) => {
     const stored = await readAdmittedCaseLawPayload(
-      {
+      caseLawPayloadOwnerFromRow({
         decisionId: row.id,
         generation: row.updateToken,
-        available: decisionTextShown(row),
-      },
+        redactedAt: row.redactedAt,
+        textWithdrawnAt: row.textWithdrawnAt,
+      }),
       async () => await readStoredRaw(row.sourceRawS3Key),
     );
     const parts =

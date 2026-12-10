@@ -168,12 +168,12 @@ import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import {
   decisionTextAvailabilitySelection,
-  decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
+  caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import {
@@ -241,7 +241,6 @@ import {
   retireReconciliationItem,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -2088,7 +2087,6 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
               turn,
             }),
             reparseStoredRaw,
-            readStoredRaw: readStoredRawFromS3,
           },
           resolveSourceContract,
         );
@@ -3270,7 +3268,7 @@ type RecheckTextlessHeldOptions = {
   holdOnRefusal: HoldOnRefusal | undefined;
   lease: ReconciliationLease;
   now: () => Date;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: StoredRawResultReader | undefined;
   reconciliation: SourceReconciliation;
   reparseStoredRaw: SourceAdapter["reparseStoredRaw"];
   scopedDb: ScopedDb;
@@ -3338,20 +3336,24 @@ const recheckTextlessHeldRows = async ({
     }
     // Renew even when missing raw or unavailable detail causes no domain write.
     await lease.beforeDatabaseMark();
-    const owner = {
+    const owner = caseLawPayloadOwnerFromRow({
       decisionId: row.id,
       generation: row.updateToken,
-      available: decisionTextShown(row),
-    };
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
+    const readRaw: StoredRawResultReader = async (key) =>
+      await readAdmittedCaseLawPayload(
+        owner,
+        async ({ readStoredRawFromS3 }) =>
+          await (readStoredRaw ?? readStoredRawFromS3)(key),
+      );
     let raw: Uint8Array;
     if (row.sourceRaw !== null) {
       raw = new TextEncoder().encode(row.sourceRaw);
     } else if (row.sourceRawS3Key !== null) {
       const { sourceRawS3Key } = row;
-      const stored = await readAdmittedCaseLawPayload(
-        owner,
-        async () => await readStoredRaw(sourceRawS3Key),
-      );
+      const stored = await readRaw(sourceRawS3Key);
       if (Result.isError(stored) || stored.value === null) {
         summary.failed += 1;
         if (Result.isError(stored)) {
@@ -3401,7 +3403,7 @@ const recheckTextlessHeldRows = async ({
       readObject: bindAdmittedCaseLawEnvelopeObjects({
         owner,
         envelope: raw,
-        read: readStoredRaw,
+        read: readRaw,
       }),
       contentType: row.sourceRawContentType,
       caseNumber: row.caseNumber,
@@ -4068,7 +4070,7 @@ type ExecuteReconciliationUnitOptions = Pick<
 > & {
   publisherScope: ReturnType<typeof censusScope>;
   publicationTurnStartedAt?: number | undefined;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: StoredRawResultReader | undefined;
   reconciliation: SourceReconciliation;
   sliceIngestBudget: number;
   sliceRetries: SliceRetrySchedule;
@@ -4983,7 +4985,7 @@ const planAndRunReconciliationUnit = async ({
   now,
   reconciliation: adapterReconciliation,
   reparseStoredRaw,
-  readStoredRaw = readStoredRawFromS3,
+  readStoredRaw,
   scopedDb,
   sleep,
   sliceIngestBudget = DEFAULT_SLICE_INGEST_BUDGET,

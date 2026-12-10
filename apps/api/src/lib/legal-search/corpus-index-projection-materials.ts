@@ -13,6 +13,10 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  type CaseLawPayloadOwner,
+  caseLawPayloadOwnerFromRow,
+} from "@/api/lib/case-law/payload-read-admission";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -56,6 +60,7 @@ export type CorpusProjectionMaterial =
       family: "case_law";
       manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
       input: CaseLawProjectionInput;
+      payloadOwner: CaseLawPayloadOwner;
       astS3Key: string | null;
     })
   | (CorpusProjectionMaterialBase & {
@@ -374,6 +379,7 @@ const readCaseLawMaterials = async ({
       documentType: caseLawDecisions.decisionType,
       contentHash: caseLawDecisions.contentHash,
       redactedAt: caseLawDecisions.redactedAt,
+      textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
       retiredAt: caseLawDecisions.retiredAt,
       caseNumber: caseLawDecisions.caseNumber,
       caseNumberType: caseLawDecisions.caseNumberType,
@@ -448,6 +454,12 @@ const readCaseLawMaterials = async ({
         input,
         textS3Key,
         astS3Key: row.astS3Key,
+        payloadOwner: caseLawPayloadOwnerFromRow({
+          decisionId: row.documentId,
+          generation: lease.intentId,
+          redactedAt: row.redactedAt,
+          textWithdrawnAt: row.textWithdrawnAt,
+        }),
       }),
     }),
   );

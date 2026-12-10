@@ -14,8 +14,10 @@ import { emptyAstSchema } from "@stll/legal-ast/document-types";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
+import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
+  caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
   readVerifiedCaseLawPayloadBytes,
 } from "@/api/lib/case-law/payload-read-admission";
@@ -117,8 +119,16 @@ export const readCorpusAstCensusBatch = async (
         id: publishedCaseLawDecisions.id,
         adapterKey: caseLawSources.adapterKey,
         parserVersion: publishedCaseLawDecisions.parserVersion,
-        astS3Key: publishedCaseLawDecisions.astS3Key,
-        documentAst: publishedCaseLawDecisions.documentAst,
+        astS3Key: whileDecisionTextShownSql(
+          publishedCaseLawDecisions,
+          sql<string>`${publishedCaseLawDecisions.astS3Key}`,
+        ),
+        documentAst: whileDecisionTextShownSql(
+          publishedCaseLawDecisions,
+          sql<
+            CorpusAstCensusRow["documentAst"]
+          >`${publishedCaseLawDecisions.documentAst}`,
+        ),
       })
       .from(publishedCaseLawDecisions)
       .innerJoin(
@@ -226,11 +236,10 @@ export const corpusAstCensus = async ({
           row.astS3Key === null
             ? row.documentAst
             : await readAdmittedCaseLawPayload(
-                {
+                caseLawPayloadOwnerFromSelection({
                   decisionId: row.id,
                   generation: row.astS3Key,
-                  available: true,
-                },
+                }),
                 async () =>
                   await readPayload(
                     row.astS3Key ?? panic("Census AST pointer lost"),

@@ -82,7 +82,10 @@ import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decisio
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
 import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
 import { listPublicDecisionLanguageAlternates } from "@/api/lib/case-law/language-alternates";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { publisherHeadnoteOf } from "@/api/lib/case-law/publisher-summary";
@@ -98,8 +101,6 @@ import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
   classifyCorpusReadFailure,
   readCorpusPayloadOrFallback,
-  readCorpusSections,
-  readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import {
   corpusTombstoneReaderForTx,
@@ -532,12 +533,13 @@ const readHostSections = async ({
         step: "readDecision.corpusSections",
         read: async () =>
           await readAdmittedCaseLawPayload(
-            {
+            caseLawPayloadOwnerFromRow({
               decisionId,
               generation: decision.versionTimestamp,
-              available: decisionTextShown(decision),
-            },
-            async () =>
+              redactedAt: decision.redactedAt,
+              textWithdrawnAt: decision.textWithdrawnAt,
+            }),
+            async ({ readCorpusSections }) =>
               await readCorpusSections(normalizedS3Key, { readTombstones }),
           ),
         fallback: async () => {
@@ -1609,12 +1611,13 @@ const resolveFulltext = async ({
           textS3Key === null
             ? null
             : await readAdmittedCaseLawPayload(
-                {
+                caseLawPayloadOwnerFromRow({
                   decisionId,
                   generation,
-                  available: decisionTextShown(availability),
-                },
-                async () =>
+                  redactedAt: availability.redactedAt,
+                  textWithdrawnAt: availability.textWithdrawnAt,
+                }),
+                async ({ readCorpusText }) =>
                   await readCorpusText(textS3Key, {
                     readTombstones,
                     ...(timeoutMs === undefined ? {} : { timeoutMs }),

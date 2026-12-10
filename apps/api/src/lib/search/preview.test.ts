@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -346,6 +347,22 @@ describe("case-law preview without a search projection row", () => {
     });
   });
 
+  test("a pointer masked by text visibility never reaches storage", async () => {
+    answering({ ...decisionRow, text_s3_key: null });
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async (source) =>
+        await readCaseLawDecisionText(source, {
+          storageMode: "dual-write",
+          readStoredText: async () => panic("A masked pointer reached storage"),
+        }),
+    });
+
+    expect(preview.unwrap()).toEqual({
+      type: "plain-text",
+      content: "25 Cdo 1234/2024 - Nejvyšší soud",
+    });
+  });
+
   test("a stored member the store does not serve previews the title alone", async () => {
     answering({ ...decisionRow, fulltext: "Synthetic row text." });
     const preview = await readSearchPreview(query, scopedDb, {
@@ -387,6 +404,9 @@ describe("case-law preview without a search projection row", () => {
       "JOIN case_law_sources\n    ON case_law_sources.id = d.source_id",
     );
     expect(compiled.sql).toContain("allowsRedistribution");
+    expect(compiled.sql).toContain(
+      'CASE WHEN ("d"."redacted_at" IS NULL AND "d"."text_withdrawn_at" IS NULL) THEN d.text_s3_key END AS text_s3_key',
+    );
     expect(compiled.params).toContain(resultId);
   });
 });

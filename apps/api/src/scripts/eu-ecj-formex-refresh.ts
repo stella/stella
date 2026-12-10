@@ -20,8 +20,16 @@ import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestio
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  type AdmittedPayloadReaders,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { iterateCursorPages } from "@/api/lib/pagination";
 
 import { hashArtifactBytes as rawDigest } from "./artifact-content-hash";
@@ -92,7 +100,7 @@ type RunEcjFormexRefreshOptions = {
   signal?: AbortSignal;
   /** Opens both the maintenance lane and source lease when supplied by the CLI. */
   acquireBatch?: () => Promise<RefreshBatch | null>;
-  readStoredRaw?: typeof readStoredRawFromS3;
+  readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
   refreshStoredFormex?: typeof refreshEcjStoredFormex;
   writeDecision?: typeof processDecision;
   leaseWaitMs?: number;
@@ -344,13 +352,18 @@ const parseResultOutcome = (outcome: string): ResultOutcome => {
 };
 
 type RefreshStoredRowOptions = {
-  row: Pick<typeof caseLawDecisions.$inferSelect, keyof typeof REPLAY_COLUMNS>;
+  row: Pick<
+    typeof caseLawDecisions.$inferSelect,
+    keyof typeof REPLAY_COLUMNS
+  > & {
+    updateToken: TimestampCasToken;
+  };
   sourceId: SafeId<"caseLawSource">;
   batch: RefreshBatch | null;
   beforeRemoteEffect: CaseLawSourceIngestionLease["beforeRemoteEffect"];
   apply: boolean;
   signal: AbortSignal;
-  readStoredRaw: typeof readStoredRawFromS3;
+  readStoredRaw: AdmittedPayloadReaders["readStoredRawFromS3"] | undefined;
   refreshStoredFormex: typeof refreshEcjStoredFormex;
   writeDecision: typeof processDecision;
   pending: RefreshIntent | null;
@@ -400,6 +413,28 @@ type RowRefreshResult =
     }
   | Extract<RefreshOutcome, { type: "rate-limited" }>;
 
+const readRefreshRaw = async ({
+  row,
+  readStoredRaw,
+}: Pick<RefreshStoredRowOptions, "row" | "readStoredRaw">) => {
+  const owner = caseLawPayloadOwnerFromSelection({
+    decisionId: row.id,
+    generation: row.updateToken,
+  });
+  const { sourceRawS3Key, sourceRaw } = row;
+  return await readAdmittedCaseLawPayload(
+    owner,
+    async ({ readStoredRawFromS3 }) => {
+      if (sourceRawS3Key === null) {
+        return Result.ok(
+          sourceRaw === null ? null : new TextEncoder().encode(sourceRaw),
+        );
+      }
+      return await (readStoredRaw ?? readStoredRawFromS3)(sourceRawS3Key);
+    },
+  );
+};
+
 const refreshStoredRow = async ({
   row,
   sourceId,
@@ -413,14 +448,7 @@ const refreshStoredRow = async ({
   pending,
   persistIntent: writeIntent,
 }: RefreshStoredRowOptions): Promise<RowRefreshResult> => {
-  const rawResult =
-    row.sourceRawS3Key === null
-      ? Result.ok(
-          row.sourceRaw === null
-            ? null
-            : new TextEncoder().encode(row.sourceRaw),
-        )
-      : await readStoredRaw(row.sourceRawS3Key);
+  const rawResult = await readRefreshRaw({ row, readStoredRaw });
   if (Result.isError(rawResult)) {
     return {
       type: "terminal",
@@ -779,7 +807,7 @@ export const runEcjFormexRefresh = async ({
   batchSize = 25,
   signal = AbortSignal.timeout(24 * 60 * 60_000),
   acquireBatch,
-  readStoredRaw = readStoredRawFromS3,
+  readStoredRaw,
   refreshStoredFormex = refreshEcjStoredFormex,
   writeDecision = processDecision,
   leaseWaitMs = 15 * 60_000,
@@ -874,7 +902,10 @@ export const runEcjFormexRefresh = async ({
           : await (batch?.ingestionDb ?? ingestionDb)(
               async (tx) =>
                 await tx
-                  .select(REPLAY_COLUMNS)
+                  .select({
+                    ...REPLAY_COLUMNS,
+                    updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+                  })
                   .from(caseLawDecisions)
                   .where(
                     and(

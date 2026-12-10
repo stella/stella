@@ -20,7 +20,10 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import {
@@ -29,7 +32,6 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
@@ -153,13 +155,12 @@ await runScriptWithErrorOutput(async () => {
       return "listing_identity_mismatch";
     }
     const raw = await readAdmittedCaseLawPayload(
-      {
+      caseLawPayloadOwnerFromSelection({
         decisionId: row.id,
         generation: row.payload_generation,
         // The current pointer was selected only while the decision was shown.
-        available: true,
-      },
-      async () => await readStoredRawFromS3(oldKey),
+      }),
+      async ({ readStoredRawFromS3 }) => await readStoredRawFromS3(oldKey),
     );
     const outcome = await completeSkUsRawObservation({
       raw,

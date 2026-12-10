@@ -54,7 +54,13 @@ import {
   decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  type AdmittedPayloadReaders,
+  caseLawPayloadOwnerFromRow,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   storedDecisionReadInFullFor,
@@ -65,7 +71,6 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   corpusReadFailureIsPermanent,
   readCorpusAtAuthoritativePointer,
-  readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import {
   type CorpusTombstoneReader,
@@ -73,7 +78,6 @@ import {
   prefetchCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -265,7 +269,7 @@ type ReadCanaryOptions = CanaryOptions & {
   cycleSignal: AbortSignal | undefined;
   withRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
   /** Reads a candidate's stored listing when it is kept out of the row. */
-  readStoredRaw: typeof readStoredRawFromS3;
+  readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"] | undefined;
 };
 
 type CanaryCandidate = Awaited<ReturnType<typeof selectDocumentCanary>>[number];
@@ -454,7 +458,12 @@ const currentTextKey = async (
       await tx
         .select({ textS3Key: caseLawDecisions.textS3Key })
         .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, id)),
+        .where(
+          and(
+            eq(caseLawDecisions.id, id),
+            decisionTextShownSql(caseLawDecisions),
+          ),
+        ),
   );
   return row?.textS3Key ?? null;
 };
@@ -523,11 +532,18 @@ const readStoredText = async ({
                 : await readCorpusAtAuthoritativePointer({
                     storedKey: textS3Key,
                     read: async (storedKey) =>
-                      await readCorpusText(storedKey, {
-                        ...corpus.readBytes,
-                        signal,
-                        readTombstones,
-                      }),
+                      await readAdmittedCaseLawText(
+                        caseLawPayloadOwnerFromSelection({
+                          decisionId: candidate.id,
+                          generation: storedKey,
+                        }),
+                        storedKey,
+                        {
+                          ...corpus.readBytes,
+                          signal,
+                          readTombstones,
+                        },
+                      ),
                     rereadStoredKey: async () =>
                       await rereadTextKey(candidate.id),
                   }),
@@ -583,14 +599,15 @@ const prepareCandidateListing = async ({
     historical
       ? { ...REMOVED, presence: skippedHistoricalPartPresence(reason) }
       : REMOVED;
-  const owner = {
-    decisionId: candidate.id,
-    generation: candidate.updateToken,
-    available: decisionTextShown(candidate),
-  };
-  if (!candidate.eligible || !owner.available) {
+  if (!candidate.eligible || !decisionTextShown(candidate)) {
     return remove("ineligible");
   }
+  const owner = caseLawPayloadOwnerFromRow({
+    decisionId: candidate.id,
+    generation: candidate.updateToken,
+    redactedAt: candidate.redactedAt,
+    textWithdrawnAt: candidate.textWithdrawnAt,
+  });
   const recovery =
     adapterKey === undefined ? undefined : publisherPartRecoveryFor(adapterKey);
   let raw = candidate.sourceRaw;
@@ -603,7 +620,12 @@ const prepareCandidateListing = async ({
       async () =>
         await readAdmittedCaseLawPayload(
           owner,
-          async () => await readStoredRaw(storedRawKey, undefined, signal),
+          async ({ readStoredRawFromS3 }) =>
+            await (readStoredRaw ?? readStoredRawFromS3)(
+              storedRawKey,
+              undefined,
+              signal,
+            ),
         ),
     );
     if (read.status === "error") {
@@ -1084,12 +1106,14 @@ const retainedPartProbeTarget = async ({
   }
   const { key } = stored;
   const read = await readAdmittedCaseLawPayload(
-    {
+    caseLawPayloadOwnerFromRow({
       decisionId: stored.id,
       generation: stored.updateToken,
-      available: decisionTextShown(stored),
-    },
-    async () => await readStoredRawFromS3(key, undefined, signal),
+      redactedAt: stored.redactedAt,
+      textWithdrawnAt: stored.textWithdrawnAt,
+    }),
+    async ({ readStoredRawFromS3 }) =>
+      await readStoredRawFromS3(key, undefined, signal),
   );
   if (read.status === "error" || read.value === null) {
     return undefined;

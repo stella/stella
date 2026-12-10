@@ -86,6 +86,7 @@ import {
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
 import {
   replayWrite,
   replayWriteOutcome,
@@ -2151,7 +2152,16 @@ const processClaimedDocument = async ({
       ? await captureSkDocumentRaw({
           sourceId: fence.sourceId,
           decisionId: decision.id,
-          storedKey: decision.sourceRawS3Key,
+          storedKey:
+            decision.sourceRawS3Key === null
+              ? null
+              : {
+                  key: decision.sourceRawS3Key,
+                  owner: caseLawPayloadOwnerFromSelection({
+                    decisionId: decision.id,
+                    generation: decision.sourceHash ?? decision.sourceRawS3Key,
+                  }),
+                },
           storedContentType: decision.sourceRawContentType,
           inlineRaw: decision.sourceRaw,
           window: decision.rawWriteWindow,

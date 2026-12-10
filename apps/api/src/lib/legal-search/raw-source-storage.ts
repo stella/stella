@@ -12,13 +12,15 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   formatCorpusLocation,
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
-import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
   copyReplayS3Object,
@@ -675,12 +677,11 @@ export const copyRawObject = async ({
     return openForRead;
   }
   const bytes = await readAdmittedCaseLawPayload(
-    {
+    caseLawPayloadOwnerFromSelection({
       decisionId: owner.documentId,
       generation: String(window.closesAtMs),
-      available: true,
-    },
-    async () =>
+    }),
+    async ({ readStoredRawBytes }) =>
       await readStoredRawBytes(
         fromKey,
         RAW_COPY_VERIFY_MAX_BYTES,

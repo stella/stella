@@ -9,7 +9,10 @@ import {
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   enqueueCaseLawRawSweepTx,
   rawSweepSettleAfter,
@@ -31,7 +34,6 @@ import type {
   RawObjectCopy,
   RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
 import { headS3ObjectWithSignal } from "@/api/lib/s3";
 
 /**
@@ -97,6 +99,7 @@ type RawLayoutRow = {
   sourceRawS3Key: string | null;
   sourceRawContentType: string | null;
   redactedAt: Date | null;
+  textWithdrawnAt: Date | null;
 };
 
 const RAW_LAYOUT_IO_TIMEOUT_MS = 60_000;
@@ -107,6 +110,7 @@ const RAW_LAYOUT_ROW_COLUMNS = {
   sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
   sourceRawContentType: caseLawDecisions.sourceRawContentType,
   redactedAt: caseLawDecisions.redactedAt,
+  textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
 };
 
 /**
@@ -167,6 +171,7 @@ const reconcileRawRow = async ({
   if (
     row === undefined ||
     row.redactedAt !== null ||
+    row.textWithdrawnAt !== null ||
     row.sourceRawS3Key === null
   ) {
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.CURRENT, copies: 0 };
@@ -228,12 +233,13 @@ const reconcileRawRow = async ({
   }
 
   const read = await readAdmittedCaseLawPayload(
-    {
+    caseLawPayloadOwnerFromRow({
       decisionId,
       generation: storedKey,
-      available: row.redactedAt === null,
-    },
-    async () =>
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    }),
+    async ({ readStoredRawBytes }) =>
       await readStoredRawBytes(storedKey, RAW_ENVELOPE_READ_MAX_BYTES, signal),
   );
   if (read === null) {

@@ -1,13 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
-import {
-  decodeSourceRawEnvelope,
-  decodeSourceRawEnvelopeObjects,
-  encodeSourceRawEnvelope,
-  StoredRawReadError,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
-import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   withTimeout,
   type WithTimeoutScheduler,
@@ -15,18 +9,16 @@ import {
 
 import { envBase } from "@/api/env-base";
 import {
-  type CaseLawPayloadOwner,
-  readAdmittedCaseLawPayload,
-  readVerifiedCaseLawPayloadBytes,
-} from "@/api/lib/case-law/payload-read-admission";
-import {
   PayloadBudgetError,
   zstdCompressBound,
   zstdDecompressBytesBounded,
 } from "@/api/lib/compression";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
-import { corpusReadFailureIsPermanent } from "@/api/lib/legal-search/corpus-storage";
+import {
+  corpusReadFailureIsPermanent,
+  readCorpusBytesAt,
+} from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -79,7 +71,7 @@ export const createStoredRawS3Reader =
                 ? {}
                 : { s3Policy: { mode: s3Policy.mode, signal: deadline } };
             if (location.type === "packed") {
-              const frame = await readVerifiedCaseLawPayloadBytes({
+              const frame = await readCorpusBytesAt({
                 location,
                 maxBytes: zstdCompressBound(maxBytes),
                 readTombstones,
@@ -158,68 +150,3 @@ export const createStoredRawBytesReader = ({
 };
 
 export const readStoredRawBytes = createStoredRawBytesReader();
-
-const fingerprintStoredEnvelope = async (
-  storedEnvelope: string,
-  owner: CaseLawPayloadOwner,
-): Promise<ReturnType<typeof sourceFingerprint>> => {
-  const parts = decodeSourceRawEnvelope(storedEnvelope);
-  const references = decodeSourceRawEnvelopeObjects(storedEnvelope);
-  const sourceRaw =
-    parts === null ? storedEnvelope : encodeSourceRawEnvelope(parts);
-  const sourceRawObjects = Object.fromEntries(
-    await Promise.all(
-      Object.entries(references).map(async ([part, reference]) => {
-        const location = parseCorpusLocation(reference.location);
-        if (location.type !== "object") {
-          return await Promise.reject(
-            new StoredRawReadError({
-              message: `Stored raw object is not independently readable: ${reference.location}`,
-              key: reference.location,
-              cause: null,
-              permanent: true,
-            }),
-          );
-        }
-        const bytes = await readAdmittedCaseLawPayload(
-          owner,
-          async () =>
-            await readS3ObjectBounded({
-              bucket: envBase.S3_BUCKET,
-              key: location.key,
-              maxBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
-              signal: AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS),
-            }),
-        );
-        return [part, { bytes, contentType: reference.contentType }] as const;
-      }),
-    ),
-  );
-  return sourceFingerprint({ sourceRaw, sourceRawObjects });
-};
-
-/** Rebuild a fingerprint input from the raw payload and files stored for it. */
-export const sourceFingerprintFromStoredRaw = async (
-  key: string,
-  owner: CaseLawPayloadOwner,
-): Promise<ReturnType<typeof sourceFingerprint>> => {
-  const payload = await readAdmittedCaseLawPayload(
-    owner,
-    async () => await readStoredRawFromS3(key),
-  );
-  if (Result.isError(payload)) {
-    throw payload.error;
-  }
-  if (payload.value === null) {
-    throw new StoredRawReadError({
-      message: `Stored payload is missing for ${key}`,
-      key,
-      cause: null,
-      permanent: true,
-    });
-  }
-  return await fingerprintStoredEnvelope(
-    new TextDecoder().decode(payload.value),
-    owner,
-  );
-};

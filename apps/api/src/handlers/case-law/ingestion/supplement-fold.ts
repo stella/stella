@@ -39,11 +39,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import {
   decisionTextAvailabilitySelection,
-  decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
+  caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -253,11 +253,12 @@ export const foldStoredSupplements = async ({
     row: FoldRow & { sourceRawS3Key: string },
   ): Promise<Result<SupplementFoldRowReport, unknown>> => {
     const base = { id: row.id, caseNumber: row.caseNumber };
-    const owner = {
+    const owner = caseLawPayloadOwnerFromRow({
       decisionId: row.id,
       generation: row.updateToken,
-      available: decisionTextShown(row),
-    };
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
     const read = await readAdmittedCaseLawPayload(
       owner,
       async () => await readStoredRaw(row.sourceRawS3Key),

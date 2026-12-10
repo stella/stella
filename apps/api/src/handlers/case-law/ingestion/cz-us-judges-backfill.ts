@@ -53,10 +53,12 @@ import { keptOrSetMetadataKeySql } from "@/api/lib/case-law/decision-key-scoped-
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   type TimestampCasToken,
@@ -385,11 +387,12 @@ export const runCzUsJudgesBackfill = async ({
     cardHtml: string,
   ): Promise<void> => {
     const stored = await readAdmittedCaseLawPayload(
-      {
+      caseLawPayloadOwnerFromRow({
         decisionId: row.id,
         generation: row.updateToken,
-        available: decisionTextShown(row),
-      },
+        redactedAt: row.redactedAt,
+        textWithdrawnAt: row.textWithdrawnAt,
+      }),
       async () => await readStoredRaw(row.sourceRawS3Key),
     );
     const raw = stored === null ? null : withRecordCard(row, stored, cardHtml);

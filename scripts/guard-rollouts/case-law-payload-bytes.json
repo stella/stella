@@ -12,10 +12,6 @@
     "all",
     "--deny",
     "confine-owner/confine-owner",
-    "apps/api/src/handlers/case-law",
-    "apps/api/src/lib/case-law",
-    "apps/api/src/lib/legal-search",
-    "apps/api/src/scripts",
-    "apps/api/scripts"
+    "apps/api"
   ]
 }

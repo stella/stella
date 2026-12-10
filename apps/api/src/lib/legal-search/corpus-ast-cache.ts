@@ -26,34 +26,34 @@ type CachedAst = DocumentAst | EmptyAst | null;
 /** What the cache keeps of a read; the read reports its own outcome. */
 type CacheableCorpusAst = Pick<SizedCorpusAst, "ast" | "decodedLength">;
 
-type CorpusAstCacheOptions = {
+type CorpusAstCacheOptions<Context> = {
   /** Ceiling on the estimated heap the cached ASTs hold together. */
   maxHeapBytes: number;
   read: (
     storedKey: string,
-    readTombstones?: CorpusTombstoneReader,
-    report?: StoredAstReportContext,
+    options: CorpusAstCacheReadOptions<Context>,
   ) => Promise<CacheableCorpusAst>;
 };
 
-export type CorpusAstCache = {
+export type CorpusAstCache<Context = never> = {
   /**
    * `report` names the document for the load's one report. A packed cache
    * hit still checks erasure before serving the retained payload.
    */
   read: (
     storedKey: string,
-    options?: CorpusAstCacheReadOptions,
+    options?: CorpusAstCacheReadOptions<Context>,
   ) => Promise<CachedAst>;
   /** Estimated heap held. Exposed for the bound's tests. */
   heapBytes: () => number;
 };
 
-type CorpusAstCacheReadOptions = {
+export type CorpusAstCacheReadOptions<Context> = {
   /** An admitted row generation may scope reuse of the same stored address. */
   cacheKey?: string;
   readTombstones?: CorpusTombstoneReader;
   report?: StoredAstReportContext;
+  context?: Context;
 };
 
 /**
@@ -75,10 +75,10 @@ type CorpusAstCacheReadOptions = {
  * Values are frozen: they are shared between requests, and a caller that
  * mutated one would change what every later reader sees.
  */
-export const createCorpusAstCache = ({
+export const createCorpusAstCache = <Context = never>({
   maxHeapBytes,
   read,
-}: CorpusAstCacheOptions): CorpusAstCache => {
+}: CorpusAstCacheOptions<Context>): CorpusAstCache<Context> => {
   const entries = new Map<string, { ast: CachedAst; heapBytes: number }>();
   const inFlight = new Map<string, Promise<CachedAst>>();
   let heldBytes = 0;
@@ -106,8 +106,9 @@ export const createCorpusAstCache = ({
 
   const readThrough = async (
     storedKey: string,
-    { cacheKey = storedKey, readTombstones, report }: CorpusAstCacheReadOptions,
+    options: CorpusAstCacheReadOptions<Context>,
   ): Promise<CachedAst> => {
+    const { cacheKey = storedKey } = options;
     const hit = entries.get(cacheKey);
     if (hit !== undefined) {
       recordReadWork("cacheHits");
@@ -123,11 +124,7 @@ export const createCorpusAstCache = ({
     }
     // A failed read is not kept, so the next request retries it.
     const loading = (async () => {
-      const { ast, decodedLength } = await read(
-        storedKey,
-        readTombstones,
-        report,
-      );
+      const { ast, decodedLength } = await read(storedKey, options);
       const frozen = deepFreeze(ast);
       admit(cacheKey, { ast: frozen, decodedLength });
       return frozen;
@@ -140,7 +137,7 @@ export const createCorpusAstCache = ({
 
   return {
     read: async (storedKey, options = {}) => {
-      const { readTombstones, report } = options;
+      const { readTombstones } = options;
       const location = parseCorpusLocation(storedKey);
       switch (location.type) {
         case "object":
@@ -149,7 +146,7 @@ export const createCorpusAstCache = ({
           // A caller that can revalidate erasure on every read may reuse the
           // immutable payload. Readers without that gate still read through.
           if (readTombstones === undefined) {
-            return (await read(storedKey, undefined, report)).ast;
+            return (await read(storedKey, options)).ast;
           }
           const admitted = await withReadableCorpusMember({
             location,

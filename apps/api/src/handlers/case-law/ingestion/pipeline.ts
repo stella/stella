@@ -100,6 +100,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/unusable-answer";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
+import type { AdmittedPayloadReaders } from "@/api/lib/case-law/payload-read-admission";
 import {
   advanceCorpusIngestionCheckpoint,
   CORPUS_SOURCE_TYPE,
@@ -127,7 +128,6 @@ import {
   recordReconciliationCanaryProofTx,
   reportReconciliationItemTerminal,
 } from "@/api/lib/legal-search/reconciliation-store";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { logger } from "@/api/lib/observability/logger";
@@ -188,7 +188,7 @@ type PipelineInput = {
   acquireBatchAdmission?: () => Promise<"granted" | "paused">;
   corpus?: CaseLawCorpusDependencies;
   /** Reads stored raw payloads kept out of their rows; replaced in tests. */
-  readStoredRaw?: typeof readStoredRawFromS3;
+  readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
 };
 
 const databaseTimeoutHaltReason = (error: TimeoutError): string =>
@@ -507,7 +507,7 @@ const runScopedIngestionPipeline = async ({
   dbSlot,
   acquireBatchAdmission,
   corpus = caseLawCorpusDependencies(),
-  readStoredRaw = readStoredRawFromS3,
+  readStoredRaw,
 }: PipelineInput): Promise<IngestionPipelineResult> => {
   const resolveSourceContract = createSourceContractResolver(scopedDb);
   const adapter = getAdapter(source.adapterKey);

@@ -20,13 +20,15 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { caseLawCollectionBodies, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import { decodeCollectionDocumentBody } from "@/api/lib/legal-search/collection-document-part";
 import { collectionDocumentPartReadSchema } from "@/api/lib/legal-search/collection-document-part-read";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 
 import {
@@ -266,8 +268,9 @@ const loadCollectionSnapshots = async ({
     }
     const maxBytes = Math.min(COLLECTION_SNAPSHOT_MAX_BYTES, remainingBytes);
     const raw = await readAdmittedCaseLawPayload(
-      { decisionId, generation: rawSha256, available: true },
-      async () => await readStoredRawFromS3(rawKey, maxBytes, signal),
+      caseLawPayloadOwnerFromSelection({ decisionId, generation: rawSha256 }),
+      async ({ readStoredRawFromS3 }) =>
+        await readStoredRawFromS3(rawKey, maxBytes, signal),
     );
     if (
       Result.isError(raw) ||
@@ -423,12 +426,12 @@ const readLegacyCollectionBody = async (
     return { status: "unavailable" } as const;
   }
   const raw = await readAdmittedCaseLawPayload(
-    {
+    caseLawPayloadOwnerFromSelection({
       decisionId: selection.decisionId,
       generation: attachment.retrievedAt.toISOString(),
-      available: true,
-    },
-    async () => await readStoredRawFromS3(key, COLLECTION_DETAIL_MAX_BYTES),
+    }),
+    async ({ readStoredRawFromS3 }) =>
+      await readStoredRawFromS3(key, COLLECTION_DETAIL_MAX_BYTES),
   );
   if (Result.isError(raw) || raw.value === null) {
     return { status: "unavailable" } as const;

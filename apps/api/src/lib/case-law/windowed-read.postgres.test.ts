@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { createTestState } from "@stll/test-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -25,6 +26,13 @@ import { readReaderAnswerRelated } from "@/api/lib/case-law/reader-answer-corpus
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import type { CaseLawWindowProfile } from "@/api/lib/files/windowed-read-surface";
 import { WINDOWED_READ_SURFACE } from "@/api/lib/files/windowed-read-surface";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  planCorpusPacks,
+  putCorpusPacks,
+} from "@/api/lib/legal-search/corpus-pack-writer";
+import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -32,6 +40,7 @@ import {
   caseLawPublishedDecisionsFixtureSql,
   caseLawUnredactedDecisionsFixtureSql,
 } from "@/api/tests/helpers/case-law-publication-view-fixture";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const CITATION_TEXT = "4 Tdo 348/2023";
@@ -39,6 +48,13 @@ const PARAGRAPH_ID = "reasoning";
 const SCALES = [1, 10] as const;
 const STORED_VERSION = "2026-01-01T00:00:00.123456Z";
 const NEXT_STORED_VERSION = "2026-01-01T00:00:00.123457Z";
+const testState = createTestState({ file: import.meta.path, config: envBase });
+
+// Warm reads include one transaction isolation statement. Cold reads add
+// the court registry and lazy inline AST; a new generation adds only the AST.
+const WARM_READER_STATEMENTS = 8;
+const COLD_READER_STATEMENTS = 10;
+const NEW_GENERATION_READER_STATEMENTS = 9;
 
 const prepareFixture = async (db: GatedTestDb, scale: number) => {
   // Native SQL, driver result metering and canonical publication predicates;
@@ -142,6 +158,7 @@ const prepareFixture = async (db: GatedTestDb, scale: number) => {
     decisionId,
     targetId,
     sourceId,
+    ast,
     text,
     caseLawDb: asTestRaw<CaseLawPublicReadDb>(readDb),
     scopedDb: asTestRaw<ScopedDb>(readDb),
@@ -483,6 +500,76 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
+    test("the stored AST cache refetches an unchanged packed address for a new generation", async () => {
+      const databaseUrl =
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+      testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        const fixture = await prepareFixture(db, 1);
+        const store = startFakeS3();
+        resetPublicCaseLawConfigForTesting(fixture.caseLawDb);
+        try {
+          const canonical = {
+            ast: fixture.ast,
+            sections: [],
+            text: fixture.text,
+          };
+          const contentHash = corpusContentHash(canonical);
+          const frames = await corpusPayloadFrames(canonical);
+          const { packs, locations } = (
+            await planCorpusPacks({
+              jurisdiction: "CZE",
+              documents: [
+                [
+                  {
+                    documentId: fixture.decisionId,
+                    kind: "ast",
+                    bytes: frames.ast,
+                    contentHash,
+                  },
+                ],
+              ],
+            })
+          ).unwrap();
+          const location =
+            locations.get(fixture.decisionId)?.ast ??
+            panic("Missing packed AST");
+          (await putCorpusPacks({ packs })).unwrap();
+          await db
+            .update(caseLawDecisions)
+            .set({
+              astS3Key: formatCorpusLocation(location),
+              contentHash,
+              documentAst: null,
+            })
+            .where(eq(caseLawDecisions.id, fixture.decisionId));
+
+          const rangeReads = () =>
+            store.requests.filter(
+              ({ key, method, range }) =>
+                key === location.packKey && method === "GET" && range !== null,
+            );
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(1);
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(1);
+
+          await db
+            .update(caseLawDecisions)
+            .set({ updatedAt: sql`${NEXT_STORED_VERSION}::timestamptz` })
+            .where(eq(caseLawDecisions.id, fixture.decisionId));
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(2);
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(2);
+        } finally {
+          resetPublicCaseLawConfigForTesting();
+          store.stop();
+        }
+      });
+    });
+
     test("every case-law window measures its admitted production owner", async () => {
       const databaseUrl =
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
@@ -543,8 +630,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   );
                   expect(changed.astParses).toBeGreaterThan(0);
                   expect(rewarmed.astParses).toBe(0);
-                  expect(changed.statements - warm.statements).toBe(1);
-                  expect(rewarmed.statements).toBe(warm.statements);
+                  expect(cold.statements).toBe(COLD_READER_STATEMENTS);
+                  expect(warm.statements).toBe(WARM_READER_STATEMENTS);
+                  expect(changed.statements).toBe(
+                    NEW_GENERATION_READER_STATEMENTS,
+                  );
+                  expect(rewarmed.statements).toBe(WARM_READER_STATEMENTS);
                   expect(changed.transactionRoundTrips).toBe(
                     warm.transactionRoundTrips,
                   );

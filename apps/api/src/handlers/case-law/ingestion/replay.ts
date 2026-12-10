@@ -145,11 +145,12 @@ import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
-  decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
+  caseLawPayloadOwnerFromRow,
+  caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import {
@@ -2778,11 +2779,10 @@ const readHeldDocument = async ({
       ecli: stored.ecli,
     },
     parts: storedDocumentParts(stored, {
-      owner: {
+      owner: caseLawPayloadOwnerFromSelection({
         decisionId: row.id,
         generation: row.updateToken,
-        available: true,
-      },
+      }),
       ...(corpus.readBytes === undefined
         ? {}
         : { readBytes: corpus.readBytes }),
@@ -4208,11 +4208,12 @@ const replayOneRow = async ({
       }),
     );
   }
-  const owner = {
+  const owner = caseLawPayloadOwnerFromRow({
     decisionId: row.id,
     generation: row.updateToken,
-    available: decisionTextShown(row),
-  };
+    redactedAt: row.redactedAt,
+    textWithdrawnAt: row.textWithdrawnAt,
+  });
   const read = await Result.tryPromise({
     try: async () =>
       await readAdmittedCaseLawPayload(

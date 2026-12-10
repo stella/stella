@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  CitationProbeS3ReadError,
+  CaseLawPayloadDeniedError,
+  type CaseLawPayloadOwner,
+} from "@/api/lib/case-law/payload-read-admission";
+import { MissingCorpusObjectError } from "@/api/lib/s3";
+import {
   hasNoUsableDocuments,
   readAst,
+  readCitationProbePayload,
 } from "@/api/scripts/citation-probe-read";
 
-const TEXT_KEY = "legal-corpus/documents/example/text.zst";
+const AST_KEY = "legal-corpus/documents/2022/ast.json.zst";
 
 /**
  * bun-types declares `.rejects.toThrow` as void, so awaiting it trips
@@ -20,37 +25,73 @@ const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
 
 describe("citation probe AST reads", () => {
   test("only a missing AST is unavailable", async () => {
-    const missing = new CitationProbeS3ReadError({
+    const missing = new MissingCorpusObjectError({
       message: "s3.get: failed with 404",
-      status: 404,
+      key: AST_KEY,
     });
     const readObject = async (key: string) => {
-      expect(key).toBe("legal-corpus/documents/example/ast.json.zst");
+      expect(key).toBe(AST_KEY);
       throw missing;
     };
-    expect(await readAst(TEXT_KEY, readObject)).toEqual({
+    expect(await readAst(AST_KEY, readObject)).toEqual({
       status: "unavailable",
     });
   });
 
   test.each([
-    new CitationProbeS3ReadError({
-      message: "s3.get: failed with 503",
-      status: 503,
-    }),
+    new Error("s3.get: failed with 503"),
     new Error("AST read timed out"),
     new Error("AST decompression failed"),
   ])(
     "an operational AST failure rejects instead of disappearing",
     async (failure) => {
       const rejection = await rejectionOf(
-        readAst(TEXT_KEY, async () => {
+        readAst(AST_KEY, async () => {
           throw failure;
         }),
       );
       expect(rejection).toBe(failure);
     },
   );
+});
+
+test("the probe denies hidden rows and reads both exact pointers after republication", async () => {
+  const row = {
+    id: "01938e23-0b5c-7c11-9f00-1a2b3c4d5e6f",
+    updateToken: "withdrawn-row",
+    redactedAt: null,
+    textWithdrawnAt: new Date("2026-10-01"),
+    textS3Key: "retained/text.zst",
+    astS3Key: "retained/ast.json.zst",
+  };
+  const reads: string[] = [];
+  const options = {
+    row,
+    wantsAst: true,
+    readText: async (_owner: CaseLawPayloadOwner, key: string) => {
+      reads.push(key);
+      return "Rozsudek soudu.";
+    },
+    readDocumentAst: async (_owner: CaseLawPayloadOwner, key: string) => {
+      reads.push(key);
+      return null;
+    },
+  };
+  expect(await rejectionOf(readCitationProbePayload(options))).toBeInstanceOf(
+    CaseLawPayloadDeniedError,
+  );
+  expect(reads).toEqual([]);
+  await readCitationProbePayload({
+    ...options,
+    row: {
+      ...row,
+      updateToken: "republished-row",
+      textWithdrawnAt: null,
+      textS3Key: "republished/text.zst",
+      astS3Key: "republished/decision-ast",
+    },
+  });
+  expect(reads).toEqual(["republished/text.zst", "republished/decision-ast"]);
 });
 
 describe("citation probe run", () => {

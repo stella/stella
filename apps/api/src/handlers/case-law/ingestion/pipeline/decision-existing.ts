@@ -46,6 +46,10 @@ import {
   clearedReadOutcomeMetadataSql,
   readOutcomeMetadataSql,
 } from "@/api/lib/case-law/decision-key-scoped-metadata";
+import {
+  caseLawPayloadOwnerFromRow,
+  type sourceFingerprintFromStoredRaw as sourceFingerprintFromStoredRawReader,
+} from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
@@ -57,7 +61,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
-import type { sourceFingerprintFromStoredRaw as sourceFingerprintFromStoredRawReader } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 
 /**
@@ -640,13 +643,15 @@ export const resolveExistingDecisionPolicy = async ({
     const storedRawKey = existing.sourceRawS3Key;
     const fingerprint = await Result.tryPromise({
       try: async () =>
-        await sourceFingerprintFromStoredRaw(storedRawKey, {
-          decisionId: existing.id,
-          generation: existing.sourceObservationHash ?? storedRawKey,
-          available:
-            existing.redactedAt === null &&
-            existing.textWithdrawnToken === null,
-        }),
+        await sourceFingerprintFromStoredRaw(
+          storedRawKey,
+          caseLawPayloadOwnerFromRow({
+            decisionId: existing.id,
+            generation: existing.sourceObservationHash ?? storedRawKey,
+            redactedAt: existing.redactedAt,
+            textWithdrawnAt: existing.textWithdrawnToken,
+          }),
+        ),
       catch: (cause) => cause,
     });
     if (Result.isError(fingerprint)) {

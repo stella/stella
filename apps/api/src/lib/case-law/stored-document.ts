@@ -5,14 +5,12 @@ import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
 import {
   type CaseLawPayloadOwner,
+  readAdmittedCaseLawAst,
   readAdmittedCaseLawPayload,
+  readAdmittedCaseLawSections,
+  readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
-import {
-  type CorpusByteSourceSeams,
-  readCorpusAst,
-  readCorpusSections,
-  readCorpusText,
-} from "@/api/lib/legal-search/corpus-storage";
+import type { CorpusByteSourceSeams } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
@@ -93,20 +91,20 @@ export const storedDocumentParts = (
       await part(
         columns.textS3Key,
         columns.fulltext,
-        async (key) => await readCorpusText(key, seams),
+        async (key) => await readAdmittedCaseLawText(owner, key, seams),
       ),
     sections: async () =>
       await part(
         columns.normalizedS3Key,
         columns.sections,
-        async (key) => await readCorpusSections(key, seams),
+        async (key) => await readAdmittedCaseLawSections(owner, key, seams),
       ),
     tree: async () =>
       await part(
         columns.astS3Key,
         columns.documentAst,
         async (key) =>
-          await readCorpusAst(key, {
+          await readAdmittedCaseLawAst(owner, key, {
             ...seams,
             report: { documentId: owner.decisionId },
           }),

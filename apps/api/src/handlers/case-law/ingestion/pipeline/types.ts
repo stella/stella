@@ -23,6 +23,7 @@ import type { AbsorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
@@ -276,7 +277,10 @@ export type ProcessDecisionAttemptOptions = {
   contentionReconciliation: ContentionReconciliation;
   refresh: DecisionRefresh;
   sourceFingerprintVersion: number;
-  sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+  sourceFingerprintFromStoredRaw: (
+    key: string,
+    owner: CaseLawPayloadOwner,
+  ) => Promise<string>;
   corpus: CaseLawCorpusDependencies;
   /**
    * The batch this decision's payloads join. A caller processing a page
@@ -346,5 +350,5 @@ export type ProcessDecisionOptions = Omit<
   judges?: CaseLawJudgeDependencies;
   /** Test seam for the external raw-object store. */
   sourceFingerprintFromStoredRaw?:
-    ((key: string) => Promise<string>) | undefined;
+    ProcessDecisionAttemptOptions["sourceFingerprintFromStoredRaw"] | undefined;
 };

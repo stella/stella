@@ -1,5 +1,4 @@
 import { Result, TaggedError } from "better-result";
-
 /** One document named for a re-check, as the corpus keys it. */
 export type RecheckTarget = { jurisdiction: string; documentId: string };
 
@@ -58,33 +57,4 @@ export const parseRecheckTargets = (
     }
   }
   return Result.ok(targets);
-};
-
-/**
- * The text object a document listing points at: the newest `text.zst`.
- * A backfilled document can leave an orphaned content-addressed payload
- * beside the live one; the newest write is the live one in practice, and a
- * superseded payload is still the court's prose.
- */
-export const newestTextKey = (
-  contents:
-    readonly { key: string; lastModified?: string | undefined }[] | undefined,
-): string | undefined => {
-  // A listing that answered without a contents field lists nothing.
-  if (contents === undefined) {
-    return undefined;
-  }
-  let newest: { key: string; lastModified?: string | undefined } | undefined;
-  for (const entry of contents) {
-    if (!entry.key.endsWith("/text.zst")) {
-      continue;
-    }
-    if (
-      newest === undefined ||
-      (entry.lastModified ?? "") > (newest.lastModified ?? "")
-    ) {
-      newest = entry;
-    }
-  }
-  return newest?.key;
 };

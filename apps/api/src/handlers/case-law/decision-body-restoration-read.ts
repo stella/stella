@@ -7,10 +7,12 @@ import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { discoverDecisionSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
 import type { CaseLawScriptHandles } from "@/api/lib/case-law/maintenance-lane";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -144,14 +146,16 @@ export const restorationPlanReader = ({
         maxRows: RESTORATION_PLAN_HOLDER_CAP + 1,
       })
     ).map((row) => row.id),
-  text: async (row) =>
-    await readAdmittedCaseLawPayload(
-      {
+  text: async (row) => {
+    if (!row.published) {
+      return panic("Selected decision is not published");
+    }
+    return await readAdmittedCaseLawPayload(
+      caseLawPayloadOwnerFromSelection({
         decisionId: row.id,
         generation: row.rowFingerprint,
-        available: row.published,
-      },
-      async () => {
+      }),
+      async ({ readCorpusText }) => {
         const pointer = row.pointers.at(0);
         if (pointer !== null && pointer !== undefined) {
           return await readCorpusText(pointer, {
@@ -174,5 +178,6 @@ export const restorationPlanReader = ({
         ).fulltext;
         return text ?? panic("Selected decision has no readable text");
       },
-    ),
+    );
+  },
 });

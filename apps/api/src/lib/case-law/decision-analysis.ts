@@ -18,11 +18,14 @@ import {
   type DecisionPayloadVersion,
   readDecisionVersionedPayload,
 } from "@/api/lib/case-law/decision-versioned-payload";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawAst,
+} from "@/api/lib/case-law/payload-read-admission";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import {
   parsePersistedCorpusAst,
-  readCorpusAst,
   readCorpusForRecovery,
   readCorpusPayloadOrFallback,
 } from "@/api/lib/legal-search/corpus-storage";
@@ -153,10 +156,16 @@ export const readDecisionAnalysisAst = async (
         step: "analysis.readDecisionAst",
         read: async () =>
           versionTimestamp === null
-            ? await readCorpusAst(astS3Key, {
-                readTombstones,
-                report: { documentId: id },
-              })
+            ? await readAdmittedCaseLawAst(
+                caseLawPayloadOwnerFromRow({
+                  decisionId: id,
+                  generation: contentHash,
+                  redactedAt: pointers.redactedAt,
+                  textWithdrawnAt: pointers.textWithdrawnAt,
+                }),
+                astS3Key,
+                { readTombstones, report: { documentId: id } },
+              )
             : await readCachedDecisionAst(
                 { ...pointers, astS3Key, versionTimestamp },
                 readTombstones,

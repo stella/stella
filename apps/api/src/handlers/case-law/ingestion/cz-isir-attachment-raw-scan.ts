@@ -25,7 +25,11 @@ import {
   RAW_PART,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-raw-action";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
+import {
+  type AdmittedPayloadReaders,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { recordIsirAttachmentRawTx } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import type { IsirAttachmentRawKey } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import { isKeyedIsirStrikeOff } from "@/api/lib/legal-search/cz-isir-proceeding-store";
@@ -37,7 +41,6 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { headS3ObjectWithSignal, listS3ObjectPage } from "@/api/lib/s3";
 import type { S3ListedObject } from "@/api/lib/s3";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -106,13 +109,12 @@ const readProceeding = (payload: string) => {
 type RawScanIo = {
   head: typeof headS3ObjectWithSignal;
   list: typeof listS3ObjectPage;
-  read: typeof readStoredRawFromS3;
+  read?: AdmittedPayloadReaders["readStoredRawFromS3"];
 };
 
 const rawScanIo: RawScanIo = {
   head: headS3ObjectWithSignal,
   list: listS3ObjectPage,
-  read: readStoredRawFromS3,
 };
 
 type ReadHistoricalKey = {
@@ -146,12 +148,16 @@ const readHistoricalKey = async ({
   }
   // Recovery also inspects orphan uploads; the exact listed object is its authority.
   const read = await readAdmittedCaseLawPayload(
-    {
+    caseLawPayloadOwnerFromSelection({
       decisionId: hostDecisionId,
       generation: lastModified.toISOString(),
-      available: true,
-    },
-    async () => await io.read(key, RAW_ENVELOPE_MAX_BYTES, signal),
+    }),
+    async ({ readStoredRawFromS3 }) =>
+      await (io.read ?? readStoredRawFromS3)(
+        key,
+        RAW_ENVELOPE_MAX_BYTES,
+        signal,
+      ),
   );
   if (Result.isError(read)) {
     if (read.error.permanent) {
