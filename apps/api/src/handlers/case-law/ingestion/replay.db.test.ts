@@ -59,6 +59,9 @@ import {
   storeDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { zstdCompress } from "@/api/lib/compression";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { encodePack } from "@/api/lib/legal-search/corpus-pack";
 import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
@@ -408,7 +411,7 @@ const stubAdapter = ({ reparse }: StubAdapterOptions): SourceAdapter => ({
 });
 
 describe("replay of a source", () => {
-  test("stored document replay uses the configured reader for both envelope and document objects", async () => {
+  test("stored document replay confines detached reads to standalone objects named by the envelope", async () => {
     const sourceId = await createSource();
     const id = createSafeId<"caseLawDecision">();
     const caseNumber = "C-objects/26";
@@ -435,15 +438,41 @@ describe("replay of a source", () => {
       bytes: document,
       contentType: "application/pdf",
     });
+    const undeclared = sourceBinaryRef({
+      family: RAW_SOURCE_FAMILY.CASE_LAW,
+      sourceId,
+      documentId: id,
+      bytes: new TextEncoder().encode("unlisted document text"),
+      contentType: reference.contentType,
+    });
+    const pack = await encodePack({
+      jurisdiction: "EU",
+      members: [
+        {
+          kind: "raw",
+          documentId: id,
+          contentHash: reference.sha256,
+          bytes: zstdCompress(document),
+        },
+      ],
+    });
+    const packed = {
+      ...reference,
+      location: formatCorpusLocation(
+        (pack.entries.at(0) ?? expect.unreachable()).location,
+      ),
+    };
     const envelope = new TextEncoder().encode(
       encodeSourceRawEnvelope(
         { listing: JSON.stringify({ caseNumber }) },
-        { "document-pdf": reference },
+        { "document-pdf": reference, packed },
       ),
     );
     const objects = new Map([
       [envelopeKey, envelope],
       [reference.location, document],
+      [undeclared.location, document],
+      [packed.location, document],
     ]);
     const reads: string[] = [];
     const ran = await replayCaseLawSource({
@@ -467,6 +496,10 @@ describe("replay of a source", () => {
               detail: "The stored envelope did not name its document",
             };
           }
+          expect((await stored.readObject(undeclared.location)).isErr()).toBe(
+            true,
+          );
+          expect((await stored.readObject(packed.location)).isErr()).toBe(true);
           const read = await stored.readObject(documentRef.location);
           if (Result.isError(read) || read.value === null) {
             return {

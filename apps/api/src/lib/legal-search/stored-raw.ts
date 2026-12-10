@@ -15,16 +15,18 @@ import {
 
 import { envBase } from "@/api/env-base";
 import {
+  type CaseLawPayloadOwner,
+  readAdmittedCaseLawPayload,
+  readVerifiedCaseLawPayloadBytes,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
   PayloadBudgetError,
   zstdCompressBound,
   zstdDecompressBytesBounded,
 } from "@/api/lib/compression";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
-import {
-  corpusReadFailureIsPermanent,
-  readCorpusBytesAt,
-} from "@/api/lib/legal-search/corpus-storage";
+import { corpusReadFailureIsPermanent } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -77,7 +79,7 @@ export const createStoredRawS3Reader =
                 ? {}
                 : { s3Policy: { mode: s3Policy.mode, signal: deadline } };
             if (location.type === "packed") {
-              const frame = await readCorpusBytesAt({
+              const frame = await readVerifiedCaseLawPayloadBytes({
                 location,
                 maxBytes: zstdCompressBound(maxBytes),
                 readTombstones,
@@ -159,6 +161,7 @@ export const readStoredRawBytes = createStoredRawBytesReader();
 
 const fingerprintStoredEnvelope = async (
   storedEnvelope: string,
+  owner: CaseLawPayloadOwner,
 ): Promise<ReturnType<typeof sourceFingerprint>> => {
   const parts = decodeSourceRawEnvelope(storedEnvelope);
   const references = decodeSourceRawEnvelopeObjects(storedEnvelope);
@@ -178,12 +181,16 @@ const fingerprintStoredEnvelope = async (
             }),
           );
         }
-        const bytes = await readS3ObjectBounded({
-          bucket: envBase.S3_BUCKET,
-          key: location.key,
-          maxBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
-          signal: AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS),
-        });
+        const bytes = await readAdmittedCaseLawPayload(
+          owner,
+          async () =>
+            await readS3ObjectBounded({
+              bucket: envBase.S3_BUCKET,
+              key: location.key,
+              maxBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
+              signal: AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS),
+            }),
+        );
         return [part, { bytes, contentType: reference.contentType }] as const;
       }),
     ),
@@ -194,8 +201,12 @@ const fingerprintStoredEnvelope = async (
 /** Rebuild a fingerprint input from the raw payload and files stored for it. */
 export const sourceFingerprintFromStoredRaw = async (
   key: string,
+  owner: CaseLawPayloadOwner,
 ): Promise<ReturnType<typeof sourceFingerprint>> => {
-  const payload = await readStoredRawFromS3(key);
+  const payload = await readAdmittedCaseLawPayload(
+    owner,
+    async () => await readStoredRawFromS3(key),
+  );
   if (Result.isError(payload)) {
     throw payload.error;
   }
@@ -209,5 +220,6 @@ export const sourceFingerprintFromStoredRaw = async (
   }
   return await fingerprintStoredEnvelope(
     new TextDecoder().decode(payload.value),
+    owner,
   );
 };

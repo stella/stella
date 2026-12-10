@@ -261,6 +261,8 @@ const prepareRetainedEnvelope = (
       ...rowHints(decision),
       raw: new TextEncoder().encode(parserRaw),
       contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      // The admitted capture owns both the rewritten envelope and its local
+      // sidecars. Parser arguments cannot reach a storage client.
       readObject: async (location) =>
         await Promise.resolve(Result.ok(resolvedBytes.get(location) ?? null)),
     },

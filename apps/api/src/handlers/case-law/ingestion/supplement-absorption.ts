@@ -245,6 +245,7 @@ export const rehomeSupplementRaw = async ({
         byteLength,
       },
     },
+    owner,
     window,
     signal,
   });

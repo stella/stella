@@ -20,6 +20,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import {
@@ -93,6 +94,29 @@ if (source === undefined) {
   process.exit(0);
 }
 const sourceId = brandPersistedCaseLawSourceId(source.id);
+const rowSchema = v.object({
+  id: v.pipe(v.string(), v.uuid()),
+  source_document_id: v.nullable(v.string()),
+  case_number: v.string(),
+  source_url: v.nullable(v.string()),
+  source_raw_s3_key: v.nullable(v.string()),
+  source_raw_content_type: v.nullable(v.string()),
+  payload_generation: v.string(),
+});
+const readCurrentRaw = async (id: SkUsRawCursor["id"]) => {
+  const rows = v.parse(
+    v.array(rowSchema),
+    executedRows(
+      await execute(sql`
+  SELECT id, source_document_id, case_number, source_url, source_raw_s3_key, source_raw_content_type,
+    updated_at::text AS payload_generation
+  FROM case_law_decisions WHERE id = ${id}::uuid AND source_id = ${sourceId}::uuid AND redacted_at IS NULL AND text_withdrawn_at IS NULL
+`),
+    ),
+  );
+  return rows.at(0);
+};
+
 await runScriptWithErrorOutput(async () => {
   const after = await readSkUsRawCheckpoint({ checkpointPath, sourceId });
   const persistCheckpoint = async (
@@ -106,29 +130,12 @@ await runScriptWithErrorOutput(async () => {
       outcome,
     });
 
-  const rowSchema = v.object({
-    id: v.pipe(v.string(), v.uuid()),
-    source_document_id: v.nullable(v.string()),
-    case_number: v.string(),
-    source_url: v.nullable(v.string()),
-    source_raw_s3_key: v.nullable(v.string()),
-    source_raw_content_type: v.nullable(v.string()),
-  });
   const complete = async (
     cursor: SkUsRawCursor,
     operation: "apply" | "dry-run",
   ): Promise<SkUsRawOutcome> => {
     const window = openRawSourceWriteWindow();
-    const rows = v.parse(
-      v.array(rowSchema),
-      executedRows(
-        await execute(sql`
-    SELECT id, source_document_id, case_number, source_url, source_raw_s3_key, source_raw_content_type
-    FROM case_law_decisions WHERE id = ${cursor.id}::uuid AND source_id = ${sourceId}::uuid AND redacted_at IS NULL AND text_withdrawn_at IS NULL
-  `),
-      ),
-    );
-    const row = rows.at(0);
+    const row = await readCurrentRaw(cursor.id);
     if (row === undefined) {
       return "raw_unavailable";
     }
@@ -145,7 +152,15 @@ await runScriptWithErrorOutput(async () => {
     if (documentId === undefined) {
       return "listing_identity_mismatch";
     }
-    const raw = await readStoredRawFromS3(oldKey);
+    const raw = await readAdmittedCaseLawPayload(
+      {
+        decisionId: row.id,
+        generation: row.payload_generation,
+        // The current pointer was selected only while the decision was shown.
+        available: true,
+      },
+      async () => await readStoredRawFromS3(oldKey),
+    );
     const outcome = await completeSkUsRawObservation({
       raw,
       contentType: row.source_raw_content_type,

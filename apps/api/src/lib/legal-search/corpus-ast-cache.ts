@@ -38,16 +38,22 @@ type CorpusAstCacheOptions = {
 
 export type CorpusAstCache = {
   /**
-   * `report` names the document for the read's one report; a hit reads
-   * nothing and reports nothing, so a document is reported once per load.
+   * `report` names the document for the load's one report. A packed cache
+   * hit still checks erasure before serving the retained payload.
    */
   read: (
     storedKey: string,
-    readTombstones?: CorpusTombstoneReader,
-    report?: StoredAstReportContext,
+    options?: CorpusAstCacheReadOptions,
   ) => Promise<CachedAst>;
   /** Estimated heap held. Exposed for the bound's tests. */
   heapBytes: () => number;
+};
+
+type CorpusAstCacheReadOptions = {
+  /** An admitted row generation may scope reuse of the same stored address. */
+  cacheKey?: string;
+  readTombstones?: CorpusTombstoneReader;
+  report?: StoredAstReportContext;
 };
 
 /**
@@ -78,7 +84,7 @@ export const createCorpusAstCache = ({
   let heldBytes = 0;
 
   const admit = (
-    storedKey: string,
+    cacheKey: string,
     { ast, decodedLength }: CacheableCorpusAst,
   ) => {
     const heapBytes = decodedLength * HEAP_BYTES_PER_DECODED_CHAR;
@@ -87,7 +93,7 @@ export const createCorpusAstCache = ({
     if (heapBytes > maxHeapBytes) {
       return;
     }
-    entries.set(storedKey, { ast, heapBytes });
+    entries.set(cacheKey, { ast, heapBytes });
     heldBytes += heapBytes;
     for (const [key, entry] of entries) {
       if (heldBytes <= maxHeapBytes) {
@@ -98,49 +104,47 @@ export const createCorpusAstCache = ({
     }
   };
 
-  const load = async (
-    storedKey: string,
-    readTombstones?: CorpusTombstoneReader,
-    report?: StoredAstReportContext,
-  ): Promise<CachedAst> => {
-    const sized = await read(storedKey, readTombstones, report);
-    const ast = deepFreeze(sized.ast);
-    admit(storedKey, { ast, decodedLength: sized.decodedLength });
-    return ast;
-  };
-
   const readThrough = async (
     storedKey: string,
-    readTombstones?: CorpusTombstoneReader,
-    report?: StoredAstReportContext,
+    { cacheKey = storedKey, readTombstones, report }: CorpusAstCacheReadOptions,
   ): Promise<CachedAst> => {
-    const hit = entries.get(storedKey);
+    const hit = entries.get(cacheKey);
     if (hit !== undefined) {
       recordReadWork("cacheHits");
       // Re-inserted so the map's insertion order stays recency order.
-      entries.delete(storedKey);
-      entries.set(storedKey, hit);
+      entries.delete(cacheKey);
+      entries.set(cacheKey, hit);
       return hit.ast;
     }
-    const pending = inFlight.get(storedKey);
+    const pending = inFlight.get(cacheKey);
     if (pending !== undefined) {
       recordReadWork("cacheHits");
       return await pending;
     }
     // A failed read is not kept, so the next request retries it.
-    const loading = load(storedKey, readTombstones, report).finally(() => {
-      inFlight.delete(storedKey);
+    const loading = (async () => {
+      const { ast, decodedLength } = await read(
+        storedKey,
+        readTombstones,
+        report,
+      );
+      const frozen = deepFreeze(ast);
+      admit(cacheKey, { ast: frozen, decodedLength });
+      return frozen;
+    })().finally(() => {
+      inFlight.delete(cacheKey);
     });
-    inFlight.set(storedKey, loading);
+    inFlight.set(cacheKey, loading);
     return await loading;
   };
 
   return {
-    read: async (storedKey, readTombstones, report) => {
+    read: async (storedKey, options = {}) => {
+      const { readTombstones, report } = options;
       const location = parseCorpusLocation(storedKey);
       switch (location.type) {
         case "object":
-          return await readThrough(storedKey, readTombstones, report);
+          return await readThrough(storedKey, options);
         case "packed": {
           // A caller that can revalidate erasure on every read may reuse the
           // immutable payload. Readers without that gate still read through.
@@ -150,8 +154,7 @@ export const createCorpusAstCache = ({
           const admitted = await withReadableCorpusMember({
             location,
             readTombstones,
-            read: async () =>
-              await readThrough(storedKey, readTombstones, report),
+            read: async () => await readThrough(storedKey, options),
           });
           return unwrapPackedMemberRead(admitted);
         }

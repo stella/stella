@@ -38,6 +38,7 @@ const CITATION_TEXT = "4 Tdo 348/2023";
 const PARAGRAPH_ID = "reasoning";
 const SCALES = [1, 10] as const;
 const STORED_VERSION = "2026-01-01T00:00:00.123456Z";
+const NEXT_STORED_VERSION = "2026-01-01T00:00:00.123457Z";
 
 const prepareFixture = async (db: GatedTestDb, scale: number) => {
   // Native SQL, driver result metering and canonical publication predicates;
@@ -525,6 +526,32 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 expect(warm.astParses).toBe(0);
                 expect(warm.storageReadBytes).toBe(0);
                 expect(warm.cacheHits).toBeGreaterThan(0);
+                if (profile === "case-law-reader") {
+                  // Change only the admitted generation. Its first read
+                  // adds the lazy AST SELECT, and its next read hits it.
+                  await db
+                    .update(caseLawDecisions)
+                    .set({
+                      updatedAt: sql`${NEXT_STORED_VERSION}::timestamptz`,
+                    })
+                    .where(eq(caseLawDecisions.id, fixture.decisionId));
+                  const changed = await measuredRead(
+                    async () => await read(fixture),
+                  );
+                  const rewarmed = await measuredRead(
+                    async () => await read(fixture),
+                  );
+                  expect(changed.astParses).toBeGreaterThan(0);
+                  expect(rewarmed.astParses).toBe(0);
+                  expect(changed.statements - warm.statements).toBe(1);
+                  expect(rewarmed.statements).toBe(warm.statements);
+                  expect(changed.transactionRoundTrips).toBe(
+                    warm.transactionRoundTrips,
+                  );
+                  expect(rewarmed.transactionRoundTrips).toBe(
+                    warm.transactionRoundTrips,
+                  );
+                }
                 console.info(
                   "production-window-budget",
                   JSON.stringify({ profile, scale, cold, warm }),

@@ -57,6 +57,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
+import type { sourceFingerprintFromStoredRaw as sourceFingerprintFromStoredRawReader } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 
 /**
@@ -554,7 +555,7 @@ type ResolveExistingDecisionPolicyOptions = Omit<
     shape: ObservationShape;
     refresh: DecisionRefresh;
     sourceFingerprintVersion: number;
-    sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+    sourceFingerprintFromStoredRaw: typeof sourceFingerprintFromStoredRawReader;
     /** See `OwnWithdrawalEnd`. */
     endsWithdrawal?: OwnWithdrawalEnd | undefined;
   };
@@ -638,7 +639,14 @@ export const resolveExistingDecisionPolicy = async ({
   ) {
     const storedRawKey = existing.sourceRawS3Key;
     const fingerprint = await Result.tryPromise({
-      try: async () => await sourceFingerprintFromStoredRaw(storedRawKey),
+      try: async () =>
+        await sourceFingerprintFromStoredRaw(storedRawKey, {
+          decisionId: existing.id,
+          generation: existing.sourceObservationHash ?? storedRawKey,
+          available:
+            existing.redactedAt === null &&
+            existing.textWithdrawnToken === null,
+        }),
       catch: (cause) => cause,
     });
     if (Result.isError(fingerprint)) {

@@ -13,6 +13,10 @@ import type { ProcessSupplementOptions } from "@/api/handlers/case-law/ingestion
 import { withdrawalEndFor } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  bindAdmittedCaseLawEnvelopeObjects,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { CANNOT_REBUILD_REASON } from "@/api/lib/legal-search/withdrawal-hold-state";
 import type { CannotRebuildReason } from "@/api/lib/legal-search/withdrawal-hold-state";
@@ -66,7 +70,9 @@ export const rebuildStoredJudgment = async ({
           metadata: caseLawDecisions.metadata,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
           sourceRawContentType: caseLawDecisions.sourceRawContentType,
+          redactedAt: caseLawDecisions.redactedAt,
           withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          updateToken: timestampCasToken(caseLawDecisions.updatedAt),
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, judgmentId))
@@ -79,11 +85,22 @@ export const rebuildStoredJudgment = async ({
   // A withdrawn judgment is rebuilt only by the owner of its withdrawal,
   // for the withdrawal it wrote; the write's guard repeats this.
   const end = withdrawalEndFor(endsWithdrawal, judgmentId);
-  if (
-    row.withdrawn !== null &&
-    (end.type === "none" || end.since !== row.withdrawn)
-  ) {
-    return { type: "unreadable", detail: "the judgment's text is withdrawn" };
+  const owner = {
+    decisionId: judgmentId,
+    generation: row.updateToken,
+    available:
+      row.redactedAt === null &&
+      (row.withdrawn === null ||
+        (end.type !== "none" && end.since === row.withdrawn)),
+  };
+  if (!owner.available) {
+    return {
+      type: "unreadable",
+      detail:
+        row.redactedAt === null
+          ? "the judgment's text is withdrawn"
+          : "the judgment is redacted",
+    };
   }
   if (row.sourceRawS3Key === null) {
     return {
@@ -92,7 +109,11 @@ export const rebuildStoredJudgment = async ({
       detail: "the judgment has no stored payload",
     };
   }
-  const read = await readStoredRaw(row.sourceRawS3Key);
+  const { sourceRawS3Key } = row;
+  const read = await readAdmittedCaseLawPayload(
+    owner,
+    async () => await readStoredRaw(sourceRawS3Key),
+  );
   if (Result.isError(read)) {
     return read.error.permanent
       ? {
@@ -112,6 +133,11 @@ export const rebuildStoredJudgment = async ({
   }
   const reparsed = await reparseStoredRaw({
     raw,
+    readObject: bindAdmittedCaseLawEnvelopeObjects({
+      owner,
+      envelope: raw,
+      read: readStoredRaw,
+    }),
     contentType: row.sourceRawContentType,
     caseNumber: row.caseNumber,
     sourceDocumentId: row.sourceDocumentId,

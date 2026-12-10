@@ -232,15 +232,15 @@ test("packed cache reuses bytes only after each read revalidates erasure", async
     checks++;
     return new Set(erased ? [address] : []);
   };
-  await cache.read(address, readTombstones);
+  await cache.read(address, { readTombstones });
   await runWithQueryCounter(async () => {
-    await cache.read(address, readTombstones);
+    await cache.read(address, { readTombstones });
     expect(currentReadWork()?.cacheHits).toBe(1);
   });
   expect(store.readsOf(address)).toBe(1);
   expect(checks).toBe(2);
   erased = true;
-  const rejection = await rejectionOf(cache.read(address, readTombstones));
+  const rejection = await rejectionOf(cache.read(address, { readTombstones }));
   expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
   expect(checks).toBe(3);
   expect(store.readsOf(address)).toBe(1);

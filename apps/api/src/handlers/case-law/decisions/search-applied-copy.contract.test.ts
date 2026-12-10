@@ -20,6 +20,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
+import {
+  queryCountLogger,
+  runWithQueryCounter,
+} from "@/api/lib/db-query-counter";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import {
   corpusIndexGroupContractForJurisdiction,
@@ -221,7 +225,7 @@ describe.skipIf(!runEngineTests)(
     // timeout: builds the PGlite schema, then creates and fills the index.
     beforeAll(async () => {
       client = await createTestPglite();
-      const db = drizzle({ client });
+      const db = drizzle({ client, logger: queryCountLogger });
       const readDb = async <T>(
         fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
       ) =>
@@ -417,7 +421,20 @@ describe.skipIf(!runEngineTests)(
     test(
       "the common word finds every served decision, a queued upsert and a copy awaiting cleanup included, each excerpted from its applied copy",
       async () => {
-        const page = await search(COMMON, 10);
+        const measurePage = (limit: number) =>
+          runWithQueryCounter(async (counter) => {
+            const page = await search(COMMON, limit);
+            return { page, statements: counter.count };
+          });
+        const { page: one, statements: oneStatementCount } =
+          await measurePage(1);
+        const { page, statements: manyStatementCount } = await measurePage(10);
+        expect(one.hits).toHaveLength(1);
+        expect([...SERVED_IDS]).toContain(one.hits.at(0)?.decisionId);
+        expect(page.hits.length).toBeGreaterThan(one.hits.length);
+        expect(oneStatementCount).toBeGreaterThan(0);
+        // The candidate and page SQL in this single-round fixture is batched.
+        expect(manyStatementCount).toBe(oneStatementCount);
         expect(new Set(page.hits.map(({ decisionId }) => decisionId))).toEqual(
           SERVED_IDS,
         );

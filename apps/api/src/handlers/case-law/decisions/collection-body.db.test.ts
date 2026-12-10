@@ -56,8 +56,11 @@ const { mcpToolHandler } = await import("@/api/tests/helpers/mcp-tool-args");
 const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
 const { createTestPglite, withPublicLawReaderRole } =
   await import("@/api/tests/pglite-test-db");
-const { COLLECTION_EMPTY_EVIDENCE_KIND, readCollectionBody } =
-  await import("./collection-body");
+const {
+  COLLECTION_EMPTY_EVIDENCE_KIND,
+  readCollectionBody,
+  readCollectionPublications,
+} = await import("./collection-body");
 const { readDecisionHandler } = await import("./get");
 const { projectDecisionReader, readDecisionSuccessResponseSchema } =
   await import("./read-response");
@@ -745,6 +748,19 @@ test("an empty retained snapshot does not attest an empty publisher page", async
       rawSha256: hash,
     },
   });
+  const beforeMismatchedRead = store.requests.length;
+  const unrelated = await readPublic(async (tx) => {
+    const selection = await readCollectionPublications({ tx, decisionId: id });
+    expect(selection.rows).toHaveLength(1);
+    return await readCollectionBody({
+      tx,
+      decisionId: createSafeId<"caseLawDecision">(),
+      identity,
+      selection,
+    });
+  });
+  expect(unrelated).toEqual({ status: "unavailable" });
+  expect(store.requests).toHaveLength(beforeMismatchedRead);
   const emptyPage = encodeSourceRawEnvelope({
     listing: JSON.stringify({ postId }),
     detail:

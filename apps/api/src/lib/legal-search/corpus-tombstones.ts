@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { and, inArray } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -194,6 +194,9 @@ const writeCorpusTombstonesTx = async (
   const locations = entries.map(({ location }) =>
     formatCorpusLocation(location),
   );
+  const packKeys = [
+    ...new Set(entries.map(({ location }) => location.packKey)),
+  ];
   // audit: skip — erasure bookkeeping; the erasure itself is audited in
   // case_law_index_jobs by its caller
   await tx
@@ -207,13 +210,17 @@ const writeCorpusTombstonesTx = async (
       })),
     )
     .onConflictDoNothing();
-  await tx
-    .delete(caseLawCorpusPackRefs)
-    .where(inArray(caseLawCorpusPackRefs.location, locations));
+  await tx.delete(caseLawCorpusPackRefs).where(
+    and(
+      // The pack index bounds the scan while the exact address limits the deletion.
+      inArray(caseLawCorpusPackRefs.packKey, packKeys),
+      inArray(caseLawCorpusPackRefs.location, locations),
+    ),
+  );
 };
 
-/** Record denial for every packed address associated with the raw erasure. */
-export const writeCaseLawRawTombstonesTx = async (
+/** Record denial for the packed addresses named by the redacted rows. */
+export const writeCaseLawRedactionTombstonesTx = async (
   tx: Transaction,
   {
     decisionId,

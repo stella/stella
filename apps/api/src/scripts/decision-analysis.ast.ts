@@ -66,6 +66,7 @@ export const readRowAst = async (
           contentHash: row.contentHash,
           documentAst: row.documentAst,
           id: row.id,
+          versionTimestamp: null,
           redactedAt: row.redactedAt,
           textWithdrawnAt: row.textWithdrawnAt,
         },

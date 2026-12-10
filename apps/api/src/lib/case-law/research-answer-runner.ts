@@ -35,6 +35,7 @@ import {
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import type {
   ResearchAnswerCell,
   ResearchAnswerClaim,
@@ -772,7 +773,15 @@ const readStoredPayload = async <T>({
             documentId: decision.id,
             key,
             step,
-            read: async () => await read(key),
+            read: async () =>
+              await readAdmittedCaseLawPayload(
+                {
+                  decisionId: decision.id,
+                  generation: decision.revision,
+                  available: decisionTextShown(decision),
+                },
+                async () => await read(key),
+              ),
             fallback: async () => await Promise.resolve(fallback()),
           });
         },

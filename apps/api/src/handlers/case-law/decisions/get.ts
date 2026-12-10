@@ -82,6 +82,7 @@ import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decisio
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
 import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
 import { listPublicDecisionLanguageAlternates } from "@/api/lib/case-law/language-alternates";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { publisherHeadnoteOf } from "@/api/lib/case-law/publisher-summary";
@@ -530,7 +531,15 @@ const readHostSections = async ({
         key: normalizedS3Key,
         step: "readDecision.corpusSections",
         read: async () =>
-          await readCorpusSections(normalizedS3Key, { readTombstones }),
+          await readAdmittedCaseLawPayload(
+            {
+              decisionId,
+              generation: decision.versionTimestamp,
+              available: decisionTextShown(decision),
+            },
+            async () =>
+              await readCorpusSections(normalizedS3Key, { readTombstones }),
+          ),
         fallback: async () => {
           const rowSections = await readRowSections();
           return rowSections !== null && rowSections.length > 0
@@ -554,12 +563,9 @@ const readHostDecisionBody = async ({
 }: ResolveDecisionBodyOptions) => {
   const payloadReaders = decisionPayloadReaders(tx, decision);
   const astRead = await resolveAst({
-    availability: decision,
-    astS3Key: decision.astS3Key,
-    contentHash: decision.contentHash,
+    decision,
     pgAst: null,
     readPgAst: payloadReaders.readAst,
-    decisionId,
     readTombstones,
   });
   const storedAst = astRead.payload;
@@ -575,6 +581,7 @@ const readHostDecisionBody = async ({
     ? { payload: null, unavailable: false }
     : await resolveFulltext({
         availability: decision,
+        generation: decision.versionTimestamp,
         textS3Key: decision.textS3Key,
         contentHash: decision.contentHash,
         decisionId,
@@ -845,6 +852,7 @@ const supplementEmptyDecisionBody = async (
     baseline.bodyPayload,
     await resolveFulltext({
       availability: decision,
+      generation: decision.versionTimestamp,
       textS3Key: decision.textS3Key,
       contentHash: decision.contentHash,
       decisionId,
@@ -1279,28 +1287,23 @@ export const containPayloadUnavailable = async <TPayload>(
 };
 
 type ResolveAstInput = {
-  availability: DecisionTextAvailabilityColumns;
-  astS3Key: string | null;
-  contentHash: string | null;
+  decision: DecisionPayloadIdentity & DecisionTextAvailabilityColumns;
   pgAst: DocumentAst | EmptyAst | null;
-  decisionId: SafeId<"caseLawDecision">;
   readTombstones: CorpusTombstoneReader;
   readPgAst: () => Promise<DocumentAst | EmptyAst | null>;
 };
 
 const resolveAst = async ({
-  availability,
-  astS3Key,
-  contentHash,
+  decision,
   pgAst,
-  decisionId,
   readTombstones,
   readPgAst,
 }: ResolveAstInput) => {
+  const { astS3Key, contentHash, id: decisionId } = decision;
   const read = await containPayloadUnavailable(
     async () =>
       await readServedDecisionAst({
-        availability,
+        availability: decision,
         astS3Key,
         contentHash,
         pgAst,
@@ -1310,7 +1313,10 @@ const resolveAst = async ({
         readStore: async () =>
           astS3Key === null
             ? null
-            : await readCachedDecisionAst(astS3Key, readTombstones, decisionId),
+            : await readCachedDecisionAst(
+                { ...decision, astS3Key },
+                readTombstones,
+              ),
       }),
     decisionId,
   );
@@ -1563,6 +1569,7 @@ export const resolveDocumentState = async ({
 
 type ResolveFulltextInput = {
   availability: DecisionTextAvailabilityColumns;
+  generation: string;
   textS3Key: string | null;
   contentHash: string | null;
   decisionId: SafeId<"caseLawDecision">;
@@ -1573,6 +1580,7 @@ type ResolveFulltextInput = {
 
 const resolveFulltext = async ({
   availability,
+  generation,
   textS3Key,
   contentHash,
   decisionId,
@@ -1600,10 +1608,18 @@ const resolveFulltext = async ({
         readStore: async () =>
           textS3Key === null
             ? null
-            : await readCorpusText(textS3Key, {
-                readTombstones,
-                ...(timeoutMs === undefined ? {} : { timeoutMs }),
-              }),
+            : await readAdmittedCaseLawPayload(
+                {
+                  decisionId,
+                  generation,
+                  available: decisionTextShown(availability),
+                },
+                async () =>
+                  await readCorpusText(textS3Key, {
+                    readTombstones,
+                    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+                  }),
+              ),
         readRow: postgresFulltext,
       }),
     decisionId,

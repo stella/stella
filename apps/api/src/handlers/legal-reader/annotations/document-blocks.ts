@@ -32,6 +32,7 @@ import {
   decisionTextShown,
 } from "@/api/lib/case-law/decision-text-availability";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import {
   readCorpusText,
   readCorpusTombstones,
@@ -102,6 +103,9 @@ const resolveDecision = async (
           fulltext: publishedCaseLawDecisions.fulltext,
           id: publishedCaseLawDecisions.id,
           metadata: publishedCaseLawDecisions.metadata,
+          versionTimestamp: pgTimestampCursorValue(
+            publishedCaseLawDecisions.updatedAt,
+          ),
           ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
           source: {
             id: caseLawSources.id,

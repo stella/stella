@@ -12,6 +12,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import {
   formatCorpusLocation,
   parseCorpusLocation,
@@ -604,11 +605,13 @@ const RAW_COPY_VERIFY_MAX_BYTES = 64 * 1024 * 1024;
  */
 export const copyRawObject = async ({
   copy: { fromKey, ref },
+  owner,
   window,
   signal,
   s3Policy,
 }: {
   copy: RawObjectCopy;
+  owner: RawDocumentOwner;
   window: RawSourceWriteWindow;
   signal: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
@@ -667,11 +670,23 @@ export const copyRawObject = async ({
     }
     return copied;
   }
-  const bytes = await readStoredRawBytes(
-    fromKey,
-    RAW_COPY_VERIFY_MAX_BYTES,
-    signal,
-    s3Policy,
+  const openForRead = checkWriteWindow(window);
+  if (Result.isError(openForRead)) {
+    return openForRead;
+  }
+  const bytes = await readAdmittedCaseLawPayload(
+    {
+      decisionId: owner.documentId,
+      generation: String(window.closesAtMs),
+      available: true,
+    },
+    async () =>
+      await readStoredRawBytes(
+        fromKey,
+        RAW_COPY_VERIFY_MAX_BYTES,
+        signal,
+        s3Policy,
+      ),
   );
   if (
     bytes === null ||

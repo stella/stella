@@ -23,7 +23,7 @@ import { panic, Result, TaggedError } from "better-result";
  * Not a migration: it spends publisher requests, so it is bounded per run by
  * a request budget and run as an operator job.
  */
-import { and, asc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 
 import { NALUS_DAILY_REQUEST_LIMIT } from "@stll/case-law-adapters/publisher-policy";
 import {
@@ -50,7 +50,18 @@ import { NalusRateLimitedError } from "@/api/handlers/case-law/ingestion/adapter
 import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import type { SafeId } from "@/api/lib/branded-types";
 import { keptOrSetMetadataKeySql } from "@/api/lib/case-law/decision-key-scoped-metadata";
+import {
+  type DecisionTextAvailabilityColumns,
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -149,7 +160,7 @@ export type CzUsJudgesBackfillOptions = {
   onProgress?: (report: CzUsJudgesBackfillReport) => void;
 };
 
-type BackfillRow = {
+type BackfillRow = DecisionTextAvailabilityColumns & {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
   sourceDocumentId: string | null;
@@ -164,6 +175,7 @@ type BackfillRow = {
   sourceHash: string | null;
   sourceRawS3Key: string;
   sourceRawContentType: string | null;
+  updateToken: TimestampCasToken;
   nalusRecordId: string;
 };
 
@@ -215,6 +227,8 @@ const backfillPageReader =
           sourceHash: caseLawDecisions.sourceHash,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
           sourceRawContentType: caseLawDecisions.sourceRawContentType,
+          updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+          ...decisionTextAvailabilitySelection(caseLawDecisions),
           nalusRecordId,
         })
         .from(caseLawDecisions)
@@ -222,7 +236,7 @@ const backfillPageReader =
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             // A withdrawn row is rebuilt only by its withdrawal's owner.
-            isNull(caseLawDecisions.textWithdrawnAt),
+            decisionTextShownSql(caseLawDecisions),
             isNotNull(caseLawDecisions.sourceRawS3Key),
             isNotNull(caseLawDecisions.sourceDocumentId),
             isNotNull(caseLawDecisions.sourceUrl),
@@ -370,7 +384,14 @@ export const runCzUsJudgesBackfill = async ({
     row: BackfillRow,
     cardHtml: string,
   ): Promise<void> => {
-    const stored = await readStoredRaw(row.sourceRawS3Key);
+    const stored = await readAdmittedCaseLawPayload(
+      {
+        decisionId: row.id,
+        generation: row.updateToken,
+        available: decisionTextShown(row),
+      },
+      async () => await readStoredRaw(row.sourceRawS3Key),
+    );
     const raw = stored === null ? null : withRecordCard(row, stored, cardHtml);
     if (raw === null) {
       report.unreadable += 1;

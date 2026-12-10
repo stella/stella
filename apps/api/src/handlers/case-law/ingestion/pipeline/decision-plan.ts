@@ -1,7 +1,7 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
 import type { InferErr, InferOk } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -54,7 +54,14 @@ import {
   CITATION_MODE,
   citationModeOf,
 } from "@/api/lib/case-law/citation-mode";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
@@ -80,9 +87,16 @@ const storedScopeRow = async (
         documentAst: caseLawDecisions.documentAst,
         astS3Key: caseLawDecisions.astS3Key,
         metadata: caseLawDecisions.metadata,
+        updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+        ...decisionTextAvailabilitySelection(caseLawDecisions),
       })
       .from(caseLawDecisions)
-      .where(eq(caseLawDecisions.id, decisionId))
+      .where(
+        and(
+          eq(caseLawDecisions.id, decisionId),
+          decisionTextShownSql(caseLawDecisions),
+        ),
+      )
       .limit(1),
   );
   return row;
@@ -104,18 +118,30 @@ const storedScopeState = async ({
   s3Policy,
 }: StoredScopeStateOptions) => {
   const row = await storedScopeRow(decisionId, scopedDb);
-  const ast = row?.astS3Key
-    ? await readCorpusAst(row.astS3Key, {
-        report: { documentId: decisionId },
-        ...corpus.readBytes,
-        ...(signal === undefined ? {} : { signal }),
-        ...(s3Policy === undefined ? {} : { s3Policy }),
-        readTombstones: async (locations) =>
-          await scopedDb(
-            async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
-          ),
-      })
-    : row?.documentAst;
+  if (row === undefined) {
+    return { row, ast: undefined };
+  }
+  const { astS3Key } = row;
+  const ast = await readAdmittedCaseLawPayload(
+    {
+      decisionId,
+      generation: row.updateToken,
+      available: decisionTextShown(row),
+    },
+    async () =>
+      astS3Key
+        ? await readCorpusAst(astS3Key, {
+            report: { documentId: decisionId },
+            ...corpus.readBytes,
+            ...(signal === undefined ? {} : { signal }),
+            ...(s3Policy === undefined ? {} : { s3Policy }),
+            readTombstones: async (locations) =>
+              await scopedDb(
+                async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+              ),
+          })
+        : row.documentAst,
+  );
   return { row, ast };
 };
 

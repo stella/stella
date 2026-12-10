@@ -9,6 +9,7 @@ import {
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import {
   enqueueCaseLawRawSweepTx,
   rawSweepSettleAfter,
@@ -226,10 +227,14 @@ const reconcileRawRow = async ({
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, copies: 0 };
   }
 
-  const read = await readStoredRawBytes(
-    storedKey,
-    RAW_ENVELOPE_READ_MAX_BYTES,
-    signal,
+  const read = await readAdmittedCaseLawPayload(
+    {
+      decisionId,
+      generation: storedKey,
+      available: row.redactedAt === null,
+    },
+    async () =>
+      await readStoredRawBytes(storedKey, RAW_ENVELOPE_READ_MAX_BYTES, signal),
   );
   if (read === null) {
     return {
@@ -364,7 +369,7 @@ const movePayload = async ({
   }
 
   for (const copy of copies) {
-    const copied = await copyRawObject({ copy, window, signal });
+    const copied = await copyRawObject({ copy, owner, window, signal });
     if (Result.isError(copied)) {
       // A source no attempt can copy is reported as such; anything else, a
       // closed window or a failed server-side copy, is tried again.

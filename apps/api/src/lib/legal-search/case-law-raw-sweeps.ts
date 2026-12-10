@@ -17,7 +17,7 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { shareCaseLawDecisionRawPointers } from "@/api/lib/db/aggregate-lock";
 import { liveCaseLawLegacyReferenceSql } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
 import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
-import { writeCaseLawRawTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { writeCaseLawRedactionTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   eraseRawDocument,
   isLegacyCaseLawRawKey,
@@ -336,7 +336,7 @@ export const sweepCaseLawRawDecision = async ({
         ),
       )
       .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
-    await writeCaseLawRawTombstonesTx(tx, {
+    await writeCaseLawRedactionTombstonesTx(tx, {
       decisionId,
       addresses: [
         row?.raw,

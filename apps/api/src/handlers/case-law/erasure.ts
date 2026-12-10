@@ -51,7 +51,7 @@ import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   caseLawCorpusTombstoneWriter,
   CORPUS_TOMBSTONE_REASON,
-  writeCaseLawRawTombstonesTx,
+  writeCaseLawRedactionTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneWriter } from "@/api/lib/legal-search/corpus-tombstones";
 import {
@@ -464,7 +464,7 @@ const withdrawRetiredIsirAliasTx = async (
       sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
       raw: caseLawDecisionSourceIdentities.sourceRawS3Key,
     });
-  await writeCaseLawRawTombstonesTx(tx, {
+  await writeCaseLawRedactionTombstonesTx(tx, {
     decisionId: retiredId,
     addresses: withdrawn.map(({ raw }) => raw),
   });
@@ -530,18 +530,21 @@ const resolveRedactionGroupTx = async (
   };
 };
 
-type SupplementErasureDecision = Pick<
+type FencedPayloadPointers = Pick<
   typeof caseLawDecisions.$inferSelect,
   | "id"
   | "sourceId"
   | "sourceDocumentId"
+  | "textS3Key"
+  | "normalizedS3Key"
+  | "astS3Key"
   | "sourceRawS3Key"
   | "parsedSourceRawS3Key"
 >;
 
-const eraseFencedRawPointersTx = async (
+const fenceErasedPayloadsTx = async (
   tx: Transaction,
-  decision: SupplementErasureDecision,
+  decision: FencedPayloadPointers,
 ): Promise<string[]> => {
   // A supplement observed after this point finds its judgment or its own
   // row redacted and is not kept.
@@ -568,9 +571,12 @@ const eraseFencedRawPointersTx = async (
     .from(caseLawDecisionSourceIdentities)
     .where(eq(caseLawDecisionSourceIdentities.decisionId, decision.id));
   // Packed addresses must be denied at the same commit that redacts the row.
-  await writeCaseLawRawTombstonesTx(tx, {
+  await writeCaseLawRedactionTombstonesTx(tx, {
     decisionId: decision.id,
     addresses: [
+      decision.textS3Key,
+      decision.normalizedS3Key,
+      decision.astS3Key,
       decision.sourceRawS3Key,
       decision.parsedSourceRawS3Key,
       ...identities.map(({ raw }) => raw),
@@ -740,7 +746,7 @@ const fenceRedactionTx = async (
           );
         }
 
-        const supplementRawKeys = await eraseFencedRawPointersTx(tx, decision);
+        const supplementRawKeys = await fenceErasedPayloadsTx(tx, decision);
         // A doctrine review quotes the citing decision's own text as evidence,
         // so it goes with that text. Re-reviewing a redacted decision has no
         // text to quote from, so nothing re-creates it. Covered by this fence's

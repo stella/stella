@@ -54,11 +54,13 @@ import {
   decisionTextShown,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   storedDecisionReadInFullFor,
   storedInlineTextIsPresentFor,
 } from "@/api/lib/case-law/stored-payload";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   corpusReadFailureIsPermanent,
@@ -153,6 +155,7 @@ export const selectDocumentCanary = (
       contentHash: row.contentHash,
       sourceHash: row.sourceHash,
       updatedAt: row.updatedAt,
+      updateToken: timestampCasToken(row.updatedAt).as("payload_revision"),
       metadata: row.metadata,
       ...decisionTextAvailabilitySelection(row),
     })
@@ -198,6 +201,7 @@ export const selectDocumentCanary = (
       contentHash: candidates.contentHash,
       sourceHash: candidates.sourceHash,
       updatedAt: candidates.updatedAt,
+      updateToken: candidates.updateToken,
       ...decisionTextAvailabilitySelection(candidates),
       eligible: unknown
         ? sql<boolean>`${candidates.inlineText} and ${completedDetail(candidates.metadata)}`
@@ -579,7 +583,12 @@ const prepareCandidateListing = async ({
     historical
       ? { ...REMOVED, presence: skippedHistoricalPartPresence(reason) }
       : REMOVED;
-  if (!candidate.eligible) {
+  const owner = {
+    decisionId: candidate.id,
+    generation: candidate.updateToken,
+    available: decisionTextShown(candidate),
+  };
+  if (!candidate.eligible || !owner.available) {
     return remove("ineligible");
   }
   const recovery =
@@ -591,7 +600,11 @@ const prepareCandidateListing = async ({
       return remove("no-raw");
     }
     const read = await withRemoteEffect(
-      async () => await readStoredRaw(storedRawKey, undefined, signal),
+      async () =>
+        await readAdmittedCaseLawPayload(
+          owner,
+          async () => await readStoredRaw(storedRawKey, undefined, signal),
+        ),
     );
     if (read.status === "error") {
       return { type: "stored-listing-error", error: read.error };
@@ -1043,13 +1056,19 @@ const retainedPartProbeTarget = async ({
   const [stored] = await scopedDb(
     async (tx) =>
       await tx
-        .select({ raw: row.sourceRaw, key: row.sourceRawS3Key })
+        .select({
+          id: row.id,
+          raw: row.sourceRaw,
+          key: row.sourceRawS3Key,
+          updateToken: timestampCasToken(row.updatedAt),
+          ...decisionTextAvailabilitySelection(row),
+        })
         .from(row)
         .where(
           and(
             eq(row.sourceId, sourceId),
             eq(row.sourceDocumentId, state.documentId),
-            isNull(row.redactedAt),
+            decisionTextShownSql(row),
           ),
         )
         .limit(1),
@@ -1063,7 +1082,15 @@ const retainedPartProbeTarget = async ({
   if (stored.key === null) {
     return undefined;
   }
-  const read = await readStoredRawFromS3(stored.key, undefined, signal);
+  const { key } = stored;
+  const read = await readAdmittedCaseLawPayload(
+    {
+      decisionId: stored.id,
+      generation: stored.updateToken,
+      available: decisionTextShown(stored),
+    },
+    async () => await readStoredRawFromS3(key, undefined, signal),
+  );
   if (read.status === "error" || read.value === null) {
     return undefined;
   }

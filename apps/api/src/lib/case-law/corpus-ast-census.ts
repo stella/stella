@@ -15,12 +15,13 @@ import { emptyAstSchema } from "@stll/legal-ast/document-types";
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  readAdmittedCaseLawPayload,
+  readVerifiedCaseLawPayloadBytes,
+} from "@/api/lib/case-law/payload-read-admission";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import {
-  CORPUS_TRANSFER_MAX_BYTES,
-  readCorpusBytesAt,
-} from "@/api/lib/legal-search/corpus-storage";
+import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage";
 import {
   corpusTombstoneReaderForTx,
   prefetchCorpusTombstones,
@@ -148,7 +149,7 @@ export const readCorpusAstCensusPayload = async (
 ): Promise<unknown> =>
   await withTimeout(
     async (signal) => {
-      const bytes = await readCorpusBytesAt({
+      const bytes = await readVerifiedCaseLawPayloadBytes({
         location: parseCorpusLocation(storedKey),
         maxBytes: CORPUS_TRANSFER_MAX_BYTES,
         signal,
@@ -224,7 +225,18 @@ export const corpusAstCensus = async ({
         try: async () =>
           row.astS3Key === null
             ? row.documentAst
-            : await readPayload(row.astS3Key, batchTombstones),
+            : await readAdmittedCaseLawPayload(
+                {
+                  decisionId: row.id,
+                  generation: row.astS3Key,
+                  available: true,
+                },
+                async () =>
+                  await readPayload(
+                    row.astS3Key ?? panic("Census AST pointer lost"),
+                    batchTombstones,
+                  ),
+              ),
         catch: (cause) =>
           new CorpusAstCensusPayloadError({
             message: "Cannot read census AST payload",

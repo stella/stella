@@ -25,6 +25,7 @@ import {
   RAW_PART,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-raw-action";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { recordIsirAttachmentRawTx } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import type { IsirAttachmentRawKey } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import { isKeyedIsirStrikeOff } from "@/api/lib/legal-search/cz-isir-proceeding-store";
@@ -38,6 +39,7 @@ import {
 } from "@/api/lib/legal-search/raw-source-storage";
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { headS3ObjectWithSignal, listS3ObjectPage } from "@/api/lib/s3";
+import type { S3ListedObject } from "@/api/lib/s3";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -114,7 +116,7 @@ const rawScanIo: RawScanIo = {
 };
 
 type ReadHistoricalKey = {
-  key: string;
+  object: S3ListedObject;
   sourceId: SafeId<"caseLawSource">;
   hostSourceId: SafeId<"caseLawSource">;
   io: RawScanIo;
@@ -122,7 +124,7 @@ type ReadHistoricalKey = {
 };
 
 const readHistoricalKey = async ({
-  key,
+  object: { key, lastModified },
   sourceId,
   hostSourceId,
   io,
@@ -142,7 +144,15 @@ const readHistoricalKey = async ({
   ) {
     return "over-budget";
   }
-  const read = await io.read(key, RAW_ENVELOPE_MAX_BYTES, signal);
+  // Recovery also inspects orphan uploads; the exact listed object is its authority.
+  const read = await readAdmittedCaseLawPayload(
+    {
+      decisionId: hostDecisionId,
+      generation: lastModified.toISOString(),
+      available: true,
+    },
+    async () => await io.read(key, RAW_ENVELOPE_MAX_BYTES, signal),
+  );
   if (Result.isError(read)) {
     if (read.error.permanent) {
       return "over-budget";
@@ -327,9 +337,9 @@ export const scanHistoricalIsirAttachmentRaw = async ({
   await mapWithConcurrency({
     items: page.objects,
     limit: 1,
-    operation: async ({ key, lastModified }) => {
+    operation: async (object) => {
       const owned = await readHistoricalKey({
-        key,
+        object,
         hostSourceId,
         sourceId: isirSourceId,
         io,
@@ -341,7 +351,7 @@ export const scanHistoricalIsirAttachmentRaw = async ({
         matches.push({
           ownership: owned,
           settleAfter: new Date(
-            lastModified.getTime() + RAW_SOURCE_ERASURE_SETTLE_MS,
+            object.lastModified.getTime() + RAW_SOURCE_ERASURE_SETTLE_MS,
           ),
         });
       }

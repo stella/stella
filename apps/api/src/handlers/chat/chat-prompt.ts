@@ -138,6 +138,7 @@ import {
   decisionTextShown,
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
+import type { DecisionPayloadVersion } from "@/api/lib/case-law/decision-versioned-payload";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { browserSiteNotesPromptSection } from "@/api/lib/chat/browser-site-notes/agent-surface";
@@ -158,6 +159,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
+import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -2605,11 +2607,8 @@ const ACTIVE_DECISION_TEXT_READ_STEP = "chatPrompt.activeDecisionText";
  * document itself is resolved through. A canonical row's payload columns are
  * trimmed and the corpus objects are the document.
  */
-type ActiveDecisionAstPointers = {
-  astS3Key: string | null;
-  contentHash: string | null;
+type ActiveDecisionAstPointers = DecisionPayloadVersion & {
   documentAst: unknown;
-  id: SafeId<"caseLawDecision">;
 } & DecisionTextAvailabilityColumns;
 
 /**
@@ -2769,6 +2768,9 @@ export const buildActiveDecisionSection = async ({
                   documentAst: publishedCaseLawDecisions.documentAst,
                   fulltext: publishedCaseLawDecisions.fulltext,
                   textS3Key: publishedCaseLawDecisions.textS3Key,
+                  versionTimestamp: pgTimestampCursorValue(
+                    publishedCaseLawDecisions.updatedAt,
+                  ),
                   ...decisionTextAvailabilitySelection(
                     publishedCaseLawDecisions,
                   ),

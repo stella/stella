@@ -3,7 +3,10 @@ import { Result } from "better-result";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
-import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type CaseLawPayloadOwner,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   type CorpusByteSourceSeams,
   readCorpusAst,
@@ -28,7 +31,7 @@ type StoredDocumentColumns = {
 };
 
 export type StoredDocumentReadOptions = {
-  decisionId: SafeId<"caseLawDecision">;
+  owner: CaseLawPayloadOwner;
   readBytes?: Pick<CorpusByteSourceSeams, "readObject" | "readRange">;
   readTombstones: CorpusTombstoneReader;
   signal?: AbortSignal;
@@ -51,7 +54,7 @@ const unbraked = async <T>(read: () => Promise<T>): Promise<T> => await read();
 export const storedDocumentParts = (
   columns: StoredDocumentColumns,
   {
-    decisionId,
+    owner,
     readBytes,
     readTombstones,
     signal,
@@ -70,13 +73,17 @@ export const storedDocumentParts = (
     column: T,
     read: (key: string) => Promise<T>,
   ): Promise<StoredDocumentPart<T>> => {
-    if (key === null) {
-      return { type: "read", value: column };
+    const readPart = async () =>
+      await Result.tryPromise(
+        async () =>
+          await readAdmittedCaseLawPayload(owner, async () =>
+            key === null ? column : await read(key),
+          ),
+      );
+    const value = key === null ? await readPart() : await underBrake(readPart);
+    if (key !== null) {
+      signal?.throwIfAborted();
     }
-    const value = await underBrake(
-      async () => await Result.tryPromise(async () => await read(key)),
-    );
-    signal?.throwIfAborted();
     return Result.isOk(value)
       ? { type: "read", value: value.value }
       : { type: "unreadable", cause: value.error };
@@ -101,7 +108,7 @@ export const storedDocumentParts = (
         async (key) =>
           await readCorpusAst(key, {
             ...seams,
-            report: { documentId: decisionId },
+            report: { documentId: owner.decisionId },
           }),
       ),
   };

@@ -20,6 +20,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { caseLawCollectionBodies, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import { decodeCollectionDocumentBody } from "@/api/lib/legal-search/collection-document-part";
 import { collectionDocumentPartReadSchema } from "@/api/lib/legal-search/collection-document-part-read";
@@ -103,7 +104,7 @@ export const readCollectionPublications = async ({
     readRows: async (limited) => await limited,
     groupKeyOf: () => "publications",
   });
-  return { rows, totalCount: rows.at(0)?.totalCount ?? 0 };
+  return { decisionId, rows, totalCount: rows.at(0)?.totalCount ?? 0 };
 };
 
 type CollectionSelection = Awaited<
@@ -239,13 +240,13 @@ type LoadedCollectionSnapshot = LoadedCollectionPublication & {
 
 type LoadCollectionSnapshotsOptions = {
   plan: CollectionDocumentPlan;
-  rows: CollectionSelection["rows"];
+  selection: CollectionSelection;
 };
 
-/** One shared deadline and byte budget covers all exact-owned selected snapshots. */
+/** The collection view admits live, exact-owned pointers under the selected host. */
 const loadCollectionSnapshots = async ({
   plan,
-  rows,
+  selection: { decisionId, rows },
 }: LoadCollectionSnapshotsOptions) => {
   const signal = AbortSignal.timeout(
     requestBoundedTimeoutMs(COLLECTION_READ_TIMEOUT_MS),
@@ -259,22 +260,19 @@ const loadCollectionSnapshots = async ({
           candidate.source.id === publication.source.id &&
           candidate.postId === publication.sourceDocumentId,
       ) ?? panic("Lost a selected collection publication");
-    if (
-      row.documentBodyS3Key === null ||
-      row.documentBodySha256 === null ||
-      remainingBytes === 0
-    ) {
+    const { documentBodyS3Key: rawKey, documentBodySha256: rawSha256 } = row;
+    if (rawKey === null || rawSha256 === null || remainingBytes === 0) {
       return { status: "unavailable" } as const;
     }
-    const raw = await readStoredRawFromS3(
-      row.documentBodyS3Key,
-      Math.min(COLLECTION_SNAPSHOT_MAX_BYTES, remainingBytes),
-      signal,
+    const maxBytes = Math.min(COLLECTION_SNAPSHOT_MAX_BYTES, remainingBytes);
+    const raw = await readAdmittedCaseLawPayload(
+      { decisionId, generation: rawSha256, available: true },
+      async () => await readStoredRawFromS3(rawKey, maxBytes, signal),
     );
     if (
       Result.isError(raw) ||
       raw.value === null ||
-      sha256Hex(raw.value) !== row.documentBodySha256
+      sha256Hex(raw.value) !== rawSha256
     ) {
       return { status: "unavailable" } as const;
     }
@@ -286,8 +284,8 @@ const loadCollectionSnapshots = async ({
     loaded.push({
       publication,
       payload: decoded.value,
-      rawKey: row.documentBodyS3Key,
-      rawSha256: row.documentBodySha256,
+      rawKey,
+      rawSha256,
     });
   }
   return { status: "loaded", publications: loaded } as const;
@@ -302,6 +300,9 @@ export const readCollectionBody = async ({
 }: CollectionBodyReadOptions) => {
   const selected =
     selection ?? (await readCollectionPublications({ tx, decisionId }));
+  if (selected.decisionId !== decisionId) {
+    return { status: "unavailable" } as const;
+  }
   if (selected.rows.length === 0) {
     return { status: "absent" } as const;
   }
@@ -319,7 +320,7 @@ export const readCollectionBody = async ({
   });
   const plan = planRetainedCollectionSnapshots(selected.rows);
   if (plan !== null) {
-    const loaded = await loadCollectionSnapshots({ plan, rows: selected.rows });
+    const loaded = await loadCollectionSnapshots({ plan, selection: selected });
     if (loaded.status === "unavailable") {
       return loaded;
     }
@@ -413,16 +414,21 @@ const readLegacyCollectionBody = async (
   identity: CollectionIdentity,
   selection: CollectionSelection,
 ) => {
+  const { key } = attachment;
   if (
-    attachment.key === null ||
+    key === null ||
     attachment.sourceUrl === null ||
     attachment.contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE
   ) {
     return { status: "unavailable" } as const;
   }
-  const raw = await readStoredRawFromS3(
-    attachment.key,
-    COLLECTION_DETAIL_MAX_BYTES,
+  const raw = await readAdmittedCaseLawPayload(
+    {
+      decisionId: selection.decisionId,
+      generation: attachment.retrievedAt.toISOString(),
+      available: true,
+    },
+    async () => await readStoredRawFromS3(key, COLLECTION_DETAIL_MAX_BYTES),
   );
   if (Result.isError(raw) || raw.value === null) {
     return { status: "unavailable" } as const;
@@ -431,7 +437,7 @@ const readLegacyCollectionBody = async (
   const rawSha256 = sha256Hex(bytes);
   if (
     bytes.byteLength > COLLECTION_DETAIL_MAX_BYTES ||
-    !attachment.key.endsWith(`/payloads/${rawSha256}`)
+    !key.endsWith(`/payloads/${rawSha256}`)
   ) {
     return { status: "unavailable" } as const;
   }
@@ -458,7 +464,7 @@ const readLegacyCollectionBody = async (
     sourceDocumentId: attachment.postId,
     sourceUrl: attachment.sourceUrl,
     retrievedAt: attachment.retrievedAt.toISOString(),
-    rawKey: attachment.key,
+    rawKey: key,
     rawSha256,
   };
   const page = readCzNsSbirkaPage(detail);

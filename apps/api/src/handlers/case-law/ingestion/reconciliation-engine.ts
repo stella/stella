@@ -166,7 +166,16 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
+import {
+  bindAdmittedCaseLawEnvelopeObjects,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   PUBLICATION_APPLY_MS,
   PUBLICATION_LISTING_MS,
@@ -189,6 +198,7 @@ import {
   reserveWholeSourceDocumentRequests,
 } from "@/api/lib/case-law/whole-source-request-ledger";
 import { lockUnleasedCaseLawSourceForReconciliation } from "@/api/lib/db/aggregate-lock";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   errorFingerprint,
@@ -562,11 +572,10 @@ const textlessHeldDueWhere = ({
       isNotNull(caseLawDecisions.sourceRawS3Key),
       isNotNull(caseLawDecisions.sourceRaw),
     ),
-    isNull(caseLawDecisions.redactedAt),
     // A withdrawn row is rebuilt only by the owner of its withdrawal
     // (`OwnWithdrawalEnd`); a recheck would only store a document no one
     // is served.
-    isNull(caseLawDecisions.textWithdrawnAt),
+    decisionTextShownSql(caseLawDecisions),
     sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} IS NULL`,
     lt(
       sql<Date>`coalesce(${caseLawDecisions.textlessDetailRecheckedAt}, ${caseLawDecisions.updatedAt})`,
@@ -632,6 +641,8 @@ export const textlessHeldRecheckSelection = ({
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       sourceRaw: caseLawDecisions.sourceRaw,
       updatedAt: caseLawDecisions.updatedAt,
+      updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+      ...decisionTextAvailabilitySelection(caseLawDecisions),
     })
     .from(caseLawDecisions)
     .where(textlessHeldDueWhere({ sourceId, before, recheck }))
@@ -3327,11 +3338,20 @@ const recheckTextlessHeldRows = async ({
     }
     // Renew even when missing raw or unavailable detail causes no domain write.
     await lease.beforeDatabaseMark();
+    const owner = {
+      decisionId: row.id,
+      generation: row.updateToken,
+      available: decisionTextShown(row),
+    };
     let raw: Uint8Array;
     if (row.sourceRaw !== null) {
       raw = new TextEncoder().encode(row.sourceRaw);
     } else if (row.sourceRawS3Key !== null) {
-      const stored = await readStoredRaw(row.sourceRawS3Key);
+      const { sourceRawS3Key } = row;
+      const stored = await readAdmittedCaseLawPayload(
+        owner,
+        async () => await readStoredRaw(sourceRawS3Key),
+      );
       if (Result.isError(stored) || stored.value === null) {
         summary.failed += 1;
         if (Result.isError(stored)) {
@@ -3378,6 +3398,11 @@ const recheckTextlessHeldRows = async ({
     };
     const stored: StoredRawReparseInput = {
       raw,
+      readObject: bindAdmittedCaseLawEnvelopeObjects({
+        owner,
+        envelope: raw,
+        read: readStoredRaw,
+      }),
       contentType: row.sourceRawContentType,
       caseNumber: row.caseNumber,
       sourceDocumentId: row.sourceDocumentId,

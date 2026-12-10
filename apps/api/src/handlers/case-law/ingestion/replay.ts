@@ -142,7 +142,16 @@ import {
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
-import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import {
+  type DecisionTextAvailabilityColumns,
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import {
+  bindAdmittedCaseLawEnvelopeObjects,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   type StoredDocumentPart,
   storedDocumentParts,
@@ -255,7 +264,7 @@ export type { ReplayRowOutcome, ReplayUnwritten };
  * Columns a replay reads: everything the adapter needs to rebuild its
  * result, plus what decides whether replaying it would change the row.
  */
-export type ReplayDecisionRow = {
+export type ReplayDecisionRow = DecisionTextAvailabilityColumns & {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
@@ -965,6 +974,7 @@ export const buildReplayPageQuery = (
       sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
+      ...decisionTextAvailabilitySelection(caseLawDecisions),
     })
     .from(caseLawDecisions)
     .where(
@@ -2768,7 +2778,11 @@ const readHeldDocument = async ({
       ecli: stored.ecli,
     },
     parts: storedDocumentParts(stored, {
-      decisionId: row.id,
+      owner: {
+        decisionId: row.id,
+        generation: row.updateToken,
+        available: true,
+      },
       ...(corpus.readBytes === undefined
         ? {}
         : { readBytes: corpus.readBytes }),
@@ -4194,8 +4208,17 @@ const replayOneRow = async ({
       }),
     );
   }
+  const owner = {
+    decisionId: row.id,
+    generation: row.updateToken,
+    available: decisionTextShown(row),
+  };
   const read = await Result.tryPromise({
-    try: async () => await readStoredRaw(row.sourceRawS3Key),
+    try: async () =>
+      await readAdmittedCaseLawPayload(
+        owner,
+        async () => await readStoredRaw(row.sourceRawS3Key),
+      ),
     catch: (cause) => {
       const classified = classifyReplayFailure(cause);
       return new ReplayStageError({
@@ -4227,7 +4250,11 @@ const replayOneRow = async ({
     try: async () =>
       await capability.reparse({
         ...storedInputFor(row, raw),
-        readObject: storedRawResultReader(readStoredRaw),
+        readObject: bindAdmittedCaseLawEnvelopeObjects({
+          owner,
+          envelope: raw,
+          read: storedRawResultReader(readStoredRaw),
+        }),
       }),
     catch: (cause) =>
       new ReplayStageError({

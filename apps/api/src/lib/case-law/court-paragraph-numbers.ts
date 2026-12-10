@@ -11,6 +11,7 @@ import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
 import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import { withRedistributableDecisions } from "@/api/lib/case-law/public-subject";
+import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 
 /** Court numbers by the anchor each numbered block is cited by. */
@@ -67,6 +68,9 @@ export const loadDecisionBlocks = async ({
               astS3Key: publishedCaseLawDecisions.astS3Key,
               contentHash: publishedCaseLawDecisions.contentHash,
               documentAst: publishedCaseLawDecisions.documentAst,
+              versionTimestamp: pgTimestampCursorValue(
+                publishedCaseLawDecisions.updatedAt,
+              ),
               ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
             })
             .from(publishedCaseLawDecisions)

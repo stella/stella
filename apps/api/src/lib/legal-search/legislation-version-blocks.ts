@@ -237,8 +237,8 @@ const readVersionAstPayload = async ({
         key: source.key,
         step,
         read: async () =>
-          await versionAstCache.read(source.key, undefined, {
-            documentId: row.id,
+          await versionAstCache.read(source.key, {
+            report: { documentId: row.id },
           }),
         fallback: async () => parsePersistedCorpusAst(await readStoredAst()),
       });

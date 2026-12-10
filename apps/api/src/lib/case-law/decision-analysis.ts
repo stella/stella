@@ -15,12 +15,14 @@ import {
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import {
   type DecisionPayloadRead,
+  type DecisionPayloadVersion,
   readDecisionVersionedPayload,
 } from "@/api/lib/case-law/decision-versioned-payload";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import {
   parsePersistedCorpusAst,
+  readCorpusAst,
   readCorpusForRecovery,
   readCorpusPayloadOrFallback,
 } from "@/api/lib/legal-search/corpus-storage";
@@ -101,10 +103,9 @@ export const readDecisionAnalysisAstColumn = async (
     "documentAst",
   );
 
-type DecisionAstPointers = {
-  id: SafeId<"caseLawDecision">;
-  astS3Key: string | null;
-  contentHash: string | null;
+type DecisionAstPointers = Omit<DecisionPayloadVersion, "versionTimestamp"> & {
+  /** Operator reads with no grant on the row version use storage directly. */
+  versionTimestamp: string | null;
   documentAst: unknown;
 } & DecisionTextAvailabilityColumns;
 
@@ -135,7 +136,7 @@ export const readDecisionAnalysisAst = async (
   if (!decisionTextShown(pointers)) {
     return null;
   }
-  const { astS3Key, contentHash, documentAst, id } = pointers;
+  const { astS3Key, contentHash, documentAst, id, versionTimestamp } = pointers;
   const recovered = await readCorpusForRecovery({
     documentId: id,
     read: async () => {
@@ -151,7 +152,15 @@ export const readDecisionAnalysisAst = async (
         key: astS3Key,
         step: "analysis.readDecisionAst",
         read: async () =>
-          await readCachedDecisionAst(astS3Key, readTombstones, id),
+          versionTimestamp === null
+            ? await readCorpusAst(astS3Key, {
+                readTombstones,
+                report: { documentId: id },
+              })
+            : await readCachedDecisionAst(
+                { ...pointers, astS3Key, versionTimestamp },
+                readTombstones,
+              ),
         fallback: readRowAst,
       });
       return parseCachedDecisionAst(stored);

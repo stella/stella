@@ -752,6 +752,23 @@ test("stored raw readers confine planted direct reads across case-law and script
   );
 });
 
+test("case-law payload readers use the admitted byte transport", async () => {
+  const entries = OWNERSHIP.filter(({ id }) => id === "case-law-payload-bytes");
+  expect(entries).toHaveLength(1);
+  const planted = "apps/api/src/handlers/case-law/decisions/get.ts";
+  const owner = "apps/api/src/lib/case-law/payload-read-admission.ts";
+  const direct =
+    'import { readCorpusBytesAt } from "@/api/lib/legal-search/corpus-storage";';
+  const range = 'import { readCorpusS3Range } from "@/api/lib/s3";';
+  expect(
+    await lintRuleAcrossFiles(
+      "confine-owner",
+      { [planted]: `${direct}\n${range}`, [owner]: direct },
+      { ruleOptions: { entries } },
+    ),
+  ).toEqual({ [planted]: [1, 2], [owner]: [] });
+});
+
 test("translation availability is consumed by the dialog owner", async () => {
   const source =
     'import { deepLAvailabilityOptions, deepLConfigOptions } from "@/lib/deepl/queries";';
