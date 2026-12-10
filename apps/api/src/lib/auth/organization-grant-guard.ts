@@ -33,10 +33,12 @@ import { isRecord } from "@/api/lib/type-guards";
  * decision by calling it:
  *
  * - two-factor: decided against the browser session that granted the app,
- *   the same decision a request from that session gets;
+ *   the same decision a request from that session gets; Claude auto-connect
+ *   through an issuer the organization trusts is exempt
+ *   (`organizationGrantRules`);
  * - AI assistants: a third-party client is refused for a member the
- *   organization does not allow to connect one; stella's own apps are
- *   never asked (`ai-client-connection.ts`).
+ *   organization does not allow to connect one, on every grant; stella's
+ *   own apps are never asked (`ai-client-connection.ts`).
  *
  * A token in use is decided again on every request (`twoFactorAccessColumn`,
  * `aiClientAccessColumn`), so a grant that slips past issuance still
@@ -103,12 +105,20 @@ export const admitAutoConnectGrant = (
   autoConnectAdmissions.set(endpoint, admission);
 };
 
-/** Which of the organization's sign-in rules a grant's token is held to. */
+/**
+ * Which of the organization's sign-in rules a grant's token is held to.
+ * The exemption covers SSO and two-factor only: who may connect an AI
+ * assistant is the organization's choice for every grant, auto-connect's
+ * included.
+ */
 export type OrganizationGrantRules =
   | { kind: "enforced" }
   | { kind: "auto_connect_exempt"; trustedIssuerId: string };
 
-const ENFORCED: OrganizationGrantRules = { kind: "enforced" };
+/** Every rule: any grant other than an admitted auto-connect one. */
+export const ENFORCED_GRANT_RULES: OrganizationGrantRules = {
+  kind: "enforced",
+};
 
 /**
  * The rules for one token: exempt only on the JWT bearer grant (Claude
@@ -128,7 +138,7 @@ export const organizationGrantRules = ({
   userId: SafeId<"user">;
 }): OrganizationGrantRules => {
   if (grantType !== JWT_BEARER_GRANT_TYPE) {
-    return ENFORCED;
+    return ENFORCED_GRANT_RULES;
   }
   const admission = autoConnectAdmissions.get(endpoint);
   return admission?.organizationId === organizationId &&
@@ -137,7 +147,7 @@ export const organizationGrantRules = ({
         kind: "auto_connect_exempt",
         trustedIssuerId: admission.trustedIssuerId,
       }
-    : ENFORCED;
+    : ENFORCED_GRANT_RULES;
 };
 
 export type OrganizationGrantLookup = {
@@ -253,13 +263,19 @@ export const refuseConsentUnlessOrganizationAdmits = async (
  * when its row is gone and the account has not set up two-factor. It is
  * refused too when the organization does not allow the member to connect
  * the client. The request is the token endpoint's, when one is being
- * served.
+ * served. A token Claude auto-connect obtained through a trusted issuer is
+ * not asked about two-factor (`rules`), and is asked about the client like
+ * any other.
  */
 export const refuseGrantUnlessOrganizationAdmits = async (
   lookup: OrganizationGrantLookup,
   request: Request | null,
+  rules: OrganizationGrantRules,
 ): Promise<void> => {
-  if (twoFactorRefuses(await readGrantTwoFactorAccess(lookup))) {
+  if (
+    rules.kind === "enforced" &&
+    twoFactorRefuses(await readGrantTwoFactorAccess(lookup))
+  ) {
     await recordGrantRefusal(recordTwoFactorRefusal, lookup, {
       request,
       credential: "session",

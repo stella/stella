@@ -226,6 +226,7 @@ import {
 } from "@/api/lib/auth/oauth-registration-policy";
 import { currentOrganizationCreationTransaction } from "@/api/lib/auth/organization-creation-transaction";
 import {
+  ENFORCED_GRANT_RULES,
   organizationGrantRules,
   refuseConsentUnlessOrganizationAdmits,
   refuseGrantUnlessOrganizationAdmits,
@@ -1981,6 +1982,9 @@ export const createAuth = (
               clientId: grant.clientId,
             },
             tryGetCurrentAuthEndpointContext()?.request ?? null,
+            // A stored token: auto-connect answers only a signed access
+            // token, which writes no row.
+            ENFORCED_GRANT_RULES,
           );
         }
         return await rootDb.transaction(async (tx) => {
@@ -3124,9 +3128,11 @@ export const createAuth = (
                       sessionId: input.sessionId ?? null,
                     };
                     // Claude auto-connect is the one grant an organization
-                    // can exempt from these rules, by trusting the issuer;
-                    // its token names that issuer, so each request with it
-                    // is decided against the issuer's trust again.
+                    // can exempt from its SSO and two-factor rules, by
+                    // trusting the issuer; its token names that issuer, so
+                    // each request with it is decided against the issuer's
+                    // trust again. Who may connect an AI assistant has no
+                    // exemption.
                     const rules = organizationGrantRules({
                       endpoint: input.ctx,
                       grantType: input.grantType,
@@ -3138,10 +3144,6 @@ export const createAuth = (
                         await refuseSignedAccessTokenUnlessSsoAdmits(
                           grantLookup,
                         );
-                        await refuseGrantUnlessOrganizationAdmits(
-                          { ...grantLookup, clientId: input.client.clientId },
-                          tryGetCurrentAuthEndpointContext()?.request ?? null,
-                        );
                         break;
                       case "auto_connect_exempt":
                         autoConnectClaims = {
@@ -3152,6 +3154,11 @@ export const createAuth = (
                         rules satisfies never;
                         return panic("Unhandled organization grant rules");
                     }
+                    await refuseGrantUnlessOrganizationAdmits(
+                      { ...grantLookup, clientId: input.client.clientId },
+                      tryGetCurrentAuthEndpointContext()?.request ?? null,
+                      rules,
+                    );
                     if (input.sessionId !== undefined) {
                       recorded = {
                         grant: await recordOAuthGrantingSession({
