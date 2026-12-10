@@ -35,8 +35,7 @@ import {
 
 // timeout: three pooled clients connect and seed before the lock barrier
 setDefaultTimeout(60_000);
-const databaseUrl = process.env["DATABASE_URL"];
-const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const JOB_ID = CASE_LAW_LISTING_ONLY_BACKFILL_JOB_ID;
 const NORMAL = { kind: "normal", signals: [] } satisfies Verdict;
@@ -64,12 +63,13 @@ type DecisionSnapshot = {
   rest: string;
 };
 
-describe.skipIf(!databaseUrl || !runPostgresTests)(
+describe.skipIf(!enabled)(
   "listing-only backfill beside a writer (postgres)",
   () => {
     test("held rows are derived once the writer commits, and nothing else changes", async () => {
       await withGatedTestClients(
-        databaseUrl ?? panic("DATABASE_URL required"),
+        process.env["DATABASE_URL"] ??
+          panic("The listing-only backfill proof requires DATABASE_URL"),
         async ({ openClient }) => {
           const operator = openClient();
           const backfill = openClient();

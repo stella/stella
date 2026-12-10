@@ -114,7 +114,7 @@ type PendingRowWalk =
   | { workspaceSized: true };
 
 /** What the query-plan registry checks of a pending-row walk. */
-export type PendingRowWalkPlan = {
+type PendingRowWalkPlan = {
   name: string;
   tableName: string;
   /** A predicate over `tableName` that holds for a row still to write. */
