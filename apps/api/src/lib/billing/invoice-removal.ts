@@ -393,6 +393,10 @@ export const readInvoiceRemoval = async (
       const blocker = await correctionBlocker(tx, invoice);
       return blocker === null ? { type: "correct-only" } : blocked(blocker);
     }
+    default: {
+      vatStatus satisfies never;
+      return panic("Unhandled issued VAT status");
+    }
   }
 };
 
