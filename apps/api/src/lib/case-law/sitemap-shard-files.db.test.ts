@@ -908,7 +908,8 @@ const runTask = async ({
       laneSleep: async () => {},
       createRuntime: (options) => {
         const runtime = createScriptBackfillRuntime({
-          // Embedded PostgreSQL owns one session; PostgreSQL tests cover the shared slot.
+          // Embedded PostgreSQL owns one session, so the slot always grants;
+          // the shared slot itself is covered by `heavy-work-slot.test.ts`.
           ...onSuppliedSlot(options, {
             tryAcquire: async () => true,
             release: () => {},
