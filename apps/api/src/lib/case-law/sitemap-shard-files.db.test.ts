@@ -27,18 +27,18 @@ import {
   listedShardFileQuery,
   listSitemapShardDecisionsHandler,
 } from "@/api/handlers/case-law/decisions/sitemap";
-import * as sitemapShardFile from "@/api/handlers/case-law/decisions/sitemap-shard-file";
-import {
-  decodeSitemapShardBody,
-  encodeSitemapShardBody,
-  SITEMAP_SHARD_FILE_FORMAT,
-} from "@/api/handlers/case-law/decisions/sitemap-shard-file";
-import type { SitemapShardBody } from "@/api/handlers/case-law/decisions/sitemap-shard-file";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import * as sitemapShardFile from "@/api/lib/case-law/sitemap-shard-file";
+import {
+  decodeSitemapShardBody,
+  encodeSitemapShardBody,
+  SITEMAP_SHARD_FILE_FORMAT,
+} from "@/api/lib/case-law/sitemap-shard-file";
+import type { SitemapShardBody } from "@/api/lib/case-law/sitemap-shard-file";
 import {
   planCaseLawSitemapShardFileRenders,
   readSitemapShardFileBody,

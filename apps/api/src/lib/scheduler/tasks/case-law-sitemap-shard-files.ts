@@ -38,6 +38,7 @@ import {
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 export const RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK =
   "caseLaw.renderSitemapShardFiles" as const;
@@ -105,8 +106,9 @@ const decodeDeferredCursor = (
  * list survives a run that stops early.
  */
 const createDeferredShards = () => {
-  // Read from the checkpoint by the run's first plan; `null` until then.
-  let handedOn: Set<string> | null = null;
+  // Read from the checkpoint by the run's first plan; none until then.
+  let handedOn = new Set<string>();
+  let read = false;
   const attempted = new Set<string>();
   const failures: string[] = [];
   /** `failing`: a shard failing in the step that writes the cursor. */
@@ -115,13 +117,16 @@ const createDeferredShards = () => {
       ...new Set([
         ...failing,
         ...failures.toReversed(),
-        ...[...(handedOn ?? [])].filter((key) => !attempted.has(key)),
+        ...[...handedOn].filter((key) => !attempted.has(key)),
       ]),
     ].slice(0, SITEMAP_SHARD_FILE_DEFERRED_LIMIT);
   return {
     /** The shards handed to this run, read from `cursor` the first time. */
     handedOn: (cursor: string | null, logger: TaskLogger): string[] => {
-      handedOn ??= new Set(decodeDeferredCursor(cursor, logger));
+      if (!read) {
+        handedOn = new Set(decodeDeferredCursor(cursor, logger));
+        read = true;
+      }
       return [...handedOn];
     },
     /**
@@ -130,7 +135,7 @@ const createDeferredShards = () => {
      * render now and leaves the list.
      */
     planned: (plan: SitemapShardFilePlan) => {
-      if (plan.full || handedOn === null) {
+      if (plan.full || !read) {
         return;
       }
       const named = new Set(plan.candidates.map(({ key }) => key));
@@ -147,7 +152,7 @@ const createDeferredShards = () => {
       failures.push(key);
     },
     /** Whether a step has read the handed-on shards, so the run owns the cursor. */
-    read: () => handedOn !== null,
+    read: () => read,
     cursor: (failing: readonly string[] = []): string =>
       JSON.stringify(next(failing)),
     count: () => next([]).length,
@@ -216,7 +221,8 @@ const quietStop = (
 /**
  * Write the cursor when the run's last step could not: a failure that step
  * threw rolled it back. A run whose stop takes no further step leaves the
- * cursor its last committed step wrote.
+ * cursor its last committed step wrote. Errs with a failure that is not a
+ * quiet stop (`quietStop`).
  */
 const writeDeferredCursor = async ({
   runtime,
@@ -228,10 +234,10 @@ const writeDeferredCursor = async ({
   deferred: ReturnType<typeof createDeferredShards>;
   committed: string | null;
   stops: { signal: AbortSignal; boundedSignal: AbortSignal };
-}) => {
+}): Promise<Result<void, unknown>> => {
   const cursor = deferred.cursor();
   if (!deferred.read() || cursor === committed) {
-    return;
+    return Result.ok();
   }
   const written = await Result.tryPromise({
     try: async () =>
@@ -240,10 +246,17 @@ const writeDeferredCursor = async ({
       ),
     catch: (cause: unknown) => cause,
   });
-  if (written.isErr() && quietStop(written.error, stops) === null) {
-    throw written.error;
-  }
+  return written.isErr() && quietStop(written.error, stops) === null
+    ? Result.err(written.error)
+    : Result.ok();
 };
+
+/**
+ * How the render loop ended. `quiet`: a shard's transaction failed with a
+ * quiet stop (`quietStop`); the run takes no further step, so the cursor is
+ * the one its last committed step wrote.
+ */
+type RenderLoopEnd = { type: "ended" | "quiet"; stop: RunStop };
 
 /** What a run counts besides the files it writes. */
 const emptyRunTotals = () => ({
@@ -253,6 +266,47 @@ const emptyRunTotals = () => ({
   timedOut: 0,
   deleted: 0,
 });
+
+/** Log what a run did, and fail it when a shard's render failed. */
+const reportRun = ({
+  logger,
+  totals,
+  written,
+  failed,
+  deferredCount,
+  stop,
+}: {
+  logger: TaskLogger;
+  totals: ReturnType<typeof emptyRunTotals>;
+  written: ReadonlyMap<SitemapShardFileCandidate["reason"], number>;
+  failed: readonly { shard: string; cause: unknown }[];
+  deferredCount: number;
+  stop: RunStop;
+}): Result<void, SchedulerTaskFailure> => {
+  logger.info("scheduler.case_law_sitemap_files_rendered", {
+    "caseLawSitemap.filePlans": totals.plans,
+    "caseLawSitemap.filesMissing": written.get("missing") ?? 0,
+    "caseLawSitemap.filesStale": written.get("stale") ?? 0,
+    "caseLawSitemap.filesAged": written.get("aged") ?? 0,
+    "caseLawSitemap.filesSuperseded": totals.superseded,
+    "caseLawSitemap.filesDeleted": totals.deleted,
+    "caseLawSitemap.filesRefused": totals.refused,
+    "caseLawSitemap.filesTimedOut": totals.timedOut,
+    "caseLawSitemap.filesFailed": failed.length,
+    "caseLawSitemap.filesDeferred": deferredCount,
+    "caseLawSitemap.fileRenderStop": stop,
+  });
+  const firstFailure = failed.at(0);
+  if (firstFailure !== undefined) {
+    return Result.err(
+      new SchedulerTaskFailure({
+        message: `Case-law sitemap file render failed for ${String(failed.length)} shard(s), first ${firstFailure.shard}; the others rendered`,
+        cause: firstFailure.cause,
+      }),
+    );
+  }
+  return Result.ok();
+};
 
 /**
  * A shard whose render failed, or whose read ran past the statement timeout:
@@ -290,6 +344,9 @@ const logRenderFailure = (
  * shard, so a shard that fails every run never delays the others. A shard
  * leaves that list once a run tries it and it does not fail, or once a run
  * drains without finding it among the shards to render.
+ *
+ * A run that wrote or deleted files records one system audit row with how
+ * many, however it ended.
  */
 export const createCaseLawSitemapShardFilesTask =
   ({
@@ -298,7 +355,7 @@ export const createCaseLawSitemapShardFilesTask =
     poolIdleTimeoutS = envBase.DATABASE_POOL_IDLE_TIMEOUT_S,
     laneSleep,
   }: SitemapShardFileTaskOptions = {}): SchedulerTask =>
-  async ({ db, dueAt, logger, signal }) => {
+  async ({ db, dueAt, logger, runId, signal }) => {
     const startedAt = clock();
     const deadline = startedAt + SITEMAP_SHARD_FILE_RUN_BUDGET_MS;
     // A render records, and ages files from, the time the run claimed its
@@ -349,21 +406,21 @@ export const createCaseLawSitemapShardFilesTask =
     // Files written, by why their shard was rendered.
     const written = new Map<SitemapShardFileCandidate["reason"], number>();
     const stops = { signal, boundedSignal };
-    const renderUntilStop = async (): Promise<RunStop> => {
+    const ended = (stop: RunStop): RenderLoopEnd => ({ type: "ended", stop });
+    const renderUntilStop = async (): Promise<RenderLoopEnd> => {
       let queue: SitemapShardFileCandidate[] = [];
       let planFull = true;
       for (;;) {
         if (clock() + BATCH_START_RESERVE_MS >= deadline) {
-          return "budget";
+          return ended("budget");
         }
         boundedSignal.throwIfAborted();
         const candidate = queue.shift();
         let sleepMs: number;
         if (candidate === undefined) {
           if (!planFull) {
-            return "drained";
+            return ended("drained");
           }
-          // db-await-in-loop: one governed plan per drained queue, each its own short transaction
           const planned = await runtime.step(async ({ tx, cursor }) => {
             boundedSignal.throwIfAborted();
             const value: SitemapShardFilePlan =
@@ -383,13 +440,12 @@ export const createCaseLawSitemapShardFilesTask =
           queue = planned.value.candidates;
           planFull = planned.value.full;
           if (!planFull && queue.length === 0) {
-            return "drained";
+            return ended("drained");
           }
           sleepMs = planned.sleepMs;
         } else {
           const rendered = await Result.tryPromise({
             try: async () =>
-              // db-await-in-loop: one governed transaction per shard, holding no shard row while it reads
               await runtime.step(async ({ tx }) => {
                 boundedSignal.throwIfAborted();
                 deferred.attempt(candidate.key);
@@ -409,8 +465,9 @@ export const createCaseLawSitemapShardFilesTask =
             catch: (cause: unknown) => cause,
           });
           if (rendered.isErr()) {
-            if (quietStop(rendered.error, stops) !== null) {
-              throw rendered.error;
+            const quiet = quietStop(rendered.error, stops);
+            if (quiet !== null) {
+              return { type: "quiet", stop: quiet };
             }
             failShard(candidate.key, rendered.error);
             continue;
@@ -444,27 +501,40 @@ export const createCaseLawSitemapShardFilesTask =
           sleepMs = rendered.value.sleepMs;
         }
         if (clock() + sleepMs + BATCH_START_RESERVE_MS >= deadline) {
-          return "budget";
+          return ended("budget");
         }
         await sleep(sleepMs, undefined, { signal: boundedSignal });
       }
     };
-    const outcome = await Result.tryPromise({
-      try: async (): Promise<RunStop> => {
-        try {
-          const stop = await renderUntilStop();
-          await writeDeferredCursor({
-            runtime,
-            deferred,
-            committed: committedCursor,
-            stops,
-          });
-          return stop;
-        } finally {
-          await runtime.close();
-        }
-      },
-      catch: (cause: unknown) => cause,
+    const outcome = (
+      await Result.tryPromise({
+        try: async (): Promise<Result<RunStop, unknown>> => {
+          try {
+            const end = await renderUntilStop();
+            if (end.type === "quiet") {
+              return Result.ok(end.stop);
+            }
+            const cursorWritten = await writeDeferredCursor({
+              runtime,
+              deferred,
+              committed: committedCursor,
+              stops,
+            });
+            return cursorWritten.map(() => end.stop);
+          } finally {
+            await runtime.close();
+          }
+        },
+        catch: (cause: unknown) => cause,
+      })
+    ).andThen((ran) => ran);
+    const filesWritten = [...written.values()].reduce(
+      (total, count) => total + count,
+      0,
+    );
+    await recordSystemAudit(db, "system:case-law-sitemap-files", {
+      subject: runId,
+      counts: { written: filesWritten, deleted: totals.deleted },
     });
     let stop: RunStop;
     if (outcome.isOk()) {
@@ -481,29 +551,14 @@ export const createCaseLawSitemapShardFilesTask =
       }
       stop = quiet;
     }
-    logger.info("scheduler.case_law_sitemap_files_rendered", {
-      "caseLawSitemap.filePlans": totals.plans,
-      "caseLawSitemap.filesMissing": written.get("missing") ?? 0,
-      "caseLawSitemap.filesStale": written.get("stale") ?? 0,
-      "caseLawSitemap.filesAged": written.get("aged") ?? 0,
-      "caseLawSitemap.filesSuperseded": totals.superseded,
-      "caseLawSitemap.filesDeleted": totals.deleted,
-      "caseLawSitemap.filesRefused": totals.refused,
-      "caseLawSitemap.filesTimedOut": totals.timedOut,
-      "caseLawSitemap.filesFailed": failed.length,
-      "caseLawSitemap.filesDeferred": deferred.count(),
-      "caseLawSitemap.fileRenderStop": stop,
+    return reportRun({
+      logger,
+      totals,
+      written,
+      failed,
+      deferredCount: deferred.count(),
+      stop,
     });
-    const firstFailure = failed.at(0);
-    if (firstFailure !== undefined) {
-      return Result.err(
-        new SchedulerTaskFailure({
-          message: `Case-law sitemap file render failed for ${String(failed.length)} shard(s), first ${firstFailure.shard}; the others rendered`,
-          cause: firstFailure.cause,
-        }),
-      );
-    }
-    return Result.ok();
   };
 
 export const renderCaseLawSitemapShardFilesTask =

@@ -31,7 +31,7 @@ const sitemapDecision = {
   updatedAt: v.pipe(v.string(), v.maxLength(32), v.isoTimestamp()),
 };
 
-export const sitemapShardBodySchema = v.strictObject({
+const sitemapShardBodySchema = v.strictObject({
   items: v.pipe(
     v.array(
       v.strictObject({
@@ -69,7 +69,7 @@ export const SITEMAP_SHARD_RENDER_REVISION = 1;
  * stored format instead (`SITEMAP_SHARD_FILE_FORMAT`).
  */
 export const SITEMAP_SHARD_RENDER_SOURCES = [
-  "src/handlers/case-law/decisions/sitemap.ts",
+  "src/lib/case-law/sitemap-shard-render.ts",
   "src/lib/case-law/decision-date-order.ts",
   "src/lib/case-law/published-decisions-sql.ts",
   "src/lib/case-law/redistribution.ts",
@@ -79,7 +79,7 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
 
 /** SHA-256 of `SITEMAP_SHARD_RENDER_SOURCES` at this revision. */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
-  "e620095e32e83eb56a834cc3e0910214d487fdf2c5ff3872cc0ab44d29fd4fd4";
+  "50568a43bad3cce7c859b465134f1afcdddb23594221d53b810cf3bdf07b6146";
 
 /**
  * The stored encoding: the render revision and a hash of the body's schema,

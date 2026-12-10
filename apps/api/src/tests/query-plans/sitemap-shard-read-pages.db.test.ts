@@ -21,10 +21,6 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
-import {
-  getShardConditions,
-  sitemapShardDecisionsQuery,
-} from "@/api/handlers/case-law/decisions/sitemap";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   SITEMAP_ADMISSION_WAIT_MS,
@@ -35,6 +31,10 @@ import {
   sitemapShardColdReadMs,
 } from "@/api/lib/case-law/sitemap-shard-budget";
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
+import {
+  getShardConditions,
+  sitemapShardDecisionsQuery,
+} from "@/api/lib/case-law/sitemap-shard-render";
 import type { SitemapRange } from "@/api/lib/case-law/sitemap-shard-sql";
 import {
   SITEMAP_RANGES_PER_MONTH_MAX,

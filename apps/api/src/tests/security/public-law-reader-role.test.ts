@@ -42,7 +42,6 @@ import {
 import {
   listSitemapShardDecisionsHandler,
   listSitemapShardsHandler,
-  readSitemapDecisionAlternates,
 } from "@/api/handlers/case-law/decisions/sitemap";
 import {
   readCaseLawCorpusStatusQuery,
@@ -64,6 +63,7 @@ import {
 } from "@/api/lib/case-law/language-alternates";
 import { readNonRedistributableCaseLawSourceIdsQuery } from "@/api/lib/case-law/non-redistributable-sources";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { readSitemapDecisionAlternates } from "@/api/lib/case-law/sitemap-shard-render";
 import { readServingCorpusIndexGenerationTx } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   CORPUS_INDEX_MANIFESTS,

@@ -562,6 +562,7 @@ export const TAGGED_FAILURE_REASON = {
   SignInMapCountryUnresolvedError: "tagged_failure",
   SignedDossierParseError: "request_invalid",
   SignatureParseError: "request_invalid",
+  SitemapShardFileEncodingError: "tagged_failure",
   SkCollectionIssueError: "tagged_failure",
   SkDocumentRawMissingError: "tagged_failure",
   SkDocumentRawStorageError: "tagged_failure",

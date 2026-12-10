@@ -18,14 +18,14 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
+import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import {
   getShardConditions,
   readSitemapDecisionAlternates,
   sitemapShardDecisionsQuery,
-} from "@/api/handlers/case-law/decisions/sitemap";
-import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
-import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
-import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
+} from "@/api/lib/case-law/sitemap-shard-render";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {

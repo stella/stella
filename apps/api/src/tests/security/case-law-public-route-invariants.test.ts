@@ -141,6 +141,8 @@ const LANGUAGE_ALTERNATES_FILE =
   "apps/api/src/lib/case-law/language-alternates.ts";
 const SITEMAP_DECISIONS_FILE =
   "apps/api/src/handlers/case-law/decisions/sitemap.ts";
+// The shard body the sitemap route answers, rendered for it and its stored files.
+const SITEMAP_RENDER_FILE = "apps/api/src/lib/case-law/sitemap-shard-render.ts";
 const PUBLIC_READ_DB_FILE = "apps/api/src/lib/public-law-read-db.ts";
 const SHARED_POOL_TIMEOUTS_FILE = "apps/api/src/db/shared-pool-timeouts.ts";
 const DECISION_PROVISIONS_FILE =
@@ -214,7 +216,13 @@ const readNonRedistributableSourcesSource = async () =>
 const readSearchSource = async () => await readSource(SEARCH_DECISIONS_FILE);
 const readLanguageAlternatesSource = async () =>
   await readSource(LANGUAGE_ALTERNATES_FILE);
-const readSitemapSource = async () => await readSource(SITEMAP_DECISIONS_FILE);
+const readSitemapSource = async () =>
+  (
+    await Promise.all([
+      readSource(SITEMAP_DECISIONS_FILE),
+      readSource(SITEMAP_RENDER_FILE),
+    ])
+  ).join("\n");
 const readPublicReadDbSource = async () =>
   await readSource(PUBLIC_READ_DB_FILE);
 

@@ -7,9 +7,9 @@ import {
   SITEMAP_SHARD_RENDER_REVISION,
   SITEMAP_SHARD_RENDER_SOURCE_SHA256,
   SITEMAP_SHARD_RENDER_SOURCES,
-} from "@/api/handlers/case-law/decisions/sitemap-shard-file";
+} from "@/api/lib/case-law/sitemap-shard-file";
 
-const API_ROOT = new URL("../../../../", import.meta.url);
+const API_ROOT = new URL("../../../", import.meta.url);
 
 /** SHA-256 over each source's path and bytes, in the listed order. */
 const renderSourceHash = async () => {
@@ -34,7 +34,7 @@ test("the code that renders a stored sitemap file is the code its revision recor
     throw new Error(
       `The code that decides a stored sitemap file's content changed (${SITEMAP_SHARD_RENDER_SOURCES.join(", ")}). ` +
         `Bump SITEMAP_SHARD_RENDER_REVISION to ${String(SITEMAP_SHARD_RENDER_REVISION + 1)} and record the new hash ` +
-        `SITEMAP_SHARD_RENDER_SOURCE_SHA256 = "${hash}" in src/handlers/case-law/decisions/sitemap-shard-file.ts, ` +
+        `SITEMAP_SHARD_RENDER_SOURCE_SHA256 = "${hash}" in src/lib/case-law/sitemap-shard-file.ts, ` +
         `so files rendered by the previous code are rendered again instead of served.`,
     );
   }

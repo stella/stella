@@ -542,6 +542,7 @@ export const FAILURE_TAGS = [
   "SignInMapCountryUnresolvedError",
   "SignatureParseError",
   "SignedDossierParseError",
+  "SitemapShardFileEncodingError",
   "SkCollectionIssueError",
   "SkDocumentRawMissingError",
   "SkDocumentRawStorageError",

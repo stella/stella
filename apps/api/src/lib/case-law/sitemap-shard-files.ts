@@ -12,22 +12,23 @@ import {
   caseLawSitemapShards,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { renderSitemapShardBody } from "@/api/handlers/case-law/decisions/sitemap";
-import type { SitemapShardState } from "@/api/handlers/case-law/decisions/sitemap";
+import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-budget";
 import {
   decodeSitemapShardBody,
   encodeSitemapShardBody,
   SITEMAP_SHARD_FILE_FORMAT,
   sitemapShardChangePendingSql,
   sitemapShardFileFreshSql,
-} from "@/api/handlers/case-law/decisions/sitemap-shard-file";
-import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-budget";
+} from "@/api/lib/case-law/sitemap-shard-file";
+import { renderSitemapShardBody } from "@/api/lib/case-law/sitemap-shard-render";
+import type { SitemapShardState } from "@/api/lib/case-law/sitemap-shard-render";
 import {
   caseLawSitemapShardFileOrphanClaimLock,
   caseLawSitemapShardRenderLock,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 
 /**
@@ -56,14 +57,10 @@ export const SITEMAP_SHARD_FILE_PLAN_LIMIT = 16;
 export const SITEMAP_SHARD_FILE_DEFERRED_LIMIT = 64;
 
 /** Files of shards no longer listed, deleted per plan. */
-export const SITEMAP_SHARD_FILE_ORPHAN_DELETE_LIMIT = 512;
+const SITEMAP_SHARD_FILE_ORPHAN_DELETE_LIMIT = 512;
 
 /** Why a shard is rendered, in the order the renderer takes them. */
-export const SITEMAP_SHARD_FILE_RENDER_REASONS = [
-  "missing",
-  "stale",
-  "aged",
-] as const;
+const SITEMAP_SHARD_FILE_RENDER_REASONS = ["missing", "stale", "aged"] as const;
 
 const shard = alias(caseLawSitemapShards, "shard");
 const file = alias(caseLawSitemapShardFiles, "file");
@@ -217,7 +214,7 @@ export const sitemapShardFileCandidatesSql = ({
  * transaction holds (a recount deleting its month's files) is skipped rather
  * than waited for.
  */
-export const sitemapShardFileOrphansDeleteSql = (limit: number): SQL =>
+const sitemapShardFileOrphansDeleteSql = (limit: number): SQL =>
   // sql-perf-allow: small table case_law_sitemap_shard_files, one row per listed shard, probed by the shard primary key
   sql`
   WITH orphaned AS MATERIALIZED (
@@ -333,7 +330,6 @@ export const planCaseLawSitemapShardFileRenders = async (
     skipped: readonly string[];
   },
 ): Promise<SitemapShardFilePlan> => {
-  // audit: skip — deletes derived public sitemap files no listed shard names
   if (
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
@@ -378,7 +374,7 @@ export const planCaseLawSitemapShardFileRenders = async (
 };
 
 /** An encoded body did not decode back to the body it encodes. */
-export class SitemapShardFileEncodingError extends TaggedError(
+class SitemapShardFileEncodingError extends TaggedError(
   "SitemapShardFileEncodingError",
 )<{ message: string; shard: string }> {}
 
@@ -389,8 +385,9 @@ export type SitemapShardFileRead =
  * Read one planned shard's decisions with the shard read's own render and
  * encode its answer. Takes no row lock: a write that changes the shard
  * meanwhile is caught by the write (`writeSitemapShardFile`). An encoding
- * that does not decode back to the same body is never stored, so the route's
- * unreadable-file branch stays one that should not happen.
+ * that does not decode back to the same body is never stored: it rejects the
+ * enclosing transaction, so the route's unreadable-file branch stays one that
+ * should not happen.
  */
 export const readSitemapShardFileBody = async (
   tx: RenderTransaction,
@@ -406,10 +403,12 @@ export const readSitemapShardFileBody = async (
       const body = encodeSitemapShardBody(render.body);
       const decoded = decodeSitemapShardBody(body);
       if (decoded === null || !Bun.deepEquals(decoded, render.body)) {
-        throw new SitemapShardFileEncodingError({
-          message: `Sitemap shard ${candidate.key} body does not decode back to itself; nothing was stored`,
-          shard: candidate.key,
-        });
+        return abortTransaction(
+          new SitemapShardFileEncodingError({
+            message: `Sitemap shard ${candidate.key} body does not decode back to itself; nothing was stored`,
+            shard: candidate.key,
+          }),
+        );
       }
       return { type: "body", body };
     }
@@ -427,9 +426,8 @@ export const readSitemapShardFileBody = async (
  * The row is taken `FOR KEY SHARE SKIP LOCKED` for this statement only: a
  * recount or removal deleting it is never waited for, and waits for no more
  * than this statement's commit before deleting the file with its month's.
- * Exported for the plan contract.
  */
-export const sitemapShardFileWriteSql = ({
+const sitemapShardFileWriteSql = ({
   candidate,
   body,
   renderedAt,
@@ -485,7 +483,6 @@ export const writeSitemapShardFile = async (
     renderedAt: Date;
   },
 ): Promise<boolean> => {
-  // audit: skip — stores a derived public sitemap file for a listed shard
   const written = executedRows(
     await tx.execute(sitemapShardFileWriteSql(options)),
   );
@@ -524,7 +521,8 @@ export const renderCaseLawSitemapShardFile = async (
     if (isPgError(read.error, PG_ERROR.QUERY_CANCELED)) {
       return { outcome: "timedOut", cause: read.error };
     }
-    throw read.error;
+    // Any other failure rolls the shard's transaction back whole.
+    return abortTransaction(read.error);
   }
   if (read.value.type === "refused") {
     return { outcome: "refused" };

@@ -70,14 +70,14 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/case-law/decisions/sitemap.ts",
+    "file": "apps/api/src/lib/case-law/sitemap-shard-render.ts",
     "function": "module/readSitemapDecisionAlternates",
     "kind": "constant-limit",
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/case-law/decisions/sitemap.ts",
+    "file": "apps/api/src/lib/case-law/sitemap-shard-render.ts",
     "function": "module/sitemapShardDecisionsQuery",
     "kind": "constant-limit",
     "count": 1,
