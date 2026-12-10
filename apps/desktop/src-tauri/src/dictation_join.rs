@@ -45,7 +45,7 @@ pub struct Joined {
 }
 
 /// `text` as it joins `before`. `names` keep their capital as a first word,
-/// as "Nováka" of "Novák"; `language` is the one spoken.
+/// as "Prváka" of "Prvák"; `language` is the one spoken.
 pub fn join(before: &str, text: &str, names: &[String], language: &str) -> Joined {
   let mut body = text.trim_start();
   let spaces = trailing_spaces(before);
@@ -211,7 +211,7 @@ fn with_first_letter<I: Iterator<Item = char>>(
 }
 
 /// Whether a word is one of the names, or a name with a case ending, as
-/// "Nováka" of "Novák".
+/// "Prváka" of "Prvák".
 fn is_name(word: &str, names: &[String]) -> bool {
   let folded = fold(word);
   names.iter().any(|name| {
@@ -273,7 +273,7 @@ mod tests {
   }
 
   const WORDS: &[&str] = &[
-    "smlouva", "Smlouva", "dílo", "Novák", "NDA", "iPhone", "I'll", "čtvrtek",
+    "smlouva", "Smlouva", "dílo", "Prvák", "NDA", "iPhone", "I'll", "čtvrtek",
   ];
   const MARKS: &[&str] = &["", ".", ",", "?", "!", ";", "…", "(", "„"];
   const GAPS: &[&str] = &["", " ", "  ", "\n", " \n "];
@@ -311,7 +311,7 @@ mod tests {
 
   #[test]
   fn a_join_keeps_every_letter_erases_only_spaces_and_is_a_fixed_point() {
-    let names = ["Novák".to_string()];
+    let names = ["Prvák".to_string()];
     let passages = passages();
     for before in passages.iter().step_by(3) {
       for text in passages.iter().step_by(5) {

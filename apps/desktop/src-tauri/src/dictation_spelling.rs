@@ -6,7 +6,7 @@
 //! custom word and to no other: the same letters with other case,
 //! diacritics, apostrophes or hyphens, or, in a longer word, one or two
 //! letters off. A Czech or Slovak case ending, or an English possessive, on
-//! a name keeps the ending, so "dvoraka" of "Dvořák" reads "Dvořáka".
+//! a name keeps the ending, so "plznaka" of "Plzňák" reads "Plzňáka".
 //! Whole words only, never part of one, and short words only when they
 //! differ in case or diacritics alone; a word with digits only as written.
 //!
@@ -36,9 +36,9 @@ const ONE_OFF_LETTERS: usize = 6;
 const TWO_OFF_LETTERS: usize = 10;
 
 /// Czech and Slovak case endings a name takes: after a word ending in a
-/// consonant (Novák, Nováka, Novákovi), in place of a final -a, -o or -e
-/// (Hrdlička, Hrdličky), and in place of a final -ý or -í (Novotný,
-/// Novotného). Any word takes the "s" of an English possessive. Written
+/// consonant (Prvák, Prváka, Prvákovi), in place of a final -a, -o or -e
+/// (Trubička, Trubičky), and in place of a final -ý or -í (Ponocný,
+/// Ponocného). Any word takes the "s" of an English possessive. Written
 /// with their accents where only one spelling exists, so an ending spoken
 /// without them gets them back; an ending that could be either is kept as
 /// spoken.
@@ -68,7 +68,7 @@ impl Declension {
   }
 }
 
-/// Whether a stem keeps the "e" of a final -ek or -ec (Dvořáček, Dvořáčka).
+/// Whether a stem keeps the "e" of a final -ek or -ec (Plzňáček, Plzňáčka).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FleetingE {
   Kept,
@@ -955,7 +955,7 @@ fn without_ending(letters: &[char], ending: &str) -> Option<String> {
 
 /// The stems a custom word takes endings on: the whole word after a
 /// consonant or before a possessive, the word without its final vowel, and
-/// the word without the "e" of a final -ek or -ec (Dvořáček, Dvořáčka).
+/// the word without the "e" of a final -ek or -ec (Plzňáček, Plzňáčka).
 /// Only stems of at least `MIN_LETTERS` letters, so a short word does not
 /// become an ending away from ordinary words.
 fn stems(spelling: &str, custom: &str) -> Vec<Stem> {
@@ -1381,11 +1381,11 @@ mod tests {
 
   #[test]
   fn a_phrase_splits_into_its_edge_punctuation_and_words() {
-    assert_eq!(phrase_words("Novak,"), Some(("", "Novak", ",")));
-    assert_eq!(phrase_words("(jon smith)"), Some(("(", "jon smith", ")")));
+    assert_eq!(phrase_words("Prvak,"), Some(("", "Prvak", ",")));
+    assert_eq!(phrase_words("(ad hok)"), Some(("(", "ad hok", ")")));
     assert_eq!(phrase_words("C++"), Some(("", "C", "++")));
-    assert_eq!(phrase_words("o'brien"), Some(("", "o'brien", "")));
-    assert_eq!(phrase_words("St. John"), None);
+    assert_eq!(phrase_words("o'clock"), Some(("", "o'clock", "")));
+    assert_eq!(phrase_words("No. Five"), None);
     assert_eq!(phrase_words("..."), None);
   }
 
@@ -1481,29 +1481,29 @@ mod tests {
   }
 
   const PROPERTY_WORDS: &[(&str, &[&str])] = &[
-    ("Dvořák", &["vorzak", "dvorschak"]),
-    ("Dvořáček", &["vorzacek"]),
-    ("Hájek Brož", &["hajik bros"]),
-    ("Whitcombe", &["witcom"]),
+    ("Plzňák", &["lznrak", "plznschak"]),
+    ("Plzňáček", &["lznracek"]),
+    ("Zámek Groš", &["zamik groz"]),
+    ("Wholesale", &["holsal"]),
     ("s. r. o.", &["esero"]),
     ("ISO 27001", &["iso 27 001"]),
     ("e-mailem", &["imejlem"]),
     ("Kubernetes", &["cooper nettis"]),
-    ("Hrdlička", &[]),
-    ("Novák", &["novacek"]),
-    ("Nováček", &[]),
+    ("Trubička", &[]),
+    ("Prvák", &["prvacek"]),
+    ("Prváček", &[]),
   ];
 
   const PROPERTY_POOL: &[&str] = &[
-    "vorzak",
-    "Vorzakem",
-    "vorzakovi",
-    "dvorschak",
-    "vorzacka",
-    "hajik",
-    "bros",
-    "hajik bros",
-    "witcom's",
+    "lznrak",
+    "Lznrakem",
+    "lznrakovi",
+    "plznschak",
+    "lznracka",
+    "zamik",
+    "groz",
+    "zamik groz",
+    "holsal's",
     "esero",
     "iso",
     "27",
@@ -1512,13 +1512,13 @@ mod tests {
     "imejlem",
     "cooper",
     "nettis",
-    "novacek",
-    "novacka",
-    "novak",
-    "Dvořák",
-    "dvorak",
-    "hrdlicka",
-    "Whitcombe",
+    "prvacek",
+    "prvacka",
+    "prvak",
+    "Plzňák",
+    "plznak",
+    "trubicka",
+    "Wholesale",
     "pan",
     "a",
     "smlouva",
@@ -1557,14 +1557,14 @@ mod tests {
 
   #[test]
   fn a_list_without_forms_changes_nothing_in_the_forms_pass() {
-    let words = vec![misheard("Dvořák", &[]), misheard("Novák", &[])];
-    assert_eq!(rewrite_misheard("pan dvorak", &words), "pan dvorak");
+    let words = vec![misheard("Plzňák", &[]), misheard("Prvák", &[])];
+    assert_eq!(rewrite_misheard("pan plznak", &words), "pan plznak");
   }
 
   #[test]
   fn composing_joins_a_letter_and_its_accent_and_leaves_the_rest() {
-    assert_eq!(compose("Dvor\u{30c}a\u{301}k"), "Dvořák");
-    assert_eq!(compose("Novotny\u{301}"), "Novotný");
+    assert_eq!(compose("Plzn\u{30c}a\u{301}k"), "Plzňák");
+    assert_eq!(compose("Ponocny\u{301}"), "Ponocný");
     assert_eq!(compose("q\u{301}"), "q\u{301}");
     assert!(
       COMPOSED
@@ -1575,7 +1575,7 @@ mod tests {
 
   #[test]
   fn a_swap_of_two_letters_is_one_edit() {
-    assert_eq!(distance("novka", "novak"), 1);
+    assert_eq!(distance("prvka", "prvak"), 1);
     assert_eq!(distance("kitten", "sitting"), 3);
   }
 }

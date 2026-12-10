@@ -48,7 +48,7 @@ type JoinDictationOptions = {
   /** The text right before where the dictation goes; empty at the start. */
   readonly before: string;
   readonly text: string;
-  /** Names a first word keeps its capital for, as "Nováka" of "Novák". */
+  /** Names a first word keeps its capital for, as "Prváka" of "Prvák". */
   readonly names: readonly string[];
   /** The language spoken: in German, nouns keep their capital mid-sentence. */
   readonly locale: string;
@@ -173,7 +173,7 @@ const lowercaseFirstWord = (text: string, names: readonly string[]): string => {
   return `${text.slice(0, at)}${letter.toLowerCase()}${text.slice(at + letter.length)}`;
 };
 
-/** Whether a word is one of the names, or a name with a case ending, as "Nováka" of "Novák". */
+/** Whether a word is one of the names, or a name with a case ending, as "Prváka" of "Prvák". */
 const isName = (word: string, names: readonly string[]): boolean => {
   const folded = fold(word);
   return names.some((name) => {
