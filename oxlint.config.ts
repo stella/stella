@@ -7783,7 +7783,6 @@ const config = defineConfig({
         "packages/*/src/**/*.test.{ts,tsx}",
         "apps/landing/src/**/*.test.{ts,tsx}",
         "apps/mobile/{src,scripts,modules}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
-        "apps/desktop/{src,scripts}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
         "apps/outlook/{src,scripts}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
       ],
       rules: {
