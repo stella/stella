@@ -819,6 +819,7 @@ test(
       folded: 2,
       retained: 0,
       raised: 1,
+      dropped: 0,
       full: false,
     });
     expect(await queuedTouches()).toBe(0);

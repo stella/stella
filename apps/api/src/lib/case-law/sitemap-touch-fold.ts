@@ -5,13 +5,16 @@ import * as v from "valibot";
 
 import {
   caseLawDecisions,
+  caseLawSitemapShardFiles,
   caseLawSitemapShards,
   caseLawSitemapTouches,
   caseLawSources,
+  publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { decisionDateSortKeySql } from "@/api/lib/case-law/decision-date-order";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution-sql";
 import {
   decisionMonthSqlFor,
   decisionYearSqlFor,
@@ -70,21 +73,42 @@ export const sitemapTouchClaimSql = (limit: number): SQL => sql`
 /** An array literal, built only from identifiers the claim validated. */
 const arrayLiteral = (values: readonly string[]) => `{${values.join(",")}}`;
 
+/** The listed representative of a touched decision's language group. */
+const REPRESENTATIVE = "sitemap_listed";
+const REPRESENTATIVE_SOURCE = "sitemap_listed_source";
+const representativeDecision = {
+  decisionDate: sql.raw(`${REPRESENTATIVE}.decision_date`),
+};
+
 /**
- * Raise the shards listing the claimed decisions and delete their touches, in
- * one statement.
+ * Re-version the shards listing the claimed decisions, raise their last
+ * modification, delete their files and delete the touches, in one statement.
  *
  * A touch is queued only for a published decision whose write moved nothing
  * a shard counts, so the decision's shard and every shard's size are as the
- * last recount left them; only its last modification can have advanced. The
- * statement reads each claimed decision as it is now and raises the listing
- * shard to the newest representative's `updated_at`, exactly as a recount
- * would. A decision that has since moved or left is the subject of a logged
- * month, whose recount writes its shards whole; a shard not listed yet waits
- * for that recount too. A decision's range is fixed by its date and id, which
- * a touch does not change, so the range listing it is the one whose bounds
- * hold its key. Raising is idempotent, so a touch a recount already saw
- * changes nothing, and the fold never counts a month.
+ * last recount left them; only `updated_at` (and with it what a file states
+ * for the decision: its slug, number or court, which change only with it)
+ * can have advanced. The statement reads each claimed decision as it is now:
+ * - Its listed document is the decision itself when it is its group's
+ *   representative, else the group's representative in its country (the
+ *   eligible version with the lowest id, as `sitemapDocumentRepresentativeFor`
+ *   decides), whose file lists it as a language alternate, possibly in
+ *   another month.
+ * - The shard listing that document gets a new row version, and its last
+ *   modification rises to a touched representative's `updated_at`, exactly as
+ *   a recount would. A non-representative counts for no shard's last
+ *   modification, so it only re-versions its group's shard.
+ * - The shard's file is deleted, so the shard read reads the decisions until
+ *   the renderer writes the file again. A render that read before the touched
+ *   write finds its shard at another version and stores nothing; one still
+ *   holding the row (`caseLawSitemapShardRenderLock`) is waited for, and its
+ *   file deleted after it. The file deletions read the re-versioned rows, so
+ *   every shard row is held before any file is.
+ * A decision that has since moved or left is the subject of a logged month,
+ * whose recount writes its shards whole; a shard not listed yet waits for
+ * that recount too. A document's range is fixed by its date and id, which a
+ * touch does not change, so the range listing it is the one whose bounds hold
+ * its key. The fold never counts a month.
  */
 export const sitemapTouchFoldSql = ({
   touchIds,
@@ -96,46 +120,80 @@ export const sitemapTouchFoldSql = ({
   WITH touched AS MATERIALIZED (
     SELECT
       ${caseLawDecisions.country} AS country,
+      ${caseLawDecisions.languageGroupKey} AS group_key,
       ${decisionYearSqlFor(caseLawDecisions)} AS year,
       ${decisionMonthSqlFor(caseLawDecisions)} AS month,
       ${decisionDateSortKeySql(caseLawDecisions.decisionDate)} AS key_date,
       ${caseLawDecisions.id} AS key_id,
+      ${sitemapDocumentRepresentativeFor(caseLawDecisions)} AS representative,
       ${sitemapLastModifiedSqlFor(caseLawDecisions)} AS last_modified_at
     FROM ${caseLawDecisions}
     INNER JOIN ${caseLawSources} ON ${caseLawSources.id} = ${caseLawDecisions.sourceId}
     WHERE ${caseLawDecisions.id} = ANY(${arrayLiteral(decisionIds)}::uuid[])
       AND ${publishedCaseLawDecisionFor(caseLawDecisions)}
       AND ${redistributableCaseLawSource}
-      AND ${sitemapDocumentRepresentativeFor(caseLawDecisions)}
-    GROUP BY 1, 2, 3, 4, 5
+    GROUP BY 1, 2, 3, 4, 5, 6, 7
+  ), listed AS MATERIALIZED (
+    SELECT country, year, month, key_date, key_id, last_modified_at AS raise_to
+    FROM touched
+    WHERE representative
+    UNION ALL
+    -- A version that is not its group's representative is listed under the
+    -- representative: one probe of the group index per touched version.
+    SELECT touched.country, listing.year, listing.month, listing.key_date,
+      listing.key_id, NULL::timestamptz
+    FROM touched
+    CROSS JOIN LATERAL (
+      SELECT
+        ${decisionYearSqlFor(representativeDecision)} AS year,
+        ${decisionMonthSqlFor(representativeDecision)} AS month,
+        ${decisionDateSortKeySql(representativeDecision.decisionDate)} AS key_date,
+        ${sql.raw(REPRESENTATIVE)}.id AS key_id
+      FROM ${publishedCaseLawDecisions} AS ${sql.raw(REPRESENTATIVE)}
+      INNER JOIN ${caseLawSources} AS ${sql.raw(REPRESENTATIVE_SOURCE)}
+        ON ${sql.raw(REPRESENTATIVE_SOURCE)}.id = ${sql.raw(REPRESENTATIVE)}.source_id
+      WHERE ${sql.raw(REPRESENTATIVE)}.country = touched.country
+        AND ${sql.raw(REPRESENTATIVE)}.language_group_key = touched.group_key
+        AND ${sql.raw(redistributableCaseLawSourceSqlFor(REPRESENTATIVE_SOURCE))}
+      ORDER BY ${sql.raw(REPRESENTATIVE)}.id
+      LIMIT 1
+    ) AS listing
+    WHERE NOT touched.representative
   ), targets AS MATERIALIZED (
     -- A month lists either its "all" row or ranges that partition it, so at
     -- most one row holds the key. The probe walks one month's rows of the
     -- primary key, a handful of pages however large the month.
-    SELECT listed.row_id, max(touched.last_modified_at) AS last_modified_at
-    FROM touched
+    SELECT shard_row.row_id, shard_row.last_modified_at,
+      max(listed.raise_to) AS raise_to
+    FROM listed
     CROSS JOIN LATERAL (
-      SELECT shard.ctid AS row_id
+      SELECT shard.ctid AS row_id, shard.last_modified_at
       FROM ${caseLawSitemapShards} AS shard
-      WHERE shard.country = touched.country
-        AND shard.year = touched.year
-        AND shard.month = touched.month
+      WHERE shard.country = listed.country
+        AND shard.year = listed.year
+        AND shard.month = listed.month
         AND (shard.range_start_date IS NULL
-          OR (shard.range_start_date, shard.range_start_id) <= (touched.key_date, touched.key_id))
+          OR (shard.range_start_date, shard.range_start_id) <= (listed.key_date, listed.key_id))
         AND (shard.range_end_date IS NULL
-          OR (touched.key_date, touched.key_id) < (shard.range_end_date, shard.range_end_id))
-        AND shard.last_modified_at < touched.last_modified_at
+          OR (listed.key_date, listed.key_id) < (shard.range_end_date, shard.range_end_id))
       LIMIT 1
-    ) AS listed
-    GROUP BY 1
-  ), raised AS (
+    ) AS shard_row
+    GROUP BY 1, 2
+  ), versioned AS (
     -- The snapshot fence excludes every other shard writer, so the row ids
-    -- read above still name the rows this statement raises.
+    -- read above still name the rows this statement writes. Every target
+    -- gets a new version, raised or not.
     UPDATE ${caseLawSitemapShards} AS shard
-    SET last_modified_at = (
-      SELECT targets.last_modified_at FROM targets WHERE targets.row_id = shard.ctid
-    )
+    SET last_modified_at = GREATEST(shard.last_modified_at, (
+      SELECT targets.raise_to FROM targets WHERE targets.row_id = shard.ctid
+    ))
     WHERE shard.ctid = ANY(ARRAY(SELECT row_id FROM targets))
+    RETURNING shard.country, shard.year, shard.month, shard.bucket
+  ), dropped AS (
+    DELETE FROM ${caseLawSitemapShardFiles}
+    WHERE (country, year, month, bucket) IN (
+      SELECT country, year, month, bucket FROM versioned
+    )
     RETURNING 1
   ), retired AS (
     DELETE FROM ${caseLawSitemapTouches}
@@ -143,7 +201,9 @@ export const sitemapTouchFoldSql = ({
     RETURNING 1
   )
   SELECT (SELECT count(*)::int FROM retired) AS retired,
-    (SELECT count(*)::int FROM raised) AS raised
+    (SELECT count(*)::int FROM targets
+      WHERE targets.raise_to > targets.last_modified_at) AS raised,
+    (SELECT count(*)::int FROM dropped) AS dropped
 `;
 
 const claimRowSchema = v.object({
@@ -155,6 +215,7 @@ const claimRowSchema = v.object({
 const foldRowSchema = v.object({
   retired: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   raised: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  dropped: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
 });
 
 export type SitemapTouchFold =
@@ -170,6 +231,8 @@ export type SitemapTouchFold =
       retained: number;
       /** Shard rows whose last modification rose. */
       raised: number;
+      /** Sitemap files deleted for their shard to be rendered again. */
+      dropped: number;
       /** The batch was full, so more may be queued behind it. */
       full: boolean;
     };
@@ -214,7 +277,14 @@ export const foldCaseLawSitemapTouches = async (
   const retained = claimed.length - foldable.length;
   const full = claimed.length === limit;
   if (foldable.length === 0) {
-    return { status: "folded", folded: 0, retained, raised: 0, full };
+    return {
+      status: "folded",
+      folded: 0,
+      retained,
+      raised: 0,
+      dropped: 0,
+      full,
+    };
   }
   const folded = v.parse(
     foldRowSchema,
@@ -232,6 +302,7 @@ export const foldCaseLawSitemapTouches = async (
     folded: folded.retired,
     retained,
     raised: folded.raised,
+    dropped: folded.dropped,
     full,
   };
 };

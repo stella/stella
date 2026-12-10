@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -614,7 +614,7 @@ test(
     expect((await serve(ALL)).how).toBe("stored");
 
     // A touch the fold raises the shard's last modification with, in place:
-    // the file is no longer served, and is rendered again.
+    // the fold deletes the file, and it is rendered again.
     const touchedAt = new Date("2026-07-01T00:00:00.000Z");
     await db
       .update(caseLawDecisions)
@@ -624,9 +624,9 @@ test(
     expect((await shardOf(SITEMAP_ALL_BUCKET)).lastModifiedAt).toEqual(
       touchedAt,
     );
-    expect(await files(MONTH.year, MONTH.month)).toHaveLength(1);
+    expect(await files(MONTH.year, MONTH.month)).toEqual([]);
     expect((await serve(ALL)).how).toBe("live");
-    expect((await renderAll()).rendered.stale).toBe(1);
+    expect((await renderAll()).rendered.missing).toBe(1);
     expect((await serve(ALL)).how).toBe("stored");
     expect(
       itemsOf((await serve(ALL)).response).find(({ id }) => id === first.id)
@@ -746,6 +746,156 @@ test(
     await db
       .delete(caseLawDecisions)
       .where(eq(caseLawDecisions.sourceId, sourceId));
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+/** A decision of `year`-`month` in the fixture source, written at `updatedAt`. */
+const decisionOn = ({
+  year,
+  month,
+  day,
+  updatedAt,
+  language = "cs",
+  languageGroupKey = null,
+}: {
+  year: string;
+  month: string;
+  day: number;
+  updatedAt: Date;
+  language?: string;
+  languageGroupKey?: string | null;
+}) => ({
+  id: createSafeId<"caseLawDecision">(),
+  sourceId,
+  caseNumber: `${String(day)} Cdo ${year}`,
+  court: "Nejvyšší soud",
+  country: "CZE",
+  language,
+  languageGroupKey,
+  decisionDate: `${year}-${month}-${String(day).padStart(2, "0")}`,
+  updatedAt,
+});
+
+/** The listed shards' last modifications in `year`, by month. */
+const lastModifiedIn = async (year: string) =>
+  (
+    await db
+      .select({ lastModifiedAt: caseLawSitemapShards.lastModifiedAt })
+      .from(caseLawSitemapShards)
+      .where(eq(caseLawSitemapShards.year, year))
+      .orderBy(caseLawSitemapShards.month)
+  ).map(({ lastModifiedAt }) => lastModifiedAt.toISOString());
+
+// timeout: the refresh, the fold and the renderer each run several times on an embedded Postgres.
+test(
+  "a fold deletes the file listing a touched decision, raised or not, an alternate in another month included",
+  async () => {
+    const MARCH = { year: "2024", month: "03", bucket: SITEMAP_ALL_BUCKET };
+    const MAY = { year: "2024", month: "05", bucket: SITEMAP_ALL_BUCKET };
+    const group = "sitemap-fold-drop-group";
+    const listed = decisionOn({
+      year: "2024",
+      month: "03",
+      day: 3,
+      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+      languageGroupKey: group,
+    });
+    // The month's newest decision, so a touch of `listed` raises nothing.
+    const newest = decisionOn({
+      year: "2024",
+      month: "03",
+      day: 9,
+      updatedAt: new Date("2026-06-10T00:00:00.000Z"),
+    });
+    // The group's other version, in another month: listed under `listed`,
+    // whose id is lower, as its language alternate.
+    let alternateId = createSafeId<"caseLawDecision">();
+    while (alternateId <= listed.id) {
+      alternateId = createSafeId<"caseLawDecision">();
+    }
+    const alternate = {
+      ...decisionOn({
+        year: "2024",
+        month: "04",
+        day: 4,
+        updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+        language: "en",
+        languageGroupKey: group,
+      }),
+      id: alternateId,
+    };
+    const unrelated = decisionOn({
+      year: "2024",
+      month: "05",
+      day: 1,
+      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+    });
+    const ids = [listed.id, newest.id, alternate.id, unrelated.id];
+    await db
+      .insert(caseLawDecisions)
+      .values([listed, newest, alternate, unrelated]);
+    try {
+      await refreshUntilDone();
+      await renderAll();
+      expect(await files("2024", "03")).toHaveLength(1);
+      expect(await files("2024", "04")).toEqual([]);
+      expect(await files("2024", "05")).toHaveLength(1);
+      expect((await serve(MARCH)).how).toBe("stored");
+      const listedItem = async () =>
+        itemsOf((await serve(MARCH)).response).find(
+          ({ id }) => id === listed.id,
+        ) ?? panic("The listed version is not served");
+
+      // The listed version, touched below the month's newest: the shard's
+      // last modification stays, and its file goes.
+      const below = new Date("2026-06-05T00:00:00.000Z");
+      await db
+        .update(caseLawDecisions)
+        .set({ updatedAt: below })
+        .where(eq(caseLawDecisions.id, listed.id));
+      const lastModifiedBefore = await lastModifiedIn("2024");
+      await foldAllTouches();
+      expect(await lastModifiedIn("2024")).toEqual(lastModifiedBefore);
+      expect(await files("2024", "03")).toEqual([]);
+      expect(await files("2024", "05")).toHaveLength(1);
+      const touchedLive = await serve(MARCH);
+      expect(touchedLive.how).toBe("live");
+      expect((await listedItem()).updatedAt).toBe(below.toISOString());
+      expect((await renderAll()).rendered.missing).toBe(1);
+      const touchedStored = await serve(MARCH);
+      expect(touchedStored.how).toBe("stored");
+      expect(touchedStored.response).toEqual(touchedLive.response);
+
+      // The alternate, in April, touched: the March file listing it goes.
+      const alternateAt = new Date("2026-06-07T00:00:00.000Z");
+      await db
+        .update(caseLawDecisions)
+        .set({ updatedAt: alternateAt })
+        .where(eq(caseLawDecisions.id, alternate.id));
+      await foldAllTouches();
+      expect(await lastModifiedIn("2024")).toEqual(lastModifiedBefore);
+      expect(await files("2024", "03")).toEqual([]);
+      expect(await files("2024", "05")).toHaveLength(1);
+      const alternateLive = await serve(MARCH);
+      expect(alternateLive.how).toBe("live");
+      expect(
+        (await listedItem()).languageAlternates.find(
+          ({ id }) => id === alternate.id,
+        )?.updatedAt,
+      ).toBe(alternateAt.toISOString());
+      expect((await renderAll()).rendered.missing).toBe(1);
+      const alternateStored = await serve(MARCH);
+      expect(alternateStored.how).toBe("stored");
+      expect(alternateStored.response).toEqual(alternateLive.response);
+      expect((await serve(MAY)).how).toBe("stored");
+    } finally {
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, ids));
+      await refreshUntilDone();
+      await renderAll();
+    }
   },
   DB_TEST_TIMEOUT_MS,
 );

@@ -32,14 +32,15 @@ import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 
 /**
- * How old a file may grow while its shard row stays the same. A shard row
- * moves with every write that changes what the shard lists or its last
- * modification, so a file rendered for the current row lists the right
- * decisions; what the row does not follow is a language alternate in another
- * month or a non-representative version changing its slug or `updated_at`.
- * Those reach a file within this age. A week keeps the sitemap's alternates
- * within a crawler's usual revisit of a sitemap file, and renders every file
- * once more a week: a few renders an hour on top of the changed shards.
+ * How old a file may grow while its shard row stays the same. A recount
+ * deletes its month's files and rewrites the rows, and a touch fold deletes
+ * the file listing each touched decision, alternates in another month
+ * included (`sitemapTouchFoldSql`); a logged change keeps its month's files
+ * from being served until its recount. Between a touch and its fold a file
+ * can lag by the fold's cadence. The age bounds what no trigger reports, a
+ * statement that changes a listed column but leaves `updated_at` as it was,
+ * and renders every file once more a week: a few renders an hour on top of
+ * the changed shards.
  */
 export const SITEMAP_SHARD_FILE_MAX_AGE_MS = 7 * DAY_IN_MS;
 
@@ -423,9 +424,9 @@ export const readSitemapShardFileBody = async (
  * still the version the plan read and its month has no change logged since:
  * otherwise nothing is written and the shard is planned again later. The
  * stored state is the row's own, so the file is fresh for exactly that row.
- * The row is taken `FOR KEY SHARE SKIP LOCKED` for this statement only: a
- * recount or removal deleting it is never waited for, and waits for no more
- * than this statement's commit before deleting the file with its month's.
+ * The row is taken with `caseLawSitemapShardRenderLock` for this statement
+ * only: a recount, removal or fold writing it is never waited for, and waits
+ * for no more than this statement's commit before deleting the file.
  */
 const sitemapShardFileWriteSql = ({
   candidate,
