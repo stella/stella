@@ -259,6 +259,10 @@
       "types": "./src/pl-uokik.ts",
       "import": "./src/pl-uokik.ts"
     },
+    "./publisher-cell-text": {
+      "types": "./src/publisher-cell-text.ts",
+      "import": "./src/publisher-cell-text.ts"
+    },
     "./rtf-control-vocabulary": {
       "types": "./src/rtf-control-vocabulary.ts",
       "import": "./src/rtf-control-vocabulary.ts"

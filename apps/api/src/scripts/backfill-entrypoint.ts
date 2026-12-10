@@ -39,17 +39,22 @@ const readApplyFlag = (args: readonly string[]): boolean => {
 };
 
 type BackfillPlan = { name: string; tableName: string; initialSize: number };
+/** Operator backfills are bulk work: they yield the slot to any refresh. */
+type BackfillRuntimeOptions = BackfillPlan & {
+  slotPriority: { kind: "backfill" };
+};
 
 const withRuntime = <Plan extends BackfillPlan>(plan: Plan) => ({
   ...plan,
   open: <Runtime>(
-    createRuntime: (options: BackfillPlan) => Runtime,
+    createRuntime: (options: BackfillRuntimeOptions) => Runtime,
     target?: { name: string; tableName: string },
   ) =>
     createRuntime({
       name: target?.name ?? plan.name,
       tableName: target?.tableName ?? plan.tableName,
       initialSize: plan.initialSize,
+      slotPriority: { kind: "backfill" },
     }),
 });
 

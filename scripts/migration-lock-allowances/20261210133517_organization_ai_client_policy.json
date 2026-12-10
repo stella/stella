@@ -1,0 +1,6 @@
+{
+  "add-column": "member.ai_client_access is a boolean with a constant false default, a catalog-only addition that rewrites no row; each attempt is bounded by the migration runner's lock timeout (at most 2s on its retry ladder).",
+  "create-policy": "Both policies are installed on the new empty policy table, each attempt bounded by the migration runner's lock timeout (at most 2s on its retry ladder); their expressions inspect table ownership or return false, without reading application relations.",
+  "create-table-references": "The organization foreign key is installed with a new empty table, so no existing rows are scanned; the migration runner's per-attempt lock timeout (at most 2s on its retry ladder) bounds the organization lock acquisition.",
+  "row-level-security": "ENABLE and FORCE RLS apply only to the new empty policy table before it becomes visible to application traffic, each attempt bounded by the migration runner's lock timeout (at most 2s on its retry ladder)."
+}

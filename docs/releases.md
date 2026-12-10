@@ -283,9 +283,17 @@ it, and keeps replacing its tasks, until the candidate rolls out, so what a
 deploy runs before its rollout must stay compatible with the previous
 release's startup checks (expand first; contract in a later release, or in a
 pending online entry). A refusal fails the job naming the startup check that
-refused and the migrations this commit applied. It then runs the pending
-online drain (`db:drain-pending-online`), which a deploy starts only after its
-rollout, reruns the full migration entrypoint to prove a fixed point with
+refused and the migrations this commit applied. It then rolls out this
+commit's own API image against the same database and keeps it serving, its
+scheduler running, while the pending online drain (`db:drain-pending-online`)
+runs beside it: a deploy starts the drain only once its rollout is accepted,
+and a pending repair's admission can wait on a worker only that release's
+scheduler runs. A drain unit held by a signal whose owning scheduler job a
+running scheduler will not run (left due and unclaimed, disabled, or parked
+on that release) is set aside and named, and the drain fails instead of
+waiting out its budget; a paused job, or a deployment with no scheduler
+running, keeps the unit held. With the rollout stopped, it reruns the full migration
+entrypoint to prove a fixed point with
 every online repair checked, and checks schema parity. Its summary records the
 base release and timings. `scripts/rehearse-migration-upgrade.sh` runs the rehearsal locally
 against an empty database.

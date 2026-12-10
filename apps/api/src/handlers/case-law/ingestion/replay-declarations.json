@@ -848,6 +848,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "pl-uokik",
+    "parserVersion": 41,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "cz-isir",
     "parserVersion": 2,
     "type": "no-stored-row-effect",
@@ -941,6 +947,12 @@
   {
     "source": "us-courtlistener",
     "parserVersion": 29,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 30,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   },

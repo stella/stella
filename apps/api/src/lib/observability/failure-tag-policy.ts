@@ -59,6 +59,7 @@ export const TAGGED_FAILURE_REASON = {
   BetterAuthMicrosoftIdentityMapError: "tagged_failure",
   BetterAuthMicrosoftIdentityMapInfrastructureError: "tagged_failure",
   BetterAuthOAuthPolicyCensusError: "tagged_failure",
+  BetterAuthOAuthPolicySeedError: "tagged_failure",
   BetterAuthSignInReplayError: "tagged_failure",
   BilingualAIContractError: "tagged_failure",
   BilingualFormattingError: "tagged_failure",
@@ -168,6 +169,8 @@ export const TAGGED_FAILURE_REASON = {
   CorpusIndexProjectionSubjectMissingError: "tagged_failure",
   CorpusIndexReadContractError: "tagged_failure",
   CorpusIndexRetireEngineError: "tagged_failure",
+  CorpusIndexRouteModeRefusedError: "tagged_failure",
+  CorpusIndexWholeGenerationUpsertsError: "tagged_failure",
   CorpusMemberDigestMismatchError: "tagged_failure",
   CorpusMemberTombstonedError: "tagged_failure",
   CorpusPackError: "tagged_failure",
@@ -681,6 +684,8 @@ export const TAGGED_FAILURE_REASON = {
   ScimManagementError: "tagged_failure",
   sso_provisioning_error: "tagged_failure",
   two_factor_policy_error: "tagged_failure",
+  auto_connect_issuer_error: "tagged_failure",
+  ai_client_policy_error: "tagged_failure",
   robots_unavailable: "tagged_failure",
   // Czech Collection of Deeds outcomes. A page the parser cannot read stays a
   // defect so a changed register layout is seen.

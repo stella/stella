@@ -274,6 +274,8 @@
       "tokenHelp": "Elérhető tokenek: '{'SEQ'}' (sorszám), '{'YYYY'}' (év), '{'YY'}' (kétjegyű év), '{'MM'}' (hónap)"
     },
     "members": {
+      "aiClientAccess": "{memberName} csatlakoztathat AI-asszisztenseket",
+      "aiClients": "AI-asszisztensek",
       "billingAccess": "Számlázási adatok megtekintése",
       "billingAccessDescription": "Lehetővé teszi az óradíjak, összegek és számlák megtekintését azoknál az ügyeknél, amelyekhez a tag hozzáfér. A tulajdonosok és az adminisztrátorok mindig rendelkeznek ezzel a hozzáféréssel.",
       "billingAccessIncludedInRole": "A szerepkör tartalmazza",
@@ -576,6 +578,17 @@
     "organization": {
       "activeMembers": "Aktív tagok",
       "ai": "AI-konfiguráció",
+      "aiClientsAllMembers": "Minden tag",
+      "aiClientsAllMembersHint": "Azok a tagok, akiknek a fenti táblázat AI-asszisztensek oszlopában engedélyt ad, a hozzáférés korlátozása után is megtartják a kapcsolataikat.",
+      "aiClientsAllowedMembers": "Csak az Ön által engedélyezett tagok",
+      "aiClientsAllowedMembersHint": "A tagoknak a fenti táblázat AI-asszisztensek oszlopában adhat engedélyt. Az engedély nélküli tagok elveszítik az általuk csatlakoztatott AI-asszisztenseket.",
+      "aiClientsDisconnected": "{count, plural, one {# AI-asszisztens-kapcsolat bontva.} other {# AI-asszisztens-kapcsolat bontva.}}",
+      "aiClientsLimitConfirm": "Hozzáférés korlátozása",
+      "aiClientsLimitDescription": "{count, plural, =0 {Egy tag sem veszít el AI-asszisztens-kapcsolatot.} one {# engedély nélküli tag elveszíti az általa csatlakoztatott AI-asszisztenseket.} other {# engedély nélküli tag elveszíti az általuk csatlakoztatott AI-asszisztenseket.}} Az új tagoknak nincs engedélyük, amíg Ön meg nem adja.",
+      "aiClientsLimitGoBack": "Vissza, és tagok engedélyezése",
+      "aiClientsLimitTitle": "Korlátozza, ki csatlakoztathat AI-asszisztenseket?",
+      "aiClientsPolicy": "Ki csatlakoztathat AI-asszisztenseket",
+      "aiClientsPolicyDescription": "Válassza ki, ki csatlakoztathat AI-asszisztenseket a szervezet adataihoz: Claude, ChatGPT, Claude Code, Codex, a stella CLI és API-kulcsok. A stella saját alkalmazásait ez nem érinti. A tulajdonosok és az adminisztrátorok mindig csatlakoztathatják őket.",
       "aiDescription": "Adja meg, hogyan működjön az AI ebben a szervezetben.",
       "anonymization": {
         "addPlaceholder": "Mindig maszkolandó kifejezés (pl. csapat neve)",
@@ -628,6 +641,14 @@
       "auditLogsResourceTypePlaceholder": "pl. ügy",
       "auditLogsSentenceAccess": "{resource} megnyitva.",
       "auditLogsSentenceActivity": "Tevékenység rögzítve ehhez: {resource}.",
+      "auditLogsSentenceAiClientAccessRefused": "Letiltott egy AI-asszisztenst, amelyet a tag nem csatlakoztathat.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Módosult, hogy egy tag csatlakoztathat-e AI-asszisztenseket.",
+      "auditLogsSentenceAiClientPolicyChanged": "Módosult, ki csatlakoztathat AI-asszisztenseket.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Fiók létrehozva automatikus csatlakoztatással.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Claude-szervezet megbízhatósága visszavonva az automatikus csatlakoztatáshoz.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Claude-szervezet megbízhatónak jelölve az automatikus csatlakoztatáshoz.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Tag hozzáadva automatikus csatlakoztatással.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude csatlakoztatva automatikus csatlakoztatással.",
       "auditLogsSentenceCancel": "{resource} megszakítva.",
       "auditLogsSentenceConfirmationShown": "A(z) {resource} megerősítése megjelent.",
       "auditLogsSentenceCreate": "{resource} létrehozva.",
@@ -738,6 +759,21 @@
         "work_obligation": "munkakötelezettség",
         "workspace_contact": "ügy kapcsolattartója",
         "workspace_member": "ügy tagja"
+      },
+      "autoConnect": {
+        "add": "Megbízhatónak jelölés",
+        "added": "Claude-szervezet megbízhatónak jelölve",
+        "addedByOn": "Hozzáadta: {name}, {date}",
+        "addedOn": "Hozzáadva: {date}",
+        "description": "A Claude-szervezete tagjai bejelentkezés nélkül csatlakoztatják a Claude-ot a stella alkalmazáshoz. Adja meg a bérlőazonosítót a Claude adminisztrátori beállításaiban, majd illessze be ide a Claude által mutatott kiállítói URL-t.",
+        "issuerLabel": "Kiállítói URL",
+        "listTitle": "Megbízható Claude-szervezetek",
+        "removeDescription": "A tagjai ezután nem tudják bejelentkezés nélkül csatlakoztatni a Claude-ot a stella alkalmazáshoz. A megnyitott kapcsolatok legfeljebb 15 percen belül megszűnnek.",
+        "removeTitle": "Visszavonja ennek a Claude-szervezetnek a megbízhatóságát?",
+        "removed": "Claude-szervezet már nem megbízható",
+        "tenantId": "Bérlőazonosító",
+        "title": "Claude automatikus csatlakoztatása",
+        "warning": "Ha megbízik egy Claude-szervezetben, annak tagjai a stella alkalmazás SSO- és kétlépcsős hitelesítési ellenőrzése nélkül lépnek be a stella alkalmazásba. A Claude csak azt ellenőrzi, hogy a Claude-szervezetéhez tartoznak-e."
       },
       "billingDrafts": {
         "description": "Készítsen munkaleírásokat a kiválasztott tevékenységekből és az iroda vagy az ügyfél tudásfájljaiból. Minden felhasználó külön hozzájárulást ad. Az iroda irányelveinek csatolása után a vázlatokat ezek alapján ellenőrzi a rendszer.",

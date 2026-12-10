@@ -1,12 +1,26 @@
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { buildEmlFile, emlFileName } from "@/lib/eml";
+import { listedAttachments } from "@/lib/mail-snapshot";
+import { OutlookError } from "@/lib/outlook-error";
 import { downloadAttachment, readCurrentMessageMime } from "@/outlook";
 import type {
   AttachmentDownloadResult,
   MailSnapshot,
+  MessageFileSupport,
   OutlookAttachment,
 } from "@/types";
+
+const messageFileUnsupportedError = (
+  reason: Extract<MessageFileSupport, { status: "unavailable" }>["reason"],
+): OutlookError =>
+  new OutlookError({
+    code:
+      reason === "requirement-unsupported"
+        ? "attachment-requirement-unsupported"
+        : "attachment-read-unavailable",
+    message: "Outlook cannot provide every attachment of this message.",
+  });
 
 const ATTACHMENT_DOWNLOAD_CONCURRENCY = 4;
 const EMAIL_MIME_TYPE = "message/rfc822";
@@ -37,6 +51,9 @@ export const readMessageFile = async (
   overrides: Partial<MessageFileDependencies> = {},
 ): Promise<MessageFile> => {
   const dependencies = { ...defaultDependencies, ...overrides };
+  if (snapshot.fileSupport.status === "unavailable") {
+    throw messageFileUnsupportedError(snapshot.fileSupport.reason);
+  }
   const name = emlFileName(snapshot.subject);
   const mime = await dependencies.readMime();
   if (mime !== null) {
@@ -47,7 +64,7 @@ export const readMessageFile = async (
     };
   }
   const attachments = await mapWithConcurrency({
-    items: snapshot.attachments,
+    items: listedAttachments(snapshot),
     limit: ATTACHMENT_DOWNLOAD_CONCURRENCY,
     operation: dependencies.downloadAttachment,
   });

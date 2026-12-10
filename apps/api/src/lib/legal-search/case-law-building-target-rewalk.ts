@@ -5,8 +5,9 @@
  * because a building target appeared, so nothing would ever project the
  * decisions of a partial generation's jurisdictions into it.
  * `rewalkBuildingTargetBatchTx` is the entry point Plane calls for that: it
- * walks only the decisions of the jurisdictions the target holds (Czech
- * decisions for `case_law_v9`), in id order from a cursor the caller owns, and
+ * walks only the decisions of the jurisdictions the target upserts (Czech
+ * decisions for `case_law_v9`; none of an erase-only route), in id order from
+ * a cursor the caller owns, and
  * creates the target's desired state where it has none.
  *
  * Idempotent: a decision that already has a desired state in the target is
@@ -26,9 +27,12 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   corpusIndexManifestIsPartial,
-  corpusIndexManifestScopeJurisdictions,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  corpusIndexUpsertedCaseLawJurisdictions,
+  readCorpusIndexGenerationRouteModesTx,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 
 const REWALK_BATCH_MAX = 500;
@@ -68,11 +72,30 @@ export const rewalkBuildingTargetBatchTx = async (
     return panic(`Rewalk batch size must be 1..${String(REWALK_BATCH_MAX)}`);
   }
   const manifest = requireCorpusIndexManifest("case_law", generation);
-  const scope = corpusIndexManifestScopeJurisdictions(manifest);
-  if (!corpusIndexManifestIsPartial(manifest) || scope === null) {
+  if (!corpusIndexManifestIsPartial(manifest)) {
     return panic(
       `${generation} is not a partial generation: its desired state is seeded by the bootstrap sweep`,
     );
+  }
+  // The jurisdictions the target upserts: its scope less its erase-only
+  // routes, which the bootstrap page leaves alone too, so a dry run counts
+  // what apply would seed.
+  const scope =
+    corpusIndexUpsertedCaseLawJurisdictions(
+      manifest,
+      await readCorpusIndexGenerationRouteModesTx(tx, {
+        family: "case_law",
+        generation,
+      }),
+    ) ?? panic(`${generation} is partial, so it upserts a listed scope`);
+  if (scope.length === 0) {
+    return {
+      mode,
+      inspected: 0,
+      seeded: 0,
+      alreadySeeded: 0,
+      nextAfterEntityId: null,
+    };
   }
 
   // The page, read the same way in both modes: the target's decisions after

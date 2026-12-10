@@ -33,11 +33,13 @@ import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import {
   openCorpusPackBatch,
   reservedTransferSignal,
+  stageNewCorpusPayloads,
 } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatch,
   CorpusPackBatchEntry,
   CorpusPackBatchOutcomes,
+  CorpusPackStageEntry,
   CorpusTransfer,
 } from "@/api/lib/legal-search/corpus-pack-batch";
 import {
@@ -493,6 +495,89 @@ test("a reclaimed reservation never releases a pack another row still reaches in
         .where(eq(caseLawCorpusPackRefs.decisionId, FIRST_DECISION_ID))
     ).map(({ packKey }) => packKey),
   ).toEqual([sharedPack]);
+});
+
+test("a staged transfer that fails in any way leaves no reservation holding its decisions", async () => {
+  // Decisions nothing has stored yet: the stage reserves them before the
+  // transfer. Whether the transfer answers with an error or throws, the
+  // decisions take the unstaged path, which must not meet these reservations.
+  const fresh = [
+    toSafeId<"caseLawDecision">("0198e331-e578-7000-8000-0000000003b1"),
+    toSafeId<"caseLawDecision">("0198e331-e578-7000-8000-0000000003b2"),
+  ];
+  const entries = fresh.map((decisionId, index): CorpusPackStageEntry => ({
+    decisionId,
+    jurisdiction: "CZE",
+    payload: {
+      text: `Rozsudek ${index}.`,
+      sections: [
+        { index: 0, type: "ruling", title: null, text: `Rozsudek ${index}.` },
+      ],
+      ast: null,
+    },
+  }));
+  const failures = [
+    async () =>
+      await Promise.resolve(
+        Result.err(new CorpusPackError({ message: "bucket unreachable" })),
+      ),
+    async () =>
+      await Promise.reject(
+        new CorpusPackError({ message: "connection reset mid-transfer" }),
+      ),
+  ];
+  for (const putPacks of failures) {
+    await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+    const staged = await stageNewCorpusPayloads({
+      scopedDb,
+      putPacks,
+      entries,
+    });
+    expect(staged.size).toBe(0);
+    const intents = await db
+      .select({ status: caseLawCorpusUploadIntents.status })
+      .from(caseLawCorpusUploadIntents)
+      .where(inArray(caseLawCorpusUploadIntents.decisionId, fresh));
+    // Reserved, then handed to cleanup: none left active.
+    expect(intents.map(({ status }) => status)).toEqual([
+      CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+      CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    ]);
+  }
+});
+
+test("a batch transfer that throws leaves its reservations to cleanup", async () => {
+  const settled: SettledWrite[] = [];
+  const throwing = openCorpusPackBatch({
+    scopedDb,
+    transfer: {
+      layout: "packs",
+      putPacks: async () =>
+        await Promise.reject(
+          new CorpusPackError({ message: "connection reset mid-transfer" }),
+        ),
+    },
+  });
+  throwing
+    .enqueue(entryFor(FIRST_DECISION_ID, "Rozsudek 0.", settled))
+    .unwrap();
+  throwing
+    .enqueue(entryFor(SECOND_DECISION_ID, "Rozsudek 1.", settled))
+    .unwrap();
+  const outcomes = unwrapOutcomes(await throwing.flush());
+  expect(
+    [FIRST_DECISION_ID, SECOND_DECISION_ID].map(
+      (decisionId) => outcomes.get(decisionId)?.type,
+    ),
+  ).toEqual(["failed", "failed"]);
+  expect(settled).toEqual([]);
+  const intents = await db
+    .select({ status: caseLawCorpusUploadIntents.status })
+    .from(caseLawCorpusUploadIntents);
+  expect(intents.map(({ status }) => status)).toEqual([
+    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+  ]);
 });
 
 test("a failed transfer is reclaimed without denying the addresses its retry reuses", async () => {

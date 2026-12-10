@@ -286,6 +286,15 @@ export type ProcessDecisionAttemptOptions = {
    */
   corpusBatch?: CorpusPackBatch | undefined;
   /**
+   * The runner of a decision's own corpus batch, when it has no
+   * `corpusBatch`: the batch reserves its pack and queues cleanups there;
+   * settling stays on `scopedDb`. `scopedDb` when omitted. A caller whose
+   * `scopedDb` admits the citation graph up front passes one that does not:
+   * a pack reservation takes its address locks before the graph
+   * (`CASE_LAW_CORPUS_LOCK_ORDER`).
+   */
+  corpusDb?: ScopedDb | undefined;
+  /**
    * Compiled polarity rules, reused across the decisions of one run. Omitted,
    * each decision reads the rules for its own language once; a crawl passes
    * one cache so the whole cycle reads them once per language.

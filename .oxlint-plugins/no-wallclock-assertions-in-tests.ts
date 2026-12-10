@@ -46,7 +46,10 @@ const EPOCH_PROPERTIES = new Set([
   "epochSeconds",
 ]);
 
-type Timing = "instant" | "elapsed" | "ratio" | null;
+// `instant` reads the clock; `date` is a time read from data (a fixture's
+// recorded date), which the clock moves away from as the calendar advances;
+// `deadline` is such a date shifted by a fixed amount, which the clock passes.
+type Timing = "instant" | "date" | "deadline" | "elapsed" | "ratio" | null;
 
 type BinaryTimingOptions = { left: Timing; right: Timing; operator: unknown };
 const binaryTiming = ({
@@ -60,18 +63,30 @@ const binaryTiming = ({
   if (operator === "/" && left !== null && right !== null) {
     return "ratio";
   }
-  if (operator === "-" && left === "instant" && right === "instant") {
+  // Between two clock reads, or between the clock and a date: an age or a
+  // time left, which grows or shrinks with the calendar.
+  if (
+    operator === "-" &&
+    left !== null &&
+    right !== null &&
+    [left, right].includes("instant") &&
+    [left, right].every((side) => POINTS_IN_TIME.has(side))
+  ) {
     return "elapsed";
   }
-  // An instant shifted by a fixed amount is still an instant, so subtracting
-  // one from it below reads as elapsed time.
-  if (
-    (left === "instant" &&
-      right === null &&
-      (operator === "+" || operator === "-")) ||
-    (left === null && right === "instant" && operator === "+")
-  ) {
+  // A clock read shifted by a fixed amount is still a clock read; a stored
+  // date shifted by one is a deadline. Either minus a clock read is elapsed.
+  const shifted =
+    right === null && (operator === "+" || operator === "-")
+      ? left
+      : left === null && operator === "+"
+        ? right
+        : null;
+  if (shifted === "instant") {
     return "instant";
+  }
+  if (shifted === "date" || shifted === "deadline") {
+    return "deadline";
   }
   if (["+", "-", "*", "/"].some((candidate) => candidate === operator)) {
     return [left, right].includes("elapsed") ? "elapsed" : null;
@@ -184,12 +199,58 @@ const createElapsedPropertyNames = (
   };
 };
 
+const POINTS_IN_TIME = new Set<Timing>(["instant", "date", "deadline"]);
+
+/** A clock read or a stored date keeps its kind through a conversion. */
+const pointInTime = (timing: Timing): Timing =>
+  POINTS_IN_TIME.has(timing) ? timing : null;
+
+// Compared sides that race the clock: an elapsed time, or a deadline against a
+// clock read, which is an age check with its bound moved across the
+// comparison (`recordedAt + 90 days > Date.now()`).
+const racesClock = (timings: Timing[]): boolean =>
+  timings.includes("elapsed") ||
+  (timings.includes("deadline") && timings.includes("instant"));
+
+// Calls that read a time from data rather than from the clock.
+const STORED_DATE_READS =
+  /^(?:Date\.(?:parse|UTC)|Temporal\.(?:Instant\.(?:from|fromEpochMilliseconds|fromEpochNanoseconds)|ZonedDateTime\.from))$/u;
+
+type CallablePaths = (
+  input: unknown,
+  invocation?: "call" | "construct",
+) => string[];
+
+/**
+ * The values a date is read from: `new Date(value)`, `Date.parse(text)`,
+ * `Date.UTC(...)` and Temporal's `Instant.from(text)` family.
+ * `new Date()` reads the clock instead.
+ */
+const storedDateArguments = (
+  callablePaths: CallablePaths,
+  input: unknown,
+): unknown[] | null => {
+  const node = unwrapExpression(input);
+  if (
+    (node?.type !== "NewExpression" && node?.type !== "CallExpression") ||
+    !Array.isArray(node.arguments) ||
+    node.arguments.length === 0
+  ) {
+    return null;
+  }
+  const reads =
+    node.type === "NewExpression"
+      ? callablePaths(node.callee, "construct").includes("Date")
+      : callablePaths(node.callee).some((path) => STORED_DATE_READS.test(path));
+  return reads ? node.arguments : null;
+};
+
 const rule = createTestDeterminismRule({
   guard: RULE_NAME,
   message:
     "Wall-clock assertions depend on machine load. Count the work for performance assertions; use @stll/test-kit createTestClock, settledWithin, or waitFor for deterministic timing.",
   createDetector(context) {
-    const { isAmbientRead } = createTimeResolver(context, {
+    const { isAmbientRead, callablePaths } = createTimeResolver(context, {
       // Tests import Temporal from the shared time package or the polyfill,
       // not the global; both read the same wall clock.
       importedPaths: ({ source, imported }) =>
@@ -201,6 +262,18 @@ const rule = createTestDeterminismRule({
       const node = unwrapExpression(input);
       if (isAmbientRead(node)) {
         return "instant";
+      }
+      const dateArguments = storedDateArguments(callablePaths, node);
+      if (dateArguments !== null) {
+        // A date built from a clock read is that clock read, and one built
+        // from a deadline is that deadline.
+        const built = dateArguments.map((argument) =>
+          timing(argument, new Set(seen)),
+        );
+        if (built.includes("instant")) {
+          return "instant";
+        }
+        return built.includes("deadline") ? "deadline" : "date";
       }
       if (isIdentifierReference(node)) {
         const variable = resolveVariable(context, node);
@@ -231,10 +304,9 @@ const rule = createTestDeterminismRule({
         const callee = unwrapExpression(node.callee);
         if (
           callee?.type === "MemberExpression" &&
-          ["getTime", "valueOf"].includes(memberPropertyName(callee) ?? "") &&
-          timing(callee.object, new Set(seen)) === "instant"
+          ["getTime", "valueOf"].includes(memberPropertyName(callee) ?? "")
         ) {
-          return "instant";
+          return pointInTime(timing(callee.object, new Set(seen)));
         }
       }
       if (node?.type === "MemberExpression") {
@@ -253,15 +325,15 @@ const rule = createTestDeterminismRule({
     const elapsedPropertyNames = createElapsedPropertyNames(context, (node) =>
       timing(node),
     );
-    // A Temporal epoch property of an instant is an instant; a property the
-    // file assigned an elapsed time to is elapsed.
+    // A Temporal epoch property of an instant or date keeps its kind; a
+    // property the file assigned an elapsed time to is elapsed.
     const memberTiming = (node: AstNode, seen: Set<Variable>): Timing => {
       const name = memberPropertyName(node) ?? "";
-      if (
-        EPOCH_PROPERTIES.has(name) &&
-        timing(node.object, new Set(seen)) === "instant"
-      ) {
-        return "instant";
+      const of = EPOCH_PROPERTIES.has(name)
+        ? pointInTime(timing(node.object, new Set(seen)))
+        : null;
+      if (of !== null) {
+        return of;
       }
       return elapsedPropertyNames().has(name) ? "elapsed" : null;
     };
@@ -347,14 +419,14 @@ const rule = createTestDeterminismRule({
       const callee = unwrapExpression(node.callee);
       if (isExpect(callee) && Array.isArray(node.arguments)) {
         const comparison = unwrapExpression(node.arguments.at(0));
-        return (
-          comparison?.type === "BinaryExpression" &&
-          typeof comparison.operator === "string" &&
-          COMPARISONS.has(comparison.operator) &&
-          [comparison.left, comparison.right].some(
-            (operand) => timing(operand) === "elapsed",
-          )
-        );
+        if (
+          comparison?.type !== "BinaryExpression" ||
+          typeof comparison.operator !== "string" ||
+          !COMPARISONS.has(comparison.operator)
+        ) {
+          return false;
+        }
+        return racesClock([timing(comparison.left), timing(comparison.right)]);
       }
       if (
         callee?.type !== "MemberExpression" ||
@@ -376,10 +448,9 @@ const rule = createTestDeterminismRule({
       ) {
         return false;
       }
+      const sides = [subject.arguments.at(0), ...node.arguments];
       return (
-        [subject.arguments.at(0), ...node.arguments].some(
-          (argument) => timing(argument) === "elapsed",
-        ) ||
+        racesClock(sides.map((side) => timing(side))) ||
         (!negated &&
           AFTER_MATCHERS.has(matcher) &&
           node.arguments.some((argument) => readsClockInPlace(argument)))

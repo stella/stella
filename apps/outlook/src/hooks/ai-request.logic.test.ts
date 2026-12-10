@@ -15,12 +15,13 @@ import {
 import type { MailSnapshot } from "@/types";
 
 const snapshot = {
-  attachments: [],
+  attachments: { items: [], status: "available" },
   bcc: [],
   bodyHtml: "",
   bodyText: "a".repeat(OUTLOOK_AI_INPUT_MAX_CHARS),
   cc: [],
   conversationId: null,
+  fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
   itemInstanceKey: "instance",

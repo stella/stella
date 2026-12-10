@@ -1215,6 +1215,127 @@ describe("directory scan coverage", () => {
     });
   });
 
+  test("a resolver probe into a nested installed package is not an input", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      const trace = [
+        `1 openat(AT_FDCWD, "${path.join(root, "packages/x/node_modules/dep")}", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+        `1 openat(AT_FDCWD, "${path.join(root, "data/missing.txt")}", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+      ].join("\n");
+      expect(
+        undeclaredTracedFiles({
+          trace,
+          closure: new Set(),
+          declared: [],
+          tracked,
+          root,
+        }),
+      ).toEqual(["data/missing.txt"]);
+    });
+  });
+
+  test("a declared module stands for its import closure", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      mkdirSync(path.join(root, "scripts"));
+      mkdirSync(path.join(root, "plugins"));
+      mkdirSync(path.join(root, "lib/src"), { recursive: true });
+      const testFile = "scripts/subject.test.ts";
+      writeFileSync(path.join(root, testFile), "export {};\n");
+      writeFileSync(
+        path.join(root, "plugins/rule.ts"),
+        'import { helper } from "../lib/src/helper"; void helper;\n',
+      );
+      writeFileSync(
+        path.join(root, "lib/src/helper.ts"),
+        "export const helper = 1;\n",
+      );
+      const declared = ["plugins/rule.ts"];
+      const graph = buildImportGraph(root, [testFile, ...declared]);
+      const closure = tracedAllowance(
+        (file) => graph.closure(file),
+        testFile,
+        declared,
+      );
+      const allTracked = new Set([
+        ...tracked,
+        testFile,
+        "plugins/rule.ts",
+        "lib/src/helper.ts",
+      ]);
+      // A child process loads the declared module's imports and Bun's
+      // resolver lists their directories.
+      const trace = [
+        `1 openat(AT_FDCWD, "${path.join(root, "lib/src/helper.ts")}", O_RDONLY) = 3`,
+        `1 getdents64(3<${root}/lib/src>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 getdents64(4<${root}/lib>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 openat(AT_FDCWD, "${path.join(root, "data/a.txt")}", O_RDONLY) = 3`,
+        `1 getdents64(5<${root}/data>, 0x5555 /* 3 entries */, 32768) = 80`,
+      ].join("\n");
+      expect(
+        undeclaredTracedFiles({
+          trace,
+          closure,
+          declared,
+          tracked: allTracked,
+          root,
+        }),
+      ).toEqual(["data/a.txt"]);
+      expect(
+        uncoveredScans({
+          scanLog: "",
+          trace,
+          closure,
+          declared,
+          tracked: allTracked,
+          root,
+        }),
+      ).toEqual([{ directory: path.join(root, "data"), listing: true }]);
+      // A change to the declared module's import selects the test.
+      expect(
+        selectAffectedScriptTests({
+          tests: [testFile],
+          changed: ["lib/src/helper.ts"],
+          root,
+          inputs: { [testFile]: declared },
+          tracked: allTracked,
+        }).files,
+      ).toEqual([testFile]);
+    });
+  });
+
+  test("a glob's listings down to its static prefix belong to its scan", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      mkdirSync(path.join(root, "data/nested"));
+      const scanLog = `${JSON.stringify({ directory: root, pattern: "data/nested/*.txt" })}\n`;
+      const trace = [
+        `1 getdents64(3<${root}/data>, 0x5555 /* 3 entries */, 32768) = 80`,
+        `1 getdents64(4<${root}/data/nested>, 0x5555 /* 3 entries */, 32768) = 80`,
+      ].join("\n");
+      expect(
+        uncoveredScans({
+          scanLog,
+          trace,
+          declared: ["data/nested/**"],
+          tracked,
+          root,
+        }),
+      ).toEqual([]);
+      // The glob itself still needs a declaration covering its prefix.
+      expect(
+        uncoveredScans({ scanLog, trace, declared: [], tracked, root }),
+      ).toEqual([{ directory: root, pattern: "data/nested/*.txt" }]);
+      // Without the glob, the same listing is a scan of its own.
+      expect(
+        uncoveredScans({
+          scanLog: "",
+          trace,
+          declared: ["data/nested/**"],
+          tracked,
+          root,
+        }),
+      ).toEqual([{ directory: path.join(root, "data"), listing: true }]);
+    });
+  });
+
   test("a scan of an import directory requires structural coverage", () => {
     withTrackedFixture(({ root, tracked }) => {
       mkdirSync(path.join(root, "scripts"));

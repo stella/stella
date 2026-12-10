@@ -17,10 +17,8 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { corpusIndexProjectionTarget } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
-import {
-  BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
-  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
-} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
 import { withoutTriggers } from "./corpus-seed";

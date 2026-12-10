@@ -1,24 +1,32 @@
 import { Temporal } from "@stll/time";
 
 import { env } from "@/env";
+import { resolveMessageFileSupport } from "@/lib/mail-snapshot";
 import {
   attachmentCapabilityError,
   fromOfficeAsync,
   getCurrentOfficeItem,
   getOfficeAttachmentCapabilities,
   getOfficeRuntime,
+  getStoredMessageCapability,
   isOfficeAsyncValue,
   subscribeMailboxItemChanges as subscribeOfficeMailboxItemChanges,
-  supportsOfficeRequirement,
+  supportedComposeFieldEvents,
+  supportsOutlookFeature,
   waitForOffice as waitForOfficeRuntime,
 } from "@/lib/office";
-import type { OfficeAsyncCallback, OfficeItem } from "@/lib/office";
+import type {
+  OfficeAsyncCallback,
+  OfficeAttachmentCapabilities,
+  OfficeItem,
+} from "@/lib/office";
 import { OutlookError } from "@/lib/outlook-error";
 import type {
   AttachmentDownloadResult,
   MailAddress,
   MailSnapshot,
   OutlookAttachment,
+  SnapshotAttachments,
 } from "@/types";
 
 const readMaybeAsync = async <T>(
@@ -103,22 +111,24 @@ const normalizeAttachment = (attachment: {
   size: attachment.size ?? null,
 });
 
+/**
+ * The item's attachments, or why they are unknown. Never throws: a host
+ * that cannot list them (a draft before Mailbox 1.8) still summarizes and
+ * drafts; filing reads `fileSupport` and refuses instead.
+ */
 const readAttachments = async (
-  item: OfficeItem,
-): Promise<OutlookAttachment[]> => {
-  const capability = getOfficeAttachmentCapabilities(item).list;
+  capability: OfficeAttachmentCapabilities["list"],
+): Promise<SnapshotAttachments> => {
   if (capability.status === "unavailable") {
-    throw attachmentCapabilityError(capability);
+    return capability;
   }
-
   try {
-    return (await capability.read()).map(normalizeAttachment);
-  } catch (error) {
-    throw new OutlookError({
-      cause: error,
-      code: "attachment-read-unavailable",
-      message: "Outlook could not read the message attachments.",
-    });
+    return {
+      items: (await capability.read()).map(normalizeAttachment),
+      status: "available",
+    };
+  } catch {
+    return { reason: "read-failed", status: "unavailable" };
   }
 };
 
@@ -145,41 +155,34 @@ export const subscribeMailboxItemChanges = (
 ): (() => void) => subscribeOfficeMailboxItemChanges(subscriber);
 
 /**
- * Compose edits Outlook reports to the pane: recipients (Mailbox 1.7) and
- * attachments (Mailbox 1.8). Checks on a draft read these, so a recipient or
- * file added after the pane loaded must reach them.
- */
-const COMPOSE_FIELD_EVENTS = [
-  { event: "RecipientsChanged", version: "1.7" },
-  { event: "AttachmentsChanged", version: "1.8" },
-] as const;
-
-/**
- * Calls `subscriber` when the user changes the recipients or attachments of
- * the message being composed. Read items, and hosts without the events,
- * never call it.
+ * Calls `subscriber` when the user changes the recipients (Mailbox 1.7) or
+ * attachments (Mailbox 1.8) of the message being composed. Checks on a
+ * draft read these, so a recipient or file added after the pane loaded must
+ * reach them. Read items, and hosts without the events, never call it.
  */
 export const subscribeComposeFieldChanges = (
   subscriber: () => void,
 ): (() => void) => {
   const office = getOfficeRuntime();
   const item = getCurrentOfficeItem();
-  if (!office || !item || getMode(item) !== "compose") {
+  const addHandler = item?.addHandlerAsync;
+  const removeHandler = item?.removeHandlerAsync;
+  if (
+    !office ||
+    !item ||
+    getMode(item) !== "compose" ||
+    typeof addHandler !== "function" ||
+    typeof removeHandler !== "function"
+  ) {
     return () => undefined;
   }
-  const eventTypes = COMPOSE_FIELD_EVENTS.filter(({ version }) =>
-    supportsOfficeRequirement({
-      name: "Mailbox",
-      requirements: office.context.requirements,
-      version,
-    }),
-  ).map(({ event }) => office.EventType[event]);
+  const eventTypes = supportedComposeFieldEvents(office);
   for (const eventType of eventTypes) {
-    item.addHandlerAsync?.(eventType, () => subscriber());
+    addHandler.call(item, eventType, () => subscriber());
   }
   return () => {
     for (const eventType of eventTypes) {
-      item.removeHandlerAsync?.(eventType);
+      removeHandler.call(item, eventType);
     }
   };
 };
@@ -206,28 +209,41 @@ export const loadMailSnapshot = async (
   }
 
   const mode = getMode(item);
+  const attachmentCapabilities = getOfficeAttachmentCapabilities(item);
 
   const subject = await readMaybeAsync(
     item.subject,
     item.normalizedSubject ?? "",
   );
-  const from = normalizeAddress(
-    await readMaybeAsync<Office.EmailAddressDetails | undefined>(
-      item.from,
-      undefined,
-    ),
-  );
+  // A draft's sender is readable from Mailbox 1.7; office.js defines
+  // `from.getAsync` on older hosts too, where the call would fail.
+  const canReadFrom =
+    mode === "read" || supportsOutlookFeature("composeFrom", office);
+  const from = canReadFrom
+    ? normalizeAddress(
+        await readMaybeAsync<Office.EmailAddressDetails | undefined>(
+          item.from,
+          undefined,
+        ),
+      )
+    : null;
   const [to, cc, bcc, body, attachments] = await Promise.all([
     readAddressList(item.to),
     readAddressList(item.cc),
     readAddressList(item.bcc),
     readBody(item),
-    readAttachments(item),
+    readAttachments(attachmentCapabilities.list),
   ]);
 
   return {
     attachments,
     bcc,
+    fileSupport: resolveMessageFileSupport({
+      attachmentContent: attachmentCapabilities.content,
+      attachments,
+      mode,
+      storedMessage: getStoredMessageCapability(item).status === "available",
+    }),
     bodyHtml: body.bodyHtml,
     bodyText: body.bodyText,
     cc,
@@ -261,26 +277,15 @@ const base64ToBytes = (base64: string): Uint8Array<ArrayBuffer> => {
  */
 export const readCurrentMessageMime =
   async (): Promise<Uint8Array<ArrayBuffer> | null> => {
-    const office = getOfficeRuntime();
     const item = getCurrentOfficeItem();
-    if (!office || !item || getMode(item) !== "read") {
+    if (!item || getMode(item) !== "read") {
       return null;
     }
-    const getAsFileAsync = item.getAsFileAsync;
-    if (
-      typeof getAsFileAsync !== "function" ||
-      !supportsOfficeRequirement({
-        name: "Mailbox",
-        requirements: office.context.requirements,
-        version: "1.14",
-      })
-    ) {
+    const capability = getStoredMessageCapability(item);
+    if (capability.status === "unavailable") {
       return null;
     }
-    const base64 = await fromOfficeAsync<string>((callback) =>
-      getAsFileAsync.call(item, callback),
-    );
-    return base64ToBytes(base64);
+    return base64ToBytes(await capability.read());
   };
 
 const base64ToFile = ({
@@ -368,15 +373,19 @@ export const placeDraft = async (draft: string): Promise<DraftPlacement> => {
     return "clipboard";
   }
 
-  if (item.body && getMode(item) === "compose") {
-    const body = item.body;
+  const body = item.body;
+  if (
+    body &&
+    typeof body.prependAsync === "function" &&
+    getMode(item) === "compose"
+  ) {
     await fromOfficeAsync((callback) =>
       body.prependAsync(draft, { coercionType: "text" }, callback),
     );
     return "composeBody";
   }
 
-  if (item.displayReplyForm) {
+  if (typeof item.displayReplyForm === "function") {
     item.displayReplyForm({ htmlBody: textToHtml(draft) });
     return "replyForm";
   }
@@ -388,15 +397,18 @@ export const placeDraft = async (draft: string): Promise<DraftPlacement> => {
 const createBrowserSampleSnapshot = (
   itemInstanceKey: string,
 ): MailSnapshot => ({
-  attachments: [
-    {
-      contentType: "application/pdf",
-      id: "sample-attachment",
-      isInline: false,
-      name: "draft-share-purchase-agreement.pdf",
-      size: 348_200,
-    },
-  ],
+  attachments: {
+    items: [
+      {
+        contentType: "application/pdf",
+        id: "sample-attachment",
+        isInline: false,
+        name: "draft-share-purchase-agreement.pdf",
+        size: 348_200,
+      },
+    ],
+    status: "available",
+  },
   bcc: [],
   bodyHtml:
     "<p>Hi team,</p><p>Please review the attached draft before Friday.</p>",
@@ -404,6 +416,7 @@ const createBrowserSampleSnapshot = (
     "Hi team,\n\nPlease review the attached draft SPA before Friday. Are we comfortable with the warranty cap and the disclosure schedule language?\n\nBest,\nClient",
   cc: [],
   conversationId: "sample-conversation",
+  fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: "<sample-message@example.com>",
   itemInstanceKey,

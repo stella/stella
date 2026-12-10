@@ -84,6 +84,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:file-comparison-sweep": ["sweptUploads"],
   "system:corpus-index-job-detail-backfill": ["movedJobs"],
   "system:case-law-parsed-input-state-backfill": ["updatedDecisions"],
+  "system:case-law-listing-only-backfill": ["updatedDecisions"],
   "system:legislation-expression-id-backfill": ["claimedDocuments"],
   "system:search-history-country-repair": ["classified", "unclassifiable"],
   "system:audit-retention": ["deletedRuns"],
@@ -166,6 +167,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "deletedDeleteTasks",
     "deletedRevisions",
   ],
+  "system:corpus-index-route-mode": ["eraseOnly"],
   "system:partner-client-operator": ["created", "rotated", "disabled"],
 } as const satisfies Record<`system:${string}`, readonly string[]>;
 

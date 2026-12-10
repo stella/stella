@@ -52,3 +52,10 @@ jobs:
           RAILWAY_TEMPLATE_PROJECT_ID: ${{ inputs.project_id || vars.RAILWAY_TEMPLATE_PROJECT_ID }}
           RAILWAY_TEMPLATE_ENVIRONMENT: ${{ inputs.environment || vars.RAILWAY_TEMPLATE_ENVIRONMENT || 'production' }}
         run: bun run check:railway-template-source-runtime
+
+      # The published template is public: read it by code, with no token, and
+      # compare it with the manifest so drift fails here rather than for the
+      # next deployer.
+      - name: Compare the published template with the manifest
+        if: ${{ !cancelled() }}
+        run: bun run check:railway-template-draft -- --code stella

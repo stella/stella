@@ -3595,14 +3595,14 @@ jobs:
 
       - name: Pull pinned browser runtime
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
-        timeout-minutes: 6
+        timeout-minutes: 10
         env:
           CI_PLAYWRIGHT_IMAGE: ${{ needs.ci-plan.outputs.playwright_image }}
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
 
       - name: Install UI browser test runtime
         id: browser-runtime
-        timeout-minutes: 6
+        timeout-minutes: 10
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
         uses: ./.github/actions/setup-playwright
         with:
@@ -4101,7 +4101,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
           VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
@@ -4274,7 +4274,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
@@ -4315,7 +4315,7 @@ jobs:
 
       - name: Start corpus engine
         if: ${{ !cancelled() && steps.test-services.outcome == 'success' && needs.ci-plan.outputs.corpus_suites_required == 'true' }}
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           QUICKWIT_IMAGE: ${{ needs.ci-plan.outputs.quickwit }}
         run: |
@@ -4479,7 +4479,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres || 'docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328' }}
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis || 'docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53' }}
@@ -4608,8 +4608,9 @@ jobs:
       )
     runs-on: ubuntu-24.04
     # The rehearsal step's budget plus the setup before it (checkout, install,
-    # image pulls); scripts/rehearse-migration-upgrade.test.ts derives both.
-    timeout-minutes: 54
+    # and each setup step's own deadline, image pulls included);
+    # scripts/rehearse-migration-upgrade.test.ts derives both.
+    timeout-minutes: 72
     permissions:
       contents: read
       packages: read # pull the promoted release's API image
@@ -4685,14 +4686,14 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Pull the OCR models for the candidate build
-        timeout-minutes: 2
+        timeout-minutes: 5
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
         run: bun .workflow-tooling/scripts/ci-service-images.ts --pull-stage-images apps/api/Dockerfile
 
@@ -4706,7 +4707,7 @@ jobs:
       # fixed-point rerun, each bounded by REHEARSAL_MIGRATE_BUDGET_SECONDS.
       # This cap only catches a hang outside them.
       - name: Rehearse the upgrade from the promoted release at scale
-        timeout-minutes: 50
+        timeout-minutes: 52
         env:
           DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
           REHEARSAL_BASE_IMAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/stella-api
@@ -5170,7 +5171,7 @@ jobs:
       matrix:
         mode: [network-baseline-1, network-baseline-2, phone-layouts]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 26
     permissions:
       contents: read
       packages: read
@@ -5191,8 +5192,9 @@ jobs:
       - *ci_install_frozen_no_scripts
 
       # The recorder uses this exact setup, build artifact, seed and browser.
+      # Its nested browser check makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 8
+        timeout-minutes: 18
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5316,10 +5318,11 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: 17m setup (incl. 1m budget resolution) + 21m tests + 4m uploads
-    # + 2m cancellation/post hooks. Playwright uses measured p95/max plus the
-    # task registry margin.
-    timeout-minutes: 44
+    # Longest leg: 30m setup (incl. 1m budget resolution and the 18m production
+    # stack, whose service, browser and artifact pulls retry within their
+    # budget) + 21m tests + 4m uploads + 2m cancellation/post hooks. Playwright
+    # uses measured p95/max plus the task registry margin.
+    timeout-minutes: 57
     permissions:
       contents: read
       packages: read
@@ -5378,9 +5381,10 @@ jobs:
       # The recorder uses this exact setup, build artifact, seed and browser.
       # Setup measures 106 to 135 s; one cold service-image pull alone can
       # take over two minutes, so the deadline leaves room for that while
-      # still stopping a stack that never comes up.
+      # still stopping a stack that never comes up. Its nested browser check
+      # makes the job's first browser image pull.
       - name: Setup production browser stack
-        timeout-minutes: 5
+        timeout-minutes: 18
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5559,7 +5563,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Verify Firefox and WebKit in the pinned image
-        timeout-minutes: 6
+        timeout-minutes: 10
         uses: ./.github/actions/setup-playwright
         with:
           browsers: firefox webkit
@@ -5633,7 +5637,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Pull the pinned browser image
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
 
       - name: Start docker stack and API server
@@ -5676,7 +5680,7 @@ jobs:
         run: bash scripts/ci/wait-for-collab-server.sh
 
       - name: Install Playwright browsers
-        timeout-minutes: 6
+        timeout-minutes: 10
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 
@@ -5827,7 +5831,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Install Playwright browsers
-        timeout-minutes: 6
+        timeout-minutes: 10
         uses: ./.github/actions/setup-playwright
         with:
           package-directory: apps/landing
@@ -6008,7 +6012,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-plan.outputs.api_image_platforms) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 8
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read
@@ -6076,7 +6080,7 @@ jobs:
             --tag stella-api-release:ci . 2>&1 | tee "$RUNNER_TEMP/api-image-build.log"
 
       - name: Pull API smoke service images
-        timeout-minutes: 2
+        timeout-minutes: 5
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: bash .workflow-tooling/scripts/ci/pull-api-smoke-images.sh

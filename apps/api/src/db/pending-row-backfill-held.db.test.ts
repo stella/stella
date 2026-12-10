@@ -3,7 +3,8 @@
  * stopped on the way reads pending until a pass walks to its end, also when
  * the stop came after the last owed row was written (the pass held on the
  * scan proving nothing is left). The migrate run resumes such a repair and
- * never takes a hold for a finished one.
+ * never takes a hold for a finished one. Its runtime sizes batches within the
+ * walk's own batch size, so what it records is what runs.
  */
 
 import type { PGlite } from "@electric-sql/pglite";
@@ -11,9 +12,10 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { Verdict } from "@stll/db-load-gate/health";
+import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { createTestClock } from "@stll/test-kit";
 
+import { isRecord } from "@/api/lib/type-guards";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { BackfillHeldError } from "./backfill-runtime";
@@ -125,4 +127,41 @@ test("a repair never started reads its owed rows", async () => {
   expect(await backfill(NORMAL).readCompletion(connection)).toMatchObject({
     type: "incomplete",
   });
+});
+
+/** A runtime decision that ran a batch: its size and the size it keeps. */
+const runSizes = (record: unknown) =>
+  isRecord(record) &&
+  record["action"] === "run" &&
+  typeof record["size"] === "number" &&
+  isRecord(record["state"]) &&
+  typeof record["state"]["size"] === "number"
+    ? [{ size: record["size"], kept: record["state"]["size"] }]
+    : [];
+
+test("the runtime never sizes a batch past the walk's batch size", async () => {
+  await reset(10);
+  const runs: { size: number; kept: number }[] = [];
+  let ticks = 0;
+  const repair = createCaseLawUohsInstanceBackfill({
+    readVerdict: async () => NORMAL,
+    // Every batch measures a millisecond or so, far under its target, so the
+    // controller would grow after its stable batches if the walk's size did
+    // not bound it.
+    clock: () => {
+      ticks += 1;
+      return testClock.now() + LATER + ticks;
+    },
+    sleep: async () => {},
+    log: (record) => {
+      runs.push(...runSizes(record));
+    },
+    batchSize: 2,
+  });
+  expect(await repair.repair(connectionOf(client))).toEqual({
+    type: "complete",
+  });
+  // The fixture reaches growth: more stable batches than it waits for.
+  expect(runs.length).toBeGreaterThan(defaultConfig.stableBatchesBeforeGrow);
+  expect(runs.filter(({ size, kept }) => size > 2 || kept > 2)).toEqual([]);
 });

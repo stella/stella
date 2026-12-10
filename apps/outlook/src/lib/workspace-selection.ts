@@ -1,5 +1,6 @@
 import { stripUnicodeMarks } from "@stll/text-normalize";
 
+import { listedAttachments } from "@/lib/mail-snapshot";
 import type { MailSnapshot, WorkspaceSummary } from "@/types";
 
 const MIN_PHRASE_LENGTH = 3;
@@ -65,7 +66,7 @@ export const suggestWorkspaceId = ({
       snapshot.subject,
       snapshot.bodyText,
       snapshot.from?.email,
-      ...snapshot.attachments.map((attachment) => attachment.name),
+      ...listedAttachments(snapshot).map((attachment) => attachment.name),
     ]
       .filter((value): value is string => !!value)
       .join(" "),

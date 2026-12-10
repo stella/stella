@@ -777,6 +777,10 @@ export const measureScheduledJobRun = async ({
       createCaseLawCoverageRefreshTask({
         storedAnswerReadable: storedCoverageAnswerReadable,
         compute: computeCaseLawCoverageAnswer,
+        // The measured run reads every part: a run its own deadline cut short
+        // on a slow machine would measure less work than the code does, so
+        // its clock stands still.
+        clock: () => 0,
         createRuntime: (options) =>
           createScriptBackfillRuntime({
             ...options,
@@ -784,7 +788,13 @@ export const measureScheduledJobRun = async ({
           }),
       }),
       noopTask,
-      dataExportMaintenance === undefined ? {} : { dataExportMaintenance },
+      {
+        // Likewise, the sweep's clock does not advance while it is measured.
+        requestReceiptRetention: { elapsedMs: () => 0 },
+        ...(dataExportMaintenance === undefined
+          ? {}
+          : { dataExportMaintenance }),
+      },
     ).get(job.task) ?? panic(`No registered task ${job.task} for ${jobId}`);
   // The search configuration is cached for 60 s, and the scheduled jobs run
   // minutes apart, so a production run reads it cold. Every measured run does

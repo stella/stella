@@ -92,6 +92,7 @@ import {
   McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
+  type McpOrganizationRefusal,
 } from "@/api/mcp/errors";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
@@ -461,7 +462,16 @@ const MCP_ACCESS_DENIALS = {
     message: "Forbidden",
     status: 403,
   },
-} as const;
+  // A member the organization does not allow to connect AI assistants: an
+  // owner or admin can allow them, so the refusal's own message, which says
+  // whom to ask, is sent. A new token does not help, so no error is stated.
+  ai_client_access_not_allowed: {
+    challengeError: "none",
+    message: "Forbidden",
+    status: 403,
+  },
+} as const satisfies Record<McpOrganizationRefusal, unknown> &
+  Record<string, unknown>;
 
 type McpAccessDenial = keyof typeof MCP_ACCESS_DENIALS;
 
@@ -487,11 +497,8 @@ const accessRefusalDenial = (
   if (!isTaggedError(error) || !isMcpAccessRefusalTag(error._tag)) {
     return undefined;
   }
-  if (
-    McpOrganizationAccessError.is(error) &&
-    error.refusal === "two_factor_setup_required"
-  ) {
-    return { denial: "two_factor_setup_required", message: error.message };
+  if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
+    return { denial: error.refusal, message: error.message };
   }
   return { denial: MCP_DENIAL_BY_REFUSAL[error._tag] };
 };

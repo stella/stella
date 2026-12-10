@@ -3,7 +3,15 @@
     "AdvisorReasoning": {
       "properties": {
         "effort": {
-          "enum": ["max", "xhigh", "high", "medium", "low", "minimal", "none"],
+          "enum": [
+            "max",
+            "xhigh",
+            "high",
+            "medium",
+            "low",
+            "minimal",
+            "none"
+          ],
           "type": "string"
         },
         "max_tokens": {
@@ -51,18 +59,24 @@
           "$ref": "#/$defs/AdvisorServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:advisor"],
+          "enum": [
+            "openrouter:advisor"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "AlignmentPlugin": {
       "additionalProperties": false,
       "properties": {
         "id": {
-          "enum": ["alignment"],
+          "enum": [
+            "alignment"
+          ],
           "type": "string"
         },
         "instruct": {
@@ -72,7 +86,10 @@
           "type": "integer"
         },
         "mode": {
-          "enum": ["enforce", "audit"],
+          "enum": [
+            "enforce",
+            "audit"
+          ],
           "type": "string"
         },
         "rules": {
@@ -88,7 +105,10 @@
           "type": "number"
         }
       },
-      "required": ["id", "rules"],
+      "required": [
+        "id",
+        "rules"
+      ],
       "type": "object"
     },
     "AlignmentRule": {
@@ -101,7 +121,13 @@
         },
         "watch": {
           "items": {
-            "enum": ["content", "tool_calls", "refusal", "images", "audio"],
+            "enum": [
+              "content",
+              "tool_calls",
+              "refusal",
+              "images",
+              "audio"
+            ],
             "type": "string"
           },
           "maxItems": 5,
@@ -110,7 +136,10 @@
           "uniqueItems": true
         }
       },
-      "required": ["rule", "watch"],
+      "required": [
+        "rule",
+        "watch"
+      ],
       "type": "object"
     },
     "AnthropicCacheControlDirective": {
@@ -119,15 +148,22 @@
           "$ref": "#/$defs/AnthropicCacheControlTtl"
         },
         "type": {
-          "enum": ["ephemeral"],
+          "enum": [
+            "ephemeral"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "AnthropicCacheControlTtl": {
-      "enum": ["5m", "1h"],
+      "enum": [
+        "5m",
+        "1h"
+      ],
       "type": "string"
     },
     "ArmorAutoMode": {
@@ -202,11 +238,15 @@
           "$ref": "#/$defs/ArmorAutoMode"
         },
         "v": {
-          "enum": [1],
+          "enum": [
+            1
+          ],
           "type": "number"
         }
       },
-      "required": ["v"],
+      "required": [
+        "v"
+      ],
       "type": "object"
     },
     "ArmorEnvironmentEntry": {
@@ -221,7 +261,10 @@
           "type": "string"
         }
       },
-      "required": ["name", "value"],
+      "required": [
+        "name",
+        "value"
+      ],
       "type": "object"
     },
     "ArmorPlugin": {
@@ -237,26 +280,40 @@
           "type": "boolean"
         },
         "id": {
-          "enum": ["armor"],
+          "enum": [
+            "armor"
+          ],
           "type": "string"
         },
         "mode": {
-          "enum": ["enforce", "audit"],
+          "enum": [
+            "enforce",
+            "audit"
+          ],
           "type": "string"
         },
         "on_error": {
-          "enum": ["log", "block"],
+          "enum": [
+            "log",
+            "block"
+          ],
           "type": "string"
         },
         "output_mode": {
-          "enum": ["text", "custom_item", "claude_code_compatibility"],
+          "enum": [
+            "text",
+            "custom_item",
+            "claude_code_compatibility"
+          ],
           "type": "string"
         },
         "use_cc_style_default_rules": {
           "type": "boolean"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "ArmorRule": {
@@ -282,7 +339,10 @@
           "type": "number"
         }
       },
-      "required": ["id", "instructions"],
+      "required": [
+        "id",
+        "instructions"
+      ],
       "type": "object"
     },
     "AutoBetaRouterPlugin": {
@@ -301,7 +361,13 @@
           "type": "integer"
         },
         "cost_tier": {
-          "enum": ["low", "medium", "high", "xhigh", "max"],
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
           "type": "string"
         },
         "enabled": {
@@ -316,11 +382,15 @@
           "type": "array"
         },
         "id": {
-          "enum": ["auto-beta-router"],
+          "enum": [
+            "auto-beta-router"
+          ],
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "AutoRouterPlugin": {
@@ -339,7 +409,13 @@
           "type": "integer"
         },
         "cost_tier": {
-          "enum": ["low", "medium", "high", "xhigh", "max"],
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
           "type": "string"
         },
         "enabled": {
@@ -354,14 +430,18 @@
           "type": "array"
         },
         "id": {
-          "enum": ["auto-router"],
+          "enum": [
+            "auto-router"
+          ],
           "type": "string"
         },
         "pin_model": {
           "type": "boolean"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "BashServerTool": {
@@ -370,11 +450,15 @@
           "$ref": "#/$defs/BashServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:bash"],
+          "enum": [
+            "openrouter:bash"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "BashServerToolConfig": {
@@ -389,7 +473,11 @@
       "type": "object"
     },
     "BashServerToolEngine": {
-      "enum": ["auto", "native", "openrouter"],
+      "enum": [
+        "auto",
+        "native",
+        "openrouter"
+      ],
       "type": "string"
     },
     "BashServerToolEnvironment": {
@@ -411,11 +499,15 @@
                 "type": "string"
               }
             },
-            "required": ["url"],
+            "required": [
+              "url"
+            ],
             "type": "object"
           }
         },
-        "required": ["image_url"],
+        "required": [
+          "image_url"
+        ],
         "type": "object"
       },
       "type": "array"
@@ -451,16 +543,24 @@
           "type": "string"
         },
         "reasoning": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reasoning_details": {
           "$ref": "#/$defs/ChatReasoningDetails"
         },
         "refusal": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "role": {
-          "enum": ["assistant"],
+          "enum": [
+            "assistant"
+          ],
           "type": "string"
         },
         "tool_calls": {
@@ -470,7 +570,9 @@
           "type": "array"
         }
       },
-      "required": ["role"],
+      "required": [
+        "role"
+      ],
       "type": "object"
     },
     "ChatAudioOutput": {
@@ -501,15 +603,23 @@
               "type": "string"
             }
           },
-          "required": ["data", "format"],
+          "required": [
+            "data",
+            "format"
+          ],
           "type": "object"
         },
         "type": {
-          "enum": ["input_audio"],
+          "enum": [
+            "input_audio"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "input_audio"],
+      "required": [
+        "type",
+        "input_audio"
+      ],
       "type": "object"
     },
     "ChatContentCacheControl": {
@@ -540,11 +650,16 @@
           "type": "object"
         },
         "type": {
-          "enum": ["file"],
+          "enum": [
+            "file"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "file"],
+      "required": [
+        "type",
+        "file"
+      ],
       "type": "object"
     },
     "ChatContentImage": {
@@ -552,22 +667,34 @@
         "image_url": {
           "properties": {
             "detail": {
-              "enum": ["auto", "low", "high", "original"],
+              "enum": [
+                "auto",
+                "low",
+                "high",
+                "original"
+              ],
               "type": "string"
             },
             "url": {
               "type": "string"
             }
           },
-          "required": ["url"],
+          "required": [
+            "url"
+          ],
           "type": "object"
         },
         "type": {
-          "enum": ["image_url"],
+          "enum": [
+            "image_url"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "image_url"],
+      "required": [
+        "type",
+        "image_url"
+      ],
       "type": "object"
     },
     "ChatContentItems": {
@@ -604,37 +731,52 @@
           "type": "string"
         },
         "type": {
-          "enum": ["text"],
+          "enum": [
+            "text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
       "type": "object"
     },
     "ChatContentVideo": {
       "properties": {
         "type": {
-          "enum": ["video_url"],
+          "enum": [
+            "video_url"
+          ],
           "type": "string"
         },
         "video_url": {
           "$ref": "#/$defs/ChatContentVideoInput"
         }
       },
-      "required": ["type", "video_url"],
+      "required": [
+        "type",
+        "video_url"
+      ],
       "type": "object"
     },
     "ChatContentVideoInput": {
       "properties": {
         "processing": {
-          "enum": ["agentic", "static"],
+          "enum": [
+            "agentic",
+            "static"
+          ],
           "type": "string"
         },
         "url": {
           "type": "string"
         }
       },
-      "required": ["url"],
+      "required": [
+        "url"
+      ],
       "type": "object"
     },
     "ChatDebugOptions": {
@@ -648,14 +790,17 @@
     "ChatDeveloperMessage": {
       "properties": {
         "configuration_update": {
-          "additionalProperties": false,
-          "properties": {
-            "reasoning": {
-              "$ref": "#/$defs/ConfigurationUpdateReasoning"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigurationUpdate"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
             }
-          },
-          "required": ["reasoning"],
-          "type": ["object", "null"]
+          ]
         },
         "content": {
           "anyOf": [
@@ -674,11 +819,16 @@
           "type": "string"
         },
         "role": {
-          "enum": ["developer"],
+          "enum": [
+            "developer"
+          ],
           "type": "string"
         }
       },
-      "required": ["role", "content"],
+      "required": [
+        "role",
+        "content"
+      ],
       "type": "object"
     },
     "ChatDynamicServerTool": {
@@ -691,7 +841,9 @@
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ChatFormatGrammarConfig": {
@@ -700,21 +852,30 @@
           "type": "string"
         },
         "type": {
-          "enum": ["grammar"],
+          "enum": [
+            "grammar"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "grammar"],
+      "required": [
+        "type",
+        "grammar"
+      ],
       "type": "object"
     },
     "ChatFormatJsonObjectConfig": {
       "properties": {
         "type": {
-          "enum": ["json_object"],
+          "enum": [
+            "json_object"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ChatFormatJsonSchemaConfig": {
@@ -723,31 +884,44 @@
           "$ref": "#/$defs/ChatJsonSchemaConfig"
         },
         "type": {
-          "enum": ["json_schema"],
+          "enum": [
+            "json_schema"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "json_schema"],
+      "required": [
+        "type",
+        "json_schema"
+      ],
       "type": "object"
     },
     "ChatFormatPythonConfig": {
       "properties": {
         "type": {
-          "enum": ["python"],
+          "enum": [
+            "python"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ChatFormatTextConfig": {
       "properties": {
         "type": {
-          "enum": ["text"],
+          "enum": [
+            "text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ChatFunctionTool": {
@@ -777,18 +951,28 @@
                   "type": "object"
                 },
                 "strict": {
-                  "type": ["boolean", "null"]
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 }
               },
-              "required": ["name"],
+              "required": [
+                "name"
+              ],
               "type": "object"
             },
             "type": {
-              "enum": ["function"],
+              "enum": [
+                "function"
+              ],
               "type": "string"
             }
           },
-          "required": ["type", "function"],
+          "required": [
+            "type",
+            "function"
+          ],
           "type": "object"
         },
         {
@@ -843,10 +1027,15 @@
           "type": "object"
         },
         "strict": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "ChatMessages": {
@@ -887,15 +1076,22 @@
               "type": "string"
             }
           },
-          "required": ["name"],
+          "required": [
+            "name"
+          ],
           "type": "object"
         },
         "type": {
-          "enum": ["function"],
+          "enum": [
+            "function"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "function"],
+      "required": [
+        "type",
+        "function"
+      ],
       "type": "object"
     },
     "ChatReasoningDetails": {
@@ -905,8 +1101,16 @@
       "type": "array"
     },
     "ChatReasoningSummaryVerbosityEnum": {
-      "enum": ["auto", "concise", "detailed", null],
-      "type": ["string", "null"]
+      "enum": [
+        "auto",
+        "concise",
+        "detailed",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "ChatRequest": {
       "properties": {
@@ -921,7 +1125,10 @@
         },
         "frequency_penalty": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "image_config": {
           "$ref": "#/$defs/ImageConfig"
@@ -931,16 +1138,28 @@
             "format": "double",
             "type": "number"
           },
-          "type": ["object", "null"]
+          "type": [
+            "object",
+            "null"
+          ]
         },
         "logprobs": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "max_completion_tokens": {
-          "type": ["integer", "null"]
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "max_tokens": {
-          "type": ["integer", "null"]
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "messages": {
           "items": {
@@ -957,11 +1176,18 @@
         },
         "min_p": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "modalities": {
           "items": {
-            "enum": ["text", "image", "audio"],
+            "enum": [
+              "text",
+              "image",
+              "audio"
+            ],
             "type": "string"
           },
           "type": "array"
@@ -973,7 +1199,10 @@
           "$ref": "#/$defs/ChatModelNames"
         },
         "parallel_tool_calls": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "plugins": {
           "items": {
@@ -1029,10 +1258,16 @@
         },
         "presence_penalty": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "prompt_cache_key": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "prompt_cache_options": {
           "$ref": "#/$defs/PromptCacheOptions"
@@ -1042,6 +1277,9 @@
         },
         "reasoning": {
           "properties": {
+            "context": {
+              "$ref": "#/$defs/ReasoningContext"
+            },
             "effort": {
               "enum": [
                 "max",
@@ -1053,7 +1291,25 @@
                 "none",
                 null
               ],
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "exclude": {
+              "type": "boolean"
+            },
+            "max_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/ReasoningMode"
             },
             "summary": {
               "$ref": "#/$defs/ChatReasoningSummaryVerbosityEnum"
@@ -1072,11 +1328,17 @@
             "none",
             null
           ],
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repetition_penalty": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "response_format": {
           "anyOf": [
@@ -1101,7 +1363,10 @@
           "$ref": "#/$defs/DeprecatedRoute"
         },
         "seed": {
-          "type": ["integer", "null"]
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "service_tier": {
           "enum": [
@@ -1114,7 +1379,10 @@
             "ultrafast",
             null
           ],
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "session_id": {
           "maxLength": 256,
@@ -1148,7 +1416,10 @@
         },
         "temperature": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "tool_choice": {
           "$ref": "#/$defs/ChatToolChoice"
@@ -1161,17 +1432,29 @@
         },
         "top_a": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "top_k": {
-          "type": ["integer", "null"]
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "top_logprobs": {
-          "type": ["integer", "null"]
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "top_p": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "trace": {
           "$ref": "#/$defs/TraceConfig"
@@ -1180,7 +1463,9 @@
           "type": "string"
         }
       },
-      "required": ["messages"],
+      "required": [
+        "messages"
+      ],
       "type": "object"
     },
     "ChatSearchModelsServerTool": {
@@ -1189,11 +1474,15 @@
           "$ref": "#/$defs/SearchModelsServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:experimental__search_models"],
+          "enum": [
+            "openrouter:experimental__search_models"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ChatServerToolChoice": {
@@ -1202,7 +1491,9 @@
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ChatStreamOptions": {
@@ -1211,19 +1502,25 @@
           "type": "boolean"
         }
       },
-      "type": ["object", "null"]
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "ChatSystemMessage": {
       "properties": {
         "configuration_update": {
-          "additionalProperties": false,
-          "properties": {
-            "reasoning": {
-              "$ref": "#/$defs/ConfigurationUpdateReasoning"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigurationUpdate"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "null"
             }
-          },
-          "required": ["reasoning"],
-          "type": ["object", "null"]
+          ]
         },
         "content": {
           "anyOf": [
@@ -1242,11 +1539,16 @@
           "type": "string"
         },
         "role": {
-          "enum": ["system"],
+          "enum": [
+            "system"
+          ],
           "type": "string"
         }
       },
-      "required": ["role", "content"],
+      "required": [
+        "role",
+        "content"
+      ],
       "type": "object"
     },
     "ChatToolCall": {
@@ -1260,32 +1562,47 @@
               "type": "string"
             }
           },
-          "required": ["name", "arguments"],
+          "required": [
+            "name",
+            "arguments"
+          ],
           "type": "object"
         },
         "id": {
           "type": "string"
         },
         "type": {
-          "enum": ["function"],
+          "enum": [
+            "function"
+          ],
           "type": "string"
         }
       },
-      "required": ["id", "type", "function"],
+      "required": [
+        "id",
+        "type",
+        "function"
+      ],
       "type": "object"
     },
     "ChatToolChoice": {
       "anyOf": [
         {
-          "enum": ["none"],
+          "enum": [
+            "none"
+          ],
           "type": "string"
         },
         {
-          "enum": ["auto"],
+          "enum": [
+            "auto"
+          ],
           "type": "string"
         },
         {
-          "enum": ["required"],
+          "enum": [
+            "required"
+          ],
           "type": "string"
         },
         {
@@ -1312,14 +1629,20 @@
           ]
         },
         "role": {
-          "enum": ["tool"],
+          "enum": [
+            "tool"
+          ],
           "type": "string"
         },
         "tool_call_id": {
           "type": "string"
         }
       },
-      "required": ["role", "content", "tool_call_id"],
+      "required": [
+        "role",
+        "content",
+        "tool_call_id"
+      ],
       "type": "object"
     },
     "ChatUserMessage": {
@@ -1341,11 +1664,16 @@
           "type": "string"
         },
         "role": {
-          "enum": ["user"],
+          "enum": [
+            "user"
+          ],
           "type": "string"
         }
       },
-      "required": ["role", "content"],
+      "required": [
+        "role",
+        "content"
+      ],
       "type": "object"
     },
     "ChatWebSearchShorthand": {
@@ -1402,18 +1730,42 @@
           "$ref": "#/$defs/XSearchOptions"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "ConfigurationUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "reasoning": {
+          "$ref": "#/$defs/ConfigurationUpdateReasoning"
+        }
+      },
+      "required": [
+        "reasoning"
+      ],
       "type": "object"
     },
     "ConfigurationUpdateReasoning": {
       "additionalProperties": false,
       "properties": {
         "effort": {
-          "enum": ["max", "xhigh", "high", "medium", "low", "minimal", "none"],
+          "enum": [
+            "max",
+            "xhigh",
+            "high",
+            "medium",
+            "low",
+            "minimal",
+            "none"
+          ],
           "type": "string"
         }
       },
-      "required": ["effort"],
+      "required": [
+        "effort"
+      ],
       "type": "object"
     },
     "ContainerAutoEnvironment": {
@@ -1425,11 +1777,15 @@
           "$ref": "#/$defs/ContainerNetworkPolicy"
         },
         "type": {
-          "enum": ["container_auto"],
+          "enum": [
+            "container_auto"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ContainerFileIds": {
@@ -1445,11 +1801,15 @@
         {
           "properties": {
             "type": {
-              "enum": ["disabled"],
+              "enum": [
+                "disabled"
+              ],
               "type": "string"
             }
           },
-          "required": ["type"],
+          "required": [
+            "type"
+          ],
           "type": "object"
         },
         {
@@ -1466,11 +1826,16 @@
               "type": "array"
             },
             "type": {
-              "enum": ["allowlist"],
+              "enum": [
+                "allowlist"
+              ],
               "type": "string"
             }
           },
-          "required": ["type", "allowed_domains"],
+          "required": [
+            "type",
+            "allowed_domains"
+          ],
           "type": "object"
         }
       ]
@@ -1490,15 +1855,22 @@
           "$ref": "#/$defs/ContainerNetworkPolicy"
         },
         "type": {
-          "enum": ["container_reference"],
+          "enum": [
+            "container_reference"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "container_id"],
+      "required": [
+        "type",
+        "container_id"
+      ],
       "type": "object"
     },
     "ContextCompressionEngine": {
-      "enum": ["middle-out"],
+      "enum": [
+        "middle-out"
+      ],
       "type": "string"
     },
     "ContextCompressionPlugin": {
@@ -1510,11 +1882,15 @@
           "$ref": "#/$defs/ContextCompressionEngine"
         },
         "id": {
-          "enum": ["context-compression"],
+          "enum": [
+            "context-compression"
+          ],
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "DatetimeServerTool": {
@@ -1523,11 +1899,15 @@
           "$ref": "#/$defs/DatetimeServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:datetime"],
+          "enum": [
+            "openrouter:datetime"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "DatetimeServerToolConfig": {
@@ -1543,12 +1923,25 @@
         "max_results": {
           "type": "integer"
         },
+        "miss_sources": {
+          "type": "boolean"
+        },
+        "siblings": {
+          "type": "boolean"
+        },
+        "spread": {
+          "type": "boolean"
+        },
         "type": {
-          "enum": ["bm25"],
+          "enum": [
+            "bm25"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "DeferredCustomSearch": {
@@ -1565,11 +1958,17 @@
           "type": "string"
         },
         "type": {
-          "enum": ["custom"],
+          "enum": [
+            "custom"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "tool_id", "result_key"],
+      "required": [
+        "type",
+        "tool_id",
+        "result_key"
+      ],
       "type": "object"
     },
     "DeferredRegexSearch": {
@@ -1577,33 +1976,87 @@
         "max_results": {
           "type": "integer"
         },
+        "miss_sources": {
+          "type": "boolean"
+        },
+        "siblings": {
+          "type": "boolean"
+        },
         "type": {
-          "enum": ["regex"],
+          "enum": [
+            "regex"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "DeferredToolsControl": {
       "properties": {
+        "announce_catalog_changes": {
+          "type": "boolean"
+        },
+        "cascade_mode": {
+          "enum": [
+            "keywords",
+            "native"
+          ],
+          "type": "string"
+        },
+        "hint": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "interface": {
+          "enum": [
+            "wrappers",
+            "code_mode"
+          ],
+          "type": "string"
+        },
+        "min_deferred_tools": {
+          "type": "integer"
+        },
         "profile": {
-          "enum": ["portable"],
+          "enum": [
+            "portable",
+            "universal"
+          ],
           "type": "string"
         },
         "protocol": {
-          "enum": ["v1"],
+          "enum": [
+            "v1"
+          ],
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "all",
+            "mcp"
+          ],
           "type": "string"
         },
         "search": {
           "$ref": "#/$defs/DeferredToolsSearchStrategy"
         },
         "validation": {
-          "enum": ["runtime"],
+          "enum": [
+            "runtime"
+          ],
           "type": "string"
         }
       },
-      "required": ["protocol", "profile", "validation", "search"],
+      "required": [
+        "protocol",
+        "profile",
+        "validation",
+        "search"
+      ],
       "type": "object"
     },
     "DeferredToolsSearchStrategy": {
@@ -1620,8 +2073,15 @@
       ]
     },
     "DeprecatedRoute": {
-      "enum": ["fallback", "sort", null],
-      "type": ["string", "null"]
+      "enum": [
+        "fallback",
+        "sort",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "FileParserPlugin": {
       "properties": {
@@ -1629,14 +2089,18 @@
           "type": "boolean"
         },
         "id": {
-          "enum": ["file-parser"],
+          "enum": [
+            "file-parser"
+          ],
           "type": "string"
         },
         "pdf": {
           "$ref": "#/$defs/PDFParserOptions"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "FilesServerTool": {
@@ -1645,11 +2109,15 @@
           "$ref": "#/$defs/FilesServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:files"],
+          "enum": [
+            "openrouter:files"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "FilesServerToolConfig": {
@@ -1670,7 +2138,9 @@
           "type": "boolean"
         },
         "id": {
-          "enum": ["fusion"],
+          "enum": [
+            "fusion"
+          ],
           "type": "string"
         },
         "max_tool_calls": {
@@ -1682,7 +2152,11 @@
           "type": "string"
         },
         "preset": {
-          "enum": ["general-high", "general-budget", "general-fast"],
+          "enum": [
+            "general-high",
+            "general-budget",
+            "general-fast"
+          ],
           "type": "string"
         },
         "tools": {
@@ -1761,14 +2235,18 @@
                 "type": "string"
               }
             },
-            "required": ["type"],
+            "required": [
+              "type"
+            ],
             "type": "object"
           },
           "maxItems": 8,
           "type": "array"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "FusionServerToolConfig": {
@@ -1830,7 +2308,9 @@
                 "type": "string"
               }
             },
-            "required": ["type"],
+            "required": [
+              "type"
+            ],
             "type": "object"
           },
           "maxItems": 8,
@@ -1845,11 +2325,15 @@
           "$ref": "#/$defs/FusionServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:fusion"],
+          "enum": [
+            "openrouter:fusion"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ImageConfig": {
@@ -1899,11 +2383,15 @@
           "$ref": "#/$defs/ImageGenerationServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:image_generation"],
+          "enum": [
+            "openrouter:image_generation"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "JevRouterPlugin": {
@@ -1930,7 +2418,9 @@
           "type": "array"
         },
         "id": {
-          "enum": ["jev-router"],
+          "enum": [
+            "jev-router"
+          ],
           "type": "string"
         },
         "models": {
@@ -1942,33 +2432,45 @@
           "type": "array"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "Legacy_ChatContentVideo": {
       "properties": {
         "type": {
-          "enum": ["input_video"],
+          "enum": [
+            "input_video"
+          ],
           "type": "string"
         },
         "video_url": {
           "$ref": "#/$defs/Legacy_ChatContentVideoInput"
         }
       },
-      "required": ["type", "video_url"],
+      "required": [
+        "type",
+        "video_url"
+      ],
       "type": "object"
     },
     "Legacy_ChatContentVideoInput": {
       "properties": {
         "processing": {
-          "enum": ["agentic", "static"],
+          "enum": [
+            "agentic",
+            "static"
+          ],
           "type": "string"
         },
         "url": {
           "type": "string"
         }
       },
-      "required": ["url"],
+      "required": [
+        "url"
+      ],
       "type": "object"
     },
     "ModelName": {
@@ -1977,11 +2479,15 @@
     "ModerationPlugin": {
       "properties": {
         "id": {
-          "enum": ["moderation"],
+          "enum": [
+            "moderation"
+          ],
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "OpenRouterWebSearchServerTool": {
@@ -1990,21 +2496,31 @@
           "$ref": "#/$defs/WebSearchConfig"
         },
         "type": {
-          "enum": ["openrouter:web_search"],
+          "enum": [
+            "openrouter:web_search"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "PDFParserEngine": {
       "anyOf": [
         {
-          "enum": ["mistral-ocr", "native", "cloudflare-ai"],
+          "enum": [
+            "mistral-ocr",
+            "native",
+            "cloudflare-ai"
+          ],
           "type": "string"
         },
         {
-          "enum": ["pdf-text"],
+          "enum": [
+            "pdf-text"
+          ],
           "type": "string"
         }
       ]
@@ -2023,7 +2539,9 @@
           "type": "boolean"
         },
         "id": {
-          "enum": ["pareto-router"],
+          "enum": [
+            "pareto-router"
+          ],
           "type": "string"
         },
         "max_price": {
@@ -2038,30 +2556,47 @@
           "type": "number"
         },
         "price_source": {
-          "enum": ["prompt", "weighted_avg"],
+          "enum": [
+            "prompt",
+            "weighted_avg"
+          ],
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "PercentileLatencyCutoffs": {
       "properties": {
         "p50": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "p75": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "p90": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "p99": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2070,19 +2605,31 @@
       "properties": {
         "p50": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "p75": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "p90": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "p99": {
           "format": "double",
-          "type": ["number", "null"]
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2103,12 +2650,20 @@
           ]
         },
         "type": {
-          "enum": ["content"],
+          "enum": [
+            "content"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "content"],
-      "type": ["object", "null"]
+      "required": [
+        "type",
+        "content"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "PredictionContentText": {
       "properties": {
@@ -2116,11 +2671,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["text"],
+          "enum": [
+            "text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "text"],
+      "required": [
+        "type",
+        "text"
+      ],
       "type": "object"
     },
     "PreferredMaxLatency": {
@@ -2154,41 +2714,64 @@
     "PromptCacheBreakpoint": {
       "properties": {
         "mode": {
-          "enum": ["explicit"],
+          "enum": [
+            "explicit"
+          ],
           "type": "string"
         },
         "ttl": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
-      "required": ["mode"],
-      "type": ["object", "null"]
+      "required": [
+        "mode"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "PromptCacheOptions": {
       "properties": {
         "mode": {
-          "enum": ["explicit"],
+          "enum": [
+            "explicit"
+          ],
           "type": "string"
         },
         "ttl": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
-      "required": ["mode"],
-      "type": ["object", "null"]
+      "required": [
+        "mode"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "ProviderName": {
       "enum": [
+        "Hyperbolic",
         "Modal",
         "AkashML",
         "AI21",
         "AionLabs",
         "Alibaba",
         "Ambient",
+        "Ant Digital",
         "Baidu",
         "Amazon Bedrock",
         "Amazon Nova",
         "Anthropic",
+        "AnyScale",
         "Arcee AI",
         "AssemblyAI",
         "AtlasCloud",
@@ -2197,6 +2780,7 @@
         "BaseTen",
         "BytePlus",
         "Black Forest Labs",
+        "Celeris",
         "Cerebras",
         "Chutes",
         "Cirrascale",
@@ -2216,7 +2800,9 @@
         "DeepSeek",
         "DekaLLM",
         "DigitalOcean",
+        "Doubleword",
         "ElevenLabs",
+        "Fal",
         "Featherless",
         "Fireworks",
         "Fish Audio",
@@ -2234,6 +2820,8 @@
         "Io Net",
         "Inferact vLLM",
         "Inflection",
+        "KT",
+        "LangChain",
         "Liquid",
         "Makora",
         "Mara",
@@ -2251,14 +2839,20 @@
         "Nebius",
         "Nex AGI",
         "NextBit",
+        "Nscale",
         "Novita",
         "Nvidia",
         "Ollama",
         "OpenAI",
         "OpenInference",
+        "Parallel",
         "Parasail",
         "ParetoAlpha",
+        "Pareto Inference",
+        "Particle AI",
+        "Pearl Research",
         "Poolside",
+        "PrimaLabs",
         "PrimeIntellect",
         "Perceptron",
         "Perplexity",
@@ -2268,6 +2862,7 @@
         "Reka",
         "Relace",
         "Respan",
+        "River",
         "Sail Research",
         "Sakana AI",
         "SambaNova",
@@ -2275,6 +2870,7 @@
         "Seed",
         "SiliconFlow",
         "Sourceful",
+        "Speechify",
         "StepFun",
         "Stealth",
         "StreamLake",
@@ -2336,6 +2932,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "antdigital": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "anthropic": {
           "additionalProperties": {},
           "type": "object"
@@ -2385,6 +2985,10 @@
           "type": "object"
         },
         "byteplus": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "celeris": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2472,6 +3076,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "doubleword": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "elevenlabs": {
           "additionalProperties": {},
           "type": "object"
@@ -2481,6 +3089,10 @@
           "type": "object"
         },
         "fake-provider": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "fal": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2580,7 +3192,15 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "kt": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "lambda": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "langchain": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2676,6 +3296,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "nscale": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "nvidia": {
           "additionalProperties": {},
           "type": "object"
@@ -2696,11 +3320,27 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "parallel": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "parasail": {
           "additionalProperties": {},
           "type": "object"
         },
         "pareto-alpha": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "pareto-inference": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "particle-ai": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "pearl-research": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2717,6 +3357,10 @@
           "type": "object"
         },
         "poolside": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "primalabs": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2757,6 +3401,10 @@
           "type": "object"
         },
         "respan": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "river": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2801,6 +3449,10 @@
           "type": "object"
         },
         "sourceful": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "speechify": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -2899,14 +3551,27 @@
       "additionalProperties": false,
       "properties": {
         "allow_fallbacks": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "data_collection": {
-          "enum": ["deny", "allow", null],
-          "type": ["string", "null"]
+          "enum": [
+            "deny",
+            "allow",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "enforce_distillable_text": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "ignore": {
           "items": {
@@ -2919,7 +3584,10 @@
               }
             ]
           },
-          "type": ["array", "null"]
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "max_price": {
           "properties": {
@@ -2952,7 +3620,10 @@
               }
             ]
           },
-          "type": ["array", "null"]
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "options": {
           "$ref": "#/$defs/ProviderOptions"
@@ -2968,7 +3639,10 @@
               }
             ]
           },
-          "type": ["array", "null"]
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "preferred_max_latency": {
           "$ref": "#/$defs/PreferredMaxLatency"
@@ -2980,10 +3654,16 @@
           "items": {
             "$ref": "#/$defs/Quantization"
           },
-          "type": ["array", "null"]
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "require_parameters": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "sort": {
           "anyOf": [
@@ -2998,25 +3678,58 @@
             }
           ]
         },
+        "tee": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "zdr": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
-      "type": ["object", "null"]
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "ProviderSort": {
-      "enum": ["price", "throughput", "latency", "exacto"],
+      "enum": [
+        "price",
+        "throughput",
+        "latency",
+        "exacto"
+      ],
       "type": "string"
     },
     "ProviderSortConfig": {
       "properties": {
         "by": {
-          "enum": ["price", "throughput", "latency", "exacto", null],
-          "type": ["string", "null"]
+          "enum": [
+            "price",
+            "throughput",
+            "latency",
+            "exacto",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "partition": {
-          "enum": ["model", "none", null],
-          "type": ["string", "null"]
+          "enum": [
+            "model",
+            "none",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -3038,26 +3751,49 @@
       ],
       "type": "string"
     },
+    "ReasoningContext": {
+      "enum": [
+        "auto",
+        "all_turns",
+        "current_turn",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "ReasoningDetailEncrypted": {
       "properties": {
         "data": {
           "type": "string"
         },
         "format": {
-          "$ref": "#/$defs/ReasoningFormat"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "index": {
           "type": "integer"
         },
         "type": {
-          "enum": ["reasoning.encrypted"],
+          "enum": [
+            "reasoning.encrypted"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "data"],
+      "required": [
+        "type",
+        "data"
+      ],
       "type": "object"
     },
     "ReasoningDetailServerToolCall": {
@@ -3066,10 +3802,16 @@
           "type": "string"
         },
         "format": {
-          "$ref": "#/$defs/ReasoningFormat"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "index": {
           "type": "integer"
@@ -3078,26 +3820,42 @@
           "type": "string"
         },
         "tool_call_id": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "tool_name": {
           "type": "string"
         },
         "type": {
-          "enum": ["reasoning.server_tool_call"],
+          "enum": [
+            "reasoning.server_tool_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "tool_name", "arguments", "result"],
+      "required": [
+        "type",
+        "tool_name",
+        "arguments",
+        "result"
+      ],
       "type": "object"
     },
     "ReasoningDetailSummary": {
       "properties": {
         "format": {
-          "$ref": "#/$defs/ReasoningFormat"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "index": {
           "type": "integer"
@@ -3106,36 +3864,57 @@
           "type": "string"
         },
         "type": {
-          "enum": ["reasoning.summary"],
+          "enum": [
+            "reasoning.summary"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "summary"],
+      "required": [
+        "type",
+        "summary"
+      ],
       "type": "object"
     },
     "ReasoningDetailText": {
       "properties": {
         "format": {
-          "$ref": "#/$defs/ReasoningFormat"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "index": {
           "type": "integer"
         },
         "signature": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "text": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "type": {
-          "enum": ["reasoning.text"],
+          "enum": [
+            "reasoning.text"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ReasoningDetailUnion": {
@@ -3154,20 +3933,16 @@
         }
       ]
     },
-    "ReasoningFormat": {
+    "ReasoningMode": {
       "enum": [
-        "unknown",
-        "openai-responses-v1",
-        "azure-openai-responses-v1",
-        "bedrock-openai-responses-v1",
-        "bedrock-xai-responses-v1",
-        "xai-responses-v1",
-        "meta-responses-v1",
-        "anthropic-claude-v1",
-        "google-gemini-v1",
+        "standard",
+        "pro",
         null
       ],
-      "type": ["string", "null"]
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "ResponseHealingPlugin": {
       "properties": {
@@ -3175,11 +3950,15 @@
           "type": "boolean"
         },
         "id": {
-          "enum": ["response-healing"],
+          "enum": [
+            "response-healing"
+          ],
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "SearchModelsServerToolConfig": {
@@ -3191,7 +3970,11 @@
       "type": "object"
     },
     "SearchQualityLevel": {
-      "enum": ["low", "medium", "high"],
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
       "type": "string"
     },
     "StopServerToolsWhen": {
@@ -3227,11 +4010,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["finish_reason_is"],
+          "enum": [
+            "finish_reason_is"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "reason"],
+      "required": [
+        "type",
+        "reason"
+      ],
       "type": "object"
     },
     "StopServerToolsWhenHasToolCall": {
@@ -3241,11 +4029,16 @@
           "type": "string"
         },
         "type": {
-          "enum": ["has_tool_call"],
+          "enum": [
+            "has_tool_call"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "tool_name"],
+      "required": [
+        "type",
+        "tool_name"
+      ],
       "type": "object"
     },
     "StopServerToolsWhenMaxCost": {
@@ -3255,11 +4048,16 @@
           "type": "number"
         },
         "type": {
-          "enum": ["max_cost"],
+          "enum": [
+            "max_cost"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "max_cost_in_dollars"],
+      "required": [
+        "type",
+        "max_cost_in_dollars"
+      ],
       "type": "object"
     },
     "StopServerToolsWhenMaxTokensUsed": {
@@ -3268,11 +4066,16 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["max_tokens_used"],
+          "enum": [
+            "max_tokens_used"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "max_tokens"],
+      "required": [
+        "type",
+        "max_tokens"
+      ],
       "type": "object"
     },
     "StopServerToolsWhenStepCountIs": {
@@ -3281,11 +4084,16 @@
           "type": "integer"
         },
         "type": {
-          "enum": ["step_count_is"],
+          "enum": [
+            "step_count_is"
+          ],
           "type": "string"
         }
       },
-      "required": ["type", "step_count"],
+      "required": [
+        "type",
+        "step_count"
+      ],
       "type": "object"
     },
     "SubagentNestedTool": {
@@ -3299,13 +4107,23 @@
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "SubagentReasoning": {
       "properties": {
         "effort": {
-          "enum": ["max", "xhigh", "high", "medium", "low", "minimal", "none"],
+          "enum": [
+            "max",
+            "xhigh",
+            "high",
+            "medium",
+            "low",
+            "minimal",
+            "none"
+          ],
           "type": "string"
         },
         "max_tokens": {
@@ -3368,11 +4186,15 @@
           "$ref": "#/$defs/SubagentServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:subagent"],
+          "enum": [
+            "openrouter:subagent"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "SwitchyardRouterPlugin": {
@@ -3389,7 +4211,9 @@
           "type": "string"
         },
         "id": {
-          "enum": ["switchyard-router"],
+          "enum": [
+            "switchyard-router"
+          ],
           "type": "string"
         },
         "judge_model": {
@@ -3397,7 +4221,9 @@
           "type": "string"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "TraceConfig": {
@@ -3422,7 +4248,14 @@
       "type": "object"
     },
     "WebFetchEngineEnum": {
-      "enum": ["auto", "native", "openrouter", "exa", "parallel", "firecrawl"],
+      "enum": [
+        "auto",
+        "native",
+        "openrouter",
+        "exa",
+        "parallel",
+        "firecrawl"
+      ],
       "type": "string"
     },
     "WebFetchPlugin": {
@@ -3440,7 +4273,9 @@
           "type": "array"
         },
         "id": {
-          "enum": ["web-fetch"],
+          "enum": [
+            "web-fetch"
+          ],
           "type": "string"
         },
         "max_content_tokens": {
@@ -3450,7 +4285,9 @@
           "type": "integer"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "WebFetchServerTool": {
@@ -3459,11 +4296,15 @@
           "$ref": "#/$defs/WebFetchServerToolConfig"
         },
         "type": {
-          "enum": ["openrouter:web_fetch"],
+          "enum": [
+            "openrouter:web_fetch"
+          ],
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "WebFetchServerToolConfig": {
@@ -3537,11 +4378,24 @@
       "type": "object"
     },
     "WebSearchEngine": {
-      "enum": ["native", "exa", "firecrawl", "parallel", "perplexity"],
+      "enum": [
+        "native",
+        "exa",
+        "firecrawl",
+        "parallel",
+        "perplexity"
+      ],
       "type": "string"
     },
     "WebSearchEngineEnum": {
-      "enum": ["native", "exa", "parallel", "firecrawl", "perplexity", "auto"],
+      "enum": [
+        "native",
+        "exa",
+        "parallel",
+        "firecrawl",
+        "perplexity",
+        "auto"
+      ],
       "type": "string"
     },
     "WebSearchMode": {
@@ -3573,7 +4427,9 @@
           "type": "array"
         },
         "id": {
-          "enum": ["web"],
+          "enum": [
+            "web"
+          ],
           "type": "string"
         },
         "include_domains": {
@@ -3600,7 +4456,9 @@
               "$ref": "#/$defs/WebSearchUserLocation"
             },
             {
-              "required": ["type"]
+              "required": [
+                "type"
+              ]
             }
           ]
         },
@@ -3608,46 +4466,79 @@
           "$ref": "#/$defs/XSearchOptions"
         }
       },
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "WebSearchUserLocation": {
       "properties": {
         "city": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "country": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "region": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "timezone": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "type": {
-          "enum": ["approximate"],
+          "enum": [
+            "approximate"
+          ],
           "type": "string"
         }
       },
-      "type": ["object", "null"]
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "WebSearchUserLocationServerTool": {
       "properties": {
         "city": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "country": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "region": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "timezone": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "type": {
-          "enum": ["approximate"],
+          "enum": [
+            "approximate"
+          ],
           "type": "string"
         }
       },

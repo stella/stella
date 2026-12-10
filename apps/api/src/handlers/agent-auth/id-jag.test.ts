@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -12,6 +12,10 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { CryptoKey, JWK } from "jose";
 import * as v from "valibot";
 
+import {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} from "@stll/api-contract/ai-client-access";
 import { OPAQUE_ORGANIZATION_SLUG_PATTERN } from "@stll/auth-model";
 import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
@@ -22,15 +26,22 @@ import {
   AGENT_AUTH_ID_JAG_ASSERTION_TYPE,
   AGENT_AUTH_ID_JAG_JWT_TYP,
   AGENT_AUTH_IDENTITY_PATH,
-  AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
   AGENT_AUTH_TOKEN_PATH,
+  JWT_BEARER_GRANT_TYPE,
 } from "@/api/agent-auth/constants";
+import { spendIdJagJti } from "@/api/agent-auth/id-jag";
 import {
   agentDelegation,
   agentRegistration,
   agentTrustedIssuer,
 } from "@/api/db/agent-auth-schema";
-import { oauthClient, organization, user } from "@/api/db/auth-schema";
+import {
+  member,
+  oauthClient,
+  organization,
+  organizationAiClientPolicy,
+  user,
+} from "@/api/db/auth-schema";
 import { registrationDailyBudget } from "@/api/db/registration-budget-schema";
 import { rootDb } from "@/api/db/root";
 import { env } from "@/api/env";
@@ -510,6 +521,24 @@ describe("agent-auth ID-JAG replay + freshness", () => {
     expect((await readJson(secondRes))["error"]).toBe("invalid_assertion");
   });
 
+  test("a jti the replay store cannot record is refused, and not as a replay", async () => {
+    const spend = async (expiresAt: Date) =>
+      await spendIdJagJti({
+        issuer: "https://identity.harbrook.example",
+        jti: `jti-store-${Bun.randomUUIDv7()}`,
+        expiresAt,
+      });
+
+    // An expiry the store cannot write stands in for a failed write.
+    const unwritable = await spend(new Date(Number.NaN));
+    const recorded = await spend(new Date("2100-01-01T00:00:00.000Z"));
+
+    expect(Result.isError(unwritable) ? unwritable.error.reason : "spent").toBe(
+      "replay_store_unavailable",
+    );
+    expect(Result.isOk(recorded)).toBe(true);
+  });
+
   test("a stale auth_time returns 401 login_required", async () => {
     enableFeature();
     await trustIssuer();
@@ -632,6 +661,73 @@ describe("agent-auth ID-JAG existing email (step-up, no silent bind)", () => {
 });
 
 describe("agent-auth ID-JAG full exchange", () => {
+  test("an organization's refusal names itself and the next step, not a mint failure", async () => {
+    enableFeature();
+    await trustIssuer();
+    const sub = `sub-refused-${Bun.randomUUIDv7()}`;
+    const idRes = await postIdentity(
+      identityAssertionBody(
+        await mintIdJag({
+          email: `idjag-refused-${Bun.randomUUIDv7()}@harbrook.example`,
+          sub,
+        }),
+      ),
+    );
+    expect(idRes.status).toBe(200);
+    const serviceAssertion = String(
+      (await readJson(idRes))["identity_assertion"],
+    );
+    const delegation =
+      (
+        await rootDb
+          .select({
+            userId: agentDelegation.userId,
+            organizationId: agentDelegation.organizationId,
+          })
+          .from(agentDelegation)
+          .where(eq(agentDelegation.sub, sub))
+          .limit(1)
+      ).at(0) ?? panic("Expected the created delegation");
+    // The organization allows only selected members, and the agent's member
+    // is neither an owner or admin nor allowed; another person owns it.
+    const ownerId = Bun.randomUUIDv7();
+    await rootDb.insert(user).values({
+      id: ownerId,
+      name: "Harbrook owner",
+      email: `idjag-owner-${Bun.randomUUIDv7()}@harbrook.example`,
+    });
+    await rootDb.insert(member).values({
+      id: Bun.randomUUIDv7(),
+      organizationId: delegation.organizationId,
+      userId: ownerId,
+      role: "owner",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    });
+    await rootDb
+      .update(member)
+      .set({ role: "member" })
+      .where(
+        and(
+          eq(member.organizationId, delegation.organizationId),
+          eq(member.userId, delegation.userId),
+        ),
+      );
+    await rootDb.insert(organizationAiClientPolicy).values({
+      organizationId: delegation.organizationId,
+      mode: "allowed_members",
+    });
+
+    const tokenRes = await postToken({
+      grant_type: JWT_BEARER_GRANT_TYPE,
+      assertion: serviceAssertion,
+    });
+    expect(tokenRes.status).toBe(403);
+    expect(await readJson(tokenRes)).toMatchObject({
+      error: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+      message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+    });
+  });
+
   test("completes an exchange when a stored-value update is deferred", async () => {
     enableFeature();
     await trustIssuer();
@@ -676,7 +772,7 @@ describe("agent-auth ID-JAG full exchange", () => {
       try {
         testState.setConfig("AGENT_CLIENT_STORAGE_V1_ENABLED", true);
         const token = await postToken({
-          grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+          grant_type: JWT_BEARER_GRANT_TYPE,
           assertion: String(identityBody["identity_assertion"]),
         });
         expect(token.status).toBe(200);
@@ -737,7 +833,7 @@ describe("agent-auth ID-JAG full exchange", () => {
     expect(storedRows.at(0)?.credential).toStartWith("stella-agent:v1:");
 
     const tokenRes = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(tokenRes.status).toBe(200);
@@ -775,7 +871,7 @@ describe("agent-auth ID-JAG full exchange", () => {
 
     // The intermediate assertion is one-shot: a second exchange fails.
     const replayRes = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(replayRes.status).toBe(400);
@@ -801,7 +897,7 @@ describe("agent-auth ID-JAG full exchange", () => {
     // secret accepts it, whichever process signed it.
     testState.setConfig("BETTER_AUTH_SECRET", "y".repeat(32));
     const refused = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(refused.status).toBe(400);

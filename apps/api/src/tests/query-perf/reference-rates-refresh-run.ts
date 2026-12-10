@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { referenceRateChanges, referenceRateSeries } from "@/api/db/schema";
 import {
   parseCnbRepoHistory,
@@ -15,7 +14,7 @@ import {
   REFRESH_REFERENCE_RATES_TASK,
 } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -95,11 +94,7 @@ export const measureReferenceRateRefreshHistory = async (
     const task = createRefreshReferenceRatesTask({
       // The replay's context runs each unit of work in a savepoint of its
       // rolled-back measurement transaction.
-      database: (context) =>
-        asTestRaw<IngestionScopedDb>(
-          async (work: Parameters<IngestionScopedDb>[0]) =>
-            await context.db.transaction(asTestRaw(work)),
-        ),
+      database: (context) => transactionScopedDb(context.db),
       transport: () => transport,
     });
     // db-await-in-loop: one measured run per independently seeded history size.

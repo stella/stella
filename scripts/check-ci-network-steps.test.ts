@@ -1,11 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+import { compareCodeUnit } from "@stll/collation";
 
 import {
+  artifactDownloadBudgetMs,
   evaluate,
   networkViolations,
   parseAllowlist,
   scanShell,
+  STEP_HEADROOM_MS,
 } from "./check-ci-network-steps";
+import {
+  buildBudgetMs,
+  IMAGE_MODE_BUDGET_MS,
+  LOCAL_IMAGE_MODES,
+  trustedStageCount,
+} from "./ci-service-images";
 
 const WORKFLOW = ".github/workflows/fixture.yml";
 
@@ -33,8 +44,9 @@ const check = (files: Files, allowlist: readonly string[] = []) => {
   const actions = Object.keys(files).filter((file) =>
     file.endsWith("/action.yml"),
   );
+  const scripts = Object.keys(files).filter((file) => file.endsWith(".sh"));
   return evaluate(
-    networkViolations(repository(files), workflows, actions),
+    networkViolations(repository(files), workflows, actions, scripts),
     allowlist,
   );
 };
@@ -715,6 +727,328 @@ runs:
         ".github/actions/tool/action.yml: Install: route curl (apps/web/scripts/install-tool.sh) through scripts/retry.sh",
         `${WORKFLOW}: build: Install tool: curl (apps/web/scripts/install-tool.sh) needs a step timeout-minutes`,
       ].toSorted(),
+    );
+  });
+});
+
+describe("retry budgets", () => {
+  const ARTIFACT_SCRIPT = "scripts/download-run-artifact.sh";
+  const artifactScript = readFileSync(ARTIFACT_SCRIPT, "utf-8");
+  // A step keeps a minute of its own beside the retries it waits for.
+  const minutes = (ms: number) => Math.ceil((ms + STEP_HEADROOM_MS) / 60_000);
+  const imagePull = IMAGE_MODE_BUDGET_MS["--pull-images"];
+  const browserImage =
+    IMAGE_MODE_BUDGET_MS["--image"] +
+    IMAGE_MODE_BUDGET_MS["--pull-large-image"];
+  const RUN_IN_IMAGE = ".github/actions/setup-playwright/run-in-image.sh";
+  const runInImage = readFileSync(RUN_IN_IMAGE, "utf-8");
+
+  test("a step whose deadline cuts a pull's retries short fails with the minimum", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: ${String(minutes(imagePull) - 1)}
+        run: bun scripts/ci-service-images.ts --pull-images "$IMAGE"
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start services: pinned image work (--pull-images) (${WORKFLOW}) retries for up to ${String(Math.round(imagePull / 1000))} s; declare a numeric timeout-minutes of at least ${String(minutes(imagePull))} (the retries plus a minute of its own work) so a retry is never cut short`,
+    ]);
+  });
+
+  test("a step that outlasts the pull's retries passes", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: ${String(minutes(imagePull))}
+        run: image=$(bun .workflow-tooling/scripts/ci-service-images.ts --pull-images "$IMAGE")
+`),
+    });
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("the image script called through a variable is still a budgeted call", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: 1
+        run: bun "$IMAGES_SCRIPT" --pull-images "$IMAGE"
+`),
+    });
+
+    expect(report.errors).toEqual([
+      expect.stringContaining(
+        "Start services: pinned image work (--pull-images)",
+      ),
+    ]);
+  });
+
+  test("a docker flag of the same name is not the image script", () => {
+    for (const run of [
+      "docker buildx build --pull --tag app .",
+      'docker buildx build --tag "$IMAGE" --pull .',
+    ]) {
+      const report = check({
+        [WORKFLOW]: workflow(`      - name: Build
+        timeout-minutes: 1
+        run: ${run}
+`),
+      });
+
+      expect(report.errors, run).toEqual([]);
+    }
+  });
+
+  test("a variable bun runs with options before it is still the image script", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: 1
+        run: bun --no-install "\${IMAGES_SCRIPT}" --pull-images "$IMAGE"
+`),
+    });
+
+    expect(report.errors).toEqual([
+      expect.stringContaining(
+        "Start services: pinned image work (--pull-images)",
+      ),
+    ]);
+  });
+
+  test("an expression deadline cannot be checked, so a budgeted step needs a number", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start services
+        timeout-minutes: \${{ fromJSON(env.MINUTES) }}
+        run: bun scripts/ci-service-images.ts --pull-images "$IMAGE"
+`),
+    });
+
+    expect(report.errors).toEqual([
+      expect.stringContaining("declare a numeric timeout-minutes"),
+    ]);
+  });
+
+  test.each([
+    [minutes(browserImage) - 1, 1],
+    [minutes(browserImage), 0],
+  ])(
+    "a script entry's budget is the calls in its body: a job deadline of %i minutes gives %i violations",
+    (jobMinutes, count) => {
+      const report = check({
+        [RUN_IN_IMAGE]: runInImage,
+        [WORKFLOW]: `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${String(jobMinutes)}
+    steps:
+      - name: Pull browser image
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+      - name: Use browser image
+        timeout-minutes: 1
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun test
+`,
+      });
+
+      expect(report.errors).toHaveLength(count);
+      for (const error of report.errors) {
+        expect(error).toStartWith(
+          `${WORKFLOW}: build: Pull browser image: run-in-image.sh --prepare (${WORKFLOW})`,
+        );
+        expect(error).toContain(
+          `up to ${String(Math.round(browserImage / 1000))} s`,
+        );
+      }
+    },
+  );
+
+  test("calls in a composite action and the caller's own run add up", () => {
+    const files = {
+      ".github/actions/stack/action.yml": `name: Stack
+runs:
+  using: composite
+  steps:
+    - name: Pull
+      shell: bash
+      run: bun scripts/ci-service-images.ts --pull-compose docker-compose.yml postgres
+    - name: Download build
+      shell: bash
+      run: bash scripts/download-run-artifact.sh --name web-build --path dist
+`,
+      [ARTIFACT_SCRIPT]: artifactScript,
+    };
+    const budget =
+      IMAGE_MODE_BUDGET_MS["--pull-compose"] +
+      artifactDownloadBudgetMs(artifactScript, "--name web-build");
+    const report = check({
+      ...files,
+      [WORKFLOW]: workflow(`      - name: Setup stack
+        timeout-minutes: ${String(minutes(budget) - 1)}
+        uses: ./.github/actions/stack
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Setup stack: pinned image work (--pull-compose) (.github/actions/stack/action.yml), run artifact download (.github/actions/stack/action.yml) retries for up to ${String(Math.round(budget / 1000))} s; declare a numeric timeout-minutes of at least ${String(minutes(budget))} (the retries plus a minute of its own work) so a retry is never cut short`,
+    ]);
+  });
+
+  test("the job's first browser image call pulls it, even nested and offline", () => {
+    const files = {
+      [RUN_IN_IMAGE]: runInImage,
+      ".github/actions/browsers/action.yml": `name: Browsers
+runs:
+  using: composite
+  steps:
+    - name: Verify
+      shell: bash
+      run: |
+        bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --offline \\
+          bash verify.sh
+`,
+    };
+    const steps = (first: string, second: string) => `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: First
+        timeout-minutes: ${first}
+        uses: ./.github/actions/browsers
+      - name: Second
+        timeout-minutes: ${second}
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun test
+`;
+
+    expect(
+      check({
+        ...files,
+        [WORKFLOW]: steps(String(minutes(browserImage) - 1), "1"),
+      }).errors,
+    ).toEqual([
+      expect.stringContaining(
+        `${WORKFLOW}: build: First: run-in-image.sh (.github/actions/browsers/action.yml)`,
+      ),
+    ]);
+    // A later call finds the image the first one pulled.
+    expect(
+      check({ ...files, [WORKFLOW]: steps(String(minutes(browserImage)), "1") })
+        .errors,
+    ).toEqual([]);
+  });
+
+  test("an explicit prepare pays for the pull even after an earlier call", () => {
+    // The earlier call may have been skipped, so the prepare may pull.
+    const report = check({
+      [RUN_IN_IMAGE]: runInImage,
+      [WORKFLOW]: `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: First
+        if: matrix.mode == 'a'
+        timeout-minutes: ${String(minutes(browserImage))}
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun test
+      - name: Second
+        timeout-minutes: 1
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+`,
+    });
+
+    expect(report.errors).toEqual([
+      expect.stringContaining(
+        `${WORKFLOW}: build: Second: run-in-image.sh --prepare`,
+      ),
+    ]);
+  });
+
+  test("a step deadline never extends a shorter job deadline", () => {
+    const job = (jobMinutes: number) => `name: Fixture
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${String(jobMinutes)}
+    steps:
+      - name: Start services
+        timeout-minutes: ${String(minutes(imagePull) + 3)}
+        run: bun scripts/ci-service-images.ts --pull-images "$IMAGE"
+`;
+
+    expect(check({ [WORKFLOW]: job(minutes(imagePull) - 1) }).errors).toEqual([
+      `${WORKFLOW}: build: Start services: pinned image work (--pull-images) (${WORKFLOW}) retries for up to ${String(Math.round(imagePull / 1000))} s; its job needs a numeric timeout-minutes of at least ${String(minutes(imagePull))} too, since a step deadline never extends the job's`,
+    ]);
+    expect(check({ [WORKFLOW]: job(minutes(imagePull)) }).errors).toEqual([]);
+  });
+
+  test("a build counts the trusted stages of the Dockerfile it names", () => {
+    expect(buildBudgetMs("apps/api/Dockerfile")).toBe(
+      buildBudgetMs("apps/web/Dockerfile") +
+        trustedStageCount("apps/api/Dockerfile") *
+          IMAGE_MODE_BUDGET_MS["--pull-images"],
+    );
+    expect(trustedStageCount("apps/api/Dockerfile")).toBeGreaterThan(0);
+    // A Dockerfile named only by a variable is assumed to have the most.
+    expect(IMAGE_MODE_BUDGET_MS["--build"]).toBe(buildBudgetMs(undefined));
+    expect(buildBudgetMs(undefined)).toBeGreaterThanOrEqual(
+      buildBudgetMs("apps/api/Dockerfile"),
+    );
+  });
+
+  test("an artifact download's worst case follows the script's attempts, pauses and listing", () => {
+    // Three attempts of 60 s, each with 10 s of kill grace, and 5 + 15 s of
+    // pauses; a pattern adds the artifact listing under the same bound.
+    expect(artifactDownloadBudgetMs(artifactScript, "--name a")).toBe(
+      (3 * 70 + 20) * 1000,
+    );
+    expect(artifactDownloadBudgetMs(artifactScript, "--pattern 'a-*'")).toBe(
+      (4 * 70 + 20) * 1000,
+    );
+    expect(() => artifactDownloadBudgetMs("#!/bin/bash\n", "--name a")).toThrow(
+      "changed shape",
+    );
+  });
+
+  test("a workflow cannot override the download settings the budget reads", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Download build
+        timeout-minutes: 30
+        env:
+          ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS: "600"
+        run: bash scripts/download-run-artifact.sh --name web-build --path dist
+`),
+      [ARTIFACT_SCRIPT]: artifactScript,
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: sets an artifact download attempt or pause; change the defaults in ${ARTIFACT_SCRIPT} instead, so the step budgets read them`,
+    ]);
+  });
+
+  test("a script that pulls without a budget entry fails, even unused", () => {
+    const report = check({
+      "tools/new-pull.sh":
+        '#!/bin/bash\nimage=$(bun "$here/../scripts/ci-service-images.ts" --pull-images "$1")\n',
+    });
+
+    expect(report.errors).toEqual([
+      "tools/new-pull.sh: runs pinned image work (--pull-images); add the script to BUDGETED_CALLS in scripts/check-ci-network-steps.ts",
+    ]);
+  });
+
+  test("every image script mode that reaches the network has a budget", () => {
+    const source = readFileSync("scripts/ci-service-images.ts", "utf-8");
+    const modes = new Set(
+      [...source.matchAll(/mode [!=]== "(--[\w-]+)"/gu)].flatMap(([, mode]) =>
+        mode === undefined ? [] : [mode],
+      ),
+    );
+    expect([...modes].toSorted(compareCodeUnit)).toEqual(
+      [...Object.keys(IMAGE_MODE_BUDGET_MS), ...LOCAL_IMAGE_MODES].toSorted(
+        compareCodeUnit,
+      ),
     );
   });
 });

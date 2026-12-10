@@ -83,10 +83,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import {
-  classifyObservation,
-  partialObservationMetadata,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { partialObservationMetadata } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   findIdentityRowTx,
   persistedSourceDocumentIdOf,
@@ -94,10 +91,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   planDecisionPayload,
-  planDecisionProjection,
   readPreservedPayload,
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   describeDecisionRow,
@@ -112,6 +109,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-stored-derivations";
 import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   type DerivedOutputVersions,
   PROCESS_DECISION_KEPT,

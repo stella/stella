@@ -189,6 +189,21 @@ describe("a USA citation follows what the primary reference is", () => {
     ).toBe("Brown v. Board of Education, 347 U.S. 483, 495 (1954)");
   });
 
+  test("a neutral citation states its year once", () => {
+    expect(
+      formatDecisionCitation({
+        ...supremeCourt,
+        court: "Supreme Court of Arkansas",
+        caseNumber: "2024 Ark. 74",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
+        decisionDate: "2024-04-25",
+        name: "Smith v. Jones",
+        paragraph: null,
+        pincite: null,
+      }),
+    ).toBe("Smith v. Jones, 2024 Ark. 74");
+  });
+
   test("a docket is cited as a slip opinion, never as a reporter", () => {
     expect(
       formatDecisionCitation({
@@ -229,6 +244,37 @@ describe("a USA citation follows what the primary reference is", () => {
         pincite: null,
       }),
     ).toBe("Loper Bright Enterprises v. Raimondo, No. 22-451 (U.S.)");
+  });
+});
+
+describe("a Polish citation names the number by what it is", () => {
+  const input = {
+    caseNumber: "II CSK 1/20",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "POL",
+    court: "Sąd Najwyższy",
+    decisionDate: "2020-05-12",
+    decisionType: "wyrok",
+    ecli: null,
+    name: null,
+    paragraph: null,
+    pincite: null,
+  } satisfies CitationInput;
+
+  test("a docket is a file's signature", () => {
+    expect(formatDecisionCitation(input)).toEndWith(", sygn. akt II CSK 1/20");
+  });
+
+  test("an authority's decision number is its number", () => {
+    const cited = formatDecisionCitation({
+      ...input,
+      caseNumber: "QQK-1/2020",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      court: "Prezes Urzędu Ochrony Konkurencji i Konsumentów",
+      decisionType: "decyzja",
+    });
+    expect(cited).toEndWith(", nr QQK-1/2020");
+    expect(cited).not.toContain("sygn. akt");
   });
 });
 

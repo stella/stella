@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/legal-search/corpus-location";
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { corpusMemberDigest } from "@/api/lib/legal-search/corpus-pack";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   classifyCorpusReadFailure,
   CORPUS_TRANSFER_MAX_BYTES,
@@ -39,7 +40,6 @@ import {
   corpusReadFailureIsPermanent,
   deleteCorpusDocument,
   EMPTY_CORPUS_CONTENT_HASHES,
-  fulltextBytesOf,
   parsePersistedCorpusAst,
   parsePersistedCorpusSections,
   planCorpusDocumentWrite,

@@ -1,3 +1,5 @@
+import { BoundedLruCache, compareCodeUnit } from "@stll/collation";
+
 import { isRecord } from "@/api/lib/type-guards";
 import {
   isMcpDescriptorFeatureEnabled,
@@ -39,6 +41,59 @@ export const hiddenMcpDescriptorIds = (
       )
       .map(([id]) => id),
   ]);
+
+/** A hidden set with the canonical key its scoped forms are memoized on. */
+export type HiddenMcpDescriptors = {
+  ids: ReadonlySet<string>;
+  /** Canonical spelling of `ids`: sorted, one id per line. */
+  key: string;
+};
+
+export const hiddenMcpDescriptors = (
+  context: McpFeatureAccessContext | undefined,
+  definitions: readonly { name: string; featureId?: string | undefined }[],
+): HiddenMcpDescriptors => {
+  const ids = hiddenMcpDescriptorIds(context, definitions);
+  return { ids, key: [...ids].toSorted(compareCodeUnit).join("\n") };
+};
+
+/**
+ * Most sessions hide the same set (invitation-only features are off for most
+ * organizations), so the scoped form of a shipped description is memoized by
+ * hidden set and then by the text: a hit is the value a recompute would give.
+ */
+const SCOPED_STATIC_DESCRIPTION_VARIANTS = 16;
+const scopedStaticDescriptions = new BoundedLruCache<
+  string,
+  Map<string, string>
+>(SCOPED_STATIC_DESCRIPTION_VARIANTS);
+
+/**
+ * `scopeMcpDescriptorProse` for text shipped in code: registry descriptions
+ * and the projections derived from them. The inner map is bounded only by
+ * that shipped set, so tenant-authored text (a dynamic tool's description)
+ * goes through `scopeMcpDescriptorProse` and is never retained.
+ */
+export const scopeStaticMcpDescriptorProse = (
+  description: string,
+  hidden: HiddenMcpDescriptors,
+): string => {
+  if (hidden.ids.size === 0) {
+    return description;
+  }
+  let descriptions = scopedStaticDescriptions.get(hidden.key);
+  if (descriptions === undefined) {
+    descriptions = new Map();
+    scopedStaticDescriptions.set(hidden.key, descriptions);
+  }
+  const cached = descriptions.get(description);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const scoped = scopeMcpDescriptorProse(description, hidden.ids);
+  descriptions.set(description, scoped);
+  return scoped;
+};
 
 export const scopeMcpDescriptorProse = (
   text: string,

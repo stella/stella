@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/professional-use";
 
 import { AGENT_IDENTITY_CREATE_USER_PATH } from "@/api/lib/auth/agent-auth-user";
+import { AUTO_CONNECT_CREATE_USER_PATH } from "@/api/lib/auth/auto-connect-user";
 import {
   readCreationAcceptance,
   requireUserCreationOrigin,
@@ -35,6 +36,7 @@ describe("account creation origin", () => {
     ["/sso/callback/sso_acme", "sso_registration"],
     ["/sso/callback/:providerId", "sso_registration"],
     [AGENT_IDENTITY_CREATE_USER_PATH, "agent_provisioning"],
+    [AUTO_CONNECT_CREATE_USER_PATH, "auto_connect_provisioning"],
     [REVIEW_ACCOUNT_CREATE_USER_PATH, "operator_command"],
   ] as const)("an account created through %s has origin %s", (path, origin) => {
     expect(requireUserCreationOrigin(path)).toBe(origin);
@@ -106,6 +108,7 @@ describe("acceptance at creation", () => {
 
   test.each([
     [AGENT_IDENTITY_CREATE_USER_PATH],
+    [AUTO_CONNECT_CREATE_USER_PATH],
     [REVIEW_ACCOUNT_CREATE_USER_PATH],
   ])(
     "an account created through %s is never accepted, whatever it names",

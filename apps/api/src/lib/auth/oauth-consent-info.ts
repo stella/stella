@@ -20,10 +20,16 @@ import {
   LOOPBACK_REDIRECT_PATH,
 } from "@stll/cli/client-metadata-document";
 
+import { readGrantAiClientAccess } from "@/api/db/root";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { getOutlookAddinRedirectUri } from "@/api/lib/auth/outlook-addin-origin";
+import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import type { OAUTH_REGISTRATION_SCOPE_POLICY } from "@/api/lib/db/oauth-scope-policy";
 import { isLoopbackRedirectUri } from "@/api/lib/oauth-loopback-registration";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 
 type HttpsUrl = `https://${string}`;
 
@@ -201,6 +207,13 @@ type FirstPartyOAuthClientEntry = {
   readonly documentPath: `/${string}`;
   readonly redirect: FirstPartyRedirect;
   readonly brand: FirstPartyBrand;
+  /**
+   * Whether the organization's AI assistant policy decides the client
+   * (`ai-client-connection.ts`). stella's own app surfaces are exempt; the
+   * stella CLI is decided like any assistant, since it hands its tokens to
+   * coding agents and any script can present its public id.
+   */
+  readonly aiClientPolicy: "decided" | "exempt";
 };
 
 /**
@@ -216,22 +229,26 @@ export const FIRST_PARTY_OAUTH_CLIENTS = {
     documentPath: CLI_CLIENT_METADATA_PATH,
     redirect: { type: "loopback", path: LOOPBACK_REDIRECT_PATH },
     brand: "stella_cli",
+    aiClientPolicy: "decided",
   },
   mobile: {
     documentPath: MOBILE_CLIENT_METADATA_PATH,
     redirect: { type: "exact", uris: MOBILE_REDIRECT_URIS },
     brand: "stella_ios",
+    aiClientPolicy: "exempt",
   },
   outlook: {
     documentPath: OUTLOOK_CLIENT_METADATA_PATH,
     redirect: { type: "outlook_addin" },
     brand: "stella_outlook",
+    aiClientPolicy: "exempt",
   },
   // stella connecting to an MCP server as a client.
   mcp_connector: {
     documentPath: "/v1/mcp/oauth/client-metadata.json",
     redirect: { type: "document_origin", path: "/v1/mcp/oauth/callback" },
     brand: "stella",
+    aiClientPolicy: "exempt",
   },
 } as const satisfies Record<string, FirstPartyOAuthClientEntry>;
 
@@ -260,6 +277,30 @@ export const findFirstPartyOAuthClient = (
   );
   return entry && { entry, origin: url.origin };
 };
+
+/**
+ * Whether the organization's AI assistant policy decides an OAuth client:
+ * every client but the first-party ones marked exempt.
+ */
+export const isAiClientPolicyClient = (
+  clientId: string,
+  verifiedOrigins: readonly string[],
+): boolean =>
+  findFirstPartyOAuthClient(clientId, verifiedOrigins)?.entry.aiClientPolicy !==
+  "exempt";
+
+/**
+ * The client ids the AI assistant policy never decides: each exempt
+ * entry's document URL on each of stella's own origins.
+ */
+export const aiClientPolicyExemptClientIds = (
+  verifiedOrigins: readonly string[],
+): string[] =>
+  verifiedOrigins.flatMap((origin) =>
+    Object.values(FIRST_PARTY_OAUTH_CLIENTS)
+      .filter(({ aiClientPolicy }) => aiClientPolicy === "exempt")
+      .map(({ documentPath }) => new URL(documentPath, origin).href),
+  );
 
 /** Whether a first-party client may be sent its code at `redirectUri`. */
 export const isFirstPartyRedirectAllowed = (
@@ -442,6 +483,32 @@ export const getOAuthConsentInfo = (
   };
 };
 
+/**
+ * Whether the active organization lets this member connect the client, so
+ * the consent page can say so before the member allows it; consent itself
+ * refuses the same way (`organization-grant-guard.ts`). stella's own apps
+ * and a session with no active organization are never refused here.
+ */
+const consentAiClientAccess = async ({
+  clientId,
+  session,
+  verifiedOrigins,
+}: {
+  clientId: string;
+  session: { userId: string; activeOrganizationId?: string | null | undefined };
+  verifiedOrigins: readonly string[];
+}): Promise<"allowed" | "not_allowed"> => {
+  const organizationId = session.activeOrganizationId;
+  if (!organizationId || !isAiClientPolicyClient(clientId, verifiedOrigins)) {
+    return "allowed";
+  }
+  const access = await readGrantAiClientAccess({
+    organizationId: brandPersistedOrganizationId(organizationId),
+    userId: brandPersistedUserId(session.userId),
+  });
+  return aiClientRefuses(access) ? "not_allowed" : "allowed";
+};
+
 export const createOAuthConsentInfoPlugin = (
   configuredUrls: readonly string[],
 ) =>
@@ -470,12 +537,15 @@ export const createOAuthConsentInfoPlugin = (
             );
           }
           ctx.setHeader(CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL);
-          return ctx.json(
-            getOAuthConsentInfo(
-              client,
-              getVerifiedOAuthOrigins(configuredUrls),
-            ),
-          );
+          const verifiedOrigins = getVerifiedOAuthOrigins(configuredUrls);
+          return ctx.json({
+            ...getOAuthConsentInfo(client, verifiedOrigins),
+            aiClientAccess: await consentAiClientAccess({
+              clientId: client.clientId,
+              session: ctx.context.session.session,
+              verifiedOrigins,
+            }),
+          });
         },
       ),
     },

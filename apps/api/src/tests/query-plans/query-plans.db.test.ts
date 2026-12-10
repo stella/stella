@@ -19,7 +19,12 @@ import {
 } from "@/api/lib/legal-search/sk-document-outstanding-index";
 import { pendingDeferredDocumentSql } from "@/api/lib/legal-search/sk-document-pending-sql";
 import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
+import { CASE_LAW_LISTING_ONLY_WALK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { isRecord } from "@/api/lib/type-guards";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -32,6 +37,7 @@ import {
   explainRoot,
   heapFetchRiskViolations,
   indexedAccessPaths,
+  pageIndexWalkViolations,
   scanOccurrences,
   withoutAuthorizationSubplans,
 } from "@/api/tests/query-plans/plan-walker";
@@ -57,7 +63,10 @@ import {
 
 import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
 import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
-import { isPendingRowRepair } from "../../db/pending-row-backfill";
+import {
+  isPendingRowRepair,
+  OWN_PICK_CORPUS_WALKS,
+} from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -152,19 +161,12 @@ const explainPlanOn =
     };
 
     if (role === "root") {
-      return await database.transaction(async (rootTx) => {
-        // SAFETY: the PGlite transaction exposes the production root query surface.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test transaction stands in for the production root transaction
-        const tx = rootTx as unknown as Transaction;
-        return await run(tx);
-      });
+      return await transactionScopedDb(database)(run);
     }
-    return await withPublicLawReaderRole(database, async (roleTx) => {
-      // SAFETY: the role transaction exposes the production public-read select surface.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a production transaction
-      const tx = roleTx as unknown as Transaction;
-      return await run(tx);
-    });
+    return await withPublicLawReaderRole(
+      database,
+      async (roleTx) => await run(testTransaction(roleTx)),
+    );
   };
 
 const explainOn =
@@ -312,10 +314,20 @@ for (const entry of QUERY_PLAN_REGISTRY) {
   );
 }
 
-/** Every registered pending-row backfill's walk, from the repair registry. */
-const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
-  .map(({ pendingRowWalk }) => pendingRowWalk)
-  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+/**
+ * The pending-row walks scheduler tasks run, outside the repair registry:
+ * their completion is the job's own, so they have no completion probe.
+ */
+const SCHEDULED_WALKS = [CASE_LAW_LISTING_ONLY_WALK.plan];
+const scheduledWalks = new Set(SCHEDULED_WALKS.map(({ name }) => name));
+
+/** Every pending-row walk: each registered backfill's, and each scheduled one. */
+const PENDING_ROW_WALKS = [
+  ...ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).map(
+    ({ pendingRowWalk }) => pendingRowWalk,
+  ),
+  ...SCHEDULED_WALKS,
+].toSorted((left, right) => compareCodeUnit(left.name, right.name));
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
 const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
   highVolumeTables.has(tableName),
@@ -324,58 +336,145 @@ const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
 test("every pending-row walk on a high-volume table names its page index", () => {
   expect(HIGH_VOLUME_WALKS.length).toBeGreaterThan(0);
   expect(
-    HIGH_VOLUME_WALKS.filter(({ walk }) => !("pageIndex" in walk)).map(
+    HIGH_VOLUME_WALKS.filter(({ pageIndex }) => pageIndex === null).map(
       ({ name }) => name,
     ),
   ).toEqual([]);
 });
 
+const ownPickWalks = new Set<string>(OWN_PICK_CORPUS_WALKS);
+
+test("every pending-row walk on a high-volume table picks through PendingRowPick", () => {
+  expect(
+    HIGH_VOLUME_WALKS.filter(
+      ({ name, pick }) => pick === null && !ownPickWalks.has(name),
+    ).map(({ name }) => name),
+  ).toEqual([]);
+});
+
 /**
- * Every read a walk owns on its table: its first page, at the size a batch
- * starts at, and the completion probe every boot and drain runs before it.
+ * Every read a walk owns on its table: its first page, at the walk's own
+ * batch size (the most a batch reads), and the completion probe a migrate
+ * run or drain runs before it.
  */
 const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
-  ({ name, tableName, walk, firstPage, probe }) => {
-    const pageIndex =
-      "pageIndex" in walk
-        ? walk.pageIndex
-        : panic(`${name} declares no page index`);
+  ({
+    name,
+    tableName,
+    pageIndex: declared,
+    batchSize,
+    probeIndex,
+    firstPage,
+    probe,
+  }) => {
+    const pageIndex = declared ?? panic(`${name} declares no page index`);
     return [
       {
         read: `${name} first page`,
         tableName,
         pageIndex,
+        pageSize: batchSize,
         statement: (
           firstPage ?? panic(`${name} declares no first page`)
-        ).replaceAll("$1", "500"),
+        ).replaceAll("$1", () => String(batchSize)),
       },
-      {
-        read: `${name} completion probe`,
-        tableName,
-        pageIndex,
-        statement: probe ?? panic(`${name} declares no completion probe`),
-      },
+      ...(scheduledWalks.has(name)
+        ? []
+        : [
+            {
+              read: `${name} completion probe`,
+              tableName,
+              pageIndex: probeIndex ?? pageIndex,
+              pageSize: batchSize,
+              statement: probe ?? panic(`${name} declares no completion probe`),
+            },
+          ]),
     ];
   },
 );
 
-for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
-  test(`${name} reads through its walk's page index, never the whole key`, async () => {
+/** A partial index's predicate, as the catalog prints it; null for a full index. */
+const partialIndexPredicate = async (index: string): Promise<string | null> => {
+  const row = executedRows(
+    await db.execute(sql`
+      SELECT pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+        FROM pg_index
+        JOIN pg_class ON pg_class.oid = pg_index.indexrelid
+       WHERE pg_class.relname = ${index}
+         AND pg_class.relnamespace = 'public'::regnamespace
+    `),
+  ).at(0);
+  if (!isRecord(row)) {
+    return panic(`No index ${index}`);
+  }
+  const predicate = row["predicate"];
+  return typeof predicate === "string" ? predicate : null;
+};
+
+for (const { read, tableName, pageIndex, pageSize, statement } of WALK_READS) {
+  test(`${read} reads through its walk's page index, never the whole key`, async () => {
     const scans = await explainPhysical("root", () => sql.raw(statement));
-    const onTable = scans.filter(({ relation }) => relation === tableName);
-    expect(onTable.length).toBeGreaterThan(0);
     assertPlan(
-      onTable.flatMap(({ nodeType, index }) =>
-        index === pageIndex && /^Index (Only )?Scan$/u.test(nodeType)
-          ? []
-          : [
-              `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
-            ],
-      ),
+      pageIndexWalkViolations({
+        read,
+        tableName,
+        pageIndex,
+        partialPredicate: await partialIndexPredicate(pageIndex),
+        pageSize,
+        statement,
+        scans,
+      }),
       scans,
     );
   });
 }
+
+const PENDING_INDEX_PICKS = PENDING_ROW_WALKS.flatMap(
+  ({ name, tableName, pending, pick }) =>
+    pick?.kind === "pendingIndex"
+      ? [{ name, tableName, pending, index: pick.pageIndex }]
+      : [],
+);
+
+/**
+ * A pick that walks a pending index reads only that index's rows, so the
+ * index must hold exactly the repair's pending rows: its predicate is the
+ * repair's own, as PostgreSQL prints both.
+ */
+test("every pending-index pick walks an index of exactly its pending rows", async () => {
+  expect(PENDING_INDEX_PICKS.length).toBeGreaterThan(0);
+  const scratch = "pending_index_pick_scratch_idx";
+  for (const { name, tableName, pending, index } of PENDING_INDEX_PICKS) {
+    // db-await-in-loop: one scratch index per pick, built and dropped in turn
+    await db.execute(
+      sql.raw(
+        `CREATE INDEX ${scratch} ON public.${tableName} (id) WHERE ${pending}`,
+      ),
+    );
+    try {
+      const printed = new Map(
+        executedRows(
+          // db-await-in-loop: the predicates of this pick's two indexes
+          await db.execute(sql`
+            SELECT built.relname AS name,
+                   pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+              FROM pg_index
+              JOIN pg_class AS built ON built.oid = pg_index.indexrelid
+             WHERE built.relname IN (${index}, ${scratch})`),
+        ).flatMap((row) =>
+          isRecord(row) && typeof row["name"] === "string"
+            ? [[row["name"], row["predicate"]] as const]
+            : [],
+        ),
+      );
+      expect(printed.get(scratch), name).toBeString();
+      expect(printed.get(index), name).toBe(printed.get(scratch));
+    } finally {
+      // db-await-in-loop: the scratch index goes before the next pick's
+      await db.execute(sql.raw(`DROP INDEX ${scratch}`));
+    }
+  }
+});
 
 test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
   const entry =

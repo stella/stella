@@ -53,6 +53,10 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
+import {
   assignDecisionCourtIdsTx,
   writeDecisionCourtIdentityTx,
 } from "@/api/lib/case-law/decision-court-assignment";
@@ -72,8 +76,8 @@ import {
   parseCourtIdentityPage,
   parseCourtIdentitySources,
   parseCourtIdentityWrite,
-  renameCourtStatement,
-  revertCourtIdentityStatement,
+  renameCourtTx,
+  revertCourtIdentityTx,
   selectCourtIdentityPageStatement,
 } from "@/api/scripts/repair-court-identity-plan";
 import type {
@@ -168,13 +172,20 @@ const logWrite = (write: CourtIdentityWrite): void => {
   appendFileSync(logTarget, `${line}\n`);
 };
 
+type IngestionTransaction = Parameters<Parameters<typeof ingestionDb>[0]>[0];
+
+/**
+ * One row's court write: the graph admitted first, then the row's projection
+ * source, then the write's own resolution snapshot.
+ */
 const writeWithProjection = async (
   decisionId: SafeId<"caseLawDecision">,
   write: (
-    tx: Parameters<Parameters<typeof ingestionDb>[0]>[0],
+    tx: CitationGraphTransaction<IngestionTransaction>,
   ) => Promise<boolean>,
 ): Promise<boolean> =>
-  await ingestionDb(
+  await runCitationGraphTransaction(
+    ingestionDb,
     async (tx) => await writeDecisionCourtIdentityTx(tx, { decisionId, write }),
   );
 
@@ -188,14 +199,11 @@ const rollback = async (file: string): Promise<void> => {
   for (const line of lines.toReversed()) {
     const write = parseCourtIdentityWrite(line);
     const id = brandPersistedCaseLawDecisionId(write.id);
-    const revert = async (
-      tx: Parameters<Parameters<typeof ingestionDb>[0]>[0],
-    ): Promise<boolean> =>
-      // audit: skip — operator revert of a derived court identity
-      executedRows(await tx.execute(revertCourtIdentityStatement(write)))
-        .length > 0;
     // db-await-in-loop: one transaction per row, each with its projection lock
-    const written = await writeWithProjection(id, revert);
+    const written = await writeWithProjection(
+      id,
+      async (tx) => await revertCourtIdentityTx(tx, write),
+    );
     if (written) {
       reverted += 1;
     } else {
@@ -252,17 +260,12 @@ const renameRow = async (
   const done = await writeWithProjection(
     assignment.row.id,
     async (tx) =>
-      // audit: skip — operator repair of a derived court identity
-      executedRows(
-        await tx.execute(
-          renameCourtStatement({
-            courtId: assignment.courtId,
-            from: assignment.from,
-            id: assignment.row.id,
-            to: assignment.to,
-          }),
-        ),
-      ).length > 0,
+      await renameCourtTx(tx, {
+        courtId: assignment.courtId,
+        from: assignment.from,
+        id: assignment.row.id,
+        to: assignment.to,
+      }),
   );
   if (!done) {
     tally.superseded += 1;

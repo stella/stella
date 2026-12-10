@@ -4,6 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   aggregateExecutionRows,
   aggregateFences,
@@ -15,10 +16,191 @@ import {
 
 import {
   AggregateLockBusy,
+  lockCaseLawDecisionRows,
+  lockCaseLawKeys,
+  lockCitationGraphGate,
+  lockCitationGraphGateWithin,
   ROW_LOCK_MODES,
+  tryLockCaseLawKey,
   withAggregateLock,
   withAggregateTransaction,
 } from "./aggregate-lock";
+
+/** A transaction that records each statement and grants every lock. */
+const corpusLockRecorder = () => {
+  const statements: string[] = [];
+  const tx = {
+    execute: async (statement: SQL) => {
+      const { sql } = new PgDialect().sqlToQuery(statement);
+      statements.push(sql);
+      return sql.includes("pg_try_advisory_xact_lock")
+        ? [{ locked: true }]
+        : [];
+    },
+  };
+  return { tx, statements };
+};
+
+const DECISION = createSafeId<"caseLawDecision">();
+
+describe("case-law corpus lock order", () => {
+  test("the declared order runs, and the gate asked for again while held is no wait", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCaseLawKeys({
+      tx,
+      namespace: "corpusAddress",
+      keys: ["legal-corpus/packs/a"],
+    });
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    await lockCitationGraphGate({ tx, mode: "shared" });
+    expect(statements).toHaveLength(4);
+  });
+
+  test("an address lock after the graph refuses before its statement", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    expect(
+      await rejectionOf(
+        lockCaseLawKeys({
+          tx,
+          namespace: "corpusAddress",
+          keys: ["legal-corpus/packs/a"],
+        }),
+      ),
+    ).toMatchObject({
+      message: "Take the corpusAddress lock before the citationGraph lock",
+    });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("the graph after decision rows refuses before its statement", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    expect(
+      await rejectionOf(lockCitationGraphGate({ tx, mode: "exclusive" })),
+    ).toMatchObject({
+      message: "Take the citationGraph lock before the decisionRows lock",
+    });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("a queued graph admission after decision rows refuses before it waits", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    expect(
+      await rejectionOf(lockCitationGraphGateWithin({ tx, waitMs: 1000 })),
+    ).toMatchObject({
+      message: "Take the citationGraph lock before the decisionRows lock",
+    });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("a queued graph admission that times out holds nothing after it", async () => {
+    const statements: string[] = [];
+    // The server's answer to a wait that ran past its lock timeout.
+    const timedOut = Object.assign(new Error("lock timeout"), {
+      code: "55P03",
+    });
+    let gateWaited = false;
+    const tx = {
+      execute: async (statement: SQL) => {
+        const { sql } = new PgDialect().sqlToQuery(statement);
+        statements.push(sql);
+        // Only the gate's wait runs out; the address lock after it is granted.
+        if (!gateWaited && sql.includes("pg_advisory_xact_lock(")) {
+          gateWaited = true;
+          return await Promise.reject(timedOut);
+        }
+        // The timeouts the wait restores after its savepoint.
+        return sql.includes("current_setting")
+          ? [{ statement_timeout: "0", lock_timeout: "0" }]
+          : [];
+      },
+    };
+    expect(await lockCitationGraphGateWithin({ tx, waitMs: 10 })).toBe(false);
+    // Not admitted: an address lock is not ranked after a graph it never held.
+    await lockCaseLawKeys({
+      tx,
+      namespace: "corpusAddress",
+      keys: ["legal-corpus/packs/a"],
+    });
+    expect(statements.at(-1)).toContain("pg_advisory_xact_lock");
+  });
+
+  test("an admitted queued graph admission bars an address lock after it", async () => {
+    const statements: string[] = [];
+    const tx = {
+      execute: async (statement: SQL) => {
+        const { sql } = new PgDialect().sqlToQuery(statement);
+        statements.push(sql);
+        return await Promise.resolve(
+          sql.includes("current_setting")
+            ? [{ statement_timeout: "0", lock_timeout: "0" }]
+            : [],
+        );
+      },
+    };
+    expect(await lockCitationGraphGateWithin({ tx, waitMs: 10 })).toBe(true);
+    const taken = statements.length;
+    expect(
+      await rejectionOf(
+        lockCaseLawKeys({
+          tx,
+          namespace: "corpusAddress",
+          keys: ["legal-corpus/packs/a"],
+        }),
+      ),
+    ).toMatchObject({
+      message: "Take the corpusAddress lock before the citationGraph lock",
+    });
+    expect(statements).toHaveLength(taken);
+  });
+
+  test("an address taken without waiting after the graph still bars waiting for another", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    expect(
+      await tryLockCaseLawKey({
+        tx,
+        namespace: "corpusAddress",
+        key: "legal-corpus/packs/a",
+      }),
+    ).toBe(true);
+    expect(
+      await rejectionOf(
+        lockCaseLawKeys({
+          tx,
+          namespace: "corpusAddress",
+          keys: ["legal-corpus/packs/b"],
+        }),
+      ),
+    ).toMatchObject({
+      message: "Take the corpusAddress lock before the citationGraph lock",
+    });
+    expect(statements).toHaveLength(2);
+  });
+
+  test("upgrading a shared gate to exclusive after decision rows refuses before its statement", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCitationGraphGate({ tx, mode: "shared" });
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    await lockCitationGraphGate({ tx, mode: "shared" });
+    expect(
+      await rejectionOf(lockCitationGraphGate({ tx, mode: "exclusive" })),
+    ).toMatchObject({
+      message: "Take the citationGraph lock before the decisionRows lock",
+    });
+    expect(statements).toHaveLength(3);
+  });
+
+  test("other key schemes are outside the order", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });
+    await lockCaseLawKeys({ tx, namespace: "documentFetch", keys: [DECISION] });
+    expect(statements).toHaveLength(2);
+  });
+});
 
 describe("blocking aggregate order regressions", () => {
   test("chat revision locks scope the thread to its principal and the message to its thread", async () => {

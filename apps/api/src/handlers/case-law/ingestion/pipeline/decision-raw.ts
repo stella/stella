@@ -1,12 +1,7 @@
 import { Result } from "better-result";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
-import {
-  decodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  type SourceRawPartPresence,
-  sourceRawPartPresence,
-} from "@stll/case-law-ingestion-core/source-raw-envelope";
+import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -17,7 +12,11 @@ import {
   PROCESS_DECISION_STATUS,
   wrappedErrorDetail,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type {
+  ProcessResult,
+  RawWriteFailureKind,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/raw-part-presence";
 import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import type { ProcessDecisionAttemptOptions } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -32,7 +31,9 @@ import type {
   RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
@@ -96,27 +97,20 @@ export const recordAbandonedRawWrite = async ({
   }
 };
 
-const storedArtifactPartPresence = (
-  result: Pick<IngestionResult, "sourceRaw" | "sourceRawBytes">,
-  contentType: string,
-): SourceRawPartPresence | null => {
-  if (contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE) {
-    return null;
-  }
-  const { sourceRaw, sourceRawBytes } = result;
-  const raw =
-    sourceRawBytes === undefined
-      ? sourceRaw
-      : Result.try(() =>
-          new TextDecoder("utf-8", { fatal: true }).decode(sourceRawBytes),
-        ).unwrapOr(undefined);
-  const parts = raw === undefined ? null : decodeSourceRawEnvelope(raw);
-  return parts === null ? null : sourceRawPartPresence(parts);
-};
+/**
+ * A raw-source write for an existing decision did not land: its row keeps the
+ * old input and the page holds until the write succeeds.
+ */
+const SOURCE_RAW_REWRITE_FAILED = failureSink({
+  event: "case_law.ingestion.source_raw_rewrite_failed",
+  expected: [],
+});
 
 /** The raw-source pointer the row write records. */
-export type SourceRawArtifact = {
-  s3UploadFailed: boolean;
+export type SourceRawArtifact = (
+  | { s3UploadFailed: false }
+  | { s3UploadFailed: true; failure: RawWriteFailureKind }
+) & {
   sourceRawContentType: string | null;
   sourceRawS3Key: string | null;
   partPresence?: SourceRawPartPresence | null;
@@ -163,9 +157,9 @@ export const acquireSourceRawArtifact = async ({
     });
   }
 
-  const rawWriteFailed = (error: unknown) => {
-    const safeError = sanitizeErrorForOutput(error);
+  const rawWriteFailed = (error: unknown, failure: RawWriteFailureKind) => {
     if (!existing) {
+      const safeError = sanitizeErrorForOutput(error);
       // New decision: hold the page's cursor and retry the slice.
       // Inserting with sourceRawS3Key: null would set sourceHash,
       // causing the dedup check to skip it permanently — the raw
@@ -198,17 +192,24 @@ export const acquireSourceRawArtifact = async ({
           status: PROCESS_DECISION_STATUS.RETRYABLE,
           inserted: false,
           reason: PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE,
+          rawWriteFailure: failure,
         },
       } as const;
     }
 
-    captureError(
-      safeError,
-      handlerErrorContext("rawSource.updateFailure", {
-        sourceId,
+    // The row is kept and the page holds, so the failure is observed here:
+    // nothing downstream says why the decision keeps coming back.
+    // The error itself, not its output projection: the failure owner reads
+    // its tag and class to grade it, and keeps caller text out on its own.
+    observeFailure(error, {
+      sink: SOURCE_RAW_REWRITE_FAILED,
+      ctx: {
+        decisionId,
+        source: sourceId,
+        outcome: failure,
         step: "uploadSourceRaw",
-      }),
-    );
+      },
+    });
 
     // Update: preserve existing S3 key and DO NOT advance sourceHash.
     // If we wrote the new hash with the old key, the hash mismatch
@@ -216,6 +217,7 @@ export const acquireSourceRawArtifact = async ({
     // be corrected through normal ingestion.
     return acquired({
       s3UploadFailed: true,
+      failure,
       sourceRawS3Key: existing.sourceRawS3Key,
       sourceRawContentType: existing.sourceRawContentType,
     });
@@ -250,7 +252,7 @@ export const acquireSourceRawArtifact = async ({
     const written = await writeRaw();
     signal?.throwIfAborted();
     if (Result.isError(written)) {
-      return rawWriteFailed(written.error);
+      return rawWriteFailed(written.error, written.error._tag);
     }
     return written.value === undefined
       ? acquired({
@@ -270,7 +272,7 @@ export const acquireSourceRawArtifact = async ({
     if (rawWrites.window.admission !== undefined) {
       throw error;
     }
-    return rawWriteFailed(error);
+    return rawWriteFailed(error, "thrown");
   }
 };
 
@@ -297,7 +299,18 @@ export const archivePreservedObservationRaw = async ({
     ...rawOptions,
     preservesExistingDetail: false,
   });
-  if (archived.type === "acquired" && !archived.artifact.s3UploadFailed) {
+  // The retry a failed write answers with, carrying why it did not land.
+  let retry: ProcessResult;
+  if (archived.type === "retry") {
+    retry = archived.outcome;
+  } else if (archived.artifact.s3UploadFailed) {
+    retry = {
+      status: PROCESS_DECISION_STATUS.RETRYABLE,
+      inserted: false,
+      reason: PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE,
+      rawWriteFailure: archived.artifact.failure,
+    };
+  } else {
     return null;
   }
   await recordAbandonedRawWrite({
@@ -307,11 +320,7 @@ export const archivePreservedObservationRaw = async ({
     decisionId: rawOptions.decisionId,
     sourceId: rawOptions.sourceId,
   });
-  return {
-    status: PROCESS_DECISION_STATUS.RETRYABLE,
-    inserted: false,
-    reason: PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE,
-  };
+  return retry;
 };
 
 /**
@@ -326,16 +335,17 @@ export const archivePreservedObservationRaw = async ({
  * complete with `inserted: false`, so it is left alone.
  */
 export const withSourceRawRetry = (
-  s3UploadFailed: boolean,
+  rawArtifact: SourceRawArtifact,
   outcome: ProcessResult,
 ): ProcessResult =>
-  s3UploadFailed &&
+  rawArtifact.s3UploadFailed &&
   outcome.status === PROCESS_DECISION_STATUS.COMPLETE &&
   outcome.inserted
     ? {
         status: PROCESS_DECISION_STATUS.RETRYABLE,
         inserted: true,
         reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE,
+        rawWriteFailure: rawArtifact.failure,
       }
     : outcome;
 

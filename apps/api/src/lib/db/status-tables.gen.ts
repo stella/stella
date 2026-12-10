@@ -420,6 +420,7 @@ export const ENUM_COLUMNS = {
   corpus_change_log: ["family", "op"],
   corpus_generation_routes: ["family"],
   corpus_index_generation_flips: ["family"],
+  corpus_index_generation_route_modes: ["family", "mode"],
   corpus_index_generation_seeding_passes: ["family"],
   corpus_index_generations: ["family"],
   corpus_index_group_enrollments: ["contract_version", "family"],
@@ -602,6 +603,7 @@ export const ENUM_COLUMNS = {
   oauth_client: ["registration_origin"],
   office_file_evidence: ["entity_feature_gate", "format"],
   organization_access_states: ["origin"],
+  organization_ai_client_policy: ["mode"],
   organization_data_exports: ["version_scope"],
   organization_settings: [
     "ai_billing_drafts_mode",

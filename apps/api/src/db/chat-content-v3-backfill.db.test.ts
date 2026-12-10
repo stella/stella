@@ -482,6 +482,7 @@ test("interruption rolls back the current batch and a new runtime resumes from t
     await installGuards(connection);
     const openRuntime = () =>
       createBackfillRuntime({
+        slotPriority: { kind: "backfill" },
         connection,
         name: "chat-content-v3-message",
         tableName: "chat_messages",

@@ -316,6 +316,53 @@ const columnTupleSource = (
       )}::text::jsonb) AS r(relation text, column_name text)`;
 
 /**
+ * The upper bound: required plus permitted. Every column `current_user` can
+ * read outside it is excess, including a grant no release has declared, one
+ * row per column. Reads the `granted` relation of the enclosing query, so a
+ * column is judged by its own declaration alone.
+ */
+const readableColumnsOutsideGranted = sql`
+  SELECT schemas.nspname AS schema, tables.relname AS relation,
+    columns.attname AS "column"
+  FROM pg_attribute AS columns
+  INNER JOIN pg_class AS tables ON tables.oid = columns.attrelid
+  INNER JOIN pg_namespace AS schemas
+    ON schemas.oid = tables.relnamespace
+  LEFT JOIN granted
+    ON schemas.nspname = 'public'
+    AND granted.relation = tables.relname
+    AND granted.column_name = columns.attname
+  WHERE schemas.nspname <> 'information_schema'
+    AND schemas.nspname !~ '^pg_'
+    AND tables.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND columns.attnum > 0
+    AND NOT columns.attisdropped
+    AND granted.relation IS NULL
+    AND has_column_privilege(
+      current_user,
+      columns.attrelid,
+      columns.attnum,
+      'SELECT'
+    )
+`;
+
+/**
+ * The columns `current_user` can read outside `columnGrants`: the set whose
+ * existence the attestation refuses as `canReadOtherData`. Exported so the
+ * security suite reads which relations a map leaves uncovered in one catalog
+ * scan rather than one attestation per relation.
+ */
+export const publicLawReadableColumnsOutsideGrantsSql = (
+  columnGrants: PublicLawColumnGrantsByRelation,
+): SqlFragment =>
+  sql`
+    WITH granted(relation, column_name) AS (
+      ${columnTupleSource(publicLawColumnPairs(columnGrants))}
+    )
+    ${readableColumnsOutsideGranted}
+  `;
+
+/**
  * What `current_user` may do, in the terms the validator judges.
  * Exported so the role a migration defines can be held to the same query, and
  * parameterized so the security suite can judge the same role against a
@@ -427,31 +474,7 @@ export const publicLawDatabaseRolePermissionsSql = (
               'USAGE,SELECT,UPDATE'
             )
         ) AS "canUseSequence",
-        EXISTS (
-          -- The upper bound: required plus permitted. Any readable column
-          -- outside it is excess, including a grant no release has declared.
-          SELECT 1
-          FROM pg_attribute AS columns
-          INNER JOIN pg_class AS tables ON tables.oid = columns.attrelid
-          INNER JOIN pg_namespace AS schemas
-            ON schemas.oid = tables.relnamespace
-          LEFT JOIN granted
-            ON schemas.nspname = 'public'
-            AND granted.relation = tables.relname
-            AND granted.column_name = columns.attname
-          WHERE schemas.nspname <> 'information_schema'
-            AND schemas.nspname !~ '^pg_'
-            AND tables.relkind IN ('r', 'p', 'v', 'm', 'f')
-            AND columns.attnum > 0
-            AND NOT columns.attisdropped
-            AND granted.relation IS NULL
-            AND has_column_privilege(
-              current_user,
-              columns.attrelid,
-              columns.attnum,
-              'SELECT'
-            )
-        ) AS "canReadOtherData",
+        EXISTS (${readableColumnsOutsideGranted}) AS "canReadOtherData",
         has_schema_privilege(current_user, 'public', 'USAGE')
           AS "canUseSchema",
         (

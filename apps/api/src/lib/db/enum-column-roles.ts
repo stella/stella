@@ -276,6 +276,12 @@ export const ENUM_COLUMN_ROLES = {
   corpus_index_generation_flips: {
     family: ATTRIBUTE,
   },
+  // The mode is an operator setting written once with its row: erase-only is
+  // final, so no value ever follows another.
+  corpus_index_generation_route_modes: {
+    family: ATTRIBUTE,
+    mode: ATTRIBUTE,
+  },
   corpus_index_generation_seeding_passes: {
     family: ATTRIBUTE,
   },
@@ -688,6 +694,10 @@ export const ENUM_COLUMN_ROLES = {
   // Either requirement may follow the other at any time.
   organization_two_factor_policy: {
     requirement: ATTRIBUTE,
+  },
+  // Either mode may follow the other at any time.
+  organization_ai_client_policy: {
+    mode: ATTRIBUTE,
   },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,
