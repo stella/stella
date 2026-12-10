@@ -7,8 +7,9 @@ import * as v from "valibot";
 
 // Base schema, seed and the contending writer before the upgrade starts:
 // measured 5 min 23 s on a hosted runner (10-19), with headroom, plus the
-// preparation cap and each API boot's own bound.
-const SETUP_ALLOWANCE_MINUTES = 20;
+// preparation cap and each API boot's own bound (the base release, the served
+// release, the rollout the drain runs beside, and the final candidate).
+const SETUP_ALLOWANCE_MINUTES = 22;
 // Checkout and install before the rehearsal step, which have no deadline of
 // their own; the setup steps that do add theirs.
 const JOB_SETUP_ALLOWANCE_MINUTES = 4;
@@ -97,7 +98,7 @@ test("real readiness retains service, image and credential ownership", () => {
     Number(
       /--kill-after=5 (\d+) bash -c.*prepare_dependencies/u.exec(script)?.[1],
     ) +
-    (script.match(/^boot_until_ready "/gmu)?.length ?? 0) *
+    (script.match(/^(?:boot|start)_until_ready "/gmu)?.length ?? 0) *
       Number(/--kill-after=5 (\d+) bash -c.*boot_api/u.exec(script)?.[1]);
   expect(setupSeconds / 60).toBe(SETUP_ALLOWANCE_MINUTES);
   const names = workflow.jobs["migration-upgrade-rehearsal"].steps.map(
@@ -113,7 +114,7 @@ test("real readiness retains service, image and credential ownership", () => {
 
 // These processes certify orchestration, not actual Docker or dependency health.
 const fakeDocker = `#!${process.execPath}
-import { appendFileSync, existsSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 const args = process.argv.slice(2);
 const state = process.env.REHEARSAL_TEST_STATE;
@@ -121,16 +122,20 @@ appendFileSync(path.join(state, "events"), "docker " + args.join(" ") + "\\n");
 const nameIndex = args.indexOf("--name");
 const name = nameIndex >= 0 ? args[nameIndex + 1] : args.at(-1);
 const container = path.join(state, name ?? "none");
-const servedRefuses = process.env.REHEARSAL_TEST_FAILURE === "served-refuses";
+const failure = process.env.REHEARSAL_TEST_FAILURE;
+const servedRefuses = failure === "served-refuses" && (name ?? "").endsWith("-served");
+const rolloutRefuses = failure === "rollout-refuses" && (name ?? "").endsWith("-rollout");
+const rolloutExited = failure === "rollout-exits" && (name ?? "").endsWith("-rollout")
+  && readFileSync(path.join(state, "events"), "utf8").includes("drain-pending-online-units.ts");
 if (args[0] === "compose") {
   if (args.includes("config")) console.log(JSON.stringify({services:{rustfs:{environment:{RUSTFS_ACCESS_KEY:"test-access",RUSTFS_SECRET_KEY:"test-secret"}}}}));
   if (args.includes("up") && process.env.REHEARSAL_TEST_FAILURE === "dependency") process.exit(19);
 } else if (args[0] === "run" && nameIndex >= 0) {
   writeFileSync(container, "running");
 } else if (args[0] === "inspect") {
-  console.log(process.env.REHEARSAL_TEST_FAILURE === "exited" || existsSync(path.join(state,"exited-after-ready")) || (servedRefuses && (name ?? "").endsWith("-served")) ? "false" : existsSync(container) ? "true" : "false");
+  console.log(failure === "exited" || existsSync(path.join(state,"exited-after-ready")) || servedRefuses || rolloutRefuses || rolloutExited ? "false" : existsSync(container) ? "true" : "false");
 } else if (args[0] === "logs") {
-  console.log(servedRefuses && (name ?? "").endsWith("-served") ? "Panic: Online repair case_law_population_seed introduced by 0001_base is not complete: checkpoint pending" : process.env.REHEARSAL_TEST_FAILURE === "exited" ? "fatal: startup refused by the database" : process.env.REHEARSAL_TEST_FAILURE === "scheduler" ? "server listening" : JSON.stringify({message:"scheduler.started"}));
+  console.log(servedRefuses || rolloutRefuses ? "Panic: Online repair case_law_population_seed introduced by 0001_base is not complete: checkpoint pending" : failure === "exited" ? "fatal: startup refused by the database" : failure === "scheduler" ? "server listening" : JSON.stringify({message:"scheduler.started"}));
 } else if (args[0] === "rm") {
   rmSync(container, {force:true});
 }
@@ -144,6 +149,7 @@ appendFileSync(path.join(process.env.REHEARSAL_TEST_STATE, "events"), "bun " + a
 if (args.includes("assert-empty") && process.env.REHEARSAL_TEST_FAILURE === "nonempty") {
   process.exit(29);
 } else if (args.some((arg) => arg.endsWith("drain-pending-online-units.ts")) && process.env.REHEARSAL_TEST_FAILURE === "drain") {
+  console.log(JSON.stringify({ event: "online.pending_unit_blocked", step: { kind: "repair", name: "fixture-repair" }, type: "owner_stopped" }));
   process.exit(31);
 } else if (args.includes("contend")) {
   console.log("contending: locks held");
@@ -278,6 +284,12 @@ test("the upgrade follows a deploy's order: finalized migrate, the promoted rele
   const servedBoot = events.findIndex(
     (event) => event.startsWith("docker run -d") && event.includes("-served "),
   );
+  const rolloutBoot = events.findIndex(
+    (event) => event.startsWith("docker run -d") && event.includes("-rollout "),
+  );
+  const rolloutStop = events.findIndex(
+    (event) => event.startsWith("docker stop ") && event.endsWith("-rollout"),
+  );
   const candidateBoot = events.findIndex(
     (event) =>
       event.startsWith("docker run -d") && event.includes("-candidate "),
@@ -310,8 +322,23 @@ test("the upgrade follows a deploy's order: finalized migrate, the promoted rele
   // rollout, never against the pending work drained after it.
   expect(servedBoot).toBeGreaterThan(finalizedUpgrade?.index ?? Infinity);
   expect(events[servedBoot]).toContain("stella-api:v1.2.3");
-  expect(drain).toBeGreaterThan(servedBoot);
-  expect(fullRerun?.index).toBeGreaterThan(drain);
+  // A deploy starts its drain once its rollout is accepted: this checkout's
+  // image serves, its scheduler running the workers the drain's admission
+  // waits on, under the drain's own gate settings, until the drain ends.
+  expect(rolloutBoot).toBeGreaterThan(servedBoot);
+  expect(events[rolloutBoot]).toContain(" stella-api-migration-rehearsal:");
+  expect(events[rolloutBoot]).toContain(
+    "--env DB_LOAD_GATE_EBS_SIGNAL --env DB_LOAD_GATE_BUSY_WINDOWS",
+  );
+  expect(drain).toBeGreaterThan(rolloutBoot);
+  expect(
+    events
+      .slice(rolloutBoot + 1, drain)
+      .some((event) => event.startsWith("docker stop ")),
+  ).toBe(false);
+  expect(rolloutStop).toBeGreaterThan(drain);
+  // The rerun proves a fixed point, so no scheduler writes beside it.
+  expect(fullRerun?.index).toBeGreaterThan(rolloutStop);
   expect(parity).toBeGreaterThan(fullRerun?.index ?? Infinity);
   expect(candidateBoot).toBeGreaterThan(parity);
   const version = readFileSync(
@@ -406,7 +433,8 @@ test("a promoted release that refuses the upgraded database names its check and 
           event.startsWith("docker run -d") && event.includes("-candidate "),
       ),
   ).toBe(false);
-  // The drain belongs after the rollout the refusal stopped.
+  // The rollout and its drain belong after what the refusal stopped.
+  expect(result.events).not.toContain("-rollout ");
   expect(result.events).not.toContain("drain-pending-online-units.ts");
   expect(result.state).toEqual([]);
   expect(result.runtime).toEqual([]);
@@ -418,6 +446,13 @@ test("a failed pending online drain fails the rehearsal before the full rerun an
   expect(result.output).toContain(
     "The pending online drain failed on a scale-shaped database",
   );
+  // The drain's own account of what it set aside reaches the job log.
+  expect(result.output).toContain(
+    '{"event":"online.pending_unit_blocked","step":{"kind":"repair","name":"fixture-repair"},"type":"owner_stopped"}',
+  );
+  // The rollout it ran beside leaves its log and is removed.
+  expect(result.events).toMatch(/docker logs \S+-rollout\n/u);
+  expect(result.events).toMatch(/docker rm -f \S+-rollout\n/u);
   const events = result.events.split("\n");
   expect(
     events.some(
@@ -432,6 +467,34 @@ test("a failed pending online drain fails the rehearsal before the full rerun an
         event.startsWith("docker run -d") && event.includes("-candidate "),
     ),
   ).toBe(false);
+  expect(result.state).toEqual([]);
+  expect(result.runtime).toEqual([]);
+});
+
+test("a rollout that refuses the database its deploy's migrate leaves names its check, before any drain", async () => {
+  const result = await runFake("rollout-refuses");
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain(
+    "This checkout cannot boot against the database its deploy's migrate leaves at the rollout, before the pending online drain",
+  );
+  expect(result.output).toContain("online migration validation");
+  expect(result.events).not.toContain("drain-pending-online-units.ts");
+  expect(result.state).toEqual([]);
+  expect(result.runtime).toEqual([]);
+});
+
+// The drain's units wait on workers only the rollout's scheduler runs, so a
+// rollout that exits during the drain fails the rehearsal by name, not by
+// the drain's budget or a fixed point it never reached.
+test("a rollout that exits during the drain fails the rehearsal before the full rerun", async () => {
+  const result = await runFake("rollout-exits");
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain(
+    "This checkout's rolled-out release exited during the pending online drain",
+  );
+  expect(result.events).toContain("drain-pending-online-units.ts");
+  expect(result.events).not.toContain("--rehearsal-online-repair-report");
+  expect(result.events).toMatch(/docker logs \S+-rollout\n/u);
   expect(result.state).toEqual([]);
   expect(result.runtime).toEqual([]);
 });

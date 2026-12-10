@@ -1,11 +1,13 @@
 import { panic } from "better-result";
 
+import type { PendingOnlineUnitOwnerStopped } from "./admission-signal-owners";
 import {
   ONLINE_MIGRATIONS_LOCK_RETRY_MS,
   pendingOnlineUnitKey,
 } from "./online-migrations";
 import type {
   PendingOnlineUnitBlocked,
+  PendingOnlineUnitHeld,
   PendingOnlineUnitOutcome,
   PendingOnlineUnitUnread,
 } from "./online-migrations";
@@ -27,11 +29,15 @@ export const PENDING_ONLINE_HELD_RETRY_MS = 60_000;
 
 /**
  * A unit the drain set aside for the rest of the run: blocked until an
- * operator corrects its rows, or pending with a completion it could not read.
+ * operator corrects its rows, pending with a completion it could not read,
+ * or held by a signal whose owning worker is not running.
  */
 export type PendingOnlineBlockedUnit = {
   step: Extract<PendingOnlineUnitOutcome, { type: "ran" }>["step"];
-  outcome: PendingOnlineUnitBlocked | PendingOnlineUnitUnread;
+  outcome:
+    | PendingOnlineUnitBlocked
+    | PendingOnlineUnitUnread
+    | PendingOnlineUnitOwnerStopped;
 };
 
 type PendingOnlineDrainOptions = {
@@ -39,6 +45,13 @@ type PendingOnlineDrainOptions = {
   runUnit: (skip: ReadonlySet<string>) => Promise<PendingOnlineUnitOutcome>;
   sleep: (milliseconds: number) => Promise<void>;
   emit: (outcome: PendingOnlineUnitOutcome) => void;
+  /**
+   * Whether a held unit waits on a signal whose owner is not running, read
+   * once per hold; such a unit is set aside like a blocked one.
+   */
+  ownerStopped: (
+    held: PendingOnlineUnitHeld,
+  ) => Promise<PendingOnlineUnitOwnerStopped | undefined>;
 };
 
 /**
@@ -51,8 +64,10 @@ type PendingOnlineDrainOptions = {
  *
  * A blocked repair is set aside the same way, so the units after it build,
  * but for the rest of the run: nothing it waits on changes without an
- * operator, so trying it again would only repeat its scan. The next drain
- * tries it once more. A repair whose completion could not be read is set
+ * operator, so trying it again would only repeat its scan. So is a held
+ * repair whose holding signal only a stopped worker lowers: waiting on it
+ * would only repeat the hold until an outer deadline ends the run without
+ * its cause. The next drain tries each of them once more. A repair whose completion could not be read is set
  * aside the same way and named with the blocked ones, so one failing read
  * never hides the units after it. A repair a call read complete is passed
  * over for the rest of the run too, so a slow completion read is not
@@ -62,6 +77,7 @@ export const drainPendingOnlineUnits = async ({
   runUnit,
   sleep,
   emit,
+  ownerStopped,
 }: PendingOnlineDrainOptions): Promise<{
   units: number;
   blocked: readonly PendingOnlineBlockedUnit[];
@@ -103,7 +119,12 @@ export const drainPendingOnlineUnits = async ({
         const key = pendingOnlineUnitKey(outcome.step);
         const ran = outcome.outcome;
         if (ran.type === "held") {
-          held.add(key);
+          const stopped = await ownerStopped(ran);
+          if (stopped === undefined) {
+            held.add(key);
+          } else {
+            blocked.set(key, { step: outcome.step, outcome: stopped });
+          }
         }
         if (ran.type === "blocked" || ran.type === "unread") {
           blocked.set(key, { step: outcome.step, outcome: ran });

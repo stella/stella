@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/scheduler/jobs";
 import { REGISTERED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/registry";
 import { REPORT_CASE_LAW_FRESHNESS_TASK } from "@/api/lib/scheduler/tasks/case-law-freshness-report";
+import { BACKFILL_CASE_LAW_LISTING_ONLY_TASK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK } from "@/api/lib/scheduler/tasks/case-law-parsed-input-state-backfill";
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
 import { REFRESH_LEGISLATION_FACETS_TASK } from "@/api/lib/scheduler/tasks/legislation-facet-refresh";
@@ -129,11 +130,12 @@ describe("declared scheduler jobs", () => {
   });
 });
 
-test("parsed input state backfill retires once and preserves completion on registration", () => {
+test.each([
+  BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
+  BACKFILL_CASE_LAW_LISTING_ONLY_TASK,
+])("%s retires once and preserves completion on registration", (backfill) => {
   expect(
-    DECLARED_SCHEDULER_JOBS.find(
-      ({ task }) => task === BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
-    ),
+    DECLARED_SCHEDULER_JOBS.find(({ task }) => task === backfill),
   ).toMatchObject({
     mode: "oneShot",
     payloadUpdate: "preserve",

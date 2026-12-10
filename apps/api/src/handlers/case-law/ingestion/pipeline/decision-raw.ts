@@ -1,12 +1,7 @@
 import { Result } from "better-result";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
-import {
-  decodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  type SourceRawPartPresence,
-  sourceRawPartPresence,
-} from "@stll/case-law-ingestion-core/source-raw-envelope";
+import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -21,6 +16,7 @@ import type {
   ProcessResult,
   RawWriteFailureKind,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/raw-part-presence";
 import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import type { ProcessDecisionAttemptOptions } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -99,24 +95,6 @@ export const recordAbandonedRawWrite = async ({
       }),
     );
   }
-};
-
-const storedArtifactPartPresence = (
-  result: Pick<IngestionResult, "sourceRaw" | "sourceRawBytes">,
-  contentType: string,
-): SourceRawPartPresence | null => {
-  if (contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE) {
-    return null;
-  }
-  const { sourceRaw, sourceRawBytes } = result;
-  const raw =
-    sourceRawBytes === undefined
-      ? sourceRaw
-      : Result.try(() =>
-          new TextDecoder("utf-8", { fatal: true }).decode(sourceRawBytes),
-        ).unwrapOr(undefined);
-  const parts = raw === undefined ? null : decodeSourceRawEnvelope(raw);
-  return parts === null ? null : sourceRawPartPresence(parts);
 };
 
 /**

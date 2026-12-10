@@ -25,10 +25,7 @@ import {
   payloadChangedSql,
   storedRowDiffers,
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
-import {
-  classifyObservation,
-  publisherDetailsMatch,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { publisherDetailsMatch } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
@@ -38,6 +35,7 @@ import {
   recordParsedGenerationTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { sourceDatePolicyNeedsWrite } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import {

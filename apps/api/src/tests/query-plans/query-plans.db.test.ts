@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/legal-search/sk-document-outstanding-index";
 import { pendingDeferredDocumentSql } from "@/api/lib/legal-search/sk-document-pending-sql";
 import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
+import { CASE_LAW_LISTING_ONLY_WALK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   testTransaction,
@@ -36,6 +37,7 @@ import {
   explainRoot,
   heapFetchRiskViolations,
   indexedAccessPaths,
+  pageIndexWalkViolations,
   scanOccurrences,
   withoutAuthorizationSubplans,
 } from "@/api/tests/query-plans/plan-walker";
@@ -312,10 +314,20 @@ for (const entry of QUERY_PLAN_REGISTRY) {
   );
 }
 
-/** Every registered pending-row backfill's walk, from the repair registry. */
-const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
-  .map(({ pendingRowWalk }) => pendingRowWalk)
-  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+/**
+ * The pending-row walks scheduler tasks run, outside the repair registry:
+ * their completion is the job's own, so they have no completion probe.
+ */
+const SCHEDULED_WALKS = [CASE_LAW_LISTING_ONLY_WALK.plan];
+const scheduledWalks = new Set(SCHEDULED_WALKS.map(({ name }) => name));
+
+/** Every pending-row walk: each registered backfill's, and each scheduled one. */
+const PENDING_ROW_WALKS = [
+  ...ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).map(
+    ({ pendingRowWalk }) => pendingRowWalk,
+  ),
+  ...SCHEDULED_WALKS,
+].toSorted((left, right) => compareCodeUnit(left.name, right.name));
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
 const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
   highVolumeTables.has(tableName),
@@ -341,48 +353,45 @@ test("every pending-row walk on a high-volume table picks through PendingRowPick
 });
 
 /**
- * Every read a walk owns on its table: its first page, at the size a batch
- * starts at, and the completion probe a migrate run or drain runs before it.
+ * Every read a walk owns on its table: its first page, at the walk's own
+ * batch size (the most a batch reads), and the completion probe a migrate
+ * run or drain runs before it.
  */
 const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
-  ({ name, tableName, pageIndex: declared, firstPage, probe }) => {
+  ({
+    name,
+    tableName,
+    pageIndex: declared,
+    batchSize,
+    probeIndex,
+    firstPage,
+    probe,
+  }) => {
     const pageIndex = declared ?? panic(`${name} declares no page index`);
     return [
       {
         read: `${name} first page`,
         tableName,
         pageIndex,
+        pageSize: batchSize,
         statement: (
           firstPage ?? panic(`${name} declares no first page`)
-        ).replaceAll("$1", "500"),
+        ).replaceAll("$1", () => String(batchSize)),
       },
-      {
-        read: `${name} completion probe`,
-        tableName,
-        pageIndex,
-        statement: probe ?? panic(`${name} declares no completion probe`),
-      },
+      ...(scheduledWalks.has(name)
+        ? []
+        : [
+            {
+              read: `${name} completion probe`,
+              tableName,
+              pageIndex: probeIndex ?? pageIndex,
+              pageSize: batchSize,
+              statement: probe ?? panic(`${name} declares no completion probe`),
+            },
+          ]),
     ];
   },
 );
-
-/**
- * A condition's conjuncts, read alike however a plan or the catalog prints
- * them: without table qualifiers, parentheses or spacing, in sorted order.
- */
-const conjunctsOf = (condition: string): string[] =>
-  condition
-    .replaceAll(/\b[a-z_][a-z0-9_]*\.(?=[a-z_"])/gu, "")
-    .split(/\s+AND\s+/u)
-    .map((conjunct) => conjunct.replaceAll(/[()\s]/gu, ""))
-    .toSorted(compareCodeUnit);
-
-const compareConjuncts = (
-  left: readonly string[],
-  right: readonly string[],
-): boolean =>
-  left.length === right.length &&
-  left.every((conjunct, index) => conjunct === right[index]);
 
 /** A partial index's predicate, as the catalog prints it; null for a full index. */
 const partialIndexPredicate = async (index: string): Promise<string | null> => {
@@ -402,32 +411,18 @@ const partialIndexPredicate = async (index: string): Promise<string | null> => {
   return typeof predicate === "string" ? predicate : null;
 };
 
-for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
-  test(`${name} reads through its walk's page index, never the whole key`, async () => {
+for (const { read, tableName, pageIndex, pageSize, statement } of WALK_READS) {
+  test(`${read} reads through its walk's page index, never the whole key`, async () => {
     const scans = await explainPhysical("root", () => sql.raw(statement));
-    const onTable = scans.filter(({ relation }) => relation === tableName);
-    expect(onTable.length).toBeGreaterThan(0);
-    // A scan of the page index with no index condition walks it whole
-    // unless the index itself holds only the owed rows: a partial index
-    // whose every entry the scan takes. A locking read keeps the predicate
-    // as its filter for the recheck; any other filter passes rows over.
-    const predicate = await partialIndexPredicate(pageIndex);
-    const takesEveryEntry = (filter: string | null) =>
-      predicate !== null &&
-      (filter === null ||
-        compareConjuncts(conjunctsOf(filter), conjunctsOf(predicate)));
     assertPlan(
-      onTable.flatMap(({ nodeType, index, indexCond, filter }) => {
-        if (index !== pageIndex || !/^Index (Only )?Scan$/u.test(nodeType)) {
-          return [
-            `${name} reads ${tableName} by ${nodeType} on ${index ?? "no index"}, not ${pageIndex}`,
-          ];
-        }
-        return indexCond === null && !takesEveryEntry(filter)
-          ? [
-              `${name} walks ${pageIndex} with no index condition${filter === null ? "" : ` and filter ${filter}`}`,
-            ]
-          : [];
+      pageIndexWalkViolations({
+        read,
+        tableName,
+        pageIndex,
+        partialPredicate: await partialIndexPredicate(pageIndex),
+        pageSize,
+        statement,
+        scans,
       }),
       scans,
     );

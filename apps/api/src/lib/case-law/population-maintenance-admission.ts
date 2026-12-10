@@ -3,12 +3,25 @@ import { panic, Result } from "better-result";
 import type { Signal, Verdict } from "@stll/db-load-gate/health";
 
 import type { IndicatorQuery } from "@/api/db/indicator-query";
+import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
 
 import {
   CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER,
   CASE_LAW_POPULATION_SEED_REPAIR_NAME,
 } from "./population-count-limits";
+
+/**
+ * The only worker that lowers the backlog this gate reads: the fold job,
+ * which every API release's scheduler runs each minute. Due for five of
+ * those minutes with no lease, while a scheduler starts other runs, means
+ * that scheduler does not claim it: a run ends within its 45 s budget and
+ * its continuation is due at once.
+ */
+export const POPULATION_BACKLOG_OWNER = {
+  schedulerJob: SCHEDULER_BACKFILL_IDS.populationCounts,
+  staleAfterMs: 5 * 60_000,
+} as const;
 
 type PopulationMaintenanceAdmissionOptions = {
   query: IndicatorQuery;
@@ -101,7 +114,7 @@ export const admitCaseLawPopulationMaintenance = async ({
             : "normal";
         signal.reason =
           signal.kind === "stop"
-            ? "Population backlog exceeds maintenance high water; maintenance held"
+            ? `Population backlog exceeds maintenance high water; maintenance held until scheduler job ${POPULATION_BACKLOG_OWNER.schedulerJob} folds it`
             : "Population backlog is within maintenance high water; maintenance admitted";
         break;
       default:

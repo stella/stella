@@ -37,6 +37,7 @@ import {
   DECISION_DATE_CEILING_REPAIR,
 } from "./decision-date-ceiling-repair";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import { HIGH_VOLUME_TABLES } from "./high-volume-tables";
 import { IMPORT_PROVENANCE_CONSTRAINT_VALIDATIONS } from "./import-provenance-constraint-validation";
 import {
   LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
@@ -85,6 +86,7 @@ import {
 } from "./online-unique-indexes";
 import { ORGANIZATION_AI_INSTRUCTIONS_CONSTRAINT_VALIDATIONS } from "./organization-ai-instructions-constraint-validation";
 import { drainPendingOnlineUnits } from "./pending-online-drain";
+import { isPendingRowRepair } from "./pending-row-backfill";
 import { SANCTIONS_MONITORING_CONSTRAINT_VALIDATIONS } from "./sanctions-monitoring-constraint-validation";
 import { caseLawPolarityRules } from "./schema/case-law";
 import { USER_LOCALE_CONSTRAINT_VALIDATION } from "./user-locale-constraint-validation";
@@ -862,6 +864,34 @@ describe("online migrations", () => {
     ).toEqual([]);
   });
 
+  // A `window` pick with no prefix reads its page index from the first row
+  // to the last whatever it finds owed (`PendingRowPick`), so on a table that
+  // grows with the corpus one pass writes a row version of every row; its
+  // own dead rows then bring autovacuum to the table, which slows the walk
+  // for as long as the vacuum runs, and no deploy's drain can bound that.
+  // Such a pass is a scheduler backfill (`scheduledPendingRowWalk`). A prefix
+  // window reads one value's range, a pending-index pick only owed rows, an
+  // own pick declares its own (the aliases name the retirement's rows).
+  test("no drain repair walks the whole key of a high-volume table", () => {
+    const highVolume = new Set<string>(HIGH_VOLUME_TABLES);
+    const walks = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).map(
+      ({ pendingRowWalk }) => pendingRowWalk,
+    );
+    expect(
+      walks.filter(({ tableName }) => highVolume.has(tableName)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      walks
+        .filter(
+          ({ tableName, pick }) =>
+            highVolume.has(tableName) &&
+            pick?.kind === "window" &&
+            pick.prefix === undefined,
+        )
+        .map(({ name }) => name),
+    ).toEqual([]);
+  });
+
   test("startup validation never waits on the online lock and bounds its own statements", async () => {
     const harness = createHarness();
     expect(await reportOnlineMigrations(harness.pool)).toEqual({
@@ -1333,6 +1363,67 @@ describe("online migrations", () => {
       expect(completions).toEqual([]);
     });
 
+    // The drain checks the owner of each signal that held a unit, so the
+    // signals of the verdict that held the walk reach the held outcome.
+    test("names the verdict signals that held a pending repair's walk", async () => {
+      const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
+        ({ name }) =>
+          onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+      );
+      if (!pendingRepair || typeof pendingRepair.introducedBy !== "string") {
+        throw new TypeError("Expected a pending migration-owned repair");
+      }
+      const backlog = {
+        indicator: "population_backlog",
+        kind: "stop",
+        value: 8193,
+        threshold: 8192,
+        observedAt: "2026-12-10T00:00:00.000Z",
+        reason: "Population backlog exceeds maintenance high water",
+      } as const;
+      const completions: OnlineRepairCompletion[] = [
+        { type: "incomplete", reason: "fixture rows remain" },
+        {
+          type: "pending",
+          reason: "fixture hold",
+          cursor: null,
+          holdUntil: null,
+          heldSince: null,
+        },
+      ];
+      const held = {
+        ...pendingRepair,
+        readCompletion: async () => {
+          const next = completions.shift();
+          if (next === undefined) {
+            throw new TypeError("Read past the fixture's completions");
+          }
+          return await Promise.resolve(next);
+        },
+        repair: async () => {
+          await Promise.resolve();
+          throw new BackfillHeldError({
+            message: "Backfill fixture deferred (held)",
+            holdUntil: null,
+            heldSince: null,
+            heldBy: [backlog],
+          });
+        },
+      } satisfies OnlineRepair;
+      const outcome = await runNextPendingOnlineUnit(createHarness().pool, {
+        indexGate: healthyIndexGate,
+        timing: { clock: () => 0, emit: () => undefined },
+        repairs: [held],
+        reserveObserver: reserveHealthyObserver,
+        log: () => undefined,
+      });
+      expect(outcome).toMatchObject({
+        type: "ran",
+        outcome: { type: "held", reason: "fixture hold", heldBy: [backlog] },
+      });
+      expect(completions).toEqual([]);
+    });
+
     test("probes a pending repair under the online gate's reading budget, then restores the walk's", async () => {
       const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
         ({ name }) =>
@@ -1566,6 +1657,7 @@ describe("online migrations", () => {
             sleep: async () => {
               await Promise.resolve();
             },
+            ownerStopped: async () => await Promise.resolve(undefined),
             emit: (outcome) => {
               outcomes.push(
                 outcome.type === "ran"
