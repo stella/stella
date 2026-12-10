@@ -218,7 +218,7 @@ test("a quarantined record naming an id no decision row stores keeps its line, n
     line: 0,
     sourceDocumentId: null,
     kind: "quarantined",
-    quarantineStage: first?.stage,
+    quarantineStage: first?.stage ?? null,
   });
 });
 

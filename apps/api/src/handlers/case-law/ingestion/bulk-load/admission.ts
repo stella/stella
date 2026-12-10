@@ -129,7 +129,8 @@ export const admitBulkLoad = async ({
     if (CorpusIndexGenerationUnknownError.is(cause)) {
       return refused(cause.message, { type: "generation-unknown" });
     }
-    throw cause;
+    // Neither refusal: the database failed the read. Stop the load loudly.
+    return panic("The whole-generation check failed to run", cause);
   }
   const requiredBytes = Math.ceil(
     decisions *

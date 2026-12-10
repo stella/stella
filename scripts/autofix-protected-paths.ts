@@ -7,6 +7,7 @@ export const AUTOFIX_PROTECTED_PATHS = [
   "scripts/ratchet-baseline.json",
 
   "scripts/ratchet-allowances/**",
+  "scripts/migration-lock-allowances/**",
   ".changeset/**",
   ".oxlint-plugins/no-native-ui-exceptions.json",
   ".oxlint-plugins/require-audit-on-mutation-ledger.json",

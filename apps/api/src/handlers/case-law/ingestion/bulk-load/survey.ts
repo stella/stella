@@ -71,7 +71,6 @@ export const surveyBulkLoadPart = async ({
     counts.set(key, (counts.get(key) ?? 0) + 1);
   const seen = new Set<string>();
   for (const shard of part.shards) {
-    // db-await-in-loop: shards are read one at a time to bound memory; each holds about 5,000 decisions.
     const loaded = await readAdmittedBulkShard({
       objects,
       outputPrefix,
