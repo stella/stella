@@ -1,0 +1,297 @@
+import { panic, Result } from "better-result";
+import { and, asc, eq, sql } from "drizzle-orm";
+
+import { chunk as chunkItems } from "@stll/concurrency/chunk";
+
+import {
+  type CaseLawBulkLoadExceptionKind,
+  caseLawBulkLoadExceptions,
+  caseLawBulkLoadShards,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  type AdmittedBulkShard,
+  BULK_PART_SHARDS_MAX,
+} from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
+import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import type { SafeId } from "@/api/lib/branded-types";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
+
+/** Quarantine lines inserted per statement: 11 columns, far under the parameter bound. */
+const QUARANTINE_INSERT_BATCH = 1000;
+
+/** One shard of one load: the ledger row's key. */
+export type BulkLoadShardKey = {
+  sourceId: SafeId<"caseLawSource">;
+  runId: string;
+  shardId: string;
+};
+
+/** Where a shard's load stands, as its ledger row records it. */
+export type BulkLoadShardProgress = {
+  /** Decisions, in file order, whose outcome committed. */
+  nextRecord: number;
+  decisions: number;
+  inserted: number;
+  excepted: number;
+  loaded: boolean;
+  objectsMarked: boolean;
+};
+
+const progressColumns = {
+  nextRecord: caseLawBulkLoadShards.nextRecord,
+  decisions: caseLawBulkLoadShards.decisions,
+  inserted: caseLawBulkLoadShards.inserted,
+  excepted: caseLawBulkLoadShards.excepted,
+  loadedAt: caseLawBulkLoadShards.loadedAt,
+  objectsMarkedAt: caseLawBulkLoadShards.objectsMarkedAt,
+  manifestSha256: caseLawBulkLoadShards.manifestSha256,
+  extract: caseLawBulkLoadShards.extract,
+  part: caseLawBulkLoadShards.part,
+  quarantined: caseLawBulkLoadShards.quarantined,
+};
+
+const progressOf = (row: {
+  nextRecord: number;
+  decisions: number;
+  inserted: number;
+  excepted: number;
+  loadedAt: Date | null;
+  objectsMarkedAt: Date | null;
+}): BulkLoadShardProgress => ({
+  nextRecord: row.nextRecord,
+  decisions: row.decisions,
+  inserted: row.inserted,
+  excepted: row.excepted,
+  loaded: row.loadedAt !== null,
+  objectsMarked: row.objectsMarkedAt !== null,
+});
+
+const shardWhere = ({ sourceId, runId, shardId }: BulkLoadShardKey) =>
+  and(
+    eq(caseLawBulkLoadShards.sourceId, sourceId),
+    eq(caseLawBulkLoadShards.runId, runId),
+    eq(caseLawBulkLoadShards.shardId, shardId),
+  );
+
+/**
+ * Open a shard's ledger row, or read the one an earlier attempt opened.
+ *
+ * The first open records the manifest's digest and counts, and the shard's
+ * quarantined records, in this transaction: a quarantined record is kept
+ * from the moment its shard is first loaded, whatever happens to the shard's
+ * objects later. A later open must find the same manifest, part and extract,
+ * or the shard was written again (or admitted under another part) since, and
+ * the load is refused rather than resumed from a position in other records.
+ */
+export const openBulkLoadShardTx = async (
+  tx: Transaction,
+  {
+    key,
+    extract,
+    part,
+    shard,
+    quarantined,
+  }: {
+    key: BulkLoadShardKey;
+    extract: string;
+    part: string;
+    shard: AdmittedBulkShard;
+    /** The shard's quarantine lines, read with its manifest checked. */
+    quarantined: readonly BulkQuarantineRecord[];
+  },
+): Promise<Result<BulkLoadShardProgress, BulkLoadRefusedError>> => {
+  if (key.shardId !== shard.shardId) {
+    return panic(`Ledger key ${key.shardId} opens shard ${shard.shardId}`);
+  }
+  if (quarantined.length !== shard.manifest.quarantined) {
+    return panic(
+      `Shard ${shard.shardId} opens with ${quarantined.length} quarantine lines; its manifest states ${shard.manifest.quarantined}`,
+    );
+  }
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  const opened = await tx
+    .insert(caseLawBulkLoadShards)
+    .values({
+      ...key,
+      extract,
+      part,
+      manifestSha256: shard.manifestSha256,
+      decisions: shard.manifest.decisions,
+      quarantined: shard.manifest.quarantined,
+      // An empty shard is loaded the moment it opens.
+      ...(shard.manifest.decisions === 0 ? { loadedAt: sql`now()` } : {}),
+    })
+    .onConflictDoNothing()
+    .returning(progressColumns);
+  const first = opened.at(0);
+  if (first !== undefined) {
+    for (const batch of chunkItems(
+      quarantined.map((record, line) => ({ record, line })),
+      QUARANTINE_INSERT_BATCH,
+    )) {
+      // db-await-in-loop: bounded batches of one shard's quarantine lines, a few dozen per shard.
+      // audit: skip — bulk load exception bookkeeping for public case-law data
+      await tx.insert(caseLawBulkLoadExceptions).values(
+        batch.map(({ record, line }) => ({
+          ...key,
+          lineFile: "quarantine" as const,
+          line,
+          sourceDocumentId: record.sourceDocumentId,
+          kind: "quarantined" as const,
+          quarantineStage: record.stage,
+          quarantineReason: record.reason,
+          quarantineMessage: record.message,
+        })),
+      );
+    }
+    return Result.ok(progressOf(first));
+  }
+  const held = await tx
+    .select(progressColumns)
+    .from(caseLawBulkLoadShards)
+    .where(shardWhere(key));
+  const row =
+    held.at(0) ?? panic(`Shard ${key.shardId}'s ledger row went away`);
+  if (
+    row.manifestSha256 !== shard.manifestSha256 ||
+    row.extract !== extract ||
+    row.part !== part ||
+    row.decisions !== shard.manifest.decisions ||
+    row.quarantined !== shard.manifest.quarantined
+  ) {
+    return Result.err(
+      new BulkLoadRefusedError({
+        message: `Shard ${key.shardId} of run ${key.runId} was loaded from another manifest, part or extract than ${extract}/${part}`,
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
+  }
+  return Result.ok(progressOf(row));
+};
+
+/** A decision line that did not become a row, as the ledger records it. */
+export type BulkLoadDecisionException = {
+  line: number;
+  sourceDocumentId: string;
+  kind: Exclude<CaseLawBulkLoadExceptionKind, "quarantined">;
+};
+
+/**
+ * Record a chunk's outcome in its own transaction: the shard's position moves
+ * from `fromRecord` to `toRecord`, counting `inserted` rows and the
+ * exceptions, which are written with it. The move is conditional on the
+ * position the chunk started from, so two loads of one shard cannot both
+ * commit a chunk: the second finds the position moved and its transaction
+ * is aborted whole (`ledger-moved`), rows included. Call it before the
+ * chunk's row work, so the ledger row's lock orders two such loads.
+ */
+export const recordBulkLoadChunkTx = async (
+  tx: Transaction,
+  {
+    key,
+    fromRecord,
+    toRecord,
+    inserted,
+    exceptions,
+  }: {
+    key: BulkLoadShardKey;
+    fromRecord: number;
+    toRecord: number;
+    inserted: number;
+    exceptions: readonly BulkLoadDecisionException[];
+  },
+): Promise<BulkLoadShardProgress> => {
+  if (
+    !Number.isSafeInteger(fromRecord) ||
+    !Number.isSafeInteger(toRecord) ||
+    !Number.isSafeInteger(inserted) ||
+    fromRecord < 0 ||
+    toRecord <= fromRecord ||
+    inserted < 0 ||
+    inserted + exceptions.length !== toRecord - fromRecord
+  ) {
+    return panic(
+      `A chunk of lines ${fromRecord}..${toRecord} cannot count ${inserted} rows and ${exceptions.length} exceptions`,
+    );
+  }
+  const lines = new Set(exceptions.map(({ line }) => line));
+  if (
+    lines.size !== exceptions.length ||
+    exceptions.some(({ line }) => line < fromRecord || line >= toRecord)
+  ) {
+    return panic(
+      `A chunk of lines ${fromRecord}..${toRecord} names an exception line twice or outside it`,
+    );
+  }
+  const shards = caseLawBulkLoadShards;
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  const moved = await tx
+    .update(shards)
+    .set({
+      nextRecord: toRecord,
+      inserted: sql`${shards.inserted} + ${inserted}`,
+      excepted: sql`${shards.excepted} + ${exceptions.length}`,
+      loadedAt: sql`CASE WHEN ${toRecord}::int = ${shards.decisions} THEN now() END`,
+      updatedAt: sql`now()`,
+    })
+    .where(and(shardWhere(key), eq(shards.nextRecord, fromRecord)))
+    .returning(progressColumns);
+  const row = moved.at(0);
+  if (row === undefined) {
+    return abortTransaction(
+      new BulkLoadRefusedError({
+        message: `Shard ${key.shardId} of run ${key.runId} is no longer at line ${fromRecord}: another load moved it`,
+        refusal: { type: "ledger-moved" },
+      }),
+    );
+  }
+  if (exceptions.length > 0) {
+    // audit: skip — bulk load exception bookkeeping for public case-law data
+    await tx.insert(caseLawBulkLoadExceptions).values(
+      exceptions.map((exception) => ({
+        ...key,
+        lineFile: "decisions" as const,
+        line: exception.line,
+        sourceDocumentId: exception.sourceDocumentId,
+        kind: exception.kind,
+      })),
+    );
+  }
+  return progressOf(row);
+};
+
+/**
+ * Every shard of one part's run a load opened, in shard order, with its
+ * progress: what a resumed load and its report start from.
+ */
+export const readBulkLoadPartProgress = async (
+  tx: Pick<Transaction, "select">,
+  {
+    sourceId,
+    runId,
+    extract,
+    part,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    runId: string;
+    extract: string;
+    part: string;
+  },
+) =>
+  (
+    await tx
+      .select({ shardId: caseLawBulkLoadShards.shardId, ...progressColumns })
+      .from(caseLawBulkLoadShards)
+      .where(
+        and(
+          eq(caseLawBulkLoadShards.sourceId, sourceId),
+          eq(caseLawBulkLoadShards.runId, runId),
+          eq(caseLawBulkLoadShards.extract, extract),
+          eq(caseLawBulkLoadShards.part, part),
+        ),
+      )
+      .orderBy(asc(caseLawBulkLoadShards.shardId))
+      .limit(BULK_PART_SHARDS_MAX)
+  ).map((row) => ({ shardId: row.shardId, ...progressOf(row) }));

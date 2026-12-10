@@ -1,0 +1,130 @@
+import { Result } from "better-result";
+import { eq } from "drizzle-orm";
+
+import { caseLawSources } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
+import {
+  CorpusIndexGenerationUnknownError,
+  CorpusIndexWholeGenerationUpsertsError,
+  refuseWholeCorpusGenerationUpsertsTx,
+} from "@/api/lib/legal-search/corpus-index-projected-generations";
+
+/**
+ * Database bytes one loaded decision is projected to take: its row, its
+ * satellites and their index entries, with the payload in packs. The upper
+ * end of the corpus-shape estimate (80-120 GB for about 8M decisions); the
+ * staging import measures the real figure.
+ */
+export const BULK_LOAD_PROJECTED_BYTES_PER_DECISION = 15_000;
+
+/** Free storage a load needs, as a multiple of what it projects to write. */
+export const BULK_LOAD_FREE_STORAGE_MARGIN = 1.3;
+
+/** Runs work in one transaction, as the root database's `transaction` does. */
+export type BulkLoadTransact = <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => Promise<T>;
+
+const refused = (message: string, refusal: BulkLoadRefusedError["refusal"]) =>
+  Result.err(new BulkLoadRefusedError({ message, refusal }));
+
+/**
+ * Decide whether a bulk load of `decisions` new decisions of one source and
+ * jurisdiction may start. Run before the first chunk of every part; each
+ * check is one the chunk transaction relies on and cannot cheaply repair:
+ *
+ * - the source id is the one source of the shards' adapter, so the rows land
+ *   under the source the online path writes;
+ * - no active whole generation upserts the jurisdiction
+ *   (`refuseWholeCorpusGenerationUpsertsTx`): the serving and rollback
+ *   generations take the load's rows only as erasures, so the load seeds
+ *   states for the partial generation built for it and no other. The same
+ *   check runs again in every chunk's transaction;
+ * - free storage, read fresh, is at least `BULK_LOAD_FREE_STORAGE_MARGIN`
+ *   times what the load projects.
+ */
+export const admitBulkLoad = async ({
+  transact,
+  sourceId,
+  adapterKey,
+  jurisdiction,
+  decisions,
+  readFreeStorage,
+}: {
+  transact: BulkLoadTransact;
+  sourceId: SafeId<"caseLawSource">;
+  /** The adapter every shard of the load names as its source key. */
+  adapterKey: string;
+  /** The jurisdiction every loaded row stores as its country. */
+  jurisdiction: string;
+  /** Decisions the load will insert at most. */
+  decisions: number;
+  readFreeStorage: () => Promise<RdsFreeStorageReading>;
+}): Promise<
+  Result<{ requiredBytes: number; freeBytes: number }, BulkLoadRefusedError>
+> => {
+  // An adapter has one source at most (`case_law_sources_adapter_key_idx`).
+  const [source] = await transact(
+    async (tx) =>
+      await tx
+        .select({ id: caseLawSources.id })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, adapterKey)),
+  );
+  if (source?.id !== sourceId) {
+    return refused(
+      `Source ${sourceId} is not the source of adapter ${adapterKey} (${source === undefined ? "none is registered" : `that is ${source.id}`})`,
+      { type: "source-mismatch" },
+    );
+  }
+  const routes = await Result.tryPromise({
+    try: async () =>
+      await transact(async (tx) => {
+        await refuseWholeCorpusGenerationUpsertsTx(
+          tx,
+          "case_law",
+          jurisdiction,
+        );
+      }),
+    catch: (cause: unknown) => cause,
+  });
+  if (routes.isErr()) {
+    const cause = routes.error;
+    if (CorpusIndexWholeGenerationUpsertsError.is(cause)) {
+      return refused(cause.message, {
+        type: "whole-generation-upserts",
+        generations: cause.generations,
+      });
+    }
+    if (CorpusIndexGenerationUnknownError.is(cause)) {
+      return refused(cause.message, { type: "generation-unknown" });
+    }
+    throw cause;
+  }
+  const requiredBytes = Math.ceil(
+    decisions *
+      BULK_LOAD_PROJECTED_BYTES_PER_DECISION *
+      BULK_LOAD_FREE_STORAGE_MARGIN,
+  );
+  const storage = await readFreeStorage();
+  if (storage.type === "unavailable") {
+    return refused(
+      `Free database storage could not be read (${storage.reason}); read it again before loading`,
+      { type: "storage-unread", reason: storage.reason },
+    );
+  }
+  if (storage.freeBytes < requiredBytes) {
+    return refused(
+      `Free database storage ${storage.freeBytes} B is below ${requiredBytes} B (${BULK_LOAD_FREE_STORAGE_MARGIN}x the ${decisions} decisions' projection)`,
+      {
+        type: "storage-short",
+        freeBytes: storage.freeBytes,
+        requiredBytes,
+      },
+    );
+  }
+  return Result.ok({ requiredBytes, freeBytes: storage.freeBytes });
+};

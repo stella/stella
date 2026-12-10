@@ -1,0 +1,142 @@
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
+import type { BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import {
+  bulkPartClaimKey,
+  bulkShardFileKey,
+} from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import type {
+  BulkPartClaim,
+  BulkQuarantineRecord,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { BULK_TRANSFORM_CONTRACT_VERSION } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
+import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import {
+  encodeBulkPartClaim,
+  openBulkShard,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
+import type { SafeId } from "@/api/lib/branded-types";
+
+/** Where test output lives, as the transform's `--output-prefix` names it. */
+export const TEST_OUTPUT_PREFIX = "operator-output/us-case-law/transform/";
+export const TEST_EXTRACT = "us-courtlistener-2026-06-30";
+export const TEST_PART = "federal-1";
+export const TEST_RUN = "run-federal-1";
+
+export const TEST_PART_INPUT = {
+  kind: "scope-extract-part",
+  extract: TEST_EXTRACT,
+  part: TEST_PART,
+  manifestVersionId: "manifest-version-7",
+  manifestSha256: "c".repeat(64),
+  receiptSha256: "d".repeat(64),
+  edition: "edition-2026-06-30",
+} as const;
+
+export const testClaim = (
+  overrides: Partial<BulkPartClaim> = {},
+): BulkPartClaim => ({
+  contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+  runId: TEST_RUN,
+  input: TEST_PART_INPUT,
+  holder: "transform-task-3",
+  state: "done",
+  leaseMs: 1_200_000,
+  seq: 41,
+  nonce: "nonce-41",
+  ...overrides,
+});
+
+/** The recorded CourtListener clusters, planned as the transform plans them. */
+export const planRecordedClusters = async (
+  sourceId: SafeId<"caseLawSource">,
+): Promise<PlannedBulkDecision[]> =>
+  await Promise.all(
+    recordedClusters().map(
+      async (record) =>
+        await planCourtListenerBulkDecision({ sourceId, record }),
+    ),
+  );
+
+/** A quarantined record as the transform writes one for an unmappable cluster. */
+export const quarantinedCluster = (clusterId: string): PlannedBulkDecision => ({
+  type: "quarantined",
+  record: {
+    contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+    sourceKey: "us-courtlistener",
+    sourceDocumentId: clusterId,
+    stage: "map",
+    reason: "CourtListenerRecordRejectedError",
+    message: "The cluster holds no opinion with usable text",
+    raw: null,
+  } satisfies BulkQuarantineRecord,
+});
+
+/**
+ * Write planned decisions as one part's shards into an in-memory object map,
+ * at the keys the transform writes on S3, with the part's claim.
+ */
+export const writeTestPart = async ({
+  shards,
+  claim = testClaim(),
+  runId = claim?.runId ?? TEST_RUN,
+}: {
+  /** The planned decisions of each shard, in ordinal order. */
+  shards: readonly (readonly PlannedBulkDecision[])[];
+  claim?: BulkPartClaim | null;
+  runId?: string;
+}): Promise<{
+  objects: Map<string, Uint8Array>;
+  store: BulkPartObjects;
+}> => {
+  const objects = new Map<string, Uint8Array>();
+  const root = await mkdtemp(path.join(tmpdir(), "bulk-load-part-"));
+  try {
+    for (const [ordinal, planned] of shards.entries()) {
+      const shardId = `${TEST_PART}-${String(ordinal).padStart(5, "0")}`;
+      const shard = openBulkShard({
+        runId,
+        shardId,
+        sourceKey: "us-courtlistener",
+        parserVersion: 0,
+        sourceFingerprintVersion: 0,
+        stellaSha: "test",
+        input: TEST_PART_INPUT,
+      });
+      for (const decision of planned) {
+        await shard.add(decision);
+      }
+      await shard.write(root);
+      for (const name of await readdir(path.join(root, shardId))) {
+        objects.set(
+          bulkShardFileKey(TEST_OUTPUT_PREFIX, runId, shardId, name),
+          await readFile(path.join(root, shardId, name)),
+        );
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+  if (claim !== null) {
+    objects.set(
+      bulkPartClaimKey(TEST_OUTPUT_PREFIX, TEST_EXTRACT, TEST_PART),
+      encodeBulkPartClaim(claim),
+    );
+  }
+  return { objects, store: mapObjects(objects) };
+};
+
+/** The loader's view of an object map: what S3 would answer for it. */
+export const mapObjects = (
+  objects: ReadonlyMap<string, Uint8Array>,
+): BulkPartObjects => ({
+  read: async (key) => await Promise.resolve(objects.get(key) ?? null),
+  list: async (prefix) =>
+    await Promise.resolve(
+      [...objects.keys()].filter((key) => key.startsWith(prefix)),
+    ),
+});

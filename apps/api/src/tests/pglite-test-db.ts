@@ -635,6 +635,14 @@ export const ROLE_GRANT_STATEMENTS = [
     TO stella_ingestion
   `,
   `
+    GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_bulk_load_shards"
+    TO stella_ingestion
+  `,
+  `
+    GRANT SELECT, INSERT ON TABLE "case_law_bulk_load_exceptions"
+    TO stella_ingestion
+  `,
+  `
     GRANT SELECT, DELETE ON TABLE
       "case_law_browse_facet_counts",
       "case_law_coverage_summaries",

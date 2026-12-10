@@ -69,6 +69,7 @@ export const TAGGED_FAILURE_REASON = {
   BrTstParseError: "tagged_failure",
   BufferIntentOwnershipError: "tagged_failure",
   BufferIntentWorkspaceUnavailableError: "tagged_failure",
+  BulkLoadRefusedError: "tagged_failure",
   CanaryRateLimitError: "tagged_failure",
   CanaryTargetError: "tagged_failure",
   CalendarGraphError: "tagged_failure",
