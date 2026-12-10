@@ -113,7 +113,9 @@ const refused = (message: string) =>
  * the ladder, which the settled writer decides. Slugs two records of one
  * chunk share are the writer's ladder too. The identities the online path
  * resolves beyond these (stated ECLIs, publisher id aliases, attachment to
- * another source's decision) are refused per source by admission.
+ * another source's decision) are refused per adapter by admission. A legacy
+ * row is matched by the record's stored docket only, the one a publisher-id
+ * adapter's rows keep.
  *
  * Refuses the chunk, never a record, when the records break what the writer
  * takes: another source's adapter or jurisdiction, one publisher document
@@ -187,7 +189,7 @@ export const precheckBulkChunkTx = async (
   const identities = caseLawDecisionSourceIdentities;
   const aliases = caseLawDecisionAliases;
   const result = await tx.execute(
-    // sql-perf-allow: index case_law_decisions_slug_uidx, bounded by five slug candidates per record
+    // sql-perf-allow: index case_law_decisions_slug_uidx and case_law_decisions_source_docket_cohort_idx, bounded by five slugs and one docket per record
     sql`
     WITH input AS (
       SELECT i.document, i.language, i.case_number, i.slugs

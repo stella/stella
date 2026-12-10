@@ -178,15 +178,16 @@ test("a load is refused under any source but the source of its adapter", async (
   expect(await admit()).toEqual({ type: "source-mismatch" });
 });
 
-test("a source the online path also identifies by stated ECLI or by attachment is refused", async () => {
+test("an adapter the online path also identifies by stated ECLI, attachment or alias is refused", async () => {
   // Slovak courts state ECLIs that name decisions; the insolvency register
-  // attaches its records to decisions another source holds.
-  expect(await admit({ adapterKey: "sk-courts" })).toEqual({
-    type: "identity-unsupported",
-  });
-  expect(await admit({ adapterKey: "cz-isir" })).toEqual({
-    type: "identity-unsupported",
-  });
+  // attaches its records to decisions another source holds; the Czech
+  // Constitutional Court's records carry publisher id aliases.
+  for (const adapterKey of ["sk-courts", "cz-isir", "cz-us"]) {
+    // db-await-in-loop: three cases, each its own admission.
+    expect(await admit({ adapterKey })).toEqual({
+      type: "identity-unsupported",
+    });
+  }
 });
 
 test("a count of decisions that is no count is a caller's error, not an admission", async () => {

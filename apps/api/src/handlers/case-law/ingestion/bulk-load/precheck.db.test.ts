@@ -177,6 +177,8 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     "4100010", // reserved for a redacted decision under another publisher id
     "4100011", // a row stored before publisher ids holds its docket
     "4100012", // such a row holds its docket in another language
+    "4100013", // another source's row stored before publisher ids holds its docket
+    "4100014", // a row of the source with a publisher id holds its docket
   ].map(recordFor);
   const byDocument = (id: string) =>
     records.find(({ record }) => record.sourceDocumentId === id) ??
@@ -229,6 +231,19 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     caseNumber: byDocument("4100012").record.row.caseNumber,
     language: "es",
   });
+  await db.insert(caseLawDecisions).values({
+    id: decisionId(130),
+    sourceId: OTHER_SOURCE_ID,
+    caseNumber: byDocument("4100013").record.row.caseNumber,
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    country: JURISDICTION,
+    language: "en",
+  });
+  await storeDecision(140, {
+    sourceDocumentId: "4100140",
+    caseNumber: byDocument("4100014").record.row.caseNumber,
+  });
 
   const checked = (await precheck(records)).unwrap("the chunk is valid");
 
@@ -243,7 +258,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     { line: 10, sourceDocumentId: "4100011", kind: "identity-legacy" },
   ]);
   expect(checked.loadable.map(({ record }) => record.sourceDocumentId)).toEqual(
-    ["4100007", "4100008", "4100009", "4100012"],
+    ["4100007", "4100008", "4100009", "4100012", "4100013", "4100014"],
   );
 });
 

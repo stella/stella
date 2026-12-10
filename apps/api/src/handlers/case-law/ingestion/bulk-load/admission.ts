@@ -1,12 +1,10 @@
 import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 
-import { STATED_ECLI_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
-
 import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
-import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
 import {
@@ -22,6 +20,18 @@ import {
  * staging import measures the real figure.
  */
 export const BULK_LOAD_PROJECTED_BYTES_PER_DECISION = 15_000;
+
+/**
+ * The adapters a load admits. The pre-check reads a record's identity by its
+ * publisher id and docket alone, so an adapter joins only once it identifies
+ * every decision that way: no stated ECLI identity, no attachment to another
+ * source's decision, no publisher id aliases, repair aliases or legacy
+ * dockets in its observations, all of which the online path resolves and
+ * the bulk transform does not carry.
+ */
+const BULK_LOAD_ADAPTERS: ReadonlySet<string> = new Set([
+  courtListenerImport.key,
+]);
 
 /** Free storage a load needs, as a multiple of what it projects to write. */
 export const BULK_LOAD_FREE_STORAGE_MARGIN = 1.3;
@@ -39,8 +49,8 @@ const refused = (message: string, refusal: BulkLoadRefusedError["refusal"]) =>
  * jurisdiction may start. Run before the first chunk of every part; each
  * check is one the chunk transaction relies on and cannot cheaply repair:
  *
- * - the adapter identifies a decision by its publisher id alone, the only
- *   identity the pre-check reads;
+ * - the adapter is one of `BULK_LOAD_ADAPTERS`, whose identities are the
+ *   ones the pre-check reads;
  * - the source id is the one source of the shards' adapter, so the rows land
  *   under the source the online path writes;
  * - no active whole generation upserts the jurisdiction
@@ -77,16 +87,9 @@ export const admitBulkLoad = async ({
   if (!Number.isSafeInteger(decisions) || decisions < 0) {
     return panic(`A load inserts a count of decisions, not ${decisions}`);
   }
-  // The pre-check reads a record's identity by its publisher id alone; a
-  // source whose decisions the online path also finds by a stated ECLI or
-  // attaches to another source's decision needs that path.
-  const contract = sourceContractForAdapter(adapterKey);
-  if (
-    contract.statedEcliIdentity !== STATED_ECLI_IDENTITY.NONE ||
-    contract.heldDecisionAttachment !== null
-  ) {
+  if (!BULK_LOAD_ADAPTERS.has(adapterKey)) {
     return refused(
-      `Adapter ${adapterKey} identifies decisions beyond their publisher id; its decisions load through the online path`,
+      `Adapter ${adapterKey} is not one a bulk load admits; its decisions load through the online path`,
       { type: "identity-unsupported" },
     );
   }
