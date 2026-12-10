@@ -56,6 +56,7 @@ export const invoiceDetailRowFixture = (options: InvoiceDetailFixtureOptions) =>
     notes: null,
     taxableSupplyDate: null,
     sellerProfileId: null,
+    issuedSellerVatPayer: null,
     buyerName: null,
     buyerRegistrationId: null,
     buyerTaxId: null,
