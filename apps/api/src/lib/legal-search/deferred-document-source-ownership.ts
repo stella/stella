@@ -8,7 +8,9 @@ import { abortTransaction, type ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { lockCaseLawSourceOwnership } from "@/api/lib/db/aggregate-lock";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 class DeferredDocumentOwnershipLostError extends TaggedError(
@@ -33,7 +35,17 @@ const ownership = Symbol("deferredDocumentSourceOwnership");
 export type DeferredDocumentSourceFence = {
   readonly [ownership]: true;
   readonly sourceId: SafeId<"caseLawSource">;
+  /** Transactions that take no citation graph admission. */
   readonly scopedDb: ScopedDb;
+  /**
+   * Transactions admitted to the citation graph: the gate first, then the
+   * source, the order every graph writer takes them in. A graph transaction
+   * opened on `scopedDb` would hold the source while waiting for the gate,
+   * which the lock order refuses.
+   */
+  readonly graphDb: <T>(
+    run: (tx: CitationGraphTransaction<Transaction>) => Promise<T>,
+  ) => Promise<T>;
   readonly signal: AbortSignal;
   /** The decision-merge generation this ownership started under. */
   readonly mergeEpoch: bigint;
@@ -71,12 +83,7 @@ const lockSourceOwnership = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
 ) => {
-  const locked = await lockCaseLawSourceRows({
-    tx,
-    sourceIds: [sourceId],
-    strength: "update",
-  });
-  if (locked.length === 0) {
+  if (!(await lockCaseLawSourceOwnership({ tx, sourceId }))) {
     return undefined;
   }
   return (
@@ -178,18 +185,30 @@ export const withDeferredDocumentSourceOwnership = async <T>({
                 );
               }
             };
+            const fenced = async <TTx extends Transaction, TValue>(
+              tx: TTx,
+              run: (tx: TTx) => Promise<TValue>,
+            ): Promise<TValue> => {
+              assertActive();
+              await assertNoMerge(tx);
+              const value = await run(tx);
+              assertActive();
+              await assertNoMerge(tx);
+              assertActive();
+              return value;
+            };
             const fencedDb: ScopedDb = async (run) => {
               assertActive();
-              return await scopedDb(async (tx) => {
-                assertActive();
-                await assertNoMerge(tx);
-                const value = await run(tx);
-                assertActive();
-                await assertNoMerge(tx);
-                assertActive();
-                return value;
-              });
+              return await scopedDb(async (tx) => await fenced(tx, run));
             };
+            const fencedGraphDb: DeferredDocumentSourceFence["graphDb"] =
+              async (run) => {
+                assertActive();
+                return await runCitationGraphTransaction(
+                  scopedDb,
+                  async (tx) => await fenced(tx, run),
+                );
+              };
             const assertOwned = async () => {
               assertActive();
               await scopedDb(async (tx) => {
@@ -201,6 +220,7 @@ export const withDeferredDocumentSourceOwnership = async <T>({
               sourceId: initial.sourceId,
               mergeEpoch: initial.mergeEpoch,
               scopedDb: fencedDb,
+              graphDb: fencedGraphDb,
               signal: operationSignal,
               assertOwned,
               beforeRemoteEffect: async (effect) => {

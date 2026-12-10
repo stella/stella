@@ -79,7 +79,6 @@ import type { Transaction } from "@/api/db/types";
 import { corpusStorageMode } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import {
@@ -1292,8 +1291,8 @@ const storeBackfilledDocumentOwned = async ({
 
   let stored: boolean;
   if (transfer === null) {
-    // The graph gate before the projection lock and the decision row.
-    stored = await runCitationGraphTransaction(scopedDb, async (tx) => {
+    // The graph gate before the source, the projection lock and the row.
+    stored = await fence.graphDb(async (tx) => {
       const projectionLock = await lockActiveCorpusProjectionSourceTx(tx, {
         family: "case_law",
         entityId: decision.id,
@@ -1357,9 +1356,9 @@ const storeBackfilledDocumentOwned = async ({
                   .limit(1)
               ).at(0),
             ),
-          // The graph gate before the settlement's projection lock and row.
-          scopedDb: async (run) =>
-            await runCitationGraphTransaction(scopedDb, run),
+          // The graph gate before the source, the settlement's projection
+          // lock and row.
+          scopedDb: fence.graphDb,
           written: packed,
         });
         switch (outcome.type) {
