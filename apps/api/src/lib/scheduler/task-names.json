@@ -7,6 +7,7 @@
     "auth.sweepRegistrations",
     "backfill.emitHeartbeat",
     "bilingualTranslations.reconcileQueuedRuns",
+    "caseLaw.backfillListingOnly",
     "caseLaw.backfillParsedInputState",
     "caseLaw.backfillProvisionState",
     "caseLaw.backfillRedactionTombstones",
