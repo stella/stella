@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { compareCodeUnit } from "@stll/collation";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -171,7 +172,7 @@ const storedDocuments = async () =>
       .from(caseLawDecisions)
   )
     .map(({ sourceDocumentId }) => sourceDocumentId)
-    .toSorted();
+    .toSorted((left, right) => compareCodeUnit(left ?? "", right ?? ""));
 
 const ledger = async () =>
   await db

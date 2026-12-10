@@ -377,7 +377,17 @@ const attemptChunk = async (
     case "identity-raced":
     case "ledger-moved":
       return { type: "retry", reason: refusal.type };
-    default:
+    // A try again would meet the same refusal: stop with its reason.
+    case "part-unloadable":
+    case "source-mismatch":
+    case "identity-unsupported":
+    case "storage-unread":
+    case "storage-short":
+    case "whole-generation-upserts":
+    case "generation-unknown":
+    case "chunk-invalid":
+    case "ledger-mismatch":
+    case "raw-unpackable":
       return { type: "stopped", stop: refusedStop(loaded.error) };
   }
 };

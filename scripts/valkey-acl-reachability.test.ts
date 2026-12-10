@@ -54,6 +54,8 @@ const PUBLISHER_GATE_BINDINGS = [
 const UNPACED_PUBLISHER_ENTRYPOINTS = {
   "apps/api/src/scripts/eu-completion-control.ts":
     "Changes completion control rows. It reaches the publisher page module only through the completion store, the reconciliation store and the ordered document hold, which imports the page's error classes.",
+  "apps/api/src/scripts/load-bulk-case-law-part.ts":
+    "Loads stored transform output into the corpus. It reaches the publisher page module only through the settled decision writer's pipeline and the ordered document hold, which imports the page's error classes.",
 } as const satisfies Record<string, string>;
 
 /**
@@ -91,6 +93,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/scripts/eu-completion-control.ts",
   "apps/api/src/scripts/image-smoke-model-ingress.ts",
   "apps/api/src/scripts/image-smoke.ts",
+  "apps/api/src/scripts/load-bulk-case-law-part.ts",
   "apps/api/src/scripts/partner-oauth-client.ts",
   "apps/api/src/scripts/plan-decision-body-restoration.ts",
   "apps/api/src/scripts/repair-court-identity.ts",
