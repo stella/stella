@@ -215,12 +215,14 @@ const useCloseGuard = ({
   report: Report;
 }) => {
   const [held, setHeld] = useState(false);
-  const closing = useRef(false);
+  // One ask at a time; an ask answered "close" may not close (an update
+  // that does not install), so the next ask is answered again.
+  const settling = useRef(false);
   const settle = useLatestCallback(async () => {
-    if (closing.current) {
+    if (settling.current) {
       return;
     }
-    closing.current = true;
+    settling.current = true;
     // Unheard, native code closes on its own after a moment.
     await answerClose("writing", report);
     // An edit made a moment ago reaches its writer before the writes are
@@ -233,8 +235,8 @@ const useCloseGuard = ({
       }),
     );
     if (Result.isOk(kept) && kept.value) {
-      // Unheard, the window stays open, and the next close asks again.
-      closing.current = await answerClose("close", report);
+      await answerClose("close", report);
+      settling.current = false;
       return;
     }
     setHeld(true);
@@ -255,7 +257,7 @@ const useCloseGuard = ({
   );
   const answer = (next: "close" | "stay") => {
     setHeld(false);
-    closing.current = false;
+    settling.current = false;
     void answerClose(next, report);
   };
   return {

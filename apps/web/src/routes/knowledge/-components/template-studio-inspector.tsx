@@ -11,7 +11,6 @@ import type {
   TemplatePreviewSpan,
   TemplatePreviewValue,
 } from "@stll/folio-react";
-import { displayLanguageName } from "@stll/locales";
 import type { DeterministicFieldConfig } from "@stll/template-conditions";
 import {
   assertNever,
@@ -68,7 +67,8 @@ import { ARRAY_INDEX_KEY_PREFIX } from "@/components/templates/template-form.log
 import Tooltip from "@/components/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
+import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
 import { optionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -155,7 +155,8 @@ function TemplateStudioInspectorView({
 
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-  const lang = useI18nStore(selectLang);
+  // Labels follow the catalogue on screen, not a language still loading.
+  const lang = useMessageLocale();
   // Languages sit in the tab header (next to the name) so the template's identity
   // reads at a glance; useQuery (not suspense) keeps a cache miss from blocking
   // the whole studio chrome.
@@ -257,7 +258,7 @@ function TemplateStudioInspectorView({
                   key={tag}
                   render={
                     <span className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5 font-medium">
-                      {languageChipLabel(tag, lang)}
+                      {languagePickerLabel(tag, lang)}
                     </span>
                   }
                 />
@@ -1602,11 +1603,6 @@ const GuidanceNote = ({
     </div>
   );
 };
-
-/** Language-chip text from the shared language list (endonym), with an
- *  Intl fallback localized to the UI language for tags outside the list. */
-const languageChipLabel = (tag: string, uiLang: string): string =>
-  displayLanguageName(tag, { displayLocale: uiLang });
 
 /** A condition string that is exactly one field's bare name (the "is filled"
  *  / yes-no truthy check) maps back to that field, so the question input can

@@ -20,8 +20,8 @@ const SCREENSHOTS = process.env["TRANSCRIBE_SCREENSHOTS"];
 
 const MATTER = {
   id: "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b",
-  name: "Novák v Stavby Praha",
-  reference: "NSP-2026-014",
+  name: "Spor o nájem skladu",
+  reference: "SNS-2026-014",
   color: "--option-emerald",
 };
 
@@ -432,7 +432,7 @@ const PIECES = [
   [
     0,
     0,
-    "Memo to file in Novák versus Stavby Praha. I spoke with opposing counsel this morning about the inspection of the site at Libeňská 12.",
+    "Memo to file in the warehouse lease dispute. I spoke with opposing counsel this morning about the inspection of the site at the north gate.",
   ],
   [
     1,
@@ -1265,6 +1265,27 @@ test("an edit made just before the window closes is written first, and is there 
   await page.reload();
   await historyRow(page, "Porada s klientem").click();
   await expect(cleanedEditor(page)).toContainText(EDIT);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("a window still open after it let a close go answers the next ask again", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  await historyRow(page, "Porada s klientem").click();
+  await expect(
+    cleanedEditor(page).getByRole("heading", { name: "Settlement" }),
+  ).toBeVisible();
+  // An update that did not install leaves the window open.
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close"]);
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close", "writing", "close"]);
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

@@ -319,6 +319,84 @@ export const INVOICE_LINE_CREDIT_TYPES = ["full", "amount"] as const;
 
 export type InvoiceLineCreditType = (typeof INVOICE_LINE_CREDIT_TYPES)[number];
 
+/**
+ * Why an invoice can be neither deleted nor corrected right now. Each one
+ * comes with the step that clears it, where one exists.
+ */
+export const INVOICE_REMOVAL_BLOCKERS = [
+  "active_payments",
+  "draft_credit_note",
+  "issued_credit_note",
+  "advance_deducted",
+  "credit_note_document",
+  "deducts_advances",
+  "client_invoice",
+  "voided_tax_document",
+  "negative_lines",
+  "nothing_to_correct",
+  "foreign_currency_credit_note",
+] as const;
+
+export type InvoiceRemovalBlocker = (typeof INVOICE_REMOVAL_BLOCKERS)[number];
+
+/**
+ * What deleting an issued invoice does to its number: the series counter
+ * steps back so the next invoice reuses it, the number stays a gap because a
+ * later one was already issued, or it was typed by hand and no series holds it.
+ */
+export const INVOICE_NUMBER_RELEASES = [
+  "next_reuses",
+  "gap",
+  "manual",
+] as const;
+
+export type InvoiceNumberRelease = (typeof INVOICE_NUMBER_RELEASES)[number];
+
+/**
+ * What a user may do to take an invoice back, decided in one place for the
+ * API, the web app, MCP and the CLI:
+ * - `deletable-draft`: never issued; delete it outright.
+ * - `deletable-unsent`: issued with no delivery recorded in stella; delete
+ *   it with a reason.
+ * - `deletable-sent-non-vat`: delivered, and issued as the document of a
+ *   seller that is not a VAT payer; delete it with a reason, knowing the
+ *   client already has it.
+ * - `correct-only`: a delivered tax document of a VAT payer; only a credit
+ *   note and a new invoice can change it.
+ * - `blocked`: neither, until `nextStep` is done.
+ */
+export type InvoiceRemoval =
+  | { type: "deletable-draft" }
+  | {
+      type: "deletable-unsent" | "deletable-sent-non-vat";
+      invoiceNumber: string | null;
+      numberRelease: InvoiceNumberRelease;
+    }
+  | { type: "correct-only" }
+  | { type: "blocked"; reason: InvoiceRemovalBlocker; nextStep: string };
+
+export type InvoiceRemovalType = InvoiceRemoval["type"];
+
+/** The deletions that need a reason and the caller's confirmation of which one it is. */
+export type ConfirmedInvoiceRemovalType = Extract<
+  InvoiceRemovalType,
+  "deletable-unsent" | "deletable-sent-non-vat"
+>;
+
+export const CONFIRMED_INVOICE_REMOVAL_TYPES = [
+  "deletable-unsent",
+  "deletable-sent-non-vat",
+] as const satisfies readonly ConfirmedInvoiceRemovalType[];
+
+true satisfies [ConfirmedInvoiceRemovalType] extends [
+  (typeof CONFIRMED_INVOICE_REMOVAL_TYPES)[number],
+]
+  ? true
+  : never;
+
+/** The longest reason a deletion of an issued invoice records. */
+export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;
+
 /** How a client settled (part of) an invoice. */
 export const INVOICE_PAYMENT_METHODS = [
   "bank_transfer",

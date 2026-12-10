@@ -61,6 +61,7 @@ const createState = (db: TestDatabase) => {
   const personalMatterId = createSafeId<"workspace">();
   const orgInvoiceId = createSafeId<"invoice">();
   const creditNoteId = createSafeId<"invoice">();
+  const replacementInvoiceId = createSafeId<"invoice">();
   const matterInvoiceId = createSafeId<"invoice">();
   const secondMatterInvoiceId = createSafeId<"invoice">();
   const personalMatterInvoiceId = createSafeId<"invoice">();
@@ -134,6 +135,7 @@ const createState = (db: TestDatabase) => {
     personalMatterId,
     orgInvoiceId,
     creditNoteId,
+    replacementInvoiceId,
     matterInvoiceId,
     secondMatterInvoiceId,
     personalMatterInvoiceId,
@@ -421,6 +423,16 @@ const seedClausesAndTemplates = async (state: FixtureState): Promise<void> => {
       invoiceNumber: "EXP-ORG-CN-1",
       documentType: "credit_note",
       originalInvoiceId: state.orgInvoiceId,
+      sellerProfileId: state.sellerProfileId,
+      invoiceDate: "2026-10-02",
+      currency: "EUR",
+    },
+    {
+      id: state.replacementInvoiceId,
+      organizationId,
+      clientId: state.clientId,
+      workspaceId: null,
+      correctsInvoiceId: state.orgInvoiceId,
       sellerProfileId: state.sellerProfileId,
       invoiceDate: "2026-10-02",
       currency: "EUR",

@@ -281,6 +281,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via |
 | --- | --- | --- | --- | --- |
+| `invoices.corrections.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices corrections-create` |
 | `invoices.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices create` |
 | `invoices.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices delete` |
 | `invoices.entries.add` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices entries-add` |
