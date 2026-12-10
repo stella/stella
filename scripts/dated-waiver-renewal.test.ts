@@ -10,6 +10,7 @@ import {
   DOC_SOURCE_EXCLUSIONS,
   type NoLlmsTxtExclusion,
 } from "../.claude/mcp/doc-sources";
+import { staticPropertyName } from "../packages/scripts/src/syntax-tree";
 import type { FixEvidence } from "./dated-waiver-fix-task";
 import {
   applyHealing,
@@ -20,6 +21,7 @@ import {
   RENEWAL_FAILURE_KEY,
   renewalRecords,
 } from "./dated-waiver-healing";
+import { readDocumentationOwner } from "./dated-waiver-owners";
 import { removeWaiver, runWaiverProbe } from "./dated-waiver-probes";
 import {
   type PublishedRemoval,
@@ -574,10 +576,23 @@ test("every real documentation waiver can be removed or renewed through the owne
     ),
   );
   for (const entry of entries) {
-    const [change] = removeWaiver(entry, () => source);
-    expect(change?.after).toContain(
-      `${JSON.stringify(entry.id)}: { dependencies: [${JSON.stringify(entry.id)}]`,
+    const after = removeWaiver(entry, () => source).at(0)?.after ?? "";
+    // Read the edit through the owner AST, whatever layout the formatter chose.
+    const { registry, sites } = readDocumentationOwner(after);
+    const registered = registry.properties.flatMap((member) =>
+      member.type === "Property" && staticPropertyName(member) === entry.id
+        ? [
+            after
+              .slice(member.value.start, member.value.end)
+              .replaceAll(/\s/gu, "")
+              .replaceAll(/,(?=[\]}])/gu, ""),
+          ]
+        : [],
     );
+    expect(registered).toEqual([
+      `{dependencies:[${JSON.stringify(entry.id)}],url:${JSON.stringify(entry.probe.command.at(3))}}`,
+    ]);
+    expect(sites.map(({ dependency }) => dependency)).not.toContain(entry.id);
   }
   const now = new Date(
     Math.min(...entries.map(({ checkedAt }) => Date.parse(checkedAt ?? ""))),
