@@ -33,7 +33,6 @@ import type {
   TimerActivityJobData,
   TimerOwnerChange,
 } from "@/api/lib/push/timer-activity-queue";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
@@ -304,6 +303,7 @@ export const initTimerActivityWorker = ({ db }: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "timer_activity.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -322,10 +322,6 @@ export const initTimerActivityWorker = ({ db }: BullMqWorkerContext) => {
       ctx: { queue: TIMER_ACTIVITY_QUEUE_NAME },
     });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("timer_activity.worker_error"),
-  );
 
   logger.info("timer_activity.worker_started", {
     concurrency: String(WORKER_CONCURRENCY),

@@ -58,6 +58,7 @@ import type {
   PG_DRIVER_CODE_REASON,
   PG_SQL_STATE_REASON,
   REDIS_ERROR_CODE_REASON,
+  REDIS_REPLY_CODE_REASON,
 } from "@/api/lib/observability/failure";
 import {
   causeChainAttributes,
@@ -294,6 +295,13 @@ const REDIS_EXPECTED = {
   ERR_REDIS_INVALID_RESPONSE: ["redis_poll_blip", "transient"],
 } as const satisfies Record<keyof typeof REDIS_ERROR_CODE_REASON, Expected>;
 
+const REDIS_REPLY_EXPECTED = {
+  LOADING: ["redis_loading", "transient"],
+  NOPERM: ["redis_access_denied", "defect"],
+  NOAUTH: ["redis_access_denied", "defect"],
+  WRONGPASS: ["redis_access_denied", "defect"],
+} as const satisfies Record<keyof typeof REDIS_REPLY_CODE_REASON, Expected>;
+
 const NETWORK_EXPECTED = {
   ECONNRESET: ["network_reset", "transient"],
   EPIPE: ["network_reset", "transient"],
@@ -369,6 +377,15 @@ const codeSetRows = (): GradingRow[] => [
   ...entriesOf(REDIS_EXPECTED).map(([code, [reason, grade]]) => ({
     name: `Valkey ${code}`,
     error: () => codedError(code),
+    reason,
+    grade,
+  })),
+  ...entriesOf(REDIS_REPLY_EXPECTED).map(([reply, [reason, grade]]) => ({
+    name: `Valkey reply ${reply}`,
+    error: () =>
+      codedError("ERR_REDIS_SERVER_ERROR", {
+        message: `${reply} ${SENTINEL}`,
+      }),
     reason,
     grade,
   })),

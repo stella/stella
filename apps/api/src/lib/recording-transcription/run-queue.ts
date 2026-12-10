@@ -49,7 +49,6 @@ import {
   reconcileCursorTimestamp,
   reconcileQueuedRuns,
 } from "@/api/lib/queue-reconcile-scan";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -811,6 +810,7 @@ export const initRecordingTranscriptionRunWorker = ({
       });
     },
     {
+      errorLog: { event: "recording_transcription.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -830,10 +830,6 @@ export const initRecordingTranscriptionRunWorker = ({
     }
     observeFailure(error, { sink: runFailure });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("recording_transcription.worker_error"),
-  );
   const closeReconcile = startNonOverlappingInterval({
     intervalMs: ORPHAN_RECONCILE_INTERVAL_MS,
     run: async () => {

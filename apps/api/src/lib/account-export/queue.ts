@@ -42,7 +42,6 @@ import {
   encodePaginationCursor,
   iterateCursorPages,
 } from "@/api/lib/pagination";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 
 const WORKER_CONCURRENCY = 1;
@@ -291,7 +290,11 @@ export const createAccountExportWorker =
           signal: shutdown.signal,
           deps,
         }),
-      { connection, concurrency: WORKER_CONCURRENCY },
+      {
+        errorLog: { event: "account_export.worker_error" },
+        connection,
+        concurrency: WORKER_CONCURRENCY,
+      },
     );
     worker.on("failed", (job, error) => {
       observeFailure(error, {
@@ -302,10 +305,6 @@ export const createAccountExportWorker =
         },
       });
     });
-    worker.on(
-      "error",
-      createQueueWorkerErrorLogger("account_export.worker_error"),
-    );
 
     let reconciling = false;
     let cursor: string | null = null;
