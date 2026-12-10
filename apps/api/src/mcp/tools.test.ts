@@ -4919,6 +4919,18 @@ describe("OpenAI-compatible MCP tools", () => {
               expect.objectContaining({ id: "decision:dec-current" }),
             ]),
           );
+          const otherCaller = await compatSearch(
+            {
+              ...contextWith(collector),
+              userId: toSafeId<"user">("other-user"),
+            },
+            retry,
+          );
+          const otherIds = asTestRaw<CompatPage>(
+            parseToolPayload(otherCaller),
+          ).results.map(({ id }) => id);
+          expect(otherIds).toContain("decision:dec-current");
+          expect(otherIds).not.toContain("decision:dec-slow");
           if (caseLawVisibilityRevision !== undefined) {
             const updated = await compatSearch(
               { ...contextWith(collector), caseLawVisibilityRevision: "43" },

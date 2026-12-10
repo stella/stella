@@ -73,6 +73,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -604,6 +605,7 @@ describe("reasons published apart from their ruling", () => {
     await ingestDecision(fixture, decisionOf(RULING));
     const absorbed = await decisionBy(fixture.sourceId, "339001");
     expect((await withdrawalMarkOf(absorbed.id)).at).not.toBeNull();
+    const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
 
     const placed = await ingestSupplement(
       fixture,
@@ -619,6 +621,9 @@ describe("reasons published apart from their ruling", () => {
     expect(reverted.fulltext).toContain(REASONS_TEXT);
     expect(reverted.metadata?.[ABSORBED_INTO_METADATA_KEY]).toBeUndefined();
     expect((await withdrawalMarkOf(reverted.id)).at).toBeNull();
+    expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+      (revision + 1n).toString(),
+    );
     // The revert's end released the absorption's hold with the withdrawal.
     expect(await holdsOn(reverted.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).toContain("339001");

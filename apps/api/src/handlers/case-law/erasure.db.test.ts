@@ -178,6 +178,62 @@ test("clearing an unmarked decision's payload advances visibility only at commit
   );
 });
 
+test("fifty visibility transitions in a transaction advance the revision once", async () => {
+  const count = 50;
+  await db.insert(caseLawDecisions).values(
+    Array.from({ length: count - 1 }, (_, index) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sourceId: SOURCE_ID,
+      sourceDocumentId: `batch-${index}`,
+      caseNumber: `4 As ${index + 10}/2008`,
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      fulltext: "Rozhodnutí.",
+    })),
+  );
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
+
+  await scopedDb(async (tx) => {
+    const withdrawn = await tx
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-01-03T00:00:00Z") })
+      .where(eq(caseLawDecisions.sourceId, SOURCE_ID))
+      .returning({ id: caseLawDecisions.id });
+    expect(withdrawn).toHaveLength(count);
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision.toString());
+  });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
+});
+
+test("rolling back an early fence at a savepoint lets the transaction advance it again", async () => {
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
+  const next = (revision + 1n).toString();
+  const withdrawnAt = new Date("2026-01-03T00:00:00Z");
+  await scopedDb(async (tx) => {
+    await tx.execute(sql`SAVEPOINT fence_writer`);
+    await tx.execute(
+      sql`SET CONSTRAINTS case_law_visibility_revision_update IMMEDIATE`,
+    );
+    await tx
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: withdrawnAt })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(next);
+
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT fence_writer`);
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision.toString());
+    await tx
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: withdrawnAt })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision.toString());
+  });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(next);
+});
+
 test("redaction records one audit row naming no generation", async () => {
   await redactCaseLawDecision({
     reason: "takedown",

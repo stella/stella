@@ -34,6 +34,7 @@ import {
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
+import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   ACTION_COST_CALL_KIND,
@@ -492,6 +493,7 @@ const compatCorpusWorkArgs = v.strictObject({
   query: v.string(),
   readingLanguages: v.array(v.string()),
   nonce: v.uuid(),
+  callerKey: v.string(),
 });
 
 type CompatCorpusPage = Extract<CompatCorpusSearchOutcome, { type: "page" }>;
@@ -550,10 +552,12 @@ export const readCompatCorpus = async ({
       query,
       readingLanguages: [...readingLanguages],
       nonce,
+      callerKey: mcpPublicReadCallerKey(context),
     },
     continuationToken: undefined,
     resumeMatchingArgs: retryNonce !== undefined,
     responseWaitMs: COMPAT_CORPUS_WAIT_MS,
+    // V2 admits separate-database callers against the public visibility revision.
     ...(caseLawVisibilityRevision === undefined
       ? {}
       : { visibilityRevision: caseLawVisibilityRevision }),
