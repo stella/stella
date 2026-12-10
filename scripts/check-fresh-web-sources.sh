@@ -23,7 +23,7 @@ rm apps/web/src/routeTree.gen.ts apps/web/src/route-templates.gen.ts
 bun run --cwd apps/web test scripts/generate-route-tree.test.ts scripts/network-baseline-route-tree.test.ts src/public-crawl-policy.test.ts
 test -s apps/web/src/routeTree.gen.ts
 test -s apps/web/src/route-templates.gen.ts
-bun test scripts/generated-files.test.ts scripts/code-check-affected.test.ts
+bun test scripts/generated-files.test.ts scripts/generated-files-depth.test.ts scripts/code-check-affected.test.ts
 bun run --cwd packages/scripts test src/web-generation-cache.test.ts
 bun run --cwd apps/web generate:route-tree --check
 
