@@ -55,7 +55,10 @@ pub fn show(app: &AppHandle) {
   let builder = builder
     .title_bar_style(tauri::TitleBarStyle::Overlay)
     .hidden_title(true);
+  // Bound before the page can ask for its history.
+  crate::transcribe_history::window_created(app);
   let Ok(window) = builder.build() else {
+    crate::transcribe_history::window_closed(app);
     tracing::error!("transcribe window could not be created");
     return;
   };
@@ -67,7 +70,21 @@ pub fn show(app: &AppHandle) {
     WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
       transcribe_recording::dropped(&handle, paths);
     }
-    WindowEvent::Destroyed => transcribe_recording::window_closed(&handle),
+    WindowEvent::Destroyed => {
+      crate::transcribe_history::window_closed(&handle);
+      transcribe_recording::window_closed(&handle);
+    }
     _ => {}
   });
+}
+
+/// Closes the window when the linked account changes: what it shows and
+/// holds belongs to the account it was opened for.
+pub fn close(app: &AppHandle) {
+  crate::transcribe_history::window_closed(app);
+  if let Some(window) = app.get_webview_window(TRANSCRIBE_WINDOW_LABEL)
+    && window.destroy().is_err()
+  {
+    tracing::warn!("transcribe window could not be closed");
+  }
 }

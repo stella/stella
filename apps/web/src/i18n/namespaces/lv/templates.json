@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Pievienot komentāru rindkopai} other {Pievienot komentāru rindkopai {label}}}",
       "commentOnSelection": "Pievienot komentāru atlasītajam tekstam",
+      "deleteNote": "{kind, select, endnote {Dzēst beigu vēri} other {Dzēst vēri}}",
       "deleteParagraph": "{label, select, none {Dzēst rindkopu} other {Dzēst rindkopu {label}}}",
       "deleteParagraphRange": "Dzēst rindkopas {first}–{last}",
       "deleteParagraphs": "{count, plural, zero {Dzēst # rindkopu} one {Dzēst # rindkopu} other {Dzēst # rindkopas}}",

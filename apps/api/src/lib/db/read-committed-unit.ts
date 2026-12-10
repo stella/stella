@@ -1,9 +1,8 @@
 import { Result, TaggedError } from "better-result";
 
 import { isRecord } from "../type-guards";
-
-/** The statement that opens every backfill unit's transaction. */
-export const READ_COMMITTED_BEGIN = "BEGIN ISOLATION LEVEL READ COMMITTED";
+import { READ_COMMITTED_BEGIN, runRawTransaction } from "./raw-transaction";
+import { abortTransaction } from "./transaction-abort";
 
 class ReadCommittedUnitError extends TaggedError("ReadCommittedUnitError")<{
   message: string;
@@ -46,26 +45,13 @@ type ReadCommittedSession = {
 export const runReadCommittedUnit = async <T>(
   session: ReadCommittedSession,
   work: () => Promise<T>,
-): Promise<Result<Awaited<T>, unknown>> => {
-  await session.execute(READ_COMMITTED_BEGIN);
-  const unit = (
-    await Result.tryPromise({
-      try: async () => {
-        const isolation = await checkReadCommittedUnit(
-          async (statement) => await session.query(statement),
-        );
-        if (isolation.isErr()) {
-          return Result.err(isolation.error);
-        }
-        const value = await work();
-        await session.execute("COMMIT");
-        return Result.ok(value);
-      },
-      catch: (cause: unknown) => cause,
-    })
-  ).andThen((outcome) => outcome);
-  if (unit.isErr()) {
-    await session.execute("ROLLBACK");
-  }
-  return unit;
-};
+): Promise<Result<Awaited<T>, unknown>> =>
+  await runRawTransaction(session, READ_COMMITTED_BEGIN, async () => {
+    const isolation = await checkReadCommittedUnit(
+      async (statement) => await session.query(statement),
+    );
+    if (isolation.isErr()) {
+      return abortTransaction(isolation.error);
+    }
+    return { end: "commit", value: await work() };
+  });

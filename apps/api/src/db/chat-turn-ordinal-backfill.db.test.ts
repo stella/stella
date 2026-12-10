@@ -22,6 +22,7 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -32,7 +33,6 @@ import type {
   TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
-import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import { createChatTurnOrdinalBackfill } from "./chat-turn-ordinal-backfill";
 
 type Thread = SafeId<"chatThread">;

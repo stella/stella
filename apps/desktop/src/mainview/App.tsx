@@ -54,6 +54,7 @@ import type {
 } from "../shared/rpc";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { useDictationAvailability } from "../shared/use-dictation-availability";
+import { useSettingChanges } from "../shared/use-setting-changes";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -129,20 +130,18 @@ const DocumentRecovery = ({
 }) => {
   const t = useTranslations("settings");
   const [error, setError] = useState<string | null>(null);
-  const [recoveryAction, setRecoveryAction] = useState<
-    RecoveryTarget | "retry" | null
-  >(null);
-  const busy = recoveryAction !== null;
-  const act = async (target: RecoveryTarget | "retry") => {
-    setRecoveryAction(target);
-    const result = await Result.tryPromise(async () =>
-      target === "retry"
-        ? invoke<AppSnapshot>("get_state").then(() => onRefresh())
-        : invoke("open_recovery_folder", { target }),
-    );
-    setError(result.isErr() ? t("recoveryError") : null);
-    setRecoveryAction(null);
-  };
+  // A second press while the same action runs is ignored.
+  const { act: run } = useSettingChanges<null, RecoveryTarget | "retry">(null);
+  const act = async (target: RecoveryTarget | "retry") =>
+    await run(target, async () => {
+      const result = await Result.tryPromise(async () =>
+        target === "retry"
+          ? invoke<AppSnapshot>("get_state").then(() => onRefresh())
+          : invoke("open_recovery_folder", { target }),
+      );
+      setError(result.isErr() ? t("recoveryError") : null);
+      return result.isOk();
+    });
   if (
     !recovery.edits.length &&
     !recovery.unassigned &&
@@ -169,12 +168,6 @@ const DocumentRecovery = ({
                 ))}
               </ul>
               <Button
-                disabled={busy}
-                disabledReason={
-                  recoveryAction === "retry"
-                    ? t("refreshingRecovery")
-                    : t("openingRecoveryFolder")
-                }
                 onClick={() => {
                   void act("account");
                 }}
@@ -191,12 +184,6 @@ const DocumentRecovery = ({
             <>
               <p className="text-muted-foreground">{t("recoveryUnassigned")}</p>
               <Button
-                disabled={busy}
-                disabledReason={
-                  recoveryAction === "retry"
-                    ? t("refreshingRecovery")
-                    : t("openingRecoveryFolder")
-                }
                 onClick={() => {
                   void act("unassigned");
                 }}
@@ -210,12 +197,6 @@ const DocumentRecovery = ({
             <>
               <p className="text-muted-foreground">{t("recoveryPending")}</p>
               <Button
-                disabled={busy}
-                disabledReason={
-                  recoveryAction === "retry"
-                    ? t("refreshingRecovery")
-                    : t("openingRecoveryFolder")
-                }
                 onClick={() => {
                   void act("retry");
                 }}

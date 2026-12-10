@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Okomentovať odsek} other {Okomentovať odsek {label}}}",
       "commentOnSelection": "Okomentovať vybraný text",
+      "deleteNote": "{kind, select, endnote {Vymazať vysvetlivku} other {Vymazať poznámku pod čiarou}}",
       "deleteParagraph": "{label, select, none {Vymazať odsek} other {Vymazať odsek {label}}}",
       "deleteParagraphRange": "Vymazať odseky {first}–{last}",
       "deleteParagraphs": "{count, plural, one {Vymazať # odsek} few {Vymazať # odseky} many {Vymazať # odseku} other {Vymazať # odsekov}}",

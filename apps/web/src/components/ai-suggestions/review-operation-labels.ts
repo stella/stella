@@ -57,6 +57,7 @@ const SUMMARY_KEYS = {
   deleteTableColumn: "docxReview.summary.deleteTableColumn",
   mergeTableCells: "docxReview.summary.mergeTableCells",
   splitTableCell: "docxReview.summary.splitTableCell",
+  deleteNote: "docxReview.summary.deleteNote",
   replaceSelection: "docxReview.summary.replaceSelection",
   commentOnSelection: "docxReview.summary.commentOnSelection",
   formatSelection: "docxReview.summary.formatSelection",
@@ -67,6 +68,13 @@ const SUMMARY_KEYS = {
 const CHANGE_KEYS = {
   deleteParagraph: "docxReview.change.deleteParagraph",
 } as const satisfies Record<string, TranslationKey>;
+
+/**
+ * ICU `select` branch for the note a `deleteNote` removes. Folio writes a
+ * note reference as `[^1]` for a footnote and `[^e1]` for an endnote.
+ */
+const noteKind = (marker: string): "endnote" | "footnote" =>
+  marker.startsWith("[^e") ? "endnote" : "footnote";
 
 /** A summary line, ready for `t(key, values)`. */
 export type OperationSummaryMessage = {
@@ -170,6 +178,11 @@ export const describeOperationSummary = (
       return { key: SUMMARY_KEYS.mergeTableCells, values: {} };
     case "splitTableCell":
       return { key: SUMMARY_KEYS.splitTableCell, values: {} };
+    case "deleteNote":
+      return {
+        key: SUMMARY_KEYS.deleteNote,
+        values: { kind: noteKind(operation.marker) },
+      };
     case "replaceRange":
       return {
         key: SUMMARY_KEYS.replaceSelection,
@@ -253,6 +266,7 @@ export const describeSuggestionChange = (
     case "deleteTableColumn":
     case "mergeTableCells":
     case "splitTableCell":
+    case "deleteNote":
     case "formatRange":
       return null;
     default:

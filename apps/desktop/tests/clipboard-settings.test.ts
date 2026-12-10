@@ -9,6 +9,7 @@ import {
   canCreateClipboardGroup,
   CLIPBOARD_RETENTION_LABEL_KEYS,
   clipboardGroupDropIndex,
+  clipboardGroupsMoved,
   clipboardGroupStepIndex,
   isClipboardGroupDialogReady,
   verticalDropPosition,
@@ -107,6 +108,7 @@ describe("settings answers in the Clips window", () => {
 
   test("the history reducer applies an answer without dropping the selection", () => {
     const state = {
+      read: "read" as const,
       selection: {
         ids: ["clip-1"],
         session: 2,
@@ -126,6 +128,61 @@ describe("settings answers in the Clips window", () => {
         type: "settingsReceived",
       }),
     ).toBe(state);
+  });
+
+  test("history counts as read only once a read snapshot lands", () => {
+    const placeholder = {
+      read: "reading" as const,
+      selection: {
+        ids: [],
+        session: 0,
+        copy: "idle",
+      } satisfies ClipboardSelectionState,
+      snapshot: snapshot({ items: [], revision: 0 }),
+    };
+    // A settings answer or a capture before the first read leaves the window
+    // loading: neither is the history itself.
+    const answered = clipboardHistory(placeholder, {
+      settings: settings({ retention: "year", revision: 5 }),
+      type: "settingsReceived",
+    });
+    expect(answered.read).toBe("reading");
+    const [item] = snapshot().items;
+    if (item === undefined) {
+      throw new TypeError("The fixture snapshot has a clip");
+    }
+    expect(
+      clipboardHistory(placeholder, {
+        type: "captureReceived",
+        update: { item, removedItemIds: [], revision: 1, sourceAppVisuals: [] },
+      }),
+    ).toBe(placeholder);
+    const read = clipboardHistory(answered, {
+      snapshot: snapshot({ revision: 3 }),
+      type: "snapshotReceived",
+    });
+    expect(read.read).toBe("read");
+    expect(read.snapshot.items).toEqual(snapshot().items);
+  });
+
+  test("a failed first read stops the wait; a later one keeps the history", () => {
+    const placeholder = {
+      read: "reading" as const,
+      selection: {
+        ids: [],
+        session: 0,
+        copy: "idle",
+      } satisfies ClipboardSelectionState,
+      snapshot: snapshot({ items: [], revision: 0 }),
+    };
+    const failed = clipboardHistory(placeholder, { type: "snapshotFailed" });
+    expect(failed.read).toBe("unreadable");
+    const read = clipboardHistory(failed, {
+      snapshot: snapshot({ revision: 3 }),
+      type: "snapshotReceived",
+    });
+    expect(read.read).toBe("read");
+    expect(clipboardHistory(read, { type: "snapshotFailed" })).toBe(read);
   });
 
   test("a full snapshot carries the settings, and a settings answer carries no clip", () => {
@@ -210,6 +267,10 @@ describe("group order", () => {
           const dragged = moved.indexOf(draggedId);
           expect(dragged).toBe(position === "before" ? target - 1 : target + 1);
           expect(moved).not.toEqual(ids);
+          // What Settings shows while the move saves is what it leaves.
+          expect(
+            clipboardGroupsMoved(list, draggedId, index).map(({ id }) => id),
+          ).toEqual(moved);
         },
       ),
     );
@@ -221,6 +282,32 @@ describe("group order", () => {
     expect(clipboardGroupStepIndex(groups, "a", -1)).toBeNull();
     expect(clipboardGroupStepIndex(groups, "d", 1)).toBeNull();
     expect(clipboardGroupStepIndex(groups, "missing", 1)).toBeNull();
+  });
+
+  test("a group shown moved lands where the native move puts it", () => {
+    const ids = (list: readonly { id: string }[]) => list.map(({ id }) => id);
+    expect(ids(clipboardGroupsMoved(groups, "a", 2))).toEqual([
+      "b",
+      "c",
+      "a",
+      "d",
+    ]);
+    expect(ids(clipboardGroupsMoved(groups, "d", 0))).toEqual([
+      "d",
+      "a",
+      "b",
+      "c",
+    ]);
+    // `move_group` clamps a place past the end to the last one.
+    expect(ids(clipboardGroupsMoved(groups, "a", 9))).toEqual([
+      "b",
+      "c",
+      "d",
+      "a",
+    ]);
+    expect(ids(clipboardGroupsMoved(groups, "missing", 0))).toEqual(
+      ids(groups),
+    );
   });
 
   test("a vertical row reads its top edge as before and its bottom as after", () => {

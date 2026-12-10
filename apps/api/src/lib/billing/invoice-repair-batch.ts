@@ -1,9 +1,12 @@
-import { Result } from "better-result";
 import * as v from "valibot";
 
 import { setDedicatedStatementTimeout } from "@/api/db/dedicated-connection-timeouts";
 import type { OnlineRepair } from "@/api/db/online-migration-connection";
 import { lockInvoiceRepairBatch } from "@/api/lib/db/aggregate-lock";
+import {
+  READ_COMMITTED_BEGIN,
+  runRawTransaction,
+} from "@/api/lib/db/raw-transaction";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
 /**
@@ -42,9 +45,10 @@ export const lockedBackfillBatch = async (
   connection: RepairConnection,
   { predicate, repair }: LockedBackfillBatchOptions,
 ) => {
-  await connection.execute("BEGIN ISOLATION LEVEL READ COMMITTED");
-  const outcome = await Result.tryPromise({
-    try: async () => {
+  const outcome = await runRawTransaction(
+    connection,
+    READ_COMMITTED_BEGIN,
+    async () => {
       await setDedicatedStatementTimeout(
         connection.execute,
         BATCH_STATEMENT_TIMEOUT_MS,
@@ -60,18 +64,12 @@ export const lockedBackfillBatch = async (
       if (candidates.length > 0) {
         await repair(candidates.map(({ id }) => id).join(","));
       }
-      await connection.execute("COMMIT");
       // Candidates invalidated while waiting on their locks still require a
       // fresh pending read, even when this batch changed nothing.
-      return candidates;
+      return { end: "commit", value: candidates };
     },
-    catch: (cause: unknown) => cause,
-  });
-  if (outcome.isOk()) {
-    return outcome.value;
-  }
-  await connection.execute("ROLLBACK");
-  return abortTransaction(outcome.error);
+  );
+  return outcome.isOk() ? outcome.value : abortTransaction(outcome.error);
 };
 
 /** Repeats bounded, separately committed batches until no candidate remains. */
