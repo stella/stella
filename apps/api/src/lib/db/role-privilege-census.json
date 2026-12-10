@@ -4996,6 +4996,8 @@
         "table:public.number_series_allocations:DELETE:GRANTOR:census_admin:GRANTABLE:false",
         "table:public.number_series_allocations:INSERT:EFFECTIVE",
         "table:public.number_series_allocations:INSERT:GRANTOR:census_admin:GRANTABLE:false",
+        "table:public.number_series_allocations:POLICY:number_series_allocations_owner_backfill_update",
+        "table:public.number_series_allocations:POLICY:number_series_allocations_owner_select",
         "table:public.number_series_allocations:POLICY:organization_delete",
         "table:public.number_series_allocations:POLICY:organization_insert",
         "table:public.number_series_allocations:POLICY:organization_select",

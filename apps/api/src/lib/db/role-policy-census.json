@@ -11312,6 +11312,26 @@
   {
     "schema": "public",
     "table": "number_series_allocations",
+    "policy": "number_series_allocations_owner_backfill_update",
+    "command": "UPDATE",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('number_series_allocations'::regclass)::oid))) AND (invoice_id IS NULL))",
+    "withCheck": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('number_series_allocations'::regclass)::oid))) AND (invoice_id IS NOT NULL))"
+  },
+  {
+    "schema": "public",
+    "table": "number_series_allocations",
+    "policy": "number_series_allocations_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('number_series_allocations'::regclass)::oid)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "number_series_allocations",
     "policy": "organization_delete",
     "command": "DELETE",
     "roles": ["stella"],

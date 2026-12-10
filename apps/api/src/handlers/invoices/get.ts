@@ -18,6 +18,7 @@ import {
   invoicePaymentView,
   paidAmountOf,
 } from "@/api/lib/billing/invoice-payments";
+import { readInvoiceRemoval } from "@/api/lib/billing/invoice-removal";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { invoiceDetailMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
@@ -52,7 +53,11 @@ const readInvoiceById = createSafeHandler(
       "advance has paid and no other live invoice deducts (the draft's own " +
       "lines at the advance's VAT rates bound the deduction too); on an " +
       "advance deductedBy lists the invoices " +
-      "deducting it. An invoice from " +
+      "deducting it. removal says how the invoice can be taken back: " +
+      "deletable-draft, deletable-unsent or deletable-sent-non-vat (invoices.delete, " +
+      "with invoiceNumber and numberRelease), correct-only (invoices.corrections.create), or " +
+      "blocked with reason and nextStep. correctsInvoiceId and correctedInvoice " +
+      "name the invoice a replacement draft corrects. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
       "invoices.list for a paginated summary without lines.",
@@ -87,7 +92,13 @@ const readInvoiceById = createSafeHandler(
     // for its attached entries until its first line edit materialises them
     // (`lockDraftInvoiceForLines`), and its totals count them in memory.
     const totals = readInvoiceTotals(invoice);
-    const { creditedAmount, ...detail } = invoice;
+    // The seller's VAT status at issue only decides how the invoice can be
+    // taken back, which the detail reports as `removal`.
+    const {
+      creditedAmount,
+      issuedSellerVatPayer: _issuedSellerVatPayer,
+      ...detail
+    } = invoice;
     const lineIds = invoice.lines.map((line) => line.id);
     const links = yield* Result.await(
       safeDb(async (tx) => {
@@ -131,6 +142,16 @@ const readInvoiceById = createSafeHandler(
                 },
                 columns: { id: true, invoiceNumber: true, status: true },
               });
+        const corrected =
+          invoice.correctsInvoiceId === null
+            ? undefined
+            : await tx.query.invoices.findFirst({
+                where: {
+                  id: { eq: invoice.correctsInvoiceId },
+                  organizationId: { eq: invoice.organizationId },
+                },
+                columns: { id: true, invoiceNumber: true },
+              });
         const creditNotes = await readBounded(
           tx
             .select({
@@ -154,13 +175,16 @@ const readInvoiceById = createSafeHandler(
           invoice.documentType === "advance"
             ? await readAdvanceDeductionUses(tx, params.invoiceId)
             : { type: "complete" as const, rows: [] };
+        const removal = await readInvoiceRemoval(tx, invoice);
         return {
           creditLinks,
           ownCredits,
           original,
           creditNotes,
+          corrected,
           deductibleAdvances,
           deductedBy,
+          removal,
         };
       }),
     );
@@ -186,10 +210,12 @@ const readInvoiceById = createSafeHandler(
         creditedById: creditedBy.get(line.id) ?? null,
       })),
       originalInvoice: links.original ?? null,
+      correctedInvoice: links.corrected ?? null,
       creditNotes: links.creditNotes,
       advanceDeductions: advanceDeductionViews(invoice.advanceDeductions),
       deductibleAdvances: links.deductibleAdvances,
       deductedBy: links.deductedBy,
+      removal: links.removal,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
       ...invoicePaymentAmounts({

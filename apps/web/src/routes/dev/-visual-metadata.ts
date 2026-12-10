@@ -88,6 +88,7 @@ export const visualRegistry = {
     label: "Connector sign-in confirmation",
     layout: "plain",
   },
+  "invoice-removal": { label: "Invoice delete and correct", layout: "plain" },
   "table-chart": { label: "Answer tables", layout: "plain" },
   "oauth-consent": { label: "OAuth consent", layout: "plain" },
   "outcome-screen": { label: "Outcome screens", layout: "plain" },
