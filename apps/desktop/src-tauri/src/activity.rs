@@ -9367,7 +9367,7 @@ mod tests {
     manager.settings.capture_details = true;
     observe_span(&mut manager, 0, 60, |second| match second {
       0..=15 => call("teams", None),
-      20..=40 => call("teams", Some("Novák v. ABC | Microsoft Teams")),
+      20..=40 => call("teams", Some("Nájem skladu | Microsoft Teams")),
       _ => call("teams", Some("Chat | Microsoft Teams")),
     });
     manager.stop(at(60)).unwrap();
@@ -9375,7 +9375,7 @@ mod tests {
     assert_eq!(recorded.len(), 1);
     assert_eq!(
       recorded[0].window_title.as_deref(),
-      Some("Novák v. ABC | Microsoft Teams")
+      Some("Nájem skladu | Microsoft Teams")
     );
   }
 

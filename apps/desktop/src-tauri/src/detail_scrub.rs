@@ -877,16 +877,16 @@ pub(crate) mod tests {
   /// What a lawyer's titles name a matter by, which must stay.
   pub(crate) const NEGATIVES: &[&str] = &[
     "15 C 123/2024 - rozsudek.pdf",
-    "Spis 2024-017 Dvořáková v. Kovotes",
+    "Spis 2024-017 Pronajímatel v. Nájemce",
     "29 Cdo 4567/2023 – dovolání",
     "8Cdo/123/2023",
     "I C 1234/24 Sąd Rejonowy",
-    "IČO 47115289, DIČ CZ47115289",
+    "IČO 99000008, DIČ CZ99000008",
     "DIČ: CZ8552101239",
     "Smlouva o dílo 15.03.2024",
     "Faktura 2024-03-15 č. 20240315",
     "Hovor +420 603 123 456",
-    "zuzana.dvorakova@kancelar.cz - Outlook",
+    "spisovna@example.cz - Outlook",
     "sk-preklad-smlouvy-final-verze.docx",
     "risk-assessment-checklist-final-2024.xlsx",
     "Faktura 8552101239",
@@ -977,10 +977,10 @@ pub(crate) mod tests {
   #[test]
   fn document_paths_keep_folders_without_a_hit() {
     let path =
-      "/Users/zuzana/Spisy/2024-017 Dvořáková/Platba CZ6508000000192000145399.pdf";
+      "/Volumes/Spisy/2024-017 Pohledávky/Platba CZ6508000000192000145399.pdf";
     assert_eq!(
       super::document(path),
-      "/Users/zuzana/Spisy/2024-017 Dvořáková/Platba [redacted].pdf"
+      "/Volumes/Spisy/2024-017 Pohledávky/Platba [redacted].pdf"
     );
     assert!(document_has_hit(path));
     let windows = r"C:\Spisy\RČ 8552101239\Plná moc.docx";
@@ -989,7 +989,7 @@ pub(crate) mod tests {
       r"C:\Spisy\RČ [redacted]\Plná moc.docx"
     );
     for clean in [
-      "/Users/zuzana/Spisy/15 C 123-2024/rozsudek.pdf",
+      "/Volumes/Spisy/15 C 123-2024/rozsudek.pdf",
       r"C:\Spisy\2024-017\Smlouva o dílo.docx",
     ] {
       assert_eq!(super::document(clean), clean);
