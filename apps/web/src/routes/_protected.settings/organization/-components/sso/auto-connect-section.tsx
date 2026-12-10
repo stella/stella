@@ -240,10 +240,9 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
     mutationFn: trustMutationFn,
     onSuccess: async (_trusted, submitted) => {
       await onChanged();
-      // This render's draft: one typed after the submit stays as it is.
-      if (draft.trim() === submitted) {
-        setDraft("");
-      }
+      // The draft as it is now, not as this callback captured it: one typed
+      // while the settings refreshed stays as it is.
+      setDraft((current) => (current.trim() === submitted ? "" : current));
       stellaToast.add({
         title: t("settings.organization.autoConnect.added"),
         type: "success",
