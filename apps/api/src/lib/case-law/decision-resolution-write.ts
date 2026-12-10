@@ -618,7 +618,9 @@ type WriteDecisionResolutionOptions<TTx> = {
 /**
  * Run a write that may change what resolution reads about `decisionIds`, and
  * invalidate what it changed. The write returns the decisions it touched
- * (from its `RETURNING`); one outside `decisionIds` panics.
+ * (from its `RETURNING`); one outside `decisionIds` panics. One decision or a
+ * set-based chunk of them costs the same statements: a snapshot before, one
+ * after, and one invalidation over every decision that changed.
  */
 export const writeDecisionResolution = async <
   TTx extends CitationGraphTransaction,

@@ -63,7 +63,7 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "insertedRowValues carries decisionDocketColumns",
     },
-  "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:writeSettledDecisions:orm-values-caseLawDecisions:1":
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:placeSettledRowsTx:orm-values-caseLawDecisions:1":
     {
       disposition: "bounded",
       reason: "settledRowValues derives decisionDocketColumns from the row",
@@ -802,9 +802,9 @@ const boundedPayloadProblems = (members: readonly Writer[]): string[] =>
     if (writer.id.includes(":insertDecisionRowTx:")) {
       expected =
         /^insertedRowValues\(write,\s*slugLadder\((?:attempt|finalAttempt)\)\)$/u;
-    } else if (writer.id.includes(":writeSettledDecisions:")) {
+    } else if (writer.id.includes(":placeSettledRowsTx:")) {
       expected =
-        /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projectionLock !== null,\s*attempt\),?\s*\)$/u;
+        /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projected,\s*attempt\),?\s*\)$/u;
     } else if (writer.id.includes(":refreshDecisionRowTx:")) {
       expected = /^set$/u;
     } else if (writer.id.includes(":writeDecisionCitations:")) {

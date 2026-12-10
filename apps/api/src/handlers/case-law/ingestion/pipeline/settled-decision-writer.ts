@@ -20,6 +20,8 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import {
@@ -322,12 +324,111 @@ const declinedLadderReasonsTx = async (
   );
 };
 
+/** The chunk's transaction inside its resolution write. */
+type SettledRowsTransaction = DecisionResolutionWriteTransaction<
+  CitationGraphTransaction<Transaction, "exclusive">
+>;
+
+/**
+ * Insert the writable rows, one statement per slug attempt for every row no
+ * earlier attempt placed: it moves to its next candidate, as in the one-row
+ * insert. A row another unique key holds off is held off again at each
+ * attempt, so what held each declined row off is read once, after the
+ * ladder.
+ */
+const placeSettledRowsTx = async (
+  tx: SettledRowsTransaction,
+  {
+    writable,
+    mode,
+    projected,
+  }: {
+    writable: readonly SettledDecisionRow[];
+    mode: CorpusStorageMode;
+    projected: boolean;
+  },
+): Promise<{
+  inserted: ReadonlySet<SafeId<"caseLawDecision">>;
+  declined: Map<SafeId<"caseLawDecision">, LadderDeclineReason>;
+}> => {
+  const placedAt = new Map<
+    SafeId<"caseLawDecision">,
+    CaseLawDecisionSlugAllocationAttempt
+  >();
+  let pending = writable;
+  for (const attempt of CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS) {
+    if (pending.length === 0) {
+      break;
+    }
+    // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
+    const placed = await tx
+      .insert(caseLawDecisions)
+      .values(
+        pending.map((settled) =>
+          settledRowValues(settled, mode, projected, attempt),
+        ),
+      )
+      .onConflictDoNothing()
+      .returning({ id: caseLawDecisions.id });
+    for (const { id } of placed) {
+      placedAt.set(id, attempt);
+    }
+    pending = pending.filter(({ row }) => !placedAt.has(row.id));
+  }
+  return {
+    inserted: new Set(placedAt.keys()),
+    declined: await declinedLadderReasonsTx(tx, pending, placedAt),
+  };
+};
+
+/**
+ * Retire the chunk's reservations: an inserted row's claimed one is settled,
+ * a declined row's goes to cleanup at lease end, and one another writer
+ * staged for a decision this chunk wrote inline goes to cleanup, so it does
+ * not stay active beside the row. Only once the row is in: a declined row's
+ * decision is still that writer's to stage. The row is new in this
+ * statement, so every reservation for it is a stage's.
+ */
+const retireClaimedReservationsTx = async (
+  tx: Transaction,
+  writable: readonly SettledDecisionRow[],
+  inserted: ReadonlySet<SafeId<"caseLawDecision">>,
+): Promise<void> => {
+  await settleClaimedCaseLawCorpusUploadsTx(
+    tx,
+    writable.flatMap((settled) =>
+      inserted.has(settled.row.id) ? stagedClaims(settled) : [],
+    ),
+  );
+  await releaseCaseLawCorpusUploadIntentsTx(
+    tx,
+    writable.flatMap((settled) =>
+      inserted.has(settled.row.id)
+        ? []
+        : stagedClaims(settled).map(({ intentId }) => intentId),
+    ),
+  );
+  await cancelCaseLawCorpusUploadIntents({
+    decisionIds: writable.flatMap(({ row, corpus }) =>
+      corpus.type === "inline" && inserted.has(row.id) ? [row.id] : [],
+    ),
+    tx,
+  });
+};
+
 /**
  * Insert new decisions settled, set-based, in the caller's exclusive graph
  * transaction: one statement claims the staged reservations, one inserts the
  * rows (one more per slug attempt, for the rows still unplaced), one
  * records their pack references and one retires the reservations, whatever
  * the number of rows.
+ *
+ * The rows and their identifiers are written inside `writeDecisionResolution`
+ * for the whole chunk: one resolution snapshot before and one after, then
+ * one invalidation for every new decision, as each one-row insert gets: the
+ * citations keyed on the new decisions' keys reopened in one statement and
+ * the first page of them settled, and their identifiers queued as arrivals
+ * in one statement.
  *
  * A row whose reservation lapsed to cleanup is not written. A row whose slug
  * is taken takes the next of its ladder, in a further statement for the
@@ -372,12 +473,16 @@ export const writeSettledDecisions = async ({
   rows: readonly SettledDecisionRow[];
   mode: CorpusStorageMode;
   /**
-   * Writes, in `tx`, what belongs to the inserted rows (ids in id order) and
-   * their projection reads: identifiers, reviews, judges, citations. Runs
-   * after the insert and before the write extensions and the desired
-   * states, so the states see them.
+   * Writes, in the resolution write's transaction it is handed, what belongs
+   * to the inserted rows (ids in id order) and their projection reads:
+   * identifiers, reviews, judges, citations. Runs after the insert and
+   * before the invalidation, the write extensions and the desired states, so
+   * all of them see it.
    */
-  dependents: (inserted: readonly SafeId<"caseLawDecision">[]) => Promise<void>;
+  dependents: (
+    tx: SettledRowsTransaction,
+    inserted: readonly SafeId<"caseLawDecision">[],
+  ) => Promise<void>;
   signal?: AbortSignal;
 }): Promise<WriteSettledDecisionsResult> => {
   if (rows.length > SETTLED_DECISION_CHUNK_MAX) {
@@ -421,66 +526,33 @@ export const writeSettledDecisions = async ({
     ({ corpus }) =>
       corpus.type === "inline" || claimed.has(corpus.staged.intentId),
   );
-  // One statement per slug attempt, for every row no earlier attempt
-  // placed: it moves to its next candidate, as in the one-row insert. A row
-  // another unique key holds off is held off again at each attempt, so what
-  // held each declined row off is read once, after the ladder.
-  const placedAt = new Map<
-    SafeId<"caseLawDecision">,
-    CaseLawDecisionSlugAllocationAttempt
-  >();
-  let pending = writable;
-  for (const attempt of CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS) {
-    if (pending.length === 0) {
-      break;
-    }
-    // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
-    const placed = await tx
-      .insert(caseLawDecisions)
-      .values(
-        pending.map((settled) =>
-          settledRowValues(settled, mode, projectionLock !== null, attempt),
+  // The rows and what they answer under (their identifiers, written in
+  // `dependents`) arrive under the resolution write, as the one-row insert's
+  // do: one snapshot before and one after for the whole chunk, then one
+  // invalidation for all of it.
+  const {
+    value: { inserted, declined },
+  } = await writeDecisionResolution(
+    tx,
+    writable.map(({ row }) => row.id),
+    async (rowTx) => {
+      const ladder = await placeSettledRowsTx(rowTx, {
+        writable,
+        mode,
+        projected: projectionLock !== null,
+      });
+      await retireClaimedReservationsTx(rowTx, writable, ladder.inserted);
+      // What the new rows' projection reads beside the row (identifiers,
+      // reviews, judges, citations), before anything reads them: the
+      // one-row insert's order.
+      await dependents(
+        rowTx,
+        ordered.flatMap(({ row }) =>
+          ladder.inserted.has(row.id) ? [row.id] : [],
         ),
-      )
-      .onConflictDoNothing()
-      .returning({ id: caseLawDecisions.id });
-    for (const { id } of placed) {
-      placedAt.set(id, attempt);
-    }
-    pending = pending.filter(({ row }) => !placedAt.has(row.id));
-  }
-  const inserted = new Set(placedAt.keys());
-  const declined = await declinedLadderReasonsTx(tx, pending, placedAt);
-  await settleClaimedCaseLawCorpusUploadsTx(
-    tx,
-    writable.flatMap((settled) =>
-      inserted.has(settled.row.id) ? stagedClaims(settled) : [],
-    ),
-  );
-  await releaseCaseLawCorpusUploadIntentsTx(
-    tx,
-    writable.flatMap((settled) =>
-      inserted.has(settled.row.id)
-        ? []
-        : stagedClaims(settled).map(({ intentId }) => intentId),
-    ),
-  );
-  // A decision this chunk wrote inline that another writer staged: its
-  // reservation goes to cleanup, so it does not stay active beside the row.
-  // Only once the row is in: a declined row's decision is still that
-  // writer's to stage. The row is new in this statement, so every
-  // reservation for it is a stage's.
-  await cancelCaseLawCorpusUploadIntents({
-    decisionIds: writable.flatMap(({ row, corpus }) =>
-      corpus.type === "inline" && inserted.has(row.id) ? [row.id] : [],
-    ),
-    tx,
-  });
-  // What the new rows' projection reads beside the row (identifiers,
-  // reviews, judges, citations), before anything reads them: the one-row
-  // insert's order.
-  await dependents(
-    ordered.flatMap(({ row }) => (inserted.has(row.id) ? [row.id] : [])),
+      );
+      return { value: ladder, written: ladder.inserted };
+    },
   );
   // Each new row, as every writer of a decision's payload hands it over.
   for (const settled of writable) {

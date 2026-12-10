@@ -10,6 +10,8 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCitationArrivals,
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisionIdentifiers,
@@ -24,6 +26,7 @@ import {
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
 import type { CaseLawDecisionSlugAllocationAttempt } from "@/api/handlers/case-law/decisions/slug";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import {
   SETTLED_DECISION_CHUNK_MAX,
   writeSettledDecisions,
@@ -36,6 +39,7 @@ import type {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -49,7 +53,11 @@ import type {
   CorpusPackStageEntry,
   StagedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-pack-batch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -76,10 +84,7 @@ let scopedDb: ScopedDb;
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
+  scopedDb = transactionScopedDb(db);
 });
 
 afterAll(async () => {
@@ -202,8 +207,7 @@ const write = async (
   ) => Promise<void> = async () => await Promise.resolve(),
 ): Promise<WriteSettledDecisionsResult> =>
   await runExclusiveCitationGraphTransaction(
-    async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-      await db.transaction(async (tx) => await run(asTestRaw(tx))),
+    scopedDb,
     async (tx) =>
       await writeSettledDecisions({
         tx,
@@ -215,7 +219,7 @@ const write = async (
         }),
         rows,
         mode,
-        dependents: async (inserted) => await dependents(tx, inserted),
+        dependents,
       }),
   );
 
@@ -451,6 +455,142 @@ test("one row at a time or the whole chunk writes the same rows", async () => {
       mode === "dual-write" ? [0, 1, 2].map(textOf) : [null, null, null],
     );
   }
+});
+
+/**
+ * A citing decision whose citations name each new decision's docket: one
+ * the walk left unmatched before the decision existed, and one still
+ * pending.
+ */
+const citingCorpus = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) => {
+  const citing = toSafeId<"caseLawDecision">(
+    "0198e331-e578-7000-8000-0000000004b0",
+  );
+  await db.insert(caseLawDecisions).values({
+    id: citing,
+    sourceId: SOURCE_ID,
+    caseNumber: "9 As 9/2024",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    decisionDate: "2024-01-01",
+    slug: "rozsudek-citing",
+  });
+  const citations = decisionIds.flatMap((_, index) =>
+    [
+      CITATION_RESOLUTION_STATUS.UNMATCHED,
+      CITATION_RESOLUTION_STATUS.PENDING,
+    ].map((resolutionStatus, variant) => ({
+      id: toSafeId<"caseLawCitation">(
+        `0198e331-e578-7000-8000-000000004c${String(index)}${String(variant)}`,
+      ),
+      citingDecisionId: citing,
+      citationText: caseNumberOf(index),
+      citationKey: citationFixtureKeyOf(docketKeyOf(index)),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: docketKeyOf(index),
+      resolutionStatus,
+    })),
+  );
+  await db.insert(caseLawCitations).values(citations);
+  return citations.map(({ id }) => id);
+};
+
+/** The key a test decision's docket is stored and cited under. */
+const docketKeyOf = (index: number) => `4as/${String(index)}/2008`;
+
+/** Each new decision's docket as its identifier, as the loader writes it. */
+const docketIdentifiers = async (
+  tx: Transaction,
+  inserted: readonly SafeId<"caseLawDecision">[],
+) => {
+  const index = new Map(DECISION_IDS.map((id, at) => [id, at]));
+  await tx.insert(caseLawDecisionIdentifiers).values(
+    inserted.map((decisionId) => {
+      const at =
+        index.get(decisionId) ?? panic(`Unknown test decision ${decisionId}`);
+      return {
+        decisionId,
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value: caseNumberOf(at),
+        normalizedValue: docketKeyOf(at),
+      };
+    }),
+  );
+};
+
+/** What the citation graph holds after a write: links and queued arrivals. */
+const graphAfter = async (
+  citationIds: readonly SafeId<"caseLawCitation">[],
+) => ({
+  citations: await db
+    .select({
+      id: caseLawCitations.id,
+      status: caseLawCitations.resolutionStatus,
+      cited: caseLawCitations.citedDecisionId,
+    })
+    .from(caseLawCitations)
+    .where(inArray(caseLawCitations.id, [...citationIds]))
+    .orderBy(caseLawCitations.id),
+  arrivals: await db
+    .select({
+      decisionId: caseLawCitationArrivals.decisionId,
+      identifierType: caseLawCitationArrivals.identifierType,
+      matchKey: caseLawCitationArrivals.matchKey,
+    })
+    .from(caseLawCitationArrivals)
+    .orderBy(
+      caseLawCitationArrivals.decisionId,
+      caseLawCitationArrivals.identifierType,
+      caseLawCitationArrivals.matchKey,
+    ),
+});
+
+test("a chunk answers the citations its decisions can answer as one-row writes of the same rows do", async () => {
+  const ids = DECISION_IDS.slice(0, 3);
+  const reset = async () => {
+    await db.delete(caseLawCitationArrivals).where(sql`true`);
+    await db.delete(caseLawCitations).where(sql`true`);
+    await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
+    await db.delete(caseLawDecisions).where(sql`true`);
+    return await citingCorpus(ids);
+  };
+  const rows = ids.map((id, index) => inlineRow(id, index));
+  // The citations name each decision by the key its row is stored under.
+  expect(rows.map(({ row }) => decisionDocketColumns(row).citationKey)).toEqual(
+    ids.map((_, index) => docketKeyOf(index)),
+  );
+
+  const citationIds = await reset();
+  await write(rows, "canonical", docketIdentifiers);
+  const chunk = await graphAfter(citationIds);
+
+  await reset();
+  for (const row of rows) {
+    await write([row], "canonical", docketIdentifiers);
+  }
+  expect(await graphAfter(citationIds)).toEqual(chunk);
+
+  // Each unmatched citation now resolves to the decision that answers it,
+  // in the chunk's own commit; a pending one is still the walk's.
+  expect(
+    chunk.citations.map(({ status, cited }) => ({ status, cited })),
+  ).toEqual(
+    ids.flatMap((id) => [
+      { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: id },
+      { status: CITATION_RESOLUTION_STATUS.PENDING, cited: null },
+    ]),
+  );
+  // And each decision's docket is queued as an arrival under it.
+  expect(chunk.arrivals).toEqual(
+    ids.map((decisionId) => ({
+      decisionId,
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      matchKey: expect.any(String),
+    })),
+  );
 });
 
 test("a decision written inline that another writer staged leaves no reservation active beside its row", async () => {
@@ -969,22 +1109,18 @@ test("the desired states a chunk commits already read what its dependents wrote"
   expect(committed).toHaveLength(ids.length * 3);
 
   // Deriving the states again from the committed rows changes none of them.
-  await runExclusiveCitationGraphTransaction(
-    async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-      await db.transaction(async (tx) => await run(asTestRaw(tx))),
-    async (tx) => {
-      const lock =
-        (await lockActiveCorpusProjectionSourceByIdTx(tx, {
-          family: "case_law",
-          sourceId: SOURCE_ID,
-        })) ?? panic("No active projection source");
-      await synchronizeLockedCaseLawProjectionBatchTx(tx, {
-        lock,
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+    const lock =
+      (await lockActiveCorpusProjectionSourceByIdTx(tx, {
+        family: "case_law",
         sourceId: SOURCE_ID,
-        decisionIds: ids,
-      });
-    },
-  );
+      })) ?? panic("No active projection source");
+    await synchronizeLockedCaseLawProjectionBatchTx(tx, {
+      lock,
+      sourceId: SOURCE_ID,
+      decisionIds: ids,
+    });
+  });
   expect(await fullStatesOf(ids)).toEqual(committed);
 });
 
@@ -1043,7 +1179,7 @@ const registerUsLoadGenerations = async () => {
   );
   const set = await db.transaction(
     async (tx) =>
-      await setCorpusIndexRouteModeTx(asTestRaw(tx), {
+      await setCorpusIndexRouteModeTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v11",
         jurisdiction: "USA",
