@@ -1702,16 +1702,16 @@ export const addS3ObjectTag = async ({
       new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
       { abortSignal: signal },
     );
+    // The SDK omits an empty tag set.
+    const kept =
+      held.TagSet === undefined
+        ? []
+        : held.TagSet.filter(({ Key }) => Key !== tag.Key);
     await client.send(
       new PutObjectTaggingCommand({
         Bucket: bucket,
         Key: key,
-        Tagging: {
-          TagSet: [
-            ...(held.TagSet ?? []).filter(({ Key }) => Key !== tag.Key),
-            tag,
-          ],
-        },
+        Tagging: { TagSet: [...kept, tag] },
       }),
       { abortSignal: signal },
     );

@@ -14,6 +14,7 @@ import {
   type BulkLoadGovernor,
   type ChunkGovernor,
   createChunkGovernor,
+  sleepUnlessStopped,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import {
   type BulkLoadShardKey,
@@ -447,7 +448,11 @@ const loadNextChunk = async (
         tuplesInsertedPerDecision: delta.tuplesInserted / decisions,
         tuplesUpdatedPerDecision: delta.tuplesUpdated / decisions,
       });
-      await governor.sleep(admission.sleepMs);
+      await sleepUnlessStopped(
+        governor.sleep,
+        admission.sleepMs,
+        context.signal,
+      );
       return { type: "advanced", nextRecord: tried.loaded.progress.nextRecord };
     }
     context.chunks.refused();
@@ -516,8 +521,10 @@ const loadNextChunk = async (
         return { type: "advanced", nextRecord: moved.nextRecord };
       }
     }
-    await governor.sleep(
+    await sleepUnlessStopped(
+      governor.sleep,
       Math.min(RETRY_DELAY_CAP_MS, RETRY_DELAY_MS * 2 ** (attempt - 1)),
+      context.signal,
     );
   }
 };
@@ -547,8 +554,10 @@ const throughDoor = async <T>(
         },
       };
     }
-    await context.governor.sleep(
+    await sleepUnlessStopped(
+      context.governor.sleep,
       Math.min(RETRY_DELAY_CAP_MS, RETRY_DELAY_MS * 2 ** (attempt - 1)),
+      context.signal,
     );
   }
 };
@@ -787,13 +796,16 @@ export const runBulkLoadPart = async (
     measures: [],
     refusedWrites: [],
   };
-  const loadedShards = new Set(
-    progress.flatMap(({ shardId, loaded }) => (loaded ? [shardId] : [])),
+  const loadedManifests = new Map(
+    progress.flatMap(({ shardId, loaded, manifestSha256 }) =>
+      loaded ? [[shardId, manifestSha256] as const] : [],
+    ),
   );
   for (const shard of admitted.value.shards) {
-    // A shard the ledger holds loaded is not read again: a resumed run
-    // starts at the first shard still loading.
-    if (loadedShards.has(shard.shardId)) {
+    // A shard the ledger holds loaded from this very manifest is not read
+    // again: a resumed run starts at the first shard still loading. One whose
+    // manifest changed goes on to its ledger check, which refuses it.
+    if (loadedManifests.get(shard.shardId) === shard.manifestSha256) {
       continue;
     }
     // db-await-in-loop: shards load one after another, in ordinal order.

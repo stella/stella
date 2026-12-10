@@ -27,6 +27,7 @@ import {
   runBulkLoadPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import {
+  mapObjects,
   planRecordedClusters,
   quarantinedCluster,
   TEST_EXTRACT,
@@ -248,6 +249,24 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
   expect(read.filter((objectKey) => objectKey.endsWith(".jsonl.zst"))).toEqual(
     [],
   );
+  // A loaded shard whose manifest changed since is checked, not skipped: its
+  // ledger refuses it, and nothing is tagged.
+  const changed = new Map(
+    [...part.objects].map(([objectKey, bytes]) => [
+      objectKey,
+      objectKey.endsWith(`/${TEST_PART}-00000/shard.json`)
+        ? new Uint8Array([...bytes, 0x20])
+        : bytes,
+    ]),
+  );
+  const rewritten = runOptions({ objects: mapObjects(changed) });
+  const refused = await runBulkLoadPart(rewritten);
+  expect(
+    refused.type === "stopped" && refused.stop.type === "refused"
+      ? refused.stop.refusal
+      : refused.type,
+  ).toEqual({ type: "ledger-mismatch" });
+  expect(rewritten.tagged).toEqual([]);
 });
 
 test("a chunk whose reservations lapse after the lease is halved until it fits, and one that overruns at the floor stops the run", async () => {
@@ -338,18 +357,20 @@ test("a stopped task ends the governor's hold instead of waiting it out", async 
   const stop = new AbortController();
   const reason = new DOMException("The task was stopped", "AbortError");
   let verdicts = 0;
-  const { governor } = runOptions();
   const held = runOptions({
     governor: {
-      ...governor,
+      ...runOptions().governor,
       readVerdict: async () => {
         verdicts += 1;
         return await Promise.resolve<Verdict>({ kind: "stop", signals: [] });
       },
-      // The task is stopped during the first hold's wait.
-      sleep: async (milliseconds) => {
-        stop.abort(reason);
-        await governor.sleep(milliseconds);
+      // A sleep that never ends on its own, as a long hold's would not; the
+      // task is stopped while it is pending.
+      sleep: async () => {
+        queueMicrotask(() => {
+          stop.abort(reason);
+        });
+        await Promise.withResolvers<undefined>().promise;
       },
     },
     signal: stop.signal,
@@ -484,18 +505,40 @@ test("a chunk refused at the same position on every try stops the run after its 
     await Promise.resolve(
       Result.err(new CorpusPackError({ message: "connection reset" })),
     );
-  const outcome = await runBulkLoadPart(runOptions({ putPacks: lost }));
+  const run = runOptions({ putPacks: lost });
+  const outcome = await runBulkLoadPart(run);
   expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
     type: "attempts-exhausted",
     shardId: `${TEST_PART}-00000`,
     fromRecord: 0,
     last: "payloads-unstaged",
   });
-  // Each refused try is counted in the summary, apart from committed chunks.
+  // Each refused try reserved its uploads before the packs failed: the WAL
+  // it wrote is logged on its event and summed apart from committed chunks.
+  const triedWal = run.logs.flatMap(({ event, fields }) =>
+    event === "case_law.bulk_load.chunk_retried" ? [fields["walBytes"]] : [],
+  );
+  expect(triedWal).toHaveLength(3);
+  expect(
+    triedWal.every((bytes) => typeof bytes === "number" && bytes > 0),
+  ).toBe(true);
   expect(
     outcome.type === "stopped"
-      ? [outcome.summary.refusedTries, outcome.summary.chunks]
+      ? {
+          refusedTries: outcome.summary.refusedTries,
+          refusedWalBytes: outcome.summary.refusedWalBytes,
+          chunks: outcome.summary.chunks,
+          walBytes: outcome.summary.walBytes,
+        }
       : null,
-  ).toEqual([3, 0]);
+  ).toEqual({
+    refusedTries: 3,
+    refusedWalBytes: triedWal.reduce<number>(
+      (total, bytes) => total + Number(bytes),
+      0,
+    ),
+    chunks: 0,
+    walBytes: 0,
+  });
   expect(await storedDocuments()).toEqual([]);
 });

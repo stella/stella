@@ -19,6 +19,34 @@ export type BulkLoadGovernor = {
   sleep: (milliseconds: number) => Promise<void>;
 };
 
+/**
+ * The governor's sleep, ended by a stopped run whatever sleep the process
+ * gave: a hold or a backoff never outlasts the stop. Rejects with the
+ * signal's reason.
+ */
+export const sleepUnlessStopped = async (
+  sleep: BulkLoadGovernor["sleep"],
+  milliseconds: number,
+  signal: AbortSignal | undefined,
+): Promise<void> => {
+  if (signal === undefined) {
+    await sleep(milliseconds);
+    return;
+  }
+  signal.throwIfAborted();
+  const stopped = Promise.withResolvers<undefined>();
+  const onAbort = () => {
+    stopped.resolve(undefined);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    await Promise.race([sleep(milliseconds), stopped.promise]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+  signal.throwIfAborted();
+};
+
 /** The governor's answer before a chunk. */
 type ChunkAdmission =
   | {
@@ -82,7 +110,6 @@ export const createChunkGovernor = ({
   return {
     admit: async (): Promise<ChunkAdmission> => {
       for (;;) {
-        signal?.throwIfAborted();
         const verdict = await governor.readVerdict();
         const decision = nextBatch({
           state,
@@ -104,7 +131,11 @@ export const createChunkGovernor = ({
         if (isHeldTooLong(state, clock(), config)) {
           return { type: "stopped", verdict: verdict.kind, heldSince };
         }
-        await sleep(Math.max(0, decision.holdUntil - clock()));
+        await sleepUnlessStopped(
+          sleep,
+          Math.max(0, decision.holdUntil - clock()),
+          signal,
+        );
       }
     },
     /** A chunk committed after holding the graph this long. */

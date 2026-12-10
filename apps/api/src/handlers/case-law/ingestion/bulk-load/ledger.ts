@@ -360,5 +360,11 @@ export const readBulkLoadPartProgress = async (
     ? panic(
         `Part ${extract}/${part} holds more than ${BULK_PART_SHARDS_MAX} ledger shards`,
       )
-    : read.rows.map((row) => ({ shardId: row.shardId, ...progressOf(row) }));
+    : read.rows.map((row) => ({
+        shardId: row.shardId,
+        // The digest of the manifest the shard was opened from, for a caller
+        // that skips a loaded shard only while its manifest is unchanged.
+        manifestSha256: row.manifestSha256,
+        ...progressOf(row),
+      }));
 };

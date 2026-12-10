@@ -15,25 +15,19 @@ import { executedRows } from "@/api/lib/db/executed-rows";
  * chunk's reading; the run's totals are exact.
  */
 type WriteCounters = {
-  walLsn: bigint;
-  tuplesInserted: bigint;
-  tuplesUpdated: bigint;
+  /** The WAL position as a byte offset: exact as a double below 2^53 bytes. */
+  walBytes: number;
+  tuplesInserted: number;
+  tuplesUpdated: number;
 };
+
+const COUNTER = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 
 const COUNTERS_ROW = v.object({
-  lsn: v.pipe(v.string(), v.regex(/^[0-9A-F]{1,8}\/[0-9A-F]{1,8}$/u)),
-  inserted: v.pipe(v.string(), v.regex(/^[0-9]+$/u)),
-  updated: v.pipe(v.string(), v.regex(/^[0-9]+$/u)),
+  walBytes: COUNTER,
+  inserted: COUNTER,
+  updated: COUNTER,
 });
-
-/** A WAL position (`16/B374D848`) as its byte offset. */
-const lsnBytes = (lsn: string): bigint => {
-  const [high, low] = lsn.split("/");
-  if (high === undefined || low === undefined) {
-    return panic(`${lsn} is not a WAL position`);
-  }
-  return BigInt(`0x${high}`) * 2n ** 32n + BigInt(`0x${low}`);
-};
 
 export const readWriteCounters = async (
   read: ScopedDb,
@@ -41,17 +35,17 @@ export const readWriteCounters = async (
   const rows = await read(
     async (tx) =>
       await tx.execute(sql`
-        SELECT pg_current_wal_lsn()::text AS lsn,
-               COALESCE(sum(n_tup_ins), 0)::text AS inserted,
-               COALESCE(sum(n_tup_upd), 0)::text AS updated
+        SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::float8 AS "walBytes",
+               COALESCE(sum(n_tup_ins), 0)::float8 AS inserted,
+               COALESCE(sum(n_tup_upd), 0)::float8 AS updated
           FROM pg_stat_user_tables
       `),
   );
   const row = v.parse(COUNTERS_ROW, executedRows(rows).at(0));
   return {
-    walLsn: lsnBytes(row.lsn),
-    tuplesInserted: BigInt(row.inserted),
-    tuplesUpdated: BigInt(row.updated),
+    walBytes: row.walBytes,
+    tuplesInserted: row.inserted,
+    tuplesUpdated: row.updated,
   };
 };
 
@@ -66,16 +60,10 @@ export const writeDelta = (
   before: WriteCounters,
   after: WriteCounters,
 ): WriteDelta => ({
-  walBytes: Number(after.walLsn - before.walLsn),
+  walBytes: after.walBytes - before.walBytes,
   // Counters fall only when statistics are reset; a reset reads as nothing.
-  tuplesInserted: Math.max(
-    0,
-    Number(after.tuplesInserted - before.tuplesInserted),
-  ),
-  tuplesUpdated: Math.max(
-    0,
-    Number(after.tuplesUpdated - before.tuplesUpdated),
-  ),
+  tuplesInserted: Math.max(0, after.tuplesInserted - before.tuplesInserted),
+  tuplesUpdated: Math.max(0, after.tuplesUpdated - before.tuplesUpdated),
 });
 
 /** The nearest-rank percentile of some durations, or null for none. */
