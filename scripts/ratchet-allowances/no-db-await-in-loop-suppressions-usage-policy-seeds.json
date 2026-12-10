@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/usage/policy-seeds.ts",
+  "delta": 1,
+  "reason": "Usage policy seeding moved from an operator script into the library its scheduled reconcile shares. It writes one upsert per configured policy, a catalog bounded by deployment configuration, so a failed write names the policy that caused it."
+}
