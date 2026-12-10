@@ -121,6 +121,8 @@ const OPERATIONS: readonly FolioAIEditOperation[] = [
     rows: [["Milestone", "Fee"]],
   },
   { id: "22", type: "deleteTable", blockId: BLOCK_ID },
+  { id: "23", type: "deleteNote", blockId: BLOCK_ID, marker: "[^1]" },
+  { id: "24", type: "deleteNote", blockId: BLOCK_ID, marker: "[^e1]" },
 ];
 
 // A folio block handle is 8 hex characters, or `seq-NNNN` for a positional id.
@@ -156,6 +158,17 @@ describe("operation summaries", () => {
     expect(render(deleteOp)).toBe("Delete a paragraph");
     expect(render(deleteOp, "   ")).toBe("Delete a paragraph");
     expect(render(insertOp, "čl. 7")).toBe("Insert a paragraph after čl. 7");
+  });
+
+  test("name the kind of note a note deletion removes", () => {
+    const [footnote, endnote] = OPERATIONS.filter(
+      (operation) => operation.type === "deleteNote",
+    );
+    if (footnote === undefined || endnote === undefined) {
+      throw new Error("Expected the fixture operations");
+    }
+    expect(render(footnote, "2.1")).toBe("Delete a footnote");
+    expect(render(endnote)).toBe("Delete an endnote");
   });
 
   test("quote the wording a find-and-replace would change", () => {

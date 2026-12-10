@@ -225,6 +225,7 @@ export const toTemplateEditOperation = (
     case "deleteTableColumn":
     case "mergeTableCells":
     case "splitTableCell":
+    case "deleteNote":
       return null;
     default:
       operation satisfies never;

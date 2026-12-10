@@ -290,6 +290,15 @@ type ButtonProps = Omit<ButtonContract, "children" | "disabled"> & {
    * on every disabled Button.
    */
   disabledReason?: ReactNode;
+  /**
+   * While `disabled` and still focusable (it has a `disabledReason` or a
+   * tooltip), the button keeps its presses: it reads as unavailable
+   * (`aria-disabled`, dimmed, the reason as its tooltip and description) but
+   * its pointer and key handlers still run. For a control whose
+   * press is itself the way out of the disabled state (a press that unlocks
+   * editing, or reports the attempt). A loading button never takes presses.
+   */
+  pressableWhenDisabled?: boolean | undefined;
   focusRing?: ButtonFocusRing | undefined;
   /** `variant="plain"` only: the outline its focus ring follows. */
   shape?: ButtonPlainShape | undefined;
@@ -363,6 +372,7 @@ const Button = (buttonProps: ButtonProps) => {
     children,
     disabled,
     disabledReason,
+    pressableWhenDisabled,
     tooltip,
     selected,
     focusRing = "outside",
@@ -396,6 +406,9 @@ const Button = (buttonProps: ButtonProps) => {
   const isAccessibleDisabled =
     disposition === BUTTON_DISPOSITION.accessibleDisabled;
   const isActivationPreservingDisabled = accessibleDisabled !== undefined;
+  const blocksActivation =
+    isAccessibleDisabled &&
+    (pressableWhenDisabled !== true || loading === true);
 
   const buttonPropsWithDescription = {
     ...props,
@@ -441,7 +454,7 @@ const Button = (buttonProps: ButtonProps) => {
   const button = useRender({
     defaultTagName: "button",
     ref: description.ref,
-    props: isAccessibleDisabled
+    props: blocksActivation
       ? mergeProps<"button">(defaultProps, buttonPropsWithDescription, {
           onClick: blockDisabledActivation,
           onKeyDown: blockDisabledKeyActivation,
