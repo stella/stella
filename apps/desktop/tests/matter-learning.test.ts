@@ -162,7 +162,7 @@ describe("learned weights", () => {
 
   test("a correction never raises the wrong pair and always credits the right one", () => {
     const matterIds = ["a", "b", "c"];
-    const token = fc.constantFrom("novak", "lease", "riverside", "draft");
+    const token = fc.constantFrom("pristavba", "lease", "riverside", "draft");
     assertProperty(
       "a correction never raises the wrong pair and always credits the right one",
       fc.property(
@@ -224,14 +224,16 @@ describe("learned weights", () => {
     let learning = EMPTY_MATTER_LEARNING;
     for (const offset of [3, 2]) {
       learning = learn(learning, {
-        evidence: [windowTitle("Novák comments on schedule")],
+        evidence: [windowTitle("Přístavba comments on schedule")],
         matterId: "lease",
         suggestedMatterId: null,
         nowMs: NOW_MS - offset * DAY_MS,
       });
     }
     const day = matchDay({
-      segments: timedSegments([segment({ start: 0, title: "Novák schedule" })]),
+      segments: timedSegments([
+        segment({ start: 0, title: "Přístavba schedule" }),
+      ]),
       candidates: [lease, services],
       resolved: [],
       captureDetails: true,
@@ -245,7 +247,9 @@ describe("learned weights", () => {
     expect(day.segments.at(0)?.reason.type).toBe("learned");
     // Without consent to details, nothing is read and nothing is suggested.
     const withoutDetails = matchDay({
-      segments: timedSegments([segment({ start: 0, title: "Novák schedule" })]),
+      segments: timedSegments([
+        segment({ start: 0, title: "Přístavba schedule" }),
+      ]),
       candidates: [lease, services],
       resolved: [],
       captureDetails: false,
@@ -262,12 +266,12 @@ describe("learned weights", () => {
     // The placeholder is long enough to be learned but for the stopword.
     expect(placeholderWord?.length).toBeGreaterThanOrEqual(3);
     const evidence = [
-      windowTitle(`Platba ${detailScrub.placeholder} Dvořáková`),
-      document(`/Spisy/Dvořáková/Výpis ${detailScrub.placeholder}.pdf`),
+      windowTitle(`Platba ${detailScrub.placeholder} Pohledávky`),
+      document(`/Spisy/Pohledávky/Výpis ${detailScrub.placeholder}.pdf`),
     ];
     expect(evidenceTokens(evidence)).toEqual([
       "platba",
-      "dvořáková",
+      "pohledávky",
       "spisy",
       "výpis",
       "pdf",
@@ -310,7 +314,9 @@ describe("member rules", () => {
   test("the second confirmation of the same evidence proposes a rule; declining it stops the proposal", () => {
     const confirm = (learning: MatterLearning) =>
       learn(learning, {
-        evidence: [document("/Volumes/Matters/2024-017 Novák/Draft v3.docx")],
+        evidence: [
+          document("/Volumes/Matters/2024-017 Přístavba/Draft v3.docx"),
+        ],
         matterId: "lease",
         suggestedMatterId: null,
         nowMs: NOW_MS,
@@ -322,7 +328,7 @@ describe("member rules", () => {
     expect(proposal).toMatchObject({
       field: "documentPath",
       op: "startsWith",
-      value: "/Volumes/Matters/2024-017 Novák/",
+      value: "/Volumes/Matters/2024-017 Přístavba/",
       matterId: "lease",
     });
     if (proposal === undefined) {
@@ -338,7 +344,7 @@ describe("member rules", () => {
         id: "rule-1",
         field: "documentPath",
         op: "startsWith",
-        value: "/Volumes/Matters/2024-017 Novák/",
+        value: "/Volumes/Matters/2024-017 Přístavba/",
         matterId: "lease",
       },
     ]);
