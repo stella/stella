@@ -16,7 +16,7 @@ mod unix {
   fn local_file_creation_clippy_contract() {
     let configured: BTreeSet<_> = include_str!("../clippy.toml")
       .lines()
-      .filter(|line| line.contains("create private desktop files through local_store"))
+      .filter(|line| line.contains(" through local_store\""))
       .map(|line| line.split('"').nth(1).unwrap().to_string())
       .collect();
     let probes: BTreeSet<_> = PROBES
