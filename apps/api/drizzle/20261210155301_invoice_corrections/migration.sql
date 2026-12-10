@@ -7,9 +7,9 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "invoices" ADD COLUMN "corrects_invoice_id" uuid;--> statement-breakpoint
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_corrects_invoice_fk" FOREIGN KEY ("corrects_invoice_id") REFERENCES "invoices"("id") ON DELETE SET NULL NOT VALID;--> statement-breakpoint
 
--- Whether the seller was a VAT payer when the invoice was first issued, copied
--- from its seller profile by that finalize. An invoice issued before stays
--- NULL, which counts as a VAT payer's.
+-- Whether the seller was a VAT payer over the invoice's issues, read from its
+-- seller profile by each finalize. An invoice issued before stays NULL, which
+-- counts as a VAT payer's.
 ALTER TABLE "invoices" ADD COLUMN "issued_seller_vat_payer" boolean;--> statement-breakpoint
 
 -- The invoice a series number was allocated to, so only that invoice's

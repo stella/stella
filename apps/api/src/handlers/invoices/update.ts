@@ -367,8 +367,10 @@ const updateInvoice = createSafeHandler(
       "profile, buyer details as they should read on the document, or the " +
       "advances it deducts. " +
       "Omitted fields stay unchanged; null clears an optional field. Only " +
-      "draft invoices can be edited. Type and original invoice become immutable " +
-      "after the first finalize, including after reverting to draft. Credit notes " +
+      "draft invoices can be edited. Type, original invoice, issuing seller " +
+      "profile, and assigned number become immutable after the first finalize, " +
+      "including after reverting to draft; changing one is refused with " +
+      "invoice_issued_identity_locked. Credit notes " +
       "require an eligible original in the same matter. Currency cannot change while " +
       "the invoice has lines or attached entries. advanceDeductions replaces the " +
       "paid advances a draft final invoice (documentType invoice) deducts: each " +

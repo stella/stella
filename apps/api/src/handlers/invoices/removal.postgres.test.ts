@@ -1095,14 +1095,69 @@ if (!databaseUrl || !runPostgres) {
         }),
       ).toMatchObject({ deleted: true, removal: "deletable-sent-non-vat" });
       expect(await numberOf(plainInvoice)).toBeUndefined();
-      // Issuing again never records the status a second time.
+      // Issued as a non-payer's, reverted, and issued again after its seller
+      // registered: the document the client receives is a VAT payer's.
       expect(await transition(scenario, reissued, "revert_to_draft")).toEqual({
         id: reissued,
       });
       expect(await transition(scenario, reissued, "finalize")).toEqual({
         id: reissued,
       });
-      expect(await issuedSellerVatPayerOf(reissued)).toBe(false);
+      expect(await issuedSellerVatPayerOf(reissued)).toBe(true);
+      expect(await transition(scenario, reissued, "send")).toEqual({
+        id: reissued,
+      });
+      expect(await removalOf(scenario, reissued)).toEqual({
+        type: "correct-only",
+      });
+      expect(
+        await remove(scenario, reissued, {
+          reason: "Registered for VAT",
+          confirm: "deletable-sent-non-vat",
+        }),
+      ).toMatchObject({
+        code: 409,
+        response: { code: "invoice_correction_required" },
+      });
+    });
+
+    test("an issue withdrawn by a revert during its send keeps the VAT status it was issued under", async () => {
+      const scenario = await seedScenario();
+      // A VAT payer billing every line as not a VAT payer.
+      const id = await seedDraft(scenario, scenario.vatSeller);
+      await scoped(scenario)(async (tx) => {
+        await tx
+          .update(invoiceLines)
+          .set({
+            vatRateBps: 0,
+            vatTreatment: "not_vat_payer",
+            vatAmount: cents(0),
+            grossAmount: cents(10_000),
+          })
+          .where(eq(invoiceLines.invoiceId, id));
+      });
+      expect(await transition(scenario, id, "finalize")).toEqual({ id });
+      // The email may already be with the client when the revert withdraws it.
+      await recordSend(scenario, id, "pending");
+      expect(await transition(scenario, id, "revert_to_draft")).toEqual({ id });
+      await scoped(scenario)(async (tx) => {
+        await tx
+          .update(sellerProfiles)
+          .set({ vatPayer: false })
+          .where(eq(sellerProfiles.id, scenario.vatSeller));
+      });
+      expect(await transition(scenario, id, "finalize")).toEqual({ id });
+      expect(await issuedSellerVatPayerOf(id)).toBe(true);
+      expect(await removalOf(scenario, id)).toEqual({ type: "correct-only" });
+      expect(
+        await remove(scenario, id, {
+          reason: "Deregistered",
+          confirm: "deletable-sent-non-vat",
+        }),
+      ).toMatchObject({
+        code: 409,
+        response: { code: "invoice_correction_required" },
+      });
     });
 
     test("an issued invoice reverted to draft keeps its seller", async () => {

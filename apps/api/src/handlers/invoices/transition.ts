@@ -7,6 +7,7 @@ import {
   INVOICE_COUNTRY_PROFILES,
   invoiceCountryOf,
   type InvoiceDocumentType,
+  sellerVatPayerAfterIssue,
   type VatRateCountry,
   vatRateReferenceDate,
   vatTaxPointDate,
@@ -673,26 +674,16 @@ type PrepareFirstIssueOptions = {
   matterLocks: InvoiceMatterLocks;
   options: ApplyTransitionOptions;
   set: Partial<typeof invoices.$inferInsert>;
-  /** The seller's VAT-payer status the issue checks read, under their lock. */
-  sellerVatPayer: boolean | null;
 };
 
 /**
  * The content an invoice is first issued with: the official VAT rate resolved
- * before the write, the seller's VAT-payer status, and totals recomputed from
- * its lines. Later finalizes keep all of it.
+ * before the write, and totals recomputed from its lines.
  */
 const prepareFirstIssue = async (
   tx: Transaction,
-  {
-    existing,
-    matterLocks,
-    options,
-    set,
-    sellerVatPayer,
-  }: PrepareFirstIssueOptions,
+  { existing, matterLocks, options, set }: PrepareFirstIssueOptions,
 ) => {
-  set.issuedSellerVatPayer = sellerVatPayer;
   if (options.resolvedVatRate !== null) {
     const changedError = await storeResolvedVatRate(
       tx,
@@ -833,6 +824,14 @@ const applyTransition = async (
     if (blocker !== undefined) {
       return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
     }
+    // Every issue records the seller's VAT status it was checked under. A
+    // revert can withdraw an issue that already reached the client (a send
+    // in transport), so a later issue adds to the record, never clears it.
+    set.issuedSellerVatPayer = sellerVatPayerAfterIssue({
+      firstIssue: existing.finalizedAt === null,
+      recorded: existing.issuedSellerVatPayer,
+      current: issue.sellerVatPayer,
+    });
     // Re-finalizing changes status, never the previously issued content.
     if (existing.finalizedAt === null) {
       const prepared = await prepareFirstIssue(tx, {
@@ -840,7 +839,6 @@ const applyTransition = async (
         matterLocks,
         options,
         set,
-        sellerVatPayer: issue.sellerVatPayer,
       });
       if (prepared.isErr()) {
         return Result.err(prepared.error);

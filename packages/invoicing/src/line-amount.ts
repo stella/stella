@@ -39,15 +39,43 @@ export const issuerVatStatusOf = (
     : "vat_payer";
 };
 
+type SellerVatPayerAfterIssueInput = {
+  /** Whether this is the document's first issue. */
+  firstIssue: boolean;
+  /** The status recorded by its earlier issues; ignored on a first issue. */
+  recorded: boolean | null;
+  /** The seller's VAT-payer status this issue reads; null without a seller. */
+  current: boolean | null;
+};
+
+/**
+ * The seller VAT-payer status a document holds after an issue, over all its
+ * issues: a VAT payer's once any issue was, unknown once any issue's status
+ * is unknown, a non-payer's only when every issue was. An earlier issue may
+ * have reached the client before a revert withdrew it (a send in transport),
+ * so a later issue never clears what an earlier one recorded.
+ */
+export const sellerVatPayerAfterIssue = ({
+  firstIssue,
+  recorded,
+  current,
+}: SellerVatPayerAfterIssueInput): boolean | null => {
+  const issues = firstIssue ? [current] : [recorded, current];
+  if (issues.includes(true)) {
+    return true;
+  }
+  return issues.includes(null) ? null : false;
+};
+
 type IssuedVatStatusInput = {
-  /** The seller's VAT-payer status recorded when the document was first issued; null when none was recorded. */
+  /** The seller's VAT-payer status recorded over the document's issues; null when unknown. */
   sellerVatPayerAtIssue: boolean | null;
   treatments: readonly VatTreatment[];
 };
 
 /**
  * An issued document's seller VAT status: a non-payer only when the status
- * recorded at its first issue says so and its own lines confirm it. A VAT
+ * recorded over its issues says so and its own lines confirm it. A VAT
  * payer may bill every line as `not_vat_payer`, and a seller profile can
  * change after issue, so neither the lines nor the current profile decide
  * alone. No recorded status is unknown.

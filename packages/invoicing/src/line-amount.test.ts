@@ -6,6 +6,7 @@ import {
   calculateLineNetAmount,
   issuedVatStatusOf,
   issuerVatStatusOf,
+  sellerVatPayerAfterIssue,
 } from "./line-amount";
 
 describe("line net amount", () => {
@@ -102,5 +103,62 @@ describe("issued VAT status", () => {
         treatments: nonPayerLines,
       }),
     ).toBe("unknown");
+  });
+});
+
+describe("seller VAT-payer status over a document's issues", () => {
+  const statuses = [true, false, null] as const;
+
+  test("a first issue records what it reads", () => {
+    for (const current of statuses) {
+      for (const recorded of statuses) {
+        expect(
+          sellerVatPayerAfterIssue({ firstIssue: true, recorded, current }),
+        ).toBe(current);
+      }
+    }
+  });
+
+  test("a later issue never clears a VAT payer's or an unknown status", () => {
+    for (const current of statuses) {
+      expect(
+        sellerVatPayerAfterIssue({
+          firstIssue: false,
+          recorded: true,
+          current,
+        }),
+      ).toBe(true);
+      expect(
+        sellerVatPayerAfterIssue({
+          firstIssue: false,
+          recorded: null,
+          current,
+        }),
+      ).toBe(current === true ? true : null);
+    }
+  });
+
+  test("a non-payer's status holds only while every issue is a non-payer's", () => {
+    expect(
+      sellerVatPayerAfterIssue({
+        firstIssue: false,
+        recorded: false,
+        current: false,
+      }),
+    ).toBe(false);
+    expect(
+      sellerVatPayerAfterIssue({
+        firstIssue: false,
+        recorded: false,
+        current: true,
+      }),
+    ).toBe(true);
+    expect(
+      sellerVatPayerAfterIssue({
+        firstIssue: false,
+        recorded: false,
+        current: null,
+      }),
+    ).toBeNull();
   });
 });

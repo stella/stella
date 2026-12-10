@@ -129,8 +129,8 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
   (await hasActiveInvoicePayments(tx, invoice.id));
 
 /**
- * The seller VAT status the invoice was issued under: the status recorded at
- * its first issue, confirmed by its own lines as they print (released lines
+ * The seller VAT status the invoice was issued under: the status recorded
+ * over its issues, confirmed by its own lines as they print (released lines
  * too: a void keeps what was issued). The current seller profile never
  * decides: it can change after issue. An invoice issued before the status was
  * recorded counts as unknown, so it is never withdrawn as a non-payer's.

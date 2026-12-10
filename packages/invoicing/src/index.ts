@@ -34,6 +34,7 @@ export {
   issuedVatStatusOf,
   type IssuerVatStatus,
   issuerVatStatusOf,
+  sellerVatPayerAfterIssue,
   VAT_TREATMENTS,
 } from "./line-amount";
 export {
