@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -20,6 +20,11 @@ import {
   sitemapRangeConditionsFor,
 } from "@/api/lib/case-law/sitemap-shard-sql";
 import type { SitemapRange } from "@/api/lib/case-law/sitemap-shard-sql";
+import {
+  boundedReadLimit,
+  readBounded,
+  readCappedByGroup,
+} from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -27,16 +32,13 @@ import { logger } from "@/api/lib/observability/logger";
 type SitemapShardMonth = { country: string; year: string; month: string };
 
 const SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE = 1000;
-// Realistic ceiling for distinct language variants of one logical decision; used
-// to bound the per-batch alternates read so a single languageGroupKey matching
-// many rows cannot make the query grow unbounded. Single-sourced with the
-// decision-detail alternate read (read-by-id.ts) via LIMITS.
+// Realistic ceiling for distinct language variants of one logical decision;
+// each group's alternates are read under it, so a languageGroupKey matching
+// many rows neither grows the read nor crowds out another group's versions.
+// Single-sourced with the decision-detail alternate read (read-by-id.ts) via
+// LIMITS.
 const MAX_LANGUAGES_PER_ALTERNATE_GROUP =
   LIMITS.caseLawLanguageAlternatesPerGroupMax;
-const SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT =
-  SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE *
-    MAX_LANGUAGES_PER_ALTERNATE_GROUP +
-  1;
 const LANGUAGE_SEGMENT_REGEX = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/u;
 
 type SitemapDecisionAlternate = {
@@ -49,8 +51,8 @@ type SitemapDecisionAlternate = {
   updatedAt: Date;
 };
 
-type SitemapDecisionRow = SitemapDecisionAlternate & {
-  languageGroupKey: string | null;
+type SitemapDecisionAlternateRow = SitemapDecisionAlternate & {
+  languageGroupKey: string;
 };
 
 const normalizeLanguageSegment = (language: string): string | null => {
@@ -124,21 +126,24 @@ export const getShardConditions = ({
   return conditions;
 };
 
+/** The group keys the alternates read probes, one row each. */
+const SITEMAP_ALTERNATE_GROUP = sql.identifier("sitemap_group");
+
 /**
- * The language versions of `languageGroupKeys` in `country`, the shard's own:
- * the same country as the probes that decide whether a listed decision has
- * alternates (`sitemapHasLanguageAlternatesFor`) and which version is listed
+ * One language group's versions in `country`, the shard's own: the same
+ * country as the probes that decide whether a listed decision has alternates
+ * (`sitemapHasLanguageAlternatesFor`) and which version is listed
  * (`sitemapDocumentRepresentativeFor`), and as the change trigger's sibling
  * logging, so what a file lists, what it is read for and what invalidates it
- * agree. Read on `case_law_decisions_language_group_published_idx`, whose key
- * leads with the country and the group. Exported for its plan test.
+ * agree. Correlated with the group key of `sitemapDecisionAlternatesOfGroups`
+ * and read on `case_law_decisions_language_group_published_idx`, whose key
+ * leads with the country and the group. Read in
+ * `SITEMAP_DECISION_ALTERNATES_ORDER` under the per-group cap
+ * (`readSitemapDecisionAlternates`).
  */
-export const readSitemapDecisionAlternates = (
+export const sitemapDecisionAlternatesOfGroup = (
   tx: CaseLawPublicReadTransaction,
-  {
-    country,
-    languageGroupKeys,
-  }: { country: string; languageGroupKeys: string[] },
+  country: string,
 ) =>
   tx
     .select({
@@ -148,7 +153,6 @@ export const readSitemapDecisionAlternates = (
       country: publishedCaseLawDecisions.country,
       court: publishedCaseLawDecisions.court,
       language: publishedCaseLawDecisions.language,
-      languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
       updatedAt: publishedCaseLawDecisions.updatedAt,
     })
     .from(publishedCaseLawDecisions)
@@ -159,21 +163,107 @@ export const readSitemapDecisionAlternates = (
     .where(
       and(
         eq(publishedCaseLawDecisions.country, country),
-        inArray(publishedCaseLawDecisions.languageGroupKey, languageGroupKeys),
+        eq(
+          publishedCaseLawDecisions.languageGroupKey,
+          sql`${SITEMAP_ALTERNATE_GROUP}.key`,
+        ),
         redistributableCaseLawSource,
       ),
-    )
-    .orderBy(
-      asc(publishedCaseLawDecisions.language),
-      asc(publishedCaseLawDecisions.id),
-    )
-    .limit(SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT);
+    );
+
+/** The order a group's versions are read and kept in: language, then id. */
+export const SITEMAP_DECISION_ALTERNATES_ORDER = [
+  asc(publishedCaseLawDecisions.language),
+  asc(publishedCaseLawDecisions.id),
+] as const;
+
+type SitemapAlternatesOfGroup = ReturnType<
+  ReturnType<
+    ReturnType<typeof sitemapDecisionAlternatesOfGroup>["orderBy"]
+  >["limit"]
+>;
 
 /**
- * One shard's URLs: the listed decisions of one range of the month, in the
- * order of `case_law_decisions_country_date_published_idx`. The range is one
- * contiguous range of that index, so the read scans the range's own decisions
- * and stops one past the ceiling a file may serve, whatever the month holds.
+ * Each of `languageGroupKeys` joined to its own capped versions
+ * (`sitemapDecisionAlternatesOfGroup` under `perGroup` rows), so one group's
+ * size never decides how many versions another group reads. The read holds
+ * at most `perGroup` rows for each key.
+ */
+export const sitemapDecisionAlternatesOfGroups = (
+  tx: CaseLawPublicReadTransaction,
+  {
+    languageGroupKeys,
+    ofGroup,
+    perGroup,
+  }: {
+    languageGroupKeys: readonly string[];
+    ofGroup: SitemapAlternatesOfGroup;
+    perGroup: number;
+  },
+) => {
+  const alternates = ofGroup.as("alternates");
+  return tx
+    .select({
+      id: alternates.id,
+      caseNumber: alternates.caseNumber,
+      slug: alternates.slug,
+      country: alternates.country,
+      court: alternates.court,
+      language: alternates.language,
+      languageGroupKey: sql<string>`${SITEMAP_ALTERNATE_GROUP}.key`,
+      updatedAt: alternates.updatedAt,
+    })
+    .from(
+      sql`unnest(ARRAY[${sql.join(
+        languageGroupKeys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS ${SITEMAP_ALTERNATE_GROUP}(key)`,
+    )
+    .innerJoinLateral(alternates, sql`true`)
+    .orderBy(
+      sql`${SITEMAP_ALTERNATE_GROUP}.key`,
+      asc(alternates.language),
+      asc(alternates.id),
+    )
+    .limit(languageGroupKeys.length * perGroup);
+};
+
+/**
+ * The language versions of `languageGroupKeys` in `country`, at most
+ * `MAX_LANGUAGES_PER_ALTERNATE_GROUP` per group in
+ * `SITEMAP_DECISION_ALTERNATES_ORDER`; `overflowed` names the groups that
+ * held more.
+ */
+export const readSitemapDecisionAlternates = async (
+  tx: CaseLawPublicReadTransaction,
+  {
+    country,
+    languageGroupKeys,
+  }: { country: string; languageGroupKeys: readonly string[] },
+) =>
+  await readCappedByGroup(
+    sitemapDecisionAlternatesOfGroup(tx, country).orderBy(
+      ...SITEMAP_DECISION_ALTERNATES_ORDER,
+    ),
+    {
+      cap: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
+      readRows: async (ofGroup) =>
+        await sitemapDecisionAlternatesOfGroups(tx, {
+          languageGroupKeys,
+          ofGroup,
+          perGroup: boundedReadLimit(MAX_LANGUAGES_PER_ALTERNATE_GROUP),
+        }),
+      groupKeyOf: (row) => row.languageGroupKey,
+    },
+  );
+
+/**
+ * One shard's URLs: the listed decisions of one range of the month. The
+ * range is one contiguous range of
+ * `case_law_decisions_country_date_published_idx`, read in that index's order
+ * (`SITEMAP_SHARD_DECISIONS_ORDER`) under `readBounded` at the ceiling a file
+ * may serve (`renderSitemapShardBody`), so the read scans the range's own
+ * decisions and stops one past that ceiling, whatever the month holds.
  */
 export const sitemapShardDecisionsQuery = (
   tx: CaseLawPublicReadTransaction,
@@ -206,12 +296,13 @@ export const sitemapShardDecisionsQuery = (
         redistributableCaseLawSource,
         sitemapDocumentRepresentativeFor(publishedCaseLawDecisions),
       ),
-    )
-    .orderBy(
-      asc(decisionDateSortKeySql(publishedCaseLawDecisions.decisionDate)),
-      asc(publishedCaseLawDecisions.id),
-    )
-    .limit(SITEMAP_RANGE_ROWS_CEILING + 1);
+    );
+
+/** The order of `case_law_decisions_country_date_published_idx`. */
+export const SITEMAP_SHARD_DECISIONS_ORDER = [
+  asc(decisionDateSortKeySql(publishedCaseLawDecisions.decisionDate)),
+  asc(publishedCaseLawDecisions.id),
+] as const;
 
 /**
  * A listed shard as its row states it: the state a file is rendered for.
@@ -250,10 +341,16 @@ export const renderSitemapShardBody = async (
   if (shard.total > SITEMAP_RANGE_ROWS_CEILING) {
     return { type: "capacityExceeded" };
   }
-  const rows = await sitemapShardDecisionsQuery(tx, conditions, shard.range);
-  if (rows.length > SITEMAP_RANGE_ROWS_CEILING) {
+  const read = await readBounded(
+    sitemapShardDecisionsQuery(tx, conditions, shard.range).orderBy(
+      ...SITEMAP_SHARD_DECISIONS_ORDER,
+    ),
+    SITEMAP_RANGE_ROWS_CEILING,
+  );
+  if (read.type === "overflow") {
     return { type: "capacityExceeded" };
   }
+  const { rows } = read;
 
   const languageGroupKeys = [
     ...new Set(
@@ -263,42 +360,30 @@ export const renderSitemapShardBody = async (
         .filter((value): value is string => value !== null),
     ),
   ];
-  const alternateRows: SitemapDecisionRow[] = [];
-  // Bound rows per batch at the realistic max language variants for the up to
-  // SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE group keys in the batch (+1 to
-  // detect overflow). Without this, one languageGroupKey matching many rows
-  // would make the read unbounded. Hitting the cap is a data-integrity anomaly
-  // (a group exceeding the expected variant count), not a normal case: warn and
-  // proceed with what loaded rather than 500 the whole sitemap.
+  const alternateRows: SitemapDecisionAlternateRow[] = [];
+  // Each group reads at most its realistic count of language variants, so a
+  // group holding more is a data anomaly confined to that group: warn and
+  // serve its leading versions rather than refuse the shard.
   for (const groupKeyBatch of chunkItems(
     languageGroupKeys,
     SITEMAP_LANGUAGE_ALTERNATE_GROUP_BATCH_SIZE,
   )) {
-    const batchRows = await readSitemapDecisionAlternates(tx, {
+    const batch = await readSitemapDecisionAlternates(tx, {
       // As the shard's decisions are read (`getShardConditions`).
       country: shard.country.toUpperCase(),
       languageGroupKeys: groupKeyBatch,
     });
-    if (batchRows.length === SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT) {
-      logger.warn("case_law.sitemap.language_alternate_overflow", {
-        country: shard.country,
-        year: shard.year,
-        month: shard.month,
-        bucket: shard.bucket,
-        groupKeys: groupKeyBatch.length,
-        limit: SITEMAP_LANGUAGE_ALTERNATE_ROW_LIMIT,
+    for (const groupKey of batch.overflowed) {
+      logger.warn("case_law.sitemap.language_group_overflow", {
+        groupKey: String(groupKey),
+        limit: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
       });
     }
-    alternateRows.push(...batchRows);
+    alternateRows.push(...batch.rows);
   }
 
   const alternatesByGroupKey = new Map<string, SitemapDecisionAlternate[]>();
-  const overflowedGroups = new Set<string>();
   for (const alternate of alternateRows) {
-    if (alternate.languageGroupKey === null) {
-      continue;
-    }
-
     const normalizedLanguage = normalizeLanguageSegment(alternate.language);
     if (normalizedLanguage === null) {
       continue;
@@ -315,17 +400,6 @@ export const renderSitemapShardBody = async (
           normalizedLanguage,
       )
     ) {
-      continue;
-    }
-
-    if (groupedAlternates.length >= MAX_LANGUAGES_PER_ALTERNATE_GROUP) {
-      if (!overflowedGroups.has(alternate.languageGroupKey)) {
-        overflowedGroups.add(alternate.languageGroupKey);
-        logger.warn("case_law.sitemap.language_group_overflow", {
-          groupKey: alternate.languageGroupKey,
-          limit: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
-        });
-      }
       continue;
     }
 

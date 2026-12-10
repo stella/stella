@@ -79,7 +79,7 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
 
 /** SHA-256 of `SITEMAP_SHARD_RENDER_SOURCES` at this revision. */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
-  "50568a43bad3cce7c859b465134f1afcdddb23594221d53b810cf3bdf07b6146";
+  "7299341677fbd9cbfe36a66ae0378de7dde91112bc1e8a99a2d6ba1d0790246d";
 
 /**
  * The stored encoding: the render revision and a hash of the body's schema,
