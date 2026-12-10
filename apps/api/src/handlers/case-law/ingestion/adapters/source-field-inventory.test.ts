@@ -52,6 +52,7 @@ import {
 } from "@stll/case-law-ingestion-core/source-exclusion-census";
 import { entityResiduesInStoredText } from "@stll/case-law-parsers/entity-residue";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { droppedBreaksIn } from "@stll/case-law-parsers/publisher-cell-text";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
 
@@ -366,6 +367,10 @@ describe("every adapter accounts for the fields its source states", () => {
         expect(
           entityResidues,
           `${key}: normalized case-law text retains character references`,
+        ).toEqual([]);
+        expect(
+          droppedBreaksIn(Object.values(parts), textOutputs),
+          `${key}: stored text joins words its source separates with a line break; read the markup with publisherCellText`,
         ).toEqual([]);
 
         const stated = await sourceFields.listSourceFields(parts);
