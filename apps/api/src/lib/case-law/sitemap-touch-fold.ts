@@ -75,6 +75,15 @@ const arrayLiteral = (values: readonly string[]) => `{${values.join(",")}}`;
 
 /** The listed representative of a touched decision's language group. */
 const REPRESENTATIVE = "sitemap_listed";
+
+/** A re-versioned shard, as its file is keyed. */
+const shardFileKeySchema = v.object({
+  country: v.string(),
+  year: v.string(),
+  month: v.string(),
+  bucket: v.string(),
+});
+type SitemapShardFileKey = v.InferOutput<typeof shardFileKeySchema>;
 const REPRESENTATIVE_SOURCE = "sitemap_listed_source";
 const representativeDecision = {
   decisionDate: sql.raw(`${REPRESENTATIVE}.decision_date`),
@@ -82,7 +91,9 @@ const representativeDecision = {
 
 /**
  * Re-version the shards listing the claimed decisions, raise their last
- * modification, delete their files and delete the touches, in one statement.
+ * modification and delete the touches, in one statement; it returns the
+ * re-versioned shards, whose files `sitemapTouchedFilesDeleteSql` deletes
+ * next.
  *
  * A touch is queued only for a published decision whose write moved nothing
  * a shard counts, so the decision's shard and every shard's size are as the
@@ -98,18 +109,19 @@ const representativeDecision = {
  *   modification rises to a touched representative's `updated_at`, exactly as
  *   a recount would. A non-representative counts for no shard's last
  *   modification, so it only re-versions its group's shard.
- * - The shard's file is deleted, so the shard read reads the decisions until
- *   the renderer writes the file again. A render that read before the touched
- *   write finds its shard at another version and stores nothing; one still
- *   holding the row (`caseLawSitemapShardRenderLock`) is waited for, and its
- *   file deleted after it. The file deletions read the re-versioned rows, so
- *   every shard row is held before any file is.
+ * - The shard's file is then deleted, so the shard read reads the decisions
+ *   until the renderer writes the file again. A render that read before the
+ *   touched write finds its shard at another version and stores nothing; one
+ *   still holding the row (`caseLawSitemapShardRenderLock`) is waited for,
+ *   and its file deleted after it by the next statement. Every shard row is
+ *   held before any file is.
  * A decision that has since moved or left is the subject of a logged month,
  * whose recount writes its shards whole; a shard not listed yet waits for
  * that recount too. A document's range is fixed by its date and id, which a
  * touch does not change, so the range listing it is the one whose bounds hold
  * its key. The fold never counts a month.
  */
+// sql-perf-allow: bounded by the fold batch (SITEMAP_TOUCH_FOLD_BATCH_LIMIT touches by key), one returned row per re-versioned shard.
 export const sitemapTouchFoldSql = ({
   touchIds,
   decisionIds,
@@ -189,12 +201,6 @@ export const sitemapTouchFoldSql = ({
     ))
     WHERE shard.ctid = ANY(ARRAY(SELECT row_id FROM targets))
     RETURNING shard.country, shard.year, shard.month, shard.bucket
-  ), dropped AS (
-    DELETE FROM ${caseLawSitemapShardFiles}
-    WHERE (country, year, month, bucket) IN (
-      SELECT country, year, month, bucket FROM versioned
-    )
-    RETURNING 1
   ), retired AS (
     DELETE FROM ${caseLawSitemapTouches}
     WHERE ${caseLawSitemapTouches.id} = ANY(${arrayLiteral(touchIds)}::bigint[])
@@ -203,7 +209,34 @@ export const sitemapTouchFoldSql = ({
   SELECT (SELECT count(*)::int FROM retired) AS retired,
     (SELECT count(*)::int FROM targets
       WHERE targets.raise_to > targets.last_modified_at) AS raised,
-    (SELECT count(*)::int FROM dropped) AS dropped
+    (SELECT coalesce(json_agg(json_build_object(
+        'country', country, 'year', year, 'month', month, 'bucket', bucket
+      )), '[]'::json) FROM versioned) AS versioned
+`;
+
+/**
+ * Delete the sitemap files of the shard rows a fold re-versioned
+ * (`sitemapTouchFoldSql`), as a statement of its own after the fold's.
+ * Every part of one statement reads one snapshot, so a delete inside the
+ * fold would miss a file a renderer inserted while the fold waited on that
+ * renderer's lock on the shard row, and the file would outlive the touch.
+ * This statement's snapshot is taken after that wait, so it sees the file.
+ * No file for these rows can be written between the two statements: the
+ * fold holds the rows it updated, and a render's write skips a held row.
+ */
+export const sitemapTouchedFilesDeleteSql = (
+  keys: readonly SitemapShardFileKey[],
+): SQL => sql`
+  WITH dropped AS (
+    DELETE FROM ${caseLawSitemapShardFiles}
+    WHERE (country, year, month, bucket) IN (
+      SELECT country, year, month, bucket
+      FROM jsonb_to_recordset(${JSON.stringify(keys)}::text::jsonb)
+        AS versioned(country text, year text, month text, bucket text)
+    )
+    RETURNING 1
+  )
+  SELECT count(*)::int AS dropped FROM dropped
 `;
 
 const claimRowSchema = v.object({
@@ -215,6 +248,10 @@ const claimRowSchema = v.object({
 const foldRowSchema = v.object({
   retired: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   raised: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  versioned: v.array(shardFileKeySchema),
+});
+
+const droppedRowSchema = v.object({
   dropped: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
 });
 
@@ -297,12 +334,21 @@ export const foldCaseLawSitemapTouches = async (
       ),
     ).at(0),
   );
+  const dropped =
+    folded.versioned.length === 0
+      ? 0
+      : v.parse(
+          droppedRowSchema,
+          executedRows(
+            await tx.execute(sitemapTouchedFilesDeleteSql(folded.versioned)),
+          ).at(0),
+        ).dropped;
   return {
     status: "folded",
     folded: folded.retired,
     retained,
     raised: folded.raised,
-    dropped: folded.dropped,
+    dropped,
     full,
   };
 };

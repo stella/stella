@@ -54,6 +54,7 @@ import {
   foldCaseLawSitemapTouches,
   SITEMAP_TOUCH_FOLD_BATCH_LIMIT,
   sitemapTouchClaimSql,
+  sitemapTouchedFilesDeleteSql,
   sitemapTouchFoldSql,
 } from "@/api/lib/case-law/sitemap-touch-fold";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -1408,6 +1409,10 @@ test(
         touchIds: ["1", "2"],
         decisionIds: [removableId, createSafeId<"caseLawDecision">()],
       }),
+      sitemapTouchedFilesDeleteSql([
+        { country: "CZE", year: "2024", month: "03", bucket: "all" },
+        { country: "CZE", year: "2024", month: "04", bucket: "all" },
+      ]),
     ].map((statement) => dialect.sqlToQuery(statement));
     const plan = await client.transaction(async (tx) => {
       // Scans are priced by pages touched, as on a corpus of millions.
@@ -1417,7 +1422,7 @@ test(
       await tx.query("SET LOCAL random_page_cost = 1000");
       const plans: string[] = [];
       for (const { sql: text, params } of statements) {
-        // db-await-in-loop: one EXPLAIN per fold statement, two in all
+        // db-await-in-loop: one EXPLAIN per fold statement, three in all
         plans.push(
           planLines(
             await tx.query(`EXPLAIN (COSTS OFF) ${text}`, [...params]),
@@ -1438,6 +1443,10 @@ test(
       /Index Scan using case_law_sitemap_shards_pkey on case_law_sitemap_shards/u,
     );
     expect(plan).toMatch(/Tid Scan on case_law_sitemap_shards/u);
+    // The fold's files are deleted by their key.
+    expect(plan).toMatch(
+      /Index Scan using case_law_sitemap_shard_files_pkey on case_law_sitemap_shard_files/u,
+    );
   },
   propertyTestTimeout(DB_TEST_TIMEOUT_MS), // timeout: an embedded Postgres plans the statement in WASM
 );

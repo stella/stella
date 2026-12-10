@@ -954,7 +954,29 @@ test(
       expect(asked).toBe(2);
       expect(await files(MARCH.year, MARCH.month)).toEqual([]);
 
-      // With time left, every statement runs: the decisions, one batch.
+      // The write is one of the statements: time that ends after the reads
+      // stops the render before it, and nothing is stored.
+      let checked = 0;
+      const unwritten = await db.transaction(
+        async (tx) =>
+          await renderCaseLawSitemapShardFile(
+            asTestRaw<RenderTransaction>(tx),
+            {
+              candidate,
+              now: RENDERED_AT,
+              remainingMs: () => {
+                checked += 1;
+                return checked <= 2 ? UNSPENT_RUN_MS : 0;
+              },
+            },
+          ),
+      );
+      expect(unwritten).toEqual({ outcome: "stopped" });
+      expect(checked).toBe(3);
+      expect(await files(MARCH.year, MARCH.month)).toEqual([]);
+
+      // With time left, every statement runs: the decisions, one batch and
+      // the write.
       let ran = 0;
       const written = await db.transaction(
         async (tx) =>
@@ -971,7 +993,7 @@ test(
           ),
       );
       expect(written).toEqual({ outcome: "written" });
-      expect(ran).toBe(2);
+      expect(ran).toBe(3);
       expect(await files(MARCH.year, MARCH.month)).toHaveLength(1);
     } finally {
       await db
