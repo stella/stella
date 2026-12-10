@@ -43,6 +43,7 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import type { CaseLawErasureReason } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import type {
   CaseLawRedactionClaim,
@@ -160,6 +161,8 @@ export type RedactWithSupplementHoldersOutcome = {
 };
 
 type RedactWithSupplementHoldersOptions = {
+  /** Why the decision is erased; see `redactCaseLawDecision`. */
+  reason: CaseLawErasureReason;
   deferRecoverySettlement?: boolean;
   retryItem?: RemovalRetryItem | undefined;
   evidence?: RemovalEvidence | undefined;
@@ -625,6 +628,7 @@ const settleHolds = async (
  */
 export const redactCaseLawDecisionWithSupplementHolders = async ({
   decisionId,
+  reason,
   scopedDb,
   readStoredRaw = readStoredRawFromS3,
   leaseWaitMs = HOLDER_LEASE_WAIT_MS,
@@ -640,6 +644,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
   let acceptedClaim: CaseLawRedactionClaim | undefined;
   const redaction = await redactDecision({
     decisionId,
+    reason,
     scopedDb,
     evidence,
     retryItem,

@@ -149,7 +149,7 @@ RUN bun build \
 # - redact-case-law-decision.js, case-law-raw-layout.js: case-law erasure and
 #   raw-storage passes. They delete from the documents bucket, which the API
 #   task's role may.
-#     ["bun", "/app/redact-case-law-decision.js", "<decision id>"]
+#     ["bun", "/app/redact-case-law-decision.js", "<decision id>", "<reason>"]
 #     ["bun", "/app/case-law-raw-layout.js", "sweep-legacy", "--source", "<id>"]
 # - decision-analysis-candidates.js, decision-analysis-input.js,
 #   decision-analysis-save.js: the decision-analysis pass. Their database login

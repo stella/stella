@@ -101,6 +101,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
     });
   const withdrawDecision = async (decisionId: SafeId<"caseLawDecision">) =>
     await redactCaseLawDecision({
+      reason: "takedown",
       decisionId,
       scopedDb: asTestRaw<ScopedDb>(
         async <T>(read: (tx: Transaction) => Promise<T>) =>

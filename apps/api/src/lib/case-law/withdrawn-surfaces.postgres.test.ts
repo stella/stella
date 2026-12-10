@@ -390,6 +390,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
     ).unwrap();
     expect(JSON.stringify(before)).toContain(secret);
     const withdrawal = await redactCaseLawDecision({
+      reason: "takedown",
       decisionId,
       scopedDb: asTestRaw<ScopedDb>(
         async <T>(read: (tx: Transaction) => Promise<T>) =>
@@ -1811,6 +1812,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
       expect(JSON.stringify(before)).toContain(secret);
       expect(JSON.stringify(before)).toContain(own);
       const withdrawal = await redactCaseLawDecision({
+        reason: "takedown",
         decisionId: sourceDecisionId,
         scopedDb: asTestRaw<ScopedDb>(
           async <T>(run: (tx: Transaction) => Promise<T>) =>

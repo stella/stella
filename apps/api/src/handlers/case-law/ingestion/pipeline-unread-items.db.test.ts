@@ -4447,6 +4447,7 @@ describe("a listed item whose read stays unavailable", () => {
     expect(
       Result.isOk(
         await redactCaseLawDecision({
+          reason: "takedown",
           decisionId: redacted.id,
           scopedDb: async (callback) =>
             await db.transaction(async (tx) => await callback(asTestRaw(tx))),

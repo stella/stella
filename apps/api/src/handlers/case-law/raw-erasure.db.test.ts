@@ -270,7 +270,11 @@ const namedBy = async (
 };
 
 const redact = async (decisionId: SafeId<"caseLawDecision">) => {
-  const outcome = await redactCaseLawDecision({ decisionId, scopedDb });
+  const outcome = await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId,
+    scopedDb,
+  });
   if (Result.isError(outcome)) {
     throw outcome.error;
   }
@@ -459,6 +463,7 @@ test("a retired decision address acquires its canonical holder claim", async () 
   await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, retiredId));
   expect(await rowOf(retiredId)).toBeUndefined();
   const result = await redactCaseLawDecisionWithSupplementHolders({
+    reason: "takedown",
     decisionId: retiredId,
     scopedDb,
     leaseWaitMs: 0,
@@ -529,6 +534,7 @@ test("a linked decision whose projection lock fails leaves every decision unreda
   const lockFailure = new Error("projection source lock failed");
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: canonicalId,
     scopedDb,
     lockSource: async (tx, subject) =>

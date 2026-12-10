@@ -764,7 +764,11 @@ test("a row whose write restates no derivation is proved without its stamp", asy
 
 /** Takes the row down through the real redaction. */
 const takeDown = async (id: SafeId<"caseLawDecision">) => {
-  const redacted = await redactCaseLawDecision({ decisionId: id, scopedDb });
+  const redacted = await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId: id,
+    scopedDb,
+  });
   expect(redacted.isOk()).toBe(true);
 };
 

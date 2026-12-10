@@ -254,6 +254,7 @@ export type TakenBackDecisionTextState = Exclude<
  * model.
  */
 export const DECISION_TEXT_PROCESSING_MODULES = [
+  "handlers/case-law/decision-removal.ts",
   "handlers/case-law/erasure.ts",
   "handlers/case-law/withdraw-document.ts",
   "handlers/case-law/ingestion/pipeline/decision-plan.ts",
