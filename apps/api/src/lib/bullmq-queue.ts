@@ -17,7 +17,7 @@ import type {
   WorkerOptions,
 } from "bullmq";
 
-import { sleep } from "@stll/concurrency/sleep";
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 import { Temporal } from "@stll/time";
 
 import { BULLMQ_QUEUE_HOSTS } from "@/api/bullmq-queue-hosts";
@@ -36,11 +36,11 @@ import {
   createBullMqConnection,
   type RedisClientOverrides,
 } from "@/api/lib/redis-client";
-import { isRedisServerReplyError } from "@/api/lib/redis-error-classification";
 import {
+  isRedisServerReplyError,
   REDIS_REPLY_BACKOFF_MAX_MS,
   redisReplyBackoffMs,
-} from "@/api/lib/redis-reply-backoff";
+} from "@/api/lib/redis-error-classification";
 
 export { BULLMQ_QUEUE_HOSTS };
 export type { BullMqQueueName, BullMqWorkerHost };
@@ -120,8 +120,8 @@ export type BullMqWorkerOptions = WorkerOptions & {
  * missing ACL grant, LOADING while a host reads its dataset) it emits the
  * error and fetches again at once. This class paces those retries for every
  * worker: an error reply to a fetch or to the blocking wait for new jobs
- * defers the next fetch by an exponential backoff (`redis-reply-backoff.ts`),
- * and a fetch that succeeds clears it. Only the fetch path counts and only
+ * defers the next fetch by an exponential backoff (`redisReplyBackoffMs`), and
+ * a fetch that succeeds clears it. Only the fetch path counts and only
  * the fetch path waits: errors from lock renewal, the stalled check or job
  * completion never defer a fetch, and their own retries keep BullMQ's timing.
  *
@@ -180,12 +180,16 @@ export class BullMqWorker<
         // answers with no job.
         return null;
       }
-      try {
-        return await waitForJob(blockTimeout);
-      } catch (error) {
-        this.#noteFetchError(error);
-        throw error;
+      // BullMQ handles the failure itself, so it gets the original error back.
+      const waited = await Result.tryPromise({
+        try: async () => await waitForJob(blockTimeout),
+        catch: (cause) => cause,
+      });
+      if (waited.isErr()) {
+        this.#noteFetchError(waited.error);
+        throw waited.error;
       }
+      return waited.value;
     };
   }
 
@@ -227,15 +231,8 @@ export class BullMqWorker<
     }
     const wait = new AbortController();
     this.#waits.add(wait);
-    try {
-      await sleep(remainingMs, { signal: wait.signal });
-    } catch (error) {
-      if (!wait.signal.aborted) {
-        throw error;
-      }
-    } finally {
-      this.#waits.delete(wait);
-    }
+    await sleepUntilAborted(remainingMs, wait.signal);
+    this.#waits.delete(wait);
   }
 
   // Both fetch paths end here: the non-blocking fetch directly, the blocking
@@ -251,14 +248,17 @@ export class BullMqWorker<
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
       return undefined as unknown as Job<DataType, ResultType, NameType>;
     }
-    try {
-      const job = await super.moveToActive(token, name);
-      this.#clearBackoff();
-      return job;
-    } catch (error) {
-      this.#noteFetchError(error);
-      throw error;
+    // BullMQ handles the failure itself, so it gets the original error back.
+    const fetched = await Result.tryPromise({
+      try: async () => await super.moveToActive(token, name),
+      catch: (cause) => cause,
+    });
+    if (fetched.isErr()) {
+      this.#noteFetchError(fetched.error);
+      throw fetched.error;
     }
+    this.#clearBackoff();
+    return fetched.value;
   }
 
   // Completing or failing a job fetches the next one in the same command and

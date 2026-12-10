@@ -6,7 +6,7 @@ import type { BullMqWorkerErrorLog } from "@/api/lib/bullmq-queue";
 import {
   REDIS_REPLY_BACKOFF_INITIAL_MS,
   REDIS_REPLY_BACKOFF_MAX_MS,
-} from "@/api/lib/redis-reply-backoff";
+} from "@/api/lib/redis-error-classification";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const START_MS = Date.UTC(2026, 0, 1);

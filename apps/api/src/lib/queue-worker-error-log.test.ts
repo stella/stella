@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 
 import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
-import { redisReplyBackoffMs } from "@/api/lib/redis-reply-backoff";
+import { redisReplyBackoffMs } from "@/api/lib/redis-error-classification";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 

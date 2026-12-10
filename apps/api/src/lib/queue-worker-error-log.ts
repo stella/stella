@@ -6,9 +6,9 @@ import {
   isRecoverableRedisPollError,
   isTransientRedisConnectionError,
   isTransientRedisReplyReason,
+  REDIS_REPLY_BACKOFF_MAX_MS,
   redisReplyReasonOf,
 } from "@/api/lib/redis-error-classification";
-import { REDIS_REPLY_BACKOFF_MAX_MS } from "@/api/lib/redis-reply-backoff";
 
 /**
  * A BullMQ worker's `error` event fires once per failed blocking poll, and a

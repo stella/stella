@@ -19,7 +19,7 @@ import {
   createBullMqWorkerHost,
 } from "@/api/lib/bullmq-queue";
 import { createBullMqConnection } from "@/api/lib/redis-client";
-import { REDIS_REPLY_BACKOFF_INITIAL_MS } from "@/api/lib/redis-reply-backoff";
+import { REDIS_REPLY_BACKOFF_INITIAL_MS } from "@/api/lib/redis-error-classification";
 
 class QueueProbeError extends TaggedError("QueueProbeError")<{
   message: string;
@@ -396,14 +396,14 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
       // The refusals come after the 1 s and 2 s windows of the ones before.
       await withTimeout(async () => await refused.promise, {
         label: "refused fetches",
-        timeoutMs: 3 * REDIS_REPLY_BACKOFF_INITIAL_MS + SETTLE_TIMEOUT_MS,
+        timeoutMs: 3 * REDIS_REPLY_BACKOFF_INITIAL_MS + SETTLE_TIMEOUT_MS, // timeout: the 1 s and 2 s backoff windows plus settle time
       });
       // Completing the first job hands the second over. It starts at once,
       // well inside the 4 s window the last refusal opened, rather than when
       // that window ends.
       await withTimeout(async () => await secondStarted.promise, {
         label: "handed-over job",
-        timeoutMs: HANDOVER_DEADLINE_MS,
+        timeoutMs: HANDOVER_DEADLINE_MS, // timeout under test
       });
       expect(errors.map((error) => error.message)).toEqual(
         Array.from(
