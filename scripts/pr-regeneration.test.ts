@@ -161,7 +161,10 @@ describe("generator output boundary", () => {
     // the registry entry is the owner and this copy must stay equal to it.
     const owned = Object.entries(PR_GENERATORS).flatMap(([id, definition]) => {
       const owner = GENERATORS.find((entry) => entry.id === id);
-      return owner === undefined ? [] : [{ definition, owner }];
+      // Only a generator with fixed outputs has a registry entry to match.
+      return owner === undefined || definition.verify !== "outputs"
+        ? []
+        : [{ definition, owner }];
     });
     expect(owned.map(({ owner }) => owner.id)).toEqual(["chat-transcripts"]);
     for (const { definition, owner } of owned) {

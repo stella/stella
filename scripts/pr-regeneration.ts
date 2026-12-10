@@ -556,8 +556,7 @@ const assertRestampTree = ({
     ...written.filter((file) => !expected.has(file)),
     ...[...expected].flatMap(([file, { bytes, executable }]) => {
       const actual = onDisk(file);
-      return actual !== undefined &&
-        actual.executable === executable &&
+      return actual?.executable === executable &&
         Buffer.from(bytes).equals(actual.bytes)
         ? []
         : [file];
