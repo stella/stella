@@ -133,12 +133,14 @@ const standsAsConjunct = (
   ) {
     close += 1;
   }
-  const level = (from: number, to: number): string =>
-    [...text.slice(from, to)]
-      .map((character, offset) =>
-        depths[from + offset] === depth ? character : "#",
-      )
-      .join("");
+  // By UTF-16 index, the unit `depths` is measured in.
+  const level = (from: number, to: number): string => {
+    let kept = "";
+    for (let index = from; index < to; index += 1) {
+      kept += depths[index] === depth ? (text[index] ?? "") : "#";
+    }
+    return kept;
+  };
   const before = level(open + 1, start);
   const after = level(end, close);
   if (
