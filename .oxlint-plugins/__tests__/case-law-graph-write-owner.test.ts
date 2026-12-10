@@ -9,7 +9,7 @@ const HEADER = [
   'import { runCitationGraphTransaction, type CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";',
   'import { writeDecisionResolution, type DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";',
   'import { readOutcomeMetadataSql } from "@/api/lib/case-law/decision-key-scoped-metadata";',
-  'import { replayWrite } from "@/api/lib/case-law/replay-write";',
+  'import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";',
 ];
 
 /** Lines (1-based, after the header) the rule reports. */
@@ -76,6 +76,88 @@ describe.serial("case-law graph write owner", () => {
         "const b = async (tx: Transaction) => await tx.update(caseLawDecisions).set({ metadata: sql`metadata - 'sheetNumber'` }).where(w);",
       ]),
     ).toEqual([1, 2]);
+  });
+
+  test("a set object a later use changes cannot be read", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => { const set = { fulltext: text }; set.citationKey = null; await tx.update(caseLawDecisions).set(set).where(w); };",
+        "const b = async (tx: Transaction) => { const set = { fulltext: text }; Object.assign(set, extra); await tx.update(caseLawDecisions).set(set).where(w); };",
+        "const c = async (tx: Transaction) => { const set = { fulltext: text }; (set as Record<string, unknown>)['ecli'] = e; await tx.update(caseLawDecisions).set(set).where(w); };",
+        "const d = async (tx: Transaction) => { const p = replayWrite(caseLawDecisions, { fulltext: text }); p.set.court = c; await tx.update(caseLawDecisions).set(p.set).where(w); };",
+        // Read only: the object stays readable.
+        "const e = async (tx: Transaction) => { const set = { fulltext: text }; log(set.fulltext); await tx.update(caseLawDecisions).set(set).where(w); };",
+      ]),
+    ).toEqual([1, 2, 3, 4]);
+  });
+
+  test("a replay plan's modifiedAt column is a column it sets", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => { const p = replayWrite(caseLawDecisions, { fulltext: text }, { modifiedAt: { column: caseLawDecisions.decisionDate, value: now } }); await tx.update(caseLawDecisions).set(p.set).where(w); };",
+        "const b = async (tx: Transaction, options: object) => { const p = replayWrite(caseLawDecisions, { fulltext: text }, options); await tx.update(caseLawDecisions).set(p.set).where(w); };",
+        "const c = async (tx: Transaction) => { const p = replayWrite(caseLawDecisions, { fulltext: text }, { modifiedAt: { column: caseLawDecisions.updatedAt, value: now } }); await tx.update(caseLawDecisions).set(p.set).where(w); };",
+      ]),
+    ).toEqual([1, 2]);
+  });
+
+  test("a raw SET list ends at its own clause, and an interpolated column cannot be read", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_decisions SET fulltext = (SELECT t FROM page), citation_key = NULL WHERE id = 1`);",
+        `const b = async (tx: Transaction) => await tx.execute(sql\`UPDATE case_law_decisions SET \${column} = NULL WHERE id = 1\`);`,
+        "const c = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_decisions SET fulltext = (SELECT t FROM page) WHERE id = 1`);",
+      ]),
+    ).toEqual([1, 2]);
+  });
+
+  test("raw SQL reads no write in a literal or a comment", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => await tx.execute(sql`SELECT 'UPDATE case_law_citations SET x = 1' AS label`);",
+        "const b = async (tx: Transaction) => await tx.execute(sql`SELECT 1 -- DELETE FROM case_law_citations\n`);",
+        "const c = async (tx: Transaction) => await tx.execute(sql`SELECT /* INSERT INTO case_law_citation_arrivals */ 1`);",
+        // A literal value is no column; the write it sits in still counts.
+        "const d = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_decisions SET fulltext = 'x, citation_key = y' WHERE id = 1`);",
+        "const e = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET resolution_status = 'pending' -- polarity = NULL\n`);",
+        // A backslash-escaped quote does not end an E'' string early.
+        "const f = async (tx: Transaction) => await tx.execute(sql`SELECT E'it\\\\'s' AS a; DELETE FROM case_law_citations`);",
+      ]),
+      // The line comment in `b` ends a line of its own, so `e` is line 6.
+    ).toEqual([6, 8]);
+  });
+
+  test("a raw citation update setting only labels needs no admission", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET polarity = NULL, polarity_rule_id = NULL WHERE id = 1`);",
+        "const b = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET polarity = NULL, cited_decision_id = NULL WHERE id = 1`);",
+        `const c = async (tx: Transaction) => await tx.execute(sql\`UPDATE case_law_citations SET \${column} = NULL WHERE id = 1\`);`,
+      ]),
+    ).toEqual([2, 3]);
+  });
+
+  test("a replayRawWrite on a guarded table needs its admission", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => await replayRawWrite({ table: caseLawCitations, values: { citedDecisionId: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
+        "const b = async (tx: Transaction) => await replayRawWrite({ table: caseLawDecisions, values: { citationKey: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
+        "const c = async (tx: Transaction) => await replayRawWrite({ table: caseLawDecisions, values: v, predicate: p, operation: { kind: 'upsert', columns, source, target }, result: r }).execute(e);",
+        // Admitted, or setting columns resolution never reads.
+        "const d = async (tx: CitationGraphTransaction<Transaction>) => await replayRawWrite({ table: caseLawCitations, values: { citedDecisionId: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
+        "const e = async (tx: Transaction) => await replayRawWrite({ table: caseLawDecisions, values: { reviewExtractionVersion: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
+        "const f = async (tx: Transaction) => await replayRawWrite({ table: caseLawCitations, values: { polarity: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
+      ]),
+    ).toEqual([1, 2, 3]);
+  });
+
+  test("a constant template is held to every receiver it is executed on", async () => {
+    expect(
+      await lint([
+        "const a = async (graph: CitationGraphTransaction<Transaction>, tx: Transaction) => { const q = sql`DELETE FROM case_law_citations`; await graph.execute(q); await tx.execute(q); };",
+        "const b = async (graph: CitationGraphTransaction<Transaction>) => { const q = sql`DELETE FROM case_law_citations`; await graph.execute(q); };",
+      ]),
+    ).toEqual([1]);
   });
 
   test("leaves tests alone", async () => {

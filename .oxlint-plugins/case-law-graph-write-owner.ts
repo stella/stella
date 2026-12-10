@@ -1,5 +1,5 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context } from "@oxlint/plugins";
+import type { Context, Variable } from "@oxlint/plugins";
 
 import {
   CASE_LAW_DECISION_INPUTS,
@@ -472,6 +472,168 @@ const boundValue = (
     : stableInitializer(variable);
 };
 
+/** Wrappers that pass their operand through unchanged. */
+const PASS_THROUGH_TYPES: ReadonlySet<string> = new Set([
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "TSTypeAssertion",
+  "ParenthesizedExpression",
+]);
+
+/** The outermost pass-through wrapper around `node`, or `node`. */
+const passedThrough = (node: AstNode): AstNode => {
+  let current = node;
+  while (
+    isAstNode(current.parent) &&
+    PASS_THROUGH_TYPES.has(current.parent.type)
+  ) {
+    current = current.parent;
+  }
+  return current;
+};
+
+/** `Object.assign`, `Object.defineProperty` and `Object.defineProperties`. */
+const OBJECT_MUTATORS: ReadonlySet<string> = new Set([
+  "assign",
+  "defineProperty",
+  "defineProperties",
+]);
+
+/**
+ * Whether any use of a binding may change the object it holds after its
+ * initializer: a member of it assigned, updated or deleted, or the binding
+ * passed as the target of `Object.assign`. Its initializer then no longer
+ * says what it sets.
+ */
+const mutatesBoundObject = (variable: Variable): boolean =>
+  variable.references.some((reference) => {
+    const identifier: unknown = reference.identifier;
+    if (!isAstNode(identifier)) {
+      return true;
+    }
+    const use = passedThrough(identifier);
+    const parent = use.parent;
+    if (!isAstNode(parent)) {
+      return false;
+    }
+    if (parent.type === "MemberExpression" && parent.object === use) {
+      let member: AstNode = parent;
+      while (
+        isAstNode(member.parent) &&
+        (PASS_THROUGH_TYPES.has(member.parent.type) ||
+          (member.parent.type === "MemberExpression" &&
+            member.parent.object === member))
+      ) {
+        member = member.parent;
+      }
+      const holder = member.parent;
+      return (
+        isAstNode(holder) &&
+        ((holder.type === "AssignmentExpression" && holder.left === member) ||
+          (holder.type === "UpdateExpression" && holder.argument === member) ||
+          (holder.type === "UnaryExpression" &&
+            holder.operator === "delete" &&
+            holder.argument === member))
+      );
+    }
+    if (
+      parent.type === "CallExpression" &&
+      Array.isArray(parent.arguments) &&
+      parent.arguments.at(0) === use
+    ) {
+      const callee = unwrapExpression(parent.callee);
+      return (
+        callee?.type === "MemberExpression" &&
+        isIdentifier(callee.object) &&
+        callee.object.name === "Object" &&
+        OBJECT_MUTATORS.has(memberPropertyName(callee) ?? "")
+      );
+    }
+    return false;
+  });
+
+/** The binding's value, or null when a later use may change it. */
+const unmutatedValue = (
+  context: RuleContext,
+  identifier: Parameters<typeof resolveVariable>[1],
+): unknown => {
+  const variable = resolveVariable(context, identifier);
+  return variable !== null && mutatesBoundObject(variable)
+    ? null
+    : boundValue(context, identifier);
+};
+
+/** An object literal, directly or through a binding nothing mutates. */
+const objectLiteral = (
+  context: RuleContext,
+  value: unknown,
+): AstNode | null => {
+  const expression = unwrapExpression(value);
+  const object = isIdentifierReference(expression)
+    ? unwrapExpression(unmutatedValue(context, expression))
+    : expression;
+  return object?.type === "ObjectExpression" ? object : null;
+};
+
+/**
+ * The value of an object literal's property `name`: undefined when it has
+ * none, null when a spread or computed key keeps that from being read.
+ */
+const literalProperty = (
+  object: AstNode,
+  name: string,
+): { value: unknown } | null | undefined => {
+  const properties: readonly unknown[] = Array.isArray(object.properties)
+    ? object.properties
+    : [];
+  let found: { value: unknown } | undefined;
+  for (const item of properties) {
+    if (
+      !isAstNode(item) ||
+      item.type !== "Property" ||
+      item.computed === true
+    ) {
+      return null;
+    }
+    if (getPropertyName(item.key) === name) {
+      found = { value: item.value };
+    }
+  }
+  return found;
+};
+
+/**
+ * The column a `replayWrite` plan also sets: its `modifiedAt.column`, a
+ * schema table's column. Undefined when the options name none; null when
+ * they cannot be read.
+ */
+const modifiedAtColumn = (
+  context: RuleContext,
+  options: unknown,
+): AstNode | null | undefined => {
+  if (unwrapExpression(options) === null) {
+    return undefined;
+  }
+  const object = objectLiteral(context, options);
+  const modifiedAt =
+    object === null ? null : literalProperty(object, "modifiedAt");
+  if (modifiedAt === undefined) {
+    return undefined;
+  }
+  const holder =
+    modifiedAt === null ? null : objectLiteral(context, modifiedAt.value);
+  const column = holder === null ? null : literalProperty(holder, "column");
+  const member =
+    column === null || column === undefined
+      ? null
+      : unwrapExpression(column.value);
+  return member?.type === "MemberExpression" &&
+    schemaTable(context, member.object) !== null
+    ? member
+    : null;
+};
+
 /** A trusted column set, or a call of a trusted column-set helper. */
 const isNonResolutionSet = (
   context: RuleContext,
@@ -492,9 +654,10 @@ const allOf = (parts: readonly (AstNode[] | null)[]): AstNode[] | null =>
     : parts.flatMap((part) => part ?? []);
 
 /**
- * The object literals a decision update may set, seen through a constant,
- * both arms of a conditional, a `replayWrite(table, values).set` plan and
- * every return of a helper; null when any of them cannot be read.
+ * What a decision update may set: object literals, and the schema column a
+ * `replayWrite` plan's `modifiedAt` adds, seen through a constant nothing
+ * mutates, both arms of a conditional, a `replayWrite(table, values).set`
+ * plan and every return of a helper; null when any of them cannot be read.
  */
 const setColumns = (
   context: RuleContext,
@@ -518,7 +681,7 @@ const setColumns = (
     return [];
   }
   if (isIdentifierReference(expression)) {
-    return setColumns(context, boundValue(context, expression), depth + 1);
+    return setColumns(context, unmutatedValue(context, expression), depth + 1);
   }
   if (
     expression.type === "MemberExpression" &&
@@ -527,7 +690,7 @@ const setColumns = (
     const receiver = unwrapExpression(expression.object);
     const plan = unwrapExpression(
       isIdentifierReference(receiver)
-        ? boundValue(context, receiver)
+        ? unmutatedValue(context, receiver)
         : receiver,
     );
     if (
@@ -537,7 +700,13 @@ const setColumns = (
     ) {
       return null;
     }
-    return setColumns(context, plan.arguments.at(1), depth + 1);
+    const stamped = modifiedAtColumn(context, plan.arguments.at(2));
+    return stamped === null
+      ? null
+      : allOf([
+          setColumns(context, plan.arguments.at(1), depth + 1),
+          stamped === undefined ? [] : [stamped],
+        ]);
   }
   const callee =
     expression.type === "CallExpression"
@@ -611,11 +780,19 @@ const isKeyScopedMetadata = (
   );
 };
 
+/** The column a schema column member names, or null. */
+const memberColumn = (node: AstNode): string | null =>
+  node.type === "MemberExpression" ? memberPropertyName(node) : null;
+
 const objectSetsResolutionColumn = (
   context: RuleContext,
   object: AstNode,
   depth: number,
 ): boolean => {
+  if (object.type === "MemberExpression") {
+    const column = memberColumn(object);
+    return column === null || RESOLUTION_COLUMNS.has(column);
+  }
   if (!Array.isArray(object.properties)) {
     return true;
   }
@@ -647,20 +824,21 @@ const setsOnlyLabelColumns = (
   return (
     objects !== null &&
     objects.length > 0 &&
-    objects.every(
-      (object) =>
-        Array.isArray(object.properties) &&
-        object.properties.every((property: unknown) => {
-          if (
-            !isAstNode(property) ||
-            property.type !== "Property" ||
-            property.computed === true
-          ) {
-            return false;
-          }
-          const key = getPropertyName(property.key);
-          return key !== null && CITATION_LABEL_COLUMNS.has(key);
-        }),
+    objects.every((object) =>
+      object.type === "MemberExpression"
+        ? CITATION_LABEL_COLUMNS.has(memberColumn(object) ?? "")
+        : Array.isArray(object.properties) &&
+          object.properties.every((property: unknown) => {
+            if (
+              !isAstNode(property) ||
+              property.type !== "Property" ||
+              property.computed === true
+            ) {
+              return false;
+            }
+            const key = getPropertyName(property.key);
+            return key !== null && CITATION_LABEL_COLUMNS.has(key);
+          }),
     )
   );
 };
@@ -676,17 +854,20 @@ const schemaTable = (context: RuleContext, node: unknown): string | null => {
     : null;
 };
 
-/** The level a Drizzle builder write of `table` needs, if any. */
+/**
+ * The level a write of `table` needs, if any: an insert or delete, or an
+ * update setting `set` (undefined when no set list follows).
+ */
 const builderLevel = (
   context: RuleContext,
   method: string,
   table: string,
-  call: AstNode,
+  set: unknown,
 ): Level | null => {
   if (
     table === CITATIONS &&
     method === "update" &&
-    setsOnlyLabelColumns(context, updateSetValue(call))
+    setsOnlyLabelColumns(context, set)
   ) {
     return null;
   }
@@ -697,10 +878,55 @@ const builderLevel = (
   if (table !== DECISIONS) {
     return null;
   }
-  return method !== "update" ||
-    setsResolutionColumn(context, updateSetValue(call))
+  return method !== "update" || setsResolutionColumn(context, set)
     ? "resolution"
     : null;
+};
+
+/**
+ * The table, method and set values of a `replayRawWrite({ table, values,
+ * operation })` call; null when it is not one or names no schema table. An
+ * operation other than a readable update counts as an insert.
+ */
+const rawReplayWrite = (
+  context: RuleContext,
+  call: AstNode,
+): { table: string; method: string; set: unknown } | null => {
+  const imported = resolveImport(context, call.callee);
+  if (
+    imported?.moduleId !== REPLAY_WRITE_MODULE ||
+    imported.imported !== "replayRawWrite" ||
+    !Array.isArray(call.arguments)
+  ) {
+    return null;
+  }
+  const options = objectLiteral(context, call.arguments.at(0));
+  const tableProperty =
+    options === null ? null : literalProperty(options, "table");
+  const table =
+    tableProperty === null || tableProperty === undefined
+      ? null
+      : schemaTable(context, tableProperty.value);
+  if (options === null || table === null) {
+    return null;
+  }
+  const operation = literalProperty(options, "operation");
+  const operationObject =
+    operation === null || operation === undefined
+      ? null
+      : objectLiteral(context, operation.value);
+  const kind =
+    operationObject === null ? null : literalProperty(operationObject, "kind");
+  const kindValue =
+    kind === null || kind === undefined ? null : unwrapExpression(kind.value);
+  const values = literalProperty(options, "values");
+  return kindValue?.type === "Literal" && kindValue.value === "update"
+    ? {
+        table,
+        method: "update",
+        set: values === null || values === undefined ? undefined : values.value,
+      }
+    : { table, method: "insert", set: undefined };
 };
 
 // --- SQL templates ----------------------------------------------------------
@@ -710,11 +936,119 @@ const SQL_WRITE_HEAD =
   /\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE(?:\s+ONLY)?)\s+(?:"?public"?\.)?"?(\w+)"?/giu;
 /** Where a write's body ends: the next write verb, or the end of the text. */
 const SQL_WRITE_VERB = /\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\b/giu;
-const SQL_SET = /\bSET\b([\s\S]*?)(?:\bFROM\b|\bWHERE\b|\bRETURNING\b|$)/iu;
-/** A column an UPDATE's SET list assigns: `col =` after SET or a comma. */
-const SQL_ASSIGNED_COLUMN = /(?:^|,)\s*"?(\w+)"?\s*=(?!=)/gu;
-const SQL_PLACEHOLDER = " x ";
+const SQL_SET = /\bSET\b/iu;
+/** A clause that ends a SET list at its own level. */
+const SQL_SET_END = /^(?:FROM|WHERE|RETURNING)\b/iu;
+/** One SET item's column: `col =`, the column readable as a name. */
+const SQL_SET_ITEM = /^\s*"?(\w+)"?\s*=(?!=)/u;
+/**
+ * An interpolation that is no schema table or column. Not a word, so it never
+ * reads as a table or a column name: a SET item it heads cannot be read.
+ */
+const SQL_PLACEHOLDER = " ? ";
+const SQL_WORD = /\w/u;
 
+/**
+ * The text with string literals emptied and comments removed, so neither
+ * reads as a write; quoted identifiers stay. One linear scan. A dollar-quoted
+ * body stays in, so a write in it still counts.
+ */
+const withoutLiteralsAndComments = (text: string): string => {
+  let kept = "";
+  let index = 0;
+  while (index < text.length) {
+    const character = text.charAt(index);
+    const next = text.charAt(index + 1);
+    if (character === "'") {
+      // An E'...' string also escapes a quote with a backslash.
+      const escapes =
+        /^[Ee]$/u.test(text.charAt(index - 1)) &&
+        !SQL_WORD.test(text.charAt(index - 2));
+      index += 1;
+      while (index < text.length) {
+        if (escapes && text.charAt(index) === "\\") {
+          index += 2;
+          continue;
+        }
+        if (text.charAt(index) === "'") {
+          if (text.charAt(index + 1) !== "'") {
+            index += 1;
+            break;
+          }
+          index += 1;
+        }
+        index += 1;
+      }
+      kept += "''";
+    } else if (character === '"') {
+      const end = text.indexOf('"', index + 1);
+      const stop = end === -1 ? text.length : end + 1;
+      kept += text.slice(index, stop);
+      index = stop;
+    } else if (character === "-" && next === "-") {
+      const end = text.indexOf("\n", index);
+      index = end === -1 ? text.length : end;
+      kept += " ";
+    } else if (character === "/" && next === "*") {
+      const end = text.indexOf("*/", index + 2);
+      index = end === -1 ? text.length : end + 2;
+      kept += " ";
+    } else {
+      kept += character;
+      index += 1;
+    }
+  }
+  return kept;
+};
+
+/**
+ * The columns an UPDATE body's SET list assigns, in order: the list runs from
+ * SET to the first FROM, WHERE or RETURNING at its own bracket level (or the
+ * bracket that closes it) and splits at that level's commas. Null when any
+ * item's column cannot be read, as when an interpolation names it.
+ */
+const setListColumns = (body: string): string[] | null => {
+  const head = SQL_SET.exec(body);
+  if (head === null) {
+    return null;
+  }
+  const items: string[] = [];
+  let start = head.index + head[0].length;
+  let depth = 0;
+  let end = body.length;
+  for (let index = start; index < body.length; index += 1) {
+    const character = body.charAt(index);
+    if (character === "(") {
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+      if (depth < 0) {
+        end = index;
+        break;
+      }
+    } else if (depth === 0 && character === ",") {
+      items.push(body.slice(start, index));
+      start = index + 1;
+    } else if (
+      depth === 0 &&
+      !SQL_WORD.test(body.charAt(index - 1)) &&
+      SQL_SET_END.test(body.slice(index, index + 10))
+    ) {
+      end = index;
+      break;
+    }
+  }
+  items.push(body.slice(start, end));
+  const columns: string[] = [];
+  for (const item of items) {
+    const column = SQL_SET_ITEM.exec(item)?.at(1);
+    if (column === undefined) {
+      return null;
+    }
+    columns.push(column.toLowerCase());
+  }
+  return columns;
+};
 /**
  * Each write statement in a SQL text: its verb, table and body up to the next
  * write verb. Two linear scans; one pattern with a lazy body bounded by a
@@ -735,28 +1069,37 @@ const sqlWriteStatements = (
   });
 };
 
-/** The level a SQL text's writes need, and the tables it writes. */
+const CITATION_LABEL_SQL_COLUMNS: ReadonlySet<string> = new Set(
+  [...CITATION_LABEL_COLUMNS].map(snakeCase),
+);
+
+/**
+ * The level a SQL text's writes need, and the tables it writes. Literals and
+ * comments are read as nothing; an UPDATE whose SET list cannot be read
+ * counts as setting every column, as a builder update does.
+ */
 const sqlWrites = (text: string): { level: Level; table: string }[] =>
-  sqlWriteStatements(text).flatMap((statement) => {
+  sqlWriteStatements(withoutLiteralsAndComments(text)).flatMap((statement) => {
     const table = TABLES_BY_SQL_NAME.get(statement.table.toLowerCase());
     if (table === undefined) {
+      return [];
+    }
+    const update = /^UPDATE/iu.test(statement.verb);
+    const assigned = update ? setListColumns(statement.body) : null;
+    if (
+      table === CITATIONS &&
+      assigned !== null &&
+      assigned.length > 0 &&
+      assigned.every((column) => CITATION_LABEL_SQL_COLUMNS.has(column))
+    ) {
       return [];
     }
     const level = TABLE_LEVELS.get(table);
     if (level !== undefined) {
       return [{ level, table }];
     }
-    if (!/^UPDATE/iu.test(statement.verb)) {
-      return [{ level: "resolution" as const, table }];
-    }
-    const set = SQL_SET.exec(statement.body)?.at(1);
-    const assigned =
-      set === undefined
-        ? []
-        : [...set.matchAll(SQL_ASSIGNED_COLUMN)].map((column) =>
-            (column[1] ?? "").toLowerCase(),
-          );
-    return assigned.length === 0 ||
+    return assigned === null ||
+      assigned.length === 0 ||
       assigned.some((column) => RESOLUTION_SQL_COLUMNS.has(column))
       ? [{ level: "resolution" as const, table }]
       : [];
@@ -778,12 +1121,15 @@ const templateText = (context: RuleContext, template: AstNode): string => {
   return quasi.quasis
     .map((element: unknown, index: number) => {
       const value = isAstNode(element) ? element.value : null;
+      // The cooked text is what the tag hands Postgres; the raw text stands
+      // in where an escape leaves none.
       const raw =
-        typeof value === "object" &&
-        value !== null &&
-        "raw" in value &&
-        typeof value.raw === "string"
-          ? value.raw
+        typeof value === "object" && value !== null
+          ? "cooked" in value && typeof value.cooked === "string"
+            ? value.cooked
+            : "raw" in value && typeof value.raw === "string"
+              ? value.raw
+              : ""
           : "";
       if (index >= expressions.length) {
         return raw;
@@ -798,7 +1144,9 @@ const templateText = (context: RuleContext, template: AstNode): string => {
         schemaTable(context, expression.object) !== null
       ) {
         const column = memberPropertyName(expression);
-        return `${raw} ${column === null ? "x" : snakeCase(column)} `;
+        return column === null
+          ? `${raw}${SQL_PLACEHOLDER}`
+          : `${raw} ${snakeCase(column)} `;
       }
       return `${raw}${SQL_PLACEHOLDER}`;
     })
@@ -814,14 +1162,15 @@ const isSqlTag = (context: RuleContext, tag: unknown): boolean => {
   );
 };
 
-/** The `.execute(template)` receiver a template is passed to directly. */
-const executeReceiver = (template: AstNode): unknown => {
-  const call = template.parent;
+/** The `.execute(value)` receiver `value` is passed to directly. */
+const executeReceiver = (value: AstNode): unknown => {
+  const argument = passedThrough(value);
+  const call = argument.parent;
   if (
     !isAstNode(call) ||
     call.type !== "CallExpression" ||
     !Array.isArray(call.arguments) ||
-    call.arguments.at(0) !== template
+    call.arguments.at(0) !== argument
   ) {
     return undefined;
   }
@@ -830,6 +1179,62 @@ const executeReceiver = (template: AstNode): unknown => {
     memberPropertyName(callee) === "execute"
     ? callee.object
     : undefined;
+};
+
+/**
+ * The admission a template's writes run under: the receiver it is executed
+ * on, or, for a constant, the lowest of its uses (each `.execute` receiver
+ * it is passed to, and a function around it for any other use); else a
+ * parameter of a function around it.
+ */
+const templateLevel = (
+  context: RuleContext,
+  program: AstNode,
+  template: AstNode,
+): Level | null => {
+  const around = () =>
+    higher(
+      enclosingLevel(context, program, template),
+      repoRelativeFilename(context) === GRAPH_SQL_OWNER ? "graph" : null,
+    );
+  const receiver = executeReceiver(template);
+  if (receiver !== undefined) {
+    return receiverLevel(context, program, receiver);
+  }
+  const declarator = passedThrough(template).parent;
+  if (
+    !isAstNode(declarator) ||
+    declarator.type !== "VariableDeclarator" ||
+    !isIdentifierReference(declarator.id)
+  ) {
+    return around();
+  }
+  const variable = resolveVariable(context, declarator.id);
+  const uses = (variable?.references ?? []).filter(
+    (reference) => !reference.init,
+  );
+  if (uses.length === 0) {
+    return around();
+  }
+  let lowest: Level | null = null;
+  for (const [index, use] of uses.entries()) {
+    const identifier: unknown = use.identifier;
+    const usedOn = isAstNode(identifier)
+      ? executeReceiver(identifier)
+      : undefined;
+    const level =
+      usedOn === undefined ? around() : receiverLevel(context, program, usedOn);
+    if (level === null) {
+      return null;
+    }
+    lowest =
+      index === 0 || lowest === null
+        ? level
+        : LEVEL_RANK[level] < LEVEL_RANK[lowest]
+          ? level
+          : lowest;
+  }
+  return lowest;
 };
 
 const satisfies = (held: Level | null, needed: Level): boolean =>
@@ -869,7 +1274,7 @@ export default eslintCompatPlugin({
         schema: [],
       },
       createOnce(context) {
-        const ruleContext = context as RuleContext;
+        const ruleContext: RuleContext = context;
         const report = (
           node: AstNode,
           needed: Level,
@@ -897,6 +1302,26 @@ export default eslintCompatPlugin({
             if (!isAstNode(node)) {
               return;
             }
+            const raw = rawReplayWrite(ruleContext, node);
+            if (raw !== null) {
+              const needed = builderLevel(
+                ruleContext,
+                raw.method,
+                raw.table,
+                raw.set,
+              );
+              const program = programOf(node);
+              // Its executor is handed a connection; the transaction it
+              // runs in is a parameter of a function around it.
+              if (
+                needed !== null &&
+                program !== null &&
+                !satisfies(enclosingLevel(ruleContext, program, node), needed)
+              ) {
+                report(node, needed, [raw.table]);
+              }
+              return;
+            }
             const callee = unwrapExpression(node.callee);
             if (
               callee?.type !== "MemberExpression" ||
@@ -917,7 +1342,12 @@ export default eslintCompatPlugin({
             const needed =
               table === null
                 ? null
-                : builderLevel(ruleContext, method, table, node);
+                : builderLevel(
+                    ruleContext,
+                    method,
+                    table,
+                    updateSetValue(node),
+                  );
             if (
               needed === null ||
               table === null ||
@@ -941,17 +1371,7 @@ export default eslintCompatPlugin({
             if (needed === null || program === null) {
               return;
             }
-            const receiver = executeReceiver(node);
-            const held =
-              receiver === undefined
-                ? higher(
-                    enclosingLevel(ruleContext, program, node),
-                    repoRelativeFilename(context) === GRAPH_SQL_OWNER
-                      ? "graph"
-                      : null,
-                  )
-                : receiverLevel(ruleContext, program, receiver);
-            if (satisfies(held, needed)) {
+            if (satisfies(templateLevel(ruleContext, program, node), needed)) {
               return;
             }
             report(
