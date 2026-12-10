@@ -643,12 +643,65 @@ const ClipboardRailSkeleton = ({ label }: { label: string }) => (
     {CLIPBOARD_SKELETON_CARDS.map((key) => (
       <Skeleton
         aria-hidden="true"
-        className="w-[246px] shrink-0 self-stretch rounded-[24px]"
+        className="w-[246px] shrink-0 self-stretch rounded-3xl"
         key={key}
       />
     ))}
   </div>
 );
+
+/**
+ * The clips list with nothing to show: placeholders until history first
+ * loads (history is empty until then), otherwise what is empty and, for a
+ * search, a way to search the registries instead. `title` is null for the
+ * whole history, which then says what gets kept.
+ */
+const ClipsEmptyState = ({
+  filterQuery,
+  loading,
+  onSearchRegistries,
+  title,
+}: {
+  filterQuery: string;
+  loading: boolean;
+  onSearchRegistries: () => void;
+  title: string | null;
+}) => {
+  const t = useTranslations("clipboard");
+  if (loading) {
+    return <ClipboardRailSkeleton label={t("loadingClips")} />;
+  }
+  return (
+    <div className="text-foreground absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+      <span className="bg-foreground/6 text-foreground-ghost grid size-11 place-items-center rounded-2xl shadow-sm/5">
+        {filterQuery ? (
+          <SearchIcon aria-hidden="true" className="size-5" />
+        ) : (
+          <ClipboardIcon aria-hidden="true" className="size-5" />
+        )}
+      </span>
+      <p className="text-foreground/82 max-w-sm text-sm font-medium text-balance">
+        {title ??
+          t(
+            IMAGE_CLIPBOARD_CAPTURE_SUPPORTED
+              ? "emptyDescription"
+              : "emptyDescriptionTextOnly",
+          )}
+      </p>
+      {filterQuery ? (
+        <Button
+          className="h-auto min-h-11 max-w-sm rounded-xl px-4 py-2 text-wrap"
+          onClick={onSearchRegistries}
+        >
+          <BusinessRegistryIcon aria-hidden="true" className="size-4" />
+          <span className="min-w-0 wrap-break-word">
+            {t("noResultsSearchRegistries", { query: filterQuery })}
+          </span>
+        </Button>
+      ) : null}
+    </div>
+  );
+};
 
 const ClipboardCard = ({
   active,
@@ -3167,48 +3220,18 @@ const ClipboardApp = () => {
             ) : null}
             {searchSource === "clips" ? (
               <main className="relative min-h-0 flex-1">
-                {historyLoading ? (
-                  <ClipboardRailSkeleton label={t("loadingClips")} />
-                ) : null}
-                {!historyLoading && filteredItems.length === 0 ? (
-                  <div className="text-foreground absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                    <span className="bg-foreground/6 text-foreground-ghost grid size-11 place-items-center rounded-2xl shadow-sm/5">
-                      {filterQuery ? (
-                        <SearchIcon aria-hidden="true" className="size-5" />
-                      ) : (
-                        <ClipboardIcon aria-hidden="true" className="size-5" />
-                      )}
-                    </span>
-                    <p className="text-foreground/82 max-w-sm text-sm font-medium text-balance">
-                      {filterQuery || activeGroupId
-                        ? emptyStateTitle
-                        : t(
-                            IMAGE_CLIPBOARD_CAPTURE_SUPPORTED
-                              ? "emptyDescription"
-                              : "emptyDescriptionTextOnly",
-                          )}
-                    </p>
-                    {filterQuery ? (
-                      <Button
-                        className="h-auto min-h-11 max-w-sm rounded-xl px-4 py-2 text-wrap"
-                        onClick={() =>
-                          applyScope({ next: "registry", focusSearch: true })
-                        }
-                      >
-                        <BusinessRegistryIcon
-                          aria-hidden="true"
-                          className="size-4"
-                        />
-                        <span className="min-w-0 wrap-break-word">
-                          {t("noResultsSearchRegistries", {
-                            query: filterQuery,
-                          })}
-                        </span>
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {!historyLoading && filteredItems.length > 0 ? (
+                {filteredItems.length === 0 ? (
+                  <ClipsEmptyState
+                    filterQuery={filterQuery}
+                    loading={historyLoading}
+                    onSearchRegistries={() =>
+                      applyScope({ next: "registry", focusSearch: true })
+                    }
+                    title={
+                      filterQuery || activeGroupId ? emptyStateTitle : null
+                    }
+                  />
+                ) : (
                   <div
                     aria-label={t("timeline")}
                     className={cn(
@@ -3306,7 +3329,7 @@ const ClipboardApp = () => {
                       />
                     ) : null}
                   </div>
-                ) : null}
+                )}
               </main>
             ) : (
               results
