@@ -41,6 +41,7 @@ import {
   CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS,
   CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS,
   caseLawCoverageRefreshConfig,
+  CoverageReadDeadlinePassedError,
   createCaseLawCoverageRefreshTask,
   REFRESH_CASE_LAW_COVERAGE_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
@@ -426,7 +427,7 @@ test("a refresh run ends by its deadline: reads are cut before it with the store
     },
     { transaction, statement: 1500 },
   ]);
-  expect(refused).toBeInstanceOf(Error);
+  expect(refused).toBeInstanceOf(CoverageReadDeadlinePassedError);
   // What was read is stored, naming the part left unread.
   expect((await storedSummary())?.answer).toEqual(
     answerAt(generatedAt, ["courts"]),

@@ -592,13 +592,26 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
               slotOptions,
             ),
           ).toBe(true);
-          // While the refresh holds the slot, every backfill batch yields:
-          // wait for the backfill's next ask rather than for a while.
+          // While the refresh holds the slot, every backfill batch yields.
+          // Wait for the backfill's asks rather than for a while: the first
+          // yield may have been decided before the refresh took the slot, so
+          // the second is the one asked wholly while it is held.
           const batches = counts.batches;
           const { promise: yieldedWhileHeld, resolve: yielded } =
             Promise.withResolvers<undefined>();
-          yields.next = () => yielded(undefined);
-          await yieldedWhileHeld;
+          let asks = 0;
+          yields.next = () => {
+            asks += 1;
+            if (asks === 2) {
+              yielded(undefined);
+            }
+          };
+          await Promise.race([
+            yieldedWhileHeld,
+            looping.then(() =>
+              panic("The backfill stopped asking while the refresh held"),
+            ),
+          ]);
           expect(counts.batches).toBe(batches);
         });
         // The backfill stops here: an operator's single try below would

@@ -11,8 +11,10 @@ import {
 } from "@/api/db/backfill-runtime";
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import { caseLawCoverageSummaries } from "@/api/db/schema";
+import { clampSharedPoolTimeout } from "@/api/db/shared-pool-timeout-policy";
 import {
   setSharedTransactionLifetime,
+  sharedPoolTimeoutPolicy,
   withTightenedSharedStatementTimeout,
 } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
@@ -44,7 +46,9 @@ export const REFRESH_CASE_LAW_COVERAGE_TASK =
 /**
  * One admitted summary refresh per run. A read that fails or outlasts its
  * statement leaves only its own part unread; the rest of the answer is still
- * read and stored, naming the parts it lacks.
+ * read and stored, naming the parts it lacks. The one exception is a read of
+ * several statements that keeps running past the reads' end: the run's
+ * deadline ends it with the whole transaction, and that run stores nothing.
  */
 export const CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS = 30_000;
 /**
@@ -56,10 +60,16 @@ export const CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS = 30_000;
 export const CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS = 90_000;
 /**
  * What a run keeps of its deadline for storing the summary: reads end this
- * long before it. A read is cut at that point whatever is left of its own
- * statement timeout, and one that would start after it is left unread.
+ * long before it. A read's statements each run for at most what was left when
+ * the read started, and a read that would start after this point is left
+ * unread.
  */
 export const CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS = 10_000;
+/**
+ * How long a refresh transaction keeps trying the corpus schema lane. A run
+ * refused by a schema upgrade is held; the next one reads again.
+ */
+const CASE_LAW_COVERAGE_REFRESH_LANE_WAIT_MS = 5000;
 /**
  * A partial answer keeps a complete one only while that one still reads as
  * current when the next run can have landed: the rest of this run, the
@@ -79,16 +89,15 @@ export const CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS =
 const CASE_LAW_COVERAGE_REFRESH_SLOT_WAIT_MS = 10_000;
 /**
  * The longest hold a run may record. A hold is recorded once the run has
- * waited, up to its whole length, so it must end by the next scheduled start:
- * the interval less the longest run.
+ * waited, up to its whole length; a statement timeout records it after the
+ * run, in a transaction that may first wait for the corpus schema lane. It
+ * must still end by the next scheduled start: the interval less the longest
+ * run and that lane wait.
  */
 export const CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS =
-  CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS - CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
-/**
- * How long a refresh transaction keeps trying the corpus schema lane. A run
- * refused by a schema upgrade is held; the next one reads again.
- */
-const CASE_LAW_COVERAGE_REFRESH_LANE_WAIT_MS = 5000;
+  CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS -
+  CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS -
+  CASE_LAW_COVERAGE_REFRESH_LANE_WAIT_MS;
 
 /**
  * The refresh reads the corpus under shared locks and writes only its own
@@ -158,9 +167,9 @@ type CoverageRefreshOptions = {
   storedAnswerReadable: (answer: unknown) => boolean;
 };
 
-/** A read the refresh did not start because its reads' time was spent. */
-class CoverageReadBudgetSpentError extends Error {
-  override name = "CoverageReadBudgetSpentError";
+/** A read the refresh did not start because the reads' end had passed. */
+export class CoverageReadDeadlinePassedError extends Error {
+  override name = "CoverageReadDeadlinePassedError";
 }
 
 /**
@@ -207,7 +216,9 @@ const coverageReadQueue = ({
       const remainingMs = Math.ceil(readsEndAt - clock());
       if (signal.aborted || remainingMs <= 0) {
         return await Promise.reject(
-          new CoverageReadBudgetSpentError("Coverage read budget spent"),
+          new CoverageReadDeadlinePassedError(
+            "Coverage read not started: the reads' deadline has passed",
+          ),
         );
       }
       return await withTightenedSharedStatementTimeout(
@@ -238,7 +249,6 @@ export const createCaseLawCoverageRefreshTask =
     // One deadline for the whole run, counted from here: the waits before the
     // transaction spend it too.
     const runEndsAt = clock() + CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
-    const readsEndAt = runEndsAt - CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
     const runtime = createRuntime({
       // One transaction reads the corpus for up to the run's deadline, so it
       // holds the corpus schema lane shared (see `db/corpus-schema-lane.ts`):
@@ -267,8 +277,14 @@ export const createCaseLawCoverageRefreshTask =
           return await runtime.step(
             async ({ tx }): Promise<CoverageRefreshBatch> => {
               signal.throwIfAborted();
-              const runLeftMs = Math.ceil(runEndsAt - clock());
-              if (runLeftMs <= CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS) {
+              const transactionAt = clock();
+              // The pool's cap may end the transaction sooner than the run's
+              // deadline; the reads plan against whichever comes first.
+              const lifetimeMs = clampSharedPoolTimeout(
+                Math.max(1, Math.ceil(runEndsAt - transactionAt)),
+                sharedPoolTimeoutPolicy,
+              );
+              if (lifetimeMs <= CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS) {
                 return {
                   cursor: null,
                   done: false,
@@ -276,7 +292,7 @@ export const createCaseLawCoverageRefreshTask =
                     new SchedulerTaskFailure({
                       message:
                         "Coverage refresh spent its deadline before reading",
-                      cause: { runLeftMs },
+                      cause: { lifetimeMs },
                     }),
                   ),
                 };
@@ -285,7 +301,11 @@ export const createCaseLawCoverageRefreshTask =
               // a statement or between two: the reads, the store and the
               // commit all fall inside it, however many statements a read
               // runs. Reads end earlier, so the store keeps its reserve.
-              await setSharedTransactionLifetime(tx, runLeftMs);
+              await setSharedTransactionLifetime(tx, lifetimeMs);
+              const readsEndAt =
+                transactionAt +
+                lifetimeMs -
+                CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
               await lockCaseLawCoverageSnapshot(tx);
               const policy =
                 await readNonRedistributableCaseLawSourceIdsQuery(tx);
