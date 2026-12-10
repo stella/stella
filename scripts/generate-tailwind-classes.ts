@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import {
   mkdir,
@@ -605,13 +605,30 @@ const acquireLock = async (
 
 /**
  * Not a cache artifact: names the writer whose generation the cache holds,
- * so a writer that waited behind it can tell that generation succeeded.
+ * so a writer that waited behind it can tell that generation succeeded. Like
+ * every file in the cache, it is compact JSON.
  */
 const lastWriterFile = (cacheDirectory: string) =>
-  path.join(cacheDirectory, ".last-writer");
+  path.join(cacheDirectory, ".last-writer.json");
 
-const lastWriter = async (cacheDirectory: string) =>
-  readFile(lastWriterFile(cacheDirectory), "utf-8").catch(() => undefined);
+const LAST_WRITER = v.object({ token: v.string() });
+
+const lastWriter = async (cacheDirectory: string) => {
+  const text = await readFile(lastWriterFile(cacheDirectory), "utf-8").catch(
+    () => undefined,
+  );
+  const parsed =
+    text === undefined
+      ? undefined
+      : v.safeParse(
+          LAST_WRITER,
+          Result.try((): unknown => JSON.parse(text)).unwrapOr(undefined),
+        );
+  return parsed?.success === true ? parsed.output.token : undefined;
+};
+
+const writeLastWriter = (cacheDirectory: string, token: string) =>
+  Bun.write(lastWriterFile(cacheDirectory), `${JSON.stringify({ token })}\n`);
 
 /** Generates the cache and publishes what changed, one artifact at a time. */
 const generateAndPublish = async (cacheDirectory: string) => {
@@ -660,7 +677,7 @@ export const writeCache = async (cacheDirectory = generatedCache) => {
     }
     await generateAndPublish(cacheDirectory);
     await mkdir(cacheDirectory, { recursive: true });
-    await Bun.write(lastWriterFile(cacheDirectory), token);
+    await writeLastWriter(cacheDirectory, token);
   } finally {
     try {
       const current: unknown = JSON.parse(await readFile(cacheLock, "utf-8"));
