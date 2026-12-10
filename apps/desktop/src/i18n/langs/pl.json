@@ -1580,6 +1580,25 @@
       "tooLong": "Nagranie trwa dłużej niż 4 godziny. Dotychczasowy tekst zostaje.",
       "unreadable": "Nie udało się odczytać nagrania do końca. Dotychczasowy tekst zostaje."
     },
+    "history": {
+      "actions": "Działania na transkrypcji",
+      "cancel": "Anuluj",
+      "delete": "Usuń",
+      "deleteDescription": "{name} i jej tekst po korekcie zostaną usunięte z tego komputera. Kopie zapisane gdzie indziej pozostaną.",
+      "deleteFailed": "Nie udało się usunąć transkrypcji. Spróbuj ponownie.",
+      "deleteTitle": "Usunąć tę transkrypcję?",
+      "deleting": "Usuwanie…",
+      "discardChanges": "Odrzuć zmiany",
+      "empty": "Wybierz nagranie, aby utworzyć pierwszą transkrypcję.",
+      "keepFailed": "Nie udało się zapisać zmian na tym komputerze.",
+      "loadFailed": "Nie udało się wczytać transkrypcji.",
+      "new": "Nowa transkrypcja",
+      "notCleaned": "Ta transkrypcja nie przeszła korekty.",
+      "openFailed": "Nie udało się otworzyć tej transkrypcji. Spróbuj ponownie.",
+      "title": "Transkrypcje",
+      "unsavedDescription": "Nie udało się zapisać ostatnich zmian na tym komputerze. Spróbuj ponownie albo odrzuć je i kontynuuj.",
+      "unsavedTitle": "Zmiany nie są jeszcze zapisane"
+    },
     "kept": {
       "ready": "{name} jest gotowy. Sprawdź powyżej, jak zostanie transkrybowany, a potem zacznij.",
       "start": "Rozpocznij transkrypcję"
@@ -1669,7 +1688,7 @@
     "activityStoppedStoreKey": "Aktywność: Zatrzymana · Klucz zapisanej aktywności jest niedostępny",
     "activityStoppedStoreUnreadable": "Aktywność: Zatrzymana · Nie można odczytać zapisanej aktywności",
     "checkForUpdates": "Sprawdź aktualizacje",
-    "dictation": "Dyktowanie",
+    "dictate": "Dyktowanie",
     "dictationCancel": "Anuluj dyktowanie",
     "dictationFix": "Popraw ostatnie dyktowanie…",
     "dictationHint": "Przytrzymaj {key}, aby dyktować",
@@ -1698,7 +1717,7 @@
     "settings": "Ustawienia",
     "showTranscription": "Pokaż transkrypcję",
     "temporaryWorkingCopies": "Tymczasowe kopie robocze",
-    "transcribeRecording": "Transkrybuj nagranie…",
+    "transcribe": "Transkrypcja",
     "transcriptionProgress": "Trwa transkrypcja: {done} z {total} min",
     "transcriptionProgressSoFar": "Trwa transkrypcja: dotąd {done} min",
     "transcriptionReady": "Transkrypcja gotowa",

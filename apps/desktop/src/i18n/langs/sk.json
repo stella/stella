@@ -1580,6 +1580,25 @@
       "tooLong": "Nahrávka je dlhšia ako 4 hodiny. Doterajší text zostáva.",
       "unreadable": "Nahrávku sa nepodarilo prečítať až do konca. Doterajší text zostáva."
     },
+    "history": {
+      "actions": "Akcie prepisu",
+      "cancel": "Zrušiť",
+      "delete": "Odstrániť",
+      "deleteDescription": "{name} aj jeho upravený text sa z tohto počítača odstránia. Kópie uložené inde zostanú.",
+      "deleteFailed": "Prepis sa nepodarilo odstrániť. Skúste to znova.",
+      "deleteTitle": "Odstrániť tento prepis?",
+      "deleting": "Odstraňuje sa…",
+      "discardChanges": "Zahodiť zmeny",
+      "empty": "Vyberte nahrávku a vytvorte prvý prepis.",
+      "keepFailed": "Zmeny sa nepodarilo uložiť v tomto počítači.",
+      "loadFailed": "Prepisy sa nepodarilo načítať.",
+      "new": "Nový prepis",
+      "notCleaned": "Tento prepis nebol upravený.",
+      "openFailed": "Tento prepis sa nepodarilo otvoriť. Skúste to znova.",
+      "title": "Prepisy",
+      "unsavedDescription": "Posledné zmeny sa nepodarilo uložiť v tomto počítači. Skúste to znova, alebo ich zahoďte a pokračujte.",
+      "unsavedTitle": "Zmeny ešte nie sú uložené"
+    },
     "kept": {
       "ready": "{name} je pripravený. Skontrolujte vyššie, ako sa prepíše, a potom začnite.",
       "start": "Začať prepisovať"
@@ -1669,7 +1688,7 @@
     "activityStoppedStoreKey": "Aktivita: Zastavené · Kľúč k uloženej aktivite nie je dostupný",
     "activityStoppedStoreUnreadable": "Aktivita: Zastavené · Uloženú aktivitu nemožno prečítať",
     "checkForUpdates": "Skontrolovať aktualizácie",
-    "dictation": "Diktovanie",
+    "dictate": "Diktovanie",
     "dictationCancel": "Zrušiť diktovanie",
     "dictationFix": "Opraviť posledný diktát…",
     "dictationHint": "Na diktovanie podržte {key}",
@@ -1698,7 +1717,7 @@
     "settings": "Nastavenia",
     "showTranscription": "Zobraziť prepis",
     "temporaryWorkingCopies": "Dočasné pracovné kópie",
-    "transcribeRecording": "Prepísať nahrávku…",
+    "transcribe": "Prepis",
     "transcriptionProgress": "Prebieha prepis: {done} z {total} min",
     "transcriptionProgressSoFar": "Prebieha prepis: zatiaľ {done} min",
     "transcriptionReady": "Prepis je hotový",

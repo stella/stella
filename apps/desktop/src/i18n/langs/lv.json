@@ -1580,6 +1580,25 @@
       "tooLong": "Ieraksts ir garāks par 4 stundām. Līdz šim iegūtais teksts paliek.",
       "unreadable": "Ierakstu neizdevās nolasīt līdz galam. Līdz šim iegūtais teksts paliek."
     },
+    "history": {
+      "actions": "Transkripcijas darbības",
+      "cancel": "Atcelt",
+      "delete": "Dzēst",
+      "deleteDescription": "{name} un tās sakārtotais teksts tiek dzēsts no šī datora. Citur saglabātās kopijas paliek.",
+      "deleteFailed": "Transkripciju neizdevās izdzēst. Mēģiniet vēlreiz.",
+      "deleteTitle": "Vai dzēst šo transkripciju?",
+      "deleting": "Notiek dzēšana…",
+      "discardChanges": "Atmest izmaiņas",
+      "empty": "Izvēlieties ierakstu, lai izveidotu pirmo transkripciju.",
+      "keepFailed": "Jūsu izmaiņas neizdevās saglabāt šajā datorā.",
+      "loadFailed": "Transkripcijas neizdevās ielādēt.",
+      "new": "Jauna transkribēšana",
+      "notCleaned": "Šī transkripcija netika sakārtota.",
+      "openFailed": "Šo transkripciju neizdevās atvērt. Mēģiniet vēlreiz.",
+      "title": "Transkripcijas",
+      "unsavedDescription": "Pēdējās izmaiņas neizdevās saglabāt šajā datorā. Mēģiniet vēlreiz vai atmetiet tās un turpiniet.",
+      "unsavedTitle": "Jūsu izmaiņas vēl nav saglabātas"
+    },
     "kept": {
       "ready": "{name} ir gatavs. Augstāk pārbaudiet, kā tas tiks transkribēts, un tad sāciet.",
       "start": "Sākt transkribēšanu"
@@ -1669,7 +1688,7 @@
     "activityStoppedStoreKey": "Darbība: Pārtraukta · Saglabātās darbības atslēga nav pieejama",
     "activityStoppedStoreUnreadable": "Darbība: Pārtraukta · Saglabāto darbību nevar nolasīt",
     "checkForUpdates": "Pārbaudīt atjauninājumus",
-    "dictation": "Diktēšana",
+    "dictate": "Diktēšana",
     "dictationCancel": "Atcelt diktēšanu",
     "dictationFix": "Labot pēdējo diktātu…",
     "dictationHint": "Lai diktētu, turiet {key}",
@@ -1698,7 +1717,7 @@
     "settings": "Iestatījumi",
     "showTranscription": "Rādīt transkripciju",
     "temporaryWorkingCopies": "Pagaidu darba kopijas",
-    "transcribeRecording": "Transkribēt ierakstu…",
+    "transcribe": "Transkribēšana",
     "transcriptionProgress": "Notiek transkribēšana: {done} no {total} min",
     "transcriptionProgressSoFar": "Notiek transkribēšana: līdz šim {done} min",
     "transcriptionReady": "Transkripcija ir gatava",

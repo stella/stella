@@ -878,7 +878,7 @@
     "failureKeptInHistory": "The text is in clipboard history.",
     "fix": {
       "description": "Select the words a dictation got wrong in any app and press {shortcut} to write how they are spelled. stella reads the selection only when you press it.",
-      "taken": "Another app is using {shortcut}. The Dictation menu of the stella icon offers the same.",
+      "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut to fix a dictation"
     },
     "fixPanel": {
@@ -1036,7 +1036,7 @@
     "removeModel": "Remove",
     "retype": {
       "description": "Press {shortcut} to type your last dictation again at the cursor. It is kept only in memory, while it is in clipboard history.",
-      "taken": "Another app is using {shortcut}. The Dictation menu of the stella icon offers the same.",
+      "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut for the last dictation"
     },
     "shortcutTaken": "Another app is using {shortcut}.",
@@ -1580,6 +1580,25 @@
       "tooLong": "The recording is longer than 4 hours. The text so far is kept.",
       "unreadable": "The recording could not be read to the end. The text so far is kept."
     },
+    "history": {
+      "actions": "Transcript actions",
+      "cancel": "Cancel",
+      "delete": "Delete",
+      "deleteDescription": "{name} and its cleaned-up text are deleted from this computer. Copies you saved elsewhere stay.",
+      "deleteFailed": "The transcript could not be deleted. Try again.",
+      "deleteTitle": "Delete this transcript?",
+      "deleting": "Deleting…",
+      "discardChanges": "Discard changes",
+      "empty": "Choose a recording to make your first transcript.",
+      "keepFailed": "Your changes could not be kept on this computer.",
+      "loadFailed": "Transcripts could not be loaded.",
+      "new": "New transcription",
+      "notCleaned": "This transcript was not cleaned up.",
+      "openFailed": "This transcript could not be opened. Try again.",
+      "title": "Transcripts",
+      "unsavedDescription": "Your latest changes could not be kept on this computer. Try again, or discard them and go on.",
+      "unsavedTitle": "Your changes are not kept yet"
+    },
     "kept": {
       "ready": "{name} is ready. Check how it will be transcribed above, then start.",
       "start": "Start transcribing"
@@ -1669,7 +1688,7 @@
     "activityStoppedStoreKey": "Activity: Stopped · History key unavailable",
     "activityStoppedStoreUnreadable": "Activity: Stopped · Saved activity unreadable",
     "checkForUpdates": "Check for updates",
-    "dictation": "Dictation",
+    "dictate": "Dictate",
     "dictationCancel": "Cancel dictation",
     "dictationFix": "Fix last dictation…",
     "dictationHint": "Hold {key} to dictate",
@@ -1698,7 +1717,7 @@
     "settings": "Settings",
     "showTranscription": "Show transcription",
     "temporaryWorkingCopies": "Temporary working copies",
-    "transcribeRecording": "Transcribe a recording…",
+    "transcribe": "Transcribe",
     "transcriptionProgress": "Transcription in progress: {done} of {total} min",
     "transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
     "transcriptionReady": "Transcription ready",

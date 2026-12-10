@@ -46,7 +46,7 @@ type PartState = {
   result: CleanedPart | null;
 };
 
-type RecordingCleanup = {
+export type RecordingCleanup = {
   parts: readonly PartState[];
   instructions: string[];
   markdown: string;
@@ -158,6 +158,47 @@ export const useRecordingCleanup = ({
     retry: runner.retry,
     started,
     start: runner.start,
+  };
+};
+
+const NOTHING_TO_RUN = () => undefined;
+
+/**
+ * A kept transcript's cleanup, read back from the history: done, as one
+ * part, or not started where none was kept. It runs nothing: cleanup asks
+ * native code for the recording the window holds, which a past transcript
+ * no longer is.
+ */
+export const storedCleanup = (
+  cleaned: { markdown: string; instructions: readonly string[] } | null,
+  paragraphs: readonly Paragraph[],
+): RecordingCleanup => {
+  const parts: readonly PartState[] =
+    cleaned === null
+      ? []
+      : [
+          {
+            from: 0,
+            to: paragraphs.length,
+            text: cleaned.markdown,
+            status: "done",
+            result: {
+              instructions: [...cleaned.instructions],
+              markdown: cleaned.markdown,
+            },
+          },
+        ];
+  return {
+    parts,
+    instructions: cleaned === null ? [] : [...cleaned.instructions],
+    markdown: cleaned?.markdown ?? "",
+    running: false,
+    blocks: cleaned === null ? [] : parseCleanedMarkdown(cleaned.markdown),
+    busy: false,
+    failed: 0,
+    retry: NOTHING_TO_RUN,
+    started: cleaned !== null,
+    start: NOTHING_TO_RUN,
   };
 };
 
@@ -329,13 +370,18 @@ export type CleanedEditing = {
 
 /**
  * The speaker's edits to the cleaned-up text, held for as long as the
- * window shows this result (the screen is keyed by the job) and never
- * stored. Once edited, the edited text is what every copy and save takes.
+ * window shows this transcript (the screen is keyed by it); the window
+ * keeps them in the transcript history. `edited` is the text as edited
+ * when the transcript was opened again. Once edited, the edited text is
+ * what every copy and save takes.
  */
 export const useCleanedEditing = (
   cleanup: RecordingCleanup,
+  edited: string | null = null,
 ): CleanedEditing => {
-  const [edits, setEdits] = useState<CleanedEdits | null>(null);
+  const [edits, setEdits] = useState<CleanedEdits | null>(() =>
+    edited === null ? null : { base: cleanup.markdown, markdown: edited },
+  );
   const [revision, setRevision] = useState(0);
   const source = cleanedSource(cleanup.markdown, edits);
   return {

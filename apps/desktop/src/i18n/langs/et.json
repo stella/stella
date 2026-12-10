@@ -1580,6 +1580,25 @@
       "tooLong": "Salvestis on pikem kui 4 tundi. Seni saadud tekst jääb alles.",
       "unreadable": "Salvestist ei õnnestunud lõpuni lugeda. Seni saadud tekst jääb alles."
     },
+    "history": {
+      "actions": "Transkriptsiooni toimingud",
+      "cancel": "Tühista",
+      "delete": "Kustuta",
+      "deleteDescription": "{name} ja selle puhastatud tekst kustutatakse sellest arvutist. Mujale salvestatud koopiad jäävad alles.",
+      "deleteFailed": "Transkriptsiooni ei õnnestunud kustutada. Proovige uuesti.",
+      "deleteTitle": "Kas kustutada see transkriptsioon?",
+      "deleting": "Kustutamine…",
+      "discardChanges": "Loobu muudatustest",
+      "empty": "Valige salvestis, et teha oma esimene transkriptsioon.",
+      "keepFailed": "Teie muudatusi ei õnnestunud selles arvutis salvestada.",
+      "loadFailed": "Transkriptsioone ei õnnestunud laadida.",
+      "new": "Uus transkribeerimine",
+      "notCleaned": "Seda transkriptsiooni ei puhastatud.",
+      "openFailed": "Seda transkriptsiooni ei õnnestunud avada. Proovige uuesti.",
+      "title": "Transkriptsioonid",
+      "unsavedDescription": "Teie viimaseid muudatusi ei õnnestunud selles arvutis salvestada. Proovige uuesti või loobuge neist ja jätkake.",
+      "unsavedTitle": "Teie muudatused pole veel salvestatud"
+    },
     "kept": {
       "ready": "{name} on valmis. Kontrollige ülalt, kuidas see transkribeeritakse, ja alustage siis.",
       "start": "Alusta transkribeerimist"
@@ -1669,7 +1688,7 @@
     "activityStoppedStoreKey": "Tegevus: Seiskunud · Salvestatud tegevuse võti pole saadaval",
     "activityStoppedStoreUnreadable": "Tegevus: Seiskunud · Salvestatud tegevust ei saa lugeda",
     "checkForUpdates": "Kontrolli värskendusi",
-    "dictation": "Dikteerimine",
+    "dictate": "Dikteerimine",
     "dictationCancel": "Tühista dikteerimine",
     "dictationFix": "Paranda viimane dikteerimine…",
     "dictationHint": "Dikteerimiseks hoidke all {key}",
@@ -1698,7 +1717,7 @@
     "settings": "Seaded",
     "showTranscription": "Näita transkriptsiooni",
     "temporaryWorkingCopies": "Ajutised töökoopiad",
-    "transcribeRecording": "Transkribeeri salvestis…",
+    "transcribe": "Transkribeerimine",
     "transcriptionProgress": "Transkribeerimine käib: {done} / {total} min",
     "transcriptionProgressSoFar": "Transkribeerimine käib: seni {done} min",
     "transcriptionReady": "Transkriptsioon on valmis",
