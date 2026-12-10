@@ -310,7 +310,7 @@ export const INVOICE_CREDITED_LINE_UNIQUE_INDEXES = [
 /** An issued invoice is replaced by at most one correction draft. */
 export const INVOICE_CORRECTION_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261210155301_invoice_corrections",
+    introducedBy: "20261210184104_invoice_corrections",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "invoices_corrects_invoice_idx" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL',
     definitionBody:

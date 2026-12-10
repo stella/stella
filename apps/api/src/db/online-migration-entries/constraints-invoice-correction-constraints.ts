@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-invoice-correction-constraints",
-  introducedBy: "20261210155301_invoice_corrections",
+  introducedBy: "20261210184104_invoice_corrections",
   lifecycle: "pending",
   type: "constraints",
   values: [...INVOICE_CORRECTION_CONSTRAINTS],
