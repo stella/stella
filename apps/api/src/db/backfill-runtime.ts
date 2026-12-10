@@ -481,6 +481,9 @@ const throwIfBackfillDeferred = ({
       message: `Backfill ${name} deferred (${result.status})`,
       holdUntil: result.checkpoint.batch.holdUntil,
       heldSince: result.checkpoint.batch.heldSince,
+      heldBy: result.verdict.signals.filter(
+        ({ kind }) => kind === "stop" || kind === "unknown",
+      ),
     });
   }
 };

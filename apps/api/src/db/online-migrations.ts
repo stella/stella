@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { sleep } from "@stll/concurrency/sleep";
 import { initialBatchState } from "@stll/db-load-gate/health";
+import type { Signal } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
@@ -432,6 +433,17 @@ export const pendingOnlineUnitKey = ({
   `${kind}:${name}`;
 
 /**
+ * A pending repair its health verdict stopped at a durable checkpoint.
+ * `heldBy` holds the verdict's signals that would not let it run, and is
+ * empty when none did (it waits out the backoff of an earlier hold).
+ */
+export type PendingOnlineUnitHeld = {
+  type: "held";
+  reason: string;
+  heldBy: readonly Signal[];
+};
+
+/**
  * A pending repair stopped by rows or a catalog state only an operator
  * resolves: a key it cannot install, or existing rows that break the
  * constraint it validates. Nothing changed; the constraint, if installed,
@@ -557,7 +569,7 @@ export type PendingOnlineUnitOutcome =
       step: PendingOnlineMigrationStep;
       outcome:
         | OnlineMigrationOutcome
-        | { type: "held"; reason: string }
+        | PendingOnlineUnitHeld
         | PendingOnlineUnitBlocked
         | PendingOnlineUnitUnread;
       proven: readonly string[];
@@ -852,7 +864,7 @@ export const runNextPendingOnlineUnit = async (
           proven,
         };
       }
-      let held: string | undefined;
+      let held: PendingOnlineUnitHeld | undefined;
       const walked = await Result.tryPromise({
         try: async () =>
           await walkOnlineMigrations({
@@ -871,7 +883,11 @@ export const runNextPendingOnlineUnit = async (
                   record.event === "online_repair_pending" &&
                   record.repair === step.name
                 ) {
-                  held = record.completion.reason;
+                  held = {
+                    type: "held",
+                    reason: record.completion.reason,
+                    heldBy: record.completion.heldBy ?? [],
+                  };
                 }
                 log(record);
               },
@@ -899,9 +915,7 @@ export const runNextPendingOnlineUnit = async (
         type: "ran",
         step,
         outcome:
-          held === undefined || outcome.type !== "complete"
-            ? outcome
-            : { type: "held", reason: held },
+          held === undefined || outcome.type !== "complete" ? outcome : held,
         proven,
       };
     } finally {
@@ -1676,6 +1690,14 @@ const walkRepair = async ({
           throw attempt.error;
         }
         const after = await readRepairCompletion(repair, connection);
+        // A held walk's pending rows name the signals that held it.
+        if (
+          after.type === "pending" &&
+          attempt.error instanceof BackfillHeldError &&
+          attempt.error.heldBy !== undefined
+        ) {
+          return { ...after, heldBy: attempt.error.heldBy };
+        }
         if (after.type !== "incomplete") {
           return after;
         }

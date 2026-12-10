@@ -1327,8 +1327,69 @@ describe("online migrations", () => {
           name: pendingRepair.name,
           introducedBy: pendingRepair.introducedBy,
         },
-        outcome: { type: "held", reason: "fixture hold" },
+        outcome: { type: "held", reason: "fixture hold", heldBy: [] },
         proven: [],
+      });
+      expect(completions).toEqual([]);
+    });
+
+    // The drain checks the owner of each signal that held a unit, so the
+    // signals of the verdict that held the walk reach the held outcome.
+    test("names the verdict signals that held a pending repair's walk", async () => {
+      const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
+        ({ name }) =>
+          onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+      );
+      if (!pendingRepair || typeof pendingRepair.introducedBy !== "string") {
+        throw new TypeError("Expected a pending migration-owned repair");
+      }
+      const backlog = {
+        indicator: "population_backlog",
+        kind: "stop",
+        value: 8193,
+        threshold: 8192,
+        observedAt: "2026-12-10T00:00:00.000Z",
+        reason: "Population backlog exceeds maintenance high water",
+      } as const;
+      const completions: OnlineRepairCompletion[] = [
+        { type: "incomplete", reason: "fixture rows remain" },
+        {
+          type: "pending",
+          reason: "fixture hold",
+          cursor: null,
+          holdUntil: null,
+          heldSince: null,
+        },
+      ];
+      const held = {
+        ...pendingRepair,
+        readCompletion: async () => {
+          const next = completions.shift();
+          if (next === undefined) {
+            throw new TypeError("Read past the fixture's completions");
+          }
+          return await Promise.resolve(next);
+        },
+        repair: async () => {
+          await Promise.resolve();
+          throw new BackfillHeldError({
+            message: "Backfill fixture deferred (held)",
+            holdUntil: null,
+            heldSince: null,
+            heldBy: [backlog],
+          });
+        },
+      } satisfies OnlineRepair;
+      const outcome = await runNextPendingOnlineUnit(createHarness().pool, {
+        indexGate: healthyIndexGate,
+        timing: { clock: () => 0, emit: () => undefined },
+        repairs: [held],
+        reserveObserver: reserveHealthyObserver,
+        log: () => undefined,
+      });
+      expect(outcome).toMatchObject({
+        type: "ran",
+        outcome: { type: "held", reason: "fixture hold", heldBy: [backlog] },
       });
       expect(completions).toEqual([]);
     });
@@ -1566,6 +1627,7 @@ describe("online migrations", () => {
             sleep: async () => {
               await Promise.resolve();
             },
+            ownerStopped: async () => await Promise.resolve(undefined),
             emit: (outcome) => {
               outcomes.push(
                 outcome.type === "ran"
