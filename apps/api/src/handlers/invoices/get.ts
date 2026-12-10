@@ -92,7 +92,13 @@ const readInvoiceById = createSafeHandler(
     // for its attached entries until its first line edit materialises them
     // (`lockDraftInvoiceForLines`), and its totals count them in memory.
     const totals = readInvoiceTotals(invoice);
-    const { creditedAmount, ...detail } = invoice;
+    // The seller's VAT status at issue only decides how the invoice can be
+    // taken back, which the detail reports as `removal`.
+    const {
+      creditedAmount,
+      issuedSellerVatPayer: _issuedSellerVatPayer,
+      ...detail
+    } = invoice;
     const lineIds = invoice.lines.map((line) => line.id);
     const links = yield* Result.await(
       safeDb(async (tx) => {

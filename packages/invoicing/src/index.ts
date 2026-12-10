@@ -31,6 +31,7 @@ export {
 } from "./issue-requirements";
 export {
   calculateLineNetAmount,
+  issuedVatStatusOf,
   type IssuerVatStatus,
   issuerVatStatusOf,
   VAT_TREATMENTS,

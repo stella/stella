@@ -3976,6 +3976,7 @@ export const lockInvoiceInStatus = async (
       reference: invoices.reference,
       sentAt: invoices.sentAt,
       sellerProfileId: invoices.sellerProfileId,
+      issuedSellerVatPayer: invoices.issuedSellerVatPayer,
       taxableSupplyDate: invoices.taxableSupplyDate,
       totalAmount: invoices.totalAmount,
       vatExchangeRate: invoices.vatExchangeRate,

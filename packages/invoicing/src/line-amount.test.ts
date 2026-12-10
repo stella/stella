@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { cents } from "@stll/money";
 
-import { calculateLineNetAmount, issuerVatStatusOf } from "./line-amount";
+import {
+  calculateLineNetAmount,
+  issuedVatStatusOf,
+  issuerVatStatusOf,
+} from "./line-amount";
 
 describe("line net amount", () => {
   test("multiplies a decimal quantity and rounds half up once", () => {
@@ -58,5 +62,45 @@ describe("issuer VAT status", () => {
 
   test("a document without lines leaves the status unknown", () => {
     expect(issuerVatStatusOf([])).toBe("unknown");
+  });
+});
+
+describe("issued VAT status", () => {
+  const nonPayerLines = ["not_vat_payer", "not_vat_payer"] as const;
+
+  test("a seller recorded as a VAT payer at issue stays one whatever its lines say", () => {
+    expect(
+      issuedVatStatusOf({
+        sellerVatPayerAtIssue: true,
+        treatments: nonPayerLines,
+      }),
+    ).toBe("vat_payer");
+  });
+
+  test("a non-payer at issue is one only when its lines confirm it", () => {
+    expect(
+      issuedVatStatusOf({
+        sellerVatPayerAtIssue: false,
+        treatments: nonPayerLines,
+      }),
+    ).toBe("non_payer");
+    expect(
+      issuedVatStatusOf({
+        sellerVatPayerAtIssue: false,
+        treatments: ["not_vat_payer", "domestic_vat"],
+      }),
+    ).toBe("vat_payer");
+    expect(
+      issuedVatStatusOf({ sellerVatPayerAtIssue: false, treatments: [] }),
+    ).toBe("unknown");
+  });
+
+  test("no status recorded at issue is unknown", () => {
+    expect(
+      issuedVatStatusOf({
+        sellerVatPayerAtIssue: null,
+        treatments: nonPayerLines,
+      }),
+    ).toBe("unknown");
   });
 });

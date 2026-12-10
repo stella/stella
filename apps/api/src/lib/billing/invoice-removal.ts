@@ -8,7 +8,7 @@ import type {
   InvoiceRemoval,
   InvoiceRemovalBlocker,
 } from "@stll/api-contract";
-import { issuerVatStatusOf } from "@stll/invoicing";
+import { issuedVatStatusOf, type IssuerVatStatus } from "@stll/invoicing";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -65,6 +65,7 @@ type RemovalSubject = Pick<
   | "sentAt"
   | "invoiceNumber"
   | "sellerProfileId"
+  | "issuedSellerVatPayer"
   | "workspaceId"
   | "currency"
 > & { organizationId: SafeId<"organization"> };
@@ -128,36 +129,16 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
   (await hasActiveInvoicePayments(tx, invoice.id));
 
 /**
- * Whether the invoice may be withdrawn as a non-VAT payer's document. Every
- * fact stella holds must say so: its own lines as they print (released lines
- * too: a void keeps what was issued) and its seller profile. Neither alone is
- * enough: the profile can change after issue, and a VAT payer can bill a line
- * as `not_vat_payer`. An invoice whose lines say nothing, or that names no
- * seller, counts as a VAT payer's, so an unknown status never loses a tax
- * document.
+ * The seller VAT status the invoice was issued under: the status recorded at
+ * its first issue, confirmed by its own lines as they print (released lines
+ * too: a void keeps what was issued). The current seller profile never
+ * decides: it can change after issue. An invoice issued before the status was
+ * recorded counts as unknown, so it is never withdrawn as a non-payer's.
  */
-const issuedAsNonVatPayer = async (
+const issuedVatStatus = async (
   tx: Transaction,
   invoice: RemovalSubject,
-) => {
-  if (invoice.sellerProfileId === null) {
-    return false;
-  }
-  const seller = (
-    await tx
-      .select({ vatPayer: sellerProfiles.vatPayer })
-      .from(sellerProfiles)
-      .where(
-        and(
-          eq(sellerProfiles.id, invoice.sellerProfileId),
-          eq(sellerProfiles.organizationId, invoice.organizationId),
-        ),
-      )
-      .limit(1)
-  ).at(0);
-  if (seller === undefined || seller.vatPayer) {
-    return false;
-  }
+): Promise<IssuerVatStatus> => {
   // An invoice holds at most the line limit, so an overflow is a broken invariant.
   const read = await readBounded(
     tx
@@ -176,9 +157,10 @@ const issuedAsNonVatPayer = async (
     read.type === "overflow"
       ? panic("An invoice holds more lines than the line limit")
       : read.rows;
-  return (
-    issuerVatStatusOf(lines.map((line) => line.vatTreatment)) === "non_payer"
-  );
+  return issuedVatStatusOf({
+    sellerVatPayerAtIssue: invoice.issuedSellerVatPayer,
+    treatments: lines.map((line) => line.vatTreatment),
+  });
 };
 
 /**
@@ -400,13 +382,18 @@ export const readInvoiceRemoval = async (
   if (!(await invoiceReachedClient(tx, invoice))) {
     return await removableNumber(tx, invoice, "deletable-unsent");
   }
-  if (await issuedAsNonVatPayer(tx, invoice)) {
-    return (await hasActiveInvoicePayments(tx, invoice.id))
-      ? blocked("active_payments")
-      : await removableNumber(tx, invoice, "deletable-sent-non-vat");
+  const vatStatus = await issuedVatStatus(tx, invoice);
+  switch (vatStatus) {
+    case "non_payer":
+      return (await hasActiveInvoicePayments(tx, invoice.id))
+        ? blocked("active_payments")
+        : await removableNumber(tx, invoice, "deletable-sent-non-vat");
+    case "vat_payer":
+    case "unknown": {
+      const blocker = await correctionBlocker(tx, invoice);
+      return blocker === null ? { type: "correct-only" } : blocked(blocker);
+    }
   }
-  const blocker = await correctionBlocker(tx, invoice);
-  return blocker === null ? { type: "correct-only" } : blocked(blocker);
 };
 
 const ALL_STATUSES = [...INVOICE_STATUSES];

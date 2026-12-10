@@ -986,7 +986,15 @@ if (!databaseUrl || !runPostgres) {
       expect(await numberOf(withdrawn)).toBe("INV-004");
     });
 
-    test("a delivered invoice is withdrawn as a non-VAT payer's only when its lines and its seller both say so", async () => {
+    const issuedSellerVatPayerOf = async (invoiceId: SafeId<"invoice">) =>
+      (
+        await db.query.invoices.findFirst({
+          where: { id: { eq: invoiceId } },
+          columns: { issuedSellerVatPayer: true },
+        })
+      )?.issuedSellerVatPayer;
+
+    test("a delivered invoice is withdrawn as a non-VAT payer's by its seller's status at issue, confirmed by its lines", async () => {
       const scenario = await seedScenario();
       const vatInvoice = await issue(scenario, scenario.vatSeller);
       expect(await transition(scenario, vatInvoice, "send")).toEqual({
@@ -1024,7 +1032,13 @@ if (!databaseUrl || !runPostgres) {
       expect(await removalOf(scenario, mislabelled)).toEqual({
         type: "correct-only",
       });
-      // Both sellers change their VAT registration after issue.
+      // Issued, not yet sent: reverted and issued again after the change below.
+      const reissued = await issue(scenario, scenario.plainSeller);
+      expect(await issuedSellerVatPayerOf(vatInvoice)).toBe(true);
+      expect(await issuedSellerVatPayerOf(mislabelled)).toBe(true);
+      expect(await issuedSellerVatPayerOf(plainInvoice)).toBe(false);
+      expect(await issuedSellerVatPayerOf(reissued)).toBe(false);
+      // Both sellers change their VAT registration after delivery.
       await scoped(scenario)(async (tx) => {
         await tx
           .update(sellerProfiles)
@@ -1035,23 +1049,59 @@ if (!databaseUrl || !runPostgres) {
           .set({ vatPayer: true, vatId: "DE987654321" })
           .where(eq(sellerProfiles.id, scenario.plainSeller));
       });
-      expect(await removalOf(scenario, vatInvoice)).toEqual({
-        type: "correct-only",
+      // A VAT payer at issue stays one, whatever its lines and its current
+      // profile say.
+      for (const id of [vatInvoice, mislabelled]) {
+        expect(await removalOf(scenario, id)).toEqual({ type: "correct-only" });
+        expect(
+          await remove(scenario, id, {
+            reason: "Deregistered",
+            confirm: "deletable-sent-non-vat",
+          }),
+        ).toMatchObject({
+          code: 409,
+          response: { code: "invoice_correction_required" },
+        });
+      }
+      expect(await numberOf(vatInvoice)).toBe("INV-001");
+      expect(await numberOf(mislabelled)).toBe("INV-003");
+      // A non-payer at issue stays one after its seller registers for VAT.
+      expect(await removalOf(scenario, plainInvoice)).toMatchObject({
+        type: "deletable-sent-non-vat",
+        invoiceNumber: "INV-002",
       });
+      // Issuing again never records the status a second time.
+      expect(await transition(scenario, reissued, "revert_to_draft")).toEqual({
+        id: reissued,
+      });
+      expect(await transition(scenario, reissued, "finalize")).toEqual({
+        id: reissued,
+      });
+      expect(await issuedSellerVatPayerOf(reissued)).toBe(false);
+    });
+
+    test("a delivered invoice issued before the seller's status was recorded counts as a VAT payer's", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.plainSeller);
+      expect(await transition(scenario, id, "send")).toEqual({ id });
+      // Invoices issued before the status was recorded hold none.
+      await scoped(scenario)(async (tx) => {
+        await tx
+          .update(invoices)
+          .set({ issuedSellerVatPayer: null })
+          .where(eq(invoices.id, id));
+      });
+      expect(await removalOf(scenario, id)).toEqual({ type: "correct-only" });
       expect(
-        await remove(scenario, vatInvoice, {
-          reason: "Deregistered",
+        await remove(scenario, id, {
+          reason: "Sent in error",
           confirm: "deletable-sent-non-vat",
         }),
       ).toMatchObject({
         code: 409,
         response: { code: "invoice_correction_required" },
       });
-      expect(await numberOf(vatInvoice)).toBe("INV-001");
-      // Its lines say non-payer, but its seller now is a VAT payer: kept.
-      expect(await removalOf(scenario, plainInvoice)).toEqual({
-        type: "correct-only",
-      });
+      expect(await numberOf(id)).toBe("INV-001");
     });
 
     test("a VAT invoice in a foreign currency is not corrected into a credit note that cannot be issued", async () => {

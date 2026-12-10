@@ -1162,6 +1162,10 @@ export const invoices = p.pgTable(
     sellerProfileId: safeUuid<"sellerProfile">("seller_profile_id").references(
       () => sellerProfiles.id,
     ),
+    // Whether the seller was a VAT payer when the invoice was first issued,
+    // copied from its seller profile by that finalize and never changed. NULL
+    // before issue and on an invoice issued before it was recorded.
+    issuedSellerVatPayer: p.boolean("issued_seller_vat_payer"),
     // Buyer as it should read on the document, copied when set so a later
     // contact edit does not rewrite an invoice.
     buyerName: p.varchar("buyer_name", { length: 512 }),

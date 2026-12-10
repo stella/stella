@@ -311,6 +311,7 @@ export const INVOICE_COLUMNS = {
   currency: "export",
   language: "export",
   sellerProfileId: "export",
+  issuedSellerVatPayer: "export",
   buyerName: "export",
   buyerRegistrationId: "export",
   buyerTaxId: "export",

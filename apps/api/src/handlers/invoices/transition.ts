@@ -676,13 +676,42 @@ type PrepareFirstIssueOptions = {
 };
 
 /**
+ * The seller's VAT-payer status the invoice is first issued under, read from
+ * its seller profile in the issuing transaction. An invoice without a seller
+ * profile records none.
+ */
+const sellerVatPayerAtIssue = async (
+  tx: Transaction,
+  sellerProfileId: SafeId<"sellerProfile"> | null,
+  organizationId: SafeId<"organization">,
+) => {
+  if (sellerProfileId === null) {
+    return null;
+  }
+  const seller = await tx.query.sellerProfiles.findFirst({
+    where: {
+      id: { eq: sellerProfileId },
+      organizationId: { eq: organizationId },
+    },
+    columns: { vatPayer: true },
+  });
+  return seller?.vatPayer ?? null;
+};
+
+/**
  * The content an invoice is first issued with: the official VAT rate resolved
- * before the write, and totals recomputed from its lines.
+ * before the write, the seller's VAT-payer status, and totals recomputed from
+ * its lines. Later finalizes keep all of it.
  */
 const prepareFirstIssue = async (
   tx: Transaction,
   { existing, matterLocks, options, set }: PrepareFirstIssueOptions,
 ) => {
+  set.issuedSellerVatPayer = await sellerVatPayerAtIssue(
+    tx,
+    existing.sellerProfileId,
+    options.organizationId,
+  );
   if (options.resolvedVatRate !== null) {
     const changedError = await storeResolvedVatRate(
       tx,

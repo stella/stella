@@ -39,6 +39,29 @@ export const issuerVatStatusOf = (
     : "vat_payer";
 };
 
+type IssuedVatStatusInput = {
+  /** The seller's VAT-payer status recorded when the document was first issued; null when none was recorded. */
+  sellerVatPayerAtIssue: boolean | null;
+  treatments: readonly VatTreatment[];
+};
+
+/**
+ * An issued document's seller VAT status: a non-payer only when the status
+ * recorded at its first issue says so and its own lines confirm it. A VAT
+ * payer may bill every line as `not_vat_payer`, and a seller profile can
+ * change after issue, so neither the lines nor the current profile decide
+ * alone. No recorded status is unknown.
+ */
+export const issuedVatStatusOf = ({
+  sellerVatPayerAtIssue,
+  treatments,
+}: IssuedVatStatusInput): IssuerVatStatus => {
+  if (sellerVatPayerAtIssue === null) {
+    return "unknown";
+  }
+  return sellerVatPayerAtIssue ? "vat_payer" : issuerVatStatusOf(treatments);
+};
+
 const QUANTITY_PATTERN = /^(?<whole>0|[1-9]\d*)(?:\.(?<fraction>\d+))?$/u;
 const MAX_MINOR_AMOUNT = BigInt(Number.MAX_SAFE_INTEGER);
 
