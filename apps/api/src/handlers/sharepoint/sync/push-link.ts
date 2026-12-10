@@ -15,6 +15,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_PUSH_RESULT,
+  SHAREPOINT_SYNC_CONFLICT_REASON,
   SHAREPOINT_WRITE_REFUSAL,
   type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
@@ -45,6 +46,10 @@ import {
   uploadDriveItemContent,
   type UploadedDriveItem,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
+import {
+  recordRefusedVersion,
+  resolvePushedConflicts,
+} from "@/api/handlers/sharepoint/sync/sync-conflicts";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -517,9 +522,11 @@ const settlePushed = async ({
         }
       },
     });
-    return moved.type === "transitioned"
-      ? { type: PUSH_OUTCOME.pushed }
-      : SUPERSEDED;
+    if (moved.type !== "transitioned") {
+      return SUPERSEDED;
+    }
+    await resolvePushedConflicts(tx, { recorder: writer, link });
+    return { type: PUSH_OUTCOME.pushed };
   }, defaultDatabaseRetry);
 
 /**
@@ -588,6 +595,7 @@ const unblockSynced = async ({
   });
 
 type RefuseOptions = AttemptSettlement & {
+  versionId: SafeId<"entityVersion">;
   /** The generation the claim took. */
   generation: number;
   refusal: SharepointWriteRefusal;
@@ -615,16 +623,38 @@ const linkStatusOf = (refusal: SharepointWriteRefusal) => {
   }
 };
 
+/** The conflict a refusal leaves for a person, if it leaves one. */
+const conflictReasonOf = (refusal: SharepointWriteRefusal) => {
+  switch (refusal.kind) {
+    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
+      return SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged;
+    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
+      return SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked;
+    case SHAREPOINT_WRITE_REFUSAL.throttled:
+    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
+    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
+    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
+    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case SHAREPOINT_WRITE_REFUSAL.upstream:
+      return null;
+    default:
+      refusal satisfies never;
+      return panic("Unhandled SharePoint write refusal");
+  }
+};
+
 /**
  * Records a write that was refused, or not confirmed, on its attempt: the
  * link records a changed file (`push_refused`) or a lock or throttling
- * (`push_blocked`); any other refusal leaves it as it is, and only the caller
+ * (`push_blocked`), and a changed or locked file opens a conflict on the
+ * version; any other refusal leaves the link as it is, and only the caller
  * hears why.
  */
 const settleRefused = async ({
   writer,
   link,
   attemptId,
+  versionId,
   generation,
   start,
   refusal,
@@ -677,7 +707,20 @@ const settleRefused = async ({
         }
       },
     });
-    return moved.type === "transitioned" ? refused(refusal) : SUPERSEDED;
+    if (moved.type !== "transitioned") {
+      return SUPERSEDED;
+    }
+    const reason = conflictReasonOf(refusal);
+    if (reason !== null) {
+      await recordRefusedVersion(tx, {
+        recorder: writer,
+        link,
+        localVersionId: versionId,
+        userId: writer.userId,
+        reason,
+      });
+    }
+    return refused(refusal);
   }, defaultDatabaseRetry);
 
 type ReadStoredHashOptions = {

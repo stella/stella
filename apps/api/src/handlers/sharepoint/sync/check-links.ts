@@ -189,6 +189,7 @@ const writeChange = async ({
                 SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
                 SHAREPOINT_FILE_LINK_STATUS.accessLost,
                 SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
               ],
               to: SHAREPOINT_FILE_LINK_STATUS.inSync,
               ...fence,
@@ -215,6 +216,7 @@ const writeChange = async ({
                 SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
                 SHAREPOINT_FILE_LINK_STATUS.accessLost,
                 SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
               ],
               to: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
               ...fence,
@@ -558,6 +560,7 @@ const readAheadLinks = async (
         itemId: sharepointFileLinks.itemId,
         status: sharepointFileLinks.status,
         remoteContentHash: sharepointFileLinks.remoteContentHash,
+        syncedVersionId: sharepointFileLinks.syncedVersionId,
         generation: sharepointFileLinks.generation,
       })
       .from(sharepointFileLinks)
@@ -686,6 +689,7 @@ const pullAheadLinks = async ({
               accessToken,
               link,
               writer,
+              trigger: { type: "refresh" },
               now,
               retryAfterMaxMs: BACKGROUND_RETRY_AFTER_MAX_MS,
               signal,

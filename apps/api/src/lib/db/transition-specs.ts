@@ -130,7 +130,14 @@ const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
       "remote_unavailable",
       "access_lost",
     ],
-    push_refused: ["in_sync", "remote_unavailable", "access_lost"],
+    // A refused push recorded its conflict: SharePoint's file is pulled over
+    // the refused version, which stays in the document's history.
+    push_refused: [
+      "in_sync",
+      "remote_ahead",
+      "remote_unavailable",
+      "access_lost",
+    ],
   },
   { terminal: [], fence: "generation" },
 );

@@ -592,7 +592,10 @@ export const sharepointSyncConflicts = p.pgTable(
      * current. Null until it is pulled; never set on a locked file.
      */
     remoteVersionId: safeUuid<"entityVersion">("remote_version_id"),
-    /** Member whose version SharePoint did not take. */
+    /**
+     * The member whose push SharePoint refused. Null when a pull found the
+     * version never pushed, and once the member is deleted.
+     */
     userId: p
       .text("user_id")
       .references(() => user.id, { onDelete: "set null" }),

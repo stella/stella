@@ -112,10 +112,10 @@ sharepoint_sync_conflicts.link_id                                      safeUuid 
 sharepoint_sync_conflicts.entity_id                                    safeUuid            fk,not null       sharepoint.ts:587
 sharepoint_sync_conflicts.local_version_id                             safeUuid            fk,not null       sharepoint.ts:589  The version SharePoint did not take, or that a pull landed on.
 sharepoint_sync_conflicts.remote_version_id                            safeUuid            fk,null           sharepoint.ts:594  The version holding SharePoint's file that replaced the local one as current.
-sharepoint_sync_conflicts.user_id                                      text                fk,null           sharepoint.ts:596  Member whose version SharePoint did not take.
-sharepoint_sync_conflicts.reason                                       text                not null          sharepoint.ts:599
-sharepoint_sync_conflicts.status                                       text                default,not null  sharepoint.ts:603
-sharepoint_sync_conflicts.resolution                                   text                null              sharepoint.ts:609  `resolved`: how the conflict was closed.
-sharepoint_sync_conflicts.created_at                                   timestamptz         default,not null  sharepoint.ts:612
-sharepoint_sync_conflicts.updated_at                                   timestamptz         default,not null  sharepoint.ts:613
+sharepoint_sync_conflicts.user_id                                      text                fk,null           sharepoint.ts:599  The member whose push SharePoint refused.
+sharepoint_sync_conflicts.reason                                       text                not null          sharepoint.ts:602
+sharepoint_sync_conflicts.status                                       text                default,not null  sharepoint.ts:606
+sharepoint_sync_conflicts.resolution                                   text                null              sharepoint.ts:612  `resolved`: how the conflict was closed.
+sharepoint_sync_conflicts.created_at                                   timestamptz         default,not null  sharepoint.ts:615
+sharepoint_sync_conflicts.updated_at                                   timestamptz         default,not null  sharepoint.ts:616
 ```

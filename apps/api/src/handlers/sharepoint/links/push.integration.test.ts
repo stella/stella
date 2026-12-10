@@ -30,12 +30,14 @@ import { createTestState } from "@stll/test-state";
 
 import {
   entities,
+  entityVersions,
   fields,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointConnections,
   sharepointFileLinks,
   sharepointPushAttempts,
+  sharepointSyncConflicts,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -312,6 +314,34 @@ const attemptsOf = async (entityId: SafeId<"entity">) =>
     )
     .where(eq(sharepointFileLinks.entityId, entityId));
 
+const conflictsOf = async (entityId: SafeId<"entity">) =>
+  await testDb
+    .select({
+      localVersionId: sharepointSyncConflicts.localVersionId,
+      remoteVersionId: sharepointSyncConflicts.remoteVersionId,
+      userId: sharepointSyncConflicts.userId,
+      reason: sharepointSyncConflicts.reason,
+      status: sharepointSyncConflicts.status,
+      resolution: sharepointSyncConflicts.resolution,
+    })
+    .from(sharepointSyncConflicts)
+    .where(eq(sharepointSyncConflicts.entityId, entityId));
+
+/** The document's live versions, oldest first. */
+const versionIdsOf = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select({ id: entityVersions.id })
+      .from(entityVersions)
+      .where(
+        and(
+          eq(entityVersions.entityId, entityId),
+          sql`${entityVersions.deletedAt} IS NULL`,
+        ),
+      )
+      .orderBy(entityVersions.versionNumber)
+  ).map(({ id }) => id);
+
 const uploadSessions = () =>
   graph.requests.filter(({ kind }) => kind === FAKE_GRAPH_REQUEST.uploadSession)
     .length;
@@ -446,11 +476,14 @@ describe("pushing a document to its file", () => {
     expect(operations()).toContain("sharepoint_file_pushed");
   });
 
-  test("a file changed in SharePoint is never overwritten; the link waits for a person", async () => {
+  test("a file changed in SharePoint is never overwritten: its content becomes the current version, and the refused one stays with one open conflict", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
     graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
-    const before = await storedLink(entityId);
 
     const refusal = refusalOf(await push(entityId));
 
@@ -458,66 +491,46 @@ describe("pushing a document to its file", () => {
     expect(refusal.body).toMatchObject({
       code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
     });
-    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(TAGS.edited.eTag);
     expect(graph.writes()).toBe(0);
+    expect(
+      sameBytes(
+        graph.item(DRIVE_ID, ITEM_ID).bytes,
+        fakeGraphBytes(TAGS.edited.cTag),
+      ),
+    ).toBe(true);
+    const { versionId: pulledVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    expect(pulledVersionId).not.toBe(refusedVersionId);
+    expect(await versionIdsOf(entityId)).toEqual([
+      refusedVersionId,
+      pulledVersionId,
+    ]);
     expect(await storedLink(entityId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-      syncedVersionId: before.syncedVersionId,
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: pulledVersionId,
+      remoteEtag: TAGS.edited.eTag,
     });
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
     ]);
+    expect(await conflictsOf(entityId)).toEqual([
+      {
+        localVersionId: refusedVersionId,
+        remoteVersionId: pulledVersionId,
+        userId: ids.userA1,
+        reason: "remote_changed",
+        status: "open",
+        resolution: null,
+      },
+    ]);
+    expect(operations()).toContain("sharepoint_sync_conflict_recorded");
 
-    const again = refusalOf(await push(entityId));
-
-    expect(again.body).toMatchObject({
-      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
-    });
+    // SharePoint's content is now the document's: nothing is left to push.
+    expect(await push(entityId)).toMatchObject({ result: "in_sync" });
     expect(graph.writes()).toBe(0);
-  });
-
-  test("a refusal over a file that only moved is lifted by a re-import, and the newer version is then written", async () => {
-    const entityId = await seedUnpushedDocument();
-    await grantWrite();
-    // The link holds the imported version; a newer one waits to be pushed.
-    const imported = await currentDocumentFile(fixture, entityId);
-    await testDb
-      .update(sharepointFileLinks)
-      .set({ syncedVersionId: imported.versionId })
-      .where(eq(sharepointFileLinks.entityId, entityId));
-    const local = await writeLocalVersion(fixture, entityId);
-    graph.put(DRIVE_ID, ITEM_ID, TAGS.renamed);
-
-    refusalOf(await push(entityId));
-    expect((await storedLink(entityId)).status).toBe(
-      SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-    );
-
-    // SharePoint holds the content the document last took: the import has
-    // no file to add, and the newer version stays the current one.
-    const reimported = (
-      await importSharepointDocument(fixture, {
-        graph,
-        driveId: DRIVE_ID,
-        itemId: ITEM_ID,
-        mode: SHAREPOINT_FILE_LINK_MODE.synced,
-      })
-    ).unwrap();
-
-    expect(reimported.status).toBe("unchanged");
-    expect(await documentVersionCount(fixture, entityId)).toBe(2);
-    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
-      local.entityVersionId,
-    );
-    expect(await storedLink(entityId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-      remoteEtag: TAGS.renamed.eTag,
-    });
-    expect(await push(entityId)).toMatchObject({ result: "pushed" });
-    expect(graph.writes()).toBe(1);
-    expect((await storedLink(entityId)).syncedVersionId).toBe(
-      local.entityVersionId,
-    );
+    expect(await conflictsOf(entityId)).toHaveLength(1);
   });
 
   test("a blocked link whose version was deleted has nothing to write and returns to in sync", async () => {
@@ -590,7 +603,8 @@ describe("pushing a document to its file", () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     await push(entityId);
-    // The background check saw the file change after the push.
+    // The file changed after the push, and the background check saw it.
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
     await testDb
       .update(sharepointFileLinks)
       .set({
@@ -606,11 +620,43 @@ describe("pushing a document to its file", () => {
       code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
     });
     expect(uploadSessions()).toBe(1);
+    // SharePoint took the pushed version, so replacing it opens no conflict.
+    expect(await conflictsOf(entityId)).toEqual([]);
   });
 
-  test("a locked file blocks the push; once it is closed the push writes it", async () => {
+  test("a file only renamed in SharePoint takes the version after the pull finds its content unchanged", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    const renamed = { eTag: '"{7A3C},3"', cTag: TAGS.original.cTag };
+    graph.put(DRIVE_ID, ITEM_ID, renamed);
+
+    expect(await push(entityId)).toMatchObject({
+      result: "pushed",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+
+    expect(graph.writes()).toBe(1);
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+    expect(await storedLink(entityId)).toMatchObject({
+      syncedVersionId: versionId,
+    });
+    expect(await conflictsOf(entityId)).toEqual([
+      {
+        localVersionId: versionId,
+        remoteVersionId: null,
+        userId: ids.userA1,
+        reason: "remote_changed",
+        status: "resolved",
+        resolution: "pushed",
+      },
+    ]);
+  });
+
+  test("a locked file blocks the push and keeps a conflict; once it is closed the push writes it and resolves the conflict", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
     graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
 
     const refusal = refusalOf(await push(entityId));
@@ -622,12 +668,61 @@ describe("pushing a document to its file", () => {
     expect((await storedLink(entityId)).status).toBe(
       SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
     );
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: versionId,
+        remoteVersionId: null,
+        reason: "remote_locked",
+        status: "open",
+      },
+    ]);
+
+    // Refused again while still locked: the same conflict.
+    refusalOf(await push(entityId));
+    expect(await conflictsOf(entityId)).toHaveLength(1);
 
     graph.refuseItem(DRIVE_ID, ITEM_ID, null);
     expect(await push(entityId)).toMatchObject({
       result: "pushed",
       link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
     });
+    expect(await conflictsOf(entityId)).toMatchObject([
+      { status: "resolved", resolution: "pushed" },
+    ]);
+  });
+
+  test("a locked file changed meanwhile turns the retry into a changed-file conflict", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    const { versionId: pulledVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    expect(await conflictsOf(entityId)).toEqual([
+      {
+        localVersionId: refusedVersionId,
+        remoteVersionId: pulledVersionId,
+        userId: ids.userA1,
+        reason: "remote_changed",
+        status: "open",
+        resolution: null,
+      },
+    ]);
+    expect(graph.writes()).toBe(0);
   });
 
   test("a file open in an editor refuses every push as locked, and is written once closed", async () => {
@@ -760,6 +855,24 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
     expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
       pushed,
     );
+  });
+
+  test("a version saved after the push is not set against SharePoint's copy of the push", async () => {
+    const { entityId } = await pushRewritten();
+    await writeLocalVersion(fixture, entityId);
+    const saved = await currentDocumentFile(fixture, entityId);
+    const versions = await documentVersionCount(fixture, entityId);
+
+    // Taking SharePoint's copy here would replace the saved version and
+    // open a conflict against the member's own push.
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "in_sync",
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(versions);
+    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
+      saved.versionId,
+    );
+    expect(await conflictsOf(entityId)).toEqual([]);
   });
 
   test("a write by someone else right after the commit is taken at the next check", async () => {
