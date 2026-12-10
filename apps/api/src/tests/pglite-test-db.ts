@@ -51,6 +51,7 @@ import {
   installPgliteCaseLawContentChangedAt,
   installPgliteCaseLawCountryShape,
   installPgliteCaseLawCoverageSummary,
+  installPgliteCaseLawMatterLinkExists,
   installPgliteCaseLawObservationFence,
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
@@ -1093,6 +1094,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
   await installPgliteCaseLawRetiredDecisions(db);
+  await installPgliteCaseLawMatterLinkExists(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);

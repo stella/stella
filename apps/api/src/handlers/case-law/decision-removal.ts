@@ -18,9 +18,11 @@
  *
  * 1. refuses a row that is not erased, whose erasure left work behind
  *    (stored object pointers, recovery items, owned withdrawal holds, pack
- *    pointers, an active upload), that is part of an alias, or that holds
+ *    pointers, an active upload), that is part of an alias, that holds
  *    content another publisher record supplies (supplements, hosted
- *    attachments);
+ *    attachments), or that a matter links (`decisionMatterLinkExistsSql`, an
+ *    owner-side read across every tenant: a link and its note are the user's,
+ *    and its key restricts the delete as well);
  * 2. refuses while any registered projection generation still has the
  *    decision's erasure pending (`corpusProjectionRemovalIsPendingTx`). The
  *    projection worker can settle an erasure only while it is still desired,
@@ -37,10 +39,10 @@
  *    cascade to the remaining dependants, and `CASE_LAW_DECISION_ROW_REMOVAL`
  *    records what happens to each reference that has no foreign key.
  *
- * Tenant rows that name the decision (matter links cascade through their
- * foreign key; chat subjects and reader or research answers keep the id) are
- * outside the corpus census, as they are for erasure. A refusal writes
- * nothing.
+ * Tenant rows never go with the row: a matter link refuses the removal, and
+ * the copies that name the decision without a foreign key (chat subjects,
+ * reader annotations and answers, research answers) keep the id and their
+ * content; the erasure does not touch them either. A refusal writes nothing.
  */
 
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -59,6 +61,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockSourceIdentitiesTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-links/decision-reference";
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -82,6 +85,7 @@ const CASE_LAW_DECISION_REMOVAL_REFUSALS = [
   "erasure-unsettled",
   "aliased",
   "holds-publisher-content",
+  "matter-linked",
   "removal-pending",
 ] as const;
 
@@ -107,10 +111,11 @@ type RowRemovalEntry = {
 
 /**
  * What removing the row does to each table that names a decision without a
- * foreign key, and to each store the erasure keeps as a tombstone. Foreign-key
- * dependants follow their `ON DELETE` action. `decision-removal.test.ts` fails
- * when such a table has no row here, so a new reference cannot be left behind
- * silently.
+ * foreign key, to each tenant table that names one at all, and to each store
+ * the erasure keeps as a tombstone. Corpus foreign-key dependants follow their
+ * `ON DELETE` action; a tenant's foreign key restricts the delete and refuses
+ * the removal. `decision-removal.test.ts` fails when such a table has no row
+ * here, so a new reference cannot be left behind silently.
  */
 export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
   {
@@ -141,6 +146,32 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     type: "refused-while-present",
     reason: "Written only together with an alias, which refuses the removal.",
   },
+  {
+    table: "case_law_matter_links",
+    type: "refused-while-present",
+    reason:
+      "A link and its note are the user's: the removal refuses while any matter links the decision, and the key restricts the delete.",
+  },
+  ...[
+    "case_law_research_answers",
+    "chat_message_revisions",
+    "chat_message_search_documents",
+    "chat_messages",
+    "chat_run_log_entries",
+    "chat_run_logs",
+    "chat_thread_compactions",
+    "chat_thread_search_documents",
+    "chat_thread_search_preview_passages",
+    "chat_threads",
+    "legal_reader_annotations",
+    "legal_reader_answer_messages",
+    "legal_reader_answers",
+  ].map((table): RowRemovalEntry => ({
+    table,
+    type: "kept",
+    reason:
+      "A tenant's copy names the decision without a foreign key, so no delete reaches it: the row and its content stay.",
+  })),
   {
     table: "case_law_held_decision_attachments",
     type: "refused-while-present",
@@ -504,6 +535,7 @@ export const removeErasedCaseLawDecisionTx = async (
             eq(caseLawDecisionSupplements.decisionId, caseLawDecisions.id),
           ),
       ),
+      matterLinked: decisionMatterLinkExistsSql(caseLawDecisions.id),
       hostedAttachments: exists(
         tx
           .select(probe)
@@ -539,6 +571,9 @@ export const removeErasedCaseLawDecisionTx = async (
   }
   if (state.supplements || state.hostedAttachments) {
     return refused("holds-publisher-content");
+  }
+  if (state.matterLinked) {
+    return refused("matter-linked");
   }
   if (await corpusProjectionRemovalIsPendingTx(tx, [decisionId])) {
     return refused("removal-pending");

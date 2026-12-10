@@ -8250,6 +8250,8 @@
         "column:public.soft_law_sources.sync_cursor:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.apply_decision_citation_stats(citation case_law_citations, citing case_law_decisions, cited case_law_decisions, delta integer):EXECUTE:EFFECTIVE",
         "function:public.apply_decision_citation_stats(citation case_law_citations, citing case_law_decisions, cited case_law_decisions, delta integer):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.case_law_decision_matter_link_exists(decision uuid):EXECUTE:EFFECTIVE",
+        "function:public.case_law_decision_matter_link_exists(decision uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.case_law_provision_extraction_in_scope(decision_country character varying, decision_language character varying):EXECUTE:EFFECTIVE",
         "function:public.case_law_provision_extraction_in_scope(decision_country character varying, decision_language character varying):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.decision_citation_stats_contributions(citation case_law_citations, citing case_law_decisions, cited case_law_decisions):EXECUTE:EFFECTIVE",

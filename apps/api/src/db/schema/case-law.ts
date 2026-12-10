@@ -5286,9 +5286,14 @@ export const caseLawMatterLinks = p.pgTable(
   "case_law_matter_links",
   {
     id: pUuid<"caseLawMatterLink">().primaryKey(),
+    /**
+     * The linked decision. Its key restricts deletes: a link and its note are
+     * the user's, so removing a decision row refuses while one names it
+     * (`decisionMatterLinkExistsSql`) rather than cascading them away.
+     */
     decisionId: safeUuid<"caseLawDecision">("decision_id")
       .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+      .references(() => caseLawDecisions.id, { onDelete: "restrict" }),
     workspaceId: safeWorkspaceId("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),

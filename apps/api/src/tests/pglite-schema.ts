@@ -2738,6 +2738,27 @@ export const installPgliteCaseLawRetiredDecisions = async (
   }
 };
 
+/** The owner-side read that lets a decision's removal refuse while a matter links it. */
+export const installPgliteCaseLawMatterLinkExists = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261210125250_case_law_matter_link_decision_restrict",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE|GRANT) /u.test(executableSql(statement)),
+  );
+  if (statements.length !== 3) {
+    panic("Expected the matter link existence function and its two grants");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** The calendar counts' triggers, functions and view, beside the population's. */
 const installPgliteCaseLawCalendarCounts = async (
   db: PgliteSchemaDb,

@@ -8,6 +8,7 @@ import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
+import { organization, user } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
@@ -23,6 +24,7 @@ import {
   caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
+  caseLawMatterLinks,
   caseLawRawSweeps,
   caseLawRemovalReconciliationItems,
   caseLawSources,
@@ -30,12 +32,16 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
+  workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { removeErasedCaseLawDecisionTx } from "@/api/handlers/case-law/decision-removal";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
+import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-links/decision-reference";
+import { deleteMatterLinkHandler } from "@/api/handlers/case-law/matter-links/delete";
 import { toSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -73,6 +79,13 @@ const DECISION_ID = toSafeId<"caseLawDecision">(
 const OTHER_DECISION_ID = toSafeId<"caseLawDecision">(
   "0198e331-e578-7000-8000-0000000003a3",
 );
+const ORGANIZATION_ID = toSafeId<"organization">("org-removal-matter-links");
+const LAWYER_ID = toSafeId<"user">("user-removal-matter-links");
+const MATTER_ID = toSafeId<"workspace">("0198e331-e578-7000-8000-0000000003b1");
+const LINK_ID = toSafeId<"caseLawMatterLink">(
+  "0198e331-e578-7000-8000-0000000003b2",
+);
+const LINK_NOTE = "Rozhodující pro posouzení lhůty k podání kasační stížnosti.";
 const REMOVED_FALLBACK_KEY = 'case-number:v2:["decision","4 As 3/2008"]';
 const KEPT_FALLBACK_KEY = 'case-number:v2:["decision","5 As 4/2009"]';
 
@@ -86,6 +99,26 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   scopedDb = transactionScopedDb(db);
+  await db.insert(organization).values({
+    id: ORGANIZATION_ID,
+    name: "Advokátní kancelář Vlček & Doležal",
+    slug: "vlcek-dolezal",
+    createdAt: new Date("2026-03-02T08:00:00.000Z"),
+  });
+  await db.insert(user).values({
+    id: LAWYER_ID,
+    name: "Kristýna Horáková",
+    email: "k.horakova@vlcek-dolezal.example.test",
+    emailVerified: true,
+    createdAt: new Date("2026-03-02T08:00:00.000Z"),
+    updatedAt: new Date("2026-03-02T08:00:00.000Z"),
+  });
+  await db.insert(workspaces).values({
+    id: MATTER_ID,
+    name: "Kasační stížnost – Malina",
+    reference: "2026/0147",
+    organizationId: ORGANIZATION_ID,
+  });
 });
 
 afterAll(async () => {
@@ -95,6 +128,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   fakeS3.objects.clear();
+  await db.delete(caseLawMatterLinks).where(sql`true`);
   await db.delete(caseLawCitationArrivals).where(sql`true`);
   await db.delete(caseLawCitations).where(sql`true`);
   await db.delete(caseLawRemovalReconciliationItems).where(sql`true`);
@@ -646,4 +680,83 @@ test("a citation of the removed decision stays with its citing decision and is a
   expect(citations).toHaveLength(1);
   expect(citations[0]?.citedDecisionId).toBeNull();
   expect(citations[0]?.resolutionStatus).not.toBe("resolved");
+});
+
+const linkToMatter = async () => {
+  await db.insert(caseLawMatterLinks).values({
+    id: LINK_ID,
+    decisionId: DECISION_ID,
+    workspaceId: MATTER_ID,
+    note: LINK_NOTE,
+    linkedBy: LAWYER_ID,
+  });
+};
+
+const storedLinks = async () =>
+  await db
+    .select({
+      decisionId: caseLawMatterLinks.decisionId,
+      note: caseLawMatterLinks.note,
+    })
+    .from(caseLawMatterLinks);
+
+test("a decision a matter links is refused, and the link and its note stay", async () => {
+  await linkToMatter();
+  await erase();
+  await settleProjectionErasure();
+
+  expect(await remove()).toEqual({ type: "refused", reason: "matter-linked" });
+  expect(await rowExists(DECISION_ID)).toBe(true);
+  expect(await storedLinks()).toEqual([
+    { decisionId: DECISION_ID, note: LINK_NOTE },
+  ]);
+  // The refusal came before every write: the identities are all still there.
+  expect(
+    await db
+      .select({ key: caseLawDecisionFallbackIdentities.identityKey })
+      .from(caseLawDecisionFallbackIdentities)
+      .where(eq(caseLawDecisionFallbackIdentities.decisionId, DECISION_ID)),
+  ).toEqual([{ key: REMOVED_FALLBACK_KEY }]);
+});
+
+test("once its user unlinks the decision from the matter, the removal proceeds", async () => {
+  await linkToMatter();
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "refused", reason: "matter-linked" });
+
+  expect(
+    await deleteMatterLinkHandler({
+      scopedDb,
+      workspaceId: MATTER_ID,
+      linkId: LINK_ID,
+      recordAuditEvent: async () => undefined,
+    }),
+  ).toEqual({ success: true });
+  expect(await remove()).toEqual({ type: "removed" });
+  expect(await rowExists(DECISION_ID)).toBe(false);
+});
+
+test("the ingestion role, which no policy lets read a link, still learns one exists", async () => {
+  await linkToMatter();
+  const read = async (decisionId: typeof DECISION_ID) =>
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
+      return executedRows(
+        await tx.execute(
+          sql`SELECT ${decisionMatterLinkExistsSql(sql`${decisionId}::uuid`)} AS linked`,
+        ),
+      );
+    });
+  expect(await read(DECISION_ID)).toEqual([{ linked: true }]);
+  expect(await read(OTHER_DECISION_ID)).toEqual([{ linked: false }]);
+  expect(
+    executedRows(
+      await db.execute(sql`
+        SELECT
+          has_table_privilege('stella_ingestion', 'public.case_law_matter_links', 'SELECT') AS ingestion_reads_links,
+          has_function_privilege('stella', 'public.case_law_decision_matter_link_exists(uuid)', 'EXECUTE') AS request_executes
+      `),
+    ),
+  ).toEqual([{ ingestion_reads_links: false, request_executes: false }]);
 });

@@ -5,20 +5,20 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as schema from "@/api/db/schema";
 import { CASE_LAW_DECISION_ROW_REMOVAL } from "@/api/handlers/case-law/decision-removal";
 import { CASE_LAW_REMOVAL_STORES } from "@/api/handlers/case-law/removal-stores";
+import { WITHDRAWN_COPY_REGISTRY } from "@/api/lib/case-law/withdrawn-copy-registry";
 
 const tables = Object.values(schema).filter((value) => is(value, PgTable));
 
-/** Corpus tables with a decision id column that no foreign key guards. */
+const isTenantTable = (config: ReturnType<typeof getTableConfig>) =>
+  config.columns.some(
+    ({ name }) => name === "organization_id" || name === "workspace_id",
+  );
+
+/** Tables, a tenant's included, with a decision id column no foreign key guards. */
 const unguardedReferences = (): string[] =>
   tables.flatMap((table) => {
     const config = getTableConfig(table);
-    if (
-      config.name === "case_law_decisions" ||
-      // Tenant-held copies use their own cleanup boundary, as for erasure.
-      config.columns.some(
-        ({ name }) => name === "organization_id" || name === "workspace_id",
-      )
-    ) {
+    if (config.name === "case_law_decisions") {
       return [];
     }
     const guarded = new Set(
@@ -40,9 +40,29 @@ const unguardedReferences = (): string[] =>
       : [];
   });
 
+/** Each foreign key a tenant's table holds on a decision. */
+const tenantForeignKeys = () =>
+  tables.flatMap((table) => {
+    const config = getTableConfig(table);
+    return isTenantTable(config)
+      ? config.foreignKeys
+          .filter(
+            (key) =>
+              getTableConfig(key.reference().foreignTable).name ===
+              "case_law_decisions",
+          )
+          .map((key) => ({
+            table: config.name,
+            onDelete: key.onDelete ?? "no action",
+          }))
+      : [];
+  });
+
 const declared = new Set(
   CASE_LAW_DECISION_ROW_REMOVAL.map(({ table }) => table),
 );
+const dispositionOf = (table: string) =>
+  CASE_LAW_DECISION_ROW_REMOVAL.find((entry) => entry.table === table)?.type;
 
 test("each table has one row-removal disposition", () => {
   expect(declared.size).toBe(CASE_LAW_DECISION_ROW_REMOVAL.length);
@@ -70,4 +90,36 @@ test("the census detects an unenrolled reference", () => {
   expect(references.filter((name) => !without.has(name))).toEqual([
     "case_law_sitemap_touches",
   ]);
+});
+
+test("a tenant's foreign key on a decision refuses the removal and restricts the delete", () => {
+  const keys = tenantForeignKeys();
+  expect(keys.map(({ table }) => table)).toContain("case_law_matter_links");
+  expect(
+    keys.filter(
+      ({ table, onDelete }) =>
+        dispositionOf(table) !== "refused-while-present" ||
+        (onDelete !== "restrict" && onDelete !== "no action"),
+    ),
+  ).toEqual([]);
+});
+
+test("every tenant table that holds a copy of a decision has a row-removal disposition", () => {
+  const copies = Object.keys(WITHDRAWN_COPY_REGISTRY).map((key) => {
+    const table: unknown = Reflect.get(schema, key);
+    return is(table, PgTable) ? getTableConfig(table).name : key;
+  });
+  expect(copies).toContain("legal_reader_annotations");
+  expect(copies.filter((name) => !declared.has(name))).toEqual([]);
+  // Unguarded tenant references are in the copy registry, so neither census misses one.
+  expect(
+    unguardedReferences().filter((name) => {
+      const table = tables.find((entry) => getTableConfig(entry).name === name);
+      return (
+        table !== undefined &&
+        isTenantTable(getTableConfig(table)) &&
+        !copies.includes(name)
+      );
+    }),
+  ).toEqual([]);
 });
