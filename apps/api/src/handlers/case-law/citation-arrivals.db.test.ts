@@ -15,6 +15,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitationArrivals,
   caseLawCitations,
+  caseLawDecisionCitationStats,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
@@ -1522,8 +1523,36 @@ test("another decision's citation drawn to a removed sole holder is kept and lef
     resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
     citedDecisionId: arriving.id,
   });
+  await db.execute(
+    sql`SELECT refresh_decision_citation_stats(${later.citing}::uuid)`,
+  );
   await fence(arriving.id);
   await publisherRemoval(arriving.id);
+  // The citing decision's totals count both citations as unresolved and
+  // credit nothing to the removed decision, as a recount does.
+  const unresolvedOnly = [
+    {
+      direction: "outgoing",
+      relatedCountry: null,
+      relatedSourceId: null,
+      count: 2,
+    },
+  ];
+  const statsOf = async () =>
+    await db
+      .select({
+        direction: caseLawDecisionCitationStats.direction,
+        relatedCountry: caseLawDecisionCitationStats.relatedCountry,
+        relatedSourceId: caseLawDecisionCitationStats.relatedSourceId,
+        count: caseLawDecisionCitationStats.count,
+      })
+      .from(caseLawDecisionCitationStats)
+      .where(eq(caseLawDecisionCitationStats.decisionId, later.citing));
+  expect(await statsOf()).toEqual(unresolvedOnly);
+  await db.execute(
+    sql`SELECT refresh_decision_citation_stats(${later.citing}::uuid)`,
+  );
+  expect(await statsOf()).toEqual(unresolvedOnly);
   await drainCitationArrivals(db.transaction.bind(db));
   expect(await linkOf(later.citation)).toEqual({
     status: CITATION_RESOLUTION_STATUS.UNMATCHED,
