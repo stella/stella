@@ -19,10 +19,6 @@ import {
 import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import type { DecisionCitationExtraction } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
-  CITATION_MODE,
-  citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
-import {
   publisherCitationGap,
   publisherListRecall,
 } from "@/api/handlers/case-law/ingestion/citation-recall";
@@ -54,6 +50,10 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import { RECONCILE_CONTENTION } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/lib/case-law/citation-mode";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";

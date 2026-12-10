@@ -11,7 +11,6 @@ import {
 } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
-import type { Transaction } from "@/api/db/root";
 import {
   CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE,
   caseLawCitations,
@@ -22,6 +21,7 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
+import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
   extractDecisionCitations,
@@ -61,6 +61,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -217,6 +218,9 @@ test("resumes committed pages and converges to an exact replay-safe projection",
     batchSize: 1,
   });
   expect(result.verification.status).toBe("awaiting-resolution-drain");
+  // The docket the pass added waits in the arrivals queue; the verdict holds
+  // the cutover until the drain has answered its citations again.
+  expect(result.verification.gaps.queuedCitationArrivals).toBeGreaterThan(0);
   expect(result.verification.checkpoint.repairedCount).toBe(1);
   expect(result.verification.checkpoint.firstTypedCitationCount).toBe(1);
   expect(
@@ -263,8 +267,6 @@ test("resumes committed pages and converges to an exact replay-safe projection",
           DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           "I ACz 2/24",
         ),
-        resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
-        resolutionAttemptedAt: null,
       }),
       {
         id: ecliCitationId,
@@ -278,6 +280,22 @@ test("resumes committed pages and converges to an exact replay-safe projection",
       },
     ]),
   );
+
+  // The drain answers the added docket's citation again and empties the queue.
+  await drainCitationArrivals(db.transaction.bind(db));
+  const answered = (
+    await db
+      .select({ attemptedAt: caseLawCitations.resolutionAttemptedAt })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, caseNumberCitationId))
+  ).at(0);
+  expect(answered?.attemptedAt).not.toEqual(
+    new Date("2026-08-24T10:00:00.000Z"),
+  );
+  expect(
+    (await verifyDecisionIdentifierBackfill(rootDb(), 1)).gaps
+      .queuedCitationArrivals,
+  ).toBe(0);
 
   await db
     .update(caseLawCitations)
@@ -377,8 +395,7 @@ test("an identifier rewrite reconciles the decision's projection", async () => {
   });
   await db.transaction(async (tx) => {
     await ensureCorpusProjectionDesiredStateTx(
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- structural test adapter across Drizzle drivers
-      tx as unknown as Transaction,
+      testTransaction(tx),
       { family: "case_law", entityId: decisionId },
       GENERATION,
     );

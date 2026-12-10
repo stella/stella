@@ -1,18 +1,37 @@
 import type {
   ProvenTwinGroup,
   TwinPair,
+  TwinShingles,
 } from "@/api/lib/case-law/courtlistener-twins";
-import { detectCourtListenerTwins } from "@/api/lib/case-law/courtlistener-twins";
+import {
+  detectCourtListenerTwins,
+  twinShingles,
+} from "@/api/lib/case-law/courtlistener-twins";
 
 // A proven group comes only from the detector.
 export const detected: ProvenTwinGroup | undefined = detectCourtListenerTwins(
   [],
+  () => null,
 ).groups[0];
+
+// Exact shingles come only from a text.
+export const counted: TwinShingles | null = twinShingles("text");
+
+// @ts-expect-error A caller cannot hand in a containment of its own, even with every public member.
+export const forged: TwinShingles = {
+  belongsTo: () => true,
+  containedIn: () => 1,
+  namesPartyOf: () => true,
+  size: 1,
+};
+
+// @ts-expect-error The detector never runs without a source of exact shingles.
+export const unverified = detectCourtListenerTwins([]);
 
 // @ts-expect-error A twin group cannot be written by hand.
 export const handWritten: ProvenTwinGroup = {
   canonicalClusterId: "1",
-  detectorVersion: 1,
+  detectorVersion: 2,
   pairs: [],
   retiredClusterIds: ["2"],
 };

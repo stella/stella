@@ -56,6 +56,7 @@ import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/typ
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   censusCaseLawRawObjectsPage,
   RAW_CENSUS_MODE,
@@ -355,27 +356,29 @@ const seedLinkedPair = async () => {
       decisionId: retiredId,
     },
   ]);
-  await db.transaction(async (tx) => {
-    await applyRepublishedDecisionBatch(
-      tx,
-      [
-        {
-          canonical: {
-            adapterKey: ADAPTER_KEYS.PL_TK,
-            createdAt: new Date("2026-01-01"),
-            id: canonicalId,
+  await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) =>
+      await applyRepublishedDecisionBatch(
+        tx,
+        [
+          {
+            canonical: {
+              adapterKey: ADAPTER_KEYS.PL_TK,
+              createdAt: new Date("2026-01-01"),
+              id: canonicalId,
+            },
+            duplicate: {
+              adapterKey: ADAPTER_KEYS.PL_COURTS,
+              createdAt: new Date("2026-01-02"),
+              id: retiredId,
+            },
+            disposition: "link",
           },
-          duplicate: {
-            adapterKey: ADAPTER_KEYS.PL_COURTS,
-            createdAt: new Date("2026-01-02"),
-            id: retiredId,
-          },
-          disposition: "link",
-        },
-      ],
-      async () => undefined,
-    );
-  });
+        ],
+        async () => undefined,
+      ),
+  );
   return { canonicalId, canonicalSource, retiredId, republisherSource };
 };
 
@@ -404,7 +407,8 @@ test("erasing a canonical decision removes raw objects under both original owner
     ]),
   );
 
-  const reverseOutcome = await db.transaction(
+  const reverseOutcome = await runExclusiveCitationGraphTransaction(
+    db.transaction.bind(db),
     async (tx) =>
       await reverseRepublishedDecisionBatch(tx, 10, async () => undefined),
   );

@@ -61,7 +61,7 @@ export const sharepointCapabilitiesScalingScenario = {
   prepare: async (db: GatedTestDb) => {
     const tables = [organizationSettings, sharepointConnections];
     await createScalingTempTables(db, tables);
-    // Aggregate row locks name public relations; this fixture owns a disposable cluster.
+    // Aggregate row locks name public relations; this fixture owns a scratch database.
     for (const table of tables) {
       const name = sql.identifier(getTableName(table));
       await db.execute(

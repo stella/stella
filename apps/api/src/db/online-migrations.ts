@@ -1,11 +1,18 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import { sleep } from "@stll/concurrency/sleep";
+import { initialBatchState } from "@stll/db-load-gate/health";
 
+import { loadGateHealthConfig } from "../env-online-index";
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
-import { getPgErrorCode, isPgError, PG_ERROR } from "../lib/pg-error";
+import {
+  getPgErrorCode,
+  isPgError,
+  isPgStatementTimeout,
+  PG_ERROR,
+} from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { BackfillHeldError } from "./backfill-runtime";
 import { DEFAULT_MIGRATION_TIMING, timed } from "./migration-timing";
@@ -28,6 +35,7 @@ import type {
   OnlineIndexDeclaration,
   OnlineTableGate,
 } from "./online-ddl";
+import { readOnlineGateAdmission } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import {
   createMaintenanceWriterWindow,
@@ -69,8 +77,9 @@ const ONLINE_MIGRATIONS_UNLOCK_SQL =
   "SELECT pg_advisory_unlock(hashtext('stella-online-migrations'))";
 /** How often a migrate run waiting for the online lock tries it again. */
 export const ONLINE_MIGRATIONS_LOCK_RETRY_MS = 1000;
-// Startup reads the catalog and checkpoint rows only, so a slower statement is
-// waiting on a lock or a load spike; boot fails fast instead of queueing.
+// Startup reads the catalog only, never a repair's rows, so a slower statement
+// is waiting on a lock or a load spike; boot fails fast instead of queueing.
+// The pending runner reads its catalog steps under the same budget.
 const STARTUP_VALIDATION_TIMEOUT_SQL = "SET statement_timeout = '5s'";
 // The session is pooled: it goes back with the timeout it came with, which
 // need not be the role default a RESET would give it.
@@ -232,29 +241,65 @@ type OnlineStepFilter = (kind: OnlineStepKind, name: string) => boolean;
 
 const EVERY_STEP: OnlineStepFilter = () => true;
 
-type OnlineMigrationMode =
+type OnlineRepairMode = {
+  operation: "repair";
+  inScope: OnlineStepFilter;
+  indexGate: OnlineIndexGateOptions;
+  reserveObserver: () => Promise<OnlineMigrationConnection>;
+  timing: MigrationTiming;
+};
+
+/** Validation reads the catalog only; it never reads a repair's rows. */
+type OnlineValidateMode = {
+  operation: "validate";
+  inScope: OnlineStepFilter;
+  report: OnlineMigrationStartupReport;
+};
+
+type OnlineMigrationMode = OnlineRepairMode | OnlineValidateMode;
+
+/** What the repair walk reports, one JSON line each. */
+export type OnlineRepairLogRecord =
   | {
-      operation: "repair";
-      inScope: OnlineStepFilter;
-      indexGate: OnlineIndexGateOptions;
-      reserveObserver: () => Promise<OnlineMigrationConnection>;
-      timing: MigrationTiming;
+      event: "online_repair_pending";
+      repair: string;
+      completion: Extract<OnlineRepairCompletion, { type: "pending" }>;
     }
   | {
-      operation: "validate";
-      inScope: OnlineStepFilter;
-      report: OnlineMigrationStartupReport;
+      /**
+       * A repair's completion ran past the online gate's reading budget. Once
+       * the gate admits work it is read once more, without one, and that read
+       * decides.
+       */
+      event: "migrate.online_repair_probe_timed_out";
+      repair: string;
+      budgetMs: number;
+    }
+  | {
+      /**
+       * A finalized migration-owned repair that an earlier migrate run settled
+       * reads incomplete from its rows: a writer broke its postcondition. The
+       * walk repairs it.
+       */
+      event: "migrate.online_repair_regressed";
+      severity: "ERROR";
+      repairs: { name: string; introducedBy: string; reason: string }[];
+    }
+  | {
+      /**
+       * The record of settled repairs did not hold a list of names. The run
+       * reads it as empty and its write replaces it; it only feeds the
+       * regression report, so it never holds a deploy.
+       */
+      event: "migrate.online_repair_settled_record_unreadable";
+      severity: "WARN";
     };
 
 type OnlineMigrationOptions = {
   repairs: readonly OnlineRepair[];
-  /** Actual migrator checks and calls; startup validation contributes no proof. */
+  /** Actual migrator checks and calls; startup reads no repair. */
   observeRepair?: ((record: OnlineRepairRehearsalRecord) => void) | undefined;
-  log?: (record: {
-    event: "online_repair_pending";
-    repair: string;
-    completion: Extract<OnlineRepairCompletion, { type: "pending" }>;
-  }) => void;
+  log?: (record: OnlineRepairLogRecord) => void;
 };
 
 const COMPLETE = { type: "complete" } as const satisfies OnlineMigrationOutcome;
@@ -267,6 +312,15 @@ export type OnlineRepairOptions = OnlineMigrationOptions & {
   timing?: MigrationTiming;
   /** Which entries to build; every entry unless a deploy opts out. */
   scope?: OnlineScope | undefined;
+  /**
+   * Set by the migrator alone. The run reads the finalized repairs earlier
+   * runs read complete, reports one of them that now reads incomplete as
+   * regressed, and adds the finalized repairs it reads complete to that
+   * record. The record names repairs, not migrations, so neither the order
+   * migrations merge in nor an older bundle's run can vouch for a repair no
+   * run read complete, and a restarted run still exempts this deploy's.
+   */
+  settlement?: "tracked" | undefined;
 };
 
 export const runOnlineMigrations = async (
@@ -276,6 +330,7 @@ export const runOnlineMigrations = async (
     indexGate,
     reserveObserver,
     timing = DEFAULT_MIGRATION_TIMING,
+    settlement,
     ...options
   }: OnlineRepairOptions,
 ): Promise<OnlineMigrationOutcome> =>
@@ -289,6 +344,7 @@ export const runOnlineMigrations = async (
       timing,
     },
     options,
+    settlement,
   );
 
 type PendingOnlineMigrationStep = {
@@ -297,21 +353,9 @@ type PendingOnlineMigrationStep = {
   introducedBy: OnlineStepIntroduction;
 };
 
-/**
- * A repair startup found not complete outside its deploy window: a
- * migration-owned one once a newer migration exists, or a code-owned one.
- */
-export type RegressedOnlineRepair = {
-  name: string;
-  introducedBy: OnlineStepIntroduction;
-  reason: string;
-};
-
 export type OnlineMigrationStartupReport = {
   newestAppliedMigration: string;
   pending: PendingOnlineMigrationStep[];
-  /** Also listed in `pending`; startup reports these as errors. */
-  regressed: RegressedOnlineRepair[];
 };
 
 const readNewestAppliedMigration = async (
@@ -334,10 +378,18 @@ const readNewestAppliedMigration = async (
  * a waiting boot would fail on the timeout instead. While the migrator holds
  * the lock it owns these objects and may be mid-cutover, so startup leaves
  * them to it rather than read a state between two of its statements.
+ *
+ * It reads the catalog only: index shapes, cutovers and retirements, which
+ * can differ between the booting release and the database. It takes no
+ * repairs and reads no repair's rows. A repair's completion is a read of
+ * shared rows that every running task already serves, so it never decides
+ * boot, and its cost grows with the data, past any boot budget on a busy database.
+ * The migrate run reads every repair it walks before walking it (its step
+ * duration events name each one it found unfinished), and the pending
+ * runner finds pending repairs under its own budget.
  */
 export const reportOnlineMigrations = async (
   pool: OnlineMigrationPool,
-  options: OnlineMigrationOptions,
 ): Promise<
   | { type: "validated"; report: OnlineMigrationStartupReport }
   | { type: "migrator_active" }
@@ -354,16 +406,12 @@ export const reportOnlineMigrations = async (
         const report: OnlineMigrationStartupReport = {
           newestAppliedMigration: await readNewestAppliedMigration(connection),
           pending: [],
-          regressed: [],
         };
-        const outcome = await walkOnlineMigrations({
-          connection,
-          mode: { operation: "validate", inScope: EVERY_STEP, report },
-          options,
+        await validateOnlineCatalog(connection, {
+          operation: "validate",
+          inScope: EVERY_STEP,
+          report,
         });
-        if (outcome.type !== "complete") {
-          panic("Online migration validation cannot defer");
-        }
         return { type: "validated", report };
       } finally {
         await releaseOnlineMigrationLock(connection);
@@ -412,6 +460,20 @@ export class OnlineCompletionReadError extends TaggedError(
   cause: unknown;
 }> {}
 
+/** The failure of `repair`'s completion read, naming the repair. */
+const completionReadError = (
+  repair: OnlineRepair,
+  cause: unknown,
+): OnlineCompletionReadError => {
+  const code = getPgErrorCode(cause) ?? null;
+  return new OnlineCompletionReadError({
+    message: `Online repair ${repair.name}: its completion could not be read${code === null ? "" : ` (${code})`}`,
+    repair: repair.name,
+    code,
+    cause,
+  });
+};
+
 /** A repair's completion, or a failure to read it that names the repair. */
 const readRepairCompletion = async (
   repair: OnlineRepair,
@@ -424,13 +486,7 @@ const readRepairCompletion = async (
   if (read.isOk()) {
     return read.value;
   }
-  const code = getPgErrorCode(read.error) ?? null;
-  throw new OnlineCompletionReadError({
-    message: `Online repair ${repair.name}: its completion could not be read${code === null ? "" : ` (${code})`}`,
-    repair: repair.name,
-    code,
-    cause: read.error,
-  });
+  throw completionReadError(repair, read.error);
 };
 
 /**
@@ -472,13 +528,29 @@ const pendingUnitBlockOf = (
 export type PendingOnlineUnitOutcome =
   /** A migrate run or another runner holds the online lock; try later. */
   | { type: "busy" }
-  /** No pending unit outside `skip` has work left. */
-  | { type: "idle" }
+  /**
+   * No pending unit outside `skip` has work left. `proven` holds the keys of
+   * the repairs this call read complete, which a caller may pass over from
+   * then on rather than read them again.
+   */
+  | { type: "idle"; proven: readonly string[] }
+  /**
+   * The first pending repair's completion ran past its reading budget and the
+   * disk balance held the read after it. Nothing was walked; a caller sets
+   * the repair aside like a held one.
+   */
+  | {
+      type: "unread";
+      step: PendingOnlineMigrationStep;
+      reason: string;
+      proven: readonly string[];
+    }
   /**
    * The first pending unit, walked once. `deferred` resumes on a later call;
    * `held` is a repair stopped at a durable checkpoint by its health verdict;
    * `blocked` is a repair stopped until an operator corrects its rows;
    * `unread` is a pending repair whose completion could not be read.
+   * `proven` holds the repairs before it that this call read complete.
    */
   | {
       type: "ran";
@@ -488,6 +560,7 @@ export type PendingOnlineUnitOutcome =
         | { type: "held"; reason: string }
         | PendingOnlineUnitBlocked
         | PendingOnlineUnitUnread;
+      proven: readonly string[];
     };
 
 const READ_LOCK_TIMEOUT_SQL =
@@ -504,7 +577,10 @@ const readLockTimeout = async (
   return row["timeout"];
 };
 
-type PendingOnlineUnitOptions = Omit<OnlineRepairOptions, "scope"> & {
+type PendingOnlineUnitOptions = Omit<
+  OnlineRepairOptions,
+  "scope" | "settlement"
+> & {
   /** Units to pass over this call, such as repairs the drain set aside. */
   skip?: ReadonlySet<string> | undefined;
 };
@@ -706,25 +782,39 @@ export const runNextPendingOnlineUnit = async (
       const report: OnlineMigrationStartupReport = {
         newestAppliedMigration: await readNewestAppliedMigration(connection),
         pending: [],
-        regressed: [],
       };
-      const read = await Result.tryPromise({
-        try: async () =>
-          await walkOnlineMigrations({
-            connection,
-            mode: {
-              operation: "validate",
-              // Nothing past the first unfinished unit is read.
-              inScope: (kind, name) =>
-                report.pending.length === 0 &&
-                onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
-                !skip.has(pendingOnlineUnitKey({ kind, name })),
-              report,
-            },
-            options,
-          }),
-        catch: (cause: unknown) => cause,
+      // Nothing past the first unfinished unit is read.
+      const inScope: OnlineStepFilter = (kind, name) =>
+        report.pending.length === 0 &&
+        onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
+        !skip.has(pendingOnlineUnitKey({ kind, name }));
+      await validateOnlineCatalog(connection, {
+        operation: "validate",
+        inScope,
+        report,
       });
+      // A repair's completion reads its rows, which can take longer than the
+      // catalog budget allows, so it runs under the walk's own budget.
+      await connection.execute(ONLINE_MIGRATION_LOCK_TIMEOUT_SQL);
+      await connection.execute(WALK_STATEMENT_TIMEOUT_SQL);
+      const log = options.log ?? writeOnlineRepairLog;
+      const proven: string[] = [];
+      const catalogStep = report.pending.at(0);
+      const read =
+        catalogStep === undefined
+          ? await Result.tryPromise({
+              try: async () =>
+                await readFirstPendingRepair({
+                  connection,
+                  repairs: options.repairs,
+                  inScope,
+                  gate: indexGate,
+                  log,
+                  proven,
+                }),
+              catch: (cause: unknown) => cause,
+            })
+          : Result.ok({ step: catalogStep, probe: undefined });
       if (read.isErr()) {
         // Only a repair in scope is read, and only a pending one is in scope.
         const unread = read.error;
@@ -746,20 +836,23 @@ export const runNextPendingOnlineUnit = async (
             reason: unread.message,
             code: unread.code,
           },
+          proven,
         };
       }
-      const validated = read.value;
-      if (validated.type !== "complete") {
-        return panic("Online migration validation cannot defer");
+      const first = read.value;
+      if (!first) {
+        return { type: "idle", proven };
       }
-      const step = report.pending.at(0);
-      if (!step) {
-        return { type: "idle" };
+      const { step, probe } = first;
+      if (probe?.type === "deferred") {
+        return {
+          type: "unread",
+          step,
+          reason: probe.reason ?? "the completion read was held",
+          proven,
+        };
       }
-      await connection.execute(ONLINE_MIGRATION_LOCK_TIMEOUT_SQL);
-      await connection.execute("SET statement_timeout = '0'");
       let held: string | undefined;
-      const log = options.log ?? writeOnlineRepairLog;
       const walked = await Result.tryPromise({
         try: async () =>
           await walkOnlineMigrations({
@@ -774,12 +867,21 @@ export const runNextPendingOnlineUnit = async (
             options: {
               ...options,
               log: (record) => {
-                if (record.repair === step.name) {
+                if (
+                  record.event === "online_repair_pending" &&
+                  record.repair === step.name
+                ) {
                   held = record.completion.reason;
                 }
                 log(record);
               },
             },
+            // The unit was chosen on this read, so the walk does not repeat it.
+            read:
+              probe === undefined
+                ? undefined
+                : { repair: step.name, completion: probe.completion },
+            settled: undefined,
           }),
         catch: (cause: unknown) => cause,
       });
@@ -790,7 +892,7 @@ export const runNextPendingOnlineUnit = async (
         if (blocked === undefined) {
           throw walked.error;
         }
-        return { type: "ran", step, outcome: blocked };
+        return { type: "ran", step, outcome: blocked, proven };
       }
       const outcome = walked.value;
       return {
@@ -800,6 +902,7 @@ export const runNextPendingOnlineUnit = async (
           held === undefined || outcome.type !== "complete"
             ? outcome
             : { type: "held", reason: held },
+        proven,
       };
     } finally {
       if (sessionIsActive()) {
@@ -862,77 +965,11 @@ const reportPendingStep = ({
   recordPendingStep(report, step);
 };
 
-/**
- * An online repair never refuses boot. Its completion is a live read
- * of shared data, and every task already running serves that same data, so
- * refusing a new task protects no reader: it only removes capacity, and a
- * replaced task (a Spot interruption, a scale-out, an out-of-memory restart)
- * then cannot come back. Refusing would stop every task, of every version,
- * until something else finished the walk.
- *
- * - `pending` (a durable checkpoint) is resumed by the migrate run or the
- *   repair's scheduled owner, under any release.
- * - `incomplete` for the newest applied migration is the deploy window.
- * - `incomplete` once a newer migration exists is an error for an operator:
- *   either live writes broke the postcondition after a migrate run asserted it
- *   (a defect in a writer), or a migrate run applied the newer migration and
- *   stopped before its repair walk finished (that release never finished
- *   deploying, and the older one already served this state in its deploy
- *   window). The next migrate run repairs both; neither is a reason to stop
- *   serving.
- *
- * - A code-owned repair (a live requirement its source owns, with no deploy
- *   window) that is not complete is reported the same way. Its own readers
- *   fail closed per request; the rest of the API keeps serving.
- *
- * This is the one rule for repairs: startup refuses only what differs between
- * the booting release and the database (its schema migrations, index shapes),
- * never the state of shared rows. `online-migrations.test.ts` holds every
- * registered repair to it.
- */
-type ReportPendingRepairOptions = Omit<ReportPendingStepOptions, "reason"> & {
-  completion: Exclude<OnlineRepairCompletion, { type: "complete" }>;
-};
-
-const reportPendingRepair = ({
-  report,
-  step,
-  completion,
-}: ReportPendingRepairOptions): void => {
-  switch (completion.type) {
-    case "pending":
-      if (typeof step.introducedBy !== "string") {
-        report.regressed.push({
-          name: step.name,
-          introducedBy: step.introducedBy,
-          reason: completion.reason,
-        });
-      }
-      recordPendingStep(report, step);
-      return;
-    case "incomplete":
-      if (
-        typeof step.introducedBy !== "string" ||
-        step.introducedBy !== report.newestAppliedMigration
-      ) {
-        report.regressed.push({
-          name: step.name,
-          introducedBy: step.introducedBy,
-          reason: completion.reason,
-        });
-      }
-      recordPendingStep(report, step);
-      return;
-    default:
-      completion satisfies never;
-      return panic(`Online repair ${step.name}: unexpected completion state`);
-  }
-};
-
 const processOnlineMigrations = async (
   pool: OnlineMigrationPool,
-  mode: Extract<OnlineMigrationMode, { operation: "repair" }>,
+  mode: OnlineRepairMode,
   options: OnlineMigrationOptions,
+  settlement: OnlineRepairOptions["settlement"],
 ): Promise<OnlineMigrationOutcome> => {
   const connection = await pool.reserve();
   let sessionStatus: "active" | "terminated" = "active";
@@ -950,8 +987,29 @@ const processOnlineMigrations = async (
     await acquireOnlineMigrationLock(connection);
     lockAcquired = true;
     await connection.execute(ONLINE_MIGRATION_LOCK_TIMEOUT_SQL);
-    await connection.execute("SET statement_timeout = '0'");
-    return await walkOnlineMigrations({ connection, mode, options });
+    await connection.execute(WALK_STATEMENT_TIMEOUT_SQL);
+    const settled =
+      settlement === undefined
+        ? undefined
+        : {
+            earlier: await readSettledRepairs(
+              connection,
+              options.log ?? writeOnlineRepairLog,
+            ),
+            now: new Set<string>(),
+          };
+    const outcome = await walkOnlineMigrations({
+      connection,
+      mode,
+      options,
+      read: undefined,
+      settled,
+    });
+    // A deferred run still read these complete before it stopped.
+    if (settled !== undefined && settled.now.size > 0) {
+      await recordSettledRepairs(connection, settled.now);
+    }
+    return outcome;
   } finally {
     try {
       if (lockAcquired && sessionIsActive()) {
@@ -963,10 +1021,110 @@ const processOnlineMigrations = async (
   }
 };
 
+/**
+ * The finalized repairs a migrate run read complete, as a JSON list of their
+ * names. It lives with the backfill checkpoints, so it outlasts the process,
+ * and it only grows.
+ */
+export const SETTLED_REPAIRS_STATE = "online-repairs-settled";
+
+const parseSettledRepairs = (cursor: unknown): string[] | undefined => {
+  if (typeof cursor !== "string") {
+    return undefined;
+  }
+  try {
+    const names: unknown = JSON.parse(cursor);
+    return Array.isArray(names) &&
+      names.every((name) => typeof name === "string")
+      ? names
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The recorded names; an unreadable record reads as empty, with a warning. */
+const readSettledRepairs = async (
+  connection: OnlineMigrationConnection,
+  log: NonNullable<OnlineMigrationOptions["log"]>,
+): Promise<ReadonlySet<string>> => {
+  const row = (
+    await connection.query(
+      "SELECT cursor FROM public.database_backfill_states WHERE name = $1",
+      [SETTLED_REPAIRS_STATE],
+    )
+  ).at(0);
+  if (row === undefined) {
+    return new Set();
+  }
+  const names = parseSettledRepairs(isRecord(row) ? row["cursor"] : undefined);
+  if (names === undefined) {
+    log({
+      event: "migrate.online_repair_settled_record_unreadable",
+      severity: "WARN",
+    });
+    return new Set();
+  }
+  return new Set(names);
+};
+
+/**
+ * Adds `names` to the record. The union is taken under the row's lock, so a
+ * run racing this one, an older bundle's included, never drops a name. A
+ * stored value that is not a JSON list is replaced, and only string entries
+ * carry over.
+ */
+const recordSettledRepairs = async (
+  connection: OnlineMigrationConnection,
+  names: ReadonlySet<string>,
+): Promise<void> => {
+  await connection.execute(
+    `INSERT INTO public.database_backfill_states AS settled (name, cursor, batch)
+     VALUES ($1, $2, $3::text::jsonb)
+     ON CONFLICT (name) DO UPDATE
+       SET cursor = CASE
+             WHEN settled.cursor IS JSON ARRAY THEN (
+               SELECT jsonb_agg(merged.name ORDER BY merged.name)::text
+                 FROM (
+                   SELECT stored.value #>> '{}' AS name
+                     FROM jsonb_array_elements(settled.cursor::jsonb) AS stored
+                    WHERE jsonb_typeof(stored.value) = 'string'
+                   UNION
+                   SELECT jsonb_array_elements_text(excluded.cursor::jsonb)
+                 ) AS merged
+             )
+             ELSE excluded.cursor
+           END,
+           updated_at = now()`,
+    [
+      SETTLED_REPAIRS_STATE,
+      JSON.stringify([...names].toSorted()),
+      JSON.stringify(initialBatchState(loadGateHealthConfig())),
+    ],
+  );
+};
+
+/** A repair's completion the caller already read under the online lock. */
+type ReadRepairCompletion = {
+  repair: string;
+  completion: OnlineRepairCompletion;
+};
+
+/**
+ * The migrator's record of settled repairs: those earlier runs read complete,
+ * and those this run reads complete, to add to it. None outside the migrator.
+ */
+type SettledRepairs = {
+  earlier: ReadonlySet<string>;
+  now: Set<string>;
+};
+
 type WalkOnlineMigrationsOptions = {
   connection: OnlineMigrationConnection;
-  mode: OnlineMigrationMode;
+  mode: OnlineRepairMode;
   options: OnlineMigrationOptions;
+  read: ReadRepairCompletion | undefined;
+  settled: SettledRepairs | undefined;
 };
 
 /** Every online step in order, on a session that holds the online lock. */
@@ -974,7 +1132,207 @@ const walkOnlineMigrations = async ({
   connection,
   mode,
   options,
+  read,
+  settled,
 }: WalkOnlineMigrationsOptions): Promise<OnlineMigrationOutcome> => {
+  const catalog = await walkOnlineCatalog({ connection, mode });
+  if (catalog.type === "deferred") {
+    return catalog;
+  }
+  return await processOnlineRepairAt({
+    connection,
+    mode,
+    repairs: options.repairs,
+    observeRepair: options.observeRepair,
+    log: options.log ?? writeOnlineRepairLog,
+    read,
+    settled,
+  });
+};
+
+// The walk's own statement budget: its batches set their own.
+const WALK_STATEMENT_TIMEOUT_SQL = "SET statement_timeout = '0'";
+
+/** What a repair's completion read before a walk settled. */
+type RepairProbe =
+  | { type: "read"; completion: OnlineRepairCompletion }
+  | Extract<OnlineMigrationOutcome, { type: "deferred" }>;
+
+/**
+ * A repair's completion, read to decide whether to walk it. The read holds
+ * the online lock and runs before the walk's online gate, so it first gets the
+ * gate's own reading budget. A read past that budget is logged and settles
+ * nothing; once the disk balance admits it, the completion is read once more
+ * under the walk's budget, and that read decides. The busy window does not
+ * hold that one read, only the walk after it; while the disk balance holds,
+ * the repair defers like a held build.
+ */
+const probeRepair = async ({
+  connection,
+  repair,
+  gate,
+  log,
+}: {
+  connection: OnlineMigrationConnection;
+  repair: OnlineRepair;
+  gate: OnlineIndexGateOptions;
+  log: NonNullable<OnlineMigrationOptions["log"]>;
+}): Promise<RepairProbe> => {
+  const budgetMs = loadGateHealthConfig().readTimeoutMs;
+  const bounded = await readCompletionWithin(connection, repair, budgetMs);
+  if (bounded !== undefined) {
+    return { type: "read", completion: bounded };
+  }
+  log({
+    event: "migrate.online_repair_probe_timed_out",
+    repair: repair.name,
+    budgetMs,
+  });
+  const admission = await readOnlineGateAdmission(gate);
+  if (!admission.admitted) {
+    return {
+      type: "deferred",
+      step: repair.name,
+      retryAfterMs: admission.retryAfterMs,
+      reason: "the disk balance holds a completion read past its budget",
+    };
+  }
+  return {
+    type: "read",
+    completion: await readRepairCompletion(repair, connection),
+  };
+};
+
+/**
+ * A repair's completion under `budgetMs`, or undefined when the read runs
+ * past it. The session goes back to the walk's budget either way.
+ */
+const readCompletionWithin = async (
+  connection: OnlineMigrationConnection,
+  repair: OnlineRepair,
+  budgetMs: number,
+): Promise<OnlineRepairCompletion | undefined> => {
+  await connection.execute(`SET statement_timeout = '${String(budgetMs)}ms'`);
+  try {
+    const read = await Result.tryPromise({
+      try: async () => await repair.readCompletion(connection),
+      catch: (cause: unknown) => cause,
+    });
+    if (read.isOk()) {
+      return read.value;
+    }
+    if (!isPgStatementTimeout(read.error)) {
+      throw completionReadError(repair, read.error);
+    }
+    // A read inside a transaction leaves it aborted; outside one this warns.
+    await connection.execute("ROLLBACK");
+    return undefined;
+  } finally {
+    await connection.execute(WALK_STATEMENT_TIMEOUT_SQL);
+  }
+};
+
+/**
+ * The regression a walk reads before repairing, if any: a finalized
+ * migration-owned repair that an earlier migrate run read complete reads
+ * incomplete from its rows. A durable `pending` checkpoint is a walk under
+ * way, and a code-owned repair follows its source, which a deploy may widen.
+ * Neither is a regression.
+ */
+const regressionOf = (
+  repair: OnlineRepair,
+  completion: OnlineRepairCompletion,
+  settled: SettledRepairs | undefined,
+): OnlineRepairLogRecord | undefined =>
+  settled?.earlier.has(repair.name) !== true ||
+  completion.type !== "incomplete" ||
+  typeof repair.introducedBy !== "string" ||
+  onlineStepLifecycle("repair", repair.name) !== ONLINE_LIFECYCLE.finalized
+    ? undefined
+    : {
+        event: "migrate.online_repair_regressed",
+        severity: "ERROR",
+        repairs: [
+          {
+            name: repair.name,
+            introducedBy: repair.introducedBy,
+            reason: completion.reason,
+          },
+        ],
+      };
+
+/** Reports the catalog steps in order; validation never defers. */
+const validateOnlineCatalog = async (
+  connection: OnlineMigrationConnection,
+  mode: OnlineValidateMode,
+): Promise<void> => {
+  const outcome = await walkOnlineCatalog({ connection, mode });
+  if (outcome.type !== "complete") {
+    panic("Online migration validation cannot defer");
+  }
+};
+
+/**
+ * The first repair in scope whose completion does not hold, with the probe
+ * that read it, in the phase's order. A probe the online gate defers stops the
+ * search there. Each repair read complete on the way is added to `proven`.
+ */
+const readFirstPendingRepair = async ({
+  connection,
+  repairs,
+  inScope,
+  gate,
+  log,
+  proven,
+  offset = 0,
+}: {
+  connection: OnlineMigrationConnection;
+  repairs: readonly OnlineRepair[];
+  inScope: OnlineStepFilter;
+  gate: OnlineIndexGateOptions;
+  log: NonNullable<OnlineMigrationOptions["log"]>;
+  proven: string[];
+  offset?: number;
+}): Promise<
+  { step: PendingOnlineMigrationStep; probe: RepairProbe } | undefined
+> => {
+  const repair = repairs.at(offset);
+  if (!repair) {
+    return undefined;
+  }
+  if (inScope("repair", repair.name)) {
+    const probe = await probeRepair({ connection, repair, gate, log });
+    if (probe.type === "deferred" || probe.completion.type !== "complete") {
+      return {
+        step: {
+          kind: "repair",
+          name: repair.name,
+          introducedBy: repair.introducedBy,
+        },
+        probe,
+      };
+    }
+    proven.push(pendingOnlineUnitKey({ kind: "repair", name: repair.name }));
+  }
+  return await readFirstPendingRepair({
+    connection,
+    repairs,
+    inScope,
+    gate,
+    log,
+    proven,
+    offset: offset + 1,
+  });
+};
+
+/** The index, cutover and retirement steps in order. */
+const walkOnlineCatalog = async ({
+  connection,
+  mode,
+}: {
+  connection: OnlineMigrationConnection;
+  mode: OnlineMigrationMode;
+}): Promise<OnlineMigrationOutcome> => {
   const indexes = await processOnlineIndexAt({ connection, mode });
   if (indexes.type === "deferred") {
     return indexes;
@@ -1002,13 +1360,7 @@ const walkOnlineMigrations = async ({
       inScope: mode.inScope,
     });
   }
-  return await processOnlineRepairAt({
-    connection,
-    mode,
-    repairs: options.repairs,
-    observeRepair: options.observeRepair,
-    log: options.log ?? writeOnlineRepairLog,
-  });
+  return COMPLETE;
 };
 
 const writeOnlineRepairLog: NonNullable<OnlineMigrationOptions["log"]> = (
@@ -1166,10 +1518,12 @@ const processOnlineIndexCutoverAt = async ({
 
 type OnlineRepairWalkOptions = {
   connection: OnlineMigrationConnection;
-  mode: OnlineMigrationMode;
+  mode: OnlineRepairMode;
   repairs: readonly OnlineRepair[];
   log: NonNullable<OnlineMigrationOptions["log"]>;
   observeRepair: OnlineMigrationOptions["observeRepair"];
+  read: ReadRepairCompletion | undefined;
+  settled: SettledRepairs | undefined;
   offset?: number;
 };
 
@@ -1202,146 +1556,168 @@ const processOnlineRepairAt = async ({
   repairs,
   log,
   observeRepair,
+  read,
+  settled,
   offset = 0,
 }: OnlineRepairWalkOptions): Promise<OnlineMigrationOutcome> => {
   const repair = repairs.at(offset);
   if (!repair) {
     return COMPLETE;
   }
-  if (!mode.inScope("repair", repair.name)) {
-    return await processOnlineRepairAt({
+  const next = async () =>
+    await processOnlineRepairAt({
       connection,
       mode,
       repairs,
       log,
       observeRepair,
+      read,
+      settled,
       offset: offset + 1,
     });
+  if (!mode.inScope("repair", repair.name)) {
+    return await next();
   }
 
-  const completion = await readRepairCompletion(repair, connection);
-  if (mode.operation === "validate") {
-    if (completion.type !== "complete") {
-      reportPendingRepair({
-        report: mode.report,
-        step: {
-          kind: "repair",
-          name: repair.name,
-          introducedBy: repair.introducedBy,
-        },
-        completion,
-      });
-    }
-    return await processOnlineRepairAt({
-      connection,
-      mode,
-      repairs,
-      observeRepair,
-      log,
-      offset: offset + 1,
-    });
+  const probe =
+    read?.repair === repair.name
+      ? ({ type: "read", completion: read.completion } as const)
+      : await probeRepair({ connection, repair, gate: mode.indexGate, log });
+  if (probe.type === "deferred") {
+    return probe;
   }
+  const { completion } = probe;
   observeRepair?.({
     type: "checked",
     name: repair.name,
     completion: completion.type,
   });
-  if (completion.type !== "complete") {
-    const step = {
-      event: "migrate.online_step_duration",
-      kind: "repair",
-      name: repair.name,
-    } as const;
-    // The postconditions run inside the timed work, so a repair they reject
-    // is reported as failed, never as pending.
-    const settled = await timed({
-      timing: mode.timing,
-      work: async (): Promise<
-        | OnlineRepairCompletion
-        | Extract<OnlineMigrationOutcome, { type: "deferred" }>
-      > => {
-        const attempt = await Result.tryPromise({
-          try: async () => {
-            const tables = createOnlineTableGate({
-              connection,
-              gate: mode.indexGate,
-              reserveObserver: mode.reserveObserver,
-            });
-            observeRepair?.({ type: "attempted", name: repair.name });
-            return await repair.repair(connection, tables);
-          },
-          catch: (cause: unknown) => cause,
-        });
-        await connection.execute(ONLINE_MIGRATION_LOCK_TIMEOUT_SQL);
-        if (Result.isError(attempt)) {
-          const stop = classifyRepairStop(attempt.error);
-          if (stop === REPAIR_STOP.failed) {
-            throw attempt.error;
-          }
-          const after = await readRepairCompletion(repair, connection);
-          if (after.type !== "pending") {
-            switch (stop) {
-              case REPAIR_STOP.held:
-                return panic(
-                  `Online repair ${repair.name}: hold has no durable pending checkpoint`,
-                );
-              // Nothing durable to resume yet, so the lost wait is the failure.
-              case REPAIR_STOP.lockWaitLost:
-                throw attempt.error;
-              default:
-                stop satisfies never;
-                return panic(`Online repair ${repair.name}: unexpected stop`);
-            }
-          }
-          return after;
-        }
-        // A deferred validation leaves its constraint NOT VALID, so the next
-        // run reads the repair incomplete and calls it again.
-        if (attempt.value.type === "deferred") {
-          return attempt.value;
-        }
-        const after = await readRepairCompletion(repair, connection);
-        assertRepairDeployable(repair, after);
-        return after;
-      },
-      describe: ({ type }) => ({
-        ...step,
-        outcome: type === "complete" || type === "deferred" ? type : "pending",
-      }),
-      failure: { ...step, outcome: "failed" },
-    });
-    if (settled.type === "deferred") {
-      return settled;
-    }
-    if (settled.type === "pending") {
+  const regression = regressionOf(repair, completion, settled);
+  if (regression !== undefined) {
+    log(regression);
+  }
+  const result =
+    completion.type === "complete"
+      ? completion
+      : await walkRepair({ connection, mode, repair, observeRepair });
+  switch (result.type) {
+    case "deferred":
+      return result;
+    case "pending":
       log({
         event: "online_repair_pending",
         repair: repair.name,
-        completion: settled,
+        completion: result,
       });
-    }
-  } else {
-    assertRepairDeployable(repair, completion);
-    await repair.recordComplete?.(connection);
+      break;
+    case "complete":
+      await repair.recordComplete?.(connection);
+      // A pending repair is the drain's until a release finalizes it.
+      if (
+        onlineStepLifecycle("repair", repair.name) ===
+        ONLINE_LIFECYCLE.finalized
+      ) {
+        settled?.now.add(repair.name);
+      }
+      break;
+    default:
+      result satisfies never;
+      return panic(`Online repair ${repair.name}: unexpected completion`);
   }
-  return await processOnlineRepairAt({
-    connection,
-    mode,
-    repairs,
-    log,
-    observeRepair,
-    offset: offset + 1,
+  return await next();
+};
+
+/**
+ * Walks a repair its completion read did not prove, and reads it again. A
+ * walk the health verdict held, or whose lock wait ran out, resumes on a
+ * later run when its rows are pending at a durable checkpoint, and needs no
+ * resuming when they read complete; with neither, the stop is the failure.
+ */
+const walkRepair = async ({
+  connection,
+  mode,
+  repair,
+  observeRepair,
+}: {
+  connection: OnlineMigrationConnection;
+  mode: OnlineRepairMode;
+  repair: OnlineRepair;
+  observeRepair: OnlineMigrationOptions["observeRepair"];
+}): Promise<
+  | Exclude<OnlineRepairCompletion, { type: "incomplete" }>
+  | Extract<OnlineMigrationOutcome, { type: "deferred" }>
+> => {
+  const step = {
+    event: "migrate.online_step_duration",
+    kind: "repair",
+    name: repair.name,
+  } as const;
+  // The postconditions run inside the timed work, so a repair they reject
+  // is reported as failed, never as pending.
+  return await timed({
+    timing: mode.timing,
+    work: async () => {
+      const attempt = await Result.tryPromise({
+        try: async () => {
+          const tables = createOnlineTableGate({
+            connection,
+            gate: mode.indexGate,
+            reserveObserver: mode.reserveObserver,
+          });
+          observeRepair?.({ type: "attempted", name: repair.name });
+          return await repair.repair(connection, tables);
+        },
+        catch: (cause: unknown) => cause,
+      });
+      await connection.execute(ONLINE_MIGRATION_LOCK_TIMEOUT_SQL);
+      if (Result.isError(attempt)) {
+        const stop = classifyRepairStop(attempt.error);
+        if (stop === REPAIR_STOP.failed) {
+          throw attempt.error;
+        }
+        const after = await readRepairCompletion(repair, connection);
+        if (after.type !== "incomplete") {
+          return after;
+        }
+        switch (stop) {
+          case REPAIR_STOP.held:
+            return panic(
+              `Online repair ${repair.name}: hold has no durable pending checkpoint`,
+            );
+          // Nothing durable to resume yet, so the lost wait is the failure.
+          case REPAIR_STOP.lockWaitLost:
+            throw attempt.error;
+          default:
+            stop satisfies never;
+            return panic(`Online repair ${repair.name}: unexpected stop`);
+        }
+      }
+      // A deferred validation leaves its constraint NOT VALID, so the next
+      // run reads the repair incomplete and calls it again.
+      if (attempt.value.type === "deferred") {
+        return attempt.value;
+      }
+      return assertRepairDeployable(
+        repair,
+        await readRepairCompletion(repair, connection),
+      );
+    },
+    describe: ({ type }) => ({
+      ...step,
+      outcome: type === "complete" || type === "deferred" ? type : "pending",
+    }),
+    failure: { ...step, outcome: "failed" },
   });
 };
 
 const assertRepairDeployable = (
   { name }: OnlineRepair,
   completion: OnlineRepairCompletion,
-): void => {
+): Exclude<OnlineRepairCompletion, { type: "incomplete" }> => {
   switch (completion.type) {
     case "complete":
     case "pending":
-      return;
+      return completion;
     case "incomplete":
       return panic(
         `Online repair ${name} is not complete: ${completion.reason}`,
@@ -1355,7 +1731,7 @@ const assertRepairDeployable = (
 
 const retireReplacedIndexAt = async (
   connection: OnlineMigrationConnection,
-  repair: Extract<OnlineMigrationMode, { operation: "repair" }>,
+  repair: OnlineRepairMode,
   offset = 0,
 ): Promise<OnlineMigrationOutcome> => {
   const replacement = ONLINE_INDEX_REPLACEMENTS.at(offset);
@@ -1964,10 +2340,7 @@ export const analyzeExpressionIndexesWithoutStatistics = async ({
   tableName = null,
 }: {
   connection: OnlineMigrationConnection;
-  mode: Pick<
-    Extract<OnlineMigrationMode, { operation: "repair" }>,
-    "indexGate" | "reserveObserver" | "timing"
-  >;
+  mode: Pick<OnlineRepairMode, "indexGate" | "reserveObserver" | "timing">;
   /** Tests lower the size floor and name their own table. */
   minIndexBytes?: number;
   tableName?: string | null;

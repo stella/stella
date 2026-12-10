@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 
-import { railwayDockerfileCacheMountViolations } from "./railway-dockerfile-cache-mounts";
+import { envWebClientSchema } from "../apps/web/src/env-schema";
+import {
+  checkoutTemplatePacksPinViolations,
+  railwayDockerfileMountViolations,
+  railwayWebBuildVariableViolations,
+} from "./railway-dockerfile-builds";
 
 const API_CONFIG_PATH = "railway/api.railway.json";
 const ROOT_RAILWAY_CONFIG_PATHS = ["railway.json", "railway.toml"];
@@ -21,6 +26,7 @@ const API_VERSION_MODULE_PATH = "apps/api/src/lib/version.ts";
 const WEB_VITE_CONFIG_PATH = "apps/web/vite.config.ts";
 const API_DOCKERFILE_PATH = "apps/api/Dockerfile";
 const WEB_DOCKERFILE_PATH = "apps/web/Dockerfile";
+const WEB_BUILD_ENV_CONTRACT_PATH = "apps/web/build-env-contract.json";
 const railwayTemplateReference = (value: string) => `\${{${value}}}`;
 const railwaySecretReference = (length: number, alphabet: string) =>
   railwayTemplateReference(`secret(${String(length)}, "${alphabet}")`);
@@ -379,6 +385,7 @@ for (const requiredText of [
   "RAILWAY_TEMPLATE_PROJECT_ID",
   "RAILWAY_TEMPLATE_ENVIRONMENT",
   "check:railway-template-source-runtime",
+  "check:railway-template-draft -- --code stella",
 ]) {
   expect(
     railwayTemplateSourceWorkflow.includes(requiredText),
@@ -531,9 +538,13 @@ for (const [key, value] of Object.entries(expectedApiReferenceVariables)) {
   );
 }
 // The worker reads the same database, queue, bucket and converter as the API,
-// and nothing else: no auth, encryption or bootstrap secrets.
+// and decrypts stored content with the API's key; no auth or bootstrap
+// secrets.
 const expectedFileDerivativeWorkerVariables: Record<string, string> = {
   ...expectedApiReferenceVariables,
+  CONTENT_ENCRYPTION_KEY: railwayTemplateReference(
+    "api.CONTENT_ENCRYPTION_KEY",
+  ),
   DB_LOAD_GATE_EBS_SIGNAL: "disabled",
   GOTENBERG_PASSWORD: railwayTemplateReference(
     "gotenberg.GOTENBERG_API_BASIC_AUTH_PASSWORD",
@@ -719,11 +730,28 @@ for (const [serviceName, variables] of templateVariableSets) {
   }
 }
 
+const webBuildEnvContract = readJson(WEB_BUILD_ENV_CONTRACT_PATH);
 failures.push(
-  ...railwayDockerfileCacheMountViolations(
-    ".",
-    readJson(TEMPLATE_MANIFEST_PATH),
-  ),
+  ...railwayDockerfileMountViolations(".", readJson(TEMPLATE_MANIFEST_PATH)),
+  ...checkoutTemplatePacksPinViolations("."),
+  ...railwayWebBuildVariableViolations({
+    // A variable whose schema rejects an absent value has no default.
+    requiredClientVariables: Object.entries(envWebClientSchema).flatMap(
+      ([variable, schema]) => {
+        const result = schema["~standard"].validate(undefined);
+        // An asynchronous schema cannot be judged here, so it counts as required.
+        return result instanceof Promise || result.issues !== undefined
+          ? [variable]
+          : [];
+      },
+    ),
+    contract: getStringRecord(
+      isRecord(webBuildEnvContract) ? webBuildEnvContract : {},
+      "variables",
+    ),
+    templateVariables: webTemplateVariables,
+    dockerfile: readText(WEB_DOCKERFILE_PATH),
+  }),
 );
 
 const apiDockerfile = readText(API_DOCKERFILE_PATH);

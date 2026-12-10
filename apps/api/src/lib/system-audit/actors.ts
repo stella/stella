@@ -166,6 +166,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "deletedDeleteTasks",
     "deletedRevisions",
   ],
+  "system:corpus-index-route-mode": ["eraseOnly"],
   "system:partner-client-operator": ["created", "rotated", "disabled"],
 } as const satisfies Record<`system:${string}`, readonly string[]>;
 

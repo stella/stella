@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { OUTLOOK_MAILBOX_FLOOR } from "../src/lib/office-requirements";
 import { assertOutlookReleaseVersion } from "./release-artifact";
 
 const APP_ROOT = path.resolve(import.meta.dirname, "..");
@@ -102,7 +103,11 @@ export const renderManifest = (
   const template = readFileSync(TEMPLATE_PATH, "utf-8");
   const placeholders = resolveManifestPlaceholders(env, runtimeEnv);
   assertOutlookReleaseVersion(placeholders.VERSION);
-  let output = template;
+  // The runtime feature checks own the floor; the manifest only repeats it.
+  let output = template.replaceAll(
+    "{{MAILBOX_MIN_VERSION}}",
+    () => OUTLOOK_MAILBOX_FLOOR,
+  );
   for (const [key, value] of Object.entries(placeholders)) {
     output = output.replaceAll(`{{${key}}}`, () => value);
   }

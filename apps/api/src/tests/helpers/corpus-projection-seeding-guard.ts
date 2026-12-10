@@ -3,7 +3,8 @@
  * (`corpus-index-route-seeding.ts`): at commit, a decision or legislation
  * document that was inserted, or whose projection epoch, jurisdiction or
  * projectability was written, has a desired state in EVERY active generation
- * that routes it, or in NONE of them, and none only while it is not
+ * that upserts its jurisdiction (covers it, with no erase-only route mode),
+ * or in NONE of them, and none only while it is not
  * projectable (`corpus-projectability.ts`, the definition the seeding walk
  * reads).
  *
@@ -75,6 +76,19 @@ const partialScopes = (): string => {
     ? "true"
     : `(g.generation NOT IN (${partial.join(", ")}) OR (g.generation, v_country) IN (VALUES ${pairs.join(", ")}))`;
 };
+
+/**
+ * The generation upserts the row's jurisdiction: no route mode makes it
+ * erase-only (`corpusIndexGenerationUpserts`). An erase-only route takes no
+ * new rows, so a row it does not hold is not missing from it.
+ */
+const upsertedRoute = `NOT EXISTS (
+           SELECT 1 FROM corpus_index_generation_route_modes m
+            WHERE m.family = v_family
+              AND m.generation = g.generation
+              AND m.jurisdiction = v_country
+              AND m.mode = 'erase-only'
+         )`;
 
 /**
  * The guard's function and triggers. The function runs as its owner, so a
@@ -153,6 +167,7 @@ const corpusProjectionSeedingGuardSql = (
          AND g.status IN (${active})
          AND ${checkedScope(checked)}
          AND ${partialScopes()}
+         AND ${upsertedRoute}
          AND NOT EXISTS (
            SELECT 1 FROM corpus_index_projection_states s
             WHERE s.family = v_family
@@ -173,7 +188,8 @@ const corpusProjectionSeedingGuardSql = (
        WHERE g.family = v_family
          AND g.status IN (${active})
          AND ${checkedScope(checked)}
-         AND ${partialScopes()};
+         AND ${partialScopes()}
+         AND ${upsertedRoute};
       -- None of them: allowed only while the row is not projectable; its
       -- settle transaction seeds every active generation at once.
       IF v_present = 0 AND NOT v_projectable THEN

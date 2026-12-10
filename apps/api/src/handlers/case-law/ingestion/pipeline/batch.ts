@@ -35,12 +35,18 @@ import {
 import { createGraphTurns } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import { streamKeyedInOrder } from "@/api/handlers/case-law/ingestion/pipeline/keyed-stream";
 import {
+  corpusWriteFailureKind,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   processResultForCorpusOutcome,
   wrappedErrorDetail,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type {
+  ProcessResult,
+  WriteFailureKind,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { openPackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
+import type { PackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -55,7 +61,10 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
+import {
+  openCorpusPackBatch,
+  stageNewCorpusPayloads,
+} from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatch,
   CorpusPackBatchOutcomes,
@@ -204,6 +213,8 @@ type DecisionBatchApplication = {
   searchVectorFailures: number;
   /** Raw and corpus writes that did not land, pack flush included. */
   corpusWriteFailures: number;
+  /** The same failures, by why each did not land. */
+  writeFailures: Partial<Record<WriteFailureKind, number>>;
   halt: DecisionBatchHalt | null;
   failureLedger: FailureLedgerWrite;
   /** One per reached record, in batch order. */
@@ -215,10 +226,17 @@ type BatchTally = {
   skipped: number;
   searchVectorFailures: number;
   corpusWriteFailures: number;
+  writeFailures: Partial<Record<WriteFailureKind, number>>;
   settlements: RecordSettlement[];
   failures: IngestionFailureRow[];
   /** The records whose failure rows are in `failures`. */
   ledgerIndexes: number[];
+};
+
+/** Count one write that did not land, with why: the only way to count one. */
+const countWriteFailure = (tally: BatchTally, kind: WriteFailureKind): void => {
+  tally.corpusWriteFailures++;
+  tally.writeFailures[kind] = (tally.writeFailures[kind] ?? 0) + 1;
 };
 
 type BatchLogContext = {
@@ -250,7 +268,7 @@ const settleDecision = (
       switch (outcome.reason) {
         case PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE:
         case PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE:
-          tally.corpusWriteFailures++;
+          countWriteFailure(tally, outcome.rawWriteFailure ?? "unattributed");
           break;
         case PROCESS_DECISION_RETRY_REASON.CONTENTION:
         case PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH:
@@ -445,7 +463,7 @@ const settlePack = ({
   context: { adapterKey, cursor },
 }: SettlePackOptions): void => {
   if (Result.isError(flushed)) {
-    tally.corpusWriteFailures++;
+    countWriteFailure(tally, "pack-flush");
     logger.error(
       "case_law.ingestion.corpus_write_failed",
       sanitizeErrorAttributesForOutput({
@@ -474,7 +492,11 @@ const settlePack = ({
     const outcome = flushed.value.get(decisionId);
     const settlement = processResultForCorpusOutcome(outcome, { decisionId });
     if (settlement.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      tally.corpusWriteFailures++;
+      countWriteFailure(
+        tally,
+        corpusWriteFailureKind(outcome) ??
+          panic("A settled corpus outcome was retried"),
+      );
       for (const index of indexes) {
         unsettlePayload(tally, index);
       }
@@ -579,6 +601,39 @@ type ApplyDecisionBatchOptions = {
  * rather than on a pooled connection.
  */
 const DECISION_BATCH_CONCURRENCY = 16;
+
+/**
+ * The stage that makes new decisions' payloads durable before their rows,
+ * so each is inserted once, already settled, instead of inserted with its
+ * payload and trimmed after the batch's pack lands. Only where decisions
+ * overlap (a serial batch would send a pack per decision) and payloads go
+ * into packs; elsewhere null, and every decision takes the pending path.
+ */
+const openBatchPackStage = ({
+  scopedDb,
+  corpus,
+  signal,
+  overlapping,
+}: {
+  scopedDb: ScopedDb;
+  corpus: CaseLawCorpusDependencies;
+  signal: AbortSignal | undefined;
+  overlapping: boolean;
+}): PackStage | null => {
+  const { transfer } = corpus;
+  if (!overlapping || transfer.layout !== "packs") {
+    return null;
+  }
+  return openPackStage({
+    flush: async (entries) =>
+      await stageNewCorpusPayloads({
+        scopedDb,
+        putPacks: transfer.putPacks,
+        entries,
+        ...(signal === undefined ? {} : { signal }),
+      }),
+  });
+};
 
 /**
  * Why a batch left records unstarted: its insert limit, then the signal, in
@@ -708,6 +763,7 @@ export const applyDecisionBatch = async (
     skipped: 0,
     searchVectorFailures: 0,
     corpusWriteFailures: 0,
+    writeFailures: {},
     settlements: [],
     failures: [],
     ledgerIndexes: [],
@@ -719,7 +775,25 @@ export const applyDecisionBatch = async (
   // Which record queued each decision's payloads, so every one is checked
   // against the pack's answer rather than only those the pack returned.
   const queued = new Map<SafeId<"caseLawDecision">, number[]>();
+  const ordering = await batchOrdering({
+    records: batchRecords,
+    sourceId,
+    scopedDb,
+    resolveSourceContract,
+    concurrency,
+  });
+  const packStage = openBatchPackStage({
+    scopedDb,
+    corpus,
+    signal,
+    overlapping: ordering.limit > 1,
+  });
   const corpusBatchFor = (index: number): CorpusPackBatch => ({
+    ...(packStage === null
+      ? {}
+      : {
+          stageBeforeRow: async (entry) => await packStage.stage(index, entry),
+        }),
     enqueue: (entry) => {
       const enqueued = pack.enqueue(entry);
       if (enqueued.isErr()) {
@@ -734,13 +808,6 @@ export const applyDecisionBatch = async (
       return enqueued;
     },
     flush: pack.flush,
-  });
-  const ordering = await batchOrdering({
-    records: batchRecords,
-    sourceId,
-    scopedDb,
-    resolveSourceContract,
-    concurrency,
   });
   const graphTurn = createGraphTurns();
   // Started records not yet folded may each still insert a row, so the
@@ -768,25 +835,32 @@ export const applyDecisionBatch = async (
         return { type: "rejected", record };
       }
       const { decision: input, recordIdentity } = record;
+      const runDecision = async <T>(operation: () => Promise<T>) =>
+        packStage === null
+          ? await operation()
+          : await packStage.run(index, operation);
       const attempt = await Result.tryPromise({
         try: async () =>
-          await processDecision(
-            {
-              input,
-              recordIdentity,
-              sourceId,
-              scopedDb,
-              observedAt: observation.observedAt,
-              observationOrder: observation.order,
-              refresh,
-              corpus,
-              corpusBatch: corpusBatchFor(index),
-              polarityRules,
-              graphTurn,
-              citationArrivals: CITATION_ARRIVAL_DRAIN_OWNER.PAGE,
-              ...(signal === undefined ? {} : { signal }),
-            },
-            resolveSourceContract,
+          await runDecision(
+            async () =>
+              await processDecision(
+                {
+                  input,
+                  recordIdentity,
+                  sourceId,
+                  scopedDb,
+                  observedAt: observation.observedAt,
+                  observationOrder: observation.order,
+                  refresh,
+                  corpus,
+                  corpusBatch: corpusBatchFor(index),
+                  polarityRules,
+                  graphTurn,
+                  citationArrivals: CITATION_ARRIVAL_DRAIN_OWNER.PAGE,
+                  ...(signal === undefined ? {} : { signal }),
+                },
+                resolveSourceContract,
+              ),
           ),
         catch: (cause) => cause,
       });
@@ -872,6 +946,7 @@ export const applyDecisionBatch = async (
     skipped: tally.skipped,
     searchVectorFailures: tally.searchVectorFailures,
     corpusWriteFailures: tally.corpusWriteFailures,
+    writeFailures: tally.writeFailures,
     halt,
     failureLedger,
     settlements: tally.settlements,

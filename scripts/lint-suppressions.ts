@@ -250,6 +250,12 @@ export const TRACKED_SUPPRESSION_RULES = [
     guards:
       "module mocks of workspace modules, which keep a test green after the mocked contract changes",
   },
+  {
+    rule: "no-asserted-transaction/no-asserted-transaction",
+    tier: "test-integrity",
+    guards:
+      "a database or double asserted into a transaction type, so the code under test runs outside any transaction",
+  },
 ] as const satisfies readonly TrackedSuppressionRule[];
 
 export type TrackedRule = (typeof TRACKED_SUPPRESSION_RULES)[number]["rule"];

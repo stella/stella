@@ -992,7 +992,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download standalone CLI binaries
-        timeout-minutes: 5
+        timeout-minutes: 6
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/download-run-artifact.sh --pattern 'cli-native-release-*' --merge --path native-cli
