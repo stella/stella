@@ -489,6 +489,12 @@ const loadRows = async (actor: RunActor): Promise<StoredRow[]> => {
 const needsTranslation = (row: StoredRow): boolean =>
   row.disposition !== BILINGUAL_ROW_DISPOSITION.KEEP;
 
+/** The check of a synced document's SharePoint file before the run failed. */
+const SHAREPOINT_REFRESH_FAILED = failureSink({
+  event: "bilingual.run.sharepoint_refresh_failed",
+  expected: [],
+});
+
 /** SharePoint did not take the translated document for an unclassified reason. */
 const SHAREPOINT_WRITE_FAILED = failureSink({
   event: "bilingual.run.sharepoint_write_failed",
@@ -564,6 +570,19 @@ const executeRun = async ({
   run: ClaimedRun;
 }): Promise<BilingualRunErrorCode | null> => {
   const writer = runWriter(actor);
+  // A synced document takes SharePoint's newer file first, so the run sees
+  // it changed before paying for a translation SharePoint would refuse.
+  const refreshed = await linkedWrites.refresh({
+    writer,
+    entityId: run.entityId,
+    now: new Date(),
+  });
+  if (Result.isError(refreshed)) {
+    observeFailure(refreshed.error, {
+      sink: SHAREPOINT_REFRESH_FAILED,
+      ctx: { runId: actor.runId, workspaceId: actor.workspaceId },
+    });
+  }
   const loaded = await loadEntityVersionDocxBuffer({
     safeDb: actor.inputSafeDb,
     organizationId: actor.organizationId,

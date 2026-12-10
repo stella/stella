@@ -41,6 +41,7 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
+import type { PermissionInput } from "@stll/permissions";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
@@ -317,6 +318,7 @@ import type {
 } from "@/api/handlers/chat/types";
 import { createRawChatFilePart } from "@/api/handlers/chat/upload-files";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
+import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
 import type { ResponseHeaders } from "@/api/http/context";
@@ -383,6 +385,7 @@ import {
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
+import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -2779,6 +2782,92 @@ const validateConsultTurn = ({
   return Result.ok(undefined);
 };
 
+/** The check of a synced document's SharePoint file before the turn failed. */
+const SHAREPOINT_REFRESH_FAILED = failureSink({
+  event: "chat.send.sharepoint_refresh_failed",
+  expected: [],
+});
+
+/** Pulling a newer SharePoint file writes a version of the document. */
+const SHAREPOINT_REFRESH_PERMISSIONS = {
+  entity: ["update"],
+} as const satisfies PermissionInput;
+
+type RefreshAutomaticEditTargetOptions = Omit<
+  Parameters<typeof resolveRegisteredDocxEditMode>[0],
+  "recordAuditEventAvailable" | "requestWorkspaceId" | "toolWorkspaceIds"
+> & {
+  accessibleWorkspaceIds: readonly SafeId<"workspace">[];
+  organizationId: SafeId<"organization">;
+  recordAuditEvent: AuditRecorder;
+  safeDb: SafeDb;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/**
+ * An automatic edit of a SharePoint-synced document starts from the file's
+ * newest content: on a turn that registers the automatic edit, a newer file
+ * is pulled before the turn binds the edit to the current version. A check
+ * SharePoint refuses is left to the write, which reports it.
+ */
+const refreshAutomaticEditTarget = async ({
+  accessibleWorkspaceIds,
+  activeFile,
+  organizationId,
+  recordAuditEvent,
+  safeDb,
+  userId,
+  workspaceId,
+  ...docxEdit
+}: RefreshAutomaticEditTargetOptions): Promise<void> => {
+  if (
+    activeFile === undefined ||
+    workspaceId === null ||
+    resolveRegisteredDocxEditMode({
+      ...docxEdit,
+      activeFile,
+      recordAuditEventAvailable: true,
+      requestWorkspaceId: workspaceId,
+      toolWorkspaceIds: intersectAccessibleWorkspaceIds({
+        pinnedIds: [workspaceId],
+        accessibleWorkspaceIds,
+      }),
+    }) !== CHAT_EDIT_APPLY_MODE.auto
+  ) {
+    return;
+  }
+  const refreshed = await refreshLinkedDocumentBeforeAgentEdit({
+    writer: {
+      safeDb,
+      authority: {
+        type: "current-member",
+        authorize: async (tx) => {
+          await requireCurrentActiveWorkspaceMemberPermission({
+            db: tx,
+            organizationId,
+            userId,
+            workspaceId,
+            permissions: SHAREPOINT_REFRESH_PERMISSIONS,
+          });
+        },
+      },
+      organizationId,
+      workspaceId,
+      userId,
+      recordAuditEvent,
+    },
+    entityId: activeFile.entityId,
+    now: new Date(),
+  });
+  if (Result.isError(refreshed)) {
+    observeFailure(refreshed.error, {
+      sink: SHAREPOINT_REFRESH_FAILED,
+      ctx: { workspaceId, entityId: activeFile.entityId },
+    });
+  }
+};
+
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -3009,6 +3098,19 @@ export const createSendMessage = (
         requestedBody.docxEditRepresentation ??
         DEFAULT_DOCX_EDIT_REPRESENTATION;
       const activeFile = requestedBody.activeFile;
+      await refreshAutomaticEditTarget({
+        accessibleWorkspaceIds,
+        activeFile,
+        editApplyMode,
+        hasActiveDocxEditClient,
+        memberRole,
+        organizationId: session.activeOrganizationId,
+        recordAuditEvent,
+        safeDb,
+        userId: user.id,
+        workspaceId,
+        workspaceStatusById,
+      });
       const activeFileEntity =
         activeFile?.supportsDocxEdits === true && workspaceId !== null
           ? yield* Result.await(

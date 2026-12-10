@@ -44,7 +44,10 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
-import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
+import {
+  clearLinkedAgentWrite,
+  refreshLinkedDocumentBeforeAgentEdit,
+} from "@/api/handlers/sharepoint/sync/agent-write";
 import {
   PULL_OUTCOME,
   pullLink,
@@ -56,6 +59,7 @@ import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/memb
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
+  AGENT_EDIT_REFRESH,
   LINKED_WRITE_CLEARANCE,
   type LinkedWriteClearance,
   LinkedWriteRefusedError,
@@ -757,5 +761,75 @@ describe("an automatic edit of a linked document", () => {
       remoteContentHash: sha256Hex(EDITED),
     });
     expect(await versionFileHashes(entityId)).toContain(sha256Hex(EDITED));
+  });
+});
+
+describe("the check before an automatic edit starts", () => {
+  const refresh = async (entityId: SafeId<"entity">) =>
+    await withTestFetch(
+      graph.fetch,
+      async () =>
+        await refreshLinkedDocumentBeforeAgentEdit({
+          writer: writer(),
+          entityId,
+          now: new Date(testClock.now()),
+        }),
+    );
+
+  test("a file SharePoint has not changed is read once and left alone", async () => {
+    const entityId = await seedDocument();
+    const before = await storedLink(entityId);
+
+    expect((await refresh(entityId)).unwrap()).toBe(AGENT_EDIT_REFRESH.current);
+    expect(graph.requests).toMatchObject([
+      { kind: FAKE_GRAPH_REQUEST.item, ifNoneMatch: TAGS.original.eTag },
+    ]);
+    expect(await storedLink(entityId)).toEqual(before);
+  });
+
+  test("a newer file in SharePoint is pulled before the edit starts", async () => {
+    const entityId = await seedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect((await refresh(entityId)).unwrap()).toBe(
+      AGENT_EDIT_REFRESH.refreshed,
+    );
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: versionId,
+      remoteEtag: TAGS.edited.eTag,
+      remoteContentHash: sha256Hex(fakeGraphBytes(TAGS.edited.cTag)),
+    });
+  });
+
+  test("a file that refused a member's push is pulled over the refused version", async () => {
+    const entityId = await seedDocument();
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ status: SHAREPOINT_FILE_LINK_STATUS.pushRefused })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect((await refresh(entityId)).unwrap()).toBe(
+      AGENT_EDIT_REFRESH.refreshed,
+    );
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.edited.eTag,
+    });
+  });
+
+  test("a blocked push is left for its retry without a Graph call", async () => {
+    const entityId = await seedDocument();
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ status: SHAREPOINT_FILE_LINK_STATUS.pushBlocked })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+
+    expect((await refresh(entityId)).unwrap()).toBe(
+      AGENT_EDIT_REFRESH.unchecked,
+    );
+    expect(graph.requests).toEqual([]);
   });
 });

@@ -27,7 +27,11 @@ import { entities, sharepointFileLinks, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
 import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
-import type { SharepointGraphError } from "@/api/handlers/sharepoint/graph-client";
+import {
+  DRIVE_ITEM_READ,
+  getSharepointDriveItemIfChanged,
+  type SharepointGraphError,
+} from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
   uploadDriveItemContent,
@@ -53,7 +57,9 @@ import {
   type BufferWriteAuthority,
 } from "@/api/lib/entities/buffer-write-authority";
 import {
+  AGENT_EDIT_REFRESH,
   AGENT_WRITE_REFUSALS,
+  type AgentEditRefresh,
   type AgentWriter,
   type AgentWriteRefusalCode,
   type ClearLinkedAgentWriteOptions,
@@ -66,6 +72,7 @@ import {
   LinkedWriteRefusedError,
   type LinkedWriteSettleOptions,
   type LinkedWriteTarget,
+  type RefreshBeforeAgentEditOptions,
 } from "@/api/lib/entity-versions/linked-write";
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -575,7 +582,87 @@ export const clearLinkedAgentWrite = async ({
   return Result.ok(new SharepointWriteClearance(target, uploaded.value));
 };
 
+/**
+ * Before an agent starts editing a synced document: reads the file's tag
+ * and pulls a newer file, so the edit starts from it instead of being
+ * refused at the upload. A lock in SharePoint does not show here; the
+ * upload still refuses it.
+ */
+export const refreshLinkedDocumentBeforeAgentEdit = async ({
+  writer,
+  entityId,
+  now,
+}: RefreshBeforeAgentEditOptions): Promise<
+  Result<AgentEditRefresh, HandlerError | SafeDbError>
+> => {
+  if (Result.isError(requireSharepointSync())) {
+    return Result.ok(AGENT_EDIT_REFRESH.unchecked);
+  }
+  const { workspaceId } = writer;
+  const found = await writer.safeDb(
+    async (tx) => await readPushableLink(tx, { workspaceId, entityId }),
+  );
+  if (Result.isError(found)) {
+    return Result.err(found.error);
+  }
+  const link = found.value === null ? null : syncedPushableLink(found.value);
+  if (link === null) {
+    return Result.ok(AGENT_EDIT_REFRESH.current);
+  }
+  switch (link.status) {
+    case SHAREPOINT_FILE_LINK_STATUS.inSync:
+    case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
+    case SHAREPOINT_FILE_LINK_STATUS.pullFailed:
+    case SHAREPOINT_FILE_LINK_STATUS.pushRefused:
+      break;
+    // A blocked push waits for its own retry; the edit is refused anyway.
+    case SHAREPOINT_FILE_LINK_STATUS.pushBlocked:
+    case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:
+    case SHAREPOINT_FILE_LINK_STATUS.accessLost:
+      return Result.ok(AGENT_EDIT_REFRESH.unchecked);
+    default:
+      link.status satisfies never;
+      return panic("Unhandled SharePoint link status");
+  }
+  const checked = await withSharepointGraph({
+    capability: "files.read",
+    organizationId: writer.organizationId,
+    userId: writer.userId,
+    safeDb: writer.safeDb,
+    recordAuditEvent: writer.recordAuditEvent,
+    signal: writer.signal,
+    call: async (accessToken) => {
+      if (link.status === SHAREPOINT_FILE_LINK_STATUS.inSync) {
+        const read = await getSharepointDriveItemIfChanged({
+          accessToken,
+          driveId: link.driveId,
+          itemId: link.itemId,
+          ifNoneMatch: link.remoteEtag,
+        });
+        if (Result.isError(read)) {
+          return Result.err(read.error);
+        }
+        if (read.value.type === DRIVE_ITEM_READ.notModified) {
+          return Result.ok(AGENT_EDIT_REFRESH.current);
+        }
+      }
+      await pullNow({ accessToken, writer, entityId, now });
+      return Result.ok(AGENT_EDIT_REFRESH.refreshed);
+    },
+  });
+  if (Result.isError(checked)) {
+    const { error } = checked;
+    return HandlerError.is(error) &&
+      error.code !== undefined &&
+      isAgentWriteRefusalCode(error.code)
+      ? Result.ok(AGENT_EDIT_REFRESH.unchecked)
+      : Result.err(error);
+  }
+  return checked;
+};
+
 /** The SharePoint write gate, for callers that receive it from the composition root. */
 export const SHAREPOINT_LINKED_WRITE_GATE = {
+  refresh: refreshLinkedDocumentBeforeAgentEdit,
   clear: clearLinkedAgentWrite,
 } as const satisfies LinkedWriteGate;

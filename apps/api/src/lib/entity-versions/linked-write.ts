@@ -205,8 +205,33 @@ export type ClearLinkedAgentWriteOptions = {
   now: Date;
 };
 
+export type RefreshBeforeAgentEditOptions = {
+  writer: AgentWriter;
+  entityId: SafeId<"entity">;
+  now: Date;
+};
+
+export const AGENT_EDIT_REFRESH = {
+  /** No synced link, or its file still carries the recorded tag. */
+  current: "current",
+  /** SharePoint held a newer file; the document took it, or will. */
+  refreshed: "refreshed",
+  /**
+   * SharePoint or the link refused the check; the write meets the same
+   * refusal and reports it.
+   */
+  unchecked: "unchecked",
+} as const;
+
+export type AgentEditRefresh =
+  (typeof AGENT_EDIT_REFRESH)[keyof typeof AGENT_EDIT_REFRESH];
+
 /** The write gate an automatic edit of a document passes. */
 export type LinkedWriteGate = {
+  /** Before the agent edits: takes a newer file into the document. */
+  refresh: (
+    options: RefreshBeforeAgentEditOptions,
+  ) => Promise<Result<AgentEditRefresh, HandlerError | SafeDbError>>;
   /** Clears the edited bytes for the version writer, or refuses them. */
   clear: (
     options: ClearLinkedAgentWriteOptions,
