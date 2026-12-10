@@ -188,7 +188,7 @@ describe("getKanbanGroups", () => {
       [
         {
           value: "user-1",
-          label: "Zkušební Účet",
+          label: "Radka Pešlová",
           image: "https://example.test/account.jpg",
         },
       ],

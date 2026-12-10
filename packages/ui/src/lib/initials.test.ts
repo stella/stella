@@ -19,7 +19,7 @@ describe("getInitials", () => {
   });
 
   it("handles CJK names (no spaces)", () => {
-    expect(getInitials("测试用户")).toBe("测试");
+    expect(getInitials("欧阳思远")).toBe("欧阳");
     expect(getInitials("東京駅前")).toBe("東京");
   });
 
@@ -28,7 +28,7 @@ describe("getInitials", () => {
   });
 
   it("handles Korean names with space", () => {
-    expect(getInitials("시험 계정")).toBe("시계");
+    expect(getInitials("한 서연")).toBe("한서");
   });
 
   it("returns ? for null", () => {
