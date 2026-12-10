@@ -1793,6 +1793,8 @@ const ClipboardApp = () => {
   const captureUpdatesRef = useRef<ClipboardCaptureUpdate[]>([]);
   const snapshotPendingRef = useRef(false);
   const appliedRevisionRef = useRef(0);
+  // Whether any snapshot was applied; captures need one to apply to.
+  const snapshotAppliedRef = useRef(false);
   const [ageReferenceTime, setAgeReferenceTime] = useState(
     () => Temporal.Now.instant().epochMilliseconds,
   );
@@ -1806,9 +1808,9 @@ const ClipboardApp = () => {
     useState<ClipboardSearchScope>("clips");
   const [searchComposing, setSearchComposing] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [{ snapshot, selection, loaded: historyLoaded }, dispatchClipboard] =
+  const [{ snapshot, selection, read: historyRead }, dispatchClipboard] =
     useReducer(clipboardHistory, {
-      loaded: false,
+      read: "reading",
       snapshot: EMPTY_SNAPSHOT,
       selection: { ids: [], session: 0, copy: "idle" },
     });
@@ -1832,11 +1834,11 @@ const ClipboardApp = () => {
     (snapshot.welcomeStatus === "pending" && !welcomeDismissed);
 
   useExternalSyncEffect(() => {
-    if (!historyLoaded) {
+    if (historyRead !== "read") {
       return;
     }
     markClipboardSnapshotApplied(snapshot);
-  }, [historyLoaded, snapshot]);
+  }, [historyRead, snapshot]);
 
   useExternalSyncEffect(() => {
     markClipboardShellCommit();
@@ -1863,10 +1865,12 @@ const ClipboardApp = () => {
               operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryRead,
               window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
             });
+            dispatchClipboard({ type: "snapshotFailed" });
             setError({ message: errorReadHistory, source: "read" });
             return undefined;
           }
           dispatchClipboard({ type: "snapshotReceived", snapshot: value });
+          snapshotAppliedRef.current = true;
           appliedRevisionRef.current = Math.max(
             appliedRevisionRef.current,
             value.revision,
@@ -1908,6 +1912,7 @@ const ClipboardApp = () => {
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryRead,
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
+          dispatchClipboard({ type: "snapshotFailed" });
           setError({ message: errorReadHistory, source: "read" });
         });
     };
@@ -1972,7 +1977,12 @@ const ClipboardApp = () => {
               captureUpdatesRef.current.push(update);
               return undefined;
             }
-            if (update.revision !== appliedRevisionRef.current + 1) {
+            // A gap, or no snapshot yet to apply it to (the first read
+            // failed): the full snapshot brings it.
+            if (
+              !snapshotAppliedRef.current ||
+              update.revision !== appliedRevisionRef.current + 1
+            ) {
               readSnapshot();
               captureUpdatesRef.current.push(update);
               return undefined;
@@ -2220,8 +2230,8 @@ const ClipboardApp = () => {
 
   const nextGroupColor = nextClipboardGroupColor(snapshot.groups);
   // Until the first history read lands an empty list means nothing yet; a
-  // failed read shows its error instead of placeholders.
-  const historyLoading = !historyLoaded && appError?.source !== "read";
+  // failed first read shows its error instead of placeholders.
+  const historyLoading = historyRead === "reading";
   let emptyStateTitle = t("emptyTitle");
   if (filterQuery) {
     emptyStateTitle = t("noResults");
@@ -2245,6 +2255,7 @@ const ClipboardApp = () => {
               value.revision,
             );
             dispatchClipboard({ type: "snapshotReceived", snapshot: value });
+            snapshotAppliedRef.current = true;
             onSuccess?.();
             return undefined;
           }

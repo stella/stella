@@ -26,20 +26,19 @@ type ShownChange<Values> = {
 };
 
 /**
- * What a second change to a control does while the first is saving: wait,
- * so only the newest is saved after it, or be ignored, for a change whose
- * save is worked out from the stored values and so cannot wait for them.
- */
-type WhileSaving = "queue" | "ignore";
-
-/**
  * The one owner of saving settings controls to the native side.
  *
  * A change shows on its own control at once and is saved; nothing else on the
  * page is disabled or dimmed while it is in flight. Another change to the
  * same control while its save is in flight waits, and only the newest one is
- * saved after it. A refused change shows the stored value again and names
- * its control in `failed`, so its section can say so.
+ * saved after it, whether the first was taken or refused. A refused change
+ * with nothing newer waiting shows the stored value again and names its
+ * control in `failed`, so its section can say so. Changes show in the order
+ * they were made, so moves of different list entries stack as made.
+ *
+ * `saving` says whether a control's change is still being saved, for a
+ * change worked out from the stored values, which cannot wait for them and
+ * is ignored instead.
  *
  * `stored` is what the native side last reported, and `version` the native
  * answer it was read from: `stored` itself unless it is derived anew on each
@@ -92,7 +91,7 @@ export const useSettingChanges = <Values, Control extends string>(
     waiting.current.set(control, null);
     const taken = await save(show(latest.current.values)).catch(() => false);
     const next = waiting.current.get(control) ?? null;
-    if (taken && next !== null) {
+    if (next !== null) {
       await run(control, next);
       return;
     }
@@ -108,17 +107,15 @@ export const useSettingChanges = <Values, Control extends string>(
     control: Control,
     show: (values: Values) => Values,
     save: Save<Values>,
-    whileSaving: WhileSaving = "queue",
   ) => {
-    const saving = waiting.current.has(control);
-    if (saving && whileSaving === "ignore") {
-      return;
-    }
     setFailed(null);
-    setShown((previous) =>
-      new Map(previous).set(control, { base: version, inFlight: true, show }),
-    );
-    if (saving) {
+    setShown((previous) => {
+      // Last in the order, so it shows over every earlier change.
+      const next = new Map(previous);
+      next.delete(control);
+      return next.set(control, { base: version, inFlight: true, show });
+    });
+    if (waiting.current.has(control)) {
       waiting.current.set(control, { save, show });
       return;
     }
@@ -140,5 +137,15 @@ export const useSettingChanges = <Values, Control extends string>(
     return taken;
   };
 
-  return { act, change, clearFailure: () => setFailed(null), failed, values };
+  /** Whether `control` has a change still being saved. */
+  const saving = (control: Control) => waiting.current.has(control);
+
+  return {
+    act,
+    change,
+    clearFailure: () => setFailed(null),
+    failed,
+    saving,
+    values,
+  };
 };

@@ -105,7 +105,7 @@ type ClipboardSettingsControl =
   | "captureStatus"
   | "retention"
   | "screenCapture"
-  | "groupDialog"
+  | `dialog:${number}`
   | `group:${string}`
   | `exclusion:${string}`;
 
@@ -155,7 +155,17 @@ const ClipboardSettingsShown = ({
     ClipboardSettingsSnapshot,
     ClipboardSettingsControl
   >(stored);
-  const [dialog, setDialog] = useState<ClipboardGroupDialogState | null>(null);
+  // Each opened dialog is its own session: a save that finishes after its
+  // dialog closed never closes the one opened since.
+  const [dialog, setDialog] = useState<{
+    session: number;
+    state: ClipboardGroupDialogState;
+  } | null>(null);
+  const sessions = useRef(0);
+  const openDialog = (state: ClipboardGroupDialogState) => {
+    sessions.current += 1;
+    setDialog({ session: sessions.current, state });
+  };
 
   const save = async (
     command: () => Promise<ClipboardSettingsSnapshot | null>,
@@ -198,7 +208,9 @@ const ClipboardSettingsShown = ({
   return (
     <>
       <ClipboardHistorySection
-        failed={failed !== null && failed !== "groupDialog" && !groupsFailed}
+        failed={
+          failed !== null && !failed.startsWith("dialog:") && !groupsFailed
+        }
         onCaptureStatus={(status) => {
           change(
             "captureStatus",
@@ -241,7 +253,7 @@ const ClipboardSettingsShown = ({
       <ClipboardGroupsSection
         failed={groupsFailed}
         onCreate={() => {
-          setDialog({
+          openDialog({
             color: nextClipboardGroupColor(values.groups),
             itemId: null,
             name: "",
@@ -249,7 +261,7 @@ const ClipboardSettingsShown = ({
           });
         }}
         onDelete={(group) => {
-          setDialog({
+          openDialog({
             groupId: group.id,
             groupName: group.name,
             mode: "keepClips",
@@ -268,7 +280,7 @@ const ClipboardSettingsShown = ({
           );
         }}
         onEdit={(group) => {
-          setDialog({
+          openDialog({
             color: group.color,
             groupId: group.id,
             name: group.name,
@@ -282,21 +294,28 @@ const ClipboardSettingsShown = ({
       />
       {dialog === null ? null : (
         <ClipboardSettingsGroupDialog
-          dialog={dialog}
-          failed={failed === "groupDialog"}
-          onChange={setDialog}
+          dialog={dialog.state}
+          failed={failed === `dialog:${dialog.session}`}
+          onChange={(state) => {
+            setDialog((current) =>
+              current === null ? null : { ...current, state },
+            );
+          }}
           onClose={() => {
             setDialog(null);
             clearFailure();
           }}
           onSubmit={(submitted) => {
-            void act("groupDialog", async () =>
+            const { session } = dialog;
+            void act(`dialog:${session}`, async () =>
               save(async () =>
                 clipboardSettingsCommands.submitGroupDialog(submitted),
               ),
             ).then((succeeded) => {
               if (succeeded) {
-                setDialog(null);
+                setDialog((current) =>
+                  current?.session === session ? null : current,
+                );
               }
               return undefined;
             });

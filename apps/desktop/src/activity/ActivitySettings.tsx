@@ -470,10 +470,11 @@ const CaptureModeList = ({
     ...kept,
   ]);
   // Each listed app's mode as read; a choice shows on its row at once.
-  const { change, values: modes } = useSettingChanges<
-    ReadonlyMap<string, CaptureMode>,
-    string
-  >(
+  const {
+    change,
+    saving,
+    values: modes,
+  } = useSettingChanges<ReadonlyMap<string, CaptureMode>, string>(
     new Map(
       apps.map(({ identifier }) => [
         identifier,
@@ -489,6 +490,11 @@ const CaptureModeList = ({
         : [...previous, app],
     );
   const choose = (app: ActivityAppExclusion, target: CaptureMode) => {
+    // Every choice is worked out from the stored lists, so one made while
+    // this row still saves would undo or race it: it is ignored instead.
+    if (saving(app.identifier)) {
+      return;
+    }
     if (target === "nothing") {
       keep(app);
       onExclude(app);
@@ -519,8 +525,6 @@ const CaptureModeList = ({
         () => settle(false),
       );
     };
-    // The commands are worked out from the stored lists, so another choice
-    // on this row waits for no answer: it is ignored until this one lands.
     change(
       app.identifier,
       (shown) => new Map(shown).set(app.identifier, target),
@@ -528,7 +532,6 @@ const CaptureModeList = ({
         await new Promise<boolean>((resolve) => {
           send(first, rest, resolve);
         }),
-      "ignore",
     );
   };
   const captureModes = (

@@ -108,7 +108,7 @@ describe("settings answers in the Clips window", () => {
 
   test("the history reducer applies an answer without dropping the selection", () => {
     const state = {
-      loaded: true,
+      read: "read" as const,
       selection: {
         ids: ["clip-1"],
         session: 2,
@@ -130,9 +130,9 @@ describe("settings answers in the Clips window", () => {
     ).toBe(state);
   });
 
-  test("history counts as loaded only once a read snapshot lands", () => {
+  test("history counts as read only once a read snapshot lands", () => {
     const placeholder = {
-      loaded: false,
+      read: "reading" as const,
       selection: {
         ids: [],
         session: 0,
@@ -146,7 +146,7 @@ describe("settings answers in the Clips window", () => {
       settings: settings({ retention: "year", revision: 5 }),
       type: "settingsReceived",
     });
-    expect(answered.loaded).toBe(false);
+    expect(answered.read).toBe("reading");
     const [item] = snapshot().items;
     if (item === undefined) {
       throw new TypeError("The fixture snapshot has a clip");
@@ -161,8 +161,28 @@ describe("settings answers in the Clips window", () => {
       snapshot: snapshot({ revision: 3 }),
       type: "snapshotReceived",
     });
-    expect(read.loaded).toBe(true);
+    expect(read.read).toBe("read");
     expect(read.snapshot.items).toEqual(snapshot().items);
+  });
+
+  test("a failed first read stops the wait; a later one keeps the history", () => {
+    const placeholder = {
+      read: "reading" as const,
+      selection: {
+        ids: [],
+        session: 0,
+        copy: "idle",
+      } satisfies ClipboardSelectionState,
+      snapshot: snapshot({ items: [], revision: 0 }),
+    };
+    const failed = clipboardHistory(placeholder, { type: "snapshotFailed" });
+    expect(failed.read).toBe("unreadable");
+    const read = clipboardHistory(failed, {
+      snapshot: snapshot({ revision: 3 }),
+      type: "snapshotReceived",
+    });
+    expect(read.read).toBe("read");
+    expect(clipboardHistory(read, { type: "snapshotFailed" })).toBe(read);
   });
 
   test("a full snapshot carries the settings, and a settings answer carries no clip", () => {

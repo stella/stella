@@ -65,18 +65,12 @@ const setCapture = (hook: Hook, saves: Saves, capture: boolean) => {
   });
 };
 
-const setRetention = (
-  hook: Hook,
-  saves: Saves,
-  retention: string,
-  whileSaving: "queue" | "ignore" = "queue",
-) => {
+const setRetention = (hook: Hook, saves: Saves, retention: string) => {
   act(() => {
     hook.result.current.change(
       "retention",
       (shown) => ({ ...shown, retention }),
       saves.save(retention),
-      whileSaving,
     );
   });
 };
@@ -180,15 +174,59 @@ test("a taken change stays shown over a read that landed while it saved", async 
   });
 });
 
-test("a change that cannot wait is ignored while its control saves", async () => {
+test("a refused save still sends the newest change waiting behind it", async () => {
   const saves = heldSaves();
   const hook = render(STORED);
-  setRetention(hook, saves, "week", "ignore");
-  setRetention(hook, saves, "year", "ignore");
-  expect(hook.result.current.values.retention).toBe("week");
+  setRetention(hook, saves, "week");
+  setRetention(hook, saves, "year");
+  await saves.answer(false);
+  // The newer choice supersedes the refused one: it is shown and sent.
+  expect(saves.labels()).toEqual(["year"]);
+  expect(hook.result.current.values.retention).toBe("year");
+  expect(hook.result.current.failed).toBeNull();
+  await saves.answer(false);
+  expect(hook.result.current.values.retention).toBe("month");
+  expect(hook.result.current.failed).toBe("retention");
+});
+
+test("changes show in the order they were made, across controls", () => {
+  const saves = heldSaves();
+  type Order = { order: string[] };
+  const hook = renderHook(() =>
+    useSettingChanges<Order, "a" | "b">({ order: ["a", "b"] }),
+  );
+  // Moves one entry to a place in the list, as a group move does.
+  const move = (id: "a" | "b", index: number) => {
+    act(() => {
+      hook.result.current.change(
+        id,
+        (shown) => {
+          const rest = shown.order.filter((entry) => entry !== id);
+          return {
+            order: [...rest.slice(0, index), id, ...rest.slice(index)],
+          };
+        },
+        async () => await saves.save(id)(STORED),
+      );
+    });
+  };
+  move("a", 1);
+  expect(hook.result.current.values.order).toEqual(["b", "a"]);
+  move("b", 1);
+  expect(hook.result.current.values.order).toEqual(["a", "b"]);
+  move("a", 1);
+  expect(hook.result.current.values.order).toEqual(["b", "a"]);
+});
+
+test("a control says whether its change is still being saved", async () => {
+  const saves = heldSaves();
+  const hook = render(STORED);
+  expect(hook.result.current.saving("retention")).toBe(false);
+  setRetention(hook, saves, "week");
+  expect(hook.result.current.saving("retention")).toBe(true);
+  expect(hook.result.current.saving("capture")).toBe(false);
   await saves.answer(true);
-  expect(saves.calls).toHaveLength(0);
-  expect(hook.result.current.values.retention).toBe("week");
+  expect(hook.result.current.saving("retention")).toBe(false);
 });
 
 test("an action pressed again while it runs is ignored", async () => {
