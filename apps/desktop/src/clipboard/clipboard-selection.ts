@@ -112,7 +112,7 @@ export const clipboardDismissalCopy = (
  * placeholder, and an empty list means nothing yet), a read that failed
  * before any snapshot landed, or a snapshot applied.
  */
-export type ClipboardHistoryRead = "reading" | "unreadable" | "read";
+type ClipboardHistoryRead = "reading" | "unreadable" | "read";
 
 type ClipboardHistoryState = {
   snapshot: ClipboardSnapshot;
