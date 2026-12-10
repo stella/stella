@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Sempre lançar as janelas que contêm “{value}” no caso {matter}?",
     "ruleTitleContains": "O título da janela contém “{value}”",
     "ruleTitleStartsWith": "O título da janela começa com “{value}”",
-    "savingCapturePreference": "Salvando sua preferência de registro…",
     "scopedExclusionAdd": "Adicionar regra para títulos de janela",
     "scopedExclusionKeyword": "Palavras no título",
     "scopedExclusionKeywordRequired": "Digite as palavras que você quer encontrar no título da janela.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → navegar",
     "link": "Link",
     "loadingAutostart": "Verificando se a área de transferência inicia ao entrar…",
+    "loadingClips": "Carregando os recortes…",
     "local": "Local",
     "memoryOnly": "O armazenamento criptografado está indisponível. O histórico da área de transferência e as configurações de aplicativos excluídos serão mantidos apenas até o stella desktop ser encerrado.",
     "moreItemActions": "Mais ações para o item {number}",
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Correções aprendidas",
       "title": "Correções aprendidas com suas edições",
-      "unreadable": "Não foi possível ler o que a stella aprendeu.",
-      "working": "Salvando a alteração…"
+      "unreadable": "Não foi possível ler o que a stella aprendeu."
     },
     "lede": "Segure <key>{shortcut}</key> e fale. O texto aparece onde você está digitando.",
     "managed": "Sua organização desativou o ditado e a transcrição de gravações neste computador.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "O ponto de controle, a finalização ou a transferência requer atenção.",
     "notifications": "Notificações",
     "openStellaWeb": "Abrir a stella web",
-    "openingRecoveryFolder": "Abrindo a pasta de recuperação…",
     "pageEmpty": "Não há nada para configurar aqui neste computador.",
     "pages": {
       "about": "Sobre",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "As edições foram deixadas de lado para essa conta. Conecte-se novamente a essa conta para abrir a pasta dela.",
     "recoveryTitle": "Edições deixadas de lado",
     "recoveryUnassigned": "Algumas edições não têm uma conta registrada. Abra a pasta delas para recuperá-las manualmente.",
-    "refreshingRecovery": "Verificando as edições pendentes de recuperação…",
     "revealAppData": "Mostrar dados do aplicativo",
     "sendCrashReports": "Enviar relatórios de falhas e erros",
     "sendCrashReportsDescription": "Erros técnicos, tempos e resumos de falhas; sem documentos, conteúdo da área de transferência ou dados de atividade.",

@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Vždy zaradiť okná obsahujúce „{value}“ do spisu {matter}?",
     "ruleTitleContains": "Názov okna obsahuje „{value}“",
     "ruleTitleStartsWith": "Názov okna začína „{value}“",
-    "savingCapturePreference": "Ukladá sa nastavenie zaznamenávania…",
     "scopedExclusionAdd": "Pridať pravidlo pre názov okna",
     "scopedExclusionKeyword": "Slová v názve okna",
     "scopedExclusionKeywordRequired": "Zadajte slová, ktoré sa majú hľadať v názve okna.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → prechádzať",
     "link": "Odkaz",
     "loadingAutostart": "Kontroluje sa spúšťanie schránky pri prihlásení…",
+    "loadingClips": "Načítavajú sa klipy…",
     "local": "Miestne",
     "memoryOnly": "Šifrované úložisko nie je dostupné. História schránky a nastavenia vylúčených aplikácií zostanú len do ukončenia stella desktop.",
     "moreItemActions": "Ďalšie akcie pre položku {number}",
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Naučené opravy",
       "title": "Opravy naučené z vašich úprav",
-      "unreadable": "To, čo sa stella naučila, sa nedá načítať.",
-      "working": "Ukladá sa zmena…"
+      "unreadable": "To, čo sa stella naučila, sa nedá načítať."
     },
     "lede": "Podržte <key>{shortcut}</key> a hovorte. Text sa zobrazí tam, kde píšete.",
     "managed": "Vaša organizácia na tomto počítači vypla diktovanie a prepis nahrávok.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Kontrolný bod, dokončenie alebo odovzdanie vyžaduje pozornosť.",
     "notifications": "Oznámenia",
     "openStellaWeb": "Otvoriť stella web",
-    "openingRecoveryFolder": "Otvára sa priečinok na obnovenie…",
     "pageEmpty": "Na tomto počítači tu nie je čo nastaviť.",
     "pages": {
       "about": "O aplikácii",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Úpravy boli odložené pre daný účet. Znova sa k nemu pripojte a otvorte jeho priečinok.",
     "recoveryTitle": "Odložené úpravy",
     "recoveryUnassigned": "Pri niektorých úpravách nie je zaznamenaný účet. Otvorte ich priečinok a obnovte ich manuálne.",
-    "refreshingRecovery": "Kontrolujú sa úpravy čakajúce na obnovenie…",
     "revealAppData": "Zobraziť dáta aplikácie",
     "sendCrashReports": "Odosielať hlásenia pádov a chýb",
     "sendCrashReportsDescription": "Technické chyby, časové údaje a súhrny pádov; žiadne dokumenty, obsah schránky ani údaje o aktivite.",

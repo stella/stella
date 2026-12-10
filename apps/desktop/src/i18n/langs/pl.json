@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Zawsze przypisywać okna zawierające „{value}” do sprawy {matter}?",
     "ruleTitleContains": "Tytuł okna zawiera „{value}”",
     "ruleTitleStartsWith": "Tytuł okna zaczyna się od „{value}”",
-    "savingCapturePreference": "Zapisywanie ustawienia rejestrowania…",
     "scopedExclusionAdd": "Dodaj regułę tytułu okna",
     "scopedExclusionKeyword": "Słowa w tytule okna",
     "scopedExclusionKeywordRequired": "Wpisz słowa, których chcesz szukać w tytule okna.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → nawigacja",
     "link": "Link",
     "loadingAutostart": "Sprawdzanie, czy schowek uruchamia się przy logowaniu…",
+    "loadingClips": "Wczytywanie wycinków…",
     "local": "Lokalnie",
     "memoryOnly": "Zaszyfrowana pamięć jest niedostępna. Historia schowka i ustawienia wykluczonych aplikacji zostaną zachowane tylko do zamknięcia stella desktop.",
     "moreItemActions": "Więcej działań dla elementu {number}",
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Wyuczone poprawki",
       "title": "Poprawki wyuczone z Twoich zmian",
-      "unreadable": "Nie udało się odczytać tego, czego nauczyła się stella.",
-      "working": "Zapisywanie zmiany…"
+      "unreadable": "Nie udało się odczytać tego, czego nauczyła się stella."
     },
     "lede": "Przytrzymaj <key>{shortcut}</key> i mów. Tekst pojawi się tam, gdzie piszesz.",
     "managed": "Twoja organizacja wyłączyła na tym komputerze dyktowanie i transkrypcję nagrań.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Punkt kontrolny, finalizacja lub przekazanie wymaga uwagi.",
     "notifications": "Powiadomienia",
     "openStellaWeb": "Otwórz stella web",
-    "openingRecoveryFolder": "Otwieranie folderu odzyskiwania…",
     "pageEmpty": "Na tym komputerze nie ma tu nic do ustawienia.",
     "pages": {
       "about": "Informacje",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Zmiany odłożono dla tego konta. Połącz się ponownie z tym kontem, aby otworzyć jego folder.",
     "recoveryTitle": "Odłożone zmiany",
     "recoveryUnassigned": "Niektóre zmiany nie mają przypisanego konta. Otwórz ich folder, aby ręcznie je odzyskać.",
-    "refreshingRecovery": "Sprawdzanie zmian do odzyskania…",
     "revealAppData": "Pokaż dane aplikacji",
     "sendCrashReports": "Wysyłaj raporty awarii i błędów",
     "sendCrashReportsDescription": "Błędy techniczne, pomiary czasu i podsumowania awarii; bez dokumentów, zawartości schowka i danych o aktywności.",

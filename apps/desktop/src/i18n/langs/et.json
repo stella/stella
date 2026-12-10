@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Kas lisada „{value}“ sisaldavad aknad alati toimikusse {matter}?",
     "ruleTitleContains": "Akna pealkiri sisaldab „{value}“",
     "ruleTitleStartsWith": "Akna pealkiri algab „{value}“",
-    "savingCapturePreference": "Salvestamiseelistuse talletamine…",
     "scopedExclusionAdd": "Lisa akna pealkirja reegel",
     "scopedExclusionKeyword": "Sõnad pealkirjas",
     "scopedExclusionKeywordRequired": "Sisesta sõnad, mida akna pealkirjast otsida.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → liigu",
     "link": "Link",
     "loadingAutostart": "Kontrollitakse, kas lõikelaud käivitub sisselogimisel…",
+    "loadingClips": "Lõigete laadimine…",
     "local": "Kohalik",
     "memoryOnly": "Krüpteeritud salvestusruum pole saadaval. Lõikepuhvri ajalugu ja välistatud rakenduste seaded säilivad ainult stella desktop sulgemiseni.",
     "moreItemActions": "Veel toiminguid kirjega {number}",
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Õpitud parandused",
       "title": "Teie parandustest õpitud parandused",
-      "unreadable": "Seda, mida stella õppis, ei saanud lugeda.",
-      "working": "Muudatuse salvestamine…"
+      "unreadable": "Seda, mida stella õppis, ei saanud lugeda."
     },
     "lede": "Hoidke all klahve <key>{shortcut}</key> ja rääkige. Tekst ilmub sinna, kuhu kirjutate.",
     "managed": "Teie organisatsioon on selles arvutis dikteerimise ja salvestiste transkribeerimise välja lülitanud.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Kontrollpunkt, lõpetamine või üleandmine vajab tähelepanu.",
     "notifications": "Teavitused",
     "openStellaWeb": "Ava stella web",
-    "openingRecoveryFolder": "Taastekausta avamine…",
     "pageEmpty": "Selles arvutis pole siin midagi seadistada.",
     "pages": {
       "about": "Teave",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Muudatused pandi kõrvale selle konto jaoks. Selle kausta avamiseks ühenda konto uuesti.",
     "recoveryTitle": "Kõrvale pandud muudatused",
     "recoveryUnassigned": "Mõnel muudatusel pole registreeritud kontot. Nende käsitsi taastamiseks ava kaust.",
-    "refreshingRecovery": "Taastatavate muudatuste kontrollimine…",
     "revealAppData": "Kuva rakenduse andmed",
     "sendCrashReports": "Saada krahhi- ja veateateid",
     "sendCrashReportsDescription": "Tehnilised vead, ajamõõtmised ja krahhide kokkuvõtted; ei sisalda dokumente, lõikelaua sisu ega tegevusandmeid.",

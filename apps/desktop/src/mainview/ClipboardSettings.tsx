@@ -66,6 +66,7 @@ import {
   canCreateClipboardGroup,
   CLIPBOARD_RETENTION_LABEL_KEYS,
   clipboardGroupDropIndex,
+  clipboardGroupsMoved,
   clipboardGroupStepIndex,
   clipboardSettingsCommands,
   verticalDropPosition,
@@ -86,6 +87,7 @@ import {
   useClipboardGroupDialogFrame,
 } from "../clipboard/ClipboardGroupDialog";
 import { nextClipboardGroupColor } from "../clipboard/ClipboardGroupFields";
+import { useSettingChanges } from "../shared/use-setting-changes";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
@@ -97,8 +99,15 @@ import { useNativeStatus } from "./AgentSubscriptionsSection";
 const readClipboardSettings = async () =>
   invoke<unknown>("clipboard_get_settings");
 
-/** Which section a failed change belongs to, so its error shows there. */
-type ClipboardSettingsFailure = "history" | "groups" | null;
+/** Each control a change is saved from: the history settings, an excluded
+ *  app's removal, and any group change. */
+type ClipboardSettingsControl =
+  | "captureStatus"
+  | "retention"
+  | "screenCapture"
+  | `dialog:${number}`
+  | `group:${string}`
+  | `exclusion:${string}`;
 
 /**
  * The clipboard's settings in the Settings window: how history is kept and
@@ -116,10 +125,6 @@ export const ClipboardSettingsSections = () => {
   const [answered, setAnswered] = useState<ClipboardSettingsSnapshot | null>(
     null,
   );
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<ClipboardSettingsFailure>(null);
-  const [dialog, setDialog] = useState<ClipboardGroupDialogState | null>(null);
-
   const settings =
     answered !== null &&
     (stored === null || answered.revision > stored.revision)
@@ -128,17 +133,46 @@ export const ClipboardSettingsSections = () => {
   if (settings === null) {
     return null;
   }
+  return (
+    <ClipboardSettingsShown
+      onAnswer={setAnswered}
+      refresh={refresh}
+      stored={settings}
+    />
+  );
+};
 
-  const run = async (
-    section: Exclude<ClipboardSettingsFailure, null>,
+const ClipboardSettingsShown = ({
+  onAnswer,
+  refresh,
+  stored,
+}: {
+  onAnswer: (answer: ClipboardSettingsSnapshot) => void;
+  refresh: () => void;
+  stored: ClipboardSettingsSnapshot;
+}) => {
+  const { act, change, clearFailure, failed, values } = useSettingChanges<
+    ClipboardSettingsSnapshot,
+    ClipboardSettingsControl
+  >(stored);
+  // Each opened dialog is its own session: a save that finishes after its
+  // dialog closed never closes the one opened since.
+  const [dialog, setDialog] = useState<{
+    session: number;
+    state: ClipboardGroupDialogState;
+  } | null>(null);
+  const sessions = useRef(0);
+  const openDialog = (state: ClipboardGroupDialogState) => {
+    sessions.current += 1;
+    setDialog({ session: sessions.current, state });
+  };
+
+  const save = async (
     command: () => Promise<ClipboardSettingsSnapshot | null>,
   ) => {
-    setPending(true);
-    setFailure(null);
     const answer = await command().catch(() => undefined);
-    setPending(false);
     if (answer) {
-      setAnswered(answer);
+      onAnswer(answer);
       return true;
     }
     // Fixed codes only: a settings error may name a group or an app.
@@ -150,41 +184,84 @@ export const ClipboardSettingsSections = () => {
       operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryUpdate,
       window: DESKTOP_TELEMETRY_WINDOWS.main,
     });
-    setFailure(section);
     refresh();
     return false;
   };
 
+  // Each group's place is its own control: a second move of the same group
+  // waits for the first, and only the place it ends up in is saved.
   const moveGroup = (id: string, index: number | null) => {
     if (index !== null) {
-      void run("groups", async () =>
-        clipboardSettingsCommands.moveGroup({ id, index }),
+      change(
+        `group:${id}`,
+        (shown) => ({
+          ...shown,
+          groups: clipboardGroupsMoved(shown.groups, id, index),
+        }),
+        async () =>
+          save(async () => clipboardSettingsCommands.moveGroup({ id, index })),
       );
     }
   };
+  const groupsFailed = failed?.startsWith("group:") ?? false;
 
   return (
     <>
       <ClipboardHistorySection
-        failed={failure === "history"}
-        onRun={(command) => {
-          void run("history", command);
+        failed={
+          failed !== null && !failed.startsWith("dialog:") && !groupsFailed
+        }
+        onCaptureStatus={(status) => {
+          change(
+            "captureStatus",
+            (shown) => ({ ...shown, captureStatus: status }),
+            async () =>
+              save(async () =>
+                clipboardSettingsCommands.setCaptureStatus(status),
+              ),
+          );
         }}
-        pending={pending}
-        settings={settings}
+        onRemoveExclusion={(identifier) => {
+          void act(`exclusion:${identifier}`, async () =>
+            save(async () =>
+              clipboardSettingsCommands.removeSourceAppExclusion(identifier),
+            ),
+          );
+        }}
+        onRetention={(retention) => {
+          change(
+            "retention",
+            (shown) => ({ ...shown, retention }),
+            async () =>
+              save(async () =>
+                clipboardSettingsCommands.setRetention(retention),
+              ),
+          );
+        }}
+        onScreenCapture={(capture) => {
+          change(
+            "screenCapture",
+            (shown) => ({ ...shown, screenCapture: capture }),
+            async () =>
+              save(async () =>
+                clipboardSettingsCommands.setScreenCapture(capture),
+              ),
+          );
+        }}
+        settings={values}
       />
       <ClipboardGroupsSection
-        failed={failure === "groups"}
+        failed={groupsFailed}
         onCreate={() => {
-          setDialog({
-            color: nextClipboardGroupColor(settings.groups),
+          openDialog({
+            color: nextClipboardGroupColor(values.groups),
             itemId: null,
             name: "",
             type: "createGroup",
           });
         }}
         onDelete={(group) => {
-          setDialog({
+          openDialog({
             groupId: group.id,
             groupName: group.name,
             mode: "keepClips",
@@ -196,14 +273,14 @@ export const ClipboardSettingsSections = () => {
             draggedId,
             clipboardGroupDropIndex({
               draggedId,
-              groups: settings.groups,
+              groups: values.groups,
               position,
               targetId,
             }),
           );
         }}
         onEdit={(group) => {
-          setDialog({
+          openDialog({
             color: group.color,
             groupId: group.id,
             name: group.name,
@@ -211,26 +288,34 @@ export const ClipboardSettingsSections = () => {
           });
         }}
         onStep={(id, step) => {
-          moveGroup(id, clipboardGroupStepIndex(settings.groups, id, step));
+          moveGroup(id, clipboardGroupStepIndex(values.groups, id, step));
         }}
-        pending={pending}
-        settings={settings}
+        settings={values}
       />
       {dialog === null ? null : (
         <ClipboardSettingsGroupDialog
-          dialog={dialog}
-          failed={failure === "groups"}
-          onChange={setDialog}
+          dialog={dialog.state}
+          failed={failed === `dialog:${dialog.session}`}
+          onChange={(state) => {
+            setDialog((current) =>
+              current === null ? null : { ...current, state },
+            );
+          }}
           onClose={() => {
             setDialog(null);
-            setFailure(null);
+            clearFailure();
           }}
           onSubmit={(submitted) => {
-            void run("groups", async () =>
-              clipboardSettingsCommands.submitGroupDialog(submitted),
+            const { session } = dialog;
+            void act(`dialog:${session}`, async () =>
+              save(async () =>
+                clipboardSettingsCommands.submitGroupDialog(submitted),
+              ),
             ).then((succeeded) => {
               if (succeeded) {
-                setDialog(null);
+                setDialog((current) =>
+                  current?.session === session ? null : current,
+                );
               }
               return undefined;
             });
@@ -322,13 +407,19 @@ const SettingsFailure = ({ failed }: { failed: boolean }) => {
 
 const ClipboardHistorySection = ({
   failed,
-  onRun,
-  pending,
+  onCaptureStatus,
+  onRemoveExclusion,
+  onRetention,
+  onScreenCapture,
   settings,
 }: {
   failed: boolean;
-  onRun: (command: () => Promise<ClipboardSettingsSnapshot | null>) => void;
-  pending: boolean;
+  onCaptureStatus: (status: ClipboardSettingsSnapshot["captureStatus"]) => void;
+  onRemoveExclusion: (identifier: string) => void;
+  onRetention: (retention: ClipboardSettingsSnapshot["retention"]) => void;
+  onScreenCapture: (
+    capture: ClipboardSettingsSnapshot["screenCapture"],
+  ) => void;
   settings: ClipboardSettingsSnapshot;
 }) => {
   const t = useTranslations("clipboardSettings");
@@ -348,14 +439,9 @@ const ClipboardHistorySection = ({
         <Switch
           aria-describedby={captureIds.description}
           checked={settings.captureStatus === "active"}
-          disabled={pending}
           id={captureIds.control}
           onCheckedChange={(checked) => {
-            onRun(async () =>
-              clipboardSettingsCommands.setCaptureStatus(
-                checked ? "active" : "paused",
-              ),
-            );
+            onCaptureStatus(checked ? "active" : "paused");
           }}
         />
       </SettingsRow>
@@ -365,10 +451,9 @@ const ClipboardHistorySection = ({
         title={tClipboard("retention")}
       >
         <Select<string>
-          disabled={pending}
           onValueChange={(value) => {
             if (isClipboardRetention(value) && value !== settings.retention) {
-              onRun(async () => clipboardSettingsCommands.setRetention(value));
+              onRetention(value);
             }
           }}
           value={settings.retention}
@@ -404,14 +489,9 @@ const ClipboardHistorySection = ({
         <Switch
           aria-describedby={recordingsIds.description}
           checked={settings.screenCapture === "visible"}
-          disabled={pending}
           id={recordingsIds.control}
           onCheckedChange={(checked) => {
-            onRun(async () =>
-              clipboardSettingsCommands.setScreenCapture(
-                checked ? "visible" : "hidden",
-              ),
-            );
+            onScreenCapture(checked ? "visible" : "hidden");
           }}
         />
       </SettingsRow>
@@ -438,11 +518,7 @@ const ClipboardHistorySection = ({
             <Button
               aria-label={removeLabel}
               onClick={() => {
-                onRun(async () =>
-                  clipboardSettingsCommands.removeSourceAppExclusion(
-                    exclusion.identifier,
-                  ),
-                );
+                onRemoveExclusion(exclusion.identifier);
               }}
               size="icon"
               title={removeLabel}
@@ -471,7 +547,6 @@ const ClipboardGroupsSection = ({
   onDrop,
   onEdit,
   onStep,
-  pending,
   settings,
 }: {
   failed: boolean;
@@ -480,7 +555,6 @@ const ClipboardGroupsSection = ({
   onDrop: (drop: ClipboardGroupDrop) => void;
   onEdit: (group: ClipboardGroup) => void;
   onStep: (id: string, step: -1 | 1) => void;
-  pending: boolean;
   settings: ClipboardSettingsSnapshot;
 }) => {
   const t = useTranslations("clipboardSettings");
@@ -494,7 +568,7 @@ const ClipboardGroupsSection = ({
     <SettingsSection
       action={
         <Button
-          disabled={pending || !canCreate}
+          disabled={!canCreate}
           disabledReason={canCreate ? undefined : limitReached}
           onClick={onCreate}
           variant="ghost"
@@ -509,7 +583,6 @@ const ClipboardGroupsSection = ({
       {groups.length === 0 ? <ListEmpty>{t("groupsEmpty")}</ListEmpty> : null}
       {groups.map((group, index) => (
         <ClipboardGroupRow
-          disabled={pending}
           group={group}
           isFirst={index === 0}
           isLast={index === groups.length - 1}
@@ -538,7 +611,6 @@ const draggedGroupId = (data: Record<string | symbol, unknown>) =>
 /** One group: its colour and name, and its actions, which also move it from
  *  the keyboard. The row itself drags. */
 const ClipboardGroupRow = ({
-  disabled,
   group,
   isFirst,
   isLast,
@@ -547,7 +619,6 @@ const ClipboardGroupRow = ({
   onEdit,
   onStep,
 }: {
-  disabled: boolean;
   group: ClipboardGroup;
   isFirst: boolean;
   isLast: boolean;
@@ -565,7 +636,6 @@ const ClipboardGroupRow = ({
     (draggedId: string, position: InlineDropPosition) =>
       onDrop({ draggedId, position, targetId: group.id }),
   );
-  const canDrag = useLatestCallback(() => !disabled);
 
   useExternalSyncEffect(() => {
     const element = rowRef.current;
@@ -574,7 +644,6 @@ const ClipboardGroupRow = ({
     }
     return combine(
       draggable({
-        canDrag: () => canDrag(),
         element,
         getInitialData: () => ({
           groupId: group.id,
@@ -609,31 +678,29 @@ const ClipboardGroupRow = ({
         },
       }),
     );
-  }, [canDrag, drop, group.id]);
+  }, [drop, group.id]);
 
   // One list for the right-click menu and the row's "…" button.
   const actions = [
     {
-      disabled,
       icon: <PencilIcon aria-hidden="true" />,
       label: tClipboard("editGroup"),
       onClick: onEdit,
     },
     {
-      disabled: disabled || isFirst,
+      disabled: isFirst,
       icon: <ArrowUpIcon aria-hidden="true" />,
       label: t("moveGroupUp"),
       onClick: () => onStep(-1),
       separatorBefore: true,
     },
     {
-      disabled: disabled || isLast,
+      disabled: isLast,
       icon: <ArrowDownIcon aria-hidden="true" />,
       label: t("moveGroupDown"),
       onClick: () => onStep(1),
     },
     {
-      disabled,
       icon: <Trash2Icon aria-hidden="true" />,
       label: tClipboard("deleteGroup"),
       onClick: onDelete,
@@ -649,8 +716,7 @@ const ClipboardGroupRow = ({
     <EntityActions actions={actions} label={actionsLabel}>
       <ListItem
         className={cn(
-          "group/clipboard-group relative",
-          !disabled && "cursor-grab",
+          "group/clipboard-group relative cursor-grab",
           dragging && "opacity-50",
         )}
         data-clipboard-settings-group-id={group.id}

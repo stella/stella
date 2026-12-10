@@ -307,7 +307,6 @@
     "ruleProposalTitle": "¿Asignar siempre las ventanas que contengan «{value}» al asunto {matter}?",
     "ruleTitleContains": "El título de la ventana contiene «{value}»",
     "ruleTitleStartsWith": "El título de la ventana empieza por «{value}»",
-    "savingCapturePreference": "Guardando su preferencia de registro…",
     "scopedExclusionAdd": "Añadir regla para títulos de ventana",
     "scopedExclusionKeyword": "Palabras en el título",
     "scopedExclusionKeywordRequired": "Introduce las palabras que quieres buscar en el título de la ventana.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → navegar",
     "link": "Enlace",
     "loadingAutostart": "Comprobando si el portapapeles se inicia al iniciar sesión…",
+    "loadingClips": "Cargando los clips…",
     "local": "Local",
     "memoryOnly": "El almacenamiento cifrado no está disponible. El historial del portapapeles y la configuración de aplicaciones excluidas se conservarán solo hasta cerrar stella desktop.",
     "moreItemActions": "Más acciones para el elemento {number}",
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Correcciones aprendidas",
       "title": "Correcciones aprendidas de tus cambios",
-      "unreadable": "No se pudo leer lo que aprendió stella.",
-      "working": "Guardando el cambio…"
+      "unreadable": "No se pudo leer lo que aprendió stella."
     },
     "lede": "Mantén pulsado <key>{shortcut}</key> y habla. El texto aparece donde estás escribiendo.",
     "managed": "Tu organización ha desactivado el dictado y la transcripción de grabaciones en este ordenador.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Punto de control, finalización o traspaso necesita atención.",
     "notifications": "Notificaciones",
     "openStellaWeb": "Abrir stella web",
-    "openingRecoveryFolder": "Abriendo la carpeta de recuperación…",
     "pageEmpty": "Aquí no hay nada que configurar en este ordenador.",
     "pages": {
       "about": "Acerca de",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Las ediciones se apartaron para esa cuenta. Vuelve a conectar esa cuenta para abrir su carpeta.",
     "recoveryTitle": "Ediciones apartadas",
     "recoveryUnassigned": "Algunas ediciones no tienen una cuenta registrada. Abre su carpeta para recuperarlas manualmente.",
-    "refreshingRecovery": "Comprobando los cambios pendientes de recuperar…",
     "revealAppData": "Mostrar datos de la app",
     "sendCrashReports": "Enviar informes de fallos y errores",
     "sendCrashReportsDescription": "Errores técnicos, tiempos y resúmenes de fallos; sin documentos, contenido del portapapeles ni datos de actividad.",

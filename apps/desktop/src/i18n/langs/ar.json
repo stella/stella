@@ -307,7 +307,6 @@
     "ruleProposalTitle": "هل تريد دائمًا إدراج النوافذ التي تحتوي على «{value}» ضمن الملف القانوني {matter}؟",
     "ruleTitleContains": "عنوان النافذة يحتوي على «{value}»",
     "ruleTitleStartsWith": "عنوان النافذة يبدأ بـ«{value}»",
-    "savingCapturePreference": "جارٍ حفظ تفضيل التسجيل…",
     "scopedExclusionAdd": "إضافة قاعدة لعنوان النافذة",
     "scopedExclusionKeyword": "الكلمات الواردة في العنوان",
     "scopedExclusionKeywordRequired": "أدخل الكلمات التي تريد مطابقتها في عنوان النافذة.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → للتنقل",
     "link": "رابط",
     "loadingAutostart": "جارٍ التحقق من تشغيل الحافظة عند تسجيل الدخول…",
+    "loadingClips": "جارٍ تحميل المقتطفات…",
     "local": "محلي",
     "memoryOnly": "التخزين المشفَّر غير متاح. سيُحتفظ بسجل الحافظة وإعدادات التطبيقات المستثناة حتى إنهاء stella desktop فقط.",
     "moreItemActions": "مزيد من الإجراءات للعنصر {number}",
@@ -948,8 +948,7 @@
       "fix": "{from} ← {to}",
       "group": "تصحيحات متعلَّمة",
       "title": "تصحيحات تعلّمتها stella من تعديلاتك",
-      "unreadable": "تعذّرت قراءة ما تعلّمته stella.",
-      "working": "جارٍ حفظ التغيير…"
+      "unreadable": "تعذّرت قراءة ما تعلّمته stella."
     },
     "lede": "اضغط باستمرار على <key>{shortcut}</key> وتحدث. يظهر النص حيث تكتب.",
     "managed": "أوقفت مؤسستك الإملاء وتحويل التسجيلات إلى نص على هذا الكمبيوتر.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "نقطة الحفظ أو الإنهاء أو النقل يتطلب انتباهك.",
     "notifications": "الإشعارات",
     "openStellaWeb": "فتح stella على الويب",
-    "openingRecoveryFolder": "جارٍ فتح مجلد الاسترداد…",
     "pageEmpty": "لا يوجد ما يُضبط هنا على هذا الكمبيوتر.",
     "pages": {
       "about": "حول",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "وُضعت التعديلات جانبًا لحسابهم. أعد الاتصال بذلك الحساب لفتح مجلده.",
     "recoveryTitle": "التعديلات الموضوعة جانبًا",
     "recoveryUnassigned": "لا يوجد حساب مسجل لبعض التعديلات. افتح مجلدها لاستعادتها يدويًا.",
-    "refreshingRecovery": "جارٍ التحقق من التعديلات قيد الاسترداد…",
     "revealAppData": "إظهار بيانات التطبيق",
     "sendCrashReports": "إرسال تقارير الأعطال والأخطاء",
     "sendCrashReportsDescription": "أخطاء تقنية وقياسات زمنية وملخصات للأعطال؛ دون مستندات أو محتوى الحافظة أو بيانات النشاط.",

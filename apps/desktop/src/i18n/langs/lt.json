@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Visada priskirti langus su „{value}“ bylai {matter}?",
     "ruleTitleContains": "Lango pavadinime yra „{value}“",
     "ruleTitleStartsWith": "Lango pavadinimas prasideda „{value}“",
-    "savingCapturePreference": "Išsaugoma jūsų įrašymo nuostata…",
     "scopedExclusionAdd": "Pridėti lango pavadinimo taisyklę",
     "scopedExclusionKeyword": "Žodžiai lango pavadinime",
     "scopedExclusionKeywordRequired": "Įveskite žodžius, kurių reikia ieškoti lango pavadinime.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → naršyti",
     "link": "Nuoroda",
     "loadingAutostart": "Tikrinama, ar iškarpinė paleidžiama prisijungus…",
+    "loadingClips": "Įkeliamos iškarpos…",
     "local": "Vietinė",
     "memoryOnly": "Šifruota saugykla nepasiekiama. Iškarpinės istorija ir neįtrauktų programų nustatymai bus laikomi tik iki stella desktop uždarymo.",
     "moreItemActions": "Daugiau elemento {number} veiksmų",
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Išmokti pataisymai",
       "title": "Iš jūsų pataisymų išmokti pataisymai",
-      "unreadable": "Nepavyko nuskaityti to, ką išmoko stella.",
-      "working": "Saugomas pakeitimas…"
+      "unreadable": "Nepavyko nuskaityti to, ką išmoko stella."
     },
     "lede": "Laikykite <key>{shortcut}</key> ir kalbėkite. Tekstas atsiras ten, kur rašote.",
     "managed": "Jūsų organizacija šiame kompiuteryje išjungė diktavimą ir įrašų transkribavimą.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Kontrolinis taškas, užbaigimas arba perdavimas reikalauja dėmesio.",
     "notifications": "Pranešimai",
     "openStellaWeb": "Atidaryti stella web",
-    "openingRecoveryFolder": "Atveriamas atkūrimo aplankas…",
     "pageEmpty": "Šiame kompiuteryje čia nėra ką nustatyti.",
     "pages": {
       "about": "Apie",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "Pakeitimai atidėti tai paskyrai. Iš naujo prisijunkite prie tos paskyros, kad atidarytumėte jos aplanką.",
     "recoveryTitle": "Atidėti pakeitimai",
     "recoveryUnassigned": "Kai kuriems pakeitimams nepriskirta užregistruota paskyra. Atidarykite jų aplanką, kad atkurtumėte juos rankiniu būdu.",
-    "refreshingRecovery": "Tikrinami atkurtini pakeitimai…",
     "revealAppData": "Rodyti programos duomenis",
     "sendCrashReports": "Siųsti strigčių ir klaidų ataskaitas",
     "sendCrashReportsDescription": "Techninės klaidos, laiko matavimai ir strigčių suvestinės; be dokumentų, iškarpinės turinio ar veiklos duomenų.",
