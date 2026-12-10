@@ -20,10 +20,9 @@ type RawPackMemberKind = Extract<PackMemberKind, "raw">;
 
 const RAW_KIND_NAME: string = "raw";
 
-export const RAW_PACK_MEMBER_KIND: RawPackMemberKind | undefined =
-  PACK_MEMBER_KINDS.find(
-    (kind): kind is RawPackMemberKind => kind === RAW_KIND_NAME,
-  );
+export const RAW_PACK_MEMBER_KIND = PACK_MEMBER_KINDS.find(
+  (kind): kind is RawPackMemberKind => kind === RAW_KIND_NAME,
+);
 
 /**
  * A decision record's raw envelope as the member its pack takes: the frame

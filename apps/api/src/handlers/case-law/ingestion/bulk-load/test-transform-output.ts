@@ -39,9 +39,7 @@ export const TEST_PART_INPUT = {
   edition: "edition-2026-06-30",
 } as const;
 
-export const testClaim = (
-  overrides: Partial<BulkPartClaim> = {},
-): BulkPartClaim => ({
+const testClaim = (overrides: Partial<BulkPartClaim> = {}): BulkPartClaim => ({
   contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
   runId: TEST_RUN,
   input: TEST_PART_INPUT,

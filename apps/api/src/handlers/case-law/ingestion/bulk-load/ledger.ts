@@ -18,6 +18,7 @@ import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-loa
 import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
 /** Quarantine lines inserted per statement: 11 columns, far under the parameter bound. */
@@ -337,9 +338,9 @@ export const readBulkLoadPartProgress = async (
     extract: string;
     part: string;
   },
-) =>
-  (
-    await tx
+) => {
+  const read = await readBounded(
+    tx
       .select({ shardId: caseLawBulkLoadShards.shardId, ...progressColumns })
       .from(caseLawBulkLoadShards)
       .where(
@@ -350,6 +351,14 @@ export const readBulkLoadPartProgress = async (
           eq(caseLawBulkLoadShards.part, part),
         ),
       )
-      .orderBy(asc(caseLawBulkLoadShards.shardId))
-      .limit(BULK_PART_SHARDS_MAX)
-  ).map((row) => ({ shardId: row.shardId, ...progressOf(row) }));
+      .orderBy(asc(caseLawBulkLoadShards.shardId)),
+    BULK_PART_SHARDS_MAX,
+  );
+  // A part numbers no more shards than its ordinals hold, and the ledger
+  // keeps one row per shard.
+  return read.type === "overflow"
+    ? panic(
+        `Part ${extract}/${part} holds more than ${BULK_PART_SHARDS_MAX} ledger shards`,
+      )
+    : read.rows.map((row) => ({ shardId: row.shardId, ...progressOf(row) }));
+};
