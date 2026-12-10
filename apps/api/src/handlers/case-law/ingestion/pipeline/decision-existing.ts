@@ -554,7 +554,7 @@ type ResolveExistingDecisionPolicyOptions = Omit<
     shape: ObservationShape;
     refresh: DecisionRefresh;
     sourceFingerprintVersion: number;
-    sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+    sourceFingerprintFromStoredRaw: ProcessDecisionAttemptOptions["sourceFingerprintFromStoredRaw"];
     /** See `OwnWithdrawalEnd`. */
     endsWithdrawal?: OwnWithdrawalEnd | undefined;
   };
@@ -636,11 +636,9 @@ export const resolveExistingDecisionPolicy = async ({
     existing.sourceHashVersion < sourceFingerprintVersion &&
     existing.sourceRawS3Key !== null
   ) {
-    const storedRawKey = existing.sourceRawS3Key;
-    const fingerprint = await Result.tryPromise({
-      try: async () => await sourceFingerprintFromStoredRaw(storedRawKey),
-      catch: (cause) => cause,
-    });
+    const fingerprint = await sourceFingerprintFromStoredRaw(
+      existing.sourceRawS3Key,
+    );
     if (Result.isError(fingerprint)) {
       logger.warn("case_law.ingestion.stored_source_fingerprint_unavailable", {
         decisionId: existing.id,

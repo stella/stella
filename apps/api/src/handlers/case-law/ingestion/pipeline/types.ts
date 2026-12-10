@@ -1,3 +1,5 @@
+import type { Result } from "better-result";
+
 import type {
   DecisionLanguageIdentity,
   StatedEcliIdentity,
@@ -276,7 +278,9 @@ export type ProcessDecisionAttemptOptions = {
   contentionReconciliation: ContentionReconciliation;
   refresh: DecisionRefresh;
   sourceFingerprintVersion: number;
-  sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+  sourceFingerprintFromStoredRaw: (
+    key: string,
+  ) => Promise<Result<string, unknown>>;
   corpus: CaseLawCorpusDependencies;
   /**
    * The batch this decision's payloads join. A caller processing a page

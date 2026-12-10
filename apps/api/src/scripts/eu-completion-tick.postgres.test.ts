@@ -500,16 +500,23 @@ if (!databaseUrl || !enabled) {
     const withPublisher = async (options: {
       respond: (url: string, init?: RequestInit) => Promise<Response>;
       clock?: () => number;
+      storageOrigin?: string;
       run: (sent: { url: string; at: number }[]) => Promise<void>;
     }) => {
       const sent: { url: string; at: number }[] = [];
+      const fixtureFetch = globalThis.fetch;
       testFetchState.set(
         asFetchMock(
           mock(async (input, init) => {
             const url = input instanceof Request ? input.url : String(input);
-            const host = new URL(url).hostname;
+            const { hostname, origin } = new URL(url);
+            if (origin === options.storageOrigin) {
+              return await fixtureFetch(input, init);
+            }
             if (
-              !["publications.europa.eu", "eur-lex.europa.eu"].includes(host)
+              !["publications.europa.eu", "eur-lex.europa.eu"].includes(
+                hostname,
+              )
             ) {
               panic("Completion publisher fixture refuses an unrelated host");
             }
@@ -1088,6 +1095,7 @@ if (!databaseUrl || !enabled) {
             .where(eq(caseLawDecisions.id, row.id));
           await withPublisher({
             respond: successfulPublisher,
+            storageOrigin: storage.endpoint,
             run: async (sent) => {
               const report = await runEuCompletionTickFixture(
                 AbortSignal.timeout(20_000),

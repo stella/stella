@@ -47,8 +47,9 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 const databaseUrl = process.env["DATABASE_URL"];
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
+if (!databaseUrl || !runPostgresTests) {
   describe.skip("packed raw lifecycle (postgres)", () => {
     test("requires the gated PostgreSQL runner", () => {});
   });
@@ -124,7 +125,7 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
           });
           expect(
             pack.bytes.slice(packed.offset, packed.offset + packed.length),
-          ).toEqual(raw.bytes);
+          ).toEqual(Uint8Array.from(raw.bytes));
           (await putCorpusPacks({ packs })).unwrap();
           await insertIngestSource(scopedDb, sourceId);
           await scopedDb(async (tx) => {

@@ -25,7 +25,6 @@ import {
   corpusReadFailureIsPermanent,
   readCorpusBytesAt,
 } from "@/api/lib/legal-search/corpus-storage";
-import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isMissingS3ObjectError,
@@ -131,32 +130,6 @@ export const createStoredRawS3Reader =
 
 export const readStoredRawFromS3 = createStoredRawS3Reader();
 
-const unwrapStoredRawBytes = async (
-  read: ReturnType<StoredRawResultReader>,
-): Promise<Uint8Array | null> => {
-  const result = await read;
-  if (Result.isError(result)) {
-    throw result.error.cause;
-  }
-  return result.value;
-};
-
-type StoredRawBytesReaderOptions = {
-  readObject?: StoredRawObjectReader;
-  readTombstones?: CorpusTombstoneReader;
-};
-
-export const createStoredRawBytesReader = ({
-  readObject,
-  readTombstones,
-}: StoredRawBytesReaderOptions = {}) => {
-  const read = createStoredRawS3Reader(readObject, undefined, readTombstones);
-  return async (...args: Parameters<typeof read>) =>
-    await unwrapStoredRawBytes(read(...args));
-};
-
-export const readStoredRawBytes = createStoredRawBytesReader();
-
 const fingerprintStoredEnvelope = async (
   storedEnvelope: string,
 ): Promise<ReturnType<typeof sourceFingerprint>> => {
@@ -192,22 +165,25 @@ const fingerprintStoredEnvelope = async (
 };
 
 /** Rebuild a fingerprint input from the raw payload and files stored for it. */
-export const sourceFingerprintFromStoredRaw = async (
-  key: string,
-): Promise<ReturnType<typeof sourceFingerprint>> => {
+export const sourceFingerprintFromStoredRaw = async (key: string) => {
   const payload = await readStoredRawFromS3(key);
   if (Result.isError(payload)) {
-    throw payload.error;
+    return payload;
   }
   if (payload.value === null) {
-    throw new StoredRawReadError({
-      message: `Stored payload is missing for ${key}`,
-      key,
-      cause: null,
-      permanent: true,
-    });
+    return Result.err(
+      new StoredRawReadError({
+        message: `Stored payload is missing for ${key}`,
+        key,
+        cause: null,
+        permanent: true,
+      }),
+    );
   }
-  return await fingerprintStoredEnvelope(
-    new TextDecoder().decode(payload.value),
-  );
+  const raw = payload.value;
+  return await Result.tryPromise({
+    try: async () =>
+      await fingerprintStoredEnvelope(new TextDecoder().decode(raw)),
+    catch: (cause) => cause,
+  });
 };

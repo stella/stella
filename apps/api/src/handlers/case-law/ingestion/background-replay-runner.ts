@@ -1,7 +1,11 @@
 import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type StoredRawReader,
+  type StoredRawResultReader,
+  storedRawResultReader,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
@@ -21,7 +25,7 @@ import {
   type CaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
-import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 
 import { getAdapter } from "./adapters/adapter-registry";
 import type { BackgroundReplayDependencies } from "./background-replay";
@@ -73,15 +77,18 @@ type BackgroundReplayRunnerOptions = {
  * below), so it holds one row's objects, each within the read's byte cap,
  * until `release` at the call's end, however the call ends.
  */
-const readEachObjectOnce = (read: StoredRawReader) => {
-  const seen = new Map<string, Uint8Array | null>();
-  const readOnce: StoredRawReader = async (key) => {
-    if (seen.has(key)) {
-      return seen.get(key) ?? null;
+const readEachObjectOnce = (read: StoredRawResultReader) => {
+  const seen = new Map<string, Awaited<ReturnType<StoredRawResultReader>>>();
+  const readOnce: StoredRawResultReader = async (key) => {
+    const cached = seen.get(key);
+    if (cached !== undefined) {
+      return cached;
     }
-    const bytes = await read(key);
-    seen.set(key, bytes);
-    return bytes;
+    const result = await read(key);
+    if (result.isOk()) {
+      seen.set(key, result);
+    }
+    return result;
   };
   return { read: readOnce, release: () => seen.clear() };
 };
@@ -94,7 +101,7 @@ const readBackgroundStoredRaw = async (
     AbortSignal.timeout(BACKGROUND_REPLAY_LIMITS.storedRawReadTimeoutMs),
     ...(tickSignal === undefined ? [] : [tickSignal]),
   ]);
-  return await readStoredRawBytes(key, undefined, signal, {
+  return await readStoredRawFromS3(key, undefined, signal, {
     mode: "replay-strict",
     signal,
   });
@@ -359,9 +366,10 @@ export const createBackgroundReplayRunner = ({
   signal,
   recordFailure = store.recordFailure,
 }: BackgroundReplayRunnerOptions) => {
-  const readRaw: StoredRawReader =
-    readStoredRaw ??
-    (async (key) => await readBackgroundStoredRaw(key, signal));
+  const readRaw =
+    readStoredRaw === undefined
+      ? async (key: string) => await readBackgroundStoredRaw(key, signal)
+      : storedRawResultReader(readStoredRaw);
   const reports = new Map<string, ReplayRowReport>();
   const reportKey = (
     batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
@@ -434,7 +442,7 @@ export const createBackgroundReplayRunner = ({
           scope: { type: "decision", decisionId: batch.decisionId } as const,
           bound: { type: "at-most", limit: 1 } as const,
           pageSize: 1,
-          readStoredRaw: objects.read,
+          readStoredRawResult: objects.read,
           expectedRawS3Key,
           rejectionPolicy: REPLAY_REJECTION_POLICY.REPORT,
           // Only a source in dry-run reads the preview's parts back: the

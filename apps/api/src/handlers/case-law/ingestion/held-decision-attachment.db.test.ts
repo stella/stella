@@ -5,7 +5,7 @@
  * decision as usual, and the declaring source's record either attaches to it,
  * becomes a decision of its own, or is parked.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -384,7 +384,7 @@ if (!databaseUrl || !runPostgresTests) {
         observationOrder: 3n,
         refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
         sourceFingerprintVersion: existing.sourceHashVersion,
-        sourceFingerprintFromStoredRaw: async () => input.rawHash,
+        sourceFingerprintFromStoredRaw: async () => Result.ok(input.rawHash),
       });
       try {
         expect(await evidence()).toEqual([]);

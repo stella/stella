@@ -298,7 +298,11 @@ export const sweepCaseLawRawDecision = async ({
   const admission = await scopedDb(async (tx) => {
     // Erasure takes this row FOR UPDATE and writes its entry in the same
     // transaction, so the state read here holds until the entry is gone.
-    const row = await shareCaseLawDecisionRawPointers({ tx, decisionId });
+    const row = await shareCaseLawDecisionRawPointers({
+      tx,
+      decisions: caseLawDecisions,
+      decisionId,
+    });
     const state =
       (await readRawPrefixStates(tx, [decisionId])).get(decisionId) ??
       panic("Raw prefix state lost");

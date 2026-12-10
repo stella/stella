@@ -39,6 +39,7 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
   StoredRawReparseRejection,
+  StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   PARSER_REPARSE_FEATURES,
@@ -4142,7 +4143,7 @@ type ReplayOneRowOptions = {
   resolveSourceContract: SourceContractResolver;
   metadataUrlSchema?: unknown;
   capability: Extract<ReplayCapability, { type: "supported" }>;
-  readStoredRaw: StoredRawReader;
+  readStoredRaw: StoredRawResultReader;
   expectedRawS3Key?: string;
   row: ReplayDecisionRow;
   rejectionPolicy: ReplayRejectionPolicy;
@@ -4194,22 +4195,20 @@ const replayOneRow = async ({
       }),
     );
   }
-  const read = await Result.tryPromise({
-    try: async () => await readStoredRaw(row.sourceRawS3Key),
-    catch: (cause) => {
-      const classified = classifyReplayFailure(cause);
-      return new ReplayStageError({
+  const read = await readStoredRaw(row.sourceRawS3Key);
+  if (read.isErr()) {
+    const { cause } = read.error;
+    const classified = classifyReplayFailure(cause);
+    return Result.err(
+      new ReplayStageError({
         message: "Stored replay payload could not be read",
         cause,
         failure:
           classified.code === "unexpected"
             ? replayFailure("stored-raw-read")
             : classified,
-      });
-    },
-  });
-  if (read.isErr()) {
-    return read;
+      }),
+    );
   }
   signal?.throwIfAborted();
   const raw = read.value;
@@ -4227,7 +4226,7 @@ const replayOneRow = async ({
     try: async () =>
       await capability.reparse({
         ...storedInputFor(row, raw),
-        readObject: storedRawResultReader(readStoredRaw),
+        readObject: readStoredRaw,
       }),
     catch: (cause) =>
       new ReplayStageError({
@@ -4482,13 +4481,16 @@ export const runWithReplayLease = async <T>({
 export type ReplayVisitBound =
   { type: "all" } | { type: "at-most"; limit: number };
 
-export type ReplayCaseLawSourceOptions = {
+type ReplayRawReader =
+  | { readStoredRaw: StoredRawReader; readStoredRawResult?: never }
+  | { readStoredRaw?: never; readStoredRawResult: StoredRawResultReader };
+
+export type ReplayCaseLawSourceOptions = ReplayRawReader & {
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   adapter: SourceAdapter;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
-  readStoredRaw: StoredRawReader;
   /** A reserved run refuses a newer input before reading or parsing it. */
   expectedRawS3Key?: string;
   /** Held for a writing run; null for a dry run, which writes nothing. */
@@ -4663,6 +4665,7 @@ export const replayCaseLawSource = async ({
   scopedDb,
   sourceId,
   readStoredRaw,
+  readStoredRawResult,
   expectedRawS3Key,
   sourceLease,
   fieldPreview,
@@ -4681,6 +4684,10 @@ export const replayCaseLawSource = async ({
   s3Policy,
 }: ReplayCaseLawSourceOptions): Promise<ReplayRun> => {
   signal?.throwIfAborted();
+  const readRaw =
+    readStoredRaw === undefined
+      ? readStoredRawResult
+      : storedRawResultReader(readStoredRaw);
   const capability = replayCapability(adapter);
   if (capability.type === "unsupported") {
     return capability;
@@ -4743,7 +4750,7 @@ export const replayCaseLawSource = async ({
       resolveSourceContract,
       metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
       capability,
-      readStoredRaw,
+      readStoredRaw: readRaw,
       ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
       row,
       rejectionPolicy,

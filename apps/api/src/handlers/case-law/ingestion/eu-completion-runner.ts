@@ -58,7 +58,7 @@ import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombst
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import {
-  readStoredRawBytes,
+  readStoredRawFromS3,
   StoredRawBudgetError,
 } from "@/api/lib/legal-search/stored-raw";
 
@@ -256,19 +256,19 @@ const storedInput = (
 const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
   await Result.gen(async function* () {
     yield* Result.await(ensure());
-    const read = await legacyOperation(async () => {
-      if (row.sourceRawS3Key !== null) {
-        return await readStoredRawBytes(
-          row.sourceRawS3Key,
-          EU_COMPLETION_LIMITS.maxBytes,
-          signal,
-          { mode: "replay-strict", signal },
-        );
-      }
-      return row.sourceRaw === null
-        ? null
-        : new TextEncoder().encode(row.sourceRaw);
-    });
+    const read =
+      row.sourceRawS3Key === null
+        ? Result.ok(
+            row.sourceRaw === null
+              ? null
+              : new TextEncoder().encode(row.sourceRaw),
+          )
+        : await readStoredRawFromS3(
+            row.sourceRawS3Key,
+            EU_COMPLETION_LIMITS.maxBytes,
+            signal,
+            { mode: "replay-strict", signal },
+          );
     if (read.isErr() && signal.aborted) {
       return Result.err(
         new EuCompletionStop({
@@ -277,7 +277,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
         }),
       );
     }
-    if (read.isErr() && StoredRawBudgetError.is(read.error)) {
+    if (read.isErr() && StoredRawBudgetError.is(read.error.cause)) {
       return Result.err(
         new CompletionPayloadTooLarge({
           message: "Stored raw exceeds the document byte limit",
