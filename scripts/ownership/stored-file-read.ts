@@ -24,6 +24,11 @@ export default {
         reason: "Reads stored case-law source payloads.",
       },
       {
+        path: "apps/api/src/scripts/stored-raw-cli.ts",
+        reason:
+          "Supplies the existing plain-object transport to the case-law raw reader for operator replay and backfill.",
+      },
+      {
         path: "apps/api/src/handlers/chat/chat-prompt.ts",
         reason: "Loads document bytes for prompt preparation.",
       },

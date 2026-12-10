@@ -183,7 +183,7 @@ type CaseLawTombstoneWriterOptions = {
  * denial, so the packs that owe a rewrite can be listed without parsing
  * addresses.
  */
-export const writeCorpusTombstonesTx = async (
+const writeCorpusTombstonesTx = async (
   tx: Transaction,
   reason: CorpusTombstoneReason,
   entries: readonly CorpusTombstoneEntry[],
@@ -210,6 +210,30 @@ export const writeCorpusTombstonesTx = async (
   await tx
     .delete(caseLawCorpusPackRefs)
     .where(inArray(caseLawCorpusPackRefs.location, locations));
+};
+
+/** Record denial for every packed address associated with the raw erasure. */
+export const writeCaseLawRawTombstonesTx = async (
+  tx: Transaction,
+  {
+    decisionId,
+    addresses,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    addresses: Iterable<string | null | undefined>;
+  },
+): Promise<void> => {
+  await writeCorpusTombstonesTx(
+    tx,
+    CORPUS_TOMBSTONE_REASON.REDACTION,
+    [...new Set(addresses)].flatMap((address) => {
+      if (address === null || address === undefined) {
+        return [];
+      }
+      const location = parseCorpusLocation(address);
+      return location.type === "packed" ? [{ location, decisionId }] : [];
+    }),
+  );
 };
 
 /** For a caller that erases outside a transaction of its own. */

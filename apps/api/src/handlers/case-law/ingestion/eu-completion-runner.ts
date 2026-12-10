@@ -57,8 +57,10 @@ import {
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
-import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
-import { S3ObjectBudgetError } from "@/api/lib/s3";
+import {
+  readStoredRawBytes,
+  StoredRawBudgetError,
+} from "@/api/lib/legal-search/stored-raw";
 
 import {
   EU_COMPLETION_LIMITS,
@@ -275,7 +277,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
         }),
       );
     }
-    if (read.isErr() && read.error instanceof S3ObjectBudgetError) {
+    if (read.isErr() && StoredRawBudgetError.is(read.error)) {
       return Result.err(
         new CompletionPayloadTooLarge({
           message: "Stored raw exceeds the document byte limit",

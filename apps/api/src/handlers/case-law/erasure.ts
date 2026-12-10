@@ -46,15 +46,12 @@ import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  formatCorpusLocation,
-  parseCorpusLocation,
-} from "@/api/lib/legal-search/corpus-location";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   caseLawCorpusTombstoneWriter,
   CORPUS_TOMBSTONE_REASON,
-  writeCorpusTombstonesTx,
+  writeCaseLawRawTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneWriter } from "@/api/lib/legal-search/corpus-tombstones";
 import {
@@ -465,7 +462,12 @@ const withdrawRetiredIsirAliasTx = async (
     .returning({
       sourceId: caseLawDecisionSourceIdentities.sourceId,
       sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+      raw: caseLawDecisionSourceIdentities.sourceRawS3Key,
     });
+  await writeCaseLawRawTombstonesTx(tx, {
+    decisionId: retiredId,
+    addresses: withdrawn.map(({ raw }) => raw),
+  });
   await eraseDecisionReconciliationPayloadsTx(tx, withdrawn);
   const removedAliases = executedRows(
     await tx.execute(sql`
@@ -530,10 +532,14 @@ const resolveRedactionGroupTx = async (
 
 type SupplementErasureDecision = Pick<
   typeof caseLawDecisions.$inferSelect,
-  "id" | "sourceId" | "sourceDocumentId" | "parsedSourceRawS3Key"
+  | "id"
+  | "sourceId"
+  | "sourceDocumentId"
+  | "sourceRawS3Key"
+  | "parsedSourceRawS3Key"
 >;
 
-const eraseFencedSupplementRowsTx = async (
+const eraseFencedRawPointersTx = async (
   tx: Transaction,
   decision: SupplementErasureDecision,
 ): Promise<string[]> => {
@@ -557,25 +563,20 @@ const eraseFencedSupplementRowsTx = async (
       ),
     )
     .returning({ key: caseLawDecisionSupplements.sourceRawS3Key });
-  // Neither address survives as a durable sweep target: the redaction
-  // trigger clears the parse pointer, and the supplement row is deleted.
-  const packedTargets = new Set([
-    decision.parsedSourceRawS3Key,
-    ...erased.map(({ key }) => key),
-  ]);
-  await writeCorpusTombstonesTx(
-    tx,
-    CORPUS_TOMBSTONE_REASON.REDACTION,
-    [...packedTargets].flatMap((key) => {
-      if (key === null) {
-        return [];
-      }
-      const location = parseCorpusLocation(key);
-      return location.type === "packed"
-        ? [{ location, decisionId: decision.id }]
-        : [];
-    }),
-  );
+  const identities = await tx
+    .select({ raw: caseLawDecisionSourceIdentities.sourceRawS3Key })
+    .from(caseLawDecisionSourceIdentities)
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, decision.id));
+  // Packed addresses must be denied at the same commit that redacts the row.
+  await writeCaseLawRawTombstonesTx(tx, {
+    decisionId: decision.id,
+    addresses: [
+      decision.sourceRawS3Key,
+      decision.parsedSourceRawS3Key,
+      ...identities.map(({ raw }) => raw),
+      ...erased.map(({ key }) => key),
+    ],
+  });
   // The decision's own prefix is swept separately.
   return erased.flatMap(({ key }) =>
     key !== null &&
@@ -739,10 +740,7 @@ const fenceRedactionTx = async (
           );
         }
 
-        const supplementRawKeys = await eraseFencedSupplementRowsTx(
-          tx,
-          decision,
-        );
+        const supplementRawKeys = await eraseFencedRawPointersTx(tx, decision);
         // A doctrine review quotes the citing decision's own text as evidence,
         // so it goes with that text. Re-reviewing a redacted decision has no
         // text to quote from, so nothing re-creates it. Covered by this fence's

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import {
   decodeSourceRawEnvelope,
@@ -15,6 +15,7 @@ import {
 
 import { envBase } from "@/api/env-base";
 import {
+  PayloadBudgetError,
   zstdCompressBound,
   zstdDecompressBytesBounded,
 } from "@/api/lib/compression";
@@ -24,6 +25,7 @@ import {
   corpusReadFailureIsPermanent,
   readCorpusBytesAt,
 } from "@/api/lib/legal-search/corpus-storage";
+import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isMissingS3ObjectError,
@@ -35,6 +37,15 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /** A stored payload is one document; nothing here should take longer. */
 const STORED_RAW_READ_TIMEOUT_MS = 30_000;
 
+export class StoredRawBudgetError extends TaggedError("StoredRawBudgetError")<{
+  message: string;
+  cause: PayloadBudgetError | S3ObjectBudgetError;
+}> {}
+
+type StoredRawObjectReader = (
+  options: Parameters<typeof readS3ObjectBounded>[0],
+) => Promise<Uint8Array | null>;
+
 /**
  * The production reader of stored raw payloads. `null` only where the store
  * confirmed it holds no such object; any other failure is raised, so a
@@ -43,7 +54,7 @@ const STORED_RAW_READ_TIMEOUT_MS = 30_000;
  */
 export const createStoredRawS3Reader =
   (
-    readObject = readS3ObjectBounded,
+    readObject: StoredRawObjectReader = readS3ObjectBounded,
     scheduleTimeout?: WithTimeoutScheduler,
     readTombstones = readCorpusTombstones,
   ) =>
@@ -103,29 +114,48 @@ export const createStoredRawS3Reader =
     if (isMissingS3ObjectError(read.error)) {
       return Result.ok(null);
     }
+    const cause = read.error;
+    const budget =
+      cause instanceof S3ObjectBudgetError || PayloadBudgetError.is(cause);
     return Result.err(
       new StoredRawReadError({
         message: `Stored payload read failed for ${key}`,
         key,
-        cause: read.error,
-        permanent:
-          read.error instanceof S3ObjectBudgetError ||
-          corpusReadFailureIsPermanent(read.error),
+        cause: budget
+          ? new StoredRawBudgetError({ message: cause.message, cause })
+          : cause,
+        permanent: budget || corpusReadFailureIsPermanent(cause),
       }),
     );
   };
 
 export const readStoredRawFromS3 = createStoredRawS3Reader();
 
-export const readStoredRawBytes = async (
-  ...args: Parameters<typeof readStoredRawFromS3>
+const unwrapStoredRawBytes = async (
+  read: ReturnType<StoredRawResultReader>,
 ): Promise<Uint8Array | null> => {
-  const result = await readStoredRawFromS3(...args);
+  const result = await read;
   if (Result.isError(result)) {
     throw result.error.cause;
   }
   return result.value;
 };
+
+type StoredRawBytesReaderOptions = {
+  readObject?: StoredRawObjectReader;
+  readTombstones?: CorpusTombstoneReader;
+};
+
+export const createStoredRawBytesReader = ({
+  readObject,
+  readTombstones,
+}: StoredRawBytesReaderOptions = {}) => {
+  const read = createStoredRawS3Reader(readObject, undefined, readTombstones);
+  return async (...args: Parameters<typeof read>) =>
+    await unwrapStoredRawBytes(read(...args));
+};
+
+export const readStoredRawBytes = createStoredRawBytesReader();
 
 const fingerprintStoredEnvelope = async (
   storedEnvelope: string,

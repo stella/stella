@@ -24,8 +24,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";
 import { refreshS3 } from "@/api/lib/s3";
+import { readStoredRawCliBytes } from "@/api/scripts/stored-raw-cli";
 
 const BUDGET_PREFIX = "--budget=";
 
@@ -118,7 +118,7 @@ export const runCaseLawSourceBackfill = async <
         scopedDb: ingestionDb,
         sourceId: source.id,
         sourceLease,
-        readStoredRaw: readStoredRawBytes,
+        readStoredRaw: readStoredRawCliBytes,
         requestBudget,
       }),
   );

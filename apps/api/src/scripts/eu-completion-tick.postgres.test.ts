@@ -43,6 +43,7 @@ import {
   abortableSleep,
   withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import { EU_COMPLETION_LIMITS } from "@/api/handlers/case-law/ingestion/eu-completion";
 import { ecjCompletionFingerprint } from "@/api/handlers/case-law/ingestion/eu-completion-protection";
 import { createEuCompletionStore } from "@/api/handlers/case-law/ingestion/eu-completion-store";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
@@ -53,6 +54,12 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { zstdCompressAsync } from "@/api/lib/compression";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { corpusMemberDigest } from "@/api/lib/legal-search/corpus-pack";
+import {
+  planCorpusPacks,
+  putCorpusPacks,
+} from "@/api/lib/legal-search/corpus-pack-writer";
 import { RECONCILIATION_PART_RETRY } from "@/api/lib/legal-search/reconciliation-store";
 import { isUsableStaticCredential } from "@/api/lib/s3/credentials";
 import { isRecord } from "@/api/lib/type-guards";
@@ -1035,6 +1042,79 @@ if (!databaseUrl || !enabled) {
             );
           },
         });
+      });
+    }, 30_000);
+
+    // timeout: the scheduled tick exercises the real database and a range read from the fixture store.
+    test("packed raw above the decoded byte limit settles as too large before fetching", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { store, receipt, row } = await fetchedApprovedFixture(
+            sourceId,
+            { receiptStage: "pending" },
+          );
+          const { maxBytes } = EU_COMPLETION_LIMITS;
+          const raw = new TextEncoder().encode(
+            encodeSourceRawEnvelope({ document: " ".repeat(maxBytes) }),
+          );
+          const frame = await zstdCompressAsync(raw);
+          expect(raw.byteLength).toBeGreaterThan(maxBytes);
+          expect(frame.byteLength).toBeLessThan(maxBytes);
+          const { packs, locations } = (
+            await planCorpusPacks({
+              jurisdiction: row.country,
+              documents: [
+                [
+                  {
+                    documentId: row.id,
+                    kind: "raw",
+                    contentHash: corpusMemberDigest(raw),
+                    bytes: frame,
+                  },
+                ],
+              ],
+            })
+          ).unwrap();
+          const location =
+            locations.get(row.id)?.raw ?? panic("Missing packed raw member");
+          (await putCorpusPacks({ packs })).unwrap();
+          await db
+            .update(caseLawDecisions)
+            .set({
+              sourceRawS3Key: formatCorpusLocation(location),
+              sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+            })
+            .where(eq(caseLawDecisions.id, row.id));
+          await withPublisher({
+            respond: successfulPublisher,
+            run: async (sent) => {
+              const report = await runEuCompletionTickFixture(
+                AbortSignal.timeout(20_000),
+                healthyCompletionFixture,
+              );
+              expect(report).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                failed: 1,
+                applied: 0,
+                requests: 0,
+              });
+              expect(sent).toHaveLength(0);
+              expect((await store.getReceipt(receipt.id)).status).toBe(
+                "too-large",
+              );
+              expect(
+                storage.requests.some(
+                  ({ method, key }) =>
+                    method === "GET" && key === location.packKey,
+                ),
+              ).toBe(true);
+            },
+          });
+        } finally {
+          storage.stop();
+        }
       });
     }, 30_000);
 

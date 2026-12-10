@@ -16,14 +16,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { shareCaseLawDecisionRawPointers } from "@/api/lib/db/aggregate-lock";
 import { liveCaseLawLegacyReferenceSql } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
-import {
-  PACKED_LOCATION_PREFIX,
-  parseCorpusLocation,
-} from "@/api/lib/legal-search/corpus-location";
-import {
-  CORPUS_TOMBSTONE_REASON,
-  writeCorpusTombstonesTx,
-} from "@/api/lib/legal-search/corpus-tombstones";
+import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
+import { writeCaseLawRawTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   eraseRawDocument,
   isLegacyCaseLawRawKey,
@@ -342,23 +336,14 @@ export const sweepCaseLawRawDecision = async ({
         ),
       )
       .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
-    const addresses = new Set([
-      row?.raw ?? null,
-      row?.parsedRaw ?? null,
-      ...identities.map(({ raw }) => raw),
-    ]);
-    const entries = [...addresses].flatMap((address) => {
-      if (address === null) {
-        return [];
-      }
-      const location = parseCorpusLocation(address);
-      return location.type === "packed" ? [{ location, decisionId }] : [];
+    await writeCaseLawRawTombstonesTx(tx, {
+      decisionId,
+      addresses: [
+        row?.raw,
+        row?.parsedRaw,
+        ...identities.map(({ raw }) => raw),
+      ],
     });
-    await writeCorpusTombstonesTx(
-      tx,
-      CORPUS_TOMBSTONE_REASON.REDACTION,
-      entries,
-    );
     return { type: "sweep", identities } as const;
   });
   if (admission.type !== "sweep") {
