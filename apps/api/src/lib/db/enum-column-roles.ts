@@ -276,6 +276,12 @@ export const ENUM_COLUMN_ROLES = {
   corpus_index_generation_flips: {
     family: ATTRIBUTE,
   },
+  // The mode is an operator setting written once with its row: erase-only is
+  // final, so no value ever follows another.
+  corpus_index_generation_route_modes: {
+    family: ATTRIBUTE,
+    mode: ATTRIBUTE,
+  },
   corpus_index_generation_seeding_passes: {
     family: ATTRIBUTE,
   },

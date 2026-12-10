@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] retype reads serve the resolution write owner's snapshot; extracted citations are unchanged.
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
@@ -168,6 +169,36 @@ export const identifierTypeReadSql = ({
       retyped.map((read) => sql` OR ${read}`),
     )}))`;
 };
+
+/**
+ * Whether each retype reads a holder row's `from` identifiers, in list order:
+ * a row of the retype's source its parser has not stamped since the retype.
+ * The only way resolution reads `parser_version`, so a re-parse changes what
+ * resolution reads exactly where one of these flips.
+ */
+export const identifierRetypeReadsSql = (holder: SQLWrapper): SQL =>
+  IDENTIFIER_RETYPES.length === 0
+    ? sql`ARRAY[]::boolean[]`
+    : sql`ARRAY[${sql.join(
+        IDENTIFIER_RETYPES.map(
+          ({ adapterKey, sinceParserVersion }) =>
+            sql`COALESCE(coalesce(${holder}.parser_version, 0) < ${sinceParserVersion} AND ${ofRetypedSourceSql(holder, adapterKey)}, false)`,
+        ),
+        sql`, `,
+      )}]::boolean[]`;
+
+/**
+ * Whether a holder whose `identifierRetypeReadsSql` flags are `reads` has a
+ * retype reading its `from` identifiers: such a row's `from` identifier also
+ * answers citations typed `to`, which no other column of the holder does.
+ */
+export const retypeReadsFrom = (
+  reads: readonly boolean[],
+  from: DecisionIdentifierType,
+): boolean =>
+  IDENTIFIER_RETYPES.some(
+    (retype, index) => retype.from === from && reads[index] === true,
+  );
 
 /** The types a retype pairs with `type`, NULL where it pairs with none. */
 const retypeCounterpartsSql = (type: SQLWrapper): SQL[] =>

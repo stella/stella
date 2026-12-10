@@ -10,6 +10,7 @@ import {
   corpusUploadCleanupDelayMs,
   planCorpusUploadIntentCleanup,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 const source = readFileSync(
   new URL("case-law-corpus-upload-intents.ts", import.meta.url),
@@ -112,7 +113,8 @@ describe("case-law corpus upload intents", () => {
     const exclusiveLock = source.indexOf('.for("update")');
     const preflight = source.indexOf("await preflight(tx)");
     const apply = source.indexOf("await apply({");
-    const packRefs = source.indexOf("await recordCorpusPackRefsTx(");
+    // The repoint's own record, not a staged insert's settle elsewhere.
+    const packRefs = source.indexOf("await recordCorpusPackRefsTx(", apply);
     const intentRemoved = source.indexOf(
       ".delete(caseLawCorpusUploadIntents)",
       packRefs,
@@ -177,8 +179,8 @@ describe("case-law corpus upload intents", () => {
     expect(schedulerJobsSource).toContain(
       "id: REDACTION_TOMBSTONE_BACKFILL_JOB_ID",
     );
-    expect(redactionBackfillTask).toContain(
-      '"caseLaw.backfillRedactionTombstones.v3"',
+    expect(REDACTION_TOMBSTONE_BACKFILL_JOB_ID).toBe(
+      "caseLaw.backfillRedactionTombstones.v3",
     );
     expect(redactionBackfillTask).toContain(".limit(BACKFILL_LIMIT)");
     expect(redactionBackfillTask).not.toContain(

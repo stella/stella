@@ -48,7 +48,7 @@ import {
 import type { SkDocumentRawStorage } from "@/api/lib/legal-search/sk-document-raw";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -169,10 +169,7 @@ const queued = async (): Promise<Set<SafeId<"caseLawDecision">>> => {
 
 beforeAll(async () => {
   testDb = await getTestDb();
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: TestDatabase) => Promise<unknown>) =>
-      await callback(testDb),
-  );
+  scopedDb = transactionScopedDb(testDb);
 
   // The queue resolves its source by adapter key, which is unique, so a
   // source another file left behind is reused rather than duplicated.

@@ -169,6 +169,8 @@ export const TAGGED_FAILURE_REASON = {
   CorpusIndexProjectionSubjectMissingError: "tagged_failure",
   CorpusIndexReadContractError: "tagged_failure",
   CorpusIndexRetireEngineError: "tagged_failure",
+  CorpusIndexRouteModeRefusedError: "tagged_failure",
+  CorpusIndexWholeGenerationUpsertsError: "tagged_failure",
   CorpusMemberDigestMismatchError: "tagged_failure",
   CorpusMemberTombstonedError: "tagged_failure",
   CorpusPackError: "tagged_failure",

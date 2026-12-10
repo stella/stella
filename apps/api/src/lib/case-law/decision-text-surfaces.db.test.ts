@@ -114,6 +114,7 @@ import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { heldProjection } from "@/api/tests/helpers/held-corpus-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -175,7 +176,9 @@ const readTombstones: CorpusTombstoneReader = async (locations) => {
   const packed = packedAddresses(locations);
   return packed.length === 0
     ? new Set()
-    : await selectCorpusTombstones(asTestRaw(db), packed);
+    : await transactionScopedDb(db)(
+        async (tx) => await selectCorpusTombstones(tx, packed),
+      );
 };
 
 const astOf = (decisionId: string): DocumentAst => ({
@@ -659,7 +662,9 @@ const PROBES = {
     ),
   }),
   "corpus-passages": async (id) => {
-    const pointers = await readCaseLawPassagePointersTx(asTestRaw(db), [id]);
+    const pointers = await transactionScopedDb(db)(
+      async (tx) => await readCaseLawPassagePointersTx(tx, [id]),
+    );
     return await readCorpusPassages({
       requests: [{ documentId: id, anchorId: ANCHOR }],
       pointers,

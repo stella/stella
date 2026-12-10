@@ -18,7 +18,6 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { citationArrivalsOf } from "@/api/handlers/case-law/citation-arrivals";
 import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import {
   extractCitations,
@@ -26,6 +25,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { citationArrivalsOf } from "@/api/lib/case-law/citation-arrival-queue";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { citingJurisdictionsReaching } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {

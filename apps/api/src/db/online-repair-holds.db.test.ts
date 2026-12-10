@@ -38,8 +38,10 @@ import {
 } from "./online-migrations";
 import { APPLICATION_RLS_ROLE_NAME, INGESTION_ROLE_NAME } from "./role-names";
 import {
+  caseLawCitationArrivals,
   caseLawCitationHostReopens,
   caseLawCitations,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   corpusIndexProjectionIntents,
@@ -168,21 +170,27 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       caseLawSources.id,
       caseLawSources.adapterKey,
     ]);
-    await createTable(getTableName(caseLawDecisions), [
-      caseLawDecisions.id,
-      caseLawDecisions.sourceId,
-      caseLawDecisions.decisionDate,
-      caseLawDecisions.country,
-      caseLawDecisions.citationKey,
-      caseLawDecisions.metadata,
-    ]);
-    await createTable(getTableName(caseLawCitations), [
-      caseLawCitations.id,
-      caseLawCitations.citingDecisionId,
-      caseLawCitations.citedDecisionId,
-      caseLawCitations.resolutionRuleId,
-      caseLawCitations.resolutionStatus,
-    ]);
+    // The repair writes through the resolution owner, which reads every
+    // input resolution reads about a decision, requeues and reopens the
+    // citations it answers differently, and queues arrivals: the decision,
+    // identifier, citation and arrival tables carry all their columns. The
+    // sources table carries what the snapshot's retype read joins on.
+    await createTable(
+      getTableName(caseLawDecisions),
+      getTableConfig(caseLawDecisions).columns,
+    );
+    await createTable(
+      getTableName(caseLawDecisionIdentifiers),
+      getTableConfig(caseLawDecisionIdentifiers).columns,
+    );
+    await createTable(
+      getTableName(caseLawCitationArrivals),
+      getTableConfig(caseLawCitationArrivals).columns,
+    );
+    await createTable(
+      getTableName(caseLawCitations),
+      getTableConfig(caseLawCitations).columns,
+    );
     // The repair reopens citations as the ingestion role, as in production,
     // and queues each host cited past the write's budget.
     const hostReopens = getTableName(caseLawCitationHostReopens);
@@ -194,7 +202,7 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       `CREATE UNIQUE INDEX ON "${hostReopens}" ("${caseLawCitationHostReopens.hostDecisionId.name}")`,
     );
     await client.unsafe(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}" TO "${INGESTION_ROLE_NAME}"`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}", "${getTableName(caseLawDecisionIdentifiers)}", "${getTableName(caseLawCitationArrivals)}" TO "${INGESTION_ROLE_NAME}"`,
     );
     await client.unsafe(
       "INSERT INTO case_law_sources (id, adapter_key) VALUES ('00000000-0000-0000-0000-000000000001', 'cz-regional')",
@@ -990,6 +998,45 @@ describe.skipIf(!enabled)(
           "late-repair",
           "older-bundle-repair",
         ]);
+      });
+    });
+
+    test("a run that reads no new repair complete leaves the record's text as the first run wrote it", async () => {
+      await withRepairRunner(async ({ client, run }) => {
+        const readText = async (): Promise<unknown> =>
+          (
+            await client.unsafe<{ cursor: unknown }[]>(
+              "SELECT cursor FROM database_backfill_states WHERE name = $1",
+              [SETTLED_REPAIRS_STATE],
+            )
+          ).at(0)?.cursor;
+        // Mixed case: byte order and a linguistic collation disagree.
+        const names = ["b-repair", "B-repair", "a-repair"];
+        const repairs = () => names.map((name) => fixture(name, []));
+        expect(await run(repairs(), { settlement: "tracked" })).toEqual({
+          type: "complete",
+        });
+        const first = await readText();
+        expect(await readSettled(client)).toEqual(names.toSorted());
+        expect(await run(repairs(), { settlement: "tracked" })).toEqual({
+          type: "complete",
+        });
+        expect(await readText()).toBe(first);
+        // A later name joins in the same text form a first write uses.
+        expect(
+          await run([fixture("c-repair", [])], { settlement: "tracked" }),
+        ).toEqual({ type: "complete" });
+        const merged = await readText();
+        await client.unsafe(
+          "DELETE FROM database_backfill_states WHERE name = $1",
+          [SETTLED_REPAIRS_STATE],
+        );
+        expect(
+          await run([...repairs(), fixture("c-repair", [])], {
+            settlement: "tracked",
+          }),
+        ).toEqual({ type: "complete" });
+        expect(await readText()).toBe(merged);
       });
     });
 

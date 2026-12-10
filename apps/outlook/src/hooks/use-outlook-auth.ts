@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { SignInError, SignInFailure } from "@/lib/oauth/errors";
+import { getSignInDialogCapability } from "@/lib/office";
 import { outlookAuth, type PreparedSignIn } from "@/lib/outlook-auth";
 
 export type SignInState =
@@ -13,6 +14,19 @@ export type SignInState =
   | { failure: SignInFailure; type: "error" };
 
 type PreparedAttempt = Promise<Result<PreparedSignIn, SignInError>>;
+
+/**
+ * Whether this Outlook is known not to open the sign-in dialog (no
+ * DialogOrigin 1.1), so the pane says so before the click. Outside Outlook
+ * the click still reports it, which keeps the browser preview usable.
+ */
+const isSignInUnsupported = (): boolean => {
+  const capability = getSignInDialogCapability();
+  return (
+    capability.status === "unavailable" &&
+    capability.reason !== "outside-office"
+  );
+};
 
 /**
  * Sign-in status and actions for the task pane. The next sign-in attempt is
@@ -86,5 +100,11 @@ export const useOutlookAuth = () => {
     });
   };
 
-  return { signIn, signInState, signOut, status };
+  return {
+    signIn,
+    signInState,
+    signInUnsupported: isSignInUnsupported(),
+    signOut,
+    status,
+  };
 };

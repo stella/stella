@@ -27,6 +27,7 @@ import {
   PROCEDURAL_DECISION_TYPES,
 } from "@/api/lib/case-law/citation-resolution-status";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -92,13 +93,8 @@ const hintTwoOrdersCitation = createSafeId<"caseLawCitation">();
 const hintTwinCitation = createSafeId<"caseLawCitation">();
 const hintNoneCitation = createSafeId<"caseLawCitation">();
 
-// The pglite handle stands in for a transaction, matching the pattern the
-// other case-law database tests use for their fakes.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const asTx = () => db as unknown as Transaction;
-
 const scopedDb = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await fn(asTx());
+  await transactionScopedDb(db)(fn);
 
 const us = {
   sourceId: usSource,

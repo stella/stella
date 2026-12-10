@@ -20,7 +20,10 @@
           "$ref": "#/$defs/AudioSource"
         }
       },
-      "required": ["format", "source"],
+      "required": [
+        "format",
+        "source"
+      ],
       "type": "object"
     },
     "AudioFormat": {
@@ -78,15 +81,22 @@
           "$ref": "#/$defs/CachePointType"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "CachePointType": {
-      "enum": ["default"],
+      "enum": [
+        "default"
+      ],
       "type": "string"
     },
     "CacheTTL": {
-      "enum": ["5m", "1h"],
+      "enum": [
+        "5m",
+        "1h"
+      ],
       "type": "string"
     },
     "Citation": {
@@ -172,7 +182,9 @@
           "$ref": "#/$defs/Boolean"
         }
       },
-      "required": ["enabled"],
+      "required": [
+        "enabled"
+      ],
       "type": "object"
     },
     "CitationsContentBlock": {
@@ -242,7 +254,11 @@
       "type": "array"
     },
     "ConversationRole": {
-      "enum": ["user", "assistant", "system"],
+      "enum": [
+        "user",
+        "assistant",
+        "system"
+      ],
       "type": "string"
     },
     "ConverseRequest": {
@@ -267,6 +283,9 @@
         },
         "performanceConfig": {
           "$ref": "#/$defs/PerformanceConfiguration"
+        },
+        "projectIdentifier": {
+          "$ref": "#/$defs/ProjectIdentifier"
         },
         "promptVariables": {
           "$ref": "#/$defs/PromptVariableMap"
@@ -321,7 +340,10 @@
           "$ref": "#/$defs/DocumentSource"
         }
       },
-      "required": ["name", "source"],
+      "required": [
+        "name",
+        "source"
+      ],
       "type": "object"
     },
     "DocumentBlockNameString": {
@@ -398,7 +420,17 @@
       "type": "array"
     },
     "DocumentFormat": {
-      "enum": ["pdf", "csv", "doc", "docx", "xls", "xlsx", "html", "txt", "md"],
+      "enum": [
+        "pdf",
+        "csv",
+        "doc",
+        "docx",
+        "xls",
+        "xlsx",
+        "html",
+        "txt",
+        "md"
+      ],
       "type": "string"
     },
     "DocumentPageLocation": {
@@ -485,7 +517,11 @@
       "type": "object"
     },
     "GuardrailConverseContentQualifier": {
-      "enum": ["grounding_source", "query", "guard_content"],
+      "enum": [
+        "grounding_source",
+        "query",
+        "guard_content"
+      ],
       "type": "string"
     },
     "GuardrailConverseContentQualifierList": {
@@ -503,11 +539,17 @@
           "$ref": "#/$defs/GuardrailConverseImageSource"
         }
       },
-      "required": ["format", "source"],
+      "required": [
+        "format",
+        "source"
+      ],
       "type": "object"
     },
     "GuardrailConverseImageFormat": {
-      "enum": ["png", "jpeg"],
+      "enum": [
+        "png",
+        "jpeg"
+      ],
       "type": "string"
     },
     "GuardrailConverseImageSource": {
@@ -532,7 +574,9 @@
           "$ref": "#/$defs/String"
         }
       },
-      "required": ["text"],
+      "required": [
+        "text"
+      ],
       "type": "object"
     },
     "GuardrailIdentifier": {
@@ -542,7 +586,11 @@
       "type": "string"
     },
     "GuardrailTrace": {
-      "enum": ["enabled", "disabled", "enabled_full"],
+      "enum": [
+        "enabled",
+        "disabled",
+        "enabled_full"
+      ],
       "type": "string"
     },
     "GuardrailVersion": {
@@ -561,11 +609,19 @@
           "$ref": "#/$defs/ImageSource"
         }
       },
-      "required": ["format", "source"],
+      "required": [
+        "format",
+        "source"
+      ],
       "type": "object"
     },
     "ImageFormat": {
-      "enum": ["png", "jpeg", "gif", "webp"],
+      "enum": [
+        "png",
+        "jpeg",
+        "gif",
+        "webp"
+      ],
       "type": "string"
     },
     "ImageSource": {
@@ -635,7 +691,9 @@
           "$ref": "#/$defs/String"
         }
       },
-      "required": ["schema"],
+      "required": [
+        "schema"
+      ],
       "type": "object"
     },
     "Message": {
@@ -647,7 +705,10 @@
           "$ref": "#/$defs/ConversationRole"
         }
       },
-      "required": ["role", "content"],
+      "required": [
+        "role",
+        "content"
+      ],
       "type": "object"
     },
     "Messages": {
@@ -685,7 +746,10 @@
           "$ref": "#/$defs/OutputFormatType"
         }
       },
-      "required": ["type", "structure"],
+      "required": [
+        "type",
+        "structure"
+      ],
       "type": "object"
     },
     "OutputFormatStructure": {
@@ -699,11 +763,16 @@
       "type": "object"
     },
     "OutputFormatType": {
-      "enum": ["json_schema"],
+      "enum": [
+        "json_schema"
+      ],
       "type": "string"
     },
     "PerformanceConfigLatency": {
-      "enum": ["standard", "optimized"],
+      "enum": [
+        "standard",
+        "optimized"
+      ],
       "type": "string"
     },
     "PerformanceConfiguration": {
@@ -713,6 +782,12 @@
         }
       },
       "type": "object"
+    },
+    "ProjectIdentifier": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "pattern": "([a-zA-Z0-9_-]+|arn:aws(|-us-gov|-cn|-iso|-iso-b|-iso-f|-eusc):bedrock:[0-9a-z-]{1,20}:[0-9]{12}:project/[a-zA-Z0-9_-]+)",
+      "type": "string"
     },
     "PromptVariableMap": {
       "additionalProperties": {
@@ -755,7 +830,9 @@
           "$ref": "#/$defs/String"
         }
       },
-      "required": ["text"],
+      "required": [
+        "text"
+      ],
       "type": "object"
     },
     "RequestMetadata": {
@@ -790,7 +867,9 @@
           "$ref": "#/$defs/S3Uri"
         }
       },
-      "required": ["uri"],
+      "required": [
+        "uri"
+      ],
       "type": "object"
     },
     "S3Uri": {
@@ -814,7 +893,11 @@
           "$ref": "#/$defs/String"
         }
       },
-      "required": ["source", "title", "content"],
+      "required": [
+        "source",
+        "title",
+        "content"
+      ],
       "type": "object"
     },
     "SearchResultContentBlock": {
@@ -823,7 +906,9 @@
           "$ref": "#/$defs/String"
         }
       },
-      "required": ["text"],
+      "required": [
+        "text"
+      ],
       "type": "object"
     },
     "SearchResultContentBlocks": {
@@ -864,11 +949,18 @@
           "$ref": "#/$defs/ServiceTierType"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "ServiceTierType": {
-      "enum": ["priority", "default", "flex", "reserved"],
+      "enum": [
+        "priority",
+        "default",
+        "flex",
+        "reserved"
+      ],
       "type": "string"
     },
     "SpecificToolChoice": {
@@ -877,7 +969,9 @@
           "$ref": "#/$defs/ToolName"
         }
       },
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "String": {
@@ -911,7 +1005,9 @@
           "$ref": "#/$defs/ToolName"
         }
       },
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "Tool": {
@@ -936,7 +1032,9 @@
           "$ref": "#/$defs/ToolReference"
         }
       },
-      "required": ["tool"],
+      "required": [
+        "tool"
+      ],
       "type": "object"
     },
     "ToolChoice": {
@@ -964,7 +1062,9 @@
           "$ref": "#/$defs/ToolConfigurationToolsList"
         }
       },
-      "required": ["tools"],
+      "required": [
+        "tools"
+      ],
       "type": "object"
     },
     "ToolConfigurationToolsList": {
@@ -1025,7 +1125,9 @@
           "$ref": "#/$defs/ToolReference"
         }
       },
-      "required": ["tool"],
+      "required": [
+        "tool"
+      ],
       "type": "object"
     },
     "ToolResultBlock": {
@@ -1043,7 +1145,10 @@
           "$ref": "#/$defs/String"
         }
       },
-      "required": ["toolUseId", "content"],
+      "required": [
+        "toolUseId",
+        "content"
+      ],
       "type": "object"
     },
     "ToolResultContentBlock": {
@@ -1078,7 +1183,10 @@
       "type": "array"
     },
     "ToolResultStatus": {
-      "enum": ["success", "error"],
+      "enum": [
+        "success",
+        "error"
+      ],
       "type": "string"
     },
     "ToolSpecification": {
@@ -1096,7 +1204,10 @@
           "$ref": "#/$defs/Boolean"
         }
       },
-      "required": ["name", "inputSchema"],
+      "required": [
+        "name",
+        "inputSchema"
+      ],
       "type": "object"
     },
     "ToolUseBlock": {
@@ -1114,7 +1225,11 @@
           "$ref": "#/$defs/ToolUseType"
         }
       },
-      "required": ["toolUseId", "name", "input"],
+      "required": [
+        "toolUseId",
+        "name",
+        "input"
+      ],
       "type": "object"
     },
     "ToolUseId": {
@@ -1124,7 +1239,9 @@
       "type": "string"
     },
     "ToolUseType": {
-      "enum": ["server_tool_use"],
+      "enum": [
+        "server_tool_use"
+      ],
       "type": "string"
     },
     "VideoBlock": {
@@ -1136,7 +1253,10 @@
           "$ref": "#/$defs/VideoSource"
         }
       },
-      "required": ["format", "source"],
+      "required": [
+        "format",
+        "source"
+      ],
       "type": "object"
     },
     "VideoFormat": {

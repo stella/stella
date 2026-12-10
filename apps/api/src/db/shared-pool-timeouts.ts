@@ -101,16 +101,11 @@ export const setSharedTransactionTimeouts = async (
 
 type TransactionTimeouts = Required<SharedQueryTimeouts>;
 
-/** Restore the captured settings after the caller has settled its savepoint. */
-export const withSharedTransactionTimeoutRestoration = async <T>(
-  tx: TimeoutTransaction,
-  fn: (previous: TransactionTimeouts) => Promise<T>,
-): Promise<T> => {
-  const row = executedRows(
-    await tx.execute(sql`SELECT
-      current_setting('statement_timeout') AS statement_timeout,
-      current_setting('lock_timeout') AS lock_timeout`),
-  ).at(0);
+/** The settings a `current_setting` read of both timeouts returned. */
+const capturedTransactionTimeouts = (
+  captured: unknown,
+): TransactionTimeouts => {
+  const row = executedRows(captured).at(0);
   if (
     typeof row !== "object" ||
     row === null ||
@@ -121,12 +116,20 @@ export const withSharedTransactionTimeoutRestoration = async <T>(
   ) {
     panic("PostgreSQL did not return transaction timeouts");
   }
-  const previous = {
+  return {
     statementTimeoutMs: parsePostgresTimeoutMs(row.statement_timeout),
     lockTimeoutMs: parsePostgresTimeoutMs(row.lock_timeout),
   };
+};
+
+/** Run `fn`, then put back the captured settings in one statement. */
+const restoringTransactionTimeouts = async <T>(
+  tx: TimeoutTransaction,
+  previous: TransactionTimeouts,
+  fn: () => Promise<T>,
+): Promise<T> => {
   const outcome = await Result.tryPromise({
-    try: async () => await fn(previous),
+    try: async () => await fn(),
     catch: (cause) => cause,
   });
   // Restore only the captured settings, including disabled timeouts. A failed
@@ -145,6 +148,63 @@ export const withSharedTransactionTimeoutRestoration = async <T>(
     throw restoration.error;
   }
   return outcome.value;
+};
+
+/** Restore the captured settings after the caller has settled its savepoint. */
+export const withSharedTransactionTimeoutRestoration = async <T>(
+  tx: TimeoutTransaction,
+  fn: (previous: TransactionTimeouts) => Promise<T>,
+): Promise<T> => {
+  const previous = capturedTransactionTimeouts(
+    await tx.execute(sql`SELECT
+      current_setting('statement_timeout') AS statement_timeout,
+      current_setting('lock_timeout') AS lock_timeout`),
+  );
+  return await restoringTransactionTimeouts(
+    tx,
+    previous,
+    async () => await fn(previous),
+  );
+};
+
+/**
+ * Run `fn` under a statement deadline of `requestedMs`, or the
+ * transaction's own when that is tighter, then restore the transaction's
+ * settings. Capturing them and tightening the deadline is one statement and
+ * restoring them is another, so `fn`'s statements carry two around them.
+ * Both are transaction-local, as `set_config(..., true)` is.
+ */
+export const withTightenedSharedStatementTimeout = async <T>(
+  tx: TimeoutTransaction,
+  requestedMs: number,
+  fn: () => Promise<T>,
+): Promise<T> => {
+  const deadlineMs = effectiveTimeout(requestedMs);
+  // The capture is materialized, so it reads the settings before the same
+  // row's `set_config` changes them; `pg_settings` gives the deadline in ms.
+  const previous = capturedTransactionTimeouts(
+    await tx.execute(sql`
+      WITH captured AS MATERIALIZED (
+        SELECT current_setting('statement_timeout') AS statement_timeout,
+               current_setting('lock_timeout') AS lock_timeout,
+               (SELECT setting::bigint FROM pg_settings
+                 WHERE name = 'statement_timeout') AS statement_timeout_ms
+      )
+      SELECT captured.statement_timeout,
+             captured.lock_timeout,
+             set_config(
+               'statement_timeout',
+               (CASE
+                  WHEN captured.statement_timeout_ms > 0
+                   AND captured.statement_timeout_ms < ${deadlineMs}::bigint
+                  THEN captured.statement_timeout_ms
+                  ELSE ${deadlineMs}::bigint
+                END)::text || 'ms',
+               true
+             ) AS tightened
+        FROM captured`),
+  );
+  return await restoringTransactionTimeouts(tx, previous, fn);
 };
 
 type SharedReadGuards = {

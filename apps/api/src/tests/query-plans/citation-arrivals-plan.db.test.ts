@@ -4,7 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
-import { citationArrivalsOf } from "@/api/handlers/case-law/citation-arrivals";
+import { citationArrivalsOf } from "@/api/lib/case-law/citation-arrival-queue";
 import {
   arrivingRowsOf,
   reopenForArrivalsSql,
@@ -16,9 +16,13 @@ import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-import { citationMatchKeyBatchSql } from "../../db/citation-identifier-match-key-backfill";
+import { CITATION_MATCH_KEY_WALK } from "../../db/citation-identifier-match-key-backfill";
 import pendingMatchKey from "../../db/online-migration-entries/indexes-case-law-citations-identifier-match-key-pending-idx";
 import storedMatchKey from "../../db/online-migration-entries/indexes-case-law-citations-reopenable-stored-match-key-idx";
+import {
+  pendingRowWalkStatement,
+  runPendingRowWalk,
+} from "../../db/pending-row-backfill";
 
 /**
  * The arrival reopen reads citations through indexes only: the stored match
@@ -34,6 +38,17 @@ const CITATIONS = 20_000;
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 const dialect = new PgDialect();
+
+/** Key every unkeyed citation with the repair's own walk. */
+const keyEveryCitation = async () =>
+  await runPendingRowWalk({
+    tx: {
+      query: async (text, params = []) =>
+        (await client.query(text, [...params])).rows,
+    },
+    target: CITATION_MATCH_KEY_WALK,
+    size: CITATIONS,
+  });
 
 // timeout: boots the schema and seeds and analyzes 20,000 citations.
 beforeAll(
@@ -236,10 +251,7 @@ test("while unkeyed rows remain, their arm reads the folded-column index", async
     );
     expect(plan.scanned).not.toContain("case_law_citations");
   } finally {
-    await client.query(
-      citationMatchKeyBatchSql('public."case_law_citations"', { after: false }),
-      [CITATIONS],
-    );
+    await keyEveryCitation();
     await client.exec("ANALYZE case_law_citations;");
   }
 });
@@ -250,12 +262,23 @@ test("the unkeyed probe and the repair walk read the pending index", async () =>
     "case_law_citations_identifier_match_key_pending_idx",
   ]);
   expect(probe.scanned).toEqual([]);
-  for (const after of [false, true]) {
+  for (const cursor of [
+    null,
+    JSON.stringify({
+      mode: "pass",
+      bound: "00000000-0000-7000-8000-000000000000",
+      from: false,
+      passed: null,
+    }),
+  ]) {
+    const { text, params } = pendingRowWalkStatement({
+      target: CITATION_MATCH_KEY_WALK,
+      owed: CITATION_MATCH_KEY_WALK.pending,
+      size: 2000,
+      cursor,
+    });
     // db-await-in-loop: the repair's first batch and every later one
-    const batch = await planOf(
-      citationMatchKeyBatchSql('public."case_law_citations"', { after }),
-      after ? [2000, "00000000-0000-7000-8000-000000000000"] : [2000],
-    );
+    const batch = await planOf(text, params);
     expect(batch.indexes).toContain(
       "case_law_citations_identifier_match_key_pending_idx",
     );

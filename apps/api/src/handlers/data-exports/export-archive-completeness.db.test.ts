@@ -284,6 +284,7 @@ const TABLE_CLASSIFICATIONS = {
   corpusChangeLog: RESEARCH_CORPUS_EXCLUSION,
   corpusGenerationRoutes: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerationFlips: RESEARCH_CORPUS_EXCLUSION,
+  corpusIndexGenerationRouteModes: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerationSeedingPasses: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerations: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGroupEnrollments: RESEARCH_CORPUS_EXCLUSION,

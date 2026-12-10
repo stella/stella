@@ -152,6 +152,8 @@ export const FAILURE_TAGS = [
   "CorpusIndexProjectionSubjectMissingError",
   "CorpusIndexReadContractError",
   "CorpusIndexRetireEngineError",
+  "CorpusIndexRouteModeRefusedError",
+  "CorpusIndexWholeGenerationUpsertsError",
   "CorpusMemberDigestMismatchError",
   "CorpusMemberTombstonedError",
   "CorpusPackError",

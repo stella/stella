@@ -1,5 +1,5 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, watch } from "node:fs";
 import {
   cp,
   mkdir,
@@ -546,7 +546,8 @@ test("regeneration never exposes a missing or partial snapshot", async () => {
   await rm(fixture, { recursive: true, force: true });
 }, 120_000);
 
-// timeout: two cold Tailwind compilations run serially behind the lock.
+// timeout: one cold Tailwind compilation (72 to 92 s on CI runners); the
+// writer that waited behind it reuses its cache instead of compiling again.
 test("concurrent generators wait for the writer lock and leave a complete cache", async () => {
   const fixture = await mkdtemp(path.join(tmpdir(), "tailwind-publish-"));
   const cache = path.join(fixture, "cache");
@@ -568,6 +569,12 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
       token: "test-owner",
     }),
   );
+  const builds = new Set<string>();
+  const watcher = watch(fixture, (_event, name) => {
+    if (name?.startsWith(".tailwind-cache-build-") === true) {
+      builds.add(name);
+    }
+  });
   const writers = [writeCache(cache), writeCache(cache)];
   try {
     // real-time: the lock must remain exclusive while another writer owns it.
@@ -584,6 +591,10 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
     await rm(lock, { force: true });
   }
   await Promise.all(writers);
+  watcher.close();
+  // The second writer asked before the first took the lock, so the first
+  // writer's cache already reflects its sources: one compilation serves both.
+  expect(builds.size).toBe(1);
   for (const name of await readdir(cache)) {
     if (name.endsWith(".json")) {
       JSON.parse(await readFile(path.join(cache, name), "utf-8"));

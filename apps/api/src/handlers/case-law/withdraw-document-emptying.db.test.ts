@@ -25,10 +25,8 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import {
-  deleteCorpusDocument,
-  fulltextBytesOf,
-} from "@/api/lib/legal-search/corpus-storage";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
+import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 

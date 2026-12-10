@@ -88,7 +88,7 @@ jobs:
   workspace-replay:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 34
     permissions:
       contents: read
       packages: read
@@ -143,7 +143,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Playwright Chromium
-        timeout-minutes: 6
+        timeout-minutes: 10
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 
@@ -442,7 +442,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
           VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
@@ -520,7 +520,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           VALKEY_IMAGE: ${{ needs.full-test-plan.outputs.valkey }}
         run: bash scripts/ci/start-service-containers.sh
@@ -622,7 +622,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}
           POSTGRES_CLEAN_IMAGE: ${{ needs.full-test-plan.outputs.postgres }}

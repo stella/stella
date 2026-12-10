@@ -1961,6 +1961,7 @@ const config = defineConfig({
       "error",
     "no-direct-decision-identifier-column-write/no-direct-decision-identifier-column-write":
       "error",
+    "case-law-graph-write-owner/case-law-graph-write-owner": "error",
     "no-unvalidated-clause-write/no-unvalidated-clause-write": "error",
     "no-direct-template-version-write/no-direct-template-version-write":
       "error",
@@ -2380,6 +2381,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
+    "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
     "./.oxlint-plugins/no-unguarded-case-law-replay-write.ts",
     "./.oxlint-plugins/no-api-env-in-public-reader.ts",
@@ -2449,6 +2451,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-folio-snapshot-retirement.ts",
     "./.oxlint-plugins/no-direct-legislation-revision-write.ts",
     "./.oxlint-plugins/no-direct-decision-identifier-column-write.ts",
+    "./.oxlint-plugins/case-law-graph-write-owner.ts",
     "./.oxlint-plugins/no-unvalidated-clause-write.ts",
     "./.oxlint-plugins/no-direct-template-version-write.ts",
     "./.oxlint-plugins/no-direct-entity-insert.ts",
@@ -2495,6 +2498,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-query-options-key.ts",
     "./.oxlint-plugins/no-unsafe-inner-html.ts",
     "./.oxlint-plugins/no-vacuous-throw-assertion.ts",
+    "./.oxlint-plugins/no-asserted-transaction.ts",
     "./.oxlint-plugins/parser-fixture-reader-guard.ts",
     "./.oxlint-plugins/no-serial-lint-case.ts",
     "./.oxlint-plugins/no-direct-dom-unregister.ts",
@@ -2724,6 +2728,20 @@ const config = defineConfig({
       ],
       rules: {
         "citation-evidence-text-fence/citation-evidence-text-fence": "error",
+      },
+    },
+    {
+      // The citation library modules, where a decision is read as a
+      // candidate holder; tests are skipped inside the rule. The authority
+      // ranking reads every decision to rank its incoming edges and picks no
+      // holder.
+      files: [
+        "apps/api/src/lib/case-law/citation-*.ts",
+        ".oxlint-plugins/__fixtures__/citation-holder-read-owner.fixture.ts",
+      ],
+      excludeFiles: ["apps/api/src/lib/case-law/citation-authority.ts"],
+      rules: {
+        "citation-holder-read-owner/citation-holder-read-owner": "error",
       },
     },
     {
@@ -6690,6 +6708,9 @@ const config = defineConfig({
               "apps/api/src/env-db-load-gate.ts",
               "apps/api/src/env-online-index.ts",
               "apps/api/src/env-db-timeouts.ts",
+              // Log export and analytics settings only, so planners that
+              // log stay importable without database or storage settings.
+              "apps/api/src/env-telemetry.ts",
               "apps/api/src/env-public-corpus.ts",
               "apps/api/src/env-replay.ts",
               "apps/api/src/env-eu-completion.ts",
@@ -8035,6 +8056,21 @@ const config = defineConfig({
       ],
       rules: {
         "no-vacuous-throw-assertion/no-vacuous-throw-assertion": "error",
+      },
+    },
+    {
+      // A test reaches a transaction through the shared helpers, never by
+      // asserting a database or a double into a transaction type.
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.property.test.{ts,tsx}",
+        "**/*.spec.{ts,tsx}",
+        "**/__tests__/**/*.{ts,tsx}",
+        "apps/api/src/tests/**/*.ts",
+        ".oxlint-plugins/__fixtures__/no-asserted-transaction.fixture.ts",
+      ],
+      rules: {
+        "no-asserted-transaction/no-asserted-transaction": "error",
       },
     },
     {
