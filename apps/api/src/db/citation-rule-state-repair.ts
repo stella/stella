@@ -143,6 +143,7 @@ const clearStrayRules = async (
   }: RepairRuntimeOptions,
 ) => {
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: REPAIR_NAME,
     tableName: TABLE_NAME,
     initialSize: window,

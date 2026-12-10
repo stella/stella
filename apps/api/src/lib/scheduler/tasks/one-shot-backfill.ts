@@ -95,6 +95,7 @@ export const createOneShotBackfillTask =
     const leaseToken =
       job.lockedBy ?? panic(`Backfill ${backfill.name} requires a lease`);
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: backfill.name,
       tableName: backfill.tableName,

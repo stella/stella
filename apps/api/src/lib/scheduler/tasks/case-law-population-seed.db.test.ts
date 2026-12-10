@@ -6,7 +6,10 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawDecisions,
   caseLawPopulationProjections,
@@ -126,10 +129,12 @@ const runSeedTask = async () => {
   const task = createCaseLawPopulationSeedTask({
     createRuntime: (options) =>
       createScriptBackfillRuntime({
-        ...options,
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
         readVerdict: async () => ({ kind: "normal", signals: [] }),
         // Embedded PostgreSQL owns one session; PostgreSQL tests cover the shared slot.
-        slot: { tryAcquire: async () => true, release: () => {} },
       }),
   });
   const outcome = await task({

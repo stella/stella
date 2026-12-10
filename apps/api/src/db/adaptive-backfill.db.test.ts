@@ -449,6 +449,7 @@ describe.skipIf(!enabled)(
         let verdict: Verdict = { ...healthy, kind: "unknown" };
         const records: unknown[] = [];
         const runtime = createBackfillRuntime({
+          slotPriority: { kind: "backfill" },
           name: "runtime-replay",
           tableName: `${schema}.rows`,
           initialSize: 4,

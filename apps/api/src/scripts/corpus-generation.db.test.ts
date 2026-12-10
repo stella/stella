@@ -22,7 +22,10 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
@@ -247,11 +250,13 @@ const run = async ({
     seedingBrake: {
       createRuntime: (options) =>
         createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
           initialSize: seeding.pageSize ?? options.initialSize,
           readVerdict: async () => ({ kind: seeding.verdict, signals: [] }),
           // Embedded PostgreSQL owns one session; there is no slot to share.
-          slot: { tryAcquire: async () => true, release: () => {} },
         }),
       // A held page stops the run at once instead of waiting.
       maxWaitMs: 0,

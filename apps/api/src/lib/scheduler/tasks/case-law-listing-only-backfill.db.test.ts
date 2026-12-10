@@ -15,7 +15,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { createTestState } from "@stll/test-state";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import { schedulerJobs } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
@@ -215,10 +218,12 @@ const fixture = (
     clock: () => Date.parse("2026-12-10T12:00:00Z"),
     // PGlite has one session and cannot exercise PostgreSQL advisory locks.
     createRuntime: (runtimeOptions) =>
-      createScriptBackfillRuntime({
-        ...runtimeOptions,
-        slot: { tryAcquire: async () => true, release: () => {} },
-      }),
+      createScriptBackfillRuntime(
+        onSuppliedSlot(runtimeOptions, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
+      ),
     ...options,
   });
   return {

@@ -329,6 +329,7 @@ export const createChatContentV3Repair = (
         continue;
       }
       const runtime = createBackfillRuntime({
+        slotPriority: { kind: "backfill" },
         connection,
         name: backfillName(source),
         tableName: CHAT_CONTENT_V3_SOURCES[source].table,

@@ -160,6 +160,7 @@ export const createSearchHistoryCountryRepair = ({
   repair: async (connection) => {
     const contentKey = readContentKey();
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       name: REPAIR_NAME,
       tableName: "search_history_entries",
       initialSize: BATCH,

@@ -7,6 +7,7 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import {
   BackfillFailedError,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import {
   corpusIndexGenerations,
@@ -332,10 +333,12 @@ describe.skipIf(!runPostgresSweepTests)(
               const task = createSweepCorpusProjectionRevisionsTask({
                 createRuntime: (options) =>
                   createScriptBackfillRuntime({
-                    ...options,
+                    ...onSuppliedSlot(options, {
+                      tryAcquire: async () => true,
+                      release: () => {},
+                    }),
                     name: id,
                     readVerdict: async () => ({ kind: "normal", signals: [] }),
-                    slot: { tryAcquire: async () => true, release: () => {} },
                   }),
                 getIngestionDb: () => async (work) =>
                   await ingestion.transaction(work),

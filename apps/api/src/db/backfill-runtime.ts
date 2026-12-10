@@ -27,7 +27,9 @@ import {
 } from "@stll/db-load-gate/indicators";
 import {
   createHeavyWorkSlot,
+  type HeavyWorkSession,
   tryAcquireBackfillTransactionSlot,
+  tryAcquireRefreshTransactionSlot,
 } from "@stll/db-load-gate/slot";
 import { Temporal } from "@stll/time";
 
@@ -1017,35 +1019,110 @@ const sizedRuntimeConfig = ({
   maxSize: Math.max(initialSize, config.maxSize),
 });
 
-export const createScriptBackfillRuntime = ({
-  db,
-  slot: injectedSlot,
-  ...options
-}: RuntimeOptions & {
+/**
+ * Which transaction slot script work takes. A backfill yields to every other
+ * kind at its next batch boundary. A refresh is periodic work whose readers
+ * hold its output to a freshness bound: backfills yield to it when they next
+ * ask for the slot, and it waits at most `waitMs` for the work lock. Work
+ * that does not ask again within that wait holds that one run; the next run
+ * registers again.
+ */
+type ScriptSlotPriority =
+  { kind: "backfill" } | { kind: "refresh"; waitMs: number };
+
+/** How often a refresh tries the work lock while a backfill batch ends. */
+const REFRESH_SLOT_POLL_MS = 50;
+
+const transactionSlotSession = (tx: Transaction): HeavyWorkSession => ({
+  query: async (statement, parameters) =>
+    (await drizzleQuery(tx)(statement, parameters)).map((row) => {
+      if (!isRecord(row) || typeof row["acquired"] !== "boolean") {
+        return panic("Invalid advisory lock response");
+      }
+      return { acquired: row["acquired"] };
+    }),
+});
+
+const tryAcquireScriptTransactionSlot = async (
+  tx: Transaction,
+  priority: ScriptSlotPriority,
+  clock: () => number,
+) => {
+  switch (priority.kind) {
+    case "backfill":
+      return await tryAcquireBackfillTransactionSlot(
+        transactionSlotSession(tx),
+      );
+    case "refresh":
+      return await tryAcquireRefreshTransactionSlot(
+        transactionSlotSession(tx),
+        {
+          waitMs: priority.waitMs,
+          pollMs: REFRESH_SLOT_POLL_MS,
+          sleep: Bun.sleep,
+          clock,
+        },
+      );
+    default: {
+      priority satisfies never;
+      return panic("Unknown script slot priority");
+    }
+  }
+};
+
+type InjectedSlot = DatabaseRuntimeOptions<Transaction>["slot"];
+
+const sharedScriptSlot = (
+  priority: ScriptSlotPriority,
+  clock: () => number,
+): InjectedSlot => ({
+  tryAcquire: async (tx: Transaction) =>
+    await tryAcquireScriptTransactionSlot(tx, priority, clock),
+  release: () => undefined,
+});
+
+/**
+ * A script runtime takes the shared transaction slot at a declared priority,
+ * or a slot its caller supplies instead; never both, so a supplied slot cannot
+ * silently stand in for a declared priority. The priority is required, so
+ * work whose output readers hold to a freshness bound never defaults to a
+ * backfill's.
+ */
+type ScriptRuntimeSlot =
+  | { slotPriority: ScriptSlotPriority; slot?: undefined }
+  | { slot: InjectedSlot; slotPriority?: undefined };
+
+type ScriptRuntimeOptions = RuntimeOptions & {
   db: {
     transaction: IngestionTransactionRunner<Transaction>;
     execute: (statement: SQL) => PromiseLike<unknown>;
   };
-  slot?: DatabaseRuntimeOptions<Transaction>["slot"];
-}) => {
-  const slot = injectedSlot ?? {
-    tryAcquire: async (tx: Transaction) =>
-      await tryAcquireBackfillTransactionSlot({
-        query: async (statement, parameters) =>
-          (await drizzleQuery(tx)(statement, parameters)).map((row) => {
-            if (!isRecord(row) || typeof row["acquired"] !== "boolean") {
-              return panic("Invalid advisory lock response");
-            }
-            return { acquired: row["acquired"] };
-          }),
-      }),
-    release: () => undefined,
-  };
+} & ScriptRuntimeSlot;
+
+/**
+ * Options for a script runtime on a supplied slot: the declared priority is
+ * dropped where the slot replaces it, visibly at the call.
+ */
+export const onSuppliedSlot = <Options extends { slotPriority?: unknown }>(
+  options: Options,
+  slot: InjectedSlot,
+): Omit<Options, "slotPriority"> & { slot: InjectedSlot } => {
+  const { slotPriority: _replaced, ...rest } = options;
+  return { ...rest, slot };
+};
+
+export const createScriptBackfillRuntime = (options: ScriptRuntimeOptions) => {
+  const clock =
+    options.clock ?? (() => Temporal.Now.instant().epochMilliseconds);
+  const slot: InjectedSlot =
+    options.slotPriority === undefined
+      ? options.slot
+      : sharedScriptSlot(options.slotPriority, clock);
   return createRuntime({
     ...options,
     transactionQuery: (tx: Transaction) => drizzleQuery(tx),
     config: sizedRuntimeConfig(options),
-    runInTransaction: db.transaction.bind(db),
+    runInTransaction: options.db.transaction.bind(options.db),
     slot,
     close: async () => await Promise.resolve(),
   });
@@ -1054,6 +1131,11 @@ export const createScriptBackfillRuntime = ({
 export const createBackfillRuntime = (
   options: RuntimeOptions & {
     connection: Pick<OnlineMigrationConnection, "execute" | "query">;
+    /**
+     * A session runtime batches as a backfill only; work with a freshness
+     * bound runs on the script runtime at refresh priority.
+     */
+    slotPriority: { kind: "backfill" };
   },
 ) => {
   const { connection } = options;
