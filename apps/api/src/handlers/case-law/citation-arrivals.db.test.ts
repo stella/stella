@@ -1956,6 +1956,75 @@ test("an identifier a write removes revives the citations its holder made ambigu
   });
 });
 
+/**
+ * Two holders of one docket, the leaving one under another citation key, so
+ * only the docket's arrival can answer the citation it left ambiguous.
+ */
+const departingDocketCorpus = async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 9/2019",
+        citationKey: "23cdo/9/2019",
+        decisionDate: "2019-01-01",
+        identifiers: SHARED_KEY.identifiers,
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-02-01", ...SHARED_KEY },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: SHARED_KEY.citationKey,
+        identifier: SHARED_KEY.identifiers[0] ?? null,
+        status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+        cited: 0,
+      },
+    ],
+  );
+  const leaving = decisions[1] ?? fail("no leaving holder");
+  // The leaving holder gives up the docket; the drain has not run yet.
+  await resolutionWrite([leaving.id], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, leaving.id));
+  });
+  return {
+    leaving: leaving.id,
+    staying: (decisions[2] ?? fail("no staying holder")).id,
+    ambiguous: citationIds[0] ?? fail("no citation"),
+  };
+};
+
+test("a docket a decision gave up is answered after the decision's erasure", async () => {
+  const { leaving, staying, ambiguous } = await departingDocketCorpus();
+  await removalWrite(leaving, async (tx) => {
+    await CASE_LAW_REMOVAL_STORES.case_law_citation_arrivals.erase(tx, leaving);
+  });
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect((await linksOf([ambiguous]))[0]).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: staying,
+  });
+});
+
+test("a docket a decision gave up is answered after the decision's row is deleted", async () => {
+  const { leaving, staying, ambiguous } = await departingDocketCorpus();
+  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, leaving));
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect((await linksOf([ambiguous]))[0]).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: staying,
+  });
+});
+
 test("a holder input that moves reopens what resolved to it; other columns reopen nothing", async () => {
   const { decisions } = await storeCorpus(
     [

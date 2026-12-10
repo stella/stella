@@ -74,7 +74,9 @@ export const CASE_LAW_REMOVAL_STORES = {
     erase: invalidateRemovedCitationAuthorityTx,
   },
   // An erased decision's identifiers answer no citation, so the arrivals
-  // they queued are withdrawn with them rather than drained.
+  // queued under it are withdrawn with them rather than drained; the removal
+  // queues them again without a holder. One for a number it gave up earlier
+  // names no holder and stays for the drain.
   case_law_citation_arrivals: {
     type: "remove",
     erase: async (

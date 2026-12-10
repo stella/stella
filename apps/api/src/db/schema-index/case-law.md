@@ -771,7 +771,7 @@ Identifiers a decision write stored, waiting for the citation graph to reopen th
 
 ```text
 case_law_citation_arrivals.id               bigint       pk,generated,not null  case-law.ts:3769
-case_law_citation_arrivals.decision_id      safeUuid     fk,null                case-law.ts:3774  The decision that holds the identifier now; NULL for an identifier a removed decision held, which nothing holds any more.
+case_law_citation_arrivals.decision_id      safeUuid     fk,null                case-law.ts:3774  The decision that holds the identifier now; NULL for an identifier its decision gave up or took with it, which nothing holds any more.
 case_law_citation_arrivals.identifier_type  varchar      not null               case-law.ts:3778
 case_law_citation_arrivals.match_key        varchar      not null               case-law.ts:3783  The arriving identifier's value under `caseNumberMatchKey`.
 case_law_citation_arrivals.jurisdiction     varchar      not null               case-law.ts:3787  The arriving decision's country, which decides whose citations it can answer.

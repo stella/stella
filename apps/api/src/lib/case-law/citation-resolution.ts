@@ -1941,7 +1941,7 @@ const citingReachedSql = ({
 
 /** One arrival as the reopen statement reads it. */
 export type ArrivingRow = {
-  /** NULL for an identifier a removed decision held. */
+  /** NULL for an identifier no decision holds any more. */
   decision_id: string | null;
   type: DecisionIdentifierType;
   /**
@@ -2062,7 +2062,7 @@ export const reopenForArrivalsSql = ({
 
 /** One identifier a stored decision holds, as the citation graph reads it. */
 export type CitationArrival = {
-  /** The holder now; null for an identifier a removed decision held. */
+  /** The holder now; null for an identifier no decision holds any more. */
   decisionId: SafeId<"caseLawDecision"> | null;
   type: DecisionIdentifierType;
   /** The identifier's normalized value under `caseNumberMatchKey`. */

@@ -390,11 +390,12 @@ export const citingChanged = (
 
 /**
  * Queue the changed decisions' identifiers as arrivals, before and after, in
- * one statement. A decision the write deleted queues its old identifiers
- * without a decision: nothing holds them now. One its publisher removed keeps
- * its row as a tombstone and queues them under itself; the resolver never
- * takes it as a holder (`resolvableHolderSql`), so the drain answers what it
- * made ambiguous among the decisions that remain. A country without a
+ * one statement. An identifier nothing holds now queues without a decision:
+ * every old one of a decision the write deleted, and an old one whose number
+ * the decision no longer holds, as when its publisher removed it (the row
+ * stays as a tombstone, its identifiers go). The drain then answers what it
+ * made ambiguous among the decisions that remain, and the arrival outlives
+ * anything that later takes the decision's own arrivals. A country without a
  * declared resolution policy has no citations to answer, so it queues
  * nothing.
  */
@@ -407,10 +408,39 @@ const enqueueHolderArrivals = async (
   }[],
   reportUndeclared: ReportUndeclaredJurisdiction,
 ): Promise<void> => {
-  const queued = changed.flatMap(({ id, before, after }) => [
-    { decisionId: after.present ? id : null, state: before },
-    { decisionId: id, state: after },
-  ]);
+  const queued = changed.flatMap(({ id, before, after }) => {
+    if (!before.present || !after.present) {
+      return [
+        { decisionId: after.present ? id : null, state: before },
+        { decisionId: id, state: after },
+      ];
+    }
+    // An identifier whose number the decision no longer holds under any
+    // type is nobody's now: its arrival names no holder, so it outlives
+    // whatever later takes the decision's own arrivals (its erasure, or its
+    // row's delete) and still revives what that number left ambiguous.
+    const kept = new Set(
+      after.identifiers.map(({ normalizedValue }) =>
+        caseNumberMatchKey(normalizedValue),
+      ),
+    );
+    const departs = ({ normalizedValue }: DecisionIdentifierState) =>
+      !kept.has(caseNumberMatchKey(normalizedValue));
+    return [
+      {
+        decisionId: null,
+        state: { ...before, identifiers: before.identifiers.filter(departs) },
+      },
+      {
+        decisionId: id,
+        state: {
+          ...before,
+          identifiers: before.identifiers.filter((held) => !departs(held)),
+        },
+      },
+      { decisionId: id, state: after },
+    ];
+  });
   const arrivals: DecisionIdentifiersArrival[] = [];
   const undeclared = new Set<string>();
   for (const { decisionId, state } of queued) {

@@ -3768,8 +3768,8 @@ export const caseLawCitationArrivals = p.pgTable(
   {
     id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     /**
-     * The decision that holds the identifier now; NULL for an identifier a
-     * removed decision held, which nothing holds any more.
+     * The decision that holds the identifier now; NULL for an identifier its
+     * decision gave up or took with it, which nothing holds any more.
      */
     decisionId: safeUuid<"caseLawDecision">("decision_id").references(
       () => caseLawDecisions.id,

@@ -15,7 +15,7 @@ import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph
 import type { CitationArrival } from "@/api/lib/case-law/citation-resolution";
 
 export type DecisionIdentifiersArrival = {
-  /** The holder now; null for identifiers a removed decision held. */
+  /** The holder now; null for identifiers no decision holds any more. */
   decisionId: SafeId<"caseLawDecision"> | null;
   jurisdiction: CaseLawJurisdiction;
   decisionDate: string | null;
