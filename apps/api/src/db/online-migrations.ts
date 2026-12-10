@@ -435,12 +435,12 @@ export const pendingOnlineUnitKey = ({
 /**
  * A pending repair its health verdict stopped at a durable checkpoint.
  * `heldBy` holds the verdict's signals that would not let it run, and is
- * empty when none did (it waits out the backoff of an earlier hold).
+ * absent when none did (it waits out the backoff of an earlier hold).
  */
 export type PendingOnlineUnitHeld = {
   type: "held";
   reason: string;
-  heldBy: readonly Signal[];
+  heldBy?: readonly Signal[];
 };
 
 /**
@@ -886,7 +886,9 @@ export const runNextPendingOnlineUnit = async (
                   held = {
                     type: "held",
                     reason: record.completion.reason,
-                    heldBy: record.completion.heldBy ?? [],
+                    ...(record.completion.heldBy === undefined
+                      ? {}
+                      : { heldBy: record.completion.heldBy }),
                   };
                 }
                 log(record);

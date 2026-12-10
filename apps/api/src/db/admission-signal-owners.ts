@@ -168,6 +168,9 @@ export const readHeldSignalOwners = async (
   reserve: () => Promise<Pick<OnlineMigrationConnection, "query" | "release">>,
   release: string,
 ): Promise<SignalOwnerReading> => {
+  if (held.heldBy === undefined) {
+    return { type: "running" };
+  }
   const owned = held.heldBy.flatMap((signal) => {
     const owner = LOAD_GATE_SIGNAL_OWNERS[signal.indicator];
     return signal.kind === "stop" && owner !== null ? [{ signal, owner }] : [];
@@ -178,13 +181,19 @@ export const readHeldSignalOwners = async (
   const read = await Result.tryPromise(async () => {
     const connection = await reserve();
     try {
-      const rows: (readonly unknown[])[] = [];
-      for (const { owner } of owned) {
-        rows.push(
-          await connection.query(OWNER_STATE_SQL, [owner.schedulerJob]),
-        );
+      const reads: {
+        signal: Signal;
+        owner: LoadGateSignalOwner;
+        rows: readonly unknown[];
+      }[] = [];
+      for (const { signal, owner } of owned) {
+        reads.push({
+          signal,
+          owner,
+          rows: await connection.query(OWNER_STATE_SQL, [owner.schedulerJob]),
+        });
       }
-      return rows;
+      return reads;
     } finally {
       await connection.release();
     }
@@ -196,8 +205,8 @@ export const readHeldSignalOwners = async (
     };
   }
   let waiting: SignalOwnerReading | undefined;
-  for (const [index, { signal, owner }] of owned.entries()) {
-    const state = ownerState(read.value[index] ?? [], owner, release);
+  for (const { signal, owner, rows } of read.value) {
+    const state = ownerState(rows, owner, release);
     const cause = `held by admission signal ${describeSignal(signal)}, which only scheduler job ${owner.schedulerJob} lowers, and that job ${state.type === "running" ? "runs" : state.why}`;
     if (state.type === "stopped") {
       return {

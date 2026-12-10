@@ -1327,7 +1327,7 @@ describe("online migrations", () => {
           name: pendingRepair.name,
           introducedBy: pendingRepair.introducedBy,
         },
-        outcome: { type: "held", reason: "fixture hold", heldBy: [] },
+        outcome: { type: "held", reason: "fixture hold" },
         proven: [],
       });
       expect(completions).toEqual([]);
