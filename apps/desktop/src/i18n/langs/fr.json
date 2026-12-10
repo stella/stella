@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Toujours classer les fenêtres contenant « {value} » dans le dossier {matter} ?",
     "ruleTitleContains": "Le titre de la fenêtre contient « {value} »",
     "ruleTitleStartsWith": "Le titre de la fenêtre commence par « {value} »",
-    "savingCapturePreference": "Enregistrement de votre préférence de suivi…",
     "scopedExclusionAdd": "Ajouter une règle de titre de fenêtre",
     "scopedExclusionKeyword": "Mots dans le titre",
     "scopedExclusionKeywordRequired": "Saisissez les mots à rechercher dans le titre de la fenêtre.",
@@ -949,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Corrections apprises",
       "title": "Corrections apprises de vos modifications",
-      "unreadable": "Ce que stella a appris n’a pas pu être lu.",
-      "working": "Enregistrement de la modification…"
+      "unreadable": "Ce que stella a appris n’a pas pu être lu."
     },
     "lede": "Maintenez <key>{shortcut}</key> et parlez. Le texte apparaît là où vous écrivez.",
     "managed": "Votre organisation a désactivé la dictée et la transcription d’enregistrements sur cet ordinateur.",
@@ -1402,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Point de contrôle, finalisation ou transfert nécessite une attention.",
     "notifications": "Notifications",
     "openStellaWeb": "Ouvrir stella web",
-    "openingRecoveryFolder": "Ouverture du dossier de récupération…",
     "pageEmpty": "Rien à configurer ici sur cet ordinateur.",
     "pages": {
       "about": "À propos",
@@ -1441,7 +1438,6 @@
     "recoverySignIn": "Les modifications ont été mises de côté pour ce compte. Reconnectez ce compte pour ouvrir son dossier.",
     "recoveryTitle": "Modifications mises de côté",
     "recoveryUnassigned": "Aucun compte n’est enregistré pour certaines modifications. Ouvrez leur dossier pour les récupérer manuellement.",
-    "refreshingRecovery": "Vérification des modifications à récupérer…",
     "revealAppData": "Afficher les données de l'app",
     "sendCrashReports": "Envoyer des rapports de plantage et d’erreur",
     "sendCrashReportsDescription": "Erreurs techniques, mesures de temps et résumés de plantages ; aucun document, contenu du presse-papiers ou donnée d’activité.",

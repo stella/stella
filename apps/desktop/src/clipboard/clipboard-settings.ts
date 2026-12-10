@@ -182,6 +182,20 @@ export const clipboardGroupStepIndex = (
   return target < 0 || target >= groups.length ? null : target;
 };
 
+/** The groups with one moved to `index`, as the native move leaves them;
+ *  unchanged when the group is gone. */
+export const clipboardGroupsMoved = (
+  groups: readonly ClipboardGroup[],
+  id: string,
+  index: number,
+): ClipboardGroup[] => {
+  const moved = groups.find((group) => group.id === id);
+  if (moved === undefined) {
+    return [...groups];
+  }
+  return groups.filter((group) => group.id !== id).toSpliced(index, 0, moved);
+};
+
 /** A drop on a row of a vertical list: its top edge is before it. */
 export const verticalDropPosition = (
   edge: "top" | "right" | "bottom" | "left" | null,

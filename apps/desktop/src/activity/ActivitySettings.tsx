@@ -47,6 +47,7 @@ import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 
 import type { DesktopMessages } from "../i18n/index";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { useSettingChanges } from "../shared/use-setting-changes";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
@@ -453,7 +454,6 @@ const CaptureModeList = ({
   // Apps changed here stay listed until another day is chosen, even once
   // their last saved choice is undone.
   const [kept, setKept] = useState<ActivityAppExclusion[]>([]);
-  const [pending, setPending] = useState<string | null>(null);
   const days: string[] = [];
   for (
     let day = settings.latestDate;
@@ -469,6 +469,19 @@ const CaptureModeList = ({
     ...settings.scopedExclusions.map(({ app }) => app),
     ...kept,
   ]);
+  // Each listed app's mode as read; a choice shows on its row at once.
+  const { change, values: modes } = useSettingChanges<
+    ReadonlyMap<string, CaptureMode>,
+    string
+  >(
+    new Map(
+      apps.map(({ identifier }) => [
+        identifier,
+        effectiveCaptureMode(settings, identifier),
+      ]),
+    ),
+    settings,
+  );
   const keep = (app: ActivityAppExclusion) =>
     setKept((previous) =>
       previous.some(({ identifier }) => identifier === app.identifier)
@@ -486,11 +499,11 @@ const CaptureModeList = ({
       return;
     }
     keep(app);
-    setPending(app.identifier);
     // One at a time and in order, stopping at the first refusal.
     const send = (
       next: CaptureModeCommand,
       remaining: CaptureModeCommand[],
+      settle: (taken: boolean) => void,
     ) => {
       onCommand(
         next.command,
@@ -498,15 +511,25 @@ const CaptureModeList = ({
         () => {
           const [following, ...after] = remaining;
           if (following === undefined) {
-            setPending(null);
+            settle(true);
             return;
           }
-          send(following, after);
+          send(following, after, settle);
         },
-        () => setPending(null),
+        () => settle(false),
       );
     };
-    send(first, rest);
+    // The commands are worked out from the stored lists, so another choice
+    // on this row waits for no answer: it is ignored until this one lands.
+    change(
+      app.identifier,
+      (shown) => new Map(shown).set(app.identifier, target),
+      async () =>
+        await new Promise<boolean>((resolve) => {
+          send(first, rest, resolve);
+        }),
+      "ignore",
+    );
   };
   const captureModes = (
     <ListGroup aria-labelledby="activity-capture-modes-label">
@@ -563,8 +586,11 @@ const CaptureModeList = ({
               app={app}
               deletionDisabled={deletionDisabled}
               key={app.identifier}
+              mode={
+                modes.get(app.identifier) ??
+                effectiveCaptureMode(settings, app.identifier)
+              }
               onChoose={(target) => choose(app, target)}
-              pending={pending === app.identifier}
               settings={settings}
             />
           ))}
@@ -632,20 +658,20 @@ const CaptureModeList = ({
 type CaptureModeRowProps = {
   app: ActivityAppExclusion;
   deletionDisabled: boolean;
+  /** The mode shown: the one read, or one just chosen. */
+  mode: CaptureMode;
   onChoose: (target: CaptureMode) => void;
-  pending: boolean;
   settings: ActivitySettingsSnapshot;
 };
 
 const CaptureModeRow = ({
   app,
   deletionDisabled,
+  mode,
   onChoose,
-  pending,
   settings,
 }: CaptureModeRowProps) => {
   const t = useTranslations("activity");
-  const mode = effectiveCaptureMode(settings, app.identifier);
   const browser = isBrowserApp(settings, app.identifier);
   return (
     <ListItem>
@@ -676,7 +702,6 @@ const CaptureModeRow = ({
         <ToggleGroup<CaptureMode>
           aria-describedby={titlesUnavailableNoteId(settings, app.identifier)}
           aria-label={t("captureModeLabel", { name: app.name })}
-          disabled={pending}
           onValueChange={(next) => {
             // Pressing the chosen item again empties the group; it still
             // confirms that choice, which keeps an undecided browser's

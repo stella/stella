@@ -1,15 +1,36 @@
 import { useRef, useState } from "react";
 
-/** Saves one change and says whether the native side took it. */
-type Save = () => Promise<boolean>;
+import { useLatest } from "@stll/ui/effects";
+
+/**
+ * Saves one change and says whether the native side took it. It gets the
+ * values as shown when it is sent, this change included, so a save that
+ * waited never sends what another control showed before it.
+ */
+type Save<Values> = (values: Values) => Promise<boolean>;
+
+/** Runs a one-off action and says whether the native side took it. */
+type Action = () => Promise<boolean>;
+
+type Change<Values> = {
+  /** The values with this change on top; applying it twice changes nothing. */
+  show: (values: Values) => Values;
+  save: Save<Values>;
+};
 
 type ShownChange<Values> = {
-  /** The stored values with this change on top. */
   show: (values: Values) => Values;
-  /** The stored values the change was made over. */
-  base: Values;
+  /** The `version` this change is shown over once it is taken. */
+  base: unknown;
   inFlight: boolean;
 };
+
+/**
+ * What a second change to a control does while the first is saving: wait,
+ * so only the newest is saved after it, or be ignored, for a change whose
+ * save is worked out from the stored values and so cannot wait for them.
+ */
+type WhileSaving = "queue" | "ignore";
 
 /**
  * The one owner of saving settings controls to the native side.
@@ -20,9 +41,10 @@ type ShownChange<Values> = {
  * saved after it. A refused change shows the stored value again and names
  * its control in `failed`, so its section can say so.
  *
- * `stored` is what the native side last reported. A taken change stays shown
- * until a newer `stored` arrives, so a control never flips back between the
- * answer and the read that confirms it.
+ * `stored` is what the native side last reported, and `version` the native
+ * answer it was read from: `stored` itself unless it is derived anew on each
+ * render. A taken change stays shown until a newer version arrives, so a
+ * control never flips back between the answer and the read that confirms it.
  *
  * `act` runs a one-off action, such as removing a list entry or opening a
  * folder: a second press while the same action runs is ignored, and nothing
@@ -30,21 +52,24 @@ type ShownChange<Values> = {
  */
 export const useSettingChanges = <Values, Control extends string>(
   stored: Values,
+  version: unknown = stored,
 ) => {
   const [shown, setShown] = useState<ReadonlyMap<Control, ShownChange<Values>>>(
     () => new Map(),
   );
   const [failed, setFailed] = useState<Control | null>(null);
   // The newest change waiting behind each control's save in flight.
-  const waiting = useRef(new Map<Control, Save | null>());
+  const waiting = useRef(new Map<Control, Change<Values> | null>());
   const acting = useRef(new Set<Control>());
 
   let values = stored;
   for (const { base, inFlight, show } of shown.values()) {
-    if (inFlight || base === stored) {
+    if (inFlight || base === version) {
       values = show(values);
     }
   }
+  // Read by saves sent after this render, never during one.
+  const latest = useLatest({ values, version });
 
   const settle = (control: Control, taken: boolean) =>
     setShown((previous) => {
@@ -54,16 +79,18 @@ export const useSettingChanges = <Values, Control extends string>(
       }
       const next = new Map(previous);
       if (taken) {
-        next.set(control, { ...change, inFlight: false });
+        // Shown over what is stored now, until a newer read replaces it.
+        const base = latest.current.version;
+        next.set(control, { ...change, base, inFlight: false });
       } else {
         next.delete(control);
       }
       return next;
     });
 
-  const run = async (control: Control, save: Save) => {
+  const run = async (control: Control, { save, show }: Change<Values>) => {
     waiting.current.set(control, null);
-    const taken = await save().catch(() => false);
+    const taken = await save(show(latest.current.values)).catch(() => false);
     const next = waiting.current.get(control) ?? null;
     if (taken && next !== null) {
       await run(control, next);
@@ -80,21 +107,26 @@ export const useSettingChanges = <Values, Control extends string>(
   const change = (
     control: Control,
     show: (values: Values) => Values,
-    save: Save,
+    save: Save<Values>,
+    whileSaving: WhileSaving = "queue",
   ) => {
-    setFailed(null);
-    setShown((previous) =>
-      new Map(previous).set(control, { base: stored, inFlight: true, show }),
-    );
-    if (waiting.current.has(control)) {
-      waiting.current.set(control, save);
+    const saving = waiting.current.has(control);
+    if (saving && whileSaving === "ignore") {
       return;
     }
-    void run(control, save);
+    setFailed(null);
+    setShown((previous) =>
+      new Map(previous).set(control, { base: version, inFlight: true, show }),
+    );
+    if (saving) {
+      waiting.current.set(control, { save, show });
+      return;
+    }
+    void run(control, { save, show });
   };
 
   /** Runs `action` unless the same one is still running. */
-  const act = async (control: Control, action: Save) => {
+  const act = async (control: Control, action: Action) => {
     if (acting.current.has(control)) {
       return false;
     }

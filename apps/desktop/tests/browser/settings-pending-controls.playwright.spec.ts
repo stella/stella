@@ -9,10 +9,6 @@ import {
 } from "./desktop-window-harness";
 import { CLIPBOARD_SETTINGS } from "./fixtures/desktop-window-snapshots";
 
-test.afterEach(async ({ page }) => {
-  expect(await unexpectedNativeCalls(page)).toEqual([]);
-});
-
 /**
  * Holds every call of `command` until the spec answers it, so the page can be
  * looked at while the change is in flight.
@@ -124,6 +120,7 @@ test("a clipboard setting changes in place while its change is in flight", async
   });
   await expect(capture).not.toBeChecked();
   await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await unexpectedNativeCalls(page)).toEqual([]);
 });
 
 test("a refused clipboard setting goes back and says so", async ({ page }) => {
@@ -142,4 +139,47 @@ test("a refused clipboard setting goes back and says so", async ({ page }) => {
       .getByRole("alert")
       .filter({ hasText: enMessages.clipboardSettings.errorSave }),
   ).toBeVisible();
+  // The refusal is reported with fixed codes only, and nothing else is.
+  expect(await unexpectedNativeCalls(page)).toEqual([
+    `desktop_report_error ${JSON.stringify({
+      report: {
+        code: "invokeFailed",
+        operation: "clipboardHistoryUpdate",
+        window: "main",
+      },
+    })}`,
+  ]);
+});
+
+test("a second change to a setting waits for the first, and only the newest is saved", async ({
+  page,
+}) => {
+  await openSettingsWindow(page, "clipboard", WINDOW_VARIANTS[0]);
+  const capture = page.getByRole("switch", {
+    name: enMessages.clipboardSettings.capture,
+  });
+  await holdCommand(page, "clipboard_set_capture_status");
+
+  await capture.click();
+  await expect(capture).not.toBeChecked();
+  await capture.click();
+  await expect(capture).toBeChecked();
+  // The second change waits behind the first instead of racing it.
+  expect(await heldCalls(page)).toBe(1);
+
+  await answerHeld(page, {
+    ...CLIPBOARD_SETTINGS,
+    captureStatus: "paused",
+    revision: CLIPBOARD_SETTINGS.revision + 1,
+  });
+  await expect.poll(async () => await heldCalls(page)).toBe(1);
+  // The answer to the first change never shows over the newer one.
+  await expect(capture).toBeChecked();
+  await answerHeld(page, {
+    ...CLIPBOARD_SETTINGS,
+    captureStatus: "active",
+    revision: CLIPBOARD_SETTINGS.revision + 2,
+  });
+  await expect(capture).toBeChecked();
+  expect(await unexpectedNativeCalls(page)).toEqual([]);
 });

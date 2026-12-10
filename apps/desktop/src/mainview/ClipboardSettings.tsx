@@ -66,6 +66,7 @@ import {
   canCreateClipboardGroup,
   CLIPBOARD_RETENTION_LABEL_KEYS,
   clipboardGroupDropIndex,
+  clipboardGroupsMoved,
   clipboardGroupStepIndex,
   clipboardSettingsCommands,
   verticalDropPosition,
@@ -104,7 +105,8 @@ type ClipboardSettingsControl =
   | "captureStatus"
   | "retention"
   | "screenCapture"
-  | "groups"
+  | "groupDialog"
+  | `group:${string}`
   | `exclusion:${string}`;
 
 /**
@@ -176,18 +178,27 @@ const ClipboardSettingsShown = ({
     return false;
   };
 
+  // Each group's place is its own control: a second move of the same group
+  // waits for the first, and only the place it ends up in is saved.
   const moveGroup = (id: string, index: number | null) => {
     if (index !== null) {
-      void act("groups", async () =>
-        save(async () => clipboardSettingsCommands.moveGroup({ id, index })),
+      change(
+        `group:${id}`,
+        (shown) => ({
+          ...shown,
+          groups: clipboardGroupsMoved(shown.groups, id, index),
+        }),
+        async () =>
+          save(async () => clipboardSettingsCommands.moveGroup({ id, index })),
       );
     }
   };
+  const groupsFailed = failed?.startsWith("group:") ?? false;
 
   return (
     <>
       <ClipboardHistorySection
-        failed={failed !== null && failed !== "groups"}
+        failed={failed !== null && failed !== "groupDialog" && !groupsFailed}
         onCaptureStatus={(status) => {
           change(
             "captureStatus",
@@ -228,7 +239,7 @@ const ClipboardSettingsShown = ({
         settings={values}
       />
       <ClipboardGroupsSection
-        failed={failed === "groups"}
+        failed={groupsFailed}
         onCreate={() => {
           setDialog({
             color: nextClipboardGroupColor(values.groups),
@@ -272,14 +283,14 @@ const ClipboardSettingsShown = ({
       {dialog === null ? null : (
         <ClipboardSettingsGroupDialog
           dialog={dialog}
-          failed={failed === "groups"}
+          failed={failed === "groupDialog"}
           onChange={setDialog}
           onClose={() => {
             setDialog(null);
             clearFailure();
           }}
           onSubmit={(submitted) => {
-            void act("groups", async () =>
+            void act("groupDialog", async () =>
               save(async () =>
                 clipboardSettingsCommands.submitGroupDialog(submitted),
               ),

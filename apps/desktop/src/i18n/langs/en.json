@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Always file windows containing “{value}” under {matter}?",
     "ruleTitleContains": "Window title contains “{value}”",
     "ruleTitleStartsWith": "Window title starts with “{value}”",
-    "savingCapturePreference": "Saving your recording preference…",
     "scopedExclusionAdd": "Add title rule",
     "scopedExclusionKeyword": "Words in the title",
     "scopedExclusionKeywordRequired": "Enter words to match in the window title.",
@@ -949,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Learned fixes",
       "title": "Fixes learned from your corrections",
-      "unreadable": "What stella learned could not be read.",
-      "working": "Saving the change…"
+      "unreadable": "What stella learned could not be read."
     },
     "lede": "Hold <key>{shortcut}</key> and speak. The text appears where you are typing.",
     "managed": "Your organization has turned off dictation and recording transcription on this computer.",
@@ -1402,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Checkpoint, finalize, or handoff needs attention.",
     "notifications": "Notifications",
     "openStellaWeb": "Open stella web",
-    "openingRecoveryFolder": "Opening the recovery folder…",
     "pageEmpty": "Nothing to set up here on this computer.",
     "pages": {
       "about": "About",
@@ -1441,7 +1438,6 @@
     "recoverySignIn": "Edits were set aside for their account. Reconnect that account to open its folder.",
     "recoveryTitle": "Set-aside edits",
     "recoveryUnassigned": "Some edits have no recorded account. Open their folder to recover them manually.",
-    "refreshingRecovery": "Checking edits in recovery…",
     "revealAppData": "Reveal app data",
     "sendCrashReports": "Send crash and error reports",
     "sendCrashReportsDescription": "Technical errors, timings and crash summaries; no documents, clipboard or activity data.",

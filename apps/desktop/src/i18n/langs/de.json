@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Fenster mit „{value}“ immer der Akte {matter} zuordnen?",
     "ruleTitleContains": "Fenstertitel enthält „{value}“",
     "ruleTitleStartsWith": "Fenstertitel beginnt mit „{value}“",
-    "savingCapturePreference": "Ihre Aufnahmeeinstellung wird gespeichert…",
     "scopedExclusionAdd": "Regel für Fenstertitel hinzufügen",
     "scopedExclusionKeyword": "Wörter im Fenstertitel",
     "scopedExclusionKeywordRequired": "Gib ein, welche Wörter im Fenstertitel vorkommen sollen.",
@@ -949,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Gelernte Korrekturen",
       "title": "Aus Ihren Korrekturen gelernt",
-      "unreadable": "Was stella gelernt hat, konnte nicht gelesen werden.",
-      "working": "Änderung wird gespeichert…"
+      "unreadable": "Was stella gelernt hat, konnte nicht gelesen werden."
     },
     "lede": "Halten Sie <key>{shortcut}</key> gedrückt und sprechen Sie. Der Text erscheint dort, wo Sie gerade schreiben.",
     "managed": "Ihre Organisation hat das Diktieren und das Transkribieren von Aufnahmen auf diesem Computer deaktiviert.",
@@ -1402,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Checkpoint, Fertigstellung oder Übergabe erfordert Aufmerksamkeit.",
     "notifications": "Benachrichtigungen",
     "openStellaWeb": "stella web öffnen",
-    "openingRecoveryFolder": "Wiederherstellungsordner wird geöffnet…",
     "pageEmpty": "Hier gibt es auf diesem Computer nichts einzurichten.",
     "pages": {
       "about": "Über",
@@ -1441,7 +1438,6 @@
     "recoverySignIn": "Änderungen wurden für das betreffende Konto zurückgestellt. Verbinden Sie dieses Konto erneut, um seinen Ordner zu öffnen.",
     "recoveryTitle": "Zurückgestellte Änderungen",
     "recoveryUnassigned": "Für einige Änderungen ist kein Konto vermerkt. Öffnen Sie ihren Ordner, um sie manuell wiederherzustellen.",
-    "refreshingRecovery": "Änderungen zur Wiederherstellung werden geprüft…",
     "revealAppData": "App-Daten anzeigen",
     "sendCrashReports": "Absturz- und Fehlerberichte senden",
     "sendCrashReportsDescription": "Technische Fehler, Zeitmessungen und Absturzzusammenfassungen; keine Dokumente, Zwischenablageinhalte oder Aktivitätsdaten.",

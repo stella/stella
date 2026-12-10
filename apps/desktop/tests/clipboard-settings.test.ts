@@ -9,6 +9,7 @@ import {
   canCreateClipboardGroup,
   CLIPBOARD_RETENTION_LABEL_KEYS,
   clipboardGroupDropIndex,
+  clipboardGroupsMoved,
   clipboardGroupStepIndex,
   isClipboardGroupDialogReady,
   verticalDropPosition,
@@ -246,6 +247,10 @@ describe("group order", () => {
           const dragged = moved.indexOf(draggedId);
           expect(dragged).toBe(position === "before" ? target - 1 : target + 1);
           expect(moved).not.toEqual(ids);
+          // What Settings shows while the move saves is what it leaves.
+          expect(
+            clipboardGroupsMoved(list, draggedId, index).map(({ id }) => id),
+          ).toEqual(moved);
         },
       ),
     );
@@ -257,6 +262,32 @@ describe("group order", () => {
     expect(clipboardGroupStepIndex(groups, "a", -1)).toBeNull();
     expect(clipboardGroupStepIndex(groups, "d", 1)).toBeNull();
     expect(clipboardGroupStepIndex(groups, "missing", 1)).toBeNull();
+  });
+
+  test("a group shown moved lands where the native move puts it", () => {
+    const ids = (list: readonly { id: string }[]) => list.map(({ id }) => id);
+    expect(ids(clipboardGroupsMoved(groups, "a", 2))).toEqual([
+      "b",
+      "c",
+      "a",
+      "d",
+    ]);
+    expect(ids(clipboardGroupsMoved(groups, "d", 0))).toEqual([
+      "d",
+      "a",
+      "b",
+      "c",
+    ]);
+    // `move_group` clamps a place past the end to the last one.
+    expect(ids(clipboardGroupsMoved(groups, "a", 9))).toEqual([
+      "b",
+      "c",
+      "d",
+      "a",
+    ]);
+    expect(ids(clipboardGroupsMoved(groups, "missing", 0))).toEqual(
+      ids(groups),
+    );
   });
 
   test("a vertical row reads its top edge as before and its bottom as after", () => {

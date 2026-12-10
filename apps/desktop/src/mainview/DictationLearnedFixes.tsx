@@ -19,6 +19,7 @@ import type {
   LearnFromEditsChoice,
   LearnFromEditsState,
 } from "../shared/learn-from-edits";
+import { useSettingChanges } from "../shared/use-setting-changes";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
@@ -28,6 +29,8 @@ import {
 } from "../telemetry/desktop-telemetry";
 import { isLearnedView, listedFixes } from "./dictation-learned";
 import type { LearnedFix } from "./dictation-learned";
+
+const NO_FIXES: LearnedFix[] = [];
 
 /** Mirrors `CHANGED_EVENT` in `dictation_learned.rs`; payload-free. */
 const LEARNED_CHANGED_EVENT = "dictation-learned-changed";
@@ -50,9 +53,14 @@ export const DictationLearnedFixes = ({
   const t = useTranslations("dictation.learned");
   const tSettings = useTranslations("settings");
   const [stored, setStored] = useState<Stored>({ status: "reading" });
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
   const ids = settingsRowIds(ROW_ID);
+  const storedFixes = stored.status === "read" ? stored.fixes : NO_FIXES;
+  const {
+    act,
+    change,
+    failed,
+    values: all,
+  } = useSettingChanges<LearnedFix[], `fix:${string}` | "delete">(storedFixes);
 
   const read = async () => {
     setStored(await readLearned());
@@ -80,20 +88,17 @@ export const DictationLearnedFixes = ({
     };
   });
 
-  /** Runs a change; its answer is the list it leaves. */
-  const run = async (change: () => Promise<unknown>) => {
-    setBusy(true);
-    const result = await Result.tryPromise(change);
-    setBusy(false);
-    setFailed(Result.isError(result));
+  /** Saves a change; its answer is the list it leaves. */
+  const save = (command: () => Promise<unknown>) => async () => {
+    const result = await Result.tryPromise(command);
     if (Result.isOk(result) && isLearnedView(result.value)) {
       setStored({ fixes: result.value.fixes, status: "read" });
-    } else {
-      reportFailure();
+      return true;
     }
+    reportFailure();
+    return false;
   };
 
-  const all = stored.status === "read" ? stored.fixes : [];
   const listed = listedFixes(all);
   const nothingToDelete = stored.status === "read" && all.length === 0;
 
@@ -101,14 +106,12 @@ export const DictationLearnedFixes = ({
     <SettingsSection title={t("group")}>
       <SettingsRow
         description={t("description", { shortcut })}
-        footer={<LearnedProblem failed={failed} stored={stored} />}
+        footer={<LearnedProblem failed={failed !== null} stored={stored} />}
         id={ROW_ID}
         title={t("title")}
       >
         {stored.status === "unreadable" ? (
           <Button
-            disabled={busy}
-            disabledReason={t("working")}
             onClick={() => {
               void read();
             }}
@@ -124,15 +127,21 @@ export const DictationLearnedFixes = ({
       ) : null}
       {listed.map((fix) => (
         <LearnedFixRow
-          busy={busy}
           fix={fix}
           key={fix.from}
           onSwitch={(status) => {
-            void run(async () =>
-              invoke<unknown>("dictation_learned_switch", {
-                from: fix.from,
-                status,
-              }),
+            change(
+              `fix:${fix.from}`,
+              (shown) =>
+                shown.map((entry) =>
+                  entry.from === fix.from ? { ...entry, status } : entry,
+                ),
+              save(async () =>
+                invoke<unknown>("dictation_learned_switch", {
+                  from: fix.from,
+                  status,
+                }),
+              ),
             );
           }}
         />
@@ -143,10 +152,11 @@ export const DictationLearnedFixes = ({
         <li className="px-4 py-2.5">
           <Button
             aria-describedby={ids.description}
-            disabled={busy}
-            disabledReason={t("working")}
             onClick={() => {
-              void run(async () => invoke<unknown>("dictation_learned_delete"));
+              void act(
+                "delete",
+                save(async () => invoke<unknown>("dictation_learned_delete")),
+              );
             }}
             variant="outline"
           >
@@ -231,11 +241,9 @@ const LearnFromEditsNote = ({
 };
 
 const LearnedFixRow = ({
-  busy,
   fix,
   onSwitch,
 }: {
-  busy: boolean;
   fix: LearnedFix;
   onSwitch: (status: "on" | "off") => void;
 }) => {
@@ -247,7 +255,6 @@ const LearnedFixRow = ({
       <Switch
         aria-label={label}
         checked={fix.status === "on"}
-        disabled={busy}
         onCheckedChange={(checked) => {
           onSwitch(checked ? "on" : "off");
         }}

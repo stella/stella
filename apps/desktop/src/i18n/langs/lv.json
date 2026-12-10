@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Vienmēr piesaistīt logus ar “{value}” lietai {matter}?",
     "ruleTitleContains": "Loga nosaukumā ir “{value}”",
     "ruleTitleStartsWith": "Loga nosaukums sākas ar “{value}”",
-    "savingCapturePreference": "Notiek ierakstīšanas preferences saglabāšana…",
     "scopedExclusionAdd": "Pievienot loga nosaukuma kārtulu",
     "scopedExclusionKeyword": "Vārdi loga nosaukumā",
     "scopedExclusionKeywordRequired": "Ievadiet vārdus, kas jāmeklē loga nosaukumā.",
@@ -949,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Apgūtie labojumi",
       "title": "No jūsu labojumiem apgūtie labojumi",
-      "unreadable": "stella apgūto neizdevās nolasīt.",
-      "working": "Saglabā izmaiņas…"
+      "unreadable": "stella apgūto neizdevās nolasīt."
     },
     "lede": "Turiet <key>{shortcut}</key> un runājiet. Teksts parādās tur, kur rakstāt.",
     "managed": "Jūsu organizācija šajā datorā ir izslēgusi diktēšanu un ierakstu transkribēšanu.",
@@ -1402,7 +1400,6 @@
     "notificationSyncIssuesDescription": "Kontrolpunkts, pabeigšana vai nodošana prasa uzmanību.",
     "notifications": "Paziņojumi",
     "openStellaWeb": "Atvērt stella web",
-    "openingRecoveryFolder": "Notiek atkopšanas mapes atvēršana…",
     "pageEmpty": "Šajā datorā šeit nav ko iestatīt.",
     "pages": {
       "about": "Par",
@@ -1441,7 +1438,6 @@
     "recoverySignIn": "Izmaiņas tika atliktas šim kontam. Atkārtoti pieslēdzieties šim kontam, lai atvērtu tā mapi.",
     "recoveryTitle": "Malā atliktās izmaiņas",
     "recoveryUnassigned": "Dažām izmaiņām nav reģistrēta konta. Atveriet to mapi, lai tās atjaunotu manuāli.",
-    "refreshingRecovery": "Notiek atkopjamo labojumu pārbaude…",
     "revealAppData": "Rādīt lietotnes datus",
     "sendCrashReports": "Sūtīt avāriju un kļūdu ziņojumus",
     "sendCrashReportsDescription": "Tehniskās kļūdas, laika mērījumi un avāriju kopsavilkumi; bez dokumentiem, starpliktuves satura vai darbību datiem.",
