@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -11,13 +11,17 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { sitemapShardChangePendingSql } from "@/api/lib/case-law/sitemap-shard-file";
 import {
   readSitemapShardFileBody,
   sitemapShardKeyText,
   writeSitemapShardFile,
 } from "@/api/lib/case-law/sitemap-shard-files";
 import type { SitemapShardFileCandidate } from "@/api/lib/case-law/sitemap-shard-files";
-import { SITEMAP_ALL_BUCKET } from "@/api/lib/case-law/sitemap-shard-sql";
+import {
+  SITEMAP_ALL_BUCKET,
+  SITEMAP_WHOLE_COUNTRY,
+} from "@/api/lib/case-law/sitemap-shard-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -80,6 +84,21 @@ const fileCount = async (db: GatedTestDb) =>
       .where(eq(caseLawSitemapShardFiles.country, COUNTRY))
   ).length;
 
+/** Whether the change log holds the shard's month pending, as a write reads it. */
+const changePending = async (db: GatedTestDb): Promise<boolean> =>
+  v.parse(
+    v.object({ pending: v.boolean() }),
+    executedRows(
+      await db.execute(
+        sql`SELECT ${sitemapShardChangePendingSql({
+          country: sql`${SHARD.country}`,
+          year: sql`${SHARD.year}`,
+          month: sql`${SHARD.month}`,
+        })} AS pending`,
+      ),
+    ).at(0),
+  ).pending;
+
 /** One listed decision and its shard row, with the change it logged drained. */
 const withFixture = async (fn: (db: GatedTestDb) => Promise<void>) => {
   const databaseUrl =
@@ -105,10 +124,22 @@ const withFixture = async (fn: (db: GatedTestDb) => Promise<void>) => {
         decisionDate: "2024-03-05",
         updatedAt: LAST_MODIFIED_AT,
       });
+      // Drain every change that holds the shard's month pending: its own
+      // country's and the every-country ones (the change log's seed row, a
+      // source's redistribution), so a write is refused only for what a test
+      // does. Each job's database runs its files one at a time.
       await db
         .delete(caseLawSitemapChanges)
-        .where(eq(caseLawSitemapChanges.country, COUNTRY));
+        .where(
+          inArray(caseLawSitemapChanges.country, [
+            COUNTRY,
+            SITEMAP_WHOLE_COUNTRY,
+          ]),
+        );
       await db.insert(caseLawSitemapShards).values(shardRow);
+      // A test that expects no write then proves the race it stages, not a
+      // pending change.
+      expect(await changePending(db)).toBe(false);
       await fn(db);
     } finally {
       await db
