@@ -117,7 +117,7 @@ const RECORD_WRITES = v.looseObject({
 });
 
 /** One decision of a chunk, ready for its pack and its row. */
-export type PreparedBulkDecision = {
+type PreparedBulkDecision = {
   line: number;
   record: BulkDecisionRecord;
   /** The row's id, which its upload reservation is taken under. */
@@ -206,7 +206,7 @@ export const prepareBulkChunk = async (
   }
   const decisions: PreparedBulkDecision[] = [];
   for (const decision of decoded.value.decisions) {
-    // db-await-in-loop: no database; one raw envelope decodes at a time, bounding memory.
+    // One raw envelope decodes at a time, bounding memory.
     const raw = await bulkRawPackMember(input.members, decision.record);
     if (raw.isErr()) {
       return Result.err(raw.error);
@@ -279,7 +279,7 @@ export const decodeBulkChunk = async ({
       });
       continue;
     }
-    // db-await-in-loop: no database; one record's members decode at a time, bounding memory.
+    // One record's members decode at a time, bounding memory.
     const decoded = await decodedPayload(members, payload, decisionId);
     if (decoded.contentHash !== payload.contentHash) {
       return Result.err(
@@ -397,7 +397,6 @@ const writeDependentsTx = async (
     insertedIdentifierRows(decisionId, writes.identifierRows),
   );
   for (const batch of chunkItems(identifiers, IDENTIFIER_INSERT_BATCH)) {
-    // db-await-in-loop: one statement per batch of identifier rows, bounded by the parameter limit.
     await tx.insert(caseLawDecisionIdentifiers).values(batch);
   }
   for (const {
@@ -412,7 +411,7 @@ const writeDependentsTx = async (
 };
 
 /** What a committed chunk wrote, and how long it held the graph. */
-export type LoadedBulkChunk = {
+type LoadedBulkChunk = {
   progress: BulkLoadShardProgress;
   inserted: number;
   /** In line order: the pre-check's and the writer's. */
@@ -679,7 +678,8 @@ export const loadBulkChunk = async ({
     if (refusal !== null) {
       return Result.err(refusal);
     }
-    throw cause;
+    // No refusal: the database or a store failed the chunk. Stop the load loudly.
+    return panic("A bulk load chunk failed to run", cause);
   }
   const { gateWaitMs, gateHoldMs, ...loaded } = committed.value;
   return Result.ok({ ...loaded, timings: { stageMs, gateWaitMs, gateHoldMs } });

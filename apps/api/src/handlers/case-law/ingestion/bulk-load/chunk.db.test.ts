@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -39,6 +41,7 @@ import {
   TEST_PART,
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
+import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -212,6 +215,72 @@ test("a chunk is refused whole while packs take no raw member, before any write"
   expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
 });
 
+test("a record whose members hash otherwise than it states, or whose loose fields the online write cannot store, refuses its chunk", async () => {
+  const refusalOfRecord = async (
+    change: (record: BulkDecisionRecord) => BulkDecisionRecord,
+  ) => {
+    const [first, ...rest] = recordsOf(0, 2);
+    const changed = await decodeBulkChunk({
+      members: loaded.members,
+      records: [
+        {
+          line: 0,
+          record: change((first ?? expect.unreachable()).record),
+        },
+        ...rest,
+      ],
+      fromRecord: 0,
+      toRecord: 2,
+      jurisdiction: JURISDICTION,
+    });
+    return changed.isErr() ? changed.error.refusal.type : "decoded";
+  };
+  expect({
+    asIs: await refusalOfRecord((record) => record),
+    otherHash: await refusalOfRecord((record) =>
+      record.payload.type === "corpus"
+        ? {
+            ...record,
+            payload: { ...record.payload, contentHash: "0".repeat(64) },
+          }
+        : expect.unreachable(),
+    ),
+    unknownIdentifier: await refusalOfRecord((record) => ({
+      ...record,
+      identifierRows: [{ type: "docket", value: "1", normalizedValue: "1" }],
+    })),
+    unknownJudgeRole: await refusalOfRecord((record) => ({
+      ...record,
+      judges: [{ role: "clerk", nameAsPrinted: "A. Clerk" }],
+    })),
+  }).toEqual({
+    asIs: "decoded",
+    otherHash: "chunk-invalid",
+    unknownIdentifier: "chunk-invalid",
+    unknownJudgeRole: "chunk-invalid",
+  });
+});
+
+test("a jurisdiction whose citations the loader would have to write as a graph is never loaded", async () => {
+  const chunk = await decoded(0, 1);
+  expect(
+    String(
+      await rejectionOf(
+        loadBulkChunk({
+          scopedDb,
+          putPacks: landing,
+          key,
+          adapterKey: ADAPTER,
+          jurisdiction: "CZE",
+          chunk,
+          mode: "canonical",
+        }),
+      ),
+    ),
+  ).toContain("writes no citation graph rows");
+  expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
+});
+
 test("a chunk writes its decisions settled, reserves their publisher documents, stores their identifiers and moves the ledger", async () => {
   const size = loaded.decisions.length;
   expect(size).toBeGreaterThan(3);
@@ -295,12 +364,22 @@ test("a replayed chunk, or one whose payloads did not land, commits nothing, and
 
   // Replayed from the same position: the ledger has moved on.
   expect(refusalOf(await load(await decoded(0, 2)))).toBe("ledger-moved");
-  // The next chunk, its pack lost in transfer: nothing of it is written.
+  // The next chunk, its pack lost in transfer: nothing of it is written, and
+  // it is refused before it spends an observation order or waits on the gate.
+  const observationOrder = async () =>
+    (
+      await db
+        .select({ order: caseLawSources.observationOrder })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, SOURCE_ID))
+    ).at(0)?.order;
+  const orderBefore = await observationOrder();
   const lost: typeof putCorpusPacks = async () =>
     await Promise.resolve(Result.err(new Error("connection reset")));
   expect(refusalOf(await load(await decoded(2, 4), lost))).toBe(
     "payloads-unstaged",
   );
+  expect(await observationOrder()).toBe(orderBefore);
   expect(await storedDocuments()).toEqual(stored);
   expect(await ledger()).toEqual({ nextRecord: 2, inserted: 2, excepted: 0 });
 
