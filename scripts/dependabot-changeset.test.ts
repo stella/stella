@@ -20,6 +20,9 @@ import {
   runDependabotChangeset,
 } from "./dependabot-changeset";
 
+// Dynamic reads consume temporary Git fixtures, never repository Markdown.
+export const CI_MARKDOWN_READER_INPUTS = [] as const;
+
 const policy = {
   releasePaths: [
     "packages/workspace-ui/package.json",
