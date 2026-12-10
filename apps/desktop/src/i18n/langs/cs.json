@@ -13,7 +13,6 @@
     "aiDraftCodes": "Úkon {task} · Činnost {activity}",
     "aiDraftConsent": "K napsání popisu stella AI použije: {inputs}. Vše jde k {provider}, jen kvůli napsání návrhu. Nic dalšího o vašem dni tento počítač neopustí.",
     "aiDraftConsentRequired": "Pro návrh tohoto popisu znovu povolte stella AI.",
-    "aiDraftDisclosure": "Návrhy AI jsou doporučení, která stella vytváří z kontrolovaného záznamu, vašich dřívějších záznamů ve spisu a fakturačních pravidel kanceláře, pokud je přidala. Každý záznam před vytvořením zkontrolujte.",
     "aiDraftEarlierEntries": "{count, plural, one {Navazuje na # dřívější záznam} few {Navazuje na # dřívější záznamy} other {Navazuje na # dřívějších záznamů}}",
     "aiDraftFailed": "stella AI tento popis nenavrhla.",
     "aiDraftFlagSource": "{file}, {section}",

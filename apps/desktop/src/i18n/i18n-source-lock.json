@@ -12,7 +12,6 @@
   "activity.aiDraftCodes": "Task {task} · Activity {activity}",
   "activity.aiDraftConsent": "To write a description, stella AI uses: {inputs}. All of it goes to {provider} only to write the draft. Nothing else about your day leaves this computer.",
   "activity.aiDraftConsentRequired": "Allow stella AI again to draft this description.",
-  "activity.aiDraftDisclosure": "AI drafts are suggestions stella generates from the entry you are reviewing, your earlier entries on the matter and, where your firm has added them, its billing guidelines. Review each entry before you create it.",
   "activity.aiDraftEarlierEntries": "{count, plural, one {Follows # earlier entry} other {Follows # earlier entries}}",
   "activity.aiDraftFailed": "stella AI could not draft this description.",
   "activity.aiDraftFlagSource": "{file}, {section}",

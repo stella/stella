@@ -2,12 +2,13 @@
   "name": "@stll/docx-authoring",
   "version": "0.0.0",
   "private": true,
-  "description": "stella-styled Word documents from Markdown, a document model or a transcript, for the API and the desktop",
+  "description": "stella-styled Word documents from Markdown, a document model or a transcript, for the API, the desktop and the mobile app",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
     "./document": "./src/document.ts",
+    "./legal-source": "./src/legal-source.ts",
     "./markdown": "./src/markdown.ts",
     "./transcript": "./src/transcript.ts"
   },

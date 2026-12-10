@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
+    "@stll/clipboard": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/fetch": "workspace:*",
     "@stll/sha256": "workspace:*",

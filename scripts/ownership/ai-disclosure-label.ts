@@ -11,7 +11,11 @@ export default {
     "every locale and returned to agents beside the content. Surfaces name a " +
     "context through `ReaderAiLabel`, which reads the sentence from the host's " +
     "reader messages (the web app provides them app-wide, the MCP reader app " +
-    "from its generated catalogue); it is the only module that turns a " +
+    "from its generated catalogue). A surface outside the reader, such as " +
+    "the desktop's billing drafts, names its context and language through " +
+    "`HostAiLabel`, which reads the sentence from the shared host catalogue " +
+    "(`host-ai-disclosures.ts`, every UI locale required by type, English " +
+    "being the agent text itself). The module is the only one that turns a " +
     "context into a sentence.",
   enforcement: {
     kind: "import",

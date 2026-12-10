@@ -1,7 +1,10 @@
 import { AI_DISCLOSURES } from "@stll/api-contract/ai-disclosure";
 import type { ReaderAiDisclosureContext } from "@stll/api-contract/ai-disclosure";
+import type { UiLocale } from "@stll/locales";
 import { AiLabel } from "@stll/ui/ai-label";
 
+import { HOST_AI_DISCLOSURES } from "./host-ai-disclosures";
+import type { HostAiDisclosureContext } from "./host-ai-disclosures";
 import { useReaderMessages } from "./reader-adapters";
 
 /**
@@ -25,3 +28,23 @@ export const ReaderAiLabel = ({
     />
   );
 };
+
+/**
+ * The same mark on a host's own surface outside the shared reader (the
+ * desktop app's billing drafts): the surface names its context and the
+ * window's language, and the sentence comes from the shared host catalogue,
+ * so no call site can word a disclosure of its own.
+ */
+export const HostAiLabel = ({
+  context,
+  label,
+  locale,
+}: {
+  context: HostAiDisclosureContext;
+  /** The mark's visible words, already translated. */
+  label: string;
+  /** The language the surface is shown in. */
+  locale: UiLocale;
+}) => (
+  <AiLabel disclosure={HOST_AI_DISCLOSURES[context][locale]} label={label} />
+);

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { IntlProvider } from "use-intl";
+import { panic } from "better-result";
+import { IntlProvider, useLocale } from "use-intl";
 
 import {
   getUiLocaleDirection,
@@ -157,6 +158,17 @@ export const loadMessages = async (
 };
 
 export const defaultMessages = en;
+
+/**
+ * The window's language as `DesktopIntlProvider` set it. The provider only
+ * takes a supported language, so any other locale is a wiring defect.
+ */
+export const useDesktopLanguage = (): SupportedLanguage => {
+  const locale = useLocale();
+  return isSupportedLanguage(locale)
+    ? locale
+    : panic(`The desktop window has no supported language: ${locale}`);
+};
 
 export const DesktopIntlProvider = ({
   children,

@@ -11,7 +11,7 @@ import type {
   DesktopTimeEntryClassification,
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
-import { AiLabel } from "@stll/ui/ai-label";
+import { HostAiLabel } from "@stll/decision-reader/reader-ai-label";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import {
@@ -37,6 +37,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { TimeField, TimeFieldGroup } from "@stll/ui/time-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { useDesktopLanguage } from "../i18n";
 import { detectDesktopPlatform, formatShortcut } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
 import {
@@ -753,6 +754,7 @@ const DraftAssistStrip = ({
   onRestoreTemplate: () => void;
 }) => {
   const t = useTranslations("activity");
+  const language = useDesktopLanguage();
   switch (view.type) {
     case "hidden":
       return null;
@@ -788,9 +790,10 @@ const DraftAssistStrip = ({
           <div className="flex flex-wrap items-center gap-1">
             {view.draft === null ? null : (
               <span className="text-muted-foreground me-1">
-                <AiLabel
-                  disclosure={t("aiDraftDisclosure")}
+                <HostAiLabel
+                  context="billingDrafts"
                   label={t("aiDraftLabel")}
+                  locale={language}
                 />
               </span>
             )}

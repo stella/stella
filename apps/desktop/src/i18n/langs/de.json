@@ -13,7 +13,6 @@
     "aiDraftCodes": "Aufgabe {task} · Tätigkeit {activity}",
     "aiDraftConsent": "Für eine Beschreibung nutzt stella KI: {inputs}. All das geht an {provider}, nur um den Entwurf zu schreiben. Sonst verlässt nichts über Ihren Tag diesen Computer.",
     "aiDraftConsentRequired": "Erlauben Sie stella KI erneut, um diese Beschreibung zu entwerfen.",
-    "aiDraftDisclosure": "KI-Entwürfe sind Vorschläge, die stella aus dem geprüften Eintrag, Ihren früheren Einträgen zur Akte und, sofern Ihre Kanzlei sie hinzugefügt hat, ihren Abrechnungsrichtlinien erstellt. Prüfen Sie jeden Eintrag, bevor Sie ihn anlegen.",
     "aiDraftEarlierEntries": "{count, plural, one {Folgt # früheren Eintrag} other {Folgt # früheren Einträgen}}",
     "aiDraftFailed": "stella KI konnte diese Beschreibung nicht entwerfen.",
     "aiDraftFlagSource": "{file}, {section}",

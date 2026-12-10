@@ -39,7 +39,7 @@
     "@stll/chat-limits": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/decision-reader": "workspace:*",
-    "@stll/docx-core": "catalog:",
+    "@stll/docx-authoring": "workspace:*",
     "@stll/folio-fonts": "catalog:",
     "@stll/folio-react": "catalog:",
     "@stll/legal-ast": "workspace:*",

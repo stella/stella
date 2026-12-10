@@ -34,6 +34,7 @@
     "@stll/api-contract": "workspace:*",
     "@stll/business-registries": "workspace:*",
     "@stll/concurrency": "workspace:*",
+    "@stll/decision-reader": "workspace:*",
     "@stll/docx-authoring": "workspace:*",
     "@stll/locales": "workspace:*",
     "@stll/markdown-editor": "workspace:*",
