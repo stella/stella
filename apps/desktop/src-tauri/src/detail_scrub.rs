@@ -976,8 +976,7 @@ pub(crate) mod tests {
 
   #[test]
   fn document_paths_keep_folders_without_a_hit() {
-    let path =
-      "/Volumes/Spisy/2024-017 Pohledávky/Platba CZ6508000000192000145399.pdf";
+    let path = "/Volumes/Spisy/2024-017 Pohledávky/Platba CZ6508000000192000145399.pdf";
     assert_eq!(
       super::document(path),
       "/Volumes/Spisy/2024-017 Pohledávky/Platba [redacted].pdf"
