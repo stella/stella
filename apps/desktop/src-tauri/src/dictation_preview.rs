@@ -448,18 +448,18 @@ mod tests {
     let mut preview = Preview::default();
     assert!(preview.start());
     assert!(!preview.visible());
-    assert!(preview.text("Dear Ms Novak,"));
+    assert!(preview.text("Dear colleagues,"));
     assert!(preview.visible());
     assert!(
-      !preview.text("Dear Ms Novak,"),
+      !preview.text("Dear colleagues,"),
       "an unchanged text is no change"
     );
-    assert!(preview.text(" Dear Ms Novak, thank you "));
+    assert!(preview.text(" Dear colleagues, thank you "));
     assert_eq!(
       preview.snapshot(),
       PreviewSnapshot {
         stage: Stage::Listening,
-        text: "Dear Ms Novak, thank you".to_string(),
+        text: "Dear colleagues, thank you".to_string(),
         anchor: Anchor::Top,
         finish_key: None,
         cancel: CancelPrompt::Hidden,

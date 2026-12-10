@@ -405,10 +405,10 @@ mod tests {
     assert_eq!(
       serde_json::to_value(FixRequest {
         selection: None,
-        last_words: vec!["Novak".to_string()],
+        last_words: vec!["Prvak".to_string()],
       })
       .unwrap(),
-      serde_json::json!({"selection": null, "lastWords": ["Novak"]})
+      serde_json::json!({"selection": null, "lastWords": ["Prvak"]})
     );
   }
 }

@@ -201,22 +201,22 @@ mod tests {
 
   #[test]
   fn utf8_and_both_utf16_byte_orders_read_as_text() {
-    assert_eq!(decode("Novák\nKPMG".as_bytes()), Ok("Novák\nKPMG".into()));
+    assert_eq!(decode("Prvák\nIBAN".as_bytes()), Ok("Prvák\nIBAN".into()));
     // A UTF-8 byte order mark is the parser's to drop.
     assert_eq!(
-      decode("\u{feff}Novák".as_bytes()),
-      Ok("\u{feff}Novák".into())
+      decode("\u{feff}Prvák".as_bytes()),
+      Ok("\u{feff}Prvák".into())
     );
     let le: Vec<u8> = [0xFF, 0xFE]
       .into_iter()
-      .chain("Ďuriš".encode_utf16().flat_map(u16::to_le_bytes))
+      .chain("Ťuhýk".encode_utf16().flat_map(u16::to_le_bytes))
       .collect();
-    assert_eq!(decode(&le), Ok("Ďuriš".into()));
+    assert_eq!(decode(&le), Ok("Ťuhýk".into()));
     let be: Vec<u8> = [0xFE, 0xFF]
       .into_iter()
-      .chain("Ďuriš".encode_utf16().flat_map(u16::to_be_bytes))
+      .chain("Ťuhýk".encode_utf16().flat_map(u16::to_be_bytes))
       .collect();
-    assert_eq!(decode(&be), Ok("Ďuriš".into()));
+    assert_eq!(decode(&be), Ok("Ťuhýk".into()));
   }
 
   #[test]
