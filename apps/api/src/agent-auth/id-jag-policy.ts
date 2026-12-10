@@ -33,5 +33,6 @@ export const ID_JAG_REFUSAL_REASONS = [
   "auth_time_stale",
   "attestation_unmet",
   "replayed",
+  "replay_store_unavailable",
 ] as const;
 export type IdJagRefusalReason = (typeof ID_JAG_REFUSAL_REASONS)[number];

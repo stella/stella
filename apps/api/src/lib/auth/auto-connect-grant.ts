@@ -31,7 +31,6 @@ import {
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import { checkConfiguredDemoAccountAccess } from "@/api/lib/auth/demo-account";
-import { offeredScopesRequested } from "@/api/lib/auth/oauth-registration-policy";
 import { OAUTH_TOKEN_OBSERVATION } from "@/api/lib/auth/oauth-token-refusal";
 import type { OAuthTokenRefusalReason } from "@/api/lib/auth/oauth-token-refusal";
 import { checkConfiguredReviewAccountAccess } from "@/api/lib/auth/review-account";
@@ -281,11 +280,13 @@ const namedScopes = (
 
 /**
  * The scopes the token carries: the named ones the client is offered, or
- * every offered one when none is, exactly as an interactive authorization
- * narrows its request, and then never beyond what the assertion grants
- * when it names any. The client's list is the one the scope policy decided
- * when it resolved the client. Never `offline_access`, so no refresh token
- * is issued. Empty: nothing the token could carry is both offered and
+ * every offered one when neither the request nor the assertion names any,
+ * and then never beyond what the assertion grants when it names any. A
+ * named scope the client is not offered is dropped; no grant here has a
+ * person to consent, so the offered list never stands in for a request that
+ * named scopes. The client's list is the one the scope policy decided when
+ * it resolved the client. Never `offline_access`, so no refresh token is
+ * issued. Empty: nothing the token could carry is named, offered and
  * granted, and the request is refused.
  */
 const tokenScopes = ({
@@ -296,18 +297,22 @@ const tokenScopes = ({
   named: string[] | undefined;
   asserted: string[] | undefined;
   clientScopes: readonly string[] | undefined;
-}): string[] => [
-  ...new Set(
-    offeredScopesRequested(
-      clientScopes ?? MCP_DEFAULT_RESOURCE_SCOPES,
-      named,
-    ).filter(
-      (scope) =>
-        !REFUSED_SCOPES.has(scope) &&
-        (asserted === undefined || asserted.includes(scope)),
+}): string[] => {
+  const offered = clientScopes ?? MCP_DEFAULT_RESOURCE_SCOPES;
+  const candidates =
+    named === undefined
+      ? offered
+      : named.filter((scope) => offered.includes(scope));
+  return [
+    ...new Set(
+      candidates.filter(
+        (scope) =>
+          !REFUSED_SCOPES.has(scope) &&
+          (asserted === undefined || asserted.includes(scope)),
+      ),
     ),
-  ),
-];
+  ];
+};
 
 /**
  * Accounts stella keeps to its own sign-in (the demo account, the review
@@ -337,13 +342,20 @@ type AutoConnectGrantOptions = {
   createAccount: (email: NormalizedEmail) => Promise<SafeId<"user">>;
 };
 
+/**
+ * The scopes the assertion grants: `undefined` when it omits the claim, and
+ * refused when the claim is present but names no scope.
+ */
 const scopeClaim = (
   ctx: OAuthExtensionGrantHandlerInput["ctx"],
   value: unknown,
-): string[] | undefined =>
-  value === undefined || typeof value === "string"
-    ? scopeList(value)
-    : refuseAssertion(ctx, "claim_invalid");
+): string[] | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const scopes = typeof value === "string" ? scopeList(value) : undefined;
+  return scopes ?? refuseAssertion(ctx, "claim_invalid");
+};
 
 const handleJwtBearerGrant =
   ({ createAccount }: AutoConnectGrantOptions) =>
@@ -373,9 +385,13 @@ const handleJwtBearerGrant =
     if (canonical === null) {
       return refuseAssertion(ctx, "email_invalid");
     }
-    // Claude may omit `email_verified`; when it says the address is not
-    // verified, the address vouches for nobody.
-    if (payload["email_verified"] === false) {
+    // Claude may omit `email_verified`; present, it must say the address is
+    // verified, or the address vouches for nobody.
+    const emailVerified = payload["email_verified"];
+    if (emailVerified !== undefined && typeof emailVerified !== "boolean") {
+      return refuseAssertion(ctx, "claim_invalid");
+    }
+    if (emailVerified === false) {
       return refuseAssertion(ctx, "email_unverified");
     }
     const email = normalizeEmail(canonical);
@@ -407,7 +423,7 @@ const handleJwtBearerGrant =
       expiresAt,
     });
     if (Result.isError(spent)) {
-      return refuseAssertion(ctx, "replayed");
+      return refuseAssertion(ctx, spent.error.reason ?? "replayed");
     }
 
     if (accountRestricted(email, trusted.organizationId)) {

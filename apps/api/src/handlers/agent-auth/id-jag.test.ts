@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -25,6 +25,7 @@ import {
   AGENT_AUTH_TOKEN_PATH,
   JWT_BEARER_GRANT_TYPE,
 } from "@/api/agent-auth/constants";
+import { spendIdJagJti } from "@/api/agent-auth/id-jag";
 import {
   agentDelegation,
   agentRegistration,
@@ -508,6 +509,24 @@ describe("agent-auth ID-JAG replay + freshness", () => {
     const secondRes = await postIdentity(identityAssertionBody(second));
     expect(secondRes.status).toBe(401);
     expect((await readJson(secondRes))["error"]).toBe("invalid_assertion");
+  });
+
+  test("a jti the replay store cannot record is refused, and not as a replay", async () => {
+    const spend = async (expiresAt: Date) =>
+      await spendIdJagJti({
+        issuer: "https://identity.harbrook.example",
+        jti: `jti-store-${Bun.randomUUIDv7()}`,
+        expiresAt,
+      });
+
+    // An expiry the store cannot write stands in for a failed write.
+    const unwritable = await spend(new Date(Number.NaN));
+    const recorded = await spend(new Date("2100-01-01T00:00:00.000Z"));
+
+    expect(Result.isError(unwritable) ? unwritable.error.reason : "spent").toBe(
+      "replay_store_unavailable",
+    );
+    expect(Result.isOk(recorded)).toBe(true);
   });
 
   test("a stale auth_time returns 401 login_required", async () => {

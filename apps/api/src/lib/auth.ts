@@ -6,11 +6,7 @@ import {
   getCurrentAdapter,
   tryGetCurrentAuthEndpointContext,
 } from "@better-auth/core/context";
-import type {
-  AuthContext,
-  BetterAuthPlugin,
-  HookEndpointContext,
-} from "better-auth";
+import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import type { getSessionFromCtx } from "better-auth/api";
@@ -361,6 +357,7 @@ import {
 } from "@/api/lib/confirmation-otp";
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import {
+  findAccountByAddress,
   findAccountIdByEmail,
   hasAccountForProvider,
   hasCredentialAccount,
@@ -1222,23 +1219,18 @@ const EMAIL_OTP_ACCESS_RESET_REVOCATION_FAILED = failureSink({
  * Ends the access an account held before its address was confirmed, whatever
  * endpoint writes the confirmation: before the write, and before any session
  * the confirming sign-in creates. Better Auth's email code sign-in has already
- * removed the linked providers and sessions by then. A failure aborts the
- * confirmation.
+ * removed the linked providers and sessions by then. The account is found
+ * however its stored address is cased. A failure aborts the confirmation.
  */
 const revokeUnprovenCredentials = async (
-  internalAdapter: Pick<AuthContext["internalAdapter"], "findUserByEmail">,
   proof: AddressProof,
 ): Promise<void> => {
-  const found = await internalAdapter.findUserByEmail(proof.email);
-  if (!found || found.user.emailVerified) {
+  const found = await findAccountByAddress(proof.email);
+  if (found === undefined || found.emailVerified) {
     return;
   }
   const revoked = await Result.tryPromise(
-    async () =>
-      await revokeCredentialsForAccessReset(
-        toSafeId<"user">(found.user.id),
-        proof,
-      ),
+    async () => await revokeCredentialsForAccessReset(found.id, proof),
   );
   if (Result.isError(revoked)) {
     observeFailure(revoked.error, {
@@ -2817,10 +2809,7 @@ export const createAuth = (
             await refuseScimEmailChangeOutsideOrganization(user, ctx);
             const proof = await addressProof(user, ctx);
             if (ctx && proof !== undefined) {
-              await revokeUnprovenCredentials(
-                ctx.context.internalAdapter,
-                proof,
-              );
+              await revokeUnprovenCredentials(proof);
             }
             return { data: data.value };
           },

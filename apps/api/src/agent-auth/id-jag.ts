@@ -209,7 +209,15 @@ const fetchIssuerDocument = async (
         timeout: { type: "headers", ms: AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS },
       }),
   );
-  if (Result.isError(response) || response.value.status !== 200) {
+  if (Result.isError(response)) {
+    return keysUnavailable();
+  }
+  if (response.value.status !== 200) {
+    // Release the connection now rather than when the body is collected; a
+    // cancel that fails changes nothing about the refusal.
+    (
+      await Result.tryPromise(async () => await response.value.body?.cancel())
+    ).unwrapOr(undefined);
     return keysUnavailable();
   }
   const bytes = await Result.tryPromise(
@@ -221,6 +229,20 @@ const fetchIssuerDocument = async (
       }),
   );
   return Result.isError(bytes) ? keysUnavailable() : Result.ok(bytes.value);
+};
+
+/** UTF-8 JSON (RFC 8259), refused rather than repaired; undefined if not. */
+const parseJsonDocument = (bytes: Uint8Array): Result<unknown, unknown> =>
+  Result.try((): unknown =>
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+  );
+
+const keySetDocumentSchema = v.object({ keys: v.array(v.unknown()) });
+
+/** Whether `bytes` is JSON shaped as a key set: an object with `keys`. */
+const isKeySetDocument = (bytes: Uint8Array): boolean => {
+  const parsed = parseJsonDocument(bytes);
+  return Result.isOk(parsed) && v.is(keySetDocumentSchema, parsed.value);
 };
 
 /**
@@ -238,7 +260,10 @@ const httpsOnlyFetch: FetchImplementation = async (url, options) => {
     return unavailableKeySet();
   }
   const bytes = await fetchIssuerDocument(url, options);
-  if (Result.isError(bytes)) {
+  // A body that is not a key set fails like an unreachable one: jose would
+  // refuse it without caching anything, and the next request would fetch it
+  // again.
+  if (Result.isError(bytes) || !isKeySetDocument(bytes.value)) {
     jwksFetchFailedUntil.set(url, nowMs() + ISSUER_FETCH_FAILURE_BACKOFF_MS);
     return unavailableKeySet();
   }
@@ -282,22 +307,20 @@ const discoveryDocumentSchema = v.looseObject({
 /**
  * The issuer's discovery document as parsed JSON; refused as unavailable
  * when it cannot be fetched, is not a success, exceeds the size bound or is
- * not JSON.
+ * not JSON, or is not read in full within the fetch deadline: every request
+ * for the issuer waits on this one read, so a slow body cannot hold them.
  */
 const fetchDiscoveryDocument = async (
   url: URL,
 ): Promise<Result<unknown, IdJagValidationError>> => {
   const bytes = await fetchIssuerDocument(url, {
     headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(AGENT_AUTH_JWKS_FETCH_TIMEOUT_MS),
   });
   if (Result.isError(bytes)) {
     return bytes;
   }
-  const document = bytes.value;
-  // JSON is UTF-8 (RFC 8259); a document that is not is refused, not repaired.
-  const parsed = Result.try((): unknown =>
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(document)),
-  );
+  const parsed = parseJsonDocument(bytes.value);
   return Result.isOk(parsed) ? Result.ok(parsed.value) : keysUnavailable();
 };
 
@@ -313,8 +336,10 @@ const isUrlOnOrigin = (value: string, origins: readonly string[]): boolean => {
 
 /**
  * Read the issuer's discovery document again. A failure is remembered for
- * `ISSUER_FETCH_FAILURE_BACKOFF_MS`, during which a cached key set keeps
- * serving and an issuer with none is refused without a fetch.
+ * `ISSUER_FETCH_FAILURE_BACKOFF_MS`. While the document cannot be read, a
+ * cached key set keeps serving; once a read document names another issuer or
+ * a key set off the allowed origins, the cached key set is dropped and the
+ * issuer is refused until a valid document is read.
  */
 const refreshIssuerJwks = async (
   issuer: string,
@@ -339,11 +364,11 @@ const refreshIssuerJwks = async (
     parsed.output.issuer !== issuer ||
     !isUrlOnOrigin(parsed.output.jwks_uri, jwksOrigins)
   ) {
-    return failed(
-      refuse(
-        "issuer_discovery_failed",
-        "Issuer discovery document does not name this issuer or its key set is elsewhere.",
-      ),
+    discoveredJwksByIssuer.delete(issuer);
+    discoveryFailedUntil.set(issuer, nowMs() + ISSUER_FETCH_FAILURE_BACKOFF_MS);
+    return refuse(
+      "issuer_discovery_failed",
+      "Issuer discovery document does not name this issuer or its key set is elsewhere.",
     );
   }
   discoveryFailedUntil.delete(issuer);
@@ -615,7 +640,13 @@ export const spendIdJagJti = async ({
         .onConflictDoNothing()
         .returning({ jti: agentAssertionReplay.jti }),
   );
-  if (Result.isError(inserted) || inserted.value.length === 0) {
+  if (Result.isError(inserted)) {
+    return refuse(
+      "replay_store_unavailable",
+      "The assertion could not be recorded as spent.",
+    );
+  }
+  if (inserted.value.length === 0) {
     return refuse("replayed", "Assertion was replayed.");
   }
   return Result.ok(undefined);

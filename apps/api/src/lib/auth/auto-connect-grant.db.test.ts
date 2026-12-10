@@ -5,6 +5,7 @@ import {
   expect,
   mock,
   setDefaultTimeout,
+  setSystemTime,
   test,
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
@@ -55,6 +56,8 @@ const {
   MAX_AUTO_CONNECT_ISSUERS_PER_ORGANIZATION,
 } = await import("@stll/api-contract/auto-connect");
 const { createTestState } = await import("@stll/test-state");
+const { AGENT_AUTH_JWKS_CACHE_MIN_MS } =
+  await import("@/api/agent-auth/constants");
 const {
   member,
   session,
@@ -114,8 +117,17 @@ const jwksElsewhere = new Set<string>();
 /** Issuers whose discovery document answers a server error. */
 const failingDiscovery = new Set<string>();
 
+/** Issuers whose discovery document names another issuer. */
+const discoveryNamingAnotherIssuer = new Set<string>();
+
+/** Issuers whose key set answers a body that is not JSON. */
+const garbledJwks = new Set<string>();
+
 /** How often each issuer's discovery document was fetched. */
 const discoveryFetches = new Map<string, number>();
+
+/** How often each issuer's key set was fetched. */
+const jwksFetches = new Map<string, number>();
 
 const realFetch = globalThis.fetch;
 const testFetch = createTestFetch();
@@ -133,13 +145,19 @@ testFetch.set(
             return new Response("unavailable", { status: 503 });
           }
           return Response.json({
-            issuer,
+            issuer: discoveryNamingAnotherIssuer.has(issuer)
+              ? `${issuer}-moved`
+              : issuer,
             jwks_uri: jwksElsewhere.has(issuer)
               ? "https://keys.harbrook.example/jwks"
               : `${issuer}/jwks`,
           });
         }
         if (url === `${issuer}/jwks`) {
+          jwksFetches.set(issuer, (jwksFetches.get(issuer) ?? 0) + 1);
+          if (garbledJwks.has(issuer)) {
+            return new Response("<html>maintenance</html>", { status: 200 });
+          }
           return Response.json({ keys: [keys.publicJwk] });
         }
       }
@@ -281,19 +299,23 @@ const claudeClaims = (
   { issuer, organizationId }: Organization,
   email: string,
   overrides: JWTPayload = {},
-): JWTPayload => ({
-  iss: issuer,
-  sub: `user_${unique()}`,
-  aud: getAuthIssuerUrl(),
-  aud_tenant: organizationId,
-  client_id: CLIENT_ID,
-  email,
-  jti: Bun.randomUUIDv7(),
-  iat: nowSeconds(),
-  exp: nowSeconds() + 300,
-  resource: getMcpResourceUrl(),
-  ...overrides,
-});
+): JWTPayload => {
+  // One clock reading: two could straddle a second and outlive the limit.
+  const issuedAt = nowSeconds();
+  return {
+    iss: issuer,
+    sub: `user_${unique()}`,
+    aud: getAuthIssuerUrl(),
+    aud_tenant: organizationId,
+    client_id: CLIENT_ID,
+    email,
+    jti: Bun.randomUUIDv7(),
+    iat: issuedAt,
+    exp: issuedAt + 300,
+    resource: getMcpResourceUrl(),
+    ...overrides,
+  };
+};
 
 const requestToken = async (
   signed: string,
@@ -451,6 +473,23 @@ describe("a valid assertion for a member", () => {
     expect(body.error).toBe("invalid_scope");
   });
 
+  test("is refused when nothing the request names is offered, not given every offered scope", async () => {
+    const email = `ondrej.havlik@${org.domain}`;
+    await addMember(org.organizationId, email);
+
+    const body = await readError(
+      await requestToken(
+        await assertion({
+          issuer: org.issuer,
+          claims: claudeClaims(org, email),
+        }),
+        { scope: "stella:admin_read" },
+      ),
+    );
+
+    expect(body.error).toBe("invalid_scope");
+  });
+
   test("spends its jti per issuer: another issuer's assertion with the same jti passes", async () => {
     const email = `zdenek.marek@${org.domain}`;
     const otherEmail = `zdenek.marek@${otherOrg.domain}`;
@@ -590,6 +629,20 @@ describe("a refused assertion", () => {
     await refusedWith({
       issuer: org.issuer,
       claims: claudeClaims(org, memberEmail(), { email_verified: false }),
+    });
+  });
+
+  test("whose address verification is not a boolean", async () => {
+    await refusedWith({
+      issuer: org.issuer,
+      claims: claudeClaims(org, memberEmail(), { email_verified: "false" }),
+    });
+  });
+
+  test("whose scope claim names no scope", async () => {
+    await refusedWith({
+      issuer: org.issuer,
+      claims: claudeClaims(org, memberEmail(), { scope: "   " }),
     });
   });
 
@@ -943,6 +996,34 @@ describe("a valid assertion for someone who is not a member", () => {
     expect(account?.emailVerified).toBe(true);
   });
 
+  test("whose existing unconfirmed account stores its address in another case is reset too", async () => {
+    const open = await organizationTrustingIssuer();
+    await setProvisioningMode(open.organizationId, "jit_active");
+    const email = `bohumil.stastny@${open.domain}`;
+    await signInHuman(email);
+    const userId = await userIdOf(email);
+    await rootDb
+      .update(user)
+      .set({ emailVerified: false, email: `Bohumil.Stastny@${open.domain}` })
+      .where(eq(user.id, userId));
+    const sessionsOf = async () =>
+      await rootDb
+        .select({ id: session.id })
+        .from(session)
+        .where(eq(session.userId, userId));
+    expect(await sessionsOf()).not.toEqual([]);
+
+    const response = await requestToken(
+      await assertion({
+        issuer: open.issuer,
+        claims: claudeClaims(open, email),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await sessionsOf()).toEqual([]);
+  });
+
   test("whose existing unconfirmed account the organization would refuse is left as it was", async () => {
     const invited = await organizationTrustingIssuer();
     await setProvisioningMode(invited.organizationId, "invite_only");
@@ -1161,6 +1242,54 @@ describe("an issuer's documents", () => {
     expect(await attempt()).toEqual(ASSERTION_REFUSAL);
     expect(await attempt()).toEqual(ASSERTION_REFUSAL);
     expect(discoveryFetches.get(down.issuer)).toBe(1);
+  });
+
+  test("a key set that is not JSON is not fetched again right after", async () => {
+    const garbled = await organizationTrustingIssuer();
+    garbledJwks.add(garbled.issuer);
+    const email = `dusan.kopecky@${garbled.domain}`;
+    await addMember(garbled.organizationId, email);
+    const attempt = async () =>
+      await readError(
+        await requestToken(
+          await assertion({
+            issuer: garbled.issuer,
+            claims: claudeClaims(garbled, email),
+          }),
+        ),
+      );
+
+    expect(await attempt()).toEqual(ASSERTION_REFUSAL);
+    expect(await attempt()).toEqual(ASSERTION_REFUSAL);
+    expect(jwksFetches.get(garbled.issuer)).toBe(1);
+  });
+
+  test("once they name another issuer, the cached key set no longer verifies", async () => {
+    const moved = await organizationTrustingIssuer();
+    const email = `lenka.vesela@${moved.domain}`;
+    await addMember(moved.organizationId, email);
+    const attempt = async () =>
+      await requestToken(
+        await assertion({
+          issuer: moved.issuer,
+          claims: claudeClaims(moved, email),
+        }),
+      );
+    expect((await attempt()).status).toBe(200);
+
+    discoveryNamingAnotherIssuer.add(moved.issuer);
+    // Past the cache window, so the next request reads the document again.
+    setSystemTime(
+      new Date(systemClock.now() + AGENT_AUTH_JWKS_CACHE_MIN_MS + 1000),
+    );
+    try {
+      expect(await readError(await attempt())).toEqual(ASSERTION_REFUSAL);
+      // And while the failure is remembered, without reading it again.
+      expect(await readError(await attempt())).toEqual(ASSERTION_REFUSAL);
+      expect(discoveryFetches.get(moved.issuer)).toBe(2);
+    } finally {
+      setSystemTime();
+    }
   });
 });
 
