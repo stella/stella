@@ -390,8 +390,8 @@ export type DecisionDateRepairBatch = {
   skipped: number;
   /**
    * Written rows whose stored country declares no resolution policy. Their
-   * date is repaired; their key and identifiers were not re-announced to the
-   * graph.
+   * date is repaired and the graph invalidated; only their identifier
+   * arrivals were not queued.
    */
   unannounced: CorruptDecisionDateRow[];
   /**
