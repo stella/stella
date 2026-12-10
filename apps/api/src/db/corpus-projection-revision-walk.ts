@@ -85,6 +85,7 @@ export const walkCorpusProjectionRevisions = async (
   }: CorpusProjectionRevisionWalkRuntime,
 ) => {
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name,
     tableName,
     initialSize: BATCH,

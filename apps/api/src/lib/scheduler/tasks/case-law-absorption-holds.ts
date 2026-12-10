@@ -48,6 +48,7 @@ export const createReconcileAbsorptionHoldsTask =
       return panic("Absorption hold cursor requires a hold UUID");
     }
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.absorptionHolds,
       tableName: "case_law_withdrawal_holds",

@@ -261,7 +261,6 @@ const createCompletionFence = async ({
         ]),
     },
   });
-  let slotHeld = false;
   let lease: CaseLawSourceIngestionLease | null = null;
   let finishLease: (() => void) | null = null;
   let leaseRun: Promise<unknown> | null = null;
@@ -275,18 +274,17 @@ const createCompletionFence = async ({
           reason: "off",
         });
       }
-      if (!slotHeld) {
-        const acquired = await slot.tryAcquire();
-        if (acquired.isErr()) {
-          throw acquired.error;
-        }
-        if (!acquired.value) {
-          throw new EuCompletionStop({
-            message: "Completion heavy-work slot is held",
-            reason: "held",
-          });
-        }
-        slotHeld = true;
+      // Asked at every fence, not once: a held slot is released here as soon
+      // as higher-priority work or a refresh asks for it.
+      const acquired = await slot.tryAcquire();
+      if (acquired.isErr()) {
+        throw acquired.error;
+      }
+      if (!acquired.value) {
+        throw new EuCompletionStop({
+          message: "Completion heavy-work slot is held",
+          reason: "held",
+        });
       }
       await assertReplaySlot({
         expectedBackend: backend,
