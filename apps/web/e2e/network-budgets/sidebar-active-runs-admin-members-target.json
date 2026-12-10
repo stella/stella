@@ -1,6 +1,6 @@
 {
   "route": "/admin/members target",
-  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares.",
+  "reason": "The sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The members page shows owners and admins who may connect AI assistants: the organization's choice and the members allowed one by one, one bounded read by organization key (members at most the organization's member limit) in one read-only transaction, requested with the member list once the role is known.",
   "budget": {
     "depth": 5,
     "requests": [
@@ -16,6 +16,7 @@
       "GET /v1/notifications/events",
       "GET /v1/organization-settings",
       "GET /v1/organization-settings/ai-availability",
+      "GET /v1/organization-settings/ai-clients",
       "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
       "GET /v1/time-timers",
@@ -34,6 +35,7 @@
       "GET /v1/notifications/events": 1,
       "GET /v1/organization-settings": 1,
       "GET /v1/organization-settings/ai-availability": 1,
+      "GET /v1/organization-settings/ai-clients": 1,
       "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
       "GET /v1/time-timers": 1,
@@ -51,6 +53,7 @@
       "GET /v1/notifications/events": 3,
       "GET /v1/organization-settings": 5,
       "GET /v1/organization-settings/ai-availability": 3,
+      "GET /v1/organization-settings/ai-clients": 10,
       "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 6,
       "GET /v1/time-timers": 5,
@@ -67,6 +70,7 @@
       "GET /v1/notifications": 1024,
       "GET /v1/organization-settings": 1024,
       "GET /v1/organization-settings/ai-availability": 1024,
+      "GET /v1/organization-settings/ai-clients": 1024,
       "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,
       "GET /v1/time-timers": 1024,
