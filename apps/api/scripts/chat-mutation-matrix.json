@@ -636,7 +636,8 @@
       "id": "new-message-resets-interrupts",
       "fix": "#3885",
       "behaviour": "A message sent while cards wait resets the client's interrupt state first, so the send is posted.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Its scenario left with #8582, where a new message stopped replacing a waiting turn; no remaining chat integration suite or web chat runtime test fails under this mutation.",
       "file": "../web/src/features/chat/chat-runtime.ts",
       "search": "    supersedePendingInterrupts();\n",
       "replace": "",
@@ -664,7 +665,8 @@
       "id": "run-continues-stored-thread",
       "fix": "#3885",
       "behaviour": "A turn that supersedes an awaiting message runs on the thread as its acceptance stored it, so it reads a replaced call the way every later request does.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Its scenario left with #8582, where a new message stopped replacing a waiting turn; no remaining chat integration or unit suite fails under this mutation, so no test names the behaviour.",
       "file": "src/handlers/chat/send-message.ts",
       "search": "message.id === supersededMessage.id",
       "replace": "message.id === \"\"",
@@ -678,7 +680,8 @@
       "id": "superseding-turn-opens-with-stored-message",
       "fix": "#3885",
       "behaviour": "A turn that supersedes an awaiting message opens its stream with that message as the page serves it, so the page holds the superseded calls as stored however the run ends.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Its scenario left with #8582, where a new message stopped replacing a waiting turn; no remaining chat integration or unit suite fails under this mutation, so no test names the behaviour.",
       "file": "src/handlers/chat/send-message.ts",
       "search": "        supersededMessage === undefined ? [] : [supersededMessage.id],",
       "replace": "        [],",
@@ -697,10 +700,10 @@
       "search": "message.role === \"tool\" && servedCallIds.has(message.toolCallId)",
       "replace": "message.role === \"tool\" && false",
       "scenario": {
-        "file": "src/handlers/chat/live-reload-parity-0.integration.test.ts",
-        "test": "resumes the new turn's own calls after a message replaced waiting ones"
+        "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",
+        "test": "asks again for an approval whose call id an interrupted turn used"
       },
-      "oracle": "chat.wire.results-stored"
+      "oracle": "chat.live.equals-reload"
     },
     {
       "id": "tool-call-ids-unique-in-thread",
@@ -810,7 +813,7 @@
       "replace": "      served = new Map();",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-1.integration.test.ts",
-        "test": "lets a new message replace an approval that still waits"
+        "test": "keeps a run's server call and the approval it then asks for"
       },
       "oracle": "chat.wire.snapshot-served"
     },
@@ -958,7 +961,8 @@
       "id": "interrupted-closes-cut-off-calls",
       "fix": "#3994",
       "behaviour": "A turn a dropped connection cuts off stores no call that reads as waiting on the user.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Since #5234 a dropped connection detaches the client and the run goes on, so no scenario cuts a turn off this way; no remaining chat integration or unit suite fails under this mutation.",
       "file": "src/handlers/chat/chat-message-persistence.ts",
       "search": "  isCutShortOutcome(outcome)\n",
       "replace": "  outcome.type === \"cancelled\"\n",
@@ -972,7 +976,8 @@
       "id": "waits-only-on-handed-out-interrupts",
       "fix": "#3994",
       "behaviour": "A run waits on the user only for a call among the interrupts it handed out, never for a server call cut off before it ran.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Since #5234 a dropped connection detaches the client and the run goes on, so no scenario cuts a server call off before it runs; no remaining chat integration or unit suite fails under this mutation.",
       "file": "src/handlers/chat/chat-turn-settlement.ts",
       "search": "    interruptToolCallIds.has(toolCallId),",
       "replace": "    interruptToolCallIds.size >= 0 || toolCallId === \"\",",
@@ -1099,7 +1104,8 @@
       "id": "transcript-closing-results-join-their-step",
       "fix": "#4006",
       "behaviour": "A result the engine history adds to close a call of an ended turn joins its step's results, so the step's calls stay in one model message and every one of them is answered right after it.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Its scenario left with #8582, where a new message stopped replacing a waiting turn. Only chat-turn-settlement.test.ts \"a batch with an unanswered call keeps its calls in one step\" fails under this mutation, on its stored-parts assertion, which reports no oracle.",
       "file": "src/handlers/chat/chat-turn-settlement.ts",
       "search": "    stepResults.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));",
       "replace": "    closed.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));",
@@ -1141,7 +1147,8 @@
       "id": "transcript-repeated-call-sent-once",
       "fix": "#4006",
       "behaviour": "A tool call a stored thread repeats in later messages is sent to the provider once, in the first message holding it.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Its scenario read a v0.7.22 thread whose fixture left with #5574. The mutation always takes the early return, so a stored thread that repeats a tool call id would catch it, but no remaining test stores such a thread.",
       "file": "src/handlers/chat/provider-history.ts",
       "search": "    if (repeated.size === 0) {",
       "replace": "    if (repeated.size >= 0) {",
@@ -1169,7 +1176,8 @@
       "id": "stored-result-content-stable",
       "fix": "#4007",
       "behaviour": "The result that closes a call of a turn that already ended exists only for the model and is rebuilt on every request, so it reads the same each time instead of changing an earlier turn's result.",
-      "status": "active",
+      "status": "retired",
+      "reason": "Its scenario left with #8582, where a new message stopped replacing a waiting turn. No remaining scenario sends two requests after such a closing result, so chat.provider.results-stable never fires under this mutation; only the recorded provider transcripts fail, on exact replay of their single request after the stop.",
       "file": "src/handlers/chat/chat-turn-settlement.ts",
       "search": "    stepResults.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));",
       "replace": "    stepResults.push(errorToolResult(part.id, `${UNRESOLVED_CALL_ERROR} ${String(performance.now())}`));",
