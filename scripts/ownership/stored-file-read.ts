@@ -15,7 +15,6 @@ export default {
       "getS3ObjectWithSignal",
       "readS3ObjectIfPresent",
       "readS3ObjectBounded",
-      "readS3ObjectBoundedIfPresent",
       "readS3ArrayBuffer",
     ],
     allowed: [

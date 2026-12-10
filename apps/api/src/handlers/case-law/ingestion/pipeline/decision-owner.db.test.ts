@@ -5,7 +5,7 @@
  * as its source wrote it and park the observation instead. Every case runs
  * the shared pipeline against PGlite.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -979,7 +979,7 @@ describe("an observation reaching another source's decision", () => {
         refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
         sourceFingerprintVersion: existing.sourceHashVersion,
         sourceFingerprintFromStoredRaw: async () =>
-          await Promise.resolve(unchanged.rawHash),
+          await Promise.resolve(Result.ok(unchanged.rawHash)),
       }),
     ).toEqual({
       status: FOREIGN_OWNER,
@@ -1262,7 +1262,7 @@ describe("source-declared date observations", () => {
       observationOrder,
       refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
       sourceFingerprintVersion: existing.sourceHashVersion,
-      sourceFingerprintFromStoredRaw: async () => result.rawHash,
+      sourceFingerprintFromStoredRaw: async () => Result.ok(result.rawHash),
     });
     expect(outcome).toEqual({
       status: PROCESS_DECISION_STATUS.COMPLETE,

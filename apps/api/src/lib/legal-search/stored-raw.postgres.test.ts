@@ -58,8 +58,9 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 const databaseUrl = process.env["DATABASE_URL"];
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
+if (!databaseUrl || !runPostgresTests) {
   describe.skip("packed raw lifecycle (postgres)", () => {
     test("requires the gated PostgreSQL runner", () => {});
   });
@@ -201,7 +202,7 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
           });
           expect(
             pack.bytes.slice(packed.offset, packed.offset + packed.length),
-          ).toEqual(raw.bytes);
+          ).toEqual(Uint8Array.from(raw.bytes));
           (
             await putCorpusPacks({ packs: [...packs, ...pending.packs] })
           ).unwrap();
@@ -318,15 +319,17 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
               { decisionId, written: canonicalKeys },
             ]);
           });
-          const readTombstones = (addresses: readonly string[]) =>
-            scopedDb(async (tx) => await selectCorpusTombstones(tx, addresses));
+          const readTombstones = async (addresses: readonly string[]) =>
+            await scopedDb(
+              async (tx) => await selectCorpusTombstones(tx, addresses),
+            );
           const read = createStoredRawS3Reader(
             undefined,
             undefined,
             readTombstones,
           );
-          const readCanonical = (location: PackedCorpusLocation) =>
-            readCorpusBytesAt({
+          const readCanonical = async (location: PackedCorpusLocation) =>
+            await readCorpusBytesAt({
               location,
               maxBytes: location.length,
               signal: AbortSignal.timeout(10_000),

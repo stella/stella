@@ -132,7 +132,8 @@ test("the shard carries raw separately from its ordered canonical members", asyn
   const { decisions } = await readBulkShard(source);
   const decision = decisions.find(({ payload }) => payload.type === "corpus");
   if (decision?.payload.type !== "corpus") {
-    return expect.unreachable("the shard carries a canonical payload");
+    expect.unreachable("the shard carries a canonical payload");
+    return;
   }
   const { payload, raw } = decision;
   const { kind, sha256, offset, length } = raw.member;

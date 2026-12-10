@@ -19,7 +19,7 @@ export const memorySkDocumentRawStorage = () => {
   const objects = new Map<string, Uint8Array>();
   const storage = {
     read: async (_owner, key) =>
-      await Promise.resolve(objects.get(key) ?? null),
+      await Promise.resolve(Result.ok(objects.get(key) ?? null)),
     writeBinary: async (input) => {
       const ref = sourceBinaryRef(input);
       objects.set(ref.location, input.bytes);

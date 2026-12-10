@@ -10,10 +10,7 @@ import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingest
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 
 import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
-import {
-  PACKED_LOCATION_PREFIX,
-  parseCorpusLocation,
-} from "@/api/lib/legal-search/corpus-location";
+import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
 import {
   readCorpusAst,
   readCorpusSections,
@@ -22,10 +19,7 @@ import {
 } from "@/api/lib/legal-search/corpus-reads";
 import { readCorpusBytesAt } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
-import {
-  readStoredRawBytes,
-  readStoredRawFromS3,
-} from "@/api/lib/legal-search/stored-raw";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
 
 /** Payload authority from the row that selected the stored address. */
@@ -93,7 +87,6 @@ export type AdmittedPayloadReaders = {
     options?: Parameters<typeof readCorpusText>[1] & TombstoneOverride,
   ) => ReturnType<typeof readCorpusText>;
   readSizedCorpusAst: typeof readSizedCorpusAst;
-  readStoredRawBytes: typeof readStoredRawBytes;
   readStoredRawFromS3: typeof readStoredRawFromS3;
 };
 
@@ -103,7 +96,6 @@ const admittedReaders = (): AdmittedPayloadReaders => ({
   readCorpusSections,
   readCorpusText,
   readSizedCorpusAst,
-  readStoredRawBytes,
   readStoredRawFromS3,
 });
 
@@ -169,14 +161,26 @@ export const readAdmittedCaseLawSizedAst = async (
     async () => await readSizedCorpusAst(key, options),
   );
 
-export const readAdmittedCaseLawStoredRawBytes = async (
+export const readAdmittedCaseLawStoredRaw = async (
   owner: CaseLawPayloadOwner,
-  ...args: Parameters<typeof readStoredRawBytes>
-) =>
-  await readAdmittedCaseLawPayload(
-    owner,
-    async () => await readStoredRawBytes(...args),
-  );
+  ...args: Parameters<typeof readStoredRawFromS3>
+): ReturnType<StoredRawResultReader> => {
+  if (owner[payloadOwner] !== "admitted") {
+    const [key] = args;
+    return Result.err(
+      new StoredRawReadError({
+        message: "Stored case-law payload is unavailable",
+        key,
+        cause: new CaseLawPayloadDeniedError({
+          message: "The case-law payload generation is unavailable",
+          decisionId: owner.decisionId,
+        }),
+        permanent: true,
+      }),
+    );
+  }
+  return await readStoredRawFromS3(...args);
+};
 
 export const caseLawPayloadCacheKey = ({
   decisionId,
@@ -207,16 +211,24 @@ export const bindAdmittedCaseLawEnvelopeObjects = ({
             decodeSourceRawEnvelopeObjects(new TextDecoder().decode(envelope)),
           ).map(({ location }) => location),
         );
-        if (!locations.has(key) || key.startsWith(PACKED_LOCATION_PREFIX)) {
-          throw new CaseLawPayloadDeniedError({
-            message: "The object is outside the admitted raw envelope",
-            decisionId: owner.decisionId,
-          });
+        if (
+          owner[payloadOwner] !== "admitted" ||
+          !locations.has(key) ||
+          key.startsWith(PACKED_LOCATION_PREFIX)
+        ) {
+          return Result.err(
+            new StoredRawReadError({
+              message: "Could not read the case-law envelope object",
+              key,
+              cause: new CaseLawPayloadDeniedError({
+                message: "The object is outside the admitted raw envelope",
+                decisionId: owner.decisionId,
+              }),
+              permanent: true,
+            }),
+          );
         }
-        return await readAdmittedCaseLawPayload(
-          owner,
-          async () => await read(key),
-        );
+        return await read(key);
       },
       catch: (cause) =>
         new StoredRawReadError({
@@ -233,77 +245,76 @@ export const bindAdmittedCaseLawEnvelopeObjects = ({
 const STORED_RAW_FINGERPRINT_TIMEOUT_MS = 30_000;
 
 const fingerprintStoredEnvelope = async (
-  storedEnvelope: string,
+  envelope: Uint8Array,
   owner: CaseLawPayloadOwner,
-): Promise<ReturnType<typeof sourceFingerprint>> => {
+) => {
+  const storedEnvelope = new TextDecoder().decode(envelope);
   const parts = decodeSourceRawEnvelope(storedEnvelope);
   const references = decodeSourceRawEnvelopeObjects(storedEnvelope);
   const sourceRaw =
     parts === null ? storedEnvelope : encodeSourceRawEnvelope(parts);
-  const sourceRawObjects = Object.fromEntries(
+  const readObject = bindAdmittedCaseLawEnvelopeObjects({
+    owner,
+    envelope,
+    read: async (key) =>
+      await readAdmittedCaseLawStoredRaw(
+        owner,
+        key,
+        LIMITS.corpusPayloadMaxDecompressedBytes,
+        AbortSignal.timeout(STORED_RAW_FINGERPRINT_TIMEOUT_MS),
+      ),
+  });
+  const objects = Result.all(
     await Promise.all(
       Object.entries(references).map(async ([part, reference]) => {
-        const location = parseCorpusLocation(reference.location);
-        if (location.type !== "object") {
-          return await Promise.reject(
+        const read = await readObject(reference.location);
+        if (Result.isError(read)) {
+          return read;
+        }
+        const bytes = read.value;
+        if (bytes === null) {
+          return Result.err(
             new StoredRawReadError({
-              message: `Stored raw object is not independently readable: ${reference.location}`,
+              message: "Stored raw envelope object is absent",
               key: reference.location,
               cause: null,
               permanent: true,
             }),
           );
         }
-        const read = await readAdmittedCaseLawPayload(
-          owner,
-          async ({ readStoredRawFromS3: readObject }) =>
-            await readObject(
-              location.key,
-              LIMITS.corpusPayloadMaxDecompressedBytes,
-              AbortSignal.timeout(STORED_RAW_FINGERPRINT_TIMEOUT_MS),
-            ),
-        );
-        if (Result.isError(read)) {
-          throw read.error;
-        }
-        const bytes = read.value;
-        if (bytes === null) {
-          throw new StoredRawReadError({
-            message: "Stored raw envelope object is absent",
-            key: location.key,
-            cause: null,
-            permanent: true,
-          });
-        }
-        return [part, { bytes, contentType: reference.contentType }] as const;
+        return Result.ok([
+          part,
+          { bytes, contentType: reference.contentType },
+        ] as const);
       }),
     ),
   );
-  return sourceFingerprint({ sourceRaw, sourceRawObjects });
+  return objects.map((entries) =>
+    sourceFingerprint({
+      sourceRaw,
+      sourceRawObjects: Object.fromEntries(entries),
+    }),
+  );
 };
 
 /** Rebuild a fingerprint input from the raw payload and files stored for it. */
 export const sourceFingerprintFromStoredRaw = async (
   key: string,
   owner: CaseLawPayloadOwner,
-): Promise<ReturnType<typeof sourceFingerprint>> => {
-  const payload = await readAdmittedCaseLawPayload(
-    owner,
-    async () => await readStoredRawFromS3(key),
-  );
+) => {
+  const payload = await readAdmittedCaseLawStoredRaw(owner, key);
   if (Result.isError(payload)) {
-    throw payload.error;
+    return payload;
   }
   if (payload.value === null) {
-    throw new StoredRawReadError({
-      message: `Stored payload is missing for ${key}`,
-      key,
-      cause: null,
-      permanent: true,
-    });
+    return Result.err(
+      new StoredRawReadError({
+        message: `Stored payload is missing for ${key}`,
+        key,
+        cause: null,
+        permanent: true,
+      }),
+    );
   }
-  return await fingerprintStoredEnvelope(
-    new TextDecoder().decode(payload.value),
-    owner,
-  );
+  return await fingerprintStoredEnvelope(payload.value, owner);
 };
