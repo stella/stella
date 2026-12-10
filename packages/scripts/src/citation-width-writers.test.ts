@@ -1100,9 +1100,11 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(`${pipeline}decision-plan.ts`, "planDecisionWrite", [
     /planDecisionProjection\(/u,
   ]);
-  requireProducer(`${pipeline}decision-plan.ts`, "planDecisionProjection", [
-    /decisionDocketColumns\(/u,
-  ]);
+  requireProducer(
+    `${pipeline}decision-projection.ts`,
+    "planDecisionProjection",
+    [/decisionDocketColumns\(/u],
+  );
   requireProducer(
     "src/scripts/backfill-citation-keys.ts",
     "readKeyedDecision",

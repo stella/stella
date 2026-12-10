@@ -14,7 +14,6 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
-import type { ObservationShape } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type {
   DecisionIdentity,
   ObservedDecision,
@@ -26,6 +25,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import type { CaseLawJudgeDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { OwnCollectionPart } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import type { ObservationShape } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import type { SettledDecisionProof } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type {
   DecisionInputProvenance,

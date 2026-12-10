@@ -1,6 +1,6 @@
 import { shouldEnablePostHog } from "@stll/analytics-config";
 
-import { envBase } from "@/api/env-base";
+import { envTelemetry } from "@/api/env-telemetry";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 import { createPostHogServerAnalytics } from "./posthog-client";
@@ -25,15 +25,15 @@ export const getServerAnalytics = (): ServerAnalytics => {
 
   const posthogConfig = {
     suppressTelemetry: isLocalDevOpen(),
-    key: envBase.POSTHOG_KEY,
-    host: envBase.POSTHOG_HOST,
-    localDebug: envBase.POSTHOG_LOCAL_DEBUG,
+    key: envTelemetry.POSTHOG_KEY,
+    host: envTelemetry.POSTHOG_HOST,
+    localDebug: envTelemetry.POSTHOG_LOCAL_DEBUG,
   };
   analytics = shouldEnablePostHog(posthogConfig)
     ? createPostHogServerAnalytics(
         posthogConfig.key,
         posthogConfig.host,
-        envBase.DEPLOY_ENVIRONMENT,
+        envTelemetry.DEPLOY_ENVIRONMENT,
       )
     : noopAnalytics;
 

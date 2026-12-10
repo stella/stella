@@ -1,6 +1,4 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
-import type { Column, SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -51,6 +49,10 @@ import {
   packJurisdictionPrefix,
 } from "@/api/lib/legal-search/corpus-pack";
 import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
+import {
+  type StoredCorpusWriteColumns,
+  storedCorpusWriteIsComplete,
+} from "@/api/lib/legal-search/corpus-stored-write";
 import type {
   CorpusTombstoneReader,
   CorpusTombstoneWriter,
@@ -380,43 +382,6 @@ const settleCancellableCorpusIoGroup = async ({
 };
 
 export type WriteCorpusResult = CorpusKeys & { contentHash: string };
-
-/** The corpus pointer columns as a decision or legislation row stores them. */
-type StoredCorpusWriteColumns = {
-  textS3Key: string | null;
-  normalizedS3Key: string | null;
-  astS3Key: string | null;
-  contentHash: string | null;
-};
-
-/** The complete corpus pointer tuple shared by row reads and writes. */
-const storedCorpusWriteValues = <T>({
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-  contentHash,
-}: { [K in keyof StoredCorpusWriteColumns]: T }) => [
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-  contentHash,
-];
-
-const storedCorpusWriteIsComplete = (
-  row: StoredCorpusWriteColumns,
-): row is { [K in keyof StoredCorpusWriteColumns]: string } =>
-  storedCorpusWriteValues(row).every((value) => value !== null);
-
-/** SQL twin of the complete pointer tuple required by `storedCorpusWrite`. */
-export const storedCorpusWriteIsCompleteSql = (columns: {
-  [K in keyof StoredCorpusWriteColumns]: Column | SQL;
-}): SQL<boolean> =>
-  sql<boolean>`(${sql.join(
-    storedCorpusWriteValues(columns).map(
-      (column) => sql`${column} is not null`,
-    ),
-    sql` and `,
-  )})`;
 
 /**
  * The corpus write a row records, in the shape {@link writeCorpusDocument}
