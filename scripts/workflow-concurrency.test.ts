@@ -68,7 +68,7 @@ const hasMainBranchConcurrency = (workflow: unknown) => {
 
 type ConcurrencyProblemsOptions = {
   supersedingEvents?: readonly string[];
-  mode?: "supersede" | "preserve-events";
+  mode?: "supersede" | "preserve-events" | "serialize";
 };
 
 /** Why a pull request workflow's runs would not supersede each other. */
@@ -106,6 +106,16 @@ const concurrencyProblems = (
       ...(cancel === false
         ? []
         : ["event-preserving workflow must not cancel runs"]),
+    ];
+  }
+  // A workflow that acts on main's state for every event queues all its
+  // runs in one group and never stops one mid-run.
+  if (mode === "serialize") {
+    return [
+      ...(group === `\${{ github.workflow }}-refs/heads/main`
+        ? []
+        : ["serialized workflow needs one group for every event"]),
+      ...(cancel === false ? [] : ["serialized workflow must not cancel runs"]),
     ];
   }
   if (hasMainBranchConcurrency(workflow)) {
@@ -250,6 +260,7 @@ const concurrencyModes: Record<
 > = {
   "disarm-auto-merge.yml": "preserve-events",
   "merge-group-hold.yml": "preserve-events",
+  "migration-restamp-armed.yml": "serialize",
 };
 
 describe("pull request workflow concurrency", () => {

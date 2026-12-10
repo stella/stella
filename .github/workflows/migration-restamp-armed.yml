@@ -27,12 +27,12 @@ on:
       - "apps/api/drizzle/**"
   workflow_dispatch:
 
+# One queue for every event, so two runs never dispatch for one head and no
+# run stops inside its dispatch loop. Every run reads every armed pull
+# request, so a queued run that replaces a pending one loses nothing.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Every run reads every open pull request afresh, so a newer one supersedes
-  # an older one, and a dispatch is safe to repeat: the regeneration refuses a
-  # head that moved.
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-refs/heads/main
+  cancel-in-progress: false
 
 permissions: {}
 
@@ -74,8 +74,6 @@ jobs:
 
       - name: List armed pull requests
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          EVENT_PR: ${{ github.event.pull_request.number || '' }}
         with:
           script: |
             const fs = require('node:fs');
@@ -101,9 +99,7 @@ jobs:
               pulls.push(...listed.nodes);
               cursor = listed.pageInfo.hasNextPage ? listed.pageInfo.endCursor : null;
             } while (cursor);
-            const only = Number(process.env.EVENT_PR || 0);
             const candidates = pulls
-              .filter(pull => only === 0 || pull.number === only)
               .map(pull => ({
                 number: pull.number,
                 isDraft: pull.isDraft,
@@ -113,16 +109,27 @@ jobs:
                 armed: pull.autoMergeRequest !== null,
                 queued: pull.mergeQueueEntry !== null,
               }));
-            const { data: { workflow_runs: runs } } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'autofix.yml', event: 'workflow_dispatch', per_page: 100,
-            });
-            // A head counts as dispatched unless its run never got going, so
-            // one that was refused is not dispatched again on every run.
-            const dispatched = runs.filter(run => !(run.status === 'completed'
-              && ['cancelled', 'skipped', 'startup_failure'].includes(run.conclusion)));
+            // A head counts as dispatched once a re-stamp run for it got
+            // going, even one that was refused, so it is not dispatched again
+            // on every run. The lookup reads every autofix dispatch on that
+            // head (autofix.yml names re-stamp runs by generator and pull
+            // request), so nothing falls out of a window.
+            const dispatched = [];
+            for (const pull of candidates) {
+              if (!pull.armed || pull.queued || pull.isDraft || pull.isCrossRepository) continue;
+              const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+                owner, repo, workflow_id: 'autofix.yml', event: 'workflow_dispatch',
+                head_sha: pull.headRefOid, per_page: 100,
+              });
+              if (runs.some(run => run.display_title === `Regenerate migration-restamp for #${pull.number}`
+                && !(run.status === 'completed'
+                  && ['cancelled', 'skipped', 'startup_failure'].includes(run.conclusion)))) {
+                dispatched.push(pull.headRefOid);
+              }
+            }
             const dir = process.env.RUNNER_TEMP;
             fs.writeFileSync(path.join(dir, 'restamp-pulls.json'), JSON.stringify(candidates));
-            fs.writeFileSync(path.join(dir, 'restamp-dispatched.json'), JSON.stringify(dispatched.map(run => run.head_sha)));
+            fs.writeFileSync(path.join(dir, 'restamp-dispatched.json'), JSON.stringify(dispatched));
 
       - name: Pick stale armed pull requests
         run: |

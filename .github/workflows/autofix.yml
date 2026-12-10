@@ -1,4 +1,7 @@
 name: autofix.ci # autofix.ci uses this exact name as a security boundary
+# A dispatch names its generator and pull request, which the armed re-stamp
+# reads to dispatch each head once.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Regenerate {0} for #{1}', inputs.generator, inputs.pr) || github.event.pull_request.title }}
 
 defaults:
   run:

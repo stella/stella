@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -19,7 +19,11 @@ type GeneratorDefinition =
   // A re-stamp writes no fixed set of files: it moves migrations and every
   // file named after them, and rewrites their names wherever they appear. Its
   // check admits exactly those moves and rewrites (assertRestampTree).
-  | (GeneratorCommand & { verify: "migration-restamp" });
+  | (GeneratorCommand & {
+      verify: "migration-restamp";
+      /** The ref the re-stamp stamps after; its migrations never move. */
+      base: string;
+    });
 
 export const PR_GENERATORS = {
   "migration-restamp": {
@@ -34,6 +38,7 @@ export const PR_GENERATORS = {
     services: [],
     prerequisites: [],
     verify: "migration-restamp",
+    base: "origin/main",
   },
   "query-plan-contracts": {
     command: [
@@ -210,12 +215,13 @@ export const assertRequiredServices = (
   }
 };
 
-const gitBytes = (root: string, args: readonly string[]) => {
-  const env = Object.fromEntries(
+const gitEnvironment = () =>
+  Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
+const gitBytes = (root: string, args: readonly string[]) => {
   const result = Bun.spawnSync(["git", "-C", root, ...args], {
-    env,
+    env: gitEnvironment(),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -228,9 +234,6 @@ const gitBytes = (root: string, args: readonly string[]) => {
 };
 const gitRead = (root: string, args: readonly string[]) =>
   gitBytes(root, args).toString();
-
-const MIGRATION_SQL =
-  /^apps\/api\/drizzle\/([0-9]{14})_([^/]+)\/migration\.sql$/u;
 
 const textOf = (bytes: Uint8Array) => {
   if (bytes.includes(0)) {
@@ -246,62 +249,69 @@ const textOf = (bytes: Uint8Array) => {
   }
 };
 
+const MIGRATIONS = "apps/api/drizzle";
+const MIGRATION_NAME = /^([0-9]{14})_(.+)$/u;
+
 /**
- * Pairs each migration the re-stamp moved with its new name. Within one name
- * suffix the re-stamp keeps the branch's order (a stale stamp moves later, a
- * far-future one back to the clock), so the n-th name it left pairs with the
- * n-th name it wrote, and the SQL moves byte for byte.
+ * Pairs each migration the branch adds with the name the re-stamp gave it.
+ * The branch's migrations are the ones its head holds and the base does not.
+ * The re-stamp keeps their order and their SQL and stamps each one after the
+ * base's newest (a stale stamp moves later, a far-future one back toward the
+ * clock), so the n-th added name at the head pairs with the n-th added name
+ * on disk. A base migration never moves: it stays where the head has it.
  */
 const restampMoves = ({
-  changedSql,
+  baseDirectories,
+  headDirectories,
+  diskDirectories,
   headSql,
   diskSql,
 }: {
-  changedSql: readonly string[];
-  headSql: (file: string) => Uint8Array | undefined;
-  diskSql: (file: string) => Uint8Array | undefined;
+  baseDirectories: ReadonlySet<string>;
+  headDirectories: readonly string[];
+  diskDirectories: readonly string[];
+  headSql: (name: string) => Uint8Array | undefined;
+  diskSql: (name: string) => Uint8Array | undefined;
 }) => {
-  const bySuffix = new Map<string, { left: string[]; written: string[] }>();
-  for (const file of changedSql) {
-    const match = MIGRATION_SQL.exec(file);
-    if (match === null) {
-      continue;
+  const from = headDirectories
+    .filter((name) => !baseDirectories.has(name))
+    .toSorted();
+  const to = diskDirectories
+    .filter((name) => !baseDirectories.has(name))
+    .toSorted();
+  if (from.length !== to.length) {
+    throw new PrRegenerationRefusalError(
+      `Re-stamp did not move each added migration to one new name: ${[...from, ...to].join(", ")}`,
+    );
+  }
+  let newestBase = "";
+  for (const name of baseDirectories) {
+    const stamp = MIGRATION_NAME.exec(name)?.[1];
+    if (stamp !== undefined && stamp > newestBase) {
+      newestBase = stamp;
     }
-    const suffix = match[2] ?? "";
-    const entry = bySuffix.get(suffix) ?? { left: [], written: [] };
-    if (headSql(file) !== undefined) {
-      entry.left.push(file);
-    }
-    if (diskSql(file) !== undefined) {
-      entry.written.push(file);
-    }
-    bySuffix.set(suffix, entry);
   }
   const moves = new Map<string, string>();
-  for (const { left, written } of bySuffix.values()) {
-    const from = left.toSorted();
-    const to = written.toSorted();
-    if (from.length !== to.length) {
+  for (const [index, oldName] of from.entries()) {
+    const newName = to[index] ?? "";
+    const before = MIGRATION_NAME.exec(oldName);
+    const after = MIGRATION_NAME.exec(newName);
+    const sql = headSql(oldName);
+    const movedSql = diskSql(newName);
+    if (
+      before === null ||
+      after === null ||
+      before[2] !== after[2] ||
+      (after[1] ?? "") <= newestBase ||
+      sql === undefined ||
+      movedSql === undefined ||
+      !Buffer.from(sql).equals(movedSql)
+    ) {
       throw new PrRegenerationRefusalError(
-        `Re-stamp did not move each migration to one new name: ${[...from, ...to].join(", ")}`,
+        `Re-stamp must keep ${oldName}'s name, order and SQL and stamp it after the base's newest migration (${newestBase})`,
       );
     }
-    for (const [index, source] of from.entries()) {
-      const target = to[index] ?? "";
-      const oldName = path.posix.basename(path.posix.dirname(source));
-      const newName = path.posix.basename(path.posix.dirname(target));
-      const before = headSql(source);
-      const after = diskSql(target);
-      if (
-        newName === oldName ||
-        before === undefined ||
-        after === undefined ||
-        !Buffer.from(before).equals(after)
-      ) {
-        throw new PrRegenerationRefusalError(
-          `Re-stamp must move ${source} to a new stamp with the same SQL`,
-        );
-      }
+    if (newName !== oldName) {
       moves.set(oldName, newName);
     }
   }
@@ -309,24 +319,114 @@ const restampMoves = ({
 };
 
 /**
- * A re-stamp's whole change, judged from the head alone: every migration it
- * left reappears under a later stamp with the same SQL, every file named
- * after a moved migration moves with it, and every other byte equals the
- * head's with each old name replaced by its new one. Anything else, such as
- * an edit beside a reference, is refused, so the push that keeps the arm
- * carries a re-stamp and nothing more.
+ * Every file the head names after a moved migration, or whose text names one,
+ * must be among the changes, so the re-stamp is whole as well as exact.
+ */
+const assertNoOldName = ({
+  root,
+  head,
+  names,
+  oldNames,
+  changed,
+  tracked,
+  movedPath,
+}: {
+  root: string;
+  head: string;
+  names: readonly string[];
+  oldNames: RegExp;
+  changed: readonly string[];
+  tracked: ReadonlySet<string>;
+  movedPath: (file: string) => string;
+}) => {
+  const changedSet = new Set(changed);
+  const leftBehind = [...tracked].filter(
+    (file) => !changedSet.has(file) && movedPath(file) !== file,
+  );
+  // git grep exits 1 when nothing matches.
+  const grep = Bun.spawnSync(
+    [
+      "git",
+      "-C",
+      root,
+      "grep",
+      "-l",
+      "-z",
+      "-I",
+      "-F",
+      ...names.flatMap((name) => ["-e", name]),
+      head,
+      "--",
+    ],
+    { env: gitEnvironment(), stdout: "pipe", stderr: "pipe" },
+  );
+  if (grep.exitCode !== 0 && grep.exitCode !== 1) {
+    throw new PrRegenerationRefusalError(
+      `Git inspection failed: ${grep.stderr.toString()}`,
+    );
+  }
+  const exactName = new RegExp(oldNames.source, "u");
+  const referencing = grep.stdout
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.slice(head.length + 1))
+    .filter(
+      (file) =>
+        path.posix.basename(file) !== "migration.sql" &&
+        !changedSet.has(file) &&
+        exactName.test(
+          textOf(gitBytes(root, ["cat-file", "blob", `${head}:${file}`])) ?? "",
+        ),
+    );
+  if (leftBehind.length > 0 || referencing.length > 0) {
+    throw new PrRegenerationRefusalError(
+      `Re-stamp left a moved migration's name behind: ${[...new Set([...leftBehind, ...referencing])].join(", ")}`,
+    );
+  }
+};
+
+/**
+ * A re-stamp's whole change, judged against the head and the base it
+ * re-stamps onto: each migration the branch adds keeps its order and SQL
+ * under a stamp after the base's newest, every file named after a moved
+ * migration moves with it, every other byte equals the head's with each old
+ * name replaced by its new one, and no reference to an old name remains.
+ * Anything else, such as an edit beside a reference or a move of a base
+ * migration, is refused, so the push that keeps the arm carries a re-stamp
+ * and nothing more.
  */
 const assertRestampTree = ({
   root,
   head,
+  base,
   changed,
 }: {
   root: string;
   head: string;
+  base: string;
   changed: readonly string[];
 }) => {
   if (changed.length === 0) {
     return;
+  }
+  // The re-stamp writes the working tree only; what it pushes is judged here
+  // from disk, so nothing may wait in the index.
+  const staged = gitRead(root, [
+    "diff",
+    "--cached",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    head,
+    "--",
+  ])
+    .split("\0")
+    .filter(Boolean);
+  if (staged.length > 0) {
+    throw new PrRegenerationRefusalError(
+      `A re-stamp stages nothing: ${staged.join(", ")}`,
+    );
   }
   const physicalRoot = realpathSync(root);
   // Each tracked path with its mode, so a move keeps the executable bit and
@@ -362,10 +462,28 @@ const assertRestampTree = ({
       executable: Math.floor(entry.mode / 0o100) % 2 === 1,
     };
   };
+  const migrationNames = (ref: string) =>
+    gitRead(root, ["ls-tree", "--name-only", "-z", ref, "--", `${MIGRATIONS}/`])
+      .split("\0")
+      .filter(Boolean)
+      .map((entry) => path.posix.basename(entry))
+      .filter((name) => MIGRATION_NAME.test(name));
+  const sqlOf = (name: string) => `${MIGRATIONS}/${name}/migration.sql`;
+  const diskDirectory = path.join(physicalRoot, MIGRATIONS);
+  // A migration is a folder holding migration.sql; Git keeps no empty folder.
   const moves = restampMoves({
-    changedSql: changed.filter((file) => MIGRATION_SQL.test(file)),
-    headSql: atHead,
-    diskSql: (file) => onDisk(file)?.bytes,
+    baseDirectories: new Set(migrationNames(base)),
+    headDirectories: migrationNames(head).filter((name) =>
+      tracked.has(sqlOf(name)),
+    ),
+    diskDirectories: (lstatSync(diskDirectory, { throwIfNoEntry: false })
+      ? readdirSync(diskDirectory)
+      : []
+    ).filter(
+      (name) => MIGRATION_NAME.test(name) && onDisk(sqlOf(name)) !== undefined,
+    ),
+    headSql: (name) => atHead(sqlOf(name)),
+    diskSql: (name) => onDisk(sqlOf(name))?.bytes,
   });
   if (moves.size === 0) {
     throw new PrRegenerationRefusalError(
@@ -379,18 +497,25 @@ const assertRestampTree = ({
       .join("|")})(?![\\w_-])`,
     "gu",
   );
-  const movedPath = (file: string) =>
-    file
-      .split("/")
-      .map((segment) => {
-        const extension = path.posix.extname(segment);
-        const stem = segment.slice(0, segment.length - extension.length);
-        return (
-          moves.get(segment) ??
-          (moves.has(stem) ? `${moves.get(stem) ?? ""}${extension}` : segment)
-        );
-      })
-      .join("/");
+  // The re-stamp's own rule (migration-restamp.ts): a migration's folder
+  // moves, and so does every file whose name without its extension is the
+  // migration's name; no other path changes.
+  const movedPath = (file: string) => {
+    const [, folder, rest] =
+      /^apps\/api\/drizzle\/([^/]+)(\/.*)$/u.exec(file) ?? [];
+    const movedFolder = folder === undefined ? undefined : moves.get(folder);
+    if (movedFolder !== undefined) {
+      return `${MIGRATIONS}/${movedFolder}${rest ?? ""}`;
+    }
+    const fileName = path.posix.basename(file);
+    const extension = path.posix.extname(fileName);
+    const named = moves.get(
+      fileName.slice(0, fileName.length - extension.length),
+    );
+    return named === undefined
+      ? file
+      : path.posix.join(path.posix.dirname(file), `${named}${extension}`);
+  };
   const expected = new Map<
     string,
     { bytes: Uint8Array; executable: boolean }
@@ -406,7 +531,10 @@ const assertRestampTree = ({
         `A re-stamp changes only regular files: ${file}`,
       );
     }
-    const text = MIGRATION_SQL.test(file) ? undefined : textOf(before);
+    const text =
+      path.posix.basename(file) === "migration.sql"
+        ? undefined
+        : textOf(before);
     const target = movedPath(file);
     if (expected.has(target)) {
       throw new PrRegenerationRefusalError(
@@ -440,13 +568,29 @@ const assertRestampTree = ({
       `Changes beyond a migration re-stamp: ${[...new Set(unexplained)].join(", ")}`,
     );
   }
+  assertNoOldName({
+    root,
+    head,
+    names: [...moves.keys()],
+    oldNames,
+    changed,
+    tracked,
+    movedPath,
+  });
 };
 
-type GeneratedTreeOptions = { root: string; generator: string; head: string };
+type GeneratedTreeOptions = {
+  root: string;
+  generator: string;
+  head: string;
+  /** Overrides the re-stamp's base ref (tests run without a remote). */
+  base?: string;
+};
 export const assertGeneratedTree = ({
   root,
   generator,
   head,
+  base,
 }: GeneratedTreeOptions) => {
   if (
     !/^[a-f0-9]{40}$/u.test(head) ||
@@ -498,7 +642,12 @@ export const assertGeneratedTree = ({
     assertPlainPaths([...changed]);
     // No whitespace check: every byte is the head's with names replaced, and
     // a moved file would otherwise answer for whitespace it already had.
-    assertRestampTree({ root, head, changed: [...changed] });
+    assertRestampTree({
+      root,
+      head,
+      base: base ?? selected.base,
+      changed: [...changed],
+    });
     return [...changed];
   }
   assertOutputPaths(generator, [...changed]);

@@ -18,9 +18,12 @@ services and allowed output paths. Supported IDs:
 - `migration-restamp`: runs `bun scripts/migration-restamp.ts --write --base origin/main`,
   which moves each migration the branch adds past main's newest, with every
   file named after it and every reference to it. Its check admits only those
-  moves and name rewrites. `.github/workflows/migration-restamp-armed.yml`
-  dispatches it for each armed pull request a newer main migration has passed,
-  so an armed pull request needs no hand re-stamp; the push keeps the arm.
+  moves and name rewrites: each moved migration is one the branch adds, keeps
+  its order and SQL and lands after main's newest, and no old name remains.
+  `.github/workflows/migration-restamp-armed.yml` dispatches it once per head
+  for each armed pull request a newer main migration has passed, so an armed
+  pull request needs no hand re-stamp; the push keeps the arm. Its runs queue
+  in one group, and each reads every armed pull request.
 - `chat-transcripts`: runs `bun --cwd=apps/api run gen:chat-transcripts`, which
   records every recorded-conversation scenario again through the real send
   pipeline on the PGlite fixture. It rewrites only

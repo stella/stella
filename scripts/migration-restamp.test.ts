@@ -648,6 +648,7 @@ test("the CI regeneration check admits the re-stamp it runs", () => {
         root,
         generator: "migration-restamp",
         head,
+        base: "base",
       }).toSorted(),
     ).toEqual([
       "apps/api/drizzle/20260101010000_feature/migration.sql",
@@ -670,7 +671,12 @@ test("the CI regeneration check admits the re-stamp it runs", () => {
       'export const names = ["20260101020001_feature", "extra"];\n',
     );
     expect(() =>
-      assertGeneratedTree({ root, generator: "migration-restamp", head }),
+      assertGeneratedTree({
+        root,
+        generator: "migration-restamp",
+        head,
+        base: "base",
+      }),
     ).toThrow(
       "Changes beyond a migration re-stamp: apps/api/src/tests/pglite-schema.ts",
     );

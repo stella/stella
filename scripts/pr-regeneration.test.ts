@@ -433,29 +433,39 @@ describe("migration re-stamp check", () => {
   const referenceText = (name: string) =>
     `export const entry = { introducedBy: "${name}", after: "${name}_backfill" };\n`;
 
-  /** A head adding one migration, its lock allowance and a reference. */
-  const featureHead = () => {
+  /** The base's newest migration, which a stale branch stamp predates. */
+  const baseMigration = "20260101010000_main";
+  const baseStamp = baseMigration.slice(0, 14);
+  /**
+   * A base holding one migration and a head adding another, with its lock
+   * allowance and a reference.
+   */
+  const featureHead = (name = oldName) => {
     const tree = fixture();
-    tree.write(sql(oldName), "select 1;\n");
-    tree.write(allowance(oldName), '{"add-column":"reviewed"}\n');
-    tree.write(reference, referenceText(oldName));
+    tree.write(sql(baseMigration), "select 0;\n");
+    tree.git("add", ".");
+    tree.git("commit", "--quiet", "-m", "main");
+    const base = tree.git("rev-parse", "HEAD");
+    tree.write(sql(name), "select 1;\n");
+    tree.write(allowance(name), '{"add-column":"reviewed"}\n');
+    tree.write(reference, referenceText(name));
     tree.git("add", ".");
     tree.git("commit", "--quiet", "-m", "feature");
-    return { ...tree, head: tree.git("rev-parse", "HEAD") };
+    return { ...tree, base, head: tree.git("rev-parse", "HEAD") };
   };
   const move = (root: string, from: string, to: string) => {
     mkdirSync(path.dirname(path.join(root, to)), { recursive: true });
     renameSync(path.join(root, from), path.join(root, to));
   };
   /** What the re-stamp writes: the moves and the rewritten reference. */
-  const restamp = (root: string, stampTo = newName) => {
-    move(root, `apps/api/drizzle/${oldName}`, `apps/api/drizzle/${stampTo}`);
-    move(root, allowance(oldName), allowance(stampTo));
+  const restamp = (root: string, stampTo = newName, from = oldName) => {
+    move(root, `apps/api/drizzle/${from}`, `apps/api/drizzle/${stampTo}`);
+    move(root, allowance(from), allowance(stampTo));
     writeFileSync(
       path.join(root, reference),
       referenceText(stampTo).replace(
         `${stampTo}_backfill`,
-        () => `${oldName}_backfill`,
+        () => `${from}_backfill`,
       ),
     );
   };
@@ -464,6 +474,7 @@ describe("migration re-stamp check", () => {
       root: tree.root,
       generator: "migration-restamp",
       head: tree.head,
+      base: tree.base,
     });
 
   test("admits the moves and name rewrites of a re-stamp", () => {
@@ -495,7 +506,7 @@ describe("migration re-stamp check", () => {
 
   test("admits a move onto the name another migration is leaving", () => {
     const tree = featureHead();
-    const second = "20260101010000_feature";
+    const second = "20260101020001_feature";
     try {
       tree.write(sql(second), "select 2;\n");
       tree.git("add", ".");
@@ -569,19 +580,130 @@ describe("migration re-stamp check", () => {
       restamp(tree.root);
       writeFileSync(path.join(tree.root, sql(newName)), "select 2;\n");
       expect(() => check(tree)).toThrow(
-        `Re-stamp must move ${sql(oldName)} to a new stamp with the same SQL`,
+        `Re-stamp must keep ${oldName}'s name, order and SQL`,
       );
     } finally {
       tree.cleanup();
     }
   });
 
-  // A far-future stamp is pulled back to the clock.
-  test("admits a move to an earlier stamp", () => {
+  // A far-future stamp is pulled back toward the clock.
+  test("admits a move to an earlier stamp that still follows the base", () => {
+    const farFuture = "20991231000000_feature";
+    const tree = featureHead(farFuture);
+    try {
+      restamp(tree.root, newName, farFuture);
+      expect(() => check(tree)).not.toThrow();
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a stamp that does not follow the base's newest", () => {
+    for (const stampTo of ["20260101005000_feature", `${baseStamp}_feature`]) {
+      const tree = featureHead();
+      try {
+        restamp(tree.root, stampTo);
+        expect(() => check(tree)).toThrow(
+          `stamp it after the base's newest migration (${baseStamp})`,
+        );
+      } finally {
+        tree.cleanup();
+      }
+    }
+  });
+
+  test("refuses moving a migration the base already has", () => {
     const tree = featureHead();
     try {
-      restamp(tree.root, "20251231000000_feature");
-      expect(() => check(tree)).not.toThrow();
+      restamp(tree.root);
+      move(
+        tree.root,
+        `apps/api/drizzle/${baseMigration}`,
+        "apps/api/drizzle/20260101030000_main",
+      );
+      expect(() => check(tree)).toThrow(
+        "Re-stamp did not move each added migration to one new name",
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a re-stamp that reorders the branch's migrations", () => {
+    const tree = featureHead();
+    const later = "20260101000500_later";
+    try {
+      tree.write(sql(later), "select 2;\n");
+      tree.git("add", ".");
+      tree.git("commit", "--quiet", "-m", "later");
+      const head = tree.git("rev-parse", "HEAD");
+      restamp(tree.root, "20260101020002_feature");
+      move(
+        tree.root,
+        `apps/api/drizzle/${later}`,
+        "apps/api/drizzle/20260101020001_later",
+      );
+      expect(() => check({ ...tree, head })).toThrow(
+        `Re-stamp must keep ${oldName}'s name, order and SQL`,
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a re-stamp that leaves a named file behind", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      move(tree.root, allowance(newName), allowance(oldName));
+      expect(() => check(tree)).toThrow(
+        `Re-stamp left a moved migration's name behind: ${allowance(oldName)}`,
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a re-stamp that leaves a reference behind", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      writeFileSync(path.join(tree.root, reference), referenceText(oldName));
+      expect(() => check(tree)).toThrow(
+        `Re-stamp left a moved migration's name behind: ${reference}`,
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a move outside the re-stamp's naming rule", () => {
+    const tree = featureHead();
+    const nested = `apps/api/${oldName}/notes.md`;
+    try {
+      tree.write(nested, "notes\n");
+      tree.git("add", ".");
+      tree.git("commit", "--quiet", "-m", "nested");
+      const head = tree.git("rev-parse", "HEAD");
+      restamp(tree.root);
+      move(tree.root, nested, `apps/api/${newName}/notes.md`);
+      expect(() => check({ ...tree, head })).toThrow(
+        "Changes beyond a migration re-stamp",
+      );
+    } finally {
+      tree.cleanup();
+    }
+  });
+
+  test("refuses a staged change, since the push carries the disk", () => {
+    const tree = featureHead();
+    try {
+      restamp(tree.root);
+      tree.git("add", reference);
+      expect(() => check(tree)).toThrow(
+        `A re-stamp stages nothing: ${reference}`,
+      );
     } finally {
       tree.cleanup();
     }
@@ -628,7 +750,7 @@ describe("migration re-stamp check", () => {
     try {
       rmSync(path.join(tree.root, sql(oldName)));
       expect(() => check(tree)).toThrow(
-        "Re-stamp did not move each migration to one new name",
+        "Re-stamp did not move each added migration to one new name",
       );
     } finally {
       tree.cleanup();
@@ -636,9 +758,12 @@ describe("migration re-stamp check", () => {
   });
 
   test("refuses a rewrite without any move", () => {
-    const tree = featureHead();
+    const tree = featureHead(newName);
     try {
-      writeFileSync(path.join(tree.root, reference), referenceText(newName));
+      writeFileSync(
+        path.join(tree.root, reference),
+        referenceText("20260101030000_feature"),
+      );
       expect(() => check(tree)).toThrow(
         "A re-stamp changes files only by moving a migration",
       );

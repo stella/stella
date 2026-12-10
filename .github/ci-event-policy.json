@@ -305,8 +305,8 @@
       "cancelInProgress": false
     },
     "migration-restamp-armed.yml": {
-      "role": "analysis",
-      "cancelInProgress": true
+      "role": "publish",
+      "cancelInProgress": false
     },
     "deploy-landing.yml": {
       "role": "publish",
