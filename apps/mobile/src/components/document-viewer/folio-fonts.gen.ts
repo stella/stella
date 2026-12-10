@@ -47,6 +47,7 @@ import notoSansArabicLatin400Normal from "@stll/folio-fonts/fonts/noto-sans-arab
 import notoSansArabicLatin700Normal from "@stll/folio-fonts/fonts/noto-sans-arabic/files/noto-sans-arabic-latin-700-normal.woff2";
 import notoSansArabicLatinExt400Normal from "@stll/folio-fonts/fonts/noto-sans-arabic/files/noto-sans-arabic-latin-ext-400-normal.woff2";
 import notoSansArabicLatinExt700Normal from "@stll/folio-fonts/fonts/noto-sans-arabic/files/noto-sans-arabic-latin-ext-700-normal.woff2";
+import notoSansMathLatin400Normal from "@stll/folio-fonts/fonts/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2";
 import sourceSans3Latin400Italic from "@stll/folio-fonts/fonts/source-sans-3/files/source-sans-3-latin-400-italic.woff2";
 import sourceSans3Latin400Normal from "@stll/folio-fonts/fonts/source-sans-3/files/source-sans-3-latin-400-normal.woff2";
 import sourceSans3Latin700Italic from "@stll/folio-fonts/fonts/source-sans-3/files/source-sans-3-latin-700-italic.woff2";
@@ -560,5 +561,13 @@ export const FOLIO_FONT_FACES = [
     unicodeRange:
       "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
     source: tinosLatin700Italic,
+  },
+  {
+    family: "Noto Sans Math",
+    style: "normal",
+    weight: 400,
+    unicodeRange:
+      "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    source: notoSansMathLatin400Normal,
   },
 ] as const;
