@@ -146,6 +146,36 @@ test("a part missing a shard between others is refused though its claim is done"
   expect(await refusalOf(missingMiddle)).toContain("no shard of ordinal 1");
 });
 
+test("a shard numbered past the part's ordinal digits refuses the part rather than being passed over", async () => {
+  const { objects } = await writeTestPart({ shards });
+  const manifestOf = (ordinal: string) =>
+    bulkShardFileKey(
+      TEST_OUTPUT_PREFIX,
+      TEST_RUN,
+      `${TEST_PART}-${ordinal}`,
+      BULK_SHARD_FILES.MANIFEST,
+    );
+  const last = objects.get(manifestOf("00002")) ?? expect.unreachable();
+  // Another part whose name extends this one's is not this part's shard.
+  const beside = new Map([
+    ...objects,
+    [
+      bulkShardFileKey(
+        TEST_OUTPUT_PREFIX,
+        TEST_RUN,
+        `${TEST_PART}-b-00000`,
+        BULK_SHARD_FILES.MANIFEST,
+      ),
+      last,
+    ],
+  ]);
+  expect(await refusalOf(mapObjects(beside))).toBe("admitted");
+  const misnumbered = new Map([...beside, [manifestOf("100000"), last]]);
+  expect(await refusalOf(mapObjects(misnumbered))).toContain(
+    `${TEST_PART}-100000 of part ${TEST_EXTRACT}/${TEST_PART} is not numbered with 5 digits`,
+  );
+});
+
 test("a shard is read only as the manifest its part admitted", async () => {
   const { objects, store } = await writeTestPart({ shards });
   const part = (await readPart(store)).unwrap("the part is loadable");

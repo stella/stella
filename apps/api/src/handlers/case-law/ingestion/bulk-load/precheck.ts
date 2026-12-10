@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH,
   type CaseLawBulkLoadExceptionKind,
   caseLawDecisionAliases,
   caseLawDecisions,
@@ -29,6 +30,7 @@ export type BulkPrecheckExceptionKind = Extract<
   | "redacted"
   | "identity-reserved"
   | "identity-retired"
+  | "identity-legacy"
   | "slugs-exhausted"
 >;
 
@@ -52,6 +54,8 @@ const PRECHECK_ROW = v.strictObject({
   reserved: v.boolean(),
   reservedRetired: v.boolean(),
   reservedStored: v.boolean(),
+  reservedRedacted: v.boolean(),
+  legacy: v.boolean(),
   slugsTaken: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
 type PrecheckRow = v.InferOutput<typeof PRECHECK_ROW>;
@@ -60,9 +64,12 @@ type PrecheckRow = v.InferOutput<typeof PRECHECK_ROW>;
  * What holds each record off, decided in this order: a row of the source
  * already stores its publisher document (redacted or not); the document's
  * identity is reserved for a decision that is retired (an alias names it),
- * stored under another of its publisher ids, or not stored at all (a
- * reservation the online path completes or a decision it removed); or every
- * slug of its ladder is taken. None of these is the loader's to settle.
+ * stored under another of its publisher ids (redacted or not), or not stored
+ * at all (a reservation the online path completes or a decision it removed);
+ * a row of the source stored before its publisher ids were known holds the
+ * record's docket, which the online path may prove is this document and adopt;
+ * or every slug of its ladder is taken. None of these is the loader's to
+ * settle.
  */
 const exceptionKindOf = (
   row: PrecheckRow,
@@ -74,7 +81,13 @@ const exceptionKindOf = (
     if (row.reservedRetired) {
       return "identity-retired";
     }
-    return row.reservedStored ? "stored" : "identity-reserved";
+    if (row.reservedStored) {
+      return row.reservedRedacted ? "redacted" : "stored";
+    }
+    return "identity-reserved";
+  }
+  if (row.legacy) {
+    return "identity-legacy";
   }
   return row.slugsTaken === CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.length
     ? "slugs-exhausted"
@@ -94,15 +107,18 @@ const refused = (message: string) =>
  * before a chunk outside any lock and again inside the chunk's gate
  * transaction, where its answer holds until commit.
  *
- * A US record has no fallback identity (the contract admits only
+ * A record has no fallback identity (the contract admits only
  * publisher-identified rows) and the table has no unique host key, so these
  * are every unique key a new row takes but its id and its slug's position on
  * the ladder, which the settled writer decides. Slugs two records of one
- * chunk share are the writer's ladder too.
+ * chunk share are the writer's ladder too. The identities the online path
+ * resolves beyond these (stated ECLIs, publisher id aliases, attachment to
+ * another source's decision) are refused per source by admission.
  *
  * Refuses the chunk, never a record, when the records break what the writer
  * takes: another source's adapter or jurisdiction, one publisher document
- * twice, or more records than one statement binds.
+ * twice, a publisher id no row stores, or more records than one statement
+ * binds.
  */
 export const precheckBulkChunkTx = async (
   tx: Pick<Transaction, "execute">,
@@ -136,6 +152,16 @@ export const precheckBulkChunkTx = async (
   if (new Set(documents).size !== documents.length) {
     return refused("A chunk names one publisher document twice");
   }
+  const overlong = records.find(
+    ({ record }) =>
+      record.sourceDocumentId.length >
+      CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH,
+  );
+  if (overlong !== undefined) {
+    return refused(
+      `Line ${overlong.line} names a publisher id longer than the ${CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH} characters a decision row stores`,
+    );
+  }
   if (records.length === 0) {
     return Result.ok({ loadable: [], exceptions: [] });
   }
@@ -151,6 +177,8 @@ export const precheckBulkChunkTx = async (
       });
       return {
         document: record.sourceDocumentId,
+        language: record.row.language,
+        case_number: record.row.caseNumber,
         slugs: CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map(ladder),
       };
     }),
@@ -162,8 +190,9 @@ export const precheckBulkChunkTx = async (
     // sql-perf-allow: index case_law_decisions_slug_uidx, bounded by five slug candidates per record
     sql`
     WITH input AS (
-      SELECT i.document, i.slugs
-        FROM jsonb_to_recordset(${input}::text::jsonb) AS i(document text, slugs text[])
+      SELECT i.document, i.language, i.case_number, i.slugs
+        FROM jsonb_to_recordset(${input}::text::jsonb)
+          AS i(document text, language text, case_number text, slugs text[])
     )
     SELECT input.document AS "sourceDocumentId",
            stored.id IS NOT NULL AS "stored",
@@ -173,10 +202,15 @@ export const precheckBulkChunkTx = async (
              SELECT 1 FROM ${aliases}
               WHERE ${aliases.retiredDecisionId} = reserved.decision_id
            ) AS "reservedRetired",
+           held.id IS NOT NULL AS "reservedStored",
+           held.redacted_at IS NOT NULL AS "reservedRedacted",
            EXISTS (
-             SELECT 1 FROM ${decisions} AS held
-              WHERE held.id = reserved.decision_id
-           ) AS "reservedStored",
+             SELECT 1 FROM ${decisions} AS legacy
+              WHERE legacy.source_id = ${sourceId}
+                AND legacy.language = input.language
+                AND legacy.case_number = input.case_number
+                AND legacy.source_document_id IS NULL
+           ) AS "legacy",
            (
              SELECT count(*) FROM ${decisions} AS slugged
               WHERE slugged.slug = ANY(input.slugs)
@@ -188,6 +222,8 @@ export const precheckBulkChunkTx = async (
       LEFT JOIN ${identities} AS reserved
         ON reserved.source_id = ${sourceId}
        AND reserved.source_document_id = input.document
+      LEFT JOIN ${decisions} AS held
+        ON held.id = reserved.decision_id
   `,
   );
   const kinds = new Map(

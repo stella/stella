@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   caseLawSources,
@@ -114,15 +116,17 @@ const freeStorage =
 const admit = async (
   overrides: Partial<{
     sourceId: typeof SOURCE_ID;
+    adapterKey: string;
+    decisions: number;
     reading: RdsFreeStorageReading;
   }> = {},
 ): Promise<unknown> => {
   const admitted = await admitBulkLoad({
     transact,
     sourceId: overrides.sourceId ?? SOURCE_ID,
-    adapterKey: ADAPTER,
+    adapterKey: overrides.adapterKey ?? ADAPTER,
     jurisdiction: JURISDICTION,
-    decisions: DECISIONS,
+    decisions: overrides.decisions ?? DECISIONS,
     readFreeStorage: freeStorage(
       overrides.reading ?? { type: "available", freeBytes: REQUIRED_BYTES },
     ),
@@ -172,6 +176,26 @@ test("a load is refused under any source but the source of its adapter", async (
   });
   await db.delete(caseLawSources).where(sql`adapter_key = ${ADAPTER}`);
   expect(await admit()).toEqual({ type: "source-mismatch" });
+});
+
+test("a source the online path also identifies by stated ECLI or by attachment is refused", async () => {
+  // Slovak courts state ECLIs that name decisions; the insolvency register
+  // attaches its records to decisions another source holds.
+  expect(await admit({ adapterKey: "sk-courts" })).toEqual({
+    type: "identity-unsupported",
+  });
+  expect(await admit({ adapterKey: "cz-isir" })).toEqual({
+    type: "identity-unsupported",
+  });
+});
+
+test("a count of decisions that is no count is a caller's error, not an admission", async () => {
+  for (const decisions of [Number.NaN, -1, 1.5]) {
+    // db-await-in-loop: three cases, each its own admission.
+    expect(String(await rejectionOf(admit({ decisions })))).toContain(
+      "A load inserts a count of decisions",
+    );
+  }
 });
 
 test("free storage below the margin, or not read fresh, refuses the load", async () => {

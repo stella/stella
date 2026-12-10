@@ -4,6 +4,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
+  CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH as SOURCE_DOCUMENT_ID_LENGTH,
   type CaseLawBulkLoadExceptionKind,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
@@ -138,7 +139,13 @@ export const openBulkLoadShardTx = async (
           ...key,
           lineFile: "quarantine" as const,
           line,
-          sourceDocumentId: record.sourceDocumentId,
+          // An id no decision row could store matches none; the line and
+          // the message still name the record.
+          sourceDocumentId:
+            record.sourceDocumentId !== null &&
+            record.sourceDocumentId.length <= SOURCE_DOCUMENT_ID_LENGTH
+              ? record.sourceDocumentId
+              : null,
           kind: "quarantined" as const,
           quarantineStage: record.stage,
           quarantineReason: record.reason,
@@ -148,6 +155,8 @@ export const openBulkLoadShardTx = async (
     }
     return Result.ok(progressOf(first));
   }
+  // Under READ COMMITTED, the loaders' isolation, a conflicting insert this
+  // statement waited for is visible to the next one.
   const held = await tx
     .select(progressColumns)
     .from(caseLawBulkLoadShards)
@@ -178,14 +187,45 @@ export type BulkLoadDecisionException = {
   kind: Exclude<CaseLawBulkLoadExceptionKind, "quarantined">;
 };
 
+const ledgerMoved = (key: BulkLoadShardKey, fromRecord: number) =>
+  new BulkLoadRefusedError({
+    message: `Shard ${key.shardId} of run ${key.runId} is no longer at line ${fromRecord}: another load moved it`,
+    refusal: { type: "ledger-moved" },
+  });
+
 /**
- * Record a chunk's outcome in its own transaction: the shard's position moves
- * from `fromRecord` to `toRecord`, counting `inserted` rows and the
- * exceptions, which are written with it. The move is conditional on the
- * position the chunk started from, so two loads of one shard cannot both
- * commit a chunk: the second finds the position moved and its transaction
- * is aborted whole (`ledger-moved`), rows included. Call it before the
- * chunk's row work, so the ledger row's lock orders two such loads.
+ * Check, first in a chunk's transaction, that the shard still stands at the
+ * chunk's `fromRecord`, and abort the transaction whole (`ledger-moved`)
+ * otherwise: a second load of the shard stops before any row work instead
+ * of after it. A plain read: chunk transactions run one at a time inside the
+ * exclusive graph gate, so the position read once the gate is held is the
+ * last committed one. `recordBulkLoadChunkTx`'s conditional move stays the
+ * guarantee.
+ */
+export const claimBulkLoadChunkTx = async (
+  tx: Transaction,
+  { key, fromRecord }: { key: BulkLoadShardKey; fromRecord: number },
+): Promise<void> => {
+  const [row] = await tx
+    .select({ nextRecord: caseLawBulkLoadShards.nextRecord })
+    .from(caseLawBulkLoadShards)
+    .where(shardWhere(key));
+  if (row === undefined) {
+    return panic(`Shard ${key.shardId} of run ${key.runId} was never opened`);
+  }
+  if (row.nextRecord !== fromRecord) {
+    return abortTransaction(ledgerMoved(key, fromRecord));
+  }
+};
+
+/**
+ * Record a chunk's outcome in its transaction, after its row work: the
+ * shard's position moves from `fromRecord` to `toRecord`, counting
+ * `inserted` rows and the exceptions, which are written with it. The move is
+ * conditional on the position the chunk started from, so two loads of one
+ * shard cannot both commit a chunk: the second finds the position moved and
+ * its transaction is aborted whole (`ledger-moved`), rows included.
+ * `claimBulkLoadChunkTx` makes the same check before the row work.
  */
 export const recordBulkLoadChunkTx = async (
   tx: Transaction,
@@ -240,12 +280,7 @@ export const recordBulkLoadChunkTx = async (
     .returning(progressColumns);
   const row = moved.at(0);
   if (row === undefined) {
-    return abortTransaction(
-      new BulkLoadRefusedError({
-        message: `Shard ${key.shardId} of run ${key.runId} is no longer at line ${fromRecord}: another load moved it`,
-        refusal: { type: "ledger-moved" },
-      }),
-    );
+    return abortTransaction(ledgerMoved(key, fromRecord));
   }
   if (exceptions.length > 0) {
     // audit: skip — bulk load exception bookkeeping for public case-law data

@@ -148,10 +148,10 @@ export const readBulkLoadPart = async ({
     );
   }
   const prefix = shardsPrefix(outputPrefix, claim.value.runId);
-  const shardName = new RegExp(
-    `^${part}-([0-9]{${SHARD_ORDINAL_DIGITS}})$`,
-    "u",
-  );
+  // Any ordinal of the part, so a shard numbered past the five digits is
+  // refused rather than passed over.
+  const partShard = new RegExp(`^${part}-[0-9]+$`, "u");
+  const shardName = new RegExp(`^${part}-[0-9]{${SHARD_ORDINAL_DIGITS}}$`, "u");
   const shardIds = (await objects.list(prefix))
     .flatMap((key) => {
       const relative = key.slice(prefix.length);
@@ -160,11 +160,17 @@ export const readBulkLoadPart = async ({
         rest.length === 0 &&
         file === BULK_SHARD_FILES.MANIFEST &&
         shardId !== undefined &&
-        shardName.test(shardId)
+        partShard.test(shardId)
         ? [shardId]
         : [];
     })
     .toSorted();
+  const misnamed = shardIds.find((shardId) => !shardName.test(shardId));
+  if (misnamed !== undefined) {
+    return refused(
+      `Shard ${misnamed} of part ${extract}/${part} is not numbered with ${SHARD_ORDINAL_DIGITS} digits`,
+    );
+  }
   const shards: AdmittedBulkShard[] = [];
   for (const shardId of shardIds) {
     const key = bulkShardFileKey(

@@ -11,12 +11,15 @@ import {
 const BULK_NAME_LENGTH = 64;
 /** An extract name: release tags name extracts, so it is longer than a run name. */
 const BULK_EXTRACT_LENGTH = 128;
+/** The longest publisher id a decision row stores (`case_law_decisions.source_document_id`). */
+export const CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH = 256;
 
 /**
- * Why a record of a loaded shard did not become a row. The first five are
+ * Why a record of a loaded shard did not become a row. The first six are
  * the pre-check's (`bulk-load/precheck.ts`), read before the chunk's write;
- * `row-exists` and `identity-held` are the settled writer's declines, met
- * when another write took the key between the pre-check and the chunk;
+ * `row-exists`, `identity-held` and `reservation-lapsed` are the settled
+ * writer's declines, met when another write took the key between the
+ * pre-check and the chunk, or the payload's upload reservation ran out;
  * `quarantined` is the transform's own refusal, kept with its stage and
  * reason.
  */
@@ -25,9 +28,11 @@ export const CASE_LAW_BULK_LOAD_EXCEPTION_KINDS = [
   "redacted",
   "identity-reserved",
   "identity-retired",
+  "identity-legacy",
   "slugs-exhausted",
   "row-exists",
   "identity-held",
+  "reservation-lapsed",
   "quarantined",
 ] as const;
 export type CaseLawBulkLoadExceptionKind =
@@ -136,15 +141,21 @@ export const caseLawBulkLoadExceptions = p.pgTable(
       .notNull(),
     /** The record's line in that file, from zero. */
     line: p.integer().notNull(),
-    /** The publisher's id of the decision; null only for a quarantined record that named none. */
-    sourceDocumentId: p.varchar("source_document_id", { length: 256 }),
+    /**
+     * The publisher's id of the decision, as long as a decision row stores
+     * one; null only for a quarantined record that named none, or one longer
+     * than any row's.
+     */
+    sourceDocumentId: p.varchar("source_document_id", {
+      length: CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH,
+    }),
     kind: p
       .varchar({ length: 32, enum: CASE_LAW_BULK_LOAD_EXCEPTION_KINDS })
       .notNull(),
     /** The transform step that refused a quarantined record. */
     quarantineStage: p.varchar("quarantine_stage", { length: 16 }),
     /** The refusing error's tag, for a quarantined record. */
-    quarantineReason: p.varchar("quarantine_reason", { length: 128 }),
+    quarantineReason: p.text("quarantine_reason"),
     /** The refusing error's message, for a quarantined record. */
     quarantineMessage: p.text("quarantine_message"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),

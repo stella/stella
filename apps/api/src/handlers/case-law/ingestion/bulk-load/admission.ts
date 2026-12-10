@@ -1,9 +1,12 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
+
+import { STATED_ECLI_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 
 import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
+import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
 import {
@@ -36,6 +39,8 @@ const refused = (message: string, refusal: BulkLoadRefusedError["refusal"]) =>
  * jurisdiction may start. Run before the first chunk of every part; each
  * check is one the chunk transaction relies on and cannot cheaply repair:
  *
+ * - the adapter identifies a decision by its publisher id alone, the only
+ *   identity the pre-check reads;
  * - the source id is the one source of the shards' adapter, so the rows land
  *   under the source the online path writes;
  * - no active whole generation upserts the jurisdiction
@@ -60,12 +65,31 @@ export const admitBulkLoad = async ({
   adapterKey: string;
   /** The jurisdiction every loaded row stores as its country. */
   jurisdiction: string;
-  /** Decisions the load will insert at most. */
+  /**
+   * Decisions the load will insert at most: every part it has still to load,
+   * not only the next one, since loads draw on the same free storage.
+   */
   decisions: number;
   readFreeStorage: () => Promise<RdsFreeStorageReading>;
 }): Promise<
   Result<{ requiredBytes: number; freeBytes: number }, BulkLoadRefusedError>
 > => {
+  if (!Number.isSafeInteger(decisions) || decisions < 0) {
+    return panic(`A load inserts a count of decisions, not ${decisions}`);
+  }
+  // The pre-check reads a record's identity by its publisher id alone; a
+  // source whose decisions the online path also finds by a stated ECLI or
+  // attaches to another source's decision needs that path.
+  const contract = sourceContractForAdapter(adapterKey);
+  if (
+    contract.statedEcliIdentity !== STATED_ECLI_IDENTITY.NONE ||
+    contract.heldDecisionAttachment !== null
+  ) {
+    return refused(
+      `Adapter ${adapterKey} identifies decisions beyond their publisher id; its decisions load through the online path`,
+      { type: "identity-unsupported" },
+    );
+  }
   // An adapter has one source at most (`case_law_sources_adapter_key_idx`).
   const [source] = await transact(
     async (tx) =>

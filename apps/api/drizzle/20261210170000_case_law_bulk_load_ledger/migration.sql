@@ -53,7 +53,7 @@ CREATE TABLE "case_law_bulk_load_exceptions" (
   "source_document_id" varchar(256),
   "kind" varchar(32) NOT NULL,
   "quarantine_stage" varchar(16),
-  "quarantine_reason" varchar(128),
+  "quarantine_reason" text,
   "quarantine_message" text,
   "created_at" timestamptz DEFAULT now() NOT NULL,
   CONSTRAINT "case_law_bulk_load_exceptions_pk"
@@ -62,7 +62,7 @@ CREATE TABLE "case_law_bulk_load_exceptions" (
     FOREIGN KEY ("source_id", "run_id", "shard_id")
     REFERENCES "case_law_bulk_load_shards"("source_id", "run_id", "shard_id") ON DELETE RESTRICT,
   CONSTRAINT "case_law_bulk_load_exceptions_kind_values" CHECK (
-    "kind" IN ('stored', 'redacted', 'identity-reserved', 'identity-retired', 'slugs-exhausted', 'row-exists', 'identity-held', 'quarantined')
+    "kind" IN ('stored', 'redacted', 'identity-reserved', 'identity-retired', 'identity-legacy', 'slugs-exhausted', 'row-exists', 'identity-held', 'reservation-lapsed', 'quarantined')
   ),
   CONSTRAINT "case_law_bulk_load_exceptions_line_file_values" CHECK (
     "line_file" IN ('decisions', 'quarantine')

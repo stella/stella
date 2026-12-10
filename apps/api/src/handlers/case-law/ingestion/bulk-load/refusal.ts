@@ -10,6 +10,8 @@ export type BulkLoadRefusal =
   | { type: "part-unloadable" }
   /** The source id is not the one source of the shards' adapter. */
   | { type: "source-mismatch" }
+  /** The adapter identifies decisions beyond the publisher id the pre-check reads. */
+  | { type: "identity-unsupported" }
   /** Free storage could not be read fresh; read it again. */
   | {
       type: "storage-unread";

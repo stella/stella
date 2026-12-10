@@ -174,6 +174,9 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     "4100007", // only its first slug is taken
     "4100008", // another source's row has the same publisher id
     "4100009", // nothing holds it
+    "4100010", // reserved for a redacted decision under another publisher id
+    "4100011", // a row stored before publisher ids holds its docket
+    "4100012", // such a row holds its docket in another language
   ].map(recordFor);
   const byDocument = (id: string) =>
     records.find(({ record }) => record.sourceDocumentId === id) ??
@@ -214,6 +217,18 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     country: JURISDICTION,
     language: "en",
   });
+  await storeDecision(100, {
+    sourceDocumentId: "4100100",
+    redactedAt: new Date("2026-11-03T09:00:00Z"),
+  });
+  await reserve("4100010", 100);
+  const legacyRecord = byDocument("4100011").record;
+  expect(legacyRecord.row.language).toBe("en");
+  await storeDecision(110, { caseNumber: legacyRecord.row.caseNumber });
+  await storeDecision(120, {
+    caseNumber: byDocument("4100012").record.row.caseNumber,
+    language: "es",
+  });
 
   const checked = (await precheck(records)).unwrap("the chunk is valid");
 
@@ -224,9 +239,11 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     { line: 3, sourceDocumentId: "4100004", kind: "identity-retired" },
     { line: 4, sourceDocumentId: "4100005", kind: "stored" },
     { line: 5, sourceDocumentId: "4100006", kind: "slugs-exhausted" },
+    { line: 9, sourceDocumentId: "4100010", kind: "redacted" },
+    { line: 10, sourceDocumentId: "4100011", kind: "identity-legacy" },
   ]);
   expect(checked.loadable.map(({ record }) => record.sourceDocumentId)).toEqual(
-    ["4100007", "4100008", "4100009"],
+    ["4100007", "4100008", "4100009", "4100012"],
   );
 });
 
@@ -243,6 +260,8 @@ test("a chunk that breaks what the writer takes is refused whole", async () => {
     twice: await refusalOf([one, { ...recordFor("4200001", 1) }]),
     otherAdapter: await refusalOf([one], { adapterKey: "us-scotus" }),
     otherJurisdiction: await refusalOf([one], { jurisdiction: "CAN" }),
+    overlongId: await refusalOf([recordFor("4".repeat(257), 0)]),
+    longestId: await refusalOf([recordFor("4".repeat(256), 0)]),
     oversized: await refusalOf(
       Array.from({ length: SETTLED_DECISION_CHUNK_MAX + 1 }, (_, line) =>
         recordFor(String(4_300_000 + line), line),
@@ -253,6 +272,8 @@ test("a chunk that breaks what the writer takes is refused whole", async () => {
     twice: "chunk-invalid",
     otherAdapter: "chunk-invalid",
     otherJurisdiction: "chunk-invalid",
+    overlongId: "chunk-invalid",
+    longestId: "checked",
     oversized: "chunk-invalid",
     valid: "checked",
   });

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   caseLawBulkLoadExceptions,
@@ -12,6 +14,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { BulkLoadShardKey } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
+  claimBulkLoadChunkTx,
   openBulkLoadShardTx,
   readBulkLoadPartProgress,
   recordBulkLoadChunkTx,
@@ -116,6 +119,7 @@ const open = async (
     extract: string;
     part: string;
     shard: AdmittedBulkShard;
+    quarantined: BulkQuarantineRecord[];
   }> = {},
 ) =>
   await inTx(
@@ -125,7 +129,7 @@ const open = async (
         extract: overrides.extract ?? TEST_EXTRACT,
         part: overrides.part ?? TEST_PART,
         shard: overrides.shard ?? shard,
-        quarantined,
+        quarantined: overrides.quarantined ?? quarantined,
       }),
   );
 
@@ -198,6 +202,26 @@ test("a shard opens once with its quarantined records, and reopens where it stoo
   ).toEqual([expect.objectContaining({ shardId: key.shardId, nextRecord: 3 })]);
 });
 
+test("a quarantined record naming an id no decision row stores keeps its line, not the id", async () => {
+  const [first, ...rest] = quarantined;
+  const overlong = "9".repeat(257);
+  (
+    await open({
+      quarantined: [
+        { ...(first ?? expect.unreachable()), sourceDocumentId: overlong },
+        ...rest,
+      ],
+    })
+  ).unwrap("the shard opens");
+  expect(await exceptionRows()).toContainEqual({
+    lineFile: "quarantine",
+    line: 0,
+    sourceDocumentId: null,
+    kind: "quarantined",
+    quarantineStage: first?.stage,
+  });
+});
+
 test("a shard written again, or admitted under another part, is refused rather than resumed", async () => {
   (await open()).unwrap("the shard opens");
   const refusalOf = async (overrides: Parameters<typeof open>[0]) => {
@@ -256,6 +280,42 @@ test("a chunk commits only from the position it started at, and its whole transa
     nextRecord: 2,
     inserted: 2,
   });
+});
+
+test("a chunk claimed from a position the shard has left aborts before its row work", async () => {
+  (await open()).unwrap("the shard opens");
+  await inTx(
+    async (tx) =>
+      await recordBulkLoadChunkTx(tx, {
+        key,
+        fromRecord: 0,
+        toRecord: 2,
+        inserted: 2,
+        exceptions: [],
+      }),
+  );
+  const claim = async (fromRecord: number) =>
+    await inTx(async (tx) => {
+      await tx
+        .update(caseLawSources)
+        .set({ name: `CourtListener claim ${fromRecord}` })
+        .where(eq(caseLawSources.id, SOURCE_ID));
+      await claimBulkLoadChunkTx(tx, { key, fromRecord });
+      return "claimed";
+    });
+  expect(String(await rejectionOf(claim(0)))).toContain(
+    "another load moved it",
+  );
+  const nameOf = async () =>
+    (
+      await db
+        .select({ name: caseLawSources.name })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, SOURCE_ID))
+    ).at(0)?.name;
+  expect(await nameOf()).toBe("CourtListener");
+  expect(await claim(2)).toBe("claimed");
+  expect(await nameOf()).toBe("CourtListener claim 2");
 });
 
 test("the last chunk marks the shard loaded, and nothing moves it past its decisions", async () => {
