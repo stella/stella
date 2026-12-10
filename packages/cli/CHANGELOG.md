@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.2.0
+
+### Minor Changes
+
+- [#10636](https://github.com/stella/stella/pull/10636) [`1309c98`](https://github.com/stella/stella/commit/1309c985d748065d46374675c17b3efbb565bea3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The audit log capability accepts three more action filters: `ai_client.policy_changed`, `ai_client.member_access_changed` and `ai_client.access_refused`.
+
 ## 9.1.0
 
 ### Minor Changes
