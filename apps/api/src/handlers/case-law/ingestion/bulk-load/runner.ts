@@ -41,8 +41,8 @@ import {
 import {
   percentile,
   readWriteCounters,
+  readWriteDelta,
   type WriteDelta,
-  writeDelta,
 } from "@/api/handlers/case-law/ingestion/bulk-load/write-counters";
 import type { BulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
@@ -424,7 +424,7 @@ const loadNextChunk = async (
     // A refused try writes too (its upload reservations, at least): its
     // writes count toward the run's, apart from the committed chunks'.
     // db-await-in-loop: the write counters are read again after every try.
-    const delta = writeDelta(before, await readWriteCounters(context.read));
+    const delta = await readWriteDelta(context.read, before);
     if (tried.type === "committed") {
       context.chunks.committed(tried.loaded.timings.gateHoldMs);
       const decisions = toRecord - fromRecord;
