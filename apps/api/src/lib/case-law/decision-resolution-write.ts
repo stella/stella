@@ -503,17 +503,29 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
               recordReopened,
             ),
           };
-    const keyed = await reopenCitationsForKeys(tx, [
-      ...new Set(
-        movedHolders.flatMap(({ before, after }) =>
-          [before, after].flatMap((state) =>
-            state.present && state.citationKey !== null
-              ? [state.citationKey]
-              : [],
-          ),
+    // Each key under the decision that held it, before and after, so a key
+    // reopens what that decision can answer and never contests its own
+    // edges, which the holder reopen above already took. A country with no
+    // declared policy answers nobody (reported with its arrivals below).
+    const keyed = await reopenCitationsForKeys(
+      tx,
+      movedHolders.flatMap(({ id, before, after }) =>
+        [before, after].flatMap((state) =>
+          state.present &&
+          state.citationKey !== null &&
+          isCaseLawJurisdiction(state.country)
+            ? [
+                {
+                  citationKey: state.citationKey,
+                  decisionId: id,
+                  jurisdiction: state.country,
+                  decisionDate: state.decisionDate,
+                },
+              ]
+            : [],
         ),
       ),
-    ]);
+    );
     await settleReopenedCitations(tx, [incoming, keyed]);
     reopened = {
       reopened: incoming.reopened + keyed.reopened,

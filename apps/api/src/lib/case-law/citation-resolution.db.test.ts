@@ -34,7 +34,6 @@ import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
   reopenCitations,
-  reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
   resolveCitationBatch,
@@ -1109,14 +1108,16 @@ test("a decision arriving under an unmatched key reopens it", async () => {
   const reopened = await runCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      reopenCitationsForDecisionKey(tx, {
-        citationKey: arrivingKey,
-        decisionId: arrived,
-        jurisdiction: "CZE",
-        decisionDate: "2021-09-01",
-      }),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: arrivingKey,
+          decisionId: arrived,
+          jurisdiction: "CZE",
+          decisionDate: "2021-09-01",
+        },
+      ]),
   );
-  expect(reopened).toBe(1);
+  expect(reopened).toMatchObject({ reopened: 1 });
   expect(await rowOf(arrivingCitation)).toMatchObject({
     status: CITATION_RESOLUTION_STATUS.PENDING,
   });
@@ -1188,14 +1189,16 @@ test("a second decision under a resolved key retracts the edge", async () => {
   const reopened = await runCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      reopenCitationsForDecisionKey(tx, {
-        citationKey: contestedKey,
-        decisionId: secondHolder,
-        jurisdiction: "CZE",
-        decisionDate: "2015-09-01",
-      }),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: contestedKey,
+          decisionId: secondHolder,
+          jurisdiction: "CZE",
+          decisionDate: "2015-09-01",
+        },
+      ]),
   );
-  expect(reopened).toBe(1);
+  expect(reopened).toMatchObject({ reopened: 1 });
   expect(await rowOf(contestedCitation)).toMatchObject({
     cited: null,
     status: CITATION_RESOLUTION_STATUS.PENDING,
@@ -1421,7 +1424,14 @@ test("a key gaining a second holder retracts the edge, in bulk too", async () =>
   });
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsForKeys(tx, [bulkKey]),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: bulkKey,
+          decisionId: secondHolder,
+          jurisdiction: "CZE",
+          decisionDate: "2018-11-01",
+        },
+      ]),
     ),
   ).toMatchObject({ reopened: 1 });
   expect(await rowOf(bulkCitation)).toMatchObject({
@@ -1439,7 +1449,14 @@ test("a key gaining a second holder retracts the edge, in bulk too", async () =>
   // is what lets a candidate leaving the key make the remaining one unique.
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsForKeys(tx, [bulkKey]),
+      reopenCitationsForKeys(tx, [
+        {
+          citationKey: bulkKey,
+          decisionId: secondHolder,
+          jurisdiction: "CZE",
+          decisionDate: "2018-11-01",
+        },
+      ]),
     ),
   ).toMatchObject({ reopened: 1 });
   expect(await rowOf(bulkCitation)).toMatchObject({
@@ -1689,7 +1706,15 @@ test("every writer that reopens a linked citation drops its rule", async () => {
     ["reopenCitations", async (tx) => reopenCitations(tx, [citation])],
     [
       "reopenCitationsForKeys",
-      async (tx) => reopenCitationsForKeys(tx, ["93cdo/1/2020"]),
+      async (tx) =>
+        reopenCitationsForKeys(tx, [
+          {
+            citationKey: "93cdo/1/2020",
+            decisionId: createSafeId<"caseLawDecision">(),
+            jurisdiction: "CZE",
+            decisionDate: "2020-03-01",
+          },
+        ]),
     ],
     [
       "reopenCitationsResolvedTo",
@@ -1697,16 +1722,6 @@ test("every writer that reopens a linked citation drops its rule", async () => {
         reopenCitationsResolvedTo(tx, [target], {
           reason: "identity-moved",
           recordReopened: () => undefined,
-        }),
-    ],
-    [
-      "reopenCitationsForDecisionKey",
-      async (tx) =>
-        reopenCitationsForDecisionKey(tx, {
-          citationKey: "93cdo/1/2020",
-          decisionId: createSafeId<"caseLawDecision">(),
-          jurisdiction: "CZE",
-          decisionDate: "2020-03-01",
         }),
     ],
   ];

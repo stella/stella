@@ -14,6 +14,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitationArrivals,
+  caseLawCitationHostReopens,
   caseLawCitations,
   caseLawDecisionCitationStats,
   caseLawDecisionIdentifiers,
@@ -1532,7 +1533,7 @@ test("another decision's citation drawn to a removed sole holder is kept and lef
   // credit nothing to the removed decision, as a recount does.
   const unresolvedOnly = [
     {
-      direction: "outgoing",
+      direction: "outgoing" as const,
       relatedCountry: null,
       relatedSourceId: null,
       count: 2,
@@ -1662,6 +1663,7 @@ const resolutionWrite = async (
       CitationGraphTransaction<DrainTransaction>
     >,
   ) => Promise<unknown>,
+  holderReopen: "settle" | "keep-links" = "settle",
 ) =>
   await runCitationGraphTransaction(
     db.transaction.bind(db),
@@ -1676,9 +1678,204 @@ const resolutionWrite = async (
             written: writtenDecisions(decisionIds.map((id) => ({ id }))),
           };
         },
-        { recordReopened: () => undefined },
+        { recordReopened: () => undefined, holderReopen },
       ),
   );
+
+/** Each citation's status and target, in the order given. */
+const linksOf = async (ids: readonly SafeId<"caseLawCitation">[]) => {
+  const rows = new Map(
+    (
+      await db
+        .select({
+          id: caseLawCitations.id,
+          status: caseLawCitations.resolutionStatus,
+          cited: caseLawCitations.citedDecisionId,
+        })
+        .from(caseLawCitations)
+        .where(inArray(caseLawCitations.id, [...ids]))
+    ).map(({ id, status, cited }) => [id, { status, cited }]),
+  );
+  return ids.map((id) => rows.get(id));
+};
+
+const SHARED_KEY = {
+  caseNumber: "23 Cdo 7/2019",
+  citationKey: "23cdo/7/2019",
+  identifiers: [
+    { type: "case-number" as const, normalizedValue: "23cdo/7/2019" },
+  ],
+};
+
+test("a holder write keeps the links its settle cap leaves to the host queue", async () => {
+  const past = 3;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    Array.from({ length: CITATION_ARRIVAL_SETTLE_CAP + past }, () => ({
+      citing: 0,
+      citationKey: SHARED_KEY.citationKey,
+      identifier: SHARED_KEY.identifiers[0] ?? null,
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: 1,
+    })),
+  );
+  const holder = decisions[1] ?? fail("no holder");
+  await resolutionWrite([holder.id], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ court: "Renamed Court" })
+      .where(eq(caseLawDecisions.id, holder.id));
+  });
+  // The first page was answered again in the write; the rest wait behind
+  // the host queue, still linked, for its drain.
+  const links = await linksOf(citationIds);
+  expect(links.filter((link) => link?.cited === holder.id)).toHaveLength(
+    citationIds.length,
+  );
+  expect(
+    links.filter(
+      (link) => link?.status === CITATION_RESOLUTION_STATUS.RESOLVED,
+    ),
+  ).toHaveLength(citationIds.length);
+  expect(
+    await db
+      .select({ host: caseLawCitationHostReopens.hostDecisionId })
+      .from(caseLawCitationHostReopens),
+  ).toEqual([{ host: holder.id }]);
+});
+
+/** `count` resolved citations of one citing decision, each to `cited`. */
+const resolvedSeeds = (count: number, citing: number, cited: number) =>
+  Array.from({ length: count }, () => ({
+    citing,
+    citationKey: SHARED_KEY.citationKey,
+    identifier: SHARED_KEY.identifiers[0] ?? null,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited,
+  }));
+
+test("a key write leaves the links of a holder it cannot answer", async () => {
+  // A Slovak and a Czech decision under one key: an unmarked Czech citation
+  // reaches only the Czech one, so a repair of the Slovak one's date answers
+  // none of them differently. More of them than one write settles, so a
+  // link taken from them would stay taken.
+  const czechCount = CITATION_ARRIVAL_SETTLE_CAP + 3;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "SVK",
+        caseNumber: "2 Cdo 1/2021",
+        citationKey: "2cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+      { jurisdiction: "SVK", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [...resolvedSeeds(czechCount, 0, 2), ...resolvedSeeds(1, 1, 3)],
+  );
+  const czech = decisions[2] ?? fail("no Czech holder");
+  const slovak = decisions[3] ?? fail("no Slovak holder");
+  const written = await resolutionWrite(
+    [slovak.id],
+    async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ decisionDate: "2019-02-01" })
+        .where(eq(caseLawDecisions.id, slovak.id));
+    },
+    "keep-links",
+  );
+  // Only the Slovak decision's own citation is asked again, keeping its link.
+  expect(written.reopened.reopened).toBe(1);
+  const links = await linksOf(citationIds);
+  expect(links.slice(0, czechCount)).toEqual(
+    Array.from({ length: czechCount }, () => ({
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: czech.id,
+    })),
+  );
+  expect(links.slice(czechCount)).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.PENDING, cited: slovak.id },
+  ]);
+});
+
+test("a decision stored under a held key contests only the citations not older than it", async () => {
+  const olderCount = CITATION_ARRIVAL_SETTLE_CAP + 3;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2020",
+        citationKey: "23cdo/1/2020",
+        decisionDate: "2020-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2023",
+        citationKey: "23cdo/1/2023",
+        decisionDate: "2023-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [...resolvedSeeds(olderCount, 0, 2), ...resolvedSeeds(1, 1, 2)],
+  );
+  const held = decisions[2] ?? fail("no holder");
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "arrivals-second-holder",
+    name: "arrivals second holder",
+  });
+  const second = createSafeId<"caseLawDecision">();
+  const written = await resolutionWrite([second], async (tx) => {
+    await tx.insert(caseLawDecisions).values({
+      id: second,
+      sourceId,
+      court: "Court",
+      country: "CZE",
+      language: "cs",
+      fulltext: "text",
+      caseNumber: SHARED_KEY.caseNumber,
+      citationKey: SHARED_KEY.citationKey,
+      decisionDate: "2022-01-01",
+      slug: `arrivals-${second}`,
+      languageGroupKey: `arrivals-${second}`,
+    });
+  });
+  // The 2020 citations were never about a 2022 decision and keep their
+  // links; the 2023 one now has two candidates and is answered again.
+  expect(written.reopened.reopened).toBe(1);
+  const links = await linksOf(citationIds);
+  expect(links.slice(0, olderCount)).toEqual(
+    Array.from({ length: olderCount }, () => ({
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: held.id,
+    })),
+  );
+  expect(links.slice(olderCount)).not.toContainEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: held.id,
+  });
+});
 
 test("an identifier a write adds is queued with it, whoever writes it", async () => {
   // An attachment declaring an identifier on its host writes the row alone.

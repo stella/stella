@@ -150,11 +150,6 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    owner: "reopenCitationsForDecisionKey",
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/case-law/citation-resolution.ts",
     owner: "reopenCitationsForKeys",
     kind: "pending",
   },
