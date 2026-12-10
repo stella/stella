@@ -1,9 +1,10 @@
 // Proves a local owner boundary, not SQL data flow: in the citation library
-// modules every read of `case_law_decisions` names its role by its alias, and
-// a read of a candidate holder applies `resolvableHolderSql` to that alias in
-// the same SQL template. A decision its publisher removed keeps its row, key,
-// ECLI, court and date, so a candidate read without the owner would let it
-// answer citations again.
+// modules every read of `case_law_decisions` names its role by its alias. A
+// role alias holds only with the join that binds it to its role, and any
+// other alias is a candidate holder, which applies `resolvableHolderSql` to
+// it, never negated, in the same SQL template. A decision its publisher
+// removed keeps its row, key, ECLI, court and date, so a candidate read
+// without the owner would let it answer citations again.
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import {
@@ -26,17 +27,31 @@ const SCHEMA_MODULE = "apps/api/src/db/schema";
 const TABLE = "caseLawDecisions";
 
 /**
- * Aliases that read a decision in a role other than a candidate holder, and
- * so never take the owner. Every other alias is a candidate.
+ * Aliases that read a decision in a role other than a candidate holder, each
+ * with the join that binds it to that role, which the same template must
+ * state. Every other alias is a candidate. A citing decision may also be
+ * bound to the interpolated `citingDecisionId`.
  */
-const NON_CANDIDATE_ALIASES: ReadonlySet<string> = new Set([
+const ROLE_BINDINGS: ReadonlyMap<string, RegExp> = new Map([
   // The decision whose text cites.
-  "citing",
+  [
+    "citing",
+    /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(\d+)@@)/gu,
+  ],
   // The decision an arrival came from, read for its own source.
-  "arriving_decision",
+  [
+    "arriving_decision",
+    /\barriving_decision\.id\s*=\s*arriving\.decision_id\b/gu,
+  ],
   // A citation's current target, reopened whatever its state.
-  "linked",
+  [
+    "linked",
+    /\blinked\.id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.cited_decision_id\b/gu,
+  ],
 ]);
+
+/** The one interpolation a citing decision's id may be bound to. */
+const CITING_DECISION_ID = "citingDecisionId";
 
 /** Words that may follow a relation in place of an alias. */
 const SQL_KEYWORDS: ReadonlySet<string> = new Set([
@@ -148,10 +163,14 @@ export default eslintCompatPlugin({
         type: "problem",
         schema: [],
         messages: {
+          literalTable:
+            "Interpolate the schema table (`caseLawDecisions`) instead of naming case_law_decisions in SQL text here, so the read is held to its role.",
+          negatedOwner:
+            "`resolvableHolderSql` is a filter on a candidate holder; negating it reads the decisions that may never answer a citation.",
           missingOwner:
-            "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked).",
+            "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked) and the join that binds it.",
           unnamedRole:
-            "Read case_law_decisions here only in a SQL template, with the table followed by an alias that names its role: a candidate holder alias with `resolvableHolderSql(<alias>)`, or a role alias (citing, arriving_decision, linked).",
+            "Read case_law_decisions here only in a SQL template, with the table followed by an alias that names its role: a candidate holder alias with `resolvableHolderSql(<alias>)`, or a role alias (citing, arriving_decision, linked) with the join that binds it.",
         },
       },
       createOnce(context) {
@@ -225,6 +244,43 @@ export default eslintCompatPlugin({
               return;
             }
             const { quasis, expressions } = quasi;
+            const texts = quasis.map((part) => quasiText(part) ?? "");
+            const text = texts
+              .map((part, index) =>
+                index < expressions.length
+                  ? `${part}@@${String(index)}@@`
+                  : part,
+              )
+              .join("");
+            if (/\bcase_law_decisions\b/u.test(text)) {
+              context.report({ node, messageId: "literalTable" });
+            }
+            for (const [index, expression] of expressions.entries()) {
+              if (
+                isOwnerCall(expression) &&
+                isAstNode(expression) &&
+                /\bNOT\s*\(?\s*$/iu.test(texts.at(index) ?? "")
+              ) {
+                context.report({ node: expression, messageId: "negatedOwner" });
+              }
+            }
+            /** Whether the template binds `alias` to its role. */
+            const bound = (alias: string): boolean => {
+              const binding = ROLE_BINDINGS.get(alias);
+              if (binding === undefined) {
+                return false;
+              }
+              return [...text.matchAll(binding)].some((match) => {
+                const marker = match[1];
+                if (marker === undefined) {
+                  return true;
+                }
+                return isIdentifier(
+                  unwrapExpression(expressions.at(Number(marker))),
+                  CITING_DECISION_ID,
+                );
+              });
+            };
             const owned = ownerAliases(expressions);
             for (const [index, expression] of expressions.entries()) {
               if (!isTable(expression) || !isAstNode(expression)) {
@@ -235,10 +291,7 @@ export default eslintCompatPlugin({
                 context.report({ node: expression, messageId: "unnamedRole" });
                 continue;
               }
-              if (
-                alias.kind === "literal" &&
-                NON_CANDIDATE_ALIASES.has(alias.name)
-              ) {
+              if (alias.kind === "literal" && bound(alias.name)) {
                 continue;
               }
               if (!owned.some((candidate) => sameAlias(candidate, alias))) {

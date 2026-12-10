@@ -16,7 +16,7 @@ test("candidate holder reads require the owner on their own alias", async () => 
     .flatMap((line, index) =>
       line.includes(`oxlint-disable-next-line ${RULE}/`) ? [index + 2] : [],
     );
-  expect(expected).toHaveLength(6);
+  expect(expected).toHaveLength(10);
   const source = fixture.replaceAll(/^.*oxlint-disable-next-line.*$/gmu, "");
   expect(
     await lintSingleRule(RULE, source, { sourcePath: CITATION_MODULE }),
@@ -47,11 +47,13 @@ test("a role alias is read only as a whole name, never a prefix", async () => {
     'import { caseLawDecisions } from "@/api/db/schema";',
     `export const prefixed = sql\`SELECT 1 FROM \${caseLawDecisions} citing_holder\`;`,
     `export const keyword = sql\`SELECT 1 FROM \${caseLawDecisions} WHERE true\`;`,
-    `export const citing = sql\`SELECT 1 FROM \${caseLawDecisions} citing\`;`,
+    `export const citing = sql\`SELECT 1 FROM \${caseLawDecisions} citing WHERE citing.id = c.citing_decision_id\`;`,
+    `export const reversed = sql\`SELECT 1 FROM \${caseLawDecisions} citing WHERE c.citing_decision_id = citing.id\`;`,
   ].join("\n");
+  // A binding is read in its stated form only; any other is refused.
   expect(
     await lintSingleRule(RULE, source, { sourcePath: CITATION_MODULE }),
-  ).toEqual([3, 4]);
+  ).toEqual([3, 4, 6]);
 });
 
 test("test files are out of scope", async () => {

@@ -31,6 +31,22 @@ export const unnamedRole = (id: string): SQL =>
 // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a builder read names no role
 export const builderRead = () => builder.from(caseLawDecisions);
 
+export const unboundLinked = (): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a role alias without the join that binds it
+  sql`SELECT linked.id FROM ${caseLawDecisions} linked WHERE linked.citation_key = 'k'`;
+
+export const citingBoundElsewhere = (holderId: string): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a citing alias bound to another interpolation
+  sql`SELECT 1 FROM ${caseLawDecisions} citing WHERE citing.id = ${holderId}`;
+
+export const literalTable = (): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the table named in SQL text
+  sql`SELECT cited.id FROM case_law_decisions cited`;
+
+export const negatedOwner = (holder: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner negated
+  sql`SELECT 1 FROM ${caseLawDecisions} ${holder} WHERE NOT ${resolvableHolderSql(holder)}`;
+
 export const owned = (holder: SQL): SQL =>
   // expect-clean: citation-holder-read-owner/citation-holder-read-owner
   sql`SELECT ${holder}.id FROM ${caseLawDecisions} ${holder} WHERE ${resolvableHolderSql(holder)}`;
@@ -41,7 +57,15 @@ export const ownedLiteral = (): SQL =>
 
 export const roles = (): SQL =>
   // expect-clean: citation-holder-read-owner/citation-holder-read-owner
-  sql`SELECT citing.id FROM ${caseLawDecisions} citing, ${caseLawDecisions} linked WHERE linked.id = citing.id`;
+  sql`SELECT 1 FROM ${caseLawDecisions} citing, ${caseLawDecisions} linked WHERE citing.id = c.citing_decision_id AND linked.id = c.cited_decision_id`;
+
+export const citingById = (citingDecisionId: string): SQL =>
+  // expect-clean: citation-holder-read-owner/citation-holder-read-owner
+  sql`SELECT 1 FROM ${caseLawDecisions} citing WHERE citing.id = ${citingDecisionId}::uuid`;
+
+export const arrival = (): SQL =>
+  // expect-clean: citation-holder-read-owner/citation-holder-read-owner
+  sql`SELECT 1 FROM ${caseLawDecisions} arriving_decision WHERE arriving_decision.id = arriving.decision_id`;
 
 // expect-clean: citation-holder-read-owner/citation-holder-read-owner
 export const metadata = [getColumns(caseLawDecisions), caseLawDecisions.id];

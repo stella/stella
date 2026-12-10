@@ -2732,11 +2732,14 @@ const config = defineConfig({
     },
     {
       // The citation library modules, where a decision is read as a
-      // candidate holder; tests are skipped inside the rule.
+      // candidate holder; tests are skipped inside the rule. The authority
+      // ranking reads every decision to rank its incoming edges and picks no
+      // holder.
       files: [
         "apps/api/src/lib/case-law/citation-*.ts",
         ".oxlint-plugins/__fixtures__/citation-holder-read-owner.fixture.ts",
       ],
+      excludeFiles: ["apps/api/src/lib/case-law/citation-authority.ts"],
       rules: {
         "citation-holder-read-owner/citation-holder-read-owner": "error",
       },
